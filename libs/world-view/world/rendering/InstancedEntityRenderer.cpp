@@ -348,8 +348,9 @@ namespace worldview {
 		lastLevelStats.residentLevels = resident;
 		lastLevelStats.residentBytes = bytes;
 
-		// A reference view stays while an installed item or a pending install stands at its template and turn: the
-		// registry keeps that layout exactly as long (AssetRegistry::releaseUnaskedLayouts).
+		// A reference view stays while the registry keeps its layout (AssetRegistry::releaseUnaskedLayouts): while an
+		// installed item or a pending install stands at its template and turn, and for the turns a carried crate was
+		// drawn at lately (FigureDrawing).
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const uint32_t slot : itemViews.releaseUnwanted(frameIndex, kEvictAfterFrames, [&](uint32_t templateId, uint32_t turnQuanta) {
 				 return registry.keepsStripLayout(templateId, turnQuanta);
@@ -630,6 +631,19 @@ namespace worldview {
 
 	InstancedEntityRenderer::FigureRun InstancedEntityRenderer::figureRun(const assets::Upright& upright) {
 		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
+		const bool						under = upright.figureSlice == assets::EntitySprite::kUnderCarried;
+		if (mesh.carry.has_value() && (under || upright.figureSlice == assets::EntitySprite::kOverCarried)) {
+			const assets::FigureCarry& carry = *mesh.carry;
+			if (under) {
+				return {.vertexCount = carry.vertexCount, .indexCount = carry.indexCount};
+			}
+			return {
+				.firstVertex = carry.vertexCount,
+				.vertexCount = static_cast<uint32_t>(mesh.vertices.size()) - carry.vertexCount,
+				.firstIndex = carry.indexCount,
+				.indexCount = static_cast<uint32_t>(mesh.indices.size()) - carry.indexCount,
+			};
+		}
 		if (upright.figureSlice >= mesh.slices.size()) {
 			return {.vertexCount = static_cast<uint32_t>(mesh.vertices.size()), .indexCount = static_cast<uint32_t>(mesh.indices.size())};
 		}
@@ -1013,7 +1027,10 @@ namespace worldview {
 				emitFigure(upright, item.origin, frame, animVertexBase);
 				stats.entities++;
 				// A seated figure is a record a slice, and one figure.
-				levelStats.figuresDrawn += upright.figureSlice == assets::EntitySprite::kWholeFigure || upright.figureSlice == 0 ? 1 : 0;
+				levelStats.figuresDrawn += upright.figureSlice == assets::EntitySprite::kWholeFigure || upright.figureSlice == assets::EntitySprite::kUnderCarried ||
+												   upright.figureSlice == 0
+											   ? 1
+											   : 0;
 				levelStats.figureTriangles += run.indexCount / 3;
 				levelStats.figureVertices += run.vertexCount;
 				continue;

@@ -892,6 +892,18 @@ namespace assets {
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
 	}
 
+	namespace {
+
+		PartsLoadConfig partsLoadConfig(const ViewConfig& view) {
+			return {
+				.aspectToleranceRelative = view.aspectToleranceRelative,
+				.curveToleranceMeters = view.curveToleranceMeters,
+				.overflowMeters = view.overflowMeters,
+			};
+		}
+
+	} // namespace
+
 	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks) {
 		for (const char* refused : kElementsPartsRefuses) {
 			if (defNode.child(refused)) {
@@ -918,12 +930,8 @@ namespace assets {
 				return;
 			}
 		}
-		const PartsLoadConfig loadConfig{
-			.aspectToleranceRelative = view.config().aspectToleranceRelative,
-			.curveToleranceMeters = view.config().curveToleranceMeters,
-			.overflowMeters = view.config().overflowMeters,
-		};
-		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
+		ResolvedParts resolved = resolveParts(authored, folder, def.defName, partsLoadConfig(view.config()), m_validationReport);
+		partsSources.insert_or_assign(def.defName, PartsSource{.authored = std::move(authored), .folder = folder});
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
 		def.usePose = std::move(resolved.usePose);
@@ -2150,6 +2158,78 @@ namespace assets {
 		return insertTemplate(*def, *key, drawnMark, std::move(built));
 	}
 
+	uint32_t AssetRegistry::scaledPartsTemplate(const std::string& defName, uint32_t scalePermille) {
+		if (scalePermille == 1000) {
+			return templateId(defName, {});
+		}
+		// With no view config there is nothing to resolve under yet: not a failure of the def, so it is not kept.
+		if (!GameViewConfig::Get().loaded()) {
+			return 0;
+		}
+		const std::string name = defName + "@" + std::to_string(scalePermille);
+		auto			  found = scaledPartsDefs.find(name);
+		if (found == scaledPartsDefs.end()) {
+			std::unique_ptr<AssetDefinition> scaled;
+			const AssetDefinition*			 def = getDefinition(defName);
+			const auto						 source = partsSources.find(defName);
+			if (def == nullptr || def->parts == nullptr || source == partsSources.end() || scalePermille == 0) {
+				LOG_ERROR(Engine, "%s has no template: %s", name.c_str(), scalePermille == 0 ? "no size" : "it is not a parts def");
+			} else {
+				const float	  scale = static_cast<float>(scalePermille) / 1000.0F;
+				PartsAuthored authored = source->second.authored;
+				for (AuthoredPart& part : authored.parts) {
+					AuthoredFootprint& footprint = part.footprint;
+					for (float* length : {&footprint.minX, &footprint.minY, &footprint.maxX, &footprint.maxY, &footprint.x, &footprint.y, &footprint.radius,
+										  &part.bottom, &part.top}) {
+						*length *= scale;
+					}
+				}
+				for (AuthoredPlacement& placement : authored.placements) {
+					placement.x *= scale;
+					placement.y *= scale;
+				}
+				authored.useAreas.reset();
+				authored.drawnOnly = true;
+				authored.clearance.reset();
+				authored.usePose.reset();
+				ValidationReport report;
+				ResolvedParts	 resolved = resolveParts(authored, source->second.folder, name, partsLoadConfig(GameViewConfig::Get().config()), report);
+				if (report.hasErrors()) {
+					const auto first = std::ranges::find(report.issues, Severity::Error, &ValidationIssue::severity);
+					LOG_ERROR(Engine, "%s does not resolve: %s", name.c_str(), first->message.c_str());
+				} else {
+					// Wound as the nav mesh's admission leaves a def's own.
+					for (CollisionShape& ring : resolved.colliders) {
+						if (geometry::windingOrder(collisionPolygonMm(ring, 1.0F)) == geometry::Winding::Clockwise) {
+							std::reverse(ring.pointsMeters.begin(), ring.pointsMeters.end());
+						}
+					}
+					scaled = std::make_unique<AssetDefinition>(*def);
+					scaled->defName = name;
+					scaled->parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
+					scaled->partsColliders = std::move(resolved.colliders);
+					scaled->usePose.reset();
+				}
+			}
+			found = scaledPartsDefs.emplace(name, std::move(scaled)).first;
+		}
+		if (found->second == nullptr) {
+			return 0;
+		}
+		const AssetDefinition& scaled = *found->second;
+		{
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			if (const auto kept = m_templateIds.find(TemplateKey{name, TreeTraits{}, std::string()}); kept != m_templateIds.end()) {
+				return kept->second;
+			}
+		}
+		BuiltTemplate built = buildTemplate(scaled, TreeTraits{}, referenceDetailLevel(scaled.detailLevels), {});
+		if (!built.mesh.has_value() && !built.error.empty()) {
+			LOG_ERROR(Engine, "%s", built.error.c_str());
+		}
+		return insertTemplate(scaled, TreeTraits{}, {}, std::move(built));
+	}
+
 	std::string AssetRegistry::templateMark(uint32_t templateId) const {
 		std::lock_guard<std::mutex> lock(templateCacheMutex);
 		if (templateId == 0 || templateId > m_templates.size()) {
@@ -2277,6 +2357,7 @@ namespace assets {
 			.asked = true,
 		});
 		layoutIds.emplace(key, id);
+		++layoutsMade;
 		return layouts[id].get();
 	}
 
@@ -3252,6 +3333,8 @@ namespace assets {
 		}
 		stopSilhouettePrewarm();
 		definitions.clear();
+		partsSources.clear();
+		scaledPartsDefs.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
 		largestCollidingScale.store(0.0F, std::memory_order_relaxed);
@@ -3565,6 +3648,8 @@ namespace assets {
 	void AssetRegistry::clearDefinitions() {
 		stopSilhouettePrewarm();
 		definitions.clear();
+		partsSources.clear();
+		scaledPartsDefs.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
 		largestCollidingScale.store(0.0F, std::memory_order_relaxed);

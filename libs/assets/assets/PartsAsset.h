@@ -114,6 +114,9 @@ namespace assets {
 		std::vector<AuthoredPart>		 parts;
 		std::vector<AuthoredPlacement>	 placements;
 		std::optional<std::vector<AuthoredArea>> useAreas;	///< unset: no <useAreas>, so the default one
+		/// A copy that is only drawn (AssetRegistry::scaledPartsTemplate): nothing uses it, so it has no use area, the
+		/// default one neither.
+		bool drawnOnly = false;
 		std::optional<AuthoredArea>				 clearance; ///< unset: no <clearance>
 		std::optional<AuthoredUsePose>			 usePose;	///< unset: no <usePose>, or one that can't be read
 		std::string								 scriptPath; ///< <partsScript>, relative to the item's folder
