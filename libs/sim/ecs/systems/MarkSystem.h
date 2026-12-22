@@ -16,6 +16,8 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <cstdint>
+#include <memory>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -43,7 +45,7 @@ namespace ecs {
 
 		/// The placement index the marked things stand in. With none, no mark is dropped as gone, none waits to ripen, and
 		/// none is drawn by its thing (nor with no entries).
-		void setPlacementData(assets::PlacementExecutor* placement) { placementExecutor = placement; }
+		void setPlacementData(assets::PlacementExecutor* placement);
 
 		/// Draw each mark placed or taken off since the last call on the thing it is on, for a def that draws its own
 		/// (PlacementExecutor::setMark). Runs in update and each frame before the world is drawn, so a mark placed while
@@ -108,10 +110,11 @@ namespace ecs {
 		/// longer exists. A chunk not placed says nothing. Notes a thing only the spawned list holds, to be looked for again
 		/// when that list changes.
 		[[nodiscard]] bool targetGone(const Mark& mark);
-		/// Settle each player's mark whose thing is gone, looking at the marks in `unread`, those of a chunk whose index
-		/// changed, those on a spawned thing when the spawned list changed, and those on creatures when one may have died.
+		/// Settle each player's mark whose thing is gone, looking at the marks in `unread`, the mark on each thing the
+		/// executor removed, those of a chunk whose index was stored again, those on a spawned thing when the spawned list
+		/// changed, and those on creatures when one may have died.
 		void settleGone(const std::vector<MarkTarget>& unread);
-		/// The version of the index of `chunk`; 0 while none is stored.
+		/// The membership version of the index of `chunk`; 0 while none is stored.
 		[[nodiscard]] uint64_t indexVersionOf(world::ChunkCoordinate chunk) const;
 
 		/// The colonists into `colony`, by entity, each keeping the change logs the waits read.
@@ -125,8 +128,10 @@ namespace ecs {
 		/// memory, sightings, or route verdicts, in the tools the colony holds, a regrowth running out, or the colonists
 		/// themselves (every mark then).
 		void readWaits(const std::vector<MarkTarget>& unread);
-		/// Append the target of each creature mark to `targets`.
-		void addCreatureMarks(std::vector<MarkTarget>& targets) const;
+		/// The creatures' marks: the tail of the registry's map.
+		[[nodiscard]] auto creatureMarks() const {
+			return std::ranges::subrange(marks.all().lower_bound(MarkTarget{MoverKey{}}), marks.all().end());
+		}
 		/// Queue the read of the mark a route verdict's key names, if one is on it.
 		void queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const;
 
@@ -137,9 +142,11 @@ namespace ecs {
 		bool						warnedNoEntries = false;
 		Reads						readCount;
 
-		/// What the gone checks were last made against: the placement index, each marked chunk's index version, the spawned
-		/// list, and the Location pool (an entity destroyed takes its Location with it).
+		/// What the gone checks were last made against: the placement index, the removals it logged, each marked chunk's
+		/// index membership version, the spawned list, and the Location pool (an entity destroyed takes its Location with
+		/// it).
 		const assets::PlacementExecutor*					 indexCheckedWith = nullptr;
+		std::shared_ptr<uint64_t>							 removalCursor; // PlacementExecutor::RemovalCursor
 		uint64_t											 indexRevisionSeen = 0;
 		std::unordered_map<world::ChunkCoordinate, uint64_t> chunkVersions;
 		uint64_t											 spawnedVersionSeen = 0;

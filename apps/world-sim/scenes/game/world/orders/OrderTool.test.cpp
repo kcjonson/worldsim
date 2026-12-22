@@ -263,6 +263,7 @@ namespace world_sim {
 				place(kOak, oakAt);
 				place(kOak, edgeOakAt);
 				place(kOak, outsideOakAt);
+				place(kOak, offCellOakAt);
 				place(kBerry, berryAt);
 				place(kStone, stoneAt);
 				for (auto& [coord, index] : indexes) {
@@ -345,6 +346,8 @@ namespace world_sim {
 			const world::WorldPoint outsideOakAt = ecs::test::pointFromLanding({4.5F, 1.0F});
 			const world::WorldPoint berryAt = ecs::test::pointFromLanding({2.0F, 3.0F});
 			const world::WorldPoint stoneAt = ecs::test::pointFromLanding({3.0F, 2.0F});
+			// Off every whole 0.1 m, and outside the box the other tests drag.
+			const world::WorldPoint											 offCellOakAt = ecs::test::pointFromLanding({6.0437F, 1.0371F});
 			std::unordered_map<world::ChunkCoordinate, assets::SpatialIndex> indexes;
 			assets::PlacementExecutor							   executor{assets::AssetRegistry::Get()};
 			ecs::World											   world;
@@ -385,6 +388,24 @@ namespace world_sim {
 		ASSERT_NE(oak->mark, nullptr) << "the mark on a thing comes with it";
 		EXPECT_EQ(oak->mark->kind, entries().findMark("chop"));
 		EXPECT_EQ(planDrag({.kind = entries().findMark("chop")}, false, again).things.size(), 1U) << "the edge oak alone is left to mark";
+	}
+
+	// A placed thing's mark is placed at the point the box gives it, the one the index stored, and its removal names that
+	// point: the mark system finds the mark by the removal's place key wherever in its 0.1 m cell the thing stands.
+	TEST_F(OrderToolWorldTest, APlacedThingsMarkAndItsRemovalShareAPlaceKey) {
+		const assets::PlacementExecutor::RemovalCursor cursor = executor.followRemovals();
+		const std::vector<OrderThing>				   things =
+			placedOrderThings(from(), {.low = ecs::test::pointFromLanding({5.0F, 0.0F}), .size = glm::dvec2(2.0, 2.0)});
+		ASSERT_EQ(things.size(), 1U);
+		const OrderThing& oak = things.front();
+		ASSERT_TRUE(executor.removeEntity(oak.point.chunk(), oak.point, kOak));
+
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		std::vector<ecs::MarkTarget> removed;
+		executor.readRemovals(cursor, [&](const assets::PlacementExecutor::RemovedEntity& entry) {
+			removed.emplace_back(ecs::placeKey(entry.point, registry.getDefNameId(entry.defName)));
+		});
+		EXPECT_EQ(removed, std::vector<ecs::MarkTarget>{oak.target});
 	}
 
 	TEST_F(OrderToolWorldTest, TheBoxBetweenTwoCornersIsTheSameWhicheverCornerComesFirst) {

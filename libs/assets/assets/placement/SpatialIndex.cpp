@@ -136,7 +136,7 @@ namespace assets {
 		m_cells[(offset.yMicrometers() / m_cellMicrometers) * static_cast<uint32_t>(m_cellsPerSide) + offset.xMicrometers() / m_cellMicrometers]
 			.push_back(entity);
 		++m_entityCount;
-		m_version.value = nextVersion();
+		membershipChanged();
 	}
 
 	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersInChunk, const std::string& defName) const {
@@ -161,7 +161,7 @@ namespace assets {
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;
-		m_version.value = nextVersion();
+		membershipChanged();
 
 		if (entities.empty()) {
 			m_cells.erase(cellIt);
@@ -200,7 +200,7 @@ namespace assets {
 	void SpatialIndex::clear() {
 		m_cells.clear();
 		m_entityCount = 0;
-		m_version.value = nextVersion();
+		membershipChanged();
 	}
 
 	std::vector<const PlacedEntity*> SpatialIndex::queryRadius(glm::dvec2 center, float radius) const {

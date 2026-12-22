@@ -1112,6 +1112,22 @@ namespace assets {
 		};
 	}
 
+	PlacementExecutor::RemovalCursor PlacementExecutor::followRemovals() {
+		m_removals.keep();
+		RemovalCursor cursor = std::make_shared<uint64_t>(m_removals.version());
+		m_removalReaders.push_back(cursor);
+		return cursor;
+	}
+
+	void PlacementExecutor::forgetReadRemovals() {
+		std::erase_if(m_removalReaders, [](const std::weak_ptr<uint64_t>& reader) { return reader.expired(); });
+		uint64_t readByAll = m_removals.version();
+		for (const std::weak_ptr<uint64_t>& reader : m_removalReaders) {
+			readByAll = std::min(readByAll, *reader.lock());
+		}
+		m_removals.forgetBefore(readByAll);
+	}
+
 	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName) {
 		auto it = m_chunkIndices.find(coord);
 		if (it == m_chunkIndices.end()) {
@@ -1135,6 +1151,7 @@ namespace assets {
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? edits.groundcover : edits.baked;
 			++counts[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
 		}
+		const uint64_t indexBefore = it->second.membershipVersion();
 		it->second.remove(storedInChunk, defName);
 		++m_indexRevision;
 		forgetEntityState(stored, defName);
@@ -1152,7 +1169,10 @@ namespace assets {
 				++drawnMarksVersion;
 			}
 		}
-		m_removals.push_back({coord, stored, defName});
+		m_removals.record(
+			{.coord = coord, .point = stored, .defName = defName, .indexBefore = indexBefore, .indexAfter = it->second.membershipVersion()}
+		);
+		forgetReadRemovals();
 		LOG_DEBUG(
 			Engine,
 			"PlacementExecutor: Removed entity %s at (%lld, %lld) mm in chunk (%d, %d)",

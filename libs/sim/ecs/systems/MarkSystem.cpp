@@ -22,6 +22,11 @@
 
 namespace ecs {
 
+	void MarkSystem::setPlacementData(assets::PlacementExecutor* placement) {
+		placementExecutor = placement;
+		removalCursor = placement != nullptr ? placement->followRemovals() : nullptr;
+	}
+
 	void MarkSystem::drawMarks() {
 		// Unwired, the changes wait, so what was marked before the placement index arrived is drawn once it has.
 		if (placementExecutor == nullptr || entries == nullptr) {
@@ -97,13 +102,7 @@ namespace ecs {
 
 	uint64_t MarkSystem::indexVersionOf(world::ChunkCoordinate chunk) const {
 		const assets::SpatialIndex* index = placementExecutor->getChunkIndex(chunk);
-		return index != nullptr ? index->version() : 0;
-	}
-
-	void MarkSystem::addCreatureMarks(std::vector<MarkTarget>& targets) const {
-		for (auto found = marks.all().lower_bound(MarkTarget{MoverKey{}}); found != marks.all().end(); ++found) {
-			targets.push_back(found->first);
-		}
+		return index != nullptr ? index->membershipVersion() : 0;
 	}
 
 	void MarkSystem::settleGone(const std::vector<MarkTarget>& unread) {
@@ -136,6 +135,21 @@ namespace ecs {
 			}
 			check(target);
 		}
+		// A thing the executor removed is looked up by its own key: the index stored the point every reader was given,
+		// the one its mark was placed at. A chunk whose index moved by these removals alone is not looked at again.
+		if (placementExecutor != nullptr) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			placementExecutor->readRemovals(removalCursor, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
+				const PlaceKey thing = placeKey(removed.point, registry.getDefNameId(removed.defName));
+				if (marks.marked(thing)) {
+					check(thing);
+				}
+				if (const auto seen = chunkVersions.find(removed.coord);
+					seen != chunkVersions.end() && seen->second == removed.indexBefore) {
+					seen->second = removed.indexAfter;
+				}
+			});
+		}
 		if (placementExecutor != nullptr && (indexSwapped || placementExecutor->indexRevision() != indexRevisionSeen)) {
 			indexRevisionSeen = placementExecutor->indexRevision();
 			const auto& byChunk = marks.placedByChunk();
@@ -161,9 +175,7 @@ namespace ecs {
 		}
 		if (const uint64_t locations = world->revisionOf<Location>(); locations != locationsSeen) {
 			locationsSeen = locations;
-			std::vector<MarkTarget> creatures;
-			addCreatureMarks(creatures);
-			for (const MarkTarget& creature : creatures) {
+			for (const auto& [creature, mark] : creatureMarks()) {
 				check(creature);
 			}
 		}
@@ -281,7 +293,6 @@ namespace ecs {
 
 	void MarkSystem::readWaits(const std::vector<MarkTarget>& unread) {
 		gatherColony();
-		gatherHeldTools();
 		const double			now = simulationSeconds(*world);
 		std::vector<MarkTarget> toRead = unread;
 
@@ -318,7 +329,9 @@ namespace ecs {
 				if (member.memory->dynamicEntityVersion != seen.sightingsVersion) {
 					seen.sightingsVersion = member.memory->dynamicEntityVersion;
 					if (!creaturesQueued) {
-						addCreatureMarks(toRead);
+						for (const auto& [creature, mark] : creatureMarks()) {
+							toRead.push_back(creature);
+						}
 						creaturesQueued = true;
 					}
 				}
@@ -332,7 +345,17 @@ namespace ecs {
 			}
 		}
 
-		// A tool the colony took up or put down reads every mark whose cut names it.
+		while (!ripening.empty() && ripening.begin()->first <= now) {
+			toRead.push_back(ripening.begin()->second);
+			ripening.erase(ripening.begin());
+		}
+
+		// A tool the colony took up or put down reads every mark whose cut names it. With no tool asked yet and no wait
+		// to read, no pack is looked in.
+		if (toolsHeld.empty() && !readAll && toRead.empty()) {
+			return;
+		}
+		gatherHeldTools();
 		std::vector<std::string> toolsChanged;
 		for (auto& [tool, held] : toolsHeld) {
 			if (const bool holds = colonyHolds(tool); holds != held) {
@@ -348,11 +371,6 @@ namespace ecs {
 					toRead.push_back(target);
 				}
 			}
-		}
-
-		while (!ripening.empty() && ripening.begin()->first <= now) {
-			toRead.push_back(ripening.begin()->second);
-			ripening.erase(ripening.begin());
 		}
 
 		std::vector<std::pair<MarkTarget, MarkWait>> waits;
@@ -379,8 +397,11 @@ namespace ecs {
 		drawMarks();
 		marks.forgetOrphans();
 		if (marks.empty()) {
-			// Nothing to keep against: the next mark is read from scratch.
+			// Nothing to keep against: the next mark is read from scratch, and what was removed meanwhile is no mark's.
 			(void)marks.takeUnread();
+			if (placementExecutor != nullptr) {
+				placementExecutor->readRemovals(removalCursor, [](const assets::PlacementExecutor::RemovedEntity& /*removed*/) {});
+			}
 			chunkVersions.clear();
 			heldBySpawned.clear();
 			membersSeen.clear();

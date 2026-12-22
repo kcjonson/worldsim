@@ -61,6 +61,7 @@
 #include "assets/AssetDefinition.h"
 
 #include <world/Biome.h>
+#include <world/ChangeLog.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -293,18 +294,33 @@ namespace assets {
 		///         getResourceCount() returns nullopt (= depleted), on later loads of its chunk too.
 		uint32_t decrementResourceCount(world::WorldPoint point, const std::string& defName, uint32_t requested);
 
-		/// One entity removeEntity took out of a chunk index, by the identity removeEntity takes.
+		/// One entity removeEntity took out of a chunk index, by the identity removeEntity takes, and the index's
+		/// membershipVersion before and after, so a reader that kept the index's version can tell this removal alone moved it.
 		struct RemovedEntity {
 			world::ChunkCoordinate coord;
-			world::WorldPoint	   point;
+			world::WorldPoint	   point; // as the index stored it, the point every reader of the index was given
 			std::string			   defName;
+			uint64_t			   indexBefore = 0;
+			uint64_t			   indexAfter = 0;
 		};
 
-		/// The entities removed since the last call (a destructive harvest felling a tree, a
-		/// depleted resource node), oldest first, and forgets them. The nav mesh holds a ring per
-		/// blocking entity and takes out just the removed ones; chunk membership alone doesn't
-		/// show an in-chunk removal. Its one reader takes them every tick, which bounds the list.
-		[[nodiscard]] std::vector<RemovedEntity> takeRemovals() { return std::exchange(m_removals, {}); }
+		/// A reader's place in the removals: the version of the log it has read up to. The executor keeps what a reader
+		/// still holding its cursor has yet to read, and forgets the rest.
+		using RemovalCursor = std::shared_ptr<uint64_t>;
+
+		/// Start reading the removals from now on (a destructive harvest felling a tree, a depleted resource node, a
+		/// site or the landing cleared). The nav mesh holds a ring per blocking entity and takes out just the removed
+		/// ones, and the mark system drops the marks on them; chunk membership alone doesn't show an in-chunk removal.
+		[[nodiscard]] RemovalCursor followRemovals();
+
+		/// Visit each removal since `cursor` last read, oldest first, and move it on. Nothing a reader follows is
+		/// dropped before it reads it.
+		template <typename Visit>
+		void readRemovals(const RemovalCursor& cursor, Visit&& visit) {
+			m_removals.forEachChangeSince(*cursor, visit);
+			*cursor = m_removals.version();
+			forgetReadRemovals();
+		}
 
 		using SubRegionCounts = std::array<uint32_t, kSubChunkCount>;
 
@@ -356,7 +372,9 @@ namespace assets {
 		// walk; none before a chunk is stored.
 		std::optional<world::WorldGrid> m_grid;
 
-		std::vector<RemovedEntity> m_removals;
+		world::ChangeLog<RemovedEntity, world::kChangeLogUnbounded> m_removals;
+		std::vector<std::weak_ptr<uint64_t>>						m_removalReaders;
+		void														forgetReadRemovals();
 
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
 

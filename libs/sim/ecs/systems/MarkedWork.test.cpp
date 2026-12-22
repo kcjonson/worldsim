@@ -15,7 +15,6 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../MarkRegistry.h"
-#include "../PlaceKeyChangeLog.h"
 #include "../ShippedConfig.test.h"
 #include "../WildAnimals.h"
 #include "../World.h"
@@ -1115,42 +1114,18 @@ namespace ecs::test {
 			world->update(0.016F);
 			world->destroyEntity(passing);
 			world->update(0.016F);
+
+			const uint64_t churned = marks->reads().goneChecks;
+			for (int quiet = 0; quiet < 3; ++quiet) {
+				world->update(0.016F);
+			}
+			EXPECT_EQ(marks->reads().goneChecks, churned) << "nothing came or went: the creature mark is not looked at";
 		}
 		EXPECT_TRUE(marks->registry().marked(MoverKey{deer}));
 		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
 		EXPECT_EQ(marks->reads().waits, before.waits);
 		EXPECT_LE(marks->reads().goneChecks - before.goneChecks, 10U) << "one look at the one creature mark per change";
-	}
-
-	// A thing taken out of one chunk's index has its mark dropped that update, looking only at the marks of that chunk.
-	TEST_F(MarkedWorkTest, AThingGoneLooksOnlyAtItsOwnChunksMarks) {
-		std::vector<glm::vec2> near;
-		std::vector<glm::vec2> far;
-		for (int index = 0; index < 5; ++index) {
-			near.emplace_back(4.0F + static_cast<float>(index), 0.0F);
-		}
-		for (int index = 0; index < 50; ++index) {
-			far.emplace_back(600.0F + static_cast<float>(index), 0.0F);
-		}
-		ASSERT_NE((kLanding + near.front()).chunk(), (kLanding + far.front()).chunk());
-		plantTrees(near);
-		plantTrees(far);
-		for (const glm::vec2& tree : near) {
-			markTree(tree);
-		}
-		for (const glm::vec2& tree : far) {
-			markTree(tree);
-		}
-		world->update(0.016F);
-		world->update(0.016F);
-		const uint64_t checked = marks->reads().goneChecks;
-
-		executor.removeEntity((kLanding + near.front()).chunk(), kLanding + near.front(), kTree);
-		world->update(0.016F);
-		EXPECT_FALSE(marks->registry().marked(keyOf(near.front())));
-		world->update(0.016F);
-		EXPECT_LE(marks->reads().goneChecks - checked, 2 * near.size()) << "the far chunk's marks were looked at";
-		EXPECT_EQ(marks->registry().size(), near.size() + far.size() - 1);
+		EXPECT_GT(marks->reads().goneChecks, before.goneChecks) << "an entity gone may have been the creature: it is looked at";
 	}
 
 	// A chunk that unloads says nothing of what stands in it: the mark on a thing there stays, its goal with it, and is
@@ -1474,6 +1449,46 @@ namespace ecs::test {
 		marks->setPlacementData(&executor);
 		marks->drawMarks();
 		EXPECT_EQ(index->find(signInChunk(), kSignTree)->templateId, marked) << "the change waited";
+	}
+
+	// Marking a thing, taking its mark off, drawing either, or felling a thing looks at that thing's mark alone, however
+	// many marks share its chunk: a drawn mark changes no index's set of things, and a removal names the thing it took.
+	TEST_F(MarkedWorkTest, AMarkOrAFellLooksOnlyAtItsOwnMark) {
+		const test_support::TempFolder temporary("marked-work-one-look");
+		registerSignTree(temporary.path());
+		std::vector<glm::vec2> trees;
+		for (int index = 0; index < 50; ++index) {
+			trees.emplace_back(4.0437F + static_cast<float>(index), 0.0371F);
+		}
+		plantTrees(trees, kSignTree);
+		for (std::size_t index = 1; index < trees.size(); ++index) {
+			markTree(trees[index], "chop", kSignTree);
+		}
+		world->update(0.016F);
+		world->update(0.016F);
+		const auto goneChecksSince = [&](uint64_t before) {
+			return marks->reads().goneChecks - before;
+		};
+
+		uint64_t checked = marks->reads().goneChecks;
+		markTree(trees.front(), "chop", kSignTree);
+		world->update(0.016F);
+		world->update(0.016F);
+		EXPECT_EQ(goneChecksSince(checked), 1U) << "its own look when placed; drawing it marked looks at no other";
+
+		checked = marks->reads().goneChecks;
+		ASSERT_TRUE(marks->registry().unmark(keyOf(trees.front(), kSignTree)));
+		world->update(0.016F);
+		world->update(0.016F);
+		EXPECT_EQ(goneChecksSince(checked), 0U) << "drawing it unmarked looks at none";
+
+		checked = marks->reads().goneChecks;
+		executor.removeEntity((kLanding + trees[1]).chunk(), kLanding + trees[1], kSignTree);
+		world->update(0.016F);
+		EXPECT_FALSE(marks->registry().marked(keyOf(trees[1], kSignTree))) << "its mark goes the update it is felled";
+		world->update(0.016F);
+		EXPECT_EQ(goneChecksSince(checked), 1U) << "the felled thing's own mark alone";
+		EXPECT_EQ(marks->registry().size(), trees.size() - 2);
 	}
 
 } // namespace ecs::test

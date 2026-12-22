@@ -981,9 +981,7 @@ namespace ecs {
 
 	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor) {
 		placement = executor;
-		if (executor != nullptr) {
-			static_cast<void>(executor->takeRemovals());
-		}
+		removalCursor = executor != nullptr ? executor->followRemovals() : nullptr;
 	}
 
 	void NavigationSystem::setConstructionWorld(const construction::ConstructionWorld* world) {
@@ -1662,7 +1660,7 @@ namespace ecs {
 		if (placement == nullptr) {
 			return;
 		}
-		for (const assets::PlacementExecutor::RemovedEntity& entry : placement->takeRemovals()) {
+		placement->readRemovals(removalCursor, [this](const assets::PlacementExecutor::RemovedEntity& entry) {
 			const world::WorldPoint at = entry.point;
 			const ObstacleKey		key{at.chunk(), at, entry.defName};
 			if (const auto it = obstacleInMesh.find(key); it != obstacleInMesh.end()) {
@@ -1671,7 +1669,7 @@ namespace ecs {
 				detailRemovals.push_back(it->second);
 				obstacleInMesh.erase(it);
 			}
-		}
+		});
 	}
 
 	namespace {

@@ -523,6 +523,26 @@ namespace ecs::test {
 		EXPECT_FALSE(treeStands(trees[1]));
 	}
 
+	// A site's mark is on the point its scan found the thing at, the one the index stored, and the thing's removal names
+	// that point: the same place key wherever in its 0.1 m cell the thing stands.
+	TEST_F(FootprintClearingTest, ASitesMarkAndItsThingsRemovalShareAPlaceKey) {
+		const glm::vec2 tree{2.0437F, 2.9629F};
+		plantTrees({tree});
+		createColonist({1.0F, 1.0F}, {});
+		ASSERT_TRUE(runUntil([&] { return siteMarkGoals() == 1U; })) << "precondition: the site marks the tree";
+		const auto marked =
+			std::ranges::find_if(marks->registry().all(), [](const auto& entry) { return entry.second.owner() == MarkOwner::Region; });
+		ASSERT_NE(marked, marks->registry().all().end());
+
+		const assets::PlacementExecutor::RemovalCursor cursor = executor.followRemovals();
+		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree));
+		std::vector<MarkTarget> removed;
+		executor.readRemovals(cursor, [&](const assets::PlacementExecutor::RemovedEntity& entry) {
+			removed.emplace_back(placeKey(entry.point, assets::AssetRegistry::Get().getDefNameId(entry.defName)));
+		});
+		EXPECT_EQ(removed, std::vector<MarkTarget>{marked->first});
+	}
+
 	// The first tree in the index is one the colonist has never seen. A tree he does know, in the same footprint, must
 	// not hide behind it: he clears that one (discovery gating still holds for the first).
 	TEST_F(FootprintClearingTest, AKnownMarkIsClearedWhileAnUnknownOneStands) {
