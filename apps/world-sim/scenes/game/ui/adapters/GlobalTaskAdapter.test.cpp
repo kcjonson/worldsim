@@ -6,6 +6,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ClaimIndex.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
@@ -16,6 +17,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -167,6 +169,157 @@ namespace world_sim::adapters {
 
 		EXPECT_TRUE(panel().empty());
 		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
+	}
+
+	// A cut for Wood in a colony whose one member knows a tree that needs an axe.
+	class GlobalTaskAdapterCutTest : public GlobalTaskAdapterTest {
+	  protected:
+		void SetUp() override {
+			GlobalTaskAdapterTest::SetUp();
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition woodItem;
+			woodItem.defName = "Test_TaskWood";
+			woodItem.label = "Wood";
+			woodItem.category = assets::ItemCategory::RawMaterial;
+			woodItem.itemProperties = assets::ItemProperties{};
+			registry.registerTestDefinition(std::move(woodItem));
+			wood = registry.getDefNameId("Test_TaskWood");
+			assets::AssetDefinition tree;
+			tree.defName = "Test_TaskTree";
+			tree.capabilities.harvestable = assets::HarvestableCapability{};
+			tree.capabilities.harvestable->yieldDefName = "Test_TaskWood";
+			tree.capabilities.harvestable->requiredToolType = "Axe";
+			registry.registerTestDefinition(std::move(tree));
+			assets::AssetDefinition axe;
+			axe.defName = "Test_TaskAxe";
+			axe.toolType = "Axe";
+			axe.category = assets::ItemCategory::Tool;
+			axe.itemProperties = assets::ItemProperties{};
+			registry.registerTestDefinition(std::move(axe));
+
+			colonist = world.createEntity();
+			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
+			world.addComponent<ecs::Task>(colonist, ecs::Task{});
+			world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+			const uint32_t treeId = registry.getDefNameId("Test_TaskTree");
+			world.addComponent<ecs::Memory>(colonist).rememberWorldEntity(
+				ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}), treeId, registry.getCapabilityMask(treeId)
+			);
+			ecs::joinColony(world, colonist);
+		}
+		void TearDown() override {
+			assets::AssetRegistry::Get().clearDefinitions();
+			GlobalTaskAdapterTest::TearDown();
+		}
+
+		void giveAxe() { ASSERT_EQ(world.getComponent<ecs::Inventory>(colonist)->addItem("Test_TaskAxe", 1), 1U); }
+
+		/// `destination`'s root goal of `type`, wanting Wood, and its cut, as `owner` raises them. Returns the root.
+		uint64_t rootWithCut(ecs::GoalOwner owner, ecs::GoalType type, ecs::EntityID destination) {
+			ecs::GoalTask root;
+			root.type = type;
+			root.owner = owner;
+			root.destinationEntity = destination;
+			root.acceptedDefNameIds = {wood};
+			const uint64_t rootId = ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
+			ecs::GoalTask  cut;
+			cut.type = ecs::GoalType::Harvest;
+			cut.owner = owner;
+			cut.destinationEntity = destination;
+			cut.acceptedDefNameIds = {wood};
+			cut.yieldDefNameId = wood;
+			cut.parentGoalId = rootId;
+			ecs::GoalTaskRegistry::Get().createGoal(std::move(cut));
+			return rootId;
+		}
+
+		uint32_t	  wood = 0;
+		ecs::EntityID colonist = ecs::kInvalidEntity;
+	};
+
+	// No colonist was offered the cut, so the row is there only to say what it waits on; no colonist's own tab lists it.
+	TEST_F(GlobalTaskAdapterCutTest, AStockingCutNobodyHoldsTheToolForReadsBlocked) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(container).setRule(
+			{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+
+		auto rows = panel();
+		ASSERT_EQ(rows.size(), 1U);
+		EXPECT_EQ(rows[0].description, "Cut for Wood");
+		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
+		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 10");
+		EXPECT_TRUE(rows[0].isBlocked);
+		EXPECT_FALSE(rows[0].isUnassigned);
+		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
+
+		// Wood on its way counts against the cut, and once it is all coming there is nothing to cut.
+		const auto bring = [&](uint32_t quantity) {
+			const ecs::EntityID carrier = world.createEntity();
+			ecs::Task			task;
+			ASSERT_TRUE(task.claims.push(ecs::Claim::inFlight(root, wood, quantity)));
+			world.addComponent<ecs::Colonist>(carrier, ecs::Colonist{.name = "Idris"});
+			world.addComponent<ecs::Task>(carrier, std::move(task));
+		};
+		bring(4);
+		rows = panel();
+		ASSERT_EQ(rows.size(), 1U);
+		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 6, 4 on the way");
+		bring(6);
+		EXPECT_TRUE(panel().empty());
+	}
+
+	TEST_F(GlobalTaskAdapterCutTest, TakingTheToolUpUnblocksTheCutAtTheNextRefresh) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(container).setRule(
+			{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+		ASSERT_EQ(panel().size(), 1U);
+		giveAxe();
+		EXPECT_TRUE(panel().empty()) << "no goal system has polled, and no colonist has been offered the cut yet";
+	}
+
+	// Nothing is offered toward a storage container with nowhere to stand, so its cut is no row, axe or no axe.
+	TEST_F(GlobalTaskAdapterCutTest, AStockingCutWithNowhereToStandIsNotListedWithOrWithoutTheTool) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(container).setRule(
+			{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		auto&		   goals = ecs::GoalTaskRegistry::Get();
+		const uint64_t root = rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+		const uint64_t cut = goals.getChildGoals(root).front()->id;
+		for (const uint64_t goal : {root, cut}) {
+			goals.updateGoal(goal, [](ecs::GoalTask& blocked) { blocked.status = ecs::GoalStatus::NowhereToStand; });
+		}
+		EXPECT_TRUE(panel().empty()) << "no axe";
+		giveAxe();
+		EXPECT_TRUE(panel().empty()) << "an axe";
+	}
+
+	// A construction site's cut is open whatever the colony holds (WOR-1548).
+	TEST_F(GlobalTaskAdapterCutTest, AConstructionSitesCutNobodyHoldsTheToolForReadsBlocked) {
+		const ecs::EntityID		site = world.createEntity();
+		ecs::StructureBlueprint blueprint;
+		blueprint.required = {{"Test_TaskWood", 8}};
+		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
+		rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
+
+		auto rows = panel();
+		ASSERT_EQ(rows.size(), 2U) << "the cut and the build";
+		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
+		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 8");
+		EXPECT_EQ(rows[1].status, "Needs materials");
+
+		giveAxe();
+		rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_NE(rows[0].status, "Blocked: needs a tool");
+		EXPECT_FALSE(rows[0].isBlocked);
 	}
 
 	namespace {
