@@ -412,11 +412,11 @@ TEST(LandingSiteResolution, PickBesideLakeResolvesToItsShore) {
 TEST(LandingSiteJoinLine, APickInTheMarginOrPastTheLineIsRefused) {
     auto               world = grasslandWorld(GrasslandBlock{.landLatDeg = 70.0});
     const SheetMapping sheet = SheetMapping::mainSheet(world->derived.planetRadiusMeters, kMainSheetWidth);
-    ASSERT_EQ(static_cast<int>(std::floor(sheet.toSheet({-60.0, 0.0}).y / 512.0)), kMainSheetRowsEachWay);
+    ASSERT_EQ(static_cast<int>(std::floor(sheet.toSheet({60.0, 0.0}).y / 512.0)), kMainSheetRowsEachWay);
     const double firstRefusedMeters = (kMainSheetRowsEachWay - kJoinLineMarginRows) * 512.0;
     for (const double north : {1.0, -1.0}) {
-        const LatLon inside = sheet.toLatLon(1000.0, -north * (firstRefusedMeters - 1.0));
-        const LatLon margin = sheet.toLatLon(1000.0, -north * (firstRefusedMeters + 1.0));
+        const LatLon inside = sheet.toLatLon(1000.0, north * (firstRefusedMeters - 1.0));
+        const LatLon margin = sheet.toLatLon(1000.0, north * (firstRefusedMeters + 1.0));
         ASSERT_FALSE(isWaterTile(*world, world->grid->fromLatLon(margin.latDeg, margin.lonDeg)));
 
         EXPECT_FALSE(resolveLandingSite(world, grasslandProvisions(), sheet, inside).refused) << north;
@@ -458,8 +458,8 @@ TEST(LandingSiteJoinLine, ALakeAnchorInTheMarginIsPassedOver) {
     std::optional<SheetMapping> narrow;
     for (int chunks = 1; chunks < 4096 && !narrow; ++chunks) {
         const SheetMapping candidate = SheetMapping::mainSheet(radius, chunks * 512.0);
-        const double       rowsEachWay = std::floor(candidate.toSheet({-60.0, 0.0}).y / 512.0);
-        const double       firstRefusedLatDeg = candidate.toLatLon(0.0, -(rowsEachWay - kJoinLineMarginRows) * 512.0).latDeg;
+        const double       rowsEachWay = std::floor(candidate.toSheet({60.0, 0.0}).y / 512.0);
+        const double       firstRefusedLatDeg = candidate.toLatLon(0.0, (rowsEachWay - kJoinLineMarginRows) * 512.0).latDeg;
         if (firstRefusedLatDeg > pick.latDeg + 0.1 && firstRefusedLatDeg < onEarthSheet.origin.latDeg - 0.1) narrow.emplace(candidate);
     }
     ASSERT_TRUE(narrow.has_value());

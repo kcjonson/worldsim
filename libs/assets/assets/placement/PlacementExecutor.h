@@ -140,11 +140,11 @@ namespace assets {
 		/// the border, and those must be the ones the neighbour places.
 		std::function<world::Biome(int32_t columnSteps, int32_t rowSteps, uint16_t localX, uint16_t localY)> neighborBiome;
 
-		/// Whether a spot, in metres from the chunk's north-west corner, is in water, from the chunk's terrain polygons
+		/// Whether a spot, in metres from the chunk's south-west corner, is in water, from the chunk's terrain polygons
 		/// (terrain-polygons-architecture.md D1), which are in the chunk's frame.
 		std::function<bool(glm::dvec2 metersInChunk)> isWater;
 
-		/// The land surface painted at a spot in the chunk square, in metres from its north-west corner:
+		/// The land surface painted at a spot in the chunk square, in metres from its south-west corner:
 		/// the ground shader's field (SurfaceField, D16), so what grows on a spot is
 		/// what is drawn there. Never Water; isWater answers that.
 		std::function<world::Surface(glm::dvec2 metersInChunk)> landSurface;
@@ -244,7 +244,7 @@ namespace assets {
 		/// chunk's in its index's order. Valid until an index changes.
 		[[nodiscard]] std::vector<PlacedHit> placedNear(world::WorldPoint center, float radius) const;
 
-		/// The placed entities in the box with low corner `low` and `size` metres east and south, edges included,
+		/// The placed entities in the box with low corner `low` and `size` metres east and north, edges included,
 		/// chunk by chunk from WorldGrid::chunksCovering on the grid the chunks were placed on, each chunk's in its
 		/// index's order.
 		[[nodiscard]] std::vector<PlacedHit> placedIn(world::WorldPoint low, glm::vec2 size) const;

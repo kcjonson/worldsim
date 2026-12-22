@@ -26,7 +26,7 @@ namespace world_sim {
 
 		std::string notACoordinate(std::string_view text) {
 			return "'" + std::string(text) +
-				   "' is not a coordinate: give <east>,<south> in metres, optionally followed by @ and an anchor (landing, "
+				   "' is not a coordinate: give <east>,<north> in metres, optionally followed by @ and an anchor (landing, "
 				   "chunk:<sheet>,<column>,<row>, latlon:<latitude>,<longitude>, entity:<id>)";
 		}
 
@@ -77,11 +77,11 @@ namespace world_sim {
 				return std::nullopt;
 			}
 			const std::optional<double> east = parseNumber(parts[0]);
-			const std::optional<double> south = parseNumber(parts[1]);
-			if (!east || !south) {
+			const std::optional<double> north = parseNumber(parts[1]);
+			if (!east || !north) {
 				return std::nullopt;
 			}
-			return glm::dvec2(*east, *south);
+			return glm::dvec2(*east, *north);
 		}
 
 		const char* sheetName(world::Sheet sheet) {
@@ -301,8 +301,8 @@ namespace world_sim {
 		return activeLanding != nullptr ? activeLanding->landing : world::WorldPoint{};
 	}
 
-	world::WorldPoint devPointFromLanding(glm::dvec2 eastSouthMeters) {
-		return devLandingPoint() + eastSouthMeters;
+	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters) {
+		return devLandingPoint() + eastNorthMeters;
 	}
 
 	glm::dvec2 devMetersFromLanding(world::WorldPoint point) {

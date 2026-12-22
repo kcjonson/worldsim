@@ -145,7 +145,7 @@ namespace {
 
 	gnav::PatchableMesh makeMesh() { return gnav::PatchableMesh{}; }
 
-	// The box `size` metres east and south of `lo`.
+	// The box `size` metres east and north of `lo`.
 	gnav::NavInputPolygon box(world::WorldPoint lo, glm::dvec2 size, bool blocked, std::int64_t provenance) {
 		return {{nav::sheetMillimeters(lo), nav::sheetMillimeters(lo + glm::dvec2(size.x, 0.0)), nav::sheetMillimeters(lo + size),
 				 nav::sheetMillimeters(lo + glm::dvec2(0.0, size.y))},

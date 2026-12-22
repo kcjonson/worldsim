@@ -270,7 +270,7 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
     const double anchorX = std::floor(pa.x);
     const double anchorY = std::floor(pa.y);
     const double shiftX = wholeMetersToCopyNear(anchorX, static_cast<double>(frame.eastMeters), mapping.widthMeters(), 0.5 * (minX + maxX));
-    const double shiftY = anchorY - static_cast<double>(frame.southMeters);
+    const double shiftY = anchorY - static_cast<double>(frame.northMeters);
     pb = {(pa.x - anchorX) + mapping.wrapEast(pb.x - pa.x), pb.y - anchorY};
     pa = {pa.x - anchorX, pa.y - anchorY};
     minX -= shiftX;
@@ -526,9 +526,9 @@ void RiverNetwork2D::emitSegment(TileId tile, double minX, double minY, double m
 void RiverNetwork2D::gatherSegments(double minX, double minY, double maxX, double maxY,
                                     std::vector<Segment>& out, GatherFrame frame) const {
     const auto east = static_cast<double>(frame.eastMeters);
-    const auto south = static_cast<double>(frame.southMeters);
+    const auto north = static_cast<double>(frame.northMeters);
     std::vector<TileId> tiles;
-    collectRiverTiles(minX + east, minY + south, maxX + east, maxY + south, tiles);
+    collectRiverTiles(minX + east, minY + north, maxX + east, maxY + north, tiles);
     for (TileId t : tiles) emitSegment(t, minX, minY, maxX, maxY, frame, out);
 }
 

@@ -42,13 +42,13 @@ namespace assets {
 			return std::nullopt;
 		}
 		const std::optional<uint32_t> east = micrometersOf(metersInChunk.x);
-		const std::optional<uint32_t> south = micrometersOf(metersInChunk.y);
-		if (!east || !south) {
+		const std::optional<uint32_t> north = micrometersOf(metersInChunk.y);
+		if (!east || !north) {
 			return std::nullopt;
 		}
 		ChunkOffset offset;
 		offset.x = *east;
-		offset.y = *south;
+		offset.y = *north;
 		return offset;
 	}
 
@@ -70,7 +70,7 @@ namespace assets {
 		const glm::dvec2			 inPointChunk = point.metersInChunk();
 		std::int64_t				 east = static_cast<std::int64_t>(pointChunk.column() - chunk.column()) * nanometers::kPerChunk +
 							nanometers::fromMeters(inPointChunk.x);
-		const std::int64_t south = static_cast<std::int64_t>(pointChunk.row() - chunk.row()) * nanometers::kPerChunk +
+		const std::int64_t north = static_cast<std::int64_t>(pointChunk.row() - chunk.row()) * nanometers::kPerChunk +
 								   nanometers::fromMeters(inPointChunk.y);
 		// The short way round, the rule world::offsetExact keeps
 		const std::int64_t width = grid.widthNanometers();
@@ -78,7 +78,7 @@ namespace assets {
 		if (east > width / 2) {
 			east -= width;
 		}
-		return {nanometers::toMeters(east), nanometers::toMeters(south)};
+		return {nanometers::toMeters(east), nanometers::toMeters(north)};
 	}
 
 	world::WorldPoint PlacedEntity::point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const {

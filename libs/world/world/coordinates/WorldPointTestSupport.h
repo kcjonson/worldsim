@@ -32,7 +32,7 @@ namespace world::test {
 		return WorldGrid::planet(worldgen::kEarthRadiusMeters).value();
 	}
 
-	// The north-west corner of a chunk, on the main sheet by default.
+	// The south-west corner of a chunk, on the main sheet by default.
 	inline WorldPoint origin(ChunkCoordinate chunk = {}) {
 		return WorldPoint(chunk, glm::dvec2(0.0));
 	}
@@ -40,7 +40,7 @@ namespace world::test {
 	struct TestPoints {
 		WorldPoint origin;
 
-		WorldPoint operator()(double eastMeters, double southMeters) const { return origin + glm::dvec2(eastMeters, southMeters); }
+		WorldPoint operator()(double eastMeters, double northMeters) const { return origin + glm::dvec2(eastMeters, northMeters); }
 	};
 
 } // namespace world::test

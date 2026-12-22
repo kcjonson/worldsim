@@ -9,7 +9,7 @@ Colonists reveal the ground: bright in sight, tinted once seen, black never seen
 
 ## Setup
 
-Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest, the drop at (37, -5) (`/api/state?what=landing`), east of a river. Teleport Bob to (-23, -29) before step 1 (`/api/dev/teleport?colonist=<id>&to=-23,-29`): every place he walks to below is round there, west of the river and north of the creek. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1.2 m square and centred on the spawn point, the tall opaque body; the spawn goes by the placement rules, so its whole square must be clear buildable ground). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible). To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
+Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest, the drop at (-23, -29) (`/api/state?what=landing`), with a river about 28 m to the south and east. Every place Bob walks to below is north of it, in the forest. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1.2 m square and centred on the spawn point, the tall opaque body; the spawn goes by the placement rules, so its whole square must be clear buildable ground). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible). To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
 
 ---
 
@@ -21,7 +21,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 4. Jump 250 m out (all black) and click where a tree stands: nothing is selected.
 5. Select Bob and click Draft once: his panel says Controlled.
 6. Zoom 3 on him: his bright area's edge is a soft fade, no hard line.
-7. Jump to (-23, 117), 146 m south of where he starts, at zoom 1: the tint fades into the black, and the black is solid.
+7. Jump to (-23, 117), 146 m south of the drop, at zoom 1: the tint fades into the black, and the black is solid.
 8. Press V on Bob: the green rim sits closer to him where trees are dense than where they thin. Press V again.
 9. Zoom 12 behind a trunk near him: a faint short triangle behind it, longer behind a thick oak, none reaching the rim.
 10. Order him to (-29.6, -67.9): he walks there.
@@ -30,15 +30,15 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 13. Read `sightBodies`: none of Bob's bodies is the BigRock, and every trunk is `soft`.
 14. Order him to (-29.6, -61.2), past the rock: he walks round it.
 15. Order him back to (-29.6, -67.9): he walks round it again.
-16. Spawn a `TestTallBox` at (-34.1, -66.9), 4.5 m west of him: the answer's `entities` holds one id; note it.
+16. Spawn a `TestTallBox` at (-33.6, -67.9), 4 m west of him: the answer's `entities` holds one id; note it.
 17. Read `sightBodies`: the box is `opaque`, about 1700 mm across, and a full shadow runs from it to his rim, soft-sided.
-18. Read `visibility?x=-37&y=-66.3`, behind the box: `visible` is false.
-19. Read `ground` at (-34.1, -66.9), the footprint's middle and the spawn point: `valid` is false.
+18. Read `visibility?x=-37&y=-67.9`, behind the box: `visible` is false.
+19. Read `ground` at (-33.6, -67.9), the footprint's middle and the spawn point: `valid` is false.
 20. Order him to (-32, -73.2), then to (-24, -73.2): the box's shadow turns, its soft side sliding with no jump.
 21. Watch behind him on that walk: the tinted area never shrinks.
-22. Order him to (-37, -65.4), past the box on a straight line through it: he walks round its north face.
+22. Order him to (-37, -65.4), past the box on a straight line through it: he walks round its south face.
 23. `kill?colonist=<the box's id>`: its shadow and its body are gone.
-24. Read `ground` at (-34.1, -66.9): `valid` is true.
+24. Read `ground` at (-33.6, -67.9): `valid` is true.
 25. Order him to (-20, -64.7): he walks there.
 26. Spawn a colonist at (-20.5, -63.2), among the trees beside Bob: no trunk's triangle darkens ground the other colonist sees.
 27. Remove her: her bright area goes, and his stays.
@@ -55,10 +55,10 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 38. Order Bob to (-22, -62.2), out the door and past the room's south-west corner: the room's shadow swings round the corner with no jump.
 39. Order him to (-315, -62) and twice more west into the black: the tint's edge sits just outside his bright rim, no dark band between.
 40. Set 10x, order him west into the black twice more, set 1x: the tint's edge sits within a few metres of his rim.
-41. Teleport him to (-23, -29), press B, click Crafting Area, and hover tinted ground at zoom 6: the ghost reads valid.
+41. Teleport him to (-20, -32), press B, click Crafting Area, and hover tinted ground at zoom 6: the ghost reads valid.
 42. Click: a crafting area is placed, and the tool closes.
 43. Jump 250 m north into the black, press B, click Crafting Area again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
-44. Right-click the black 100 m west of his seen ground (north of him is across the river): a marker at the edge, and Bob walks there and stops.
+44. Right-click the black 100 m north of the edge: a marker at the edge, and Bob walks there and stops.
 45. As he arrives: a bright disc opens past the old edge.
 46. Right-click the black again: he walks on to the new edge.
 47. Turn reveal on: no black, no tint.
@@ -66,7 +66,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 49. Turn reveal off: black and tint return, the ground he opened still tinted.
 50. Jump the camera east 300 m at a time to 2.4 km: the Chunks readout never rises, and falls.
 51. Teleport Bob to (242, 10) and wait a second: (257, 10) reads seen and visible, (274, 10) neither.
-52. Teleport him to (-23, -29) and view (271, 10) at zoom 6: trees past the chunk border at x 275 drawn over the seen edge.
+52. Teleport him to (-20, -32) and view (271, 10) at zoom 6: trees past the chunk border at x 275 drawn over the seen edge.
 53. Jump 4 km east and back: the same picture.
 54. Build a wall from (-14, -35) to (-14, -29), 6 m east of Bob, and zoom 20 on it: the tint starts at its west face.
 55. Look at its top: an even mid brown.

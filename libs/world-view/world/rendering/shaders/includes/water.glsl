@@ -103,7 +103,7 @@ const int kWaterKindWetland = 2;
 // corner falls on it, drift included, and the shader steps in floats from there.
 uniform ivec4 u_waterNoiseCell[14];		// xy the octave's cell at the chunk's corner, zw its step once round a wrapping sheet (0 none)
 uniform vec2  u_waterNoiseFraction[14];	// how far into that cell
-uniform vec2  u_waterNoiseCellsPerMeter[6]; // east, south
+uniform vec2  u_waterNoiseCellsPerMeter[6]; // east, north
 
 const int kWaterWobble	= 0;
 const int kWaterAlong	= 1;

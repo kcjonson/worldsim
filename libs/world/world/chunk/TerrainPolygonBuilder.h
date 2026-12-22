@@ -20,7 +20,7 @@
 // emit thalwegs and mark point-bar tiles (D12). Last, the rings are indexed for
 // TerrainPolygonQuery and walked for shore points (D11).
 //
-// It works in the chunk's frame, millimetres from the chunk's north-west corner
+// It works in the chunk's frame, millimetres from the chunk's south-west corner
 // (world-coordinates.md section 4), and hands the set out in it, as the chunk
 // holds it. Everything is a pure function of the place, the tiles, the gathered
 // segments and ponds, and the world seed: the noise reads the sheet point a
@@ -63,7 +63,7 @@ class TerrainPolygonBuilder {
 	using ExtendedTileFn = std::function<const TileData&(int32_t ex, int32_t ey)>;
 
 	/// isBiomeWater of tile (tx, ty) in the chunk's frame, the tile covering
-	/// [tx, tx + 1) m x [ty, ty + 1) m from the chunk's north-west corner: the
+	/// [tx, tx + 1) m x [ty, ty + 1) m from the chunk's south-west corner: the
 	/// chunk's own tiles are 0 up to kChunkSize. Must agree with ExtendedTileFn
 	/// over the extended region and answer for every tile within
 	/// kBiomeWaterReachM of the chunk square: river mouths are found by
