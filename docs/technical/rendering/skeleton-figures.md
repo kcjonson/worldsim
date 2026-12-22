@@ -682,11 +682,10 @@ Drives on one channel add. `side` is `left`, `right`, `both` (the default), or `
     <drive channel="arm.swing" offset="2"/> <drive channel="arm.bend" offset="8"/> <drive channel="arm.out" offset="16" perGirth="6"/>
   </clip>
 
-  <!-- Seated. The root height and the shin angle come from the seat (5.3). -->
+  <!-- Seated. The root height and each leg's angles come from the seat (5.3); the item's use pose puts his hips. -->
   <clip name="sit" period="5" seated="true">
     <drive channel="lean" offset="-6"/>
     <drive channel="headPitch" offset="4"/>
-    <drive channel="rootForward" offset="-0.03"/>
     <drive channel="leg.swing" offset="84"/> <drive channel="leg.out" offset="20"/>
     <drive channel="arm.swing" offset="18"/> <drive channel="arm.bend" offset="52"/> <drive channel="arm.out" offset="6" perGirth="8"/>
   </clip>
@@ -703,7 +702,7 @@ Drives on one channel add. `side` is `left`, `right`, `both` (the default), or `
 </Clips>
 ```
 
-Clip attributes: `stride` or `period` as today (`stride` now in leg lengths: the first two bones of a limb on the root); `lying`, `seated`, `hands` tell the runtime which pins and reach exceptions apply (5.3); `expression` names a face the clip forces. A drive's `side` goes on a limb's channel only, `power` on a `halfsine` only, and a clip file must have `stand`. Stage 1 reads `lying` and `hands="pinned"`; `seated` and `hands="holding"` are read from stages 4 and 7. The breath in `sleep` is not written yet: the clip is a held pose.
+Clip attributes: `stride` or `period` as today (`stride` now in leg lengths: the first two bones of a limb on the root); `lying`, `seated`, `hands` tell the runtime which pins and reach exceptions apply (5.3); `expression` names a face the clip forces. A drive's `side` goes on a limb's channel only, `power` on a `halfsine` only, and a clip file must have `stand`. Stage 1 reads `lying` and `hands="pinned"`; `seated` is read from stage 4 and `hands="holding"` from stage 7. A clip is `lying` or `seated`, not both, and a body with a seated clip names a value `thighTop`. The breath in `sleep` is not written yet: the clip is a held pose.
 
 Where the numbers come from: `stand`, `sleep`, `sit`, and the leg and trunk rows of `workAtSurface` and `carry` are the approved poses. The `carry` rows above are the approved walk's (`max(0, cos(p + 0.55)) ^ 1.4` with the phase turned into cycles), 0.6 m a cycle, to be brought to the new walk in stage 7.
 
@@ -717,7 +716,7 @@ How today's names map:
 | `sleeping.xml:27`, `oversleep.xml:40,43`, `SleepingSpot.xml:38`, `StrawBed.xml:68` | `sleep` | `sleep` |
 | moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both hands hold one thing |
 | nothing | (rest pose, instanced) | `stand` |
-| the Wooden Chair (stage 4) | `sit` | `sit` |
+| the Wooden Chair (`Chair.xml`) | `sit` | `sit` |
 
 ### 4.10 Moods as postures
 
@@ -797,7 +796,7 @@ One-hand items (a tool, a berry) are not drawn in this design.
 <usePose motion="sleep" x="-0.6" y="0" facing="-90"/>
 
 <!-- Wooden Chair: he sits on the seat, facing the chair's front. -->
-<usePose motion="sit" x="0" y="0.03" on="seat"/>
+<usePose motion="sit" x="0" y="0.06" facing="0" on="seat"/>
 
 <!-- Workbench: he faces the bench from its use area at the middle of its front, his hands on the worktop. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
@@ -902,7 +901,7 @@ Honest joints, in the figure frame before turning, from the channel values. With
 
 **Pins** set true positions before the reach rule:
 
-- **Seated** (`seated="true"` and a `restsOn`): `rootHeight = top + thighTop + 0.03`. The knee's height is `kneeZ = rootHeight - 0.02 - thigh * cos(leg.swing)`. The shin swings back under the seat by `back = acos(clamp((kneeZ - 0.14) / shin, -1, 1))`, so `leg.bend = leg.swing + back`.
+- **Seated** (`seated="true"`): `rootHeight = top + thighTop + 0.03`, with `top` the top of what he rests on (0 with nothing). Each leg is then solved so its foot is on the ground (`seatedLeg`), whatever the body: with `hip` the hip joint's height, `thigh` and `shin` the bones' lengths down the swing's plane (a bone held out to the side is that much shorter there), and `flatKnee = footClearance + shin + sole` the height of a knee over a foot standing flat, the clip's thigh angle from straight down is kept where its knee is at or under `flatKnee`, and the shin then slants forward from the knee by `acos((kneeZ - footClearance) / shin)` until the heel is down. That is a long-legged body on a low seat: his feet are out in front of him. Where the clip's knee would be over `flatKnee` (a short body, a high seat) the thigh slopes down to `acos((hip - flatKnee) / thigh)` and the shin hangs straight under the knee. The shin is not tucked back under the seat: the seat's legs and rails are there, and from this view a tucked shin is hidden by the thigh.
 - **Lying** (`lying="true"`): `rootHeight = top + backDepth + 0.012` (top 0 on the ground). The figure is placed so the head's centre lies over the pose's point: the hips are `spine + neckLength` from it, on the side the figure faces.
 - **Hands on a surface** (`hands="pinned"` and a hand surface): each arm is a two-bone reach in the spine's plane from the shoulder to the hand target `(side * 0.15, forward, surface + 0.03 - rootHeight)`, with bone lengths `upperArm` and `forearm + 0.6 * hand`, the reach clamped to 0.999 of their sum. With `d` the target from the shoulder, `forward = d . F`, `down = -d . U`, `reach = min(hypot(forward, down), 0.999 (l1 + l2))`, `toward = atan2(forward, down)`, `alpha = acos((l1^2 + reach^2 - l2^2) / (2 l1 reach))`, `beta = acos((l2^2 + reach^2 - l1^2) / (2 l2 reach))`: `arm.swing = toward - alpha`, `arm.bend = alpha + beta`, `arm.out = -5`.
 - **The lean to a surface.** A worktop does not rise with the body and an arm grows with it by less than a shoulder does, so with the clip's lean alone most bodies' shoulders are further from the hand target than their arms are long: the reach is clamped, the arm is straight along the line from the shoulder to the target, and the hand stops short of it on that line, which is over the top and not on it. So a figure whose arms would be clamped leans from the hips until they are not (`pinnedLean`, `FigurePose.cpp`): the least lean past the clip's at which the shoulder, on its arc about the hips, is within 0.999 of the arm's length of the target, found by halving, and 45 degrees at most. The legs stay where the clip stood them: each leg's swing is given what the lean gained, since a limb swings against the spine. A body that reaches at the clip's lean keeps it. At the Workbench's 0.85 m top with the hands 0.46 m ahead, the bodies of the ranges lean between 10 and 36 degrees where the clip has 5, the tallest the most, and every one's hands are on the top.
@@ -919,7 +918,7 @@ walked from the hips outward. `share` is 0.8, with these exceptions, which stay 
 | Joint | When |
 |---|---|
 | hip from hips, shoulder from neck, toe from ankle | always |
-| knee from hip | a seated figure (or the knee ends up inside the seat board) |
+| knee from hip | a seated figure (or the knee ends up inside the seat board, and the thigh is too short to reach past the seat's front) |
 | elbow, wrist, hand | hands pinned or holding; the wrist and hand are then put back at their true positions outright |
 | every joint | a lying figure |
 
@@ -1025,12 +1024,18 @@ The Y-sorted stream stays as it is: one float key, painter order.
 - **A standing figure beside a low solid** (walking past a bed's end, standing against a carcass) is keyed just after it. The solids are the depth strips of placed parts items with height, each from its northern edge (`DepthStrip::backLocalY`) to its key, and the things drawn from one sprite about the middle of their ground that a colonist can stand in, each over the lower half of its sprite: loose piles, and any still thing with no footprint (a berry bush set down in the world). Such a sprite is keyed at its lower edge, so without the rule a colonist picking a bush from its side is drawn under it though he stands nearer the viewer than its middle. A thing with a footprint (a tree, a rock) is keyed at the footprint's lower edge and is not one of these solids: its sprite reaches far past its foot, and a figure passing its trunk would switch sides of the whole canopy as his arms swung over the trunk's columns. A creature is not one either; two movers order by their keys. When the figure's origin `y` lies between a solid's northern edge and its key, and the figure's mesh reaches into the solid's columns (`FigureMesh::minX`, `maxX`), his key is the next float after the solid's (`assets::figureKeyBeside` over the frame's `GroundSpan`s, applied by `FigureDrawing::finish` once every entity is recorded). He stands on the ground the solid's key would otherwise put in front of him, so an arm or a foot over its columns is not cut off by it. A figure whose origin is north of the solid keeps his own key and is covered by it; one south of its key already draws after it.
 - **A lying figure** on the ground is keyed at the largest ground `y` of its joints.
 - **A figure resting on an item** (a bed) is keyed just after the item's front-most depth strip, at any turn: of two solids one above the other, the higher is nearer the viewer. This is the rule from the `kj/pose-height` branch (`restingDrawKey`), kept. A bed's cover is part of his mesh (5.16), so it is drawn at that key with him, after the whole bed.
-- **A figure seated in an item** cannot be one record: at most turns part of the chair is behind him and part in front. He is cut into **slices**. The item's strips are already in key order. Each strip is given proxies from the item's parts that fall in it (a grid of spheres 0.2 m apart over each part's footprint and height, radius `clamp(0.6 * spacing, 0.02, 0.14)`). Walking the figure's ordered parts, a part's slice is the last strip it tests nearer than (5.8, steps 2 to 5), and never earlier than the slice of the part before it, so the figure's own order holds. Each slice is one record keyed just after its strip. A seated figure's shins and feet take the same side of the chair's legs as they take of its seat.
+- **A figure seated in an item** cannot be one record: at most turns part of the chair is behind him and part in front. He is cut into **slices** (`figure/FigureSlices`). The item's strips are already records in key order, each a band of screen columns (or a run of bands), and turned off square the strips of one band do not sort against those of another by key alone: a seat strip in one column has a larger key than a back strip two columns over. So a part of him is not given whole to one strip. His triangles are cut at the bands' edges, and within each band a part goes before the band's strips, between two of them, or after them all:
+  - Each strip is given proxies from the item's parts that fall in its own bands (`figureSeat`): a grid of spheres over each part's footprint and height, as far apart as the part's shorter side (from 0.05 m to 0.2 m), radius `clamp(0.6 * spacing, 0.02, 0.14)`. A strip lists a part for its outline's reach too; only what of the footprint is inside the band stands for it.
+  - A part's place in a band is the last of the band's strips it tests nearer than (`nearerPart`: 5.8, steps 2 to 5, a part against a strip), and never earlier than the place of a part painted before it over the same piece of the screen in that band, so the figure's own order holds.
+  - What is before every strip of its band is drawn before the whole item (keyed just before the item's first strip), what is after every one after the whole item (just after its last), and what is between two just after the nearer. A part clear of the item, or wholly over it, is then one run of triangles in every band and is not cut; only a part whose place changes from one band to the next is, and the vertices its cut triangles share are kept once. The heaviest body in the fullest outfit, seated at the finest level, stays under the 65,535 vertices a mesh holds at every turn (a test).
+  - What is keyed alike is one slice: a run of the mesh's indices and vertices (`FigureSlice`), one record (`EntitySprite::figureSlice`). A sitter is two to four records. `FigureDrawing::finish` gives a slice its key from the item's strip layout as it stands that frame, and moves whoever stands beside the chair off a slice's key.
+  - The Wooden Chair's back stands 6 cm clear of its seat, so the two are separate solids with their own strips at every turn: neighbouring strips nearer than an outline's width at the def's coarsest held level are one strip, and a chair whose back stood on its seat would be one strip square on, with no place between seat and back for a sitter. A seat an author draws as one solid still seats him: he is then in front of all of it or behind all of it in each band.
+  - His mesh is built the frame he sits down, whatever else that frame built, at the chair's exact turn (a seated key has no turn step), and he takes his turn at once as a figure lying down does. A mesh cut for a seat is never drawn anywhere else.
 - **Figures keyed after one item** would share a key: two standing beside one bed are each the next float after its strip, and so is whoever sleeps on it when that strip is its front-most. The stream's sort keeps equal keys in the order the entities came, which is no order of depth, so `FigureDrawing::finish` sorts the figures it keyed after an item by key, then whoever rests on the item before whoever stands, then by origin `y` from north to south, and gives each one that would tie the next float after the one before. The sleeper is drawn first, the stander further south last. Each figure's key is its own alone, so the selection outline drawn behind its owner at an equal key (`OutlineCursor`) lands directly behind him and over whoever is under him.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
 
-`EntitySprite` gains `const assets::PackedFigureMesh* figureMesh` (the mesh as it is kept, 5.14) (the index range comes with stage 4's slices) beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
+`EntitySprite` gains `const assets::PackedFigureMesh* figureMesh` (the mesh as it is kept, 5.14) and `figureSlice`, the slice of it a record draws (5.9), beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
 
 ### 5.10 Shadows
 
@@ -1043,7 +1048,7 @@ The mesh build also returns the figure's **outline hulls** when asked (`FigureMe
 `FigureDrawing` is asked by entity, about the figure as its last frame drew it: `placed` (its origin, its record's depth key, its crown), `covers` (is a point of the world on it), and `outlineOf` (the ring round it). A **shape** is the hulls of one figure key, built at the reference level alone (one build, never the drawn level's as well) when something first asks at that key, and kept beside the mesh table: 256 of them, past which those nothing asked for since the frame before are let go. Nothing asks for a figure that is not under a click or selected, so a frame of fifty walkers builds no shape. The game has no hover.
 
 - **Hit test.** A click hits the figure when it is inside any outline hull (`FigureDrawing::covers`), so his head high above his feet and a raised arm are him and the ground beside his legs is not. The colonist loop pre-culls by distance to his origin, and of several the nearest wins, as before. A figure no frame has drawn has no shape and is not clicked.
-- **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. Pieces a slice come with the seated figure (stage 4).
+- **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. A figure seated in an item has a piece a slice (`FigureDrawing::slicedOutlineOf`): the reference level's hulls are cut as the mesh is, each tagged with its slice, the union's rings are cut at the same columns, and each run of a ring goes to the slice whose hull it lies along (`sliceOutline`). A piece is open lines at its slice's key with `behindOwner` true, so the chair's back, drawn after the slice it covers, covers that slice's line too.
 - **Under a cover** (5.16) his shape is his head, his shoulders, and the cloth lifted over him. The cloth lying flat on the mattress beside him is in his mesh but not in his shape: a click on it reaches the bed. That flat cloth would hide a line drawn behind him, so the mesh says so (`FigureMesh::paintsPastOutline`) and his outline is drawn over him, not behind.
 - The per-template silhouette path stays for everything that is not a figure. `SelectionSystem` tells a figure by its template's def, as the mover stream does.
 
@@ -1223,7 +1228,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **The shipped blanket** (`blanket.lua`) pulls the cloth up to `upTo` of his spine, 0.10 lower to 0.05 higher by the seed, with its top edge up to 7 degrees off square. It writes the sheet flat on the mattress, the sides hanging down by `hang`, one loft over him whose cross-sections are his parts' sections with the cloth falling away from each at a slope the seed picks for each side, a cut facing his head so his chest shows under the top edge from that side, the hem band from `hemLod`, and one or two crease lines from `foldLod`. Parts wholly under it are hidden. It is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, hem, and creases at 24.
 
-**A pack is put by to lie down.** A garment with a `<pack>` is not worn by a lying figure (`GarmentDef::wornLying`): neither the pack nor its strap shell is in his layers or his mesh, in a bed or on the ground, so no pack lies under a sleeper or shows through a cover, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A helmet, a breastplate, and a coat stay on.
+**A pack is put by to lie down, and to sit.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornResting`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A helmet, a breastplate, and a coat stay on.
 
 **Not built.** The cloth does not move as he breathes.
 
@@ -1255,7 +1260,7 @@ Neither merges. Each has things the figure keeps, reworked, and things it replac
 | Its change | Under this design |
 |---|---|
 | `sit`, `sit_left`, `sit_right` clips in `biped.motion.xml` | Replaced by the skeleton `sit` clip |
-| `<sittable comfort="60">` on the Wooden Chair, and its `<usePose>` | Kept, as `<usePose motion="sit" x="0" y="0.03" on="seat"/>` |
+| `<sittable comfort="60">` on the Wooden Chair, and its `<usePose>` | Kept, as `<usePose motion="sit" x="0" y="0.06" facing="0" on="seat"/>` |
 | `UsePose::lift`, `CreaturePose::lift` | Replaced by `on` |
 | `CreaturePose::sortsAtPoint`, the `atPosition` argument of `dynamicDrawKey` | Replaced by slices (5.9). The branch could only say "behind the chair's near side" for one facing; slices order him among the chair's strips at any turn |
 | Its edits to `entity-capabilities.md`, `queries-and-chains.md`, `asset-definitions.md` | Kept, taken into stage 4 |
@@ -1302,7 +1307,7 @@ Scenario 39 gains: `/api/dev/wear?colonist=<id>&outfit=<name>` puts each outfit 
 
 ### Stage 4: sitting on chairs
 
-Absorbs WOR-1482 (colonist sitting). Create `figure/FigureSlices.cpp/.h/.test.cpp` (5.9; a seated figure at 24 turns gives slices in non-decreasing strip order, and facing away has his trunk before the back rail's strip). Change `clips.xml` (`sit`), `FigurePose.cpp` (the seated pin), `FigureDrawing.cpp` (several records a figure), `SelectionSystem.cpp` (an outline piece per slice), `Chair.xml` (the capability and `usePose` from PR 749), and the docs 749 edited. Open question 2 (the seat's height) is settled first.
+Absorbs WOR-1482 (colonist sitting). Built: `figure/FigureSlices.cpp/.h/.test.cpp` (5.9; a seated figure at 24 turns gives slices in strip order, facing away has his trunk before the back rail's strip and facing the viewer after it, and the heaviest sitter fits one mesh), `clips.xml` (`sit`), `FigurePose.cpp` (the seated pin, feet on the ground for every body), `FigureDrawing.cpp` (a record a slice), `InstancedEntityRenderer.cpp` (a record draws its slice's run), `SelectionSystem.cpp` (an outline piece a slice), `Chair.xml` (the capability and `usePose` from PR 749, the seat raised to 0.34 m, and the back stood 6 cm clear of the seat), and the docs 749 edited. A pack is put by to sit (5.16). The eat step's use claim, the `place_to_eat` query, and `creaturePose` were on main already and needed no change: a colonist with a chair he has seen in reach sits on it to eat.
 
 New scenario `40-colonists-sit.md`: he eats seated at chair turns 0, 35, 150, and 250; he is behind the back rail when it is toward the viewer and in front of it otherwise; his feet are on the ground; he stands and walks off.
 
@@ -1332,11 +1337,13 @@ These are open work, each to be fixed or accepted in the stage named.
 |---|---|
 | The Bob and Crest hair styles do not read well | 5 |
 | Beards at three-quarter turns | 5 |
-| A backpack passes through a chair's back (it no longer lies under a sleeper: 5.16) | 4 |
+| A sitter's pack is gone from his back and nowhere to be seen (5.16); a sleeper's too | when garments are items |
+| A long coat's skirt hangs straight down from a sitter's belt between his knees, as an apron, and does not lie over his thighs | not planned; a hang that follows the thighs when seated is the fix |
+| Seen from the front (chair turns near 0), a sitter covers nearly all of his chair: a small seat under a big-headed person, and he can read as crouching | not planned; it is what the view shows |
+| Sitting down and getting up are instant, and he moves from where he stood to the seat in one frame | not planned; as any pose change |
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
 | A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
-| A short person's seated feet are off the ground | 4 |
 | The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
 | 7 of 432 sit, lie, and carry cases have a part-order loop | 4, 7 |
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
@@ -1348,7 +1355,7 @@ These are open work, each to be fixed or accepted in the stage named.
 ## 10. Open questions
 
 1. **Colonists walk at 2 metres a second, and the approved walk takes small steps** (about 0.6 m for two steps on the base person). At that speed the legs would cycle more than three times a second. Should the steps get bigger, or the colonists slower? Recommended: bigger steps (roughly double the leg swing, about two cycles a second), looked at in motion before stage 1 merges; walking speed stays.
-2. **The Wooden Chair's seat is 0.26 m off the ground**, about shin height on these people, so a sitter's knees are up and his feet tuck under. The approved look sat on a 0.45 m seat, where short people's feet hung in the air. Recommended: raise the chair's seat to about 0.34 m, the height where the base person's feet rest flat.
+2. **The Wooden Chair's seat was 0.26 m off the ground**, about shin height on these people. Settled in stage 4 as recommended: the seat is 0.34 m up, and every body's feet are on the ground (5.3).
 3. **At the normal zoom a colonist is about 20 pixels tall**, a quarter of the size the look was approved at. Faces cannot show at that size; they appear as the player zooms in. Is that acceptable, with mood read from stance at the normal zoom? Recommended: yes, and no change to the zoom range.
 4. **The deer stays hand-drawn** for now. Whether animals ever move to a skeleton is undecided (section 6) and no stage here plans it.
 5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.

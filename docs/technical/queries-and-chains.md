@@ -2817,8 +2817,7 @@ walks to a place to eat first:
 ```
 
 Hunger's `<satisfiedBy>` rows are the one `eat_a_meal`. The kinds `dining_table` and `chair` are
-`<Kind>` declarations in `conditions/kinds.xml`: a chair is a thing with the sittable capability, which no furniture
-has yet (the Wooden Chair is plain furniture), and nothing is a dining table. With neither known the query's only candidate is where the colonist stands, and it eats there.
+`<Kind>` declarations in `conditions/kinds.xml`: a chair is a thing with the sittable capability, which the Wooden Chair has, and nothing is a dining table yet. With neither known the query's only candidate is where the colonist stands, and it eats there; with a chair known he walks to it and eats seated (its `<usePose>`).
 `comfort` is a chair's sittable comfort over 100. The eat holds a use claim on the chair, as a sleep does on its
 bed, so two colonists never share one; a place has nothing to claim.
 

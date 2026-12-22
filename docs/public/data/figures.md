@@ -331,7 +331,7 @@ Each has exactly one of `value`, `from`, and `between`.
 | chest | number | metres | 0 | - | no | Added times the body's chest. |
 | scale | enum | - | none | limb, trunk | no | Multiplies the sum by the proportions' `limbThickness` or `trunkDepth`. |
 
-A body with a lying clip must name a value `backDepth`: a lying figure rests on its back at that height.
+A body with a lying clip must name a value `backDepth`: a lying figure rests on its back at that height. A body with a seated clip must name a value `thighTop`: a seated figure's hips rest that far over the seat.
 
 #### part
 
@@ -408,6 +408,7 @@ The file must have a clip named `stand`, the pose of a figure doing nothing. The
 | period | number | seconds | - | above 0 | `period` or `stride` | Seconds a cycle. A clip whose drives have only offsets is a held pose, and any period does. |
 | stride | number | leg lengths | - | above 0 | `period` or `stride` | Ground covered a cycle, in leg lengths (the first two bones of a limb on the root joint), so a short person steps faster. The clip runs on distance walked. |
 | lying | bool | - | false | true, false | no | The figure lies down: it rests on its back, is placed by its head, and its limbs are drawn at their true reach. |
+| seated | bool | - | false | true, false | no | The figure sits: its hips rest on what the item's use pose names (`on`), a thigh's thickness over it, and each leg is bent so its foot is on the ground, whatever the body. A clip is lying or seated, not both. |
 | hands | enum | - | - | pinned | no | The arms are solved so the hands rest on the surface the use pose's `hands` part gives. |
 | expression | string | - | - | an expression in the face file | no | A face the clip forces. |
 
@@ -618,6 +619,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: a <mass>'s three radii are above 0`, `... 'reach' is above 0` | A hair mass with no size, or at no distance. |
 | `%s has one of 'value', 'from', and 'between'` | A named value with none or several. |
 | `a clip is lying, so the body names a value 'backDepth'` | A lying clip and no `backDepth`. |
+| `a clip is seated, so the body names a value 'thighTop'` | A seated clip and no `thighTop`. |
+| `is lying or seated, not both` | A clip with both flags. |
 | `<base>: '%s' is no hair style` | The base body's style is not in the hair file. |
 | `%s has a 'period' (seconds a cycle) or a 'stride' (leg lengths a cycle)` | A clip with both or neither. |
 | `%s: '%s' is no channel of the skeleton` | An unknown channel, or a limb the skeleton lacks. |
