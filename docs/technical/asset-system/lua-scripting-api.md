@@ -35,26 +35,39 @@ A run ends in a script error past any of these, and catching the error in a `pca
 | Instructions of the Lua machine | 500,000,000 | 48,970,700 (`ground_bare.lua` for Rock) |
 | The same, for a cover, which runs inside a frame of the game | 20,000,000 | about 415,000 (`blanket.lua`) |
 | Memory held | 64 MiB | 20.5 MB (`deciduous.lua`) |
+| Times the memory fills up and is cleared of garbage, each a full collection | 64 | 0 |
 | Memory allocated in all, freed or not | 1 GiB | 56.6 MB (`ground_bare.lua` for Sand) |
 | One string | 1 MiB | 151 characters |
 | Vertices, counted when they are added to a path and again when the path is added to the asset | 5,000,000 | 505,051 (`ground_grass.lua` for Ground_Grass) |
 | Points of a cover's cloth | 8,192 | |
 | Parts, placements, areas, shapes, and faces a parts script writes | 10,000 | |
 
-The last two are errors of the call that passed them, so a `pcall` can catch one, and so is a `table.concat` or `gsub` with no memory left to build its result in; what the call was writing isn't taken.
+The last two are errors of the call that passed them, so a `pcall` can catch one, and what the call was writing isn't taken. So is a `table.concat` or `gsub` with no memory left to build its result in. Lua doesn't collect garbage for those two, so one can fail in a script that holds far less than 64 MiB and has dropped the rest a moment before.
+
+A dropped table, string, `Color`, or `Vec2` is freed when memory runs out. A dropped `Path` isn't, only by the collector's ordinary work, so make a path for each polygon and not for each step of a loop.
 
 A generator's or a ground script's prelude counts toward its run. A cover's runs once, when its script is read, under a generator's budget of its own.
 
 A script that fails, by running past a limit or any other way, is an error naming the asset and the script, and nothing it wrote is kept. The error has the line too, except one about memory or a string, and one a script raised without a message (`error()`, or `error` of a table), which says what it raised.
 
-The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later, and is logged then:
+The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later:
 
-- a ground script, which runs when its tile is baked
+- a ground script, which runs when its tile is baked. The bake is part of loading, so when the tile isn't in the bake cache a failure stops the game at the loading screen. The message names the def and says the log says why; the Lua error is only in the log. The asset manager's error count and a plain `asset-cli validate` don't show it.
+
+The others are only logged, when the thing is first drawn:
+
 - a generator without age classes whose def has a `<collision>` of its own, since the load runs one only for its collider
 - the other variants of a def without age classes, and any def's other detail levels and marks (`asset-cli validate --render-smoke` runs the levels)
 - a cover no figure lies under in the item's `motion`
 
-What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and short of that a loop of calls that are each slow for one instruction: sorting a table of a million entries, or comparing two strings of a mebibyte.
+What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). They also refuse one with gaps that Lua gives a length past 4,194,304, the most entries 64 MiB holds.
+
+Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and a loop of calls that are each slow for one instruction. Two are easy to write by accident, on a table of a few hundred thousand entries:
+
+- draining a queue with `table.remove(t, 1)`, which moves every entry down each time. Keep the index of the first one instead.
+- emptying a table with `next(t)` and `t[key] = nil`, which looks past every emptied entry each time. Walk it with `pairs`, or make a new table.
+
+A function that calls itself without end through `pcall`, `table.sort`, or `gsub` gets a "C stack overflow" error in a Release build, which its own `pcall` can catch. In a Debug build it overflows the real stack first, and the program crashes.
 
 ## Prelude
 
@@ -119,7 +132,7 @@ A path is one filled polygon. It has no curves, strokes, or transforms.
 
 | Call | Does |
 |------|------|
-| `path:addVertex(x, y)` | Adds a corner, in metres. A coordinate that is not finite is an error. |
+| `path:addVertex(x, y)` | Adds a corner, in metres. A coordinate that is not finite, or is more than 1,000,000 m from 0, is an error. |
 | `path:setColor(r, g, b, a)` | Its fill, channels 0 to 1 |
 | `path:close()` | Closes it, if `path.isClosed` was set to false |
 | `path:setLod(pixelsPerMeter)` | Draws it only at that density or more (ground tiles) |
@@ -127,7 +140,7 @@ A path is one filled polygon. It has no curves, strokes, or transforms.
 | `path:clear()` | Empties it, and sets its colour, `setLod`, and `setHeight` back |
 | `path.isClosed` | Whether it is closed, true from the start; it can be set |
 | `asset:addPath(path)` | Adds a copy to the asset. Paths are painted in the order they are added. |
-| `asset:setCollisionRect(halfWidth, halfHeight, centerX, centerY)` | The rect collider, in metres. All four are needed; a half-extent of 0 or less is ignored, with one warning a run. |
+| `asset:setCollisionRect(halfWidth, halfHeight, centerX, centerY)` | The rect collider, in metres. All four are needed, finite and within 1,000,000 m of 0; a half-extent of 0 or less is ignored, with one warning a run. |
 | `asset:clear()` | Takes out every path and the collider |
 
 The collider is per age class: the loader keeps the rect from each class's variant 0, so a script may read `ageClass` to size it (a sapling's trunk is thinner than a veteran's). It must not depend on `variantIndex` or the seed; `asset-cli validate --render-smoke` fails a def whose rect differs between two variants of one class.
