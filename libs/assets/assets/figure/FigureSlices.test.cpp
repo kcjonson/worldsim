@@ -378,3 +378,30 @@ TEST(FigureSlices, APieceThatPaintsNowhereRaisesNothing) {
 	EXPECT_TRUE(sliced.slices.front().before) << "the piece behind the strip is drawn before it";
 	EXPECT_EQ(sliced.slices.front().indexCount, 3U);
 }
+
+// The side of a cut painted later runs a little past the column, over the other side's edge and that of an item's strip
+// painted between them, which are each rounded their own way.
+TEST(FigureSlices, TheSideOfACutPaintedLaterOverlapsTheOther) {
+	const float column = 0.0137F;
+	FigureSeat	seat = oneStripSeat();
+	seat.strips.front().minX = column;
+	TriangleWork work;
+	for (int triangle = 0; triangle < 40; ++triangle) {
+		const float away = 0.0031F * static_cast<float>(triangle + 1);
+		for (const glm::vec2 corner : {glm::vec2{-away, -0.1F}, glm::vec2{0.3F - away, -0.1F - away}, glm::vec2{0.2F, -0.4F}}) {
+			work.indices.push_back(work.add(corner, cedar::Color::white()));
+		}
+	}
+	const std::vector<SlicePiece> pieces = {{.proxies = {{.point = {0.0F, -0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = work.indices.size()}};
+	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, seat, loadHumanFigure().view);
+	ASSERT_EQ(sliced.slices.size(), 2U) << "behind the strip where there is one";
+	const auto positionsOf = [&](const FigureSlice& slice) {
+		return std::span(sliced.work.positions).subspan(slice.firstVertex, slice.vertexCount);
+	};
+	const auto across = [](glm::vec2 first, glm::vec2 second) { return first.x < second.x; };
+	const float earlierStart = std::ranges::min_element(positionsOf(sliced.slices.front()), across)->x;
+	const float laterEnd = std::ranges::max_element(positionsOf(sliced.slices.back()), across)->x;
+	EXPECT_NEAR(earlierStart, column, 1.0e-6F);
+	EXPECT_GT(laterEnd, column + 0.0002F) << "past a step of the packed mesh";
+	EXPECT_LT(laterEnd, column + 0.001F);
+}
