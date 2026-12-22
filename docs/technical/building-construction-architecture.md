@@ -154,10 +154,10 @@ Player-facing behaviour: design spec, [Rooms > Enclosed Look](../design/game-sys
 1. Terrain.
 2. Construction on the ground: built floors, `EntityRenderer::drawFloors`, drawn at once, then the unbuilt foundations, walls, and openings, `DrawingSystem::renderCommitted`, then `Primitives::flush()`.
 3. Entities, `EntityRenderer::render`: baked short flora (`renderBakedChunks`), groundcover, and every Y-sorted upright, built walls and their openings among them, each drawn at once. `InstancedEntityRenderer::emitSorted` flushes each animated batch and the selection outline where it falls in the depth sort and closes every run before it returns, so when the pass ends nothing is pending.
-4. Night, `NightShade::render`: one fill over the whole view once the sun is down, left queued.
-5. **The shade**: `RoomShadeRenderer::render`. With a room in view it flushes what is queued, so the night is under it, draws, and flushes its own. It is drawn after every entity, so it lies over them, and after the night, so a room is darker than the ground outside it by the same step at every hour; under the night's part-opaque fill the step would shrink.
-6. Player visibility cover, `VisibilityCoverRenderer::render`. When it draws, it flushes whatever is pending before its fills, which darken whatever lies under them, the shade included. With reveal on it returns without drawing or flushing, which is why the shade flushes itself.
-7. The rest: drawing preview, terrain polygon overlay, rooms overlay, nav and vision overlays, the markers over items, marked things, and colonists, selection indicator, move marker, placement ghost. All of it draws over the shade.
+4. Night, `NightShade::render`: one fill over the whole view once the sun is down, left queued at `kNightShadeKey` (28).
+5. **The shade**: `RoomShadeRenderer::render`, left queued at `kRoomShadeKey` (29), so the batch's sort puts it over the night. The entity pass has already drawn, so the shade lies over every entity; it is over the night so that a room is darker than the ground outside it by the same step at every hour; under the night's part-opaque fill the step would shrink.
+6. Player visibility cover, `VisibilityCoverRenderer::render`. When it draws, it flushes whatever is pending before its fills, which darken whatever lies under them, the shade included; its own keys are 30 and 31. With reveal on it returns without drawing or flushing, and the night and the shade wait for the scene's last flush.
+7. The rest: drawing preview, terrain polygon overlay, rooms overlay, nav and vision overlays, the markers over items, marked things, and colonists, selection indicator, move marker, placement ghost. All of it is keyed 40 or above, so it draws over the shade even when one flush submits both.
 
 The shade needs nothing from player visibility, and player visibility nothing from the shade: the two compose because the cover draws later.
 
@@ -177,9 +177,9 @@ A built wall is drawn with height, its cap lifted up the screen from the band it
 - Roofs and open-air enclosures.
 - The formation pulse, which is the design's notification and draws apart from the shade.
 
-**Cost.** Per frame: the ring compare in `sync` (linear in the total ring and hole vertices), a box test per room, and for each room in view one projection of its mesh vertices and one batched triangle draw. With any room in view there are up to two flushes, one before the first room for what is queued and one after the last. Per topology change: one multi-contour tessellation for each room whose ring or holes compare different, which can include an unchanged room whose ring comes back starting at another vertex; on the main thread at the next frame's sync, shared by the overlay and the shade.
+**Cost.** Per frame: the ring compare in `sync` (linear in the total ring and hole vertices), a box test per room, and for each room in view one projection of its mesh vertices and its triangles added to the batch the night or the overlays already go out in. The shade flushes nothing itself; by day with the cover on, when nothing else is queued, a room in view makes the cover's flush one draw. Per topology change: one multi-contour tessellation for each room whose ring or holes compare different, which can include an unchanged room whose ring comes back starting at another vertex; on the main thread at the next frame's sync, shared by the overlay and the shade.
 
-Tests cover the cache, the config, the renderer, and the state view; [scenario 41](../testing/scenarios/41-enclosed-room-shade.md) reads `what=rooms` and compares pixels in the running game. The draw order is checked by a renderer test, which queues a rect at the night's key and expects it submitted under the shade.
+Tests cover the cache, the config, the renderer, and the state view; [scenario 41](../testing/scenarios/41-enclosed-room-shade.md) reads `what=rooms` and compares pixels in the running game. The renderer test checks the shade's place in the sort only: over a rect queued at the night's key and under one at the cover's. The rest of the order is checked in the game, by the scenario: over the floor and a colonist in steps 3 and 4, under the rooms overlay in step 5, under the cover in step 7, and at night with reveal on in step 8.
 
 ### D7: Construction lifecycle — goal source into the task system
 
