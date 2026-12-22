@@ -185,15 +185,8 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		return false;
 	}
 
-	// Auto-remove category wildcards when adding a specific item rule
-	// This provides better UX: adding "Stone: max 10" removes "All Raw Materials: unlimited"
-	// Iterate backwards to safely remove multiple wildcards if they exist
-	for (size_t i = config->rules.size(); i > 0; --i) {
-		const auto& existingRule = config->rules[i - 1];
-		if (existingRule.isWildcard() && existingRule.category == itemData->category) {
-			config->removeRule(i - 1);
-		}
-	}
+	// Adding "Stone: max 10" removes "All Raw Materials: unlimited", so the container takes only what is named.
+	std::erase_if(config->rules, [&](const ecs::StorageRule& rule) { return rule.isWildcard() && rule.category == itemData->category; });
 
 	ecs::StorageRule rule{
 		.defName = selectedItem,

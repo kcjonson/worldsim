@@ -94,96 +94,54 @@ struct StorageConfiguration {
 	// Query Methods
 	// ============================================================================
 
-	/// Whether a rule naming this item exists. A rule naming an item governs it alone: its priority,
-	/// minimum, and maximum replace the category wildcard's for that item.
-	[[nodiscard]] bool hasNamedRule(const std::string& defName, assets::ItemCategory category) const {
-		return std::any_of(rules.begin(), rules.end(), [&](const StorageRule& rule) { return !rule.isWildcard() && rule.matches(defName, category); });
-	}
-
-	/// Call fn for each rule governing this item: the rules naming it when there are any, else the
-	/// category wildcards that match it.
-	template <typename Fn> void forEachGoverningRule(const std::string& defName, assets::ItemCategory category, Fn&& fn) const {
-		const bool named = hasNamedRule(defName, category);
+	/// The rule governing this item: the one naming it, whose priority, minimum, and maximum replace the
+	/// category wildcard's, else the wildcard; null when the container doesn't take it.
+	[[nodiscard]] const StorageRule* governingRule(const std::string& defName, assets::ItemCategory category) const {
+		const StorageRule* governing = nullptr;
 		for (const auto& rule : rules) {
-			if (rule.isWildcard() != named && rule.matches(defName, category)) {
-				fn(rule);
+			if (rule.matches(defName, category)) {
+				governing = &rule;
+				if (!rule.isWildcard()) {
+					break;
+				}
 			}
 		}
+		return governing;
 	}
 
 	/// Check if this container accepts a specific item
 	/// Returns true if any rule matches the item
 	[[nodiscard]] bool acceptsItem(const std::string& defName,
 								   assets::ItemCategory category) const {
-		return std::any_of(rules.begin(), rules.end(), [&](const StorageRule& rule) { return rule.matches(defName, category); });
+		return governingRule(defName, category) != nullptr;
 	}
 
-	/// The highest priority among the rules governing the item; Low if none does
+	/// The governing rule's priority; Low if none governs the item
 	[[nodiscard]] StoragePriority getPriorityFor(
 		const std::string& defName, assets::ItemCategory category) const {
-		StoragePriority highest = StoragePriority::Low;
-		forEachGoverningRule(defName, category, [&](const StorageRule& rule) { highest = std::max(highest, rule.priority); });
-		return highest;
+		const StorageRule* rule = governingRule(defName, category);
+		return rule != nullptr ? rule->priority : StoragePriority::Low;
 	}
 
-	/// The max amount the rules governing the item allow, summed; 0 when any of them is unlimited or
-	/// none governs it
+	/// The max amount the governing rule allows; 0 when it is unlimited or none governs the item
 	[[nodiscard]] uint32_t getMaxAmountFor(const std::string& defName,
 										   assets::ItemCategory category) const {
-		uint32_t total = 0;
-		bool	 hasUnlimited = false;
-		forEachGoverningRule(defName, category, [&](const StorageRule& rule) {
-			if (rule.maxAmount == 0) {
-				hasUnlimited = true;
-			} else {
-				total += rule.maxAmount;
-			}
-		});
-		return hasUnlimited ? 0 : total;
+		const StorageRule* rule = governingRule(defName, category);
+		return rule != nullptr ? rule->maxAmount : 0U;
 	}
 
-	/// The min amount (pull threshold) the rules governing the item set, summed
+	/// The min amount (pull threshold) the governing rule sets; 0 when none governs the item
 	[[nodiscard]] uint32_t getMinAmountFor(const std::string& defName,
 										   assets::ItemCategory category) const {
-		uint32_t total = 0;
-		forEachGoverningRule(defName, category, [&](const StorageRule& rule) { total += rule.minAmount; });
-		return total;
+		const StorageRule* rule = governingRule(defName, category);
+		return rule != nullptr ? rule->minAmount : 0U;
 	}
 
-	/// The min amount the rules naming this item set, summed; category wildcards never drive cutting,
-	/// so their minimums are left out.
+	/// The min amount the rule naming this item sets, 0 when none does: a category wildcard never drives
+	/// cutting, so its minimum is left out.
 	[[nodiscard]] uint32_t getNamedMinAmountFor(const std::string& defName, assets::ItemCategory category) const {
-		uint32_t total = 0;
-		for (const auto& rule : rules) {
-			if (!rule.isWildcard() && rule.matches(defName, category)) {
-				total += rule.minAmount;
-			}
-		}
-		return total;
-	}
-
-	/// Get all rules that match a specific item
-	[[nodiscard]] std::vector<const StorageRule*> getRulesFor(
-		const std::string& defName, assets::ItemCategory category) const {
-		std::vector<const StorageRule*> result;
-		for (const auto& rule : rules) {
-			if (rule.matches(defName, category)) {
-				result.push_back(&rule);
-			}
-		}
-		return result;
-	}
-
-	/// Get all rules for a specific defName (exact match, for UI display)
-	[[nodiscard]] std::vector<const StorageRule*> getRulesForDefName(
-		const std::string& defName) const {
-		std::vector<const StorageRule*> result;
-		for (const auto& rule : rules) {
-			if (rule.defName == defName) {
-				result.push_back(&rule);
-			}
-		}
-		return result;
+		const StorageRule* rule = governingRule(defName, category);
+		return rule != nullptr && !rule->isWildcard() ? rule->minAmount : 0U;
 	}
 
 	/// Check if any rules exist
@@ -212,15 +170,6 @@ struct StorageConfiguration {
 		if (index < rules.size()) {
 			rules.erase(rules.begin() + static_cast<std::ptrdiff_t>(index));
 		}
-	}
-
-	/// Remove all rules for a specific defName
-	void removeRulesFor(const std::string& defName) {
-		rules.erase(std::remove_if(rules.begin(), rules.end(),
-								   [&defName](const StorageRule& rule) {
-									   return rule.defName == defName;
-								   }),
-					rules.end());
 	}
 
 	/// Clear all rules

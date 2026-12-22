@@ -773,7 +773,7 @@ Remaining need is target minus what has landed at the destination, per item:
 
 | Root | Target | Landed |
 |---|---|---|
-| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the sum of the minimums of every rule naming the item (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
+| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the minimum of the rule naming the item (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
 | Craft | the station's next job's bill of materials | station store contents |
 | Construction umbrella | the blueprint manifest, for materials that are due | `delivered[]` |
 
@@ -781,9 +781,9 @@ Storage need is bounded per item and by the storage container's slots through th
 per-item needs cannot sum past what the storage container holds. Either storage target is also capped by the storage container's
 physical room for the item, and a loose haul stops at the configured max, as does a deposit, which
 keeps the surplus carried. A rule naming the item governs it alone: its max, minimum, and priority
-replace a category wildcard's for that item (`StorageConfiguration::forEachGoverningRule`), and the
-wildcard governs only the items no rule names. The configured max is summed over the governing rules,
-and one with no max makes the item unlimited. The storage dialog and the dev `storage` verb both remove
+replace a category wildcard's for that item (`StorageConfiguration::governingRule`), and the
+wildcard governs only the items no rule names. An item and a category have one rule each at most, and
+one with no max makes the item unlimited. The storage dialog and the dev `storage` verb both remove
 a category's wildcard when a named rule for that category is added. A packaged storage container (crafted and not
 yet placed, or being moved) needs nothing, is no pull source, and has no umbrella. Each goal system
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
