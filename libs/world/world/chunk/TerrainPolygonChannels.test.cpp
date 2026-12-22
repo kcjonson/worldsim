@@ -984,7 +984,7 @@ TEST(TerrainPolygonChannelsTest, RealRiverWithFeedersStaysSimpleAndSeamed) {
 			const SeamSide			   b	= seamChunk(*next->second);
 			const int64_t			   line = vertical ? b.min.x : b.min.y;
 			const std::vector<Vec2i64> va	= navVerticesOnLine(*a.polys, vertical, line);
-			EXPECT_EQ(va, navVerticesOnLine(*b.polys, vertical, line)) << key.first << ", " << key.second << (vertical ? " east" : " north");
+			EXPECT_EQ(va, navVerticesOnLine(*b.polys, vertical, line)) << key.first << ", " << key.second << (vertical ? " east" : " south");
 			if (va.empty()) {
 				continue;
 			}

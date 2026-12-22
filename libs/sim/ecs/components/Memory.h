@@ -58,7 +58,7 @@ namespace ecs {
 		return world::WorldGrid::active().cell(point, kMemoryCellSize);
 	}
 
-	/// The south-west corner of a memory cell.
+	/// The north-west corner of a memory cell.
 	[[nodiscard]] inline world::WorldPoint memoryCellCorner(world::WorldCell cell) {
 		constexpr std::int64_t kCellMillimeters = kMemoryCellSize.nanometers() / 1'000'000;
 		return world::WorldPoint::fromMillimeters(cell.sheet, {cell.column * kCellMillimeters, cell.row * kCellMillimeters});

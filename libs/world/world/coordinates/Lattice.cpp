@@ -30,7 +30,7 @@ namespace world {
 		return static_cast<double>(width) / (static_cast<double>(around) * static_cast<double>(kPerMeter));
 	}
 
-	double Lattice::cellMetersNorth() const {
+	double Lattice::cellMetersSouth() const {
 		return toMeters(nominal);
 	}
 

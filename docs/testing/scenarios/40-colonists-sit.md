@@ -14,7 +14,7 @@ the ground. Then he stands and walks off. Spec:
 
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Quick Start
-has open grass from (14, -46) to (26, -41), north-east of the landing across no water; the steps use it.
+has open grass from (34, -38) to (46, -32), north-east of the landing across no water; the steps use it.
 `/api/dev/reveal?on=1` shows it whoever has seen it.
 
 A spawn is `/api/dev/spawn?def=Chair&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`: `turn` is degrees clockwise,

@@ -1687,7 +1687,7 @@ namespace {
 	std::int64_t spacingOf(Ground g) { return g == Ground::Dense ? kDenseSpacingMm : kSparseSpacingMm; }
 
 	// Where the mover stands at each retake: every `step` along a walk of `length`, east, or
-	// east for half of it and then north.
+	// east for half of it and then south.
 	std::vector<Vec2i64> walkCentres(Walk walk, std::int64_t length, std::int64_t step) {
 		std::vector<Vec2i64> out;
 		for (std::int64_t d = 0; d <= length; d += step) {
