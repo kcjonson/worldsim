@@ -2,8 +2,84 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <initializer_list>
+#include <string_view>
+#include <vector>
 
 namespace assets {
+
+	namespace {
+
+		// Everything of Lua's own that a script can name; the libraries' other functions are taken out, and so is
+		// whatever a later Lua adds. Left out on purpose:
+		// - load, loadfile, dofile, require, string.dump, string.pack and unpack: code or bytes from outside the script
+		// - coroutine: a thread counts instructions from zero, so a script making them would never reach its budget
+		// - xpcall: Lua leaves hooks off for a message handler called on the hook's own error, so a loop in one never ends
+		// - string.rep and table.move: one call loops in C as long as its arguments say, out of the count hook's reach
+		// - collectgarbage, print, warn, io, os, debug, package: the host's
+		constexpr std::initializer_list<std::string_view> kGlobals = {
+			"_G", "assert", "error", "getmetatable", "ipairs", "math", "next", "pairs", "pcall", "rawequal", "rawget",
+			"rawlen", "rawset", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type"
+		};
+		constexpr std::initializer_list<std::string_view> kMath = {
+			"abs", "acos", "asin", "atan", "ceil", "cos", "deg", "exp", "floor", "fmod", "huge", "log", "max",
+			"maxinteger", "min", "mininteger", "modf", "pi", "rad", "random", "randomseed", "sin", "sqrt", "tan",
+			"tointeger", "type", "ult"
+		};
+		constexpr std::initializer_list<std::string_view> kString = {
+			"byte", "char", "find", "format", "gmatch", "gsub", "len", "lower", "match", "reverse", "sub", "upper"
+		};
+		constexpr std::initializer_list<std::string_view> kTable = {"concat", "insert", "remove", "sort", "unpack"};
+
+		void keepOnly(sol::table table, std::initializer_list<std::string_view> allowed) {
+			std::vector<std::string> refused;
+			for (const auto& [key, value] : table) {
+				const std::string name = key.as<std::string>();
+				if (std::find(allowed.begin(), allowed.end(), name) == allowed.end()) {
+					refused.push_back(name);
+				}
+			}
+			for (const std::string& name : refused) {
+				table[name] = sol::lua_nil;
+			}
+		}
+
+		// Lua's getmetatable for tables, and nil for anything else: a bound object's metatable holds its C++ destructor.
+		int getTableMetatable(lua_State* state) {
+			luaL_checkany(state, 1);
+			if (lua_type(state, 1) != LUA_TTABLE || lua_getmetatable(state, 1) == 0) {
+				lua_pushnil(state);
+				return 1;
+			}
+			luaL_getmetafield(state, 1, "__metatable");
+			return 1;
+		}
+
+		// Lua's setmetatable without finalizers: Lua turns hooks off while one runs, so a loop in it would hang the host,
+		// and it runs whenever the collector gets to it, in a later run or as the state closes.
+		int setTableMetatable(lua_State* state) {
+			luaL_checktype(state, 1, LUA_TTABLE);
+			const int type = lua_type(state, 2);
+			luaL_argexpected(state, type == LUA_TNIL || type == LUA_TTABLE, 2, "nil or table");
+			lua_settop(state, 2);
+			if (type == LUA_TTABLE) {
+				for (const char* refused : {"__gc", "__close"}) {
+					lua_pushstring(state, refused);
+					if (lua_rawget(state, 2) != LUA_TNIL) {
+						return luaL_error(state, "an asset script cannot set %s on a table", refused);
+					}
+					lua_pop(state, 1);
+				}
+			}
+			if (luaL_getmetafield(state, 1, "__metatable") != LUA_TNIL) {
+				return luaL_error(state, "cannot change a protected metatable");
+			}
+			lua_settop(state, 2);
+			lua_setmetatable(state, 1);
+			return 1;
+		}
+
+	} // namespace
 
 	void* ScriptState::allocate(void* data, void* block, size_t oldSize, size_t newSize) {
 		Usage&		 use = *static_cast<Usage*>(data);
@@ -42,10 +118,12 @@ namespace assets {
 		: usage(std::make_unique<Usage>()),
 		  state(sol::default_at_panic, &ScriptState::allocate, usage.get()) {
 		state.open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
-		// Files, the OS, other code, and the debug library are not an asset script's.
-		for (const char* refused : {"os", "io", "loadfile", "dofile", "debug", "package", "require"}) {
-			state[refused] = sol::lua_nil;
-		}
+		keepOnly(state.globals(), kGlobals);
+		keepOnly(state["math"], kMath);
+		keepOnly(state["string"], kString);
+		keepOnly(state["table"], kTable);
+		lua_register(state.lua_state(), "getmetatable", &getTableMetatable);
+		lua_register(state.lua_state(), "setmetatable", &setTableMetatable);
 	}
 
 	void ScriptState::seedRandom(uint32_t seed) {
@@ -53,7 +131,7 @@ namespace assets {
 	}
 
 	sol::load_result ScriptState::compile(const std::string& source, const std::string& path) {
-		return state.load(source, "@" + path);
+		return state.load(source, "@" + path, sol::load_mode::text);
 	}
 
 	std::string ScriptState::run(const std::string& source, const std::string& path) {

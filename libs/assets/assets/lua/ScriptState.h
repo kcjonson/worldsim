@@ -2,7 +2,7 @@
 
 // The Lua state every asset script runs in, whatever its kind: a generator, a ground script, a parts script, a cover.
 // It holds the sandbox (what a script can name) and the budget (what one run may use), so no script kind has rules of
-// its own for either.
+// its own for either. docs/technical/asset-system/lua-scripting-api.md says both for script authors.
 
 #define SOL_ALL_SAFETIES_ON 1
 #include <sol/sol.hpp>
@@ -32,7 +32,8 @@ namespace assets {
 		/// Seeds math.random from `seed` alone, so a script draws the same numbers on every load and platform.
 		void seedRandom(uint32_t seed);
 
-		/// Compiles Lua source. Errors name `path`.
+		/// Compiles Lua source, never bytecode: Lua doesn't verify that, and a malformed chunk can crash the host. Errors
+		/// name `path`.
 		[[nodiscard]] sol::load_result compile(const std::string& source, const std::string& path);
 
 		/// Compiles and runs a script file's text. Why it failed, or empty.

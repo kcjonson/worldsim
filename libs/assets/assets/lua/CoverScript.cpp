@@ -67,14 +67,11 @@ namespace assets {
 		// Makes one run's globals. The script's own globals are fields of a table made for the run. What the state
 		// holds for every run (the libraries, math, string, the game's types) is read through views that refuse a
 		// write, made afresh each run, so a script can neither change a library for the next run nor keep anything
-		// in one. `load` would run code against the state's real globals, and collectgarbage is the host's. A __gc or
-		// __close metamethod would run after the run that set it, in another sleeper's, so setmetatable refuses both.
+		// in one.
 		constexpr const char* kEnvironment = R"lua(
 local clothMethods = ...
-local globals, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget = _G, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget
-getmetatable("").__metatable = false
+local globals, type, next, error, tostring, setmetatable, rawset = _G, type, next, error, tostring, setmetatable, rawset
 local clothMeta = { __index = clothMethods, __metatable = false }
-local withheld = { load = true, collectgarbage = true }
 return function(inputs)
 	local views = {}
 	local function view(original)
@@ -114,22 +111,8 @@ return function(inputs)
 	end
 	inputs.cloth = setmetatable({}, clothMeta)
 	inputs._G = inputs
-	inputs.getmetatable = function(value)
-		if type(value) == "table" then
-			return getmetatable(value)
-		end
-	end
-	inputs.setmetatable = function(value, meta)
-		if type(meta) == "table" and (rawget(meta, "__gc") ~= nil or rawget(meta, "__close") ~= nil) then
-			error("a cover script cannot set __gc or __close on a table", 2)
-		end
-		return setmetatable(value, meta)
-	end
 	return setmetatable(inputs, {
 		__index = function(environment, key)
-			if withheld[key] then
-				return nil
-			end
 			local value = globals[key]
 			if type(value) == "table" then
 				value = view(value)

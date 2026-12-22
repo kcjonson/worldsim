@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -153,12 +154,21 @@ namespace assets {
 		using namespace cedar;
 		sol::state& lua = m_script->lua();
 
+		// What an object answers for a key it has no binding for. sol's own answer is the field of its metatable, and
+		// __gc there is the C++ destructor, for a script to call a second time.
+		const lua_CFunction nothing = [](lua_State* state) {
+			lua_pushnil(state);
+			return 1;
+		};
+
 		// Register Vec2 type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
 		lua.new_usertype<Vec2>(
 			"Vec2",
 			sol::constructors<Vec2(), Vec2(float, float)>(),
+			sol::meta_function::index,
+			nothing,
 			"x",
 			sol::property([](Vec2& v) { return v.x; }, [](Vec2& v, float val) { v.x = val; }),
 			"y",
@@ -191,6 +201,8 @@ namespace assets {
 		lua.new_usertype<Color>(
 			"Color",
 			sol::constructors<Color(), Color(float, float, float, float)>(),
+			sol::meta_function::index,
+			nothing,
 			"r",
 			sol::property([](Color& c) { return c.r; }, [](Color& c, float val) { c.r = val; }),
 			"g",
@@ -217,6 +229,8 @@ namespace assets {
 		lua.new_usertype<GeneratedPath>(
 			"Path",
 			sol::constructors<GeneratedPath()>(),
+			sol::meta_function::index,
+			nothing,
 			"vertices",
 			sol::property(
 				[](GeneratedPath& p) -> std::vector<Vec2>& { return p.vertices; },
@@ -259,7 +273,9 @@ namespace assets {
 		// Register GeneratedAsset type
 		lua.new_usertype<GeneratedAsset>(
 			"Asset",
-			sol::constructors<GeneratedAsset()>(),
+			sol::no_constructor,
+			sol::meta_function::index,
+			nothing,
 			"paths",
 			sol::property(
 				[](GeneratedAsset& a) -> std::vector<GeneratedPath>& { return a.paths; },
@@ -330,6 +346,32 @@ namespace assets {
 		lua["Path"] = []() {
 			return GeneratedPath{};
 		};
+
+		// A script gets a table of a type's functions in place of sol's, which is the type itself: through that one a script
+		// could put a finalizer on every object of the type. A script is handed its asset, so it has no table to make one.
+		const auto onlyFunctions = [&lua](const char* type, std::initializer_list<const char*> names) {
+			const sol::table bound = lua[type];
+			sol::table		 functions = lua.create_table();
+			for (const char* name : names) {
+				functions[name] = bound.get<sol::object>(name);
+			}
+			lua[type] = functions;
+		};
+		onlyFunctions("Vec2", {"new"});
+		onlyFunctions("Color", {"new", "rgb", "rgba", "lerp"});
+		lua["Asset"] = sol::lua_nil;
+
+		// sol keeps what the bindings point into in a global a type, which a script could clear. The registry holds them.
+		std::vector<std::string> storages;
+		for (const auto& [key, value] : lua.globals()) {
+			if (const std::string name = key.as<std::string>(); name.starts_with("sol.")) {
+				storages.push_back(name);
+			}
+		}
+		for (const std::string& name : storages) {
+			lua.registry()[name] = lua[name];
+			lua[name] = sol::lua_nil;
+		}
 
 		LOG_DEBUG(Engine, "Lua API bindings registered");
 	}
