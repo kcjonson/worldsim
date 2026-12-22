@@ -113,3 +113,40 @@ TEST_F(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {
 		}
 	}
 }
+
+// within finds the same points as a check of every one, near the middle and across the wrap, from a circle inside one cell
+// to one wider than the sheet.
+TEST_F(PointIndexTest, WithinFindsWhatACheckOfEveryPointFinds) {
+	std::mt19937 draws(2027);
+	const auto	 around = [&](double middle, int spreadMeters) {
+		  return middle + static_cast<double>(static_cast<int>(draws() % static_cast<uint32_t>(2 * spreadMeters)) - spreadMeters);
+	};
+	const double wrap = -7.0 * 512.0;
+	std::vector<std::pair<uint64_t, world::WorldPoint>> points;
+	for (uint64_t id = 1; id <= 400; ++id) {
+		points.emplace_back(id, at(around(0.0, 1'500), around(0.0, 1'500)));
+	}
+	for (uint64_t id = 401; id <= 450; ++id) {
+		points.emplace_back(id, at(0.0, 0.0) + glm::dvec2(around(wrap, 60), around(0.0, 60)));
+	}
+	for (const auto& [id, point] : points) {
+		index.insert(id, point);
+	}
+
+	for (const world::WorldPoint from : {at(0.0, 0.0), at(311.7, -95.2), at(0.0, 0.0) + glm::dvec2(wrap + 2.0, 1.0)}) {
+		for (const float meters : {4.0F, 60.0F, 400.0F, 20'000.0F}) {
+			std::vector<uint64_t> expected;
+			for (const auto& [id, point] : points) {
+				if (metersApart(from, point) <= meters) {
+					expected.push_back(id);
+				}
+			}
+			std::vector<uint64_t> found{999};
+			index.within(from, meters, found);
+			ASSERT_EQ(found.front(), 999U) << "appends after what is there";
+			found.erase(found.begin());
+			std::ranges::sort(found);
+			EXPECT_EQ(found, expected) << meters << " m";
+		}
+	}
+}

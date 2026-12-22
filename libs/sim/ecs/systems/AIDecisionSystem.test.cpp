@@ -10718,7 +10718,7 @@ namespace ecs::test {
 	// which is the target his route and its reach are asked for; one with no walkable point near it is no source.
 	TEST_F(AIDecisionHarvestStandTest, ATeardownWhosePlaceIsInsideAnObstacleIsWorkedFromTheNearestWalkablePoint) {
 		constexpr glm::vec2 kPlace{100.0F, 100.0F};
-		constexpr glm::vec2 kOffTheMesh{5000.0F, 5000.0F};
+		constexpr glm::vec2 kOffTheMesh{1300.0F, 1300.0F}; // within his work-distance limit
 		placeTrees({{registerBoulder(1.0F), kPlace}});
 		const auto teardownAt = [&](glm::vec2 at) {
 			const EntityID structure = world->createEntity();
