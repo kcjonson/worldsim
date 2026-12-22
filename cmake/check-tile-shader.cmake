@@ -11,12 +11,20 @@ foreach(required GLSLANG SHADERS DIR)
     endif()
 endforeach()
 
+if(NOT EXISTS "${GLSLANG}")
+    message(FATAL_ERROR
+        "check-tile-shader: glslangValidator is not at ${GLSLANG} any more (vcpkg_installed was cleared?). "
+        "Reconfigure, or set CEDAR_GLSLANG_VALIDATOR.")
+endif()
+
 function(assemble file out)
     file(READ "${file}" source)
     get_filename_component(folder "${file}" DIRECTORY)
     set(assembled "")
     while(TRUE)
-        string(REGEX MATCH "(^|\n)[ \t]*#[ \t]*include[ \t]*[\"<]([^\">\n]+)[\">][^\n]*" line "${source}")
+        # cedar's ShaderPreprocessor::parseIncludeLine takes only whitespace after the name; any other
+        # line stays as it is, and fails to compile here as it would in the game
+        string(REGEX MATCH "(^|\n)[ \t]*#[ \t]*include[ \t]*[\"<]([^\">\n]+)[\">][ \t\r]*(\n|$)" line "${source}")
         if(line STREQUAL "")
             break()
         endif()
@@ -27,7 +35,7 @@ function(assemble file out)
         string(SUBSTRING "${source}" 0 ${at} before)
         string(SUBSTRING "${source}" ${after} -1 source)
         assemble("${folder}/${name}" included)
-        string(APPEND assembled "${before}\n// BEGIN INCLUDE: ${name}\n${included}// END INCLUDE: ${name}")
+        string(APPEND assembled "${before}\n// BEGIN INCLUDE: ${name}\n${included}// END INCLUDE: ${name}\n")
     endwhile()
     set(${out} "${assembled}${source}" PARENT_SCOPE)
 endfunction()
