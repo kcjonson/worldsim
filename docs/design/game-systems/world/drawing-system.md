@@ -271,7 +271,7 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 
 ### Feedback while drawing
 
-- Validity colours the shape in progress: blueprint blue when valid, red when the commit would refuse it, with the reason beside the pointer and in the config strip. A refused click also toasts the reason ("Invalid point: corner too tight"). A door or window with no wall in reach says so only in the strip.
+- Validity colours the shape in progress: blueprint blue when valid, red when the commit would refuse it, with the reason beside the pointer and in the config strip. A refused click also toasts the reason ("Invalid point: corner too tight"). A door or window with no wall in reach, and a wall not yet begun with the pointer on open ground off every foundation, say so only in the strip.
 - A pointer that hasn't visibly moved since a click proposes nothing about what that click placed: no "points too close", nothing red, and the strip shows the mode's hint. A click there places nothing and says nothing. The first visible move, of the mouse or of the camera under it, brings back every refusal that applies.
 - Freeform's faint fill from the third point, Rectangle's fill and outline while its second corner is pending, and Paint's fill under the brush's path.
 - Freeform's close halo when the shape can close.
