@@ -283,6 +283,24 @@ namespace world_sim::adapters {
 		EXPECT_TRUE(panel().empty()) << "no goal system has polled, and no colonist has been offered the cut yet";
 	}
 
+	// Nothing is offered toward a storage container with nowhere to stand, so its cut is no row, axe or no axe.
+	TEST_F(GlobalTaskAdapterCutTest, AStockingCutWithNowhereToStandIsNotListedWithOrWithoutTheTool) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(container).setRule(
+			{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+		);
+		auto&		   goals = ecs::GoalTaskRegistry::Get();
+		const uint64_t root = rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+		const uint64_t cut = goals.getChildGoals(root).front()->id;
+		for (const uint64_t goal : {root, cut}) {
+			goals.updateGoal(goal, [](ecs::GoalTask& blocked) { blocked.status = ecs::GoalStatus::NowhereToStand; });
+		}
+		EXPECT_TRUE(panel().empty()) << "no axe";
+		giveAxe();
+		EXPECT_TRUE(panel().empty()) << "an axe";
+	}
+
 	// A construction site's cut is open whatever the colony holds (WOR-1548).
 	TEST_F(GlobalTaskAdapterCutTest, AConstructionSitesCutNobodyHoldsTheToolForReadsBlocked) {
 		const ecs::EntityID		site = world.createEntity();

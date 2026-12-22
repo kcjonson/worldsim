@@ -181,9 +181,10 @@ namespace world_sim::adapters {
 			return {.landed = required - std::min(missing, required), .required = required};
 		}
 
-		/// The tool type a cut waits on while its root still needs more than is on its way; "" when it waits on none.
+		/// The tool type a cut waits on while its root still needs more than is on its way; "" when it waits on none, or on
+		/// room to stand first.
 		std::string toolAwaited(ecs::World& world, const ecs::ColonyGoalWork& work, const ecs::ColonyHarvest& harvest, const ecs::GoalTask& goal) {
-			if (goal.type != ecs::GoalType::Harvest) {
+			if (goal.type != ecs::GoalType::Harvest || goal.status == ecs::GoalStatus::NowhereToStand) {
 				return {};
 			}
 			const std::string& tool = harvest.missingToolFor(goal.yieldDefNameId);

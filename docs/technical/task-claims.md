@@ -773,7 +773,7 @@ Remaining need is target minus what has landed at the destination, per item:
 
 | Root | Target | Landed |
 |---|---|---|
-| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the minimum of the rule naming the item (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
+| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the minimum of the rule naming the item, or its max when that is lower (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
 | Craft | the station's next job's bill of materials | station store contents |
 | Construction umbrella | the blueprint manifest, for materials that are due | `delivered[]` |
 
@@ -1220,7 +1220,7 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - The panel lists only goals with something to do (`ColonyGoalWork::hasWork`): a storage umbrella or
   stocking cut shows only while some colonist was offered work toward it or is working it, and a
   stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
-  after "Working"). A full storage container, a storage container that wants
+  after "Working"), unless its storage container has nowhere to stand. A full storage container, a storage container that wants
   an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
   stocking cut whose minimum is met all drop out while their goals stay.
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
