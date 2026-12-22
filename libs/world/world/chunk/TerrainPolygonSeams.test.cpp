@@ -748,7 +748,10 @@ namespace {
 			SCOPED_TRACE("nav water, seam row " + std::to_string(row));
 			expectSeamClassificationAgrees(mesh, pair.first, pair.second, true);
 			const int64_t seam = pair.second.min.x;
-			if (!edgesAtBorder(pair.first, true, seam).empty() || !edgesAtBorder(pair.second, true, seam).empty()) {
+			const auto meetsSeam = [seam](const SeamSide& side) {
+				return !edgesAtBorder(side, true, seam).empty() || !navVerticesOnLine(*side.polys, true, seam).empty();
+			};
+			if (meetsSeam(pair.first) || meetsSeam(pair.second)) {
 				expectBorderVerticesMatch(pair.first, pair.second, true);
 			}
 			for (const TerrainRing& ring : pair.first.polys->rings) {
@@ -765,7 +768,7 @@ namespace {
 				}
 			}
 		}
-		EXPECT_GE(crossings, 2U) << "the river's banks do not both cross the seam";
+		EXPECT_GE(crossings, 2U) << "blocking shores cross the seam fewer than twice";
 		return alongSeamMm;
 	}
 
