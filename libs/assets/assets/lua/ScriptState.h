@@ -26,6 +26,11 @@ namespace assets {
 		/// is 20.5 MB (deciduous.lua), garbage the collector had not got to included.
 		static constexpr size_t kRunBytes = size_t{64} * 1024 * 1024;
 
+		/// The times a run may fill kRunBytes and have the garbage in it collected. Each is a whole collection inside one
+		/// instruction, so a run that keeps just under the limit would crawl on for hours. One that holds 48 MiB or less can
+		/// spend all of kRunAllocatedBytes in fewer. No shipped script fills it once.
+		static constexpr int kRunCollections = 64;
+
 		/// The longest one string may be, in bytes: copying or comparing one is a single instruction. The longest a shipped
 		/// script makes is 151.
 		static constexpr size_t kStringBytes = size_t{1} * 1024 * 1024;
@@ -85,6 +90,7 @@ namespace assets {
 			size_t		longestString = kUnlimited;
 			size_t		allocatable = kUnlimited; ///< bytes the run has left to allocate
 			size_t		vertices = kUnlimited;	  ///< and vertices to add
+			int			collections = 0;		  ///< and times to fill mostHeld
 			int			instructions = 0;		  ///< the run's budget
 			bool		refused = false;		  ///< the last block asked for would have passed mostHeld
 			std::string spent;					  ///< the first limit the run passed, as its error; empty while inside them all

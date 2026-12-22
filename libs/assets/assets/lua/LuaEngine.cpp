@@ -18,6 +18,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 namespace assets {
 
@@ -74,6 +75,27 @@ namespace assets {
 		// How far a periodicNoise2 period may sit off a whole number: P / F in floating point lands a hair
 		// off one (2.1 / 0.7 is 3.0000000000000004).
 		constexpr double kPeriodTolerance = 1e-6;
+
+		// The farthest from the origin a script may draw or collide, in metres. The tessellator's arithmetic overflows on
+		// corners near a float's largest, and it has no guard against one that isn't finite.
+		constexpr float kFarthestMeters = 1.0e6F;
+
+		void checkMeters(const char* call, std::initializer_list<float> values) {
+			for (const float value : values) {
+				if (!(std::abs(value) <= kFarthestMeters)) { // a NaN too
+					throw std::invalid_argument(std::string(call) + ": a number must be finite and within 1,000,000 m of 0");
+				}
+			}
+		}
+
+		// Lua runs no finalizer in the collection it makes when memory runs out, so an object with one outlives it. These have
+		// nothing to destroy: without sol's destructor they are freed like a table. Before the first is made, since Lua looks
+		// for the finalizer then.
+		template <typename Value>
+		void dropFinalizer(sol::state& lua) {
+			static_assert(std::is_trivially_destructible_v<Value>);
+			lua.registry().get<sol::table>(sol::usertype_traits<Value>::metatable()).raw_set("__gc", sol::lua_nil);
+		}
 
 	} // namespace
 
@@ -225,6 +247,9 @@ namespace assets {
 			}
 		);
 
+		dropFinalizer<Vec2>(lua);
+		dropFinalizer<Color>(lua);
+
 		// Register GeneratedPath type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
@@ -237,11 +262,8 @@ namespace assets {
 			sol::property([](GeneratedPath& p) { return p.isClosed; }, [](GeneratedPath& p, bool v) { p.isClosed = v; }),
 			// Convenience methods
 			"addVertex",
-			// A NaN or infinite coordinate is a Lua error: the tessellator has no guard, and one would spoil the mesh
 			[script](GeneratedPath& path, float x, float y) {
-				if (!std::isfinite(x) || !std::isfinite(y)) {
-					throw std::invalid_argument("addVertex: vertex coordinates must be finite numbers");
-				}
+				checkMeters("addVertex", {x, y});
 				script->spendVertices(1);
 				path.vertices.push_back(Vec2{x, y});
 			},
@@ -284,6 +306,7 @@ namespace assets {
 			[script, warnedRun = uint32_t{0}](
 				GeneratedAsset& asset, float halfWidthMeters, float halfHeightMeters, float centerXMeters, float centerYMeters
 			) mutable {
+				checkMeters("setCollisionRect", {halfWidthMeters, halfHeightMeters, centerXMeters, centerYMeters});
 				if (halfWidthMeters <= 0.0F || halfHeightMeters <= 0.0F) {
 					if (warnedRun != script->runNumber()) {
 						warnedRun = script->runNumber();

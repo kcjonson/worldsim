@@ -33,8 +33,13 @@ namespace assets {
 		};
 		constexpr std::initializer_list<std::string_view> kTable = {"concat", "insert", "remove", "sort", "unpack"};
 
+		constexpr size_t kMebibyte = 1024 * 1024;
+
+		// The longest list a run's memory holds, at the 16 bytes Lua takes for an entry.
+		constexpr size_t kLongestList = ScriptState::kRunBytes / 16;
+
 		std::string heldTooMuch() {
-			return "the script held more than its budget of " + std::to_string(ScriptState::kRunBytes / (1024 * 1024)) + " MiB";
+			return "the script held more than its budget of " + std::to_string(ScriptState::kRunBytes / kMebibyte) + " MiB";
 		}
 
 		void keepOnly(sol::table table, std::initializer_list<std::string_view> allowed) {
@@ -85,11 +90,13 @@ namespace assets {
 			return 1;
 		}
 
-		// A function of Lua's table library, its upvalue, for tables without a metatable: it asks one for its length and its
-		// entries, so a metatable claiming a huge length is a loop in C, out of the count hook's reach.
+		// A function of Lua's table library, its upvalue, for tables whose length is one a list can have: it loops over that
+		// length in C, out of the count hook's reach. A metatable can claim any length, and so can a table with gaps: Lua takes
+		// 2^61 for the length of one with entries at the powers of two.
 		int onPlainTable(lua_State* state) {
 			luaL_checktype(state, 1, LUA_TTABLE);
 			luaL_argcheck(state, lua_getmetatable(state, 1) == 0, 1, "a table with a metatable");
+			luaL_argcheck(state, lua_rawlen(state, 1) <= kLongestList, 1, "a table with gaps, so with no length to go by");
 			return lua_tocfunction(state, lua_upvalueindex(1))(state);
 		}
 
@@ -105,7 +112,6 @@ namespace assets {
 	}
 
 	bool ScriptState::admits(Usage& use, size_t before, size_t newSize, bool newString) {
-		constexpr size_t kMebibyte = 1024 * 1024;
 		if (newString && newSize > use.longestString) {
 			use.spend("the script made a string longer than " + std::to_string(kStringBytes / kMebibyte) + " MiB");
 			return false;
@@ -118,6 +124,9 @@ namespace assets {
 			// Lua collects and asks again before it gives up, so only the second refusal in a row is the run's end.
 			if (use.refused) {
 				use.spend(heldTooMuch());
+			} else if (use.collections-- == 0) {
+				use.spend("the script filled its budget of " + std::to_string(kRunBytes / kMebibyte) + " MiB more than " + std::to_string(kRunCollections) + " times");
+				use.allocatable = 0; // one call of a C function can ask on and on, each time for another collection
 			}
 			use.refused = true;
 			return false;
@@ -163,7 +172,7 @@ namespace assets {
 				std::to_string(use.instructions) + " instructions"
 			);
 		}
-		lua_pushlstring(state, use.spent.data(), use.spent.size());
+		lua_pushnil(state); // failureAt says why; a message would take memory, which the run may have none of
 		lua_error(state);
 	}
 
@@ -172,7 +181,7 @@ namespace assets {
 		  state(sol::default_at_panic, &ScriptState::allocate, usage.get()) {
 		usage->state = state.lua_state();
 		state.open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
-		randomSeed = state["math"]["randomseed"];
+		randomSeed = state["math"]["randomseed"].get<sol::protected_function>();
 		keepOnly(state.globals(), kGlobals);
 		keepOnly(state["math"], kMath);
 		keepOnly(state["string"], kString);
@@ -254,6 +263,7 @@ namespace assets {
 		use.longestString = kStringBytes;
 		use.allocatable = kRunAllocatedBytes;
 		use.vertices = kRunVertices;
+		use.collections = kRunCollections;
 		use.instructions = instructions;
 		use.refused = false;
 		use.spent.clear();

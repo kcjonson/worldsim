@@ -24,6 +24,10 @@ namespace {
 	// Why it failed, or kRan.
 	const std::string kRan = "(it ran)";
 
+	// hold(count) answers a table that holds half a mebibyte for each of count.
+	const std::string kHold = "local half = 'x' while #half < 2 ^ 19 do half = half .. half end\n"
+							  "local function hold(count) local held = {} for index = 1, count do held[index] = half .. index end return held end\n";
+
 	std::string runWithin(ScriptState& state, const std::string& source, int instructions = kFewInstructions) {
 		const ScriptState::Run run(state, instructions);
 		return state.run(source, "folder/script.lua").value_or(kRan);
@@ -135,6 +139,26 @@ TEST(ScriptStateTest, AScriptPastItsMemoryEndsInAnError) {
 	EXPECT_EQ(runWithin(state, "local held = {} for index = 1, 1000 do held[index] = index .. '' end"), kRan) << "and the state runs on";
 }
 
+// Just under its memory a run gets a whole collection for every few allocations, which no other limit counts.
+TEST(ScriptStateTest, AScriptThatKeepsItsMemoryFullEndsInAnError) {
+	ScriptState		  state;
+	const std::string full = runWithin(state, kHold + "local held = hold(126) while true do local dropped = {} end", ScriptState::kLoadInstructions);
+	EXPECT_NE(full.find("filled its budget of 64 MiB more than 64 times"), std::string::npos) << full;
+	EXPECT_EQ(runWithin(state, kHold + "local held = hold(90) for index = 1, 1800 do local dropped = half .. index end"), kRan)
+		<< "one with 45 MiB held may still allocate all it is allowed";
+}
+
+// Lua runs no finalizer in the collection it makes when memory runs out, so a dropped colour with one would count as held.
+TEST(ScriptStateTest, DroppedColoursAndVectorsAreNotHeld) {
+	LuaEngine engine;
+	ASSERT_TRUE(engine.initialize());
+	for (const char* dropped : {"Color.rgb(1, 1, 1)", "Vec2.new(1, 1)"}) {
+		EXPECT_EQ(
+			runWithin(engine.state(), kHold + "local held = hold(120) for index = 1, 100000 do local dropped = " + dropped + " end", ScriptState::kLoadInstructions), kRan
+		) << dropped;
+	}
+}
+
 TEST(ScriptStateTest, AScriptPastItsVerticesEndsInAnError) {
 	const test_support::TempFolder temporary{"script-vertices"};
 	const std::string			   path = "local path = Path() for index = 1, 100000 do path:addVertex(index, 0) end\n";
@@ -161,11 +185,20 @@ TEST(ScriptStateTest, AScriptThatRaisesNoMessageFailsAndSaysSo) {
 	}
 }
 
-// Reading a table with a metatable can run the script's code from inside C, where a loop is out of the count's reach.
+// Reading a table with a metatable can run the script's code from inside C, where a loop is out of the count's reach. So is
+// a loop over the length of a table with gaps, which Lua can take for 2^61.
 TEST(ScriptStateTest, ATableWithAMetatableIsNotReadFromC) {
 	for (const char* call : {"insert(claim, 1)", "remove(claim)", "concat(claim)", "sort(claim)", "unpack(claim)"}) {
 		const std::string failure = runOnce(std::string("local claim = setmetatable({}, { __len = function() return 2 ^ 53 end }) table.") + call);
 		EXPECT_NE(failure.find("a table with a metatable"), std::string::npos) << call << "\n" << failure;
+	}
+	std::string gaps = "local gaps = { ";
+	for (int power = 0; power < 62; ++power) {
+		gaps += "[1 << " + std::to_string(power) + "] = 1, ";
+	}
+	for (const char* call : {"insert(gaps, 1, 1)", "remove(gaps, 1)", "concat(gaps)", "sort(gaps)", "unpack(gaps)"}) {
+		const std::string failure = runOnce(gaps + "} table." + call);
+		EXPECT_NE(failure.find("a table with gaps"), std::string::npos) << call << "\n" << failure;
 	}
 	EXPECT_EQ(runOnce(R"lua(
 local list = { 3, 1 }

@@ -1,9 +1,9 @@
 // A <cover>'s script (skeleton-figures.md, section 5.16): runs once for a figure lying on the item and writes the
-// cloth over it. It is an asset script like any generator: the prelude is loaded, `seed` and math.random are seeded,
-// and getFloat / getString read the <cover>'s attributes, which are also the table `params` so a script can refuse
-// one it does not know. Unlike a generator's, its state is kept between runs with the script compiled (read again only when the file is
-// saved), and each run
-// has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before the next.
+// cloth over it. It has what a generator has but `asset`: the prelude, `seed` and a seeded math.random, and getFloat /
+// getString, which read the <cover>'s attributes. Those are also the table `params`, so a script can refuse one it does not
+// know. Unlike a generator's, its state is kept between runs: the prelude runs and the script compiles once, and again when
+// the file is saved. Each run has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before
+// the next.
 // It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
 //   sleeper = { hips = {x, y, z}, neck = {..}, head = {..},
 //               parts = { { bone = "thigh", limb = "leg", side = "left", neck = false, from = {..}, to = {..},
