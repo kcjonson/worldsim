@@ -41,6 +41,15 @@ It answers `base` (the last tested SHA), `tip`, every merge between them with it
 - `relevant`: merges that could move frame time. Not empty means the frame captures run (`measure`).
 - `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. A benchmark that skipped itself or failed is named under `skipped` in `compare`'s answer: say so in the report. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
 
+**Ground boundaries.** A merge whose `perfLine` says the views "stand on different ground" is a boundary: no comparison spans it. Look through `merges` for one before going on. With a boundary B:
+
+1. The night's tip is `B^1`, not `range`'s `tip`. Take `relevant` and `benchTargets` from the `merges` before B only: each entry has its own `relevant`, `bench`, and `benchRewritten`.
+2. `B^1` holds the places that match that ground, so run its `scripts/perf.mjs`: `git checkout --detach B^1` in the batch worktree, again before each `measure`, `bench`, and `compare` (`measure` and `bench` leave the worktree on `origin/main`). Steps 2 to 5 then run as written, with `B^1` as the tip.
+3. Once that leg is settled (any verdict that would set the tip tested), `node scripts/perf.mjs state --set-tested B`, never `B^1`. A leg that isn't settled leaves `lastTested` alone, as usual.
+4. `git checkout --detach origin/main` and start step 1 again, which now ranges from B to the real tip. Do it the same night if there is time before 07:00, else the next night does.
+
+With no relevant merge and no benchmark target before B (B first in the range included), set B tested at once and start step 1 again. Several boundaries are taken one at a time, oldest first.
+
 Then:
 
 - Both empty: `node scripts/perf.mjs state --set-tested <tip>`, write a one-line report (step 6), done. Don't wait for idle, don't build.

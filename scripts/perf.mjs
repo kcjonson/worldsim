@@ -5,7 +5,7 @@
 //             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 110 m north-west of the landing by
+//             town is a scripted base of 60 walled buildings, built about 110 m north-east of the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
@@ -45,16 +45,16 @@ import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnju
 // drawn (reveal off), so the cover's cost reads in its own cell and the river's stays comparable with
 // history. Idle zooms only: the scroll scenarios walk off into black ground and mostly time chunk
 // generation, which the river cell already does, and the cover's fills cost the same at any zoom.
-// The places are metres from the landing of the n=4096 Quick Start planet: coast is the south shore of
-// a bay 14.5 km east (its east scroll runs onto land, its north one over the bay), desert a grass and
-// sand edge 106 km south, town ground clear of the landing river. A SHA that opens an n=2048 bake
+// The places are metres east and south of the landing of the n=4096 Quick Start planet: coast is the
+// south shore of a lake 14.6 km north (its east scroll runs onto land, its north one over the lake),
+// desert a grass and sand edge 106 km north, town ground clear of the landing river. A SHA that opens an n=2048 bake
 // (nightly-perf-batch.md, R4) stands at the same numbers in a different world.
 const kViews = {
-	river: { at: [40, -40] },
-	'river-cover': { at: [40, -40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
-	coast: { at: [14530, 1082] },
-	desert: { at: [-14848, 104687] },
-	town: { at: [-60, -90], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
+	river: { at: [40, 40] },
+	'river-cover': { at: [40, 40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
+	coast: { at: [4500, -13900] },
+	desert: { at: [-14848, -104687] },
+	town: { at: [100, -50], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
 };
 const kNightlyViews = Object.keys(kViews).filter((view) => !kViews[view].optIn);
 const viewCapture = (view) => {
