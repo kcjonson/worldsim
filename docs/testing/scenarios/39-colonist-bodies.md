@@ -1,7 +1,7 @@
 # Scenario 39: Colonist bodies
 
 **Status:** ready  
-**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14; what they wear (steps 16 to 24): the roll, the Gear tab, the six outfits on a lean and a heavy body at four turns, the coats walking, zoom 3, the beds, and the bench pass. Hair and beards (steps 25 to 31) pass: every style at eight turns, the beards, helmets, lying, seated, and twelve from behind. The relaunch was not run again with `worn`
+**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14; what they wear (steps 16 to 24): the roll, the Gear tab, the six outfits on a lean and a heavy body at four turns, the coats walking, zoom 3, the beds, and the bench pass. Hair and beards (steps 25 to 31) pass: every style at eight turns, the beards, helmets, lying, seated, and twelve from behind. The relaunch was not run again with `worn`. Step 17 again on 2026-12-22 (Debug), when the Gear tab came to draw the colonist himself: passes, on Bob in the Coat and then the Guard outfit, and on the largest body in four outfits
 
 Every colonist is his own person: a body rolled when he is made, from the ranges and palettes in the Human's
 `body.xml`, and drawn as that body whatever he does. Spec:

@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), steps 54 to 73 by injected input, the look read from screenshots; the rest never
+**Last verified:** 2026-12-22 (Debug), steps 54 to 73 in one pass by injected input, all pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and step 73 at 1280 by 750 with step 72's picks. Steps 1 to 53 never
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -80,7 +80,7 @@ Preconditions: asset-manager running with World selected, a fresh launch, and th
 57. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
 58. Drag every body slider to its right end: he is broad and tall, and still inside the view.
 59. Click Base body: he is as he was in step 54.
-60. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick Coat, Guard, and Traveller in turn: a long coat, plate and a helmet, a pack on his back.
+60. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps down his chest with the pack behind him.
 61. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
 62. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
 63. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.

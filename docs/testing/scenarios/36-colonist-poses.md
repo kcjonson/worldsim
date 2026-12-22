@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
 **Status:** ready  
-**Last verified:** 2026-12-20, steps 1 to 11, 13 to 25, 28 to 31, 33 to 35, and 37 to 40 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 32 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 27 again on 2026-12-21 for the scripted blanket, with eleven sleepers at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15, and steps 25 to 27's counters and live edit once more that day after a cover's script came to be kept between runs and run one a frame
+**Last verified:** 2026-12-20, steps 1 to 11, 13 to 25, 28 to 31, 33 to 35, and 37 to 40 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 32 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 27 again on 2026-12-21 for the scripted blanket, with eleven sleepers at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15, and steps 25 to 27's counters and live edit once more that day after a cover's script came to be kept between runs and run one a frame. Steps 1 to 4 again on 2026-12-22 (Debug), when the asset manager got its figure preview: pass
 
 A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
 works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
