@@ -408,7 +408,7 @@ namespace world_sim {
 
 		memoryData.sightRadius = memory->sightRadius;
 
-		// Each remembered place is shown as metres east and north of where the colonist stands.
+		// Each remembered place is shown as metres east and south of where the colonist stands.
 		const auto*				standing = world.getComponent<ecs::Location>(colonistId);
 		const world::WorldPoint here = standing != nullptr ? standing->point : world::WorldPoint{};
 

@@ -35,7 +35,7 @@ namespace assets {
 		/// A point in the frame, the short way round.
 		[[nodiscard]] glm::vec2 meters(world::WorldPoint point) const;
 
-		/// A chunk's south-west corner in the frame: a whole number of chunks.
+		/// A chunk's north-west corner in the frame: a whole number of chunks.
 		[[nodiscard]] glm::vec2 origin(world::ChunkCoordinate chunk) const;
 
 		/// The camera for data in the frame, and for data measured from `origin` (a place in the frame).

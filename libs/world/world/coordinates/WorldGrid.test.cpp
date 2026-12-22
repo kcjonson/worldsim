@@ -240,15 +240,15 @@ TEST_F(SmallSheetTest, BoxCoveringChunksGoRowByRowAndStopAtTheEdge) {
 	};
 	EXPECT_EQ(chunks, expected);
 
-	const double						 northEdge = test::kSmallSheetRows * kChunkMeters;
-	const std::vector<ChunkCoordinate> atEdge = WorldGrid::active().chunksCovering(at(10.0, northEdge - 10.0), glm::dvec2(1.0, 100.0));
+	const double						 southEdge = test::kSmallSheetRows * kChunkMeters;
+	const std::vector<ChunkCoordinate> atEdge = WorldGrid::active().chunksCovering(at(10.0, southEdge - 10.0), glm::dvec2(1.0, 100.0));
 	ASSERT_EQ(atEdge.size(), 1U);
 	EXPECT_EQ(atEdge.front().row(), test::kSmallSheetRows - 1);
 }
 
 TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
-	const double	 northEdge = test::kSmallSheetRows * kChunkMeters;
-	const WorldPoint nearEdge = at(100.0, northEdge - 1.0);
+	const double	 southEdge = test::kSmallSheetRows * kChunkMeters;
+	const WorldPoint nearEdge = at(100.0, southEdge - 1.0);
 
 	EXPECT_FALSE(WorldGrid::active().leaves(nearEdge, glm::vec2(0.0F, 0.5F)));
 	EXPECT_TRUE(WorldGrid::active().leaves(nearEdge, glm::vec2(0.0F, 1.0F)));
@@ -260,11 +260,11 @@ TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
 	EXPECT_DOUBLE_EQ(offsetExact(nearEdge, clamped).y, 0.999999999);
 	EXPECT_EQ(clamped + glm::vec2(0.0F, 1.0F), clamped);
 
-	const WorldPoint southEdge = at(100.0, -northEdge) + glm::vec2(0.0F, -3.0F);
-	EXPECT_EQ(southEdge.chunk().row(), -test::kSmallSheetRows);
-	EXPECT_EQ(southEdge.metersInChunk().y, 0.0);
-	EXPECT_FALSE(WorldGrid::active().leaves(southEdge, glm::vec2(0.0F, 0.0F)));
-	EXPECT_TRUE(WorldGrid::active().leaves(southEdge, glm::vec2(0.0F, -0.001F)));
+	const WorldPoint northEdge = at(100.0, -southEdge) + glm::vec2(0.0F, -3.0F);
+	EXPECT_EQ(northEdge.chunk().row(), -test::kSmallSheetRows);
+	EXPECT_EQ(northEdge.metersInChunk().y, 0.0);
+	EXPECT_FALSE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, 0.0F)));
+	EXPECT_TRUE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, -0.001F)));
 }
 
 TEST(WorldGridPlanetTest, KeepsNanometersFarFromTheSheetZero) {

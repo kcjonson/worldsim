@@ -7,7 +7,7 @@
 // (RGB16F as IEEE half bits, RGBA8), so the upload is a straight copy.
 //
 // The bake region is the chunk square, in the chunk's frame (millimetres from
-// its south-west corner). Every lattice divides a chunk: texel k of a lattice
+// its north-west corner). Every lattice divides a chunk: texel k of a lattice
 // with spacing s covers [k*s, (k+1)*s) with its center at +s/2, so the lattices
 // line up across chunk borders, and two chunks that both store a place produce
 // the same texel there, bit for bit, given the same rings and thalwegs within

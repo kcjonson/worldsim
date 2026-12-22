@@ -146,8 +146,8 @@ class Chunk {
 	[[nodiscard]] static TileData computeTileFrom(const TileComputeArgs& args);
 
 	/// An extended-region (apron) tile index along one axis as a tile in the chunk's own frame, which
-	/// TilePostProcessor::finalSurface takes: negative west and south of the chunk, kChunkSize and up
-	/// east and north.
+	/// TilePostProcessor::finalSurface takes: negative west and north of the chunk, kChunkSize and up
+	/// east and south.
 	[[nodiscard]] static constexpr int64_t apronTileInChunkFrame(int32_t extendedIndex) { return extendedIndex - kApronTiles; }
 
 	/// Deterministic hash of a tile (its owning chunk and local coordinates) and
@@ -217,7 +217,7 @@ class Chunk {
 
 	/// Get the chunk's terrain polygon rings (D2): waterline, channel, and pond,
 	/// built by TerrainPolygonBuilder in generate(), in the chunk's own frame
-	/// (millimetres from its south-west corner) but for the shore points.
+	/// (millimetres from its north-west corner) but for the shore points.
 	[[nodiscard]] const ChunkTerrainPolygons& terrainPolygons() const { return *m_terrainPolygons; }
 
 	/// Whether a world point in this chunk lies in its water, and how far it is from the water (up to
