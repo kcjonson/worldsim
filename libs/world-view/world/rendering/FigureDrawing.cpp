@@ -1,8 +1,11 @@
 #include "FigureDrawing.h"
 
+#include "world/rendering/PackagedLayout.h"
+#include "world/rendering/PileLayout.h"
 #include "world/rendering/TemplateBounds.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/PartsAsset.h>
 #include <assets/DetailLevels.h>
 #include <assets/TurnQuanta.h>
 #include <assets/figure/FigureSlices.h>
@@ -11,6 +14,8 @@
 #include <ecs/PlaceKey.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
@@ -98,9 +103,24 @@ namespace worldview {
 			);
 		}
 
-		/// What a key's mesh is built from, at the key's own steps. `seat` is seatOf's for the key.
-		assets::FigureMeshArgs
-		meshArgs(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth, const std::optional<assets::FigureSeat>& seat) {
+		/// What a key's figure carries; none for a key that carries nothing.
+		std::optional<assets::FigureCarried> carriedOf(const FigureKey& key) {
+			if (key.carriedHalfWidthMillimeters == 0) {
+				return std::nullopt;
+			}
+			return assets::FigureCarried{
+				.halfWidth = static_cast<float>(key.carriedHalfWidthMillimeters) / 1000.0F,
+				.halfDepth = static_cast<float>(key.carriedHalfDepthMillimeters) / 1000.0F,
+				.halfHeight = static_cast<float>(key.carriedHalfHeightMillimeters) / 1000.0F,
+			};
+		}
+
+		/// What a key's mesh is built from, at the key's own steps. `seat` is seatOf's for the key and `carried`
+		/// carriedOf's.
+		assets::FigureMeshArgs meshArgs(
+			const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth, const std::optional<assets::FigureSeat>& seat,
+			const std::optional<assets::FigureCarried>& carried
+		) {
 			const float density = key.figure->detailLevels[key.level];
 			return {
 				.figure = *key.figure,
@@ -119,6 +139,7 @@ namespace worldview {
 					},
 				.cloth = cloth,
 				.seat = seat.has_value() ? &*seat : nullptr,
+				.carried = carried.has_value() ? &*carried : nullptr,
 				.posture = key.posture,
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
@@ -132,6 +153,32 @@ namespace worldview {
 				   (one.seat == nullptr || (one.seatTurnQuanta == other.seatTurnQuanta && one.seatAcrossMillimeters == other.seatAcrossMillimeters &&
 											one.seatAlongMillimeters == other.seatAlongMillimeters && one.restTurnRadians == other.restTurnRadians));
 		}
+
+		/// Whether two keys' meshes are cut about one carried thing alike: neither carrying, or both the same box.
+		bool sameCarried(const FigureKey& one, const FigureKey& other) {
+			return one.carriedHalfWidthMillimeters == other.carriedHalfWidthMillimeters && one.carriedHalfDepthMillimeters == other.carriedHalfDepthMillimeters &&
+				   one.carriedHalfHeightMillimeters == other.carriedHalfHeightMillimeters;
+		}
+
+		// How far from a body's middle line the near edge of what he has set down beside him is.
+		constexpr float kSetDownClearMeters = 0.4F;
+
+		// A pile lies flat across the arms: it is this share of its sprite's lesser side thick.
+		constexpr float kPileThicknessShare = 0.3F;
+
+		glm::vec2 turned(glm::vec2 point, float turn) {
+			return {point.x * std::cos(turn) - point.y * std::sin(turn), point.x * std::sin(turn) + point.y * std::cos(turn)};
+		}
+
+		/// How far a box turned by `turn` reaches from its middle along the unit vector `along`.
+		float reachAlong(const assets::FigureCarried& box, float turn, glm::vec2 along) {
+			const glm::vec2 inBox = turned(along, -turn);
+			return std::abs(inBox.x) * box.halfWidth + std::abs(inBox.y) * box.halfDepth;
+		}
+
+		// How many frames a turn a carried crate was drawn at keeps its layouts, and the most turns kept.
+		constexpr uint64_t kCrateTurnKeepFrames = 600;
+		constexpr size_t   kCrateTurnsKept = 96;
 
 		/// Whether a strip of the seat of `key`'s figure, drawn after his slice `slice`, is drawn at `local`, in
 		/// metres from his origin: the chair's rail over the back of a sitter who faces away.
@@ -210,6 +257,9 @@ namespace worldview {
 		mix(std::hash<const void*>{}(key.seat));
 		mix((static_cast<size_t>(key.seatTurnQuanta) << 32) ^ (static_cast<size_t>(static_cast<uint32_t>(key.seatAcrossMillimeters)) << 16) ^
 			static_cast<size_t>(static_cast<uint32_t>(key.seatAlongMillimeters)));
+		mix((static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfWidthMillimeters)) << 32) ^
+			(static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfDepthMillimeters)) << 16) ^
+			(static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfHeightMillimeters)) << 1));
 		return hash;
 	}
 
@@ -256,6 +306,8 @@ namespace worldview {
 		const uint64_t revision = assets::GameViewConfig::Get().revision();
 		if (generation != registryGeneration) {
 			looks.clear();
+			carriedLooks.clear();
+			crateTurns.clear();
 			refused.clear();
 			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
 			// drawn, not its shapes, so the cloths outlive that.
@@ -380,8 +432,9 @@ namespace worldview {
 	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
 		const assets::CoverCloth*			   cloth = clothOf(key);
 		const std::optional<assets::FigureSeat> seat = seatOf(key);
+		const std::optional<assets::FigureCarried> carried = carriedOf(key);
 		const auto							   began = std::chrono::steady_clock::now();
-		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth, seat));
+		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth, seat, carried));
 		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
@@ -426,6 +479,34 @@ namespace worldview {
 		const assets::ClipDef* clip = speed > kMovingSpeed ? figure.clip("walk") : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
 		if (clip == nullptr) {
 			clip = figure.clip("stand");
+		}
+		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Lying down or
+		// seated he has no arms for it: it is drawn on the ground by him (finish).
+		// What he carries is read only for a figure in view: out of view he walks as with empty arms.
+		Held& mine = held[entity];
+		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
+		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
+					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
+		if (mine.inView) {
+			readCarried(world, entity, mine);
+		} else {
+			mine.carried.reset();
+			mine.carriedRead = false;
+			mine.carriedTurnKnown = false;
+		}
+		const CarriedLook* carried = mine.carried.get();
+		if (carried != nullptr && !clip->lying && !clip->seated) {
+			const assets::ClipDef* holding = figure.clip(speed > kMovingSpeed ? "carry" : "hold");
+			if (holding != nullptr && holding->hands == assets::ClipHands::Holding) {
+				clip = holding;
+			} else {
+				carried = nullptr;
+				if (carriedUnheldLogged.insert(def.defName).second) {
+					LOG_WARNING(Engine, "The figure '%s' has no carry and hold clips: what it carries is drawn on the ground by it", def.defName.c_str());
+				}
+			}
+		} else {
+			carried = nullptr;
 		}
 
 		// The phase and the eased turn live on the entity; one without the component stands still at its heading.
@@ -500,19 +581,25 @@ namespace worldview {
 			.seatAcrossMillimeters = millimeters(seatFromFigure.x),
 			.seatAlongMillimeters = millimeters(seatFromFigure.y),
 			.level = level,
+			.carriedHalfWidthMillimeters = carried != nullptr ? std::max(1, millimeters(carried->box.halfWidth)) : 0,
+			.carriedHalfDepthMillimeters = carried != nullptr ? millimeters(carried->box.halfDepth) : 0,
+			.carriedHalfHeightMillimeters = carried != nullptr ? millimeters(carried->box.halfHeight) : 0,
 		};
 
-		Held& mine = held[entity];
 		mine.frame = frameIndex;
 		mine.look = look;
-		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
 		mine.atPosePoint = pose.point.has_value();
 		mine.restingKey = restingDrawKey(pose, frame.origin);
+		mine.turn = figureTurn(key);
+		mine.carriedInArms = false;
+		mine.carriedRecords = 0;
+		if (!mine.carriedTurnKnown) {
+			mine.carriedTurn = mine.turn;
+			mine.carriedTurnKnown = true;
+		}
 		if (seat != nullptr) {
 			mine.seatY = world::offset(frame.origin, pose.restsOn->position).y;
 		}
-		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
-					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
 		// A mesh a figure out of view draws is not marked used, so the table can let it go.
 		const auto take = [&](const FigureKey& at, Cached& cached) {
 			if (mine.inView) {
@@ -529,9 +616,10 @@ namespace worldview {
 			// Out of view, or holding its own mesh though the table let it go, or wanting one that cannot be built:
 			// it keeps what it holds.
 			mine.waitingSince = 0;
-		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying || !sameSeat(mine.key, key)) {
+		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying || !sameSeat(mine.key, key) || !sameCarried(mine.key, key)) {
 			// Nothing to draw meanwhile, or a mesh that stands where this one lies, or one cut among the strips of a
-			// seat he is not in as this one is: built whatever the frame has built. A mesh that cannot be built
+			// seat he is not in as this one is, or one that holds another thing than he does, or none, so what he
+			// picks up or puts down is drawn in his arms or out of them from that frame: built whatever the frame has built. A mesh that cannot be built
 			// leaves him the one he holds.
 			if (std::shared_ptr<const assets::PackedFigureMesh> mesh = built(key, *look)) {
 				mine.mesh = std::move(mesh);
@@ -557,11 +645,20 @@ namespace worldview {
 			}
 		}
 		if (mine.mesh == nullptr) {
+			mine.position = mine.ground;
 			return 0;
 		}
 		place(mine);
-		// The records are finished once every figure is in (finish): a seated figure has one a slice.
-		const size_t count = std::max<size_t>(1, mine.mesh->slices.size());
+		// The records are finished once every figure is in (finish): a seated figure has one a slice, and a figure
+		// carrying something the two runs of his mesh with the thing's records between. He has it in his arms only
+		// in a mesh cut for its box: one he holds from before he picked it up, or cut for another thing, has no place
+		// for it, and it is drawn on the ground by him until his own is built.
+		mine.carriedInArms = carried != nullptr && mine.mesh->carry.has_value() && sameCarried(mine.key, key);
+		if (mine.carriedInArms) {
+			mine.carriedTurn = figureTurn(mine.key);
+			mine.carriedRecords = carriedPieces(*carried, mine.carriedTurn);
+		}
+		const size_t count = mine.carriedInArms ? 2 + mine.carriedRecords : std::max<size_t>(1, mine.mesh->slices.size());
 		for (size_t slice = 0; slice < count; ++slice) {
 			assets::EntitySprite& placed = records.emplace_back();
 			placed.position = mine.position;
@@ -585,6 +682,167 @@ namespace worldview {
 		const auto same = std::ranges::find_if(mine.mesh->slices, [&](const assets::FigureSlice& drawn) { return drawn.sameKey(slice); });
 		const auto index = static_cast<size_t>(same - mine.mesh->slices.begin());
 		return index < mine.sliceKeys.size() ? mine.sliceKeys[index] : sliceKey(mine, slice);
+	}
+
+	void FigureDrawing::readCarried(ecs::World& world, ecs::EntityID entity, Held& mine) {
+		const auto* inventory = world.getComponent<ecs::Inventory>(entity);
+		const bool	crate = inventory != nullptr && inventory->carryingPackagedEntity.has_value();
+		const bool	armful = !crate && inventory != nullptr && inventory->leftHand.has_value() && inventory->rightHand.has_value() &&
+							inventory->leftHand->defName == inventory->rightHand->defName;
+		if (!crate && !armful) {
+			mine.carried.reset();
+			mine.carriedRead = false;
+			mine.carriedTurnKnown = false;
+			return;
+		}
+		// What his hands held last frame was looked up then: the registry is asked only when they change.
+		const uint64_t package = crate ? *inventory->carryingPackagedEntity + 1 : 0;
+		const uint32_t quantity = crate ? 0 : inventory->leftHand->quantity;
+		const auto*	   packaged = crate ? world.getComponent<ecs::Appearance>(*inventory->carryingPackagedEntity) : nullptr;
+		if (crate && packaged == nullptr) {
+			mine.carried.reset();
+			mine.carriedRead = false;
+			mine.carriedTurnKnown = false;
+			return;
+		}
+		const std::string& defName = crate ? packaged->defName : inventory->leftHand->defName;
+		if (mine.carriedRead && mine.carriedPackage == package && mine.carriedQuantity == quantity && mine.carriedDef == defName) {
+			return;
+		}
+		if (!mine.carriedRead || mine.carriedPackage != package || mine.carriedDef != defName) {
+			mine.carriedTurnKnown = false;
+		}
+		mine.carriedRead = true;
+		mine.carriedPackage = package;
+		mine.carriedQuantity = quantity;
+		mine.carriedDef = defName;
+		if (crate) {
+			mine.carried = crateLook(defName);
+			return;
+		}
+		mine.carried = ecs::itemIsTwoHand(assets::AssetRegistry::Get(), defName) ? pileLook(defName, quantity) : nullptr;
+	}
+
+	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::crateLook(const std::string& itemDefName) {
+		const CratedItem& crated = cratedItem(itemDefName);
+		if (crated.crateTemplate == 0) {
+			return nullptr;
+		}
+		const auto [found, added] = carriedLooks.try_emplace((uint64_t{1} << 63) | crated.itemTemplate);
+		if (added) {
+			// Its box is the crate's ground and the taller of the crate and the item on it, so his head and arms are
+			// ordered about what stands in them.
+			auto look = std::make_shared<CarriedLook>();
+			look->crate = crated;
+			look->box = {.halfWidth = crated.halfExtent.x, .halfDepth = crated.halfExtent.y, .halfHeight = crated.heightMeters / 2.0F};
+			found->second = std::move(look);
+		}
+		return found->second;
+	}
+
+	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::pileLook(const std::string& defName, uint32_t quantity) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const uint32_t		   templateId = registry.templateId(defName, {});
+		const PileItem		   item = pileItem(registry.getDefinition(defName));
+		// A pile's look is its sprites, and every quantity that makes as many sprites makes the same ones.
+		const auto [found, added] = carriedLooks.try_emplace((static_cast<uint64_t>(pileSpriteCount(quantity, item.stackSize)) << 32) | templateId);
+		if (!added) {
+			return found->second;
+		}
+		const cedar::Rect bounds = templateBounds(registry.getTemplate(templateId));
+		if (bounds.width <= 0.0F || bounds.height <= 0.0F) {
+			return nullptr;
+		}
+		const PileLayout pile = pileLayout({0.0F, 0.0F}, defName, templateId, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}, bounds, item, quantity);
+		glm::vec2		 low{std::numeric_limits<float>::max()};
+		glm::vec2		 high{std::numeric_limits<float>::lowest()};
+		for (size_t index = 0; index < pile.count; ++index) {
+			low = glm::min(low, pile.sprites[index].position + glm::vec2{bounds.x, bounds.y});
+			high = glm::max(high, pile.sprites[index].position + glm::vec2{bounds.x + bounds.width, bounds.y + bounds.height});
+		}
+		auto			look = std::make_shared<CarriedLook>();
+		const glm::vec2 middle = (low + high) / 2.0F;
+		for (size_t index = 0; index < pile.count; ++index) {
+			const assets::EntitySprite& sprite = pile.sprites[index];
+			look->pieces.push_back({
+				.templateId = sprite.templateId,
+				.offset = sprite.position - middle,
+				.scale = sprite.scale,
+				.colorTint = sprite.colorTint,
+				.keyOffset = sprite.anchorY - sprite.position.y,
+				.bounds = bounds,
+			});
+		}
+		look->box = {
+			.halfWidth = (high.x - low.x) / 2.0F,
+			.halfDepth = (high.y - low.y) / 2.0F,
+			.halfHeight = kPileThicknessShare * std::min(bounds.width, bounds.height),
+		};
+		found->second = std::move(look);
+		return found->second;
+	}
+
+	size_t FigureDrawing::carriedPieces(const CarriedLook& carried, float turn) {
+		return carried.crate.has_value() ? cratedRecordCount(*carried.crate, assets::turnQuantaFromRadians(turn)) : carried.pieces.size();
+	}
+
+	glm::vec2 FigureDrawing::carriedGround(const Held& mine) {
+		const assets::FigureCarried& box = mine.carried->box;
+		if (mine.carriedInArms) {
+			// The mesh gives the thing's middle on the screen; the ground under it is that far down the screen.
+			return mine.position + mine.mesh->carry->point + glm::vec2{0.0F, box.halfHeight * assets::GameViewConfig::Get().config().heightRatio};
+		}
+		const glm::vec2 ahead{-std::sin(mine.turn), std::cos(mine.turn)};
+		if (mine.mesh != nullptr && mine.key.clip->lying) {
+			// Lying, his body runs from his head the way he faces. The thing is beside his middle, on the side further
+			// from the viewer, clear of him whichever way he lies.
+			glm::vec2 beside{ahead.y, -ahead.x};
+			if (beside.y > 0.0F || (beside.y == 0.0F && beside.x < 0.0F)) {
+				beside = -beside;
+			}
+			return mine.position + ahead * mine.look->lyingLength + beside * (kSetDownClearMeters + reachAlong(box, mine.carriedTurn, beside));
+		}
+		// On his feet or seated with no arms for it: on the ground before him.
+		return mine.ground + ahead * (kSetDownClearMeters + reachAlong(box, mine.carriedTurn, ahead));
+	}
+
+	void FigureDrawing::writeCarried(const Held& mine, std::span<assets::EntitySprite> into) {
+		const CarriedLook& carried = *mine.carried;
+		const glm::vec2	   ground = carriedGround(mine);
+		if (carried.crate.has_value()) {
+			// The crate's and the item's layouts at his turn are asked for each frame and read in that frame only: the
+			// registry lets go of one nothing asked for, with no change of its generation. In his arms every record is
+			// at his key, in the order they stand in, which the stream's sort keeps.
+			const uint32_t					  turnQuanta = assets::turnQuantaFromRadians(mine.carriedTurn);
+			std::vector<assets::EntitySprite> drawn;
+			cratedRecords(*carried.crate, ground, turnQuanta, drawn, nullptr);
+			for (size_t index = 0; index < into.size(); ++index) {
+				into[index] = index < drawn.size() ? drawn[index] : assets::EntitySprite{};
+				if (mine.carriedInArms) {
+					into[index].anchorY = mine.anchorY;
+				}
+			}
+			const auto same = std::ranges::find_if(crateTurns, [&](const CrateTurn& kept) {
+				return kept.crateTemplate == carried.crate->crateTemplate && kept.itemTemplate == carried.crate->itemTemplate && kept.turnQuanta == turnQuanta;
+			});
+			if (same != crateTurns.end()) {
+				same->frame = frameIndex;
+			} else {
+				crateTurns.push_back({carried.crate->crateTemplate, carried.crate->itemTemplate, turnQuanta, frameIndex});
+			}
+			return;
+		}
+		for (size_t index = 0; index < into.size(); ++index) {
+			const CarriedPiece&	  piece = carried.pieces[index];
+			assets::EntitySprite& record = into[index];
+			record = {};
+			record.templateId = piece.templateId;
+			record.position = ground + turned(piece.offset, mine.carriedTurn);
+			record.rotation = mine.carriedTurn;
+			record.scale = piece.scale;
+			record.colorTint = piece.colorTint;
+			record.anchorY = mine.carriedInArms ? mine.anchorY : record.position.y + piece.keyOffset;
+		}
 	}
 
 	void FigureDrawing::place(Held& mine) const {
@@ -625,7 +883,7 @@ namespace worldview {
 					mine.waitingSince = 0;
 					// His records of this frame are one a slice of the mesh he holds, so a mesh cut into another
 					// number of them is his from the next frame, out of the table.
-					if (mine.mesh->slices.size() != mesh->slices.size()) {
+					if (mine.mesh->slices.size() != mesh->slices.size() || mine.carriedInArms || mesh->carry.has_value()) {
 						continue;
 					}
 					mine.mesh = mesh;
@@ -646,7 +904,7 @@ namespace worldview {
 		}
 	}
 
-	void FigureDrawing::finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans) {
+	void FigureDrawing::finish(std::span<const Drawn> figures, std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans) {
 		// Figures keyed off their own origins, after an item: these can be left at one key.
 		struct AfterAnItem {
 			Held*		  figure = nullptr;
@@ -728,6 +986,18 @@ namespace worldview {
 				continue;
 			}
 			const Held& mine = found->second;
+			if (mine.carriedInArms) {
+				// Under the thing, the thing, over it: at one key, which the stream's sort keeps in this order.
+				for (const size_t index : {size_t{0}, drawn.count - 1}) {
+					assets::EntitySprite& record = records[drawn.record + index];
+					record.position = mine.position;
+					record.figureMesh = mine.mesh.get();
+					record.anchorY = mine.anchorY;
+					record.figureSlice = index == 0 ? assets::EntitySprite::kUnderCarried : assets::EntitySprite::kOverCarried;
+				}
+				writeCarried(mine, std::span(records).subspan(drawn.record + 1, drawn.count - 2));
+				continue;
+			}
 			for (size_t slice = 0; slice < drawn.count; ++slice) {
 				assets::EntitySprite& record = records[drawn.record + slice];
 				record.position = mine.position;
@@ -740,6 +1010,24 @@ namespace worldview {
 					record.figureSlice = assets::EntitySprite::kWholeFigure;
 				}
 			}
+		}
+		// What a figure in view has and does not hold in his arms is never left undrawn: it stands on the ground by
+		// him, keyed where it stands, as a thing of its own. Lying down or seated he has no arms for it; on his feet
+		// it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
+		// In the order of their ids, so two things at one key are drawn in the same order every frame.
+		std::vector<ecs::EntityID> setDown;
+		for (const auto& [entity, mine] : held) {
+			if (mine.frame == frameIndex && mine.inView && mine.carried != nullptr && !mine.carriedInArms) {
+				setDown.push_back(entity);
+			}
+		}
+		std::ranges::sort(setDown);
+		for (const ecs::EntityID entity : setDown) {
+			Held& mine = held.find(entity)->second;
+			mine.carriedRecords = carriedPieces(*mine.carried, mine.carriedTurn);
+			const size_t first = records.size();
+			records.resize(first + mine.carriedRecords);
+			writeCarried(mine, std::span(records).subspan(first));
 		}
 	}
 
@@ -771,8 +1059,9 @@ namespace worldview {
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			const std::optional<assets::FigureSeat> seat = seatOf(key);
-			assets::FigureMeshArgs					args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key), seat);
+			const std::optional<assets::FigureSeat>	   seat = seatOf(key);
+			const std::optional<assets::FigureCarried> carried = carriedOf(key);
+			assets::FigureMeshArgs					   args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key), seat, carried);
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			assets::FigureMesh built = assets::buildFigureMesh(args);
@@ -803,6 +1092,23 @@ namespace worldview {
 			 }
 			 return hull.size() >= 3 && !(left && right);
 		};
+		// What he carries is him to a click, where it is drawn.
+		if (mine.carried != nullptr && mine.carriedRecords > 0) {
+			const glm::vec2 fromThing = world::offset(frame.origin, point) - carriedGround(mine);
+			if (mine.carried->crate.has_value()) {
+				if (cratedUnder(*mine.carried->crate, {0.0F, 0.0F}, assets::turnQuantaFromRadians(mine.carriedTurn), fromThing)) {
+					return true;
+				}
+			} else {
+				for (const CarriedPiece& piece : mine.carried->pieces) {
+					const glm::vec2 within = assets::InstanceTransform(turned(piece.offset, mine.carriedTurn), mine.carriedTurn, piece.scale).toLocal(fromThing);
+					if (within.x >= piece.bounds.x && within.x <= piece.bounds.x + piece.bounds.width && within.y >= piece.bounds.y &&
+						within.y <= piece.bounds.y + piece.bounds.height) {
+						return true;
+					}
+				}
+			}
+		}
 		if (shape->slices.empty()) {
 			return std::ranges::any_of(shape->hulls, holds);
 		}
@@ -869,6 +1175,20 @@ namespace worldview {
 
 	void FigureDrawing::endFrame() {
 		std::erase_if(held, [this](const auto& entry) { return entry.second.frame != frameIndex; });
+		// A carrier walking a curve comes back through the turns he left: their layouts are asked for while they are
+		// in recent use, so the registry does not work them out again nor the renderer build their views again.
+		if (crateTurns.size() > kCrateTurnsKept) {
+			std::ranges::sort(crateTurns, [](const CrateTurn& one, const CrateTurn& other) { return one.frame > other.frame; });
+			crateTurns.resize(kCrateTurnsKept);
+		}
+		std::erase_if(crateTurns, [this](const CrateTurn& kept) { return frameIndex - kept.frame > kCrateTurnKeepFrames; });
+		for (const CrateTurn& kept : crateTurns) {
+			for (const uint32_t templateId : {kept.crateTemplate, kept.itemTemplate}) {
+				if (templateId != 0 && kept.frame != frameIndex) {
+					(void)assets::AssetRegistry::Get().stripLayout(templateId, kept.turnQuanta);
+				}
+			}
+		}
 		std::erase_if(coverWaits, [this](const auto& entry) { return entry.second.asked + 1 < frameIndex; });
 		if (cacheBytes > kCacheBytes) {
 			// The least lately drawn go first, down to under the bound by a margin; what a figure holds stays its own.
