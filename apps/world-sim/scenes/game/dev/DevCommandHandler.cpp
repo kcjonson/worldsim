@@ -2359,8 +2359,8 @@ namespace world_sim {
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
 				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << standing.x << ",\"y\":" << standing.y << pointField(entity);
-			// The sun where he stands, which his hour and is_night conditions read.
-			out << ",\"localHour\":" << time.localHoursAt(location.point) << ",\"isNight\":"
+			// The sun where he stands, which his is_night condition reads.
+			out << ",\"isNight\":"
 				<< (ecs::isNight(ecs::dayPhaseOf(time.sunAt(location.point), ecs::kCivilTwilightElevationRadians)) ? "true" : "false") << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
 				for (size_t i = 0; i < traits->ids.size(); ++i) {
@@ -2769,7 +2769,7 @@ namespace world_sim {
 			constexpr double			  kDegreesPerRadian = 180.0 / std::numbers::pi;
 			out << ",\"view\":{\"x\":" << centreMeters.x << ",\"y\":" << centreMeters.y << ",\"latDeg\":" << place.latDeg << ",\"lonDeg\":" << place.lonDeg
 				<< ",\"phase\":\"" << ecs::dayPhaseName(ecs::dayPhaseOf(sun, ecs::kCivilTwilightElevationRadians))
-				<< "\",\"localHour\":" << timeSystem.localHoursAt(centre) << ",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
+				<< "\",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
 				<< ",\"sunAzimuthDeg\":" << sun.azimuthRadians * kDegreesPerRadian << ",\"daylightFraction\":" << sun.daylightFraction
 				<< ",\"sunlightPhaseRadians\":" << sunlight.phaseRadians << ",\"sunlightSwingFraction\":" << sunlight.swingFraction
 				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false") << "}";

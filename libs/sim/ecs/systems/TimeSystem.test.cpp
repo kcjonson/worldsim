@@ -1,4 +1,4 @@
-// The planet clock: the day and the time from the orbit, the sun by place, and the dev moves that only go forward.
+// The planet clock: the day and the one time from the orbit, the sun by place, and the dev moves that only go forward.
 
 #include "TimeSystem.h"
 
@@ -69,7 +69,8 @@ namespace ecs {
 					.locator = testPlanetLocator(),
 				});
 				for (int step = 0; step < 4; ++step) {
-					EXPECT_NEAR(time.localHoursAt(fromLanding(0.0F, 0.0F)) * kHour, time.clockReading().secondsSinceMidnight, 1e-3)
+					const double sunSeconds = time.sunAt(fromLanding(0.0F, 0.0F)).localMeanTimeFraction * time.solarDaySeconds();
+					EXPECT_NEAR(sunSeconds, time.clockReading().secondsSinceMidnight, 1e-3)
 						<< solarDayHours << "-hour day, step " << step;
 					time.skipTime(7.0 * kHour);
 				}
@@ -129,7 +130,6 @@ namespace ecs {
 			time.skipTime(100.0 * kHour);
 			EXPECT_EQ(time.clockTime(), (ClockTime{.day = 1, .minuteOfDay = 106 * 60}));
 			EXPECT_EQ(time.solarDaySeconds(), std::numeric_limits<double>::infinity());
-			EXPECT_DOUBLE_EQ(time.localHoursAt(fromLanding(0.0F, 0.0F)), 106.0);
 			EXPECT_FALSE(time.advanceToClock(8.0 * kHour)) << "there is no next 08:00";
 		}
 
@@ -141,7 +141,7 @@ namespace ecs {
 			const world::WorldPoint	   landing{};
 			constexpr double		   kTenMinutesOfHourAngle = std::numbers::pi / 72.0;
 			EXPECT_NEAR(time.sunAt(landing).elevationRadians, 0.0, kTenMinutesOfHourAngle);
-			EXPECT_NEAR(time.localHoursAt(landing), 6.0, 1e-6);
+			EXPECT_NEAR(time.clockReading().secondsSinceMidnight, 6.0 * kHour, 1e-3);
 
 			ASSERT_TRUE(time.advanceToClock(12.0 * kHour));
 			EXPECT_EQ(dayPhaseOf(time.sunAt(landing), kCivilTwilightElevationRadians), DayPhase::Day);
@@ -150,16 +150,16 @@ namespace ecs {
 			EXPECT_EQ(dayPhaseOf(time.sunAt(landing), kCivilTwilightElevationRadians), DayPhase::Night);
 		}
 
-		// Time of day is local: ground to the east is later in its day than the clock's zone.
-		TEST(TimeSystemTest, GroundToTheEastIsLaterInItsDay) {
+		// The sun is read by place: ground to the east has it later in its day than the landing does.
+		TEST(TimeSystemTest, TheSunIsLaterInItsDayToTheEast) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const double atLanding = time.localHoursAt(fromLanding(0.0F, 0.0F));
-			const double eastward = time.localHoursAt(fromLanding(100000.0F, 0.0F));
+			const double atLanding = time.sunAt(fromLanding(0.0F, 0.0F)).localMeanTimeFraction;
+			const double eastward = time.sunAt(fromLanding(100000.0F, 0.0F)).localMeanTimeFraction;
 			// 100 km of sheet on the equator of a 6371 km planet, whose sheet is life size at 45 degrees, is 141 km of
 			// ground: 1.27 degrees of longitude, 5.1 minutes.
 			const double groundMeters = 100000.0 / world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters).localScale(0.0);
-			EXPECT_NEAR(eastward - atLanding, groundMeters / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi) * 24.0, 1e-4);
+			EXPECT_NEAR(eastward - atLanding, groundMeters / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi), 1e-5);
 			EXPECT_NEAR(time.latLonAt(fromLanding(100000.0F, 0.0F)).lonDeg, groundMeters / kTestPlanetRadiusMeters * 180.0 / std::numbers::pi, 1e-3);
 		}
 

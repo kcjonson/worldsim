@@ -1044,8 +1044,8 @@ namespace ecs {
 
 	namespace {
 		// Calls `visit` for each chunk the box meets, edges included, row by row, as the grid numbers them
-		// (WorldGrid::neighbor from the low corner's chunk): the column wrapped, as the chunk manager holds them. False as
-		// soon as `visit` is.
+		// (WorldGrid::neighbor from the low corner's chunk): the column wrapped, as the chunk manager holds them. The low
+		// corner is on the sheet: the rows are counted from its chunk. False as soon as `visit` is.
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
 			const world::WorldGrid&		 grid = world::WorldGrid::active();
 			const world::ChunkCoordinate first = nav::sheetPoint(world::Sheet::Main, box.low).chunk();
@@ -1146,9 +1146,11 @@ namespace ecs {
 						.rangeMm		= radiusMm(rangeMeters),
 						.circumradiusMm = gnav::limitCircumradius(radiusMm(rangeMeters))};
 		const geometry::Vec2i64 centreMm = nav::sheetMillimeters(centre);
-		limit.outline					 = nav::meshLimit(centreMm, radiusMm(rangeMeters)).ring;
+		const nav::SheetRows	rows	 = nav::sheetRows(centre.sheet());
+		limit.outline					 = nav::limitOnSheet(nav::meshLimit(centreMm, radiusMm(rangeMeters)).ring, rows);
 		const std::int64_t reach		 = limit.circumradiusMm + radiusMm(footprintReachMeters());
-		limit.query = nav::SheetBox::between({centreMm.x - reach, centreMm.y - reach}, {centreMm.x + reach, centreMm.y + reach}, detailMesh.period());
+		limit.query = nav::SheetBox::between({centreMm.x - reach, std::max(centreMm.y - reach, rows.lowMm)},
+											 {centreMm.x + reach, std::min(centreMm.y + reach, rows.highMm)}, detailMesh.period());
 		return limit;
 	}
 
@@ -2653,6 +2655,11 @@ namespace ecs {
 			const auto [minY, maxY] = std::minmax({corners[0].y, corners[1].y, corners[2].y});
 			return maxX >= low.x && minX <= high.x && maxY >= low.y && minY <= high.y;
 		};
+		// The mesh's edge on a join line is the end of the world, with no ground past it to mesh.
+		const nav::SheetRows rows = nav::sheetRows(lower.sheet());
+		const auto			 onJoinLine = [&rows](const std::pair<geometry::Vec2i64, geometry::Vec2i64>& side) {
+			return side.first.y == side.second.y && (side.first.y == rows.lowMm || side.first.y == rows.highMm);
+		};
 		std::vector<std::int32_t>		 pending;
 		std::unordered_set<std::int32_t> reached;
 		for (const world::WorldPoint seed : seeds) {
@@ -2674,7 +2681,7 @@ namespace ecs {
 				const std::int32_t across = face.neighbor[edge];
 				const auto		   side = std::make_pair(corners[edge], corners[(edge + 1) % 3]);
 				if (across < 0) {
-					found.reachesUnmeshed = found.reachesUnmeshed || meetsBox({side.first, side.second, side.first});
+					found.reachesUnmeshed = found.reachesUnmeshed || (!onJoinLine(side) && meetsBox({side.first, side.second, side.first}));
 					if (standable) {
 						found.meshEdges.push_back(side);
 					}

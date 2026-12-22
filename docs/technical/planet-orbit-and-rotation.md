@@ -245,7 +245,7 @@ meanHourAngle         = wrap(hourAngle - equationOfTime)
 localMeanTimeFraction = frac(sign(solarDaysPerOrbit) * meanHourAngle / (2 pi) + 0.5)   0 at mean midnight
 ```
 
-Meeus ch. 28; Wikipedia "Equation of time"; the Mars24 algorithm (Allison and McEwen 2000, Planet. Space Sci. 48, 215). `meanHourAngle` advances at exactly the solar rate, so local mean time runs evenly. Its size, as a share of the day: the tilt term peaks at asin(tan^2(tilt/2)) (2.47 deg, 10 minutes of a 24 h day, at Earth's tilt; 9.9 deg at 45; 19.5 at 60; 44.8 at 80; 90 at 90), the eccentric term at roughly 2 eccentricity rad (11.47 deg, 46 minutes of a 24 h day, at eccentricity 0.1; the series `2e - e^3/4` is an approximation that gives 11.44). On an Earth-like planet nobody notices; on a tilted or eccentric one noon wanders by hours, which is real, and the HUD's dial shows the true sun.
+Meeus ch. 28; Wikipedia "Equation of time"; the Mars24 algorithm (Allison and McEwen 2000, Planet. Space Sci. 48, 215). `meanHourAngle` advances at exactly the solar rate, so the mean sun at a place moves evenly. Its size, as a share of the day: the tilt term peaks at asin(tan^2(tilt/2)) (2.47 deg, 10 minutes of a 24 h day, at Earth's tilt; 9.9 deg at 45; 19.5 at 60; 44.8 at 80; 90 at 90), the eccentric term at roughly 2 eccentricity rad (11.47 deg, 46 minutes of a 24 h day, at eccentricity 0.1; the series `2e - e^3/4` is an approximation that gives 11.44). On an Earth-like planet nobody notices; on a tilted or eccentric one noon wanders by hours, which is real, and the HUD's dial shows the true sun.
 
 ## 6. The sun at a place
 
@@ -499,8 +499,7 @@ inline constexpr double kMorningClockSeconds = 21600.0; // 06:00
 
 struct ClockStart {
     PlanetTime planetTimeOrigin;        // the orbital position at planet time 0, after the snap
-    double clockSecondsAtStart{};       // game seconds since the time zone's mean midnight at planet time 0
-    double timeZoneLongitudeDegrees{};  // the first landing site's longitude
+    double clockSecondsAtStart{};       // game seconds since mean midnight at the landing site at planet time 0
 };
 
 struct ClockReading {
@@ -514,7 +513,7 @@ ClockReading readClock(const PlanetOrbit& orbit, const ClockStart& clockStart, d
 
 The world creator runs `settleSpin` as the parameters change and shows the starting spin the player set beside the actual sidereal and solar day it ends at, with the year and the actual tilt. The worldgen stages' circulation (AtmosphereStage, PrecipitationStage, ClimateField's cell edges) reads the actual sidereal day, `orbit.siderealDaySeconds / kSecondsPerEarthDay`, never `params.rotationRate`, since the planet's air turns with its actual spin. `circulationRotationDays` in ClimateField.h gives it: a day at or past the slowest modelled rotation, `kSlowestModelledRotationDays` 100 days (the creator's slowest starting spin), is 100 days, which takes in a sidereal day of infinity (no spin) without dividing it; a day that isn't positive is an orbit that was never derived, and generation fails with a `GenerationError` rather than build a climate on it. So `GeneratedWorld::orbit` is derived before the first stage runs, and past the planet file, only the creator and the orbit derivation read `rotationRate`.
 
-`PlanetTime::secondsSinceStart` is game seconds since the first landing, the planet time [Game clock](../design/features/game-clock.md#time-of-day-and-season-are-local) defines. A double holds whole seconds exactly to 2^53 (285 million years) and has a spacing of 4 microseconds at 1000 years; section 5's cycle counts are reduced before any trig; and summing frame deltas into it is not an error to correct, because that sum is planet time by definition and every reader takes the same number. IEEE addition is correctly rounded, so the same sequence of deltas gives the same time on every platform. Integer ticks would buy nothing the sim can use while its step is a real frame's delta.
+`PlanetTime::secondsSinceStart` is game seconds since the first landing, the planet time [Game clock](../design/features/game-clock.md#the-sun-and-the-season-are-local) defines. A double holds whole seconds exactly to 2^53 (285 million years) and has a spacing of 4 microseconds at 1000 years; section 5's cycle counts are reduced before any trig; and summing frame deltas into it is not an error to correct, because that sum is planet time by definition and every reader takes the same number. IEEE addition is correctly rounded, so the same sequence of deltas gives the same time on every platform. Integer ticks would buy nothing the sim can use while its step is a real frame's delta.
 
 ### The planet file
 
@@ -606,9 +605,9 @@ Daily sunlight swing is a proxy: how much temperature swings also depends on oce
 The orbital position slider (world generation and landing) is an orbit fraction: linear in time, 0 at perihelion. At the first landing its position becomes planet time 0, and `startClock` turns it into the stored start:
 
 1. Snap to sunrise. When `dailyMeanIsLocal`, the start moves to the sunrise at the landing site nearest the slider's position, searched over half a solar day either side with the sun event routine (section 6). A snap moves the orbit by at most half a solar day, no more than 1/60 of the year. The snapped `startOrbitFraction` is not wrapped: a sunrise just before the reference perihelion gives a value just below 0, and a slider near 1 whose sunrise falls after the next perihelion gives 1 or more.
-2. No sunrise in that window (polar day or night): the start moves to the nearest moment within half a solar day when the zone's clock reads `morningClockSeconds = min(kMorningClockSeconds, solarDaySeconds / 4)`, with `kMorningClockSeconds` 21600 (06:00). On a day of 24 hours or more that is 06:00; on a shorter one it is a quarter of the day, so the start is always before noon (06:00 would come after noon on a day under 12 hours). That moment needs no search: the mean time advances at exactly the solar rate.
+2. No sunrise in that window (polar day or night): the start moves to the nearest moment within half a solar day when the clock reads `morningClockSeconds = min(kMorningClockSeconds, solarDaySeconds / 4)`, with `kMorningClockSeconds` 21600 (06:00). On a day of 24 hours or more that is 06:00; on a shorter one it is a quarter of the day, so the start is always before noon (06:00 would come after noon on a day under 12 hours). That moment needs no search: the mean time advances at exactly the solar rate.
 3. When `dailyMeanIsLocal` is false the start doesn't snap. Half a solar day is then more than 1/60 of the year, and a snap would move the season visibly. The start is the slider's position.
-4. The time zone is the first landing site's longitude. When `solarDaysPerOrbit == 0`, `clockSecondsAtStart = kMorningClockSeconds` (21600, with no division by the infinite day). Otherwise `clockSecondsAtStart = sunAt(orbit, planetTimeOrigin, landingSite).localMeanTimeFraction * solarDaySeconds`; the landing site is on the zone's longitude, so its local mean time is the zone's.
+4. The one global time is kept at the first landing site's longitude. When `solarDaysPerOrbit == 0`, `clockSecondsAtStart = kMorningClockSeconds` (21600, with no division by the infinite day). Otherwise `clockSecondsAtStart = sunAt(orbit, planetTimeOrigin, landingSite).localMeanTimeFraction * solarDaySeconds`; the landing site is on that longitude, so the mean sun there gives the clock's time.
 
 The snap is silent, as the landing pick is: the slider stays where the player put it, and nothing on screen shows the start moved.
 
@@ -627,7 +626,7 @@ else:
     dayNumber = 1 + round((clockSeconds - secondsSinceMidnight) / solarDaySeconds)
 ```
 
-`fmod` is exact, so the day boundary is the same bits everywhere. A negative `solarDaysPerOrbit` (a sun crossing backwards) counts days the same way: `solarDaySeconds` is positive and `localMeanTimeFraction` still increases with time. Midnight is the mean sun's lowest point at the zone's longitude; the true sun drifts round it by the equation of time. When the solar rate is zero there is no midnight: the day stays Day 1 and the clock counts up from 06:00 without end. When it is not zero but tiny, the clock starts from the zone's true mean time at landing, however many hours that reads: the last midnight may have been years ago. The physics stands here. Tides settle most slow planets to an exact resonance, so a planet this close to a match that hasn't settled is rare.
+`fmod` is exact, so the day boundary is the same bits everywhere. A negative `solarDaysPerOrbit` (a sun crossing backwards) counts days the same way: `solarDaySeconds` is positive and `localMeanTimeFraction` still increases with time. Midnight is the mean sun's lowest point at the clock's longitude; the true sun drifts round it by the equation of time. When the solar rate is zero there is no midnight: the day stays Day 1 and the clock counts up from 06:00 without end. When it is not zero but tiny, the clock starts from the true mean time at the landing site, however many hours that reads: the last midnight may have been years ago. The physics stands here. Tides settle most slow planets to an exact resonance, so a planet this close to a match that hasn't settled is rare.
 
 ## 11. Worked checks
 
