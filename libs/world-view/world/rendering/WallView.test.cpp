@@ -4784,7 +4784,7 @@ namespace {
 	// twice that width; otherwise the face has one line, midway, or none.
 	TEST_F(WallViewTest, AnUnbuiltOpeningsLinesStayWithinIt) {
 		fullHeightSteps = 50;
-		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
+		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().blueprint.lineWidth;
 		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		std::size_t	 drawn = 0;
 		std::size_t	 outlines = 0;
@@ -4922,7 +4922,7 @@ namespace {
 	// line widths wide, the door is its lines on the cap.
 	TEST_F(WallViewTest, AnOpeningOnANarrowFaceIsOneLine) {
 		fullHeightSteps = 50;
-		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
+		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().blueprint.lineWidth;
 		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		Vec2i64		 wallEnd{0, 6000};
 		const auto	 linesOf = [&](const char* kind, float density) {
