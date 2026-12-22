@@ -13,7 +13,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 1. Look at the top bar: "Day 1", the time, and the day dial sit in a row at its centre beside the speed buttons, the colony's name over the survivor count ("1 survivor" on Quick Start) at the left, and no season or "Sol" anywhere.
 2. Look at the bottom bar: BUILD, PRODUCTION, ZONES, ROOMS and SHORT WALLS each sit inside their own button, none touching the next.
-3. Spawn a crafting area beside Bob (`/api/dev/spawn?def=CraftingArea&at=<x+5>,<y>&n=1&scatter=0`), select it, open its crafting menu and queue Storage Box and Workbench.
+3. Spawn a crafting area beside Bob (`/api/dev/spawn?def=CraftingArea&at=<x+5>,<y>&n=1&scatter=0`), select it by the id the spawn answered (`/api/dev/select?entity=<id>`), open its crafting menu and queue Storage Box and Workbench.
 4. Expand Tasks on the right: each row's description wraps inside the panel with its position and distance at the right end, nothing past the panel's edge.
 5. Click Bob's card: in the panel, his task reads on one or more lines above a thin bar, and DRAFT, GO TO and PRIORITIES each fit their buttons.
 6. Build > Wall: the material and thickness cards hold their names.

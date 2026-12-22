@@ -76,7 +76,7 @@ targets it could see but not reach, especially on large or dense trees.
 
 ### Tree felled + navmesh reclaim
 
-- [ ] Fell a tree via `give` + harvest (or `complete?id=<tree>`). After the tree entity is gone:
+- [ ] Fell a tree via `give` + harvest. After the tree entity is gone:
   - `foundation?pts=<stump area>&material=Wood&built=0` is **accepted** (no refusal).
   - `?what=construction` shows the new foundation; the formerly-blocked tile is now walkable.
 

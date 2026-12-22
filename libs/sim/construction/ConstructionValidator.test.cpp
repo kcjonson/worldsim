@@ -2488,7 +2488,7 @@ TEST_F(FoundationModifyValidation, AChainAlongTheOutlineAddsOrRemovesNothing) {
 TEST_F(FoundationModifyValidation, TheSideTheChainRunsOnMustMatchTheMode) {
 	EXPECT_EQ(modify(kCornerCut, false).validation.code, ValidationCode::ModifyAddFromInside);
 	EXPECT_EQ(modify(kRightBump, true).validation.code, ValidationCode::ModifyCutFromOutside);
-	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "must attach to the foundation from outside");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "hold Ctrl to cut");
 	EXPECT_EQ(validationReason(ValidationCode::ModifyCutFromOutside), "must attach to the foundation from inside");
 }
 
