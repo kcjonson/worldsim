@@ -8286,15 +8286,23 @@ TEST_P(NavigationByTheJoinLine, ALandingBesideItMeshesNothingPastIt) {
 }
 
 // Nothing is left to explore past the line: ground beside it that is otherwise meshed reaches no unmeshed ground,
-// and the line is an edge of the mesh all the same.
+// and the line is an edge of the mesh all the same. Ground on the line that also runs past where his limit ends along
+// it does reach some.
 TEST_P(NavigationByTheJoinLine, GroundBesideItReachesNoUnmeshedGround) {
 	wire();
 	colonistAt(line(0.0, 5.0));
 	settle(*sys);
-	const auto [lower, upper] = line.low ? std::pair{line(-2.0, 0.0), line(2.0, 4.0)} : std::pair{line(-2.0, 4.0), line(2.0, 0.0)};
-	const NavigationSystem::GroundNear ground = sys->groundNear(lower, upper, {line(0.0, 2.0)}, {});
-	EXPECT_FALSE(ground.reachesUnmeshed);
-	EXPECT_FALSE(ground.meshEdges.empty());
+	// The box from the line to 4 m in from it.
+	const auto groundAlong = [&](double from, double to) {
+		return sys->groundNear(line(from, line.low ? 0.0 : 4.0), line(to, line.low ? 4.0 : 0.0), {line(from + 1.0, 2.0)}, {});
+	};
+	const NavigationSystem::GroundNear beside = groundAlong(-2.0, 2.0);
+	EXPECT_FALSE(beside.reachesUnmeshed);
+	EXPECT_FALSE(beside.meshEdges.empty());
+
+	ASSERT_TRUE(sys->inSimArea(line(41.0, 2.0)));
+	ASSERT_FALSE(sys->inSimArea(line(60.0, 2.0)));
+	EXPECT_TRUE(groundAlong(40.0, 60.0).reachesUnmeshed);
 }
 
 INSTANTIATE_TEST_SUITE_P(BothLines, NavigationByTheJoinLine, ::testing::Values(EdgeRow::Low, EdgeRow::High), [](const ::testing::TestParamInfo<EdgeRow>& info) {

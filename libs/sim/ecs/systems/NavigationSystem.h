@@ -577,11 +577,12 @@ class NavigationSystem : public ISystem {
 	//
 	// `served` is his newest limit known to be in the union: one whose ground patch was joined, or one
 	// the meshed ground already held when he took it or when it came up in the queue. Ground never
-	// leaves, so its whole disc of R stays meshed, whoever meshed it, and what he sees stays inside
-	// the union while he is within R minus his sight of its centre. A mover walking inside ground
-	// others meshed takes covered limits a step apart, so `served` follows him and he is neither
-	// urgent nor stopped; one whose range reaches past the union's edge has a `served` that stays
-	// behind him until his own limit there lands, and that limit goes urgent before he sees past it.
+	// leaves, so its whole disc of R, as far as the sheet's edge rows, stays meshed, whoever meshed it,
+	// and what he sees on the sheet stays inside the union while he is within R minus his sight of its
+	// centre. A mover walking inside ground others meshed takes covered limits a step apart, so
+	// `served` follows him and he is neither urgent nor stopped; one whose range reaches past the
+	// union's edge has a `served` that stays behind him until his own limit there lands, and that
+	// limit goes urgent before he sees past it.
 	struct MoverDisc {
 		world::WorldPoint		   at; // where he last took a limit
 		float					   rangeMeters = 0.0F;
