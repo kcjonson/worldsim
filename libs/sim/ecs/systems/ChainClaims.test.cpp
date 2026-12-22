@@ -4723,7 +4723,7 @@ namespace ecs::test {
 		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 4.0F}});
 		const EntityID builder = createColonist({0.0F, 0.0F});
 		startBuilding({builder});
-		ASSERT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), glm::vec2(0.0F, 4.0F)) << "he stands on the floor's south edge";
+		ASSERT_EQ(world::offset(kLanding, getTask(builder)->targetPosition), glm::vec2(0.0F, 4.0F)) << "he stands on the floor's north edge";
 
 		cut(site, {-2.0F, 4.4F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
 		for (int tick = 0; tick < 8; ++tick) {

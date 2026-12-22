@@ -36,10 +36,23 @@ If the worktree is missing, run `node scripts/perf.mjs setup` from any checkout 
 node scripts/perf.mjs range
 ```
 
-It answers `base` (the last tested SHA), `tip`, every merge between them with its PR, `Perf:` line and whether it is perf-relevant, and the open regressions. Two lists decide the night:
+It answers `base` (the last tested SHA), `tip`, every merge between them with its PR, `Perf:` line and whether it is perf-relevant, and the open regressions. If `range` fails (it couldn't read a PR, so it can't tell where the ground boundaries are), put its message in the report, leave `lastTested` alone, and stop.
+
+Two lists decide the night:
 
 - `relevant`: merges that could move frame time. Not empty means the frame captures run (`measure`).
 - `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. `compare` names a benchmark that skipped itself under `skipped`, and one that failed under `errors` with its side (`base` or `tip`): step 5 says which get a bug. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
+
+**Planet changes.** Before measuring a leg (a base and a tip), read `kMaxGridSubdivision` at both (`git grep kMaxGridSubdivision <sha>`, as in nightly-perf-batch.md, R4). If they differ, the two open different planets and no verdict on the leg can be acted on: don't measure it, don't isolate, open no revert and no bug. Report that `lastTested` needs moving past the planet change, leave it where it is, and stop. A `Perf:` line on the planet change itself, like #766's "stands on different ground", falls under this rule; it is not a boundary B.
+
+**Ground boundaries.** A merge whose `perfLine` says the views "stand on different ground" is a boundary: no comparison spans it. So is a merge that reverts a boundary merge (its title or body names that PR), even with no `Perf:` line. Look through `merges` for one before going on. With a boundary B:
+
+1. The night's tip is `B^1`, not `range`'s `tip`. Take `relevant` and `benchTargets` from the `merges` before B only: each entry has its own `relevant`, `bench`, and `benchRewritten`.
+2. `B^1` holds the places that match that ground, so run its `scripts/perf.mjs`: `git checkout --detach B^1` in the batch worktree, again before each `measure`, `bench`, and `compare` (`measure` and `bench` leave the worktree on `origin/main`). Steps 2 to 5 then run as written, with `B^1` as the tip.
+3. Once that leg is settled (any verdict that would set the tip tested), `node scripts/perf.mjs state --set-tested B`, never `B^1`. A leg that isn't settled leaves `lastTested` alone, as usual.
+4. `git checkout --detach origin/main` and start step 1 again, which now ranges from B to the real tip. Do it the same night if there is time before 07:00, else the next night does.
+
+With no relevant merge and no benchmark target before B (B first in the range included), set B tested at once and start step 1 again. Several boundaries are taken one at a time, oldest first.
 
 Then:
 
@@ -80,7 +93,7 @@ Run `measure` only when `relevant` is not empty and `bench` only when `benchTarg
 
 `measure` and `bench` list a take that couldn't run with an `error`. A take whose error is "the gameloading scene failed: ..." quotes the game's own reason; on every capture of one SHA it usually means that SHA can't load its planet (a worldgen format change): report it, don't bake a planet by hand, and leave `lastTested` alone. A SHA whose `kMaxGridSubdivision` is below the shared planet's n gets its own bake from `measure` and `bench` themselves, under `perf-results/nightly/planets/` (nightly-perf-batch.md, R4); its first night spends the bake, and later nights reuse it. "Not ready after 180 s", "the take was still running" and "stalled" are timeouts: the game was closed and the night went on.
 
-A build failure of the tip is not a perf result: report it and leave `lastTested` alone. A build failure of the base: use the newest earlier SHA from `git log --first-parent` that builds, and say so.
+A build failure of the tip is not a perf result: report it and leave `lastTested` alone. A build failure of the base: use the newest earlier SHA from `git log --first-parent` that builds, and say so. Never step back past a ground boundary's merge. When the base is that merge itself (`gh pr view` on its PR shows the phrase), take the next later SHA in the leg that builds instead.
 
 ## 4. Isolate a major regression
 
@@ -104,7 +117,7 @@ If 07:00 arrives mid-isolation, report how far the range was narrowed. Leave `la
 
 For each offender:
 
-1. Make the offender's own branch from the tested tip, holding only its revert: `git checkout -B perf/revert-<pr> <tip> && git revert -m 1 --no-edit <offender>`, push it, then `git checkout --detach origin/main`. Open a **draft** PR against `main`: title `Revert "<original title>" (perf regression)`, body with what regressed, `compare`'s tables for base against tip and for the offender alone, the date, and `Perf:` saying what the revert restores. With several offenders that is one branch and one PR each; the scratch branch from step 4 held them together only to measure.
+1. Make the offender's own branch from the tested tip, holding only its revert: `git checkout -B perf/revert-<pr> <tip> && git revert -m 1 --no-edit <offender>`, push it, then `git checkout --detach origin/main`. Open a **draft** PR against `main`: title `Revert "<original title>" (perf regression)`, body with what regressed, `compare`'s tables for base against tip and for the offender alone, the date, and `Perf:` saying what the revert restores. A revert of a ground boundary is a boundary too: its `Perf:` line's first line must say the views "stand on different ground". With several offenders that is one branch and one PR each; the scratch branch from step 4 held them together only to measure.
 2. Comment on the original PR with a link to the revert PR and the two or three worst cells.
 3. File a bug on the board (Specboard) titled with the regression and the PR, `discovered_from` the original PR's item when you can find it by branch or key, linking the revert PR.
 4. `node scripts/perf.mjs state --open-regression '{"pr":<pr>,"merge":"<sha>","revertPr":"<url>","bug":"<key>"}'`

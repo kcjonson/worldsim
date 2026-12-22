@@ -89,7 +89,7 @@ namespace assets {
 		[[nodiscard]] const ChunkPlacementContext& context() const { return placementContext; }
 
 	  private:
-		// Steps each in [-1, 1], numbered row by row from the south-west
+		// Steps each in [-1, 1], numbered row by row from the north-west
 		[[nodiscard]] static size_t neighborIndex(int32_t columnSteps, int32_t rowSteps) {
 			return static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1);
 		}

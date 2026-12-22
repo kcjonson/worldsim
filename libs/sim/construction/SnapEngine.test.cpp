@@ -1939,7 +1939,7 @@ class WallRoomDrawing : public ::testing::Test {
 				 {{}, "the landing"}, {{5'000'000'000, 2'500'000'000}, "5000 km"}
 			 }) {
 			places.push_back({shift, name + ", the frame a chunk east", {world::kChunkMillimeters, 0}});
-			places.push_back({shift, name + ", the frame a chunk south-west", {-world::kChunkMillimeters, -world::kChunkMillimeters}});
+			places.push_back({shift, name + ", the frame a chunk north-west", {-world::kChunkMillimeters, -world::kChunkMillimeters}});
 		}
 		return places;
 	}
@@ -2083,7 +2083,7 @@ TEST_F(WallRoomDrawing, ClosesOnARotatedRectangle) {
 
 namespace {
 
-	// An L with its reflex corner at the origin (mm): the top-left edge runs west from it, the inner edge south.
+	// An L with its reflex corner at the origin (mm): the top-left edge runs west from it, the inner edge north.
 	const geometry::Ring kReflexL{{-4000, 0}, {0, 0}, {0, -4000}, {4000, -4000}, {4000, 4000}, {-4000, 4000}};
 
 } // namespace
@@ -2115,7 +2115,7 @@ TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
 }
 
 // A wall coming in at 45 degrees on the angle step toward the same reflex corner: the snap ends it on the inner edge's
-// inset line 0.181 m north of the inset corner, past the raw corner, where it is placed. Its band then comes within
+// inset line 0.181 m south of the inset corner, past the raw corner, where it is placed. Its band then comes within
 // 10 mm of the top-left flush wall's band and 0.11 m of the inner flush wall's end, so both flush
 // walls are refused as leaving open ground narrower than the clearance. With every helper on the snap takes the same
 // pointer to the inner corner itself (Vertex), and both flush walls are accepted; this needs only the angle step on.
@@ -2261,7 +2261,7 @@ TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
 // Points the tools build from stored geometry, the pointer at the same world point in every frame, over a grid around
 // the 28.7 degree room and past it: a wall end on an inset edge, a guide crossing, a wall from inside the room ended on
 // the crossing of the inset ring, and a rectangle corner on the room's edge. With the tool's frame a chunk east or
-// south-west, and with the room 5,000 km out, each comes out as at the landing and commits to the same millimetre,
+// north-west, and with the room 5,000 km out, each comes out as at the landing and commits to the same millimetre,
 // measured from the room. Each kind is caught often enough to count.
 TEST_F(WallRoomDrawing, ConstructedPointsAreTheSameMillimetreInEveryFrame) {
 	preset = "Standard";
@@ -2318,10 +2318,10 @@ TEST_F(WallRoomDrawing, ConstructedPointsAreTheSameMillimetreInEveryFrame) {
 	const geometry::Vec2i64 far{5'000'000'000, 2'500'000'000};
 	for (const auto& [shift, frameShift, place] : std::vector<std::tuple<geometry::Vec2i64, geometry::Vec2i64, std::string>>{
 			 {{}, {world::kChunkMillimeters, 0}, "the landing, the frame a chunk east"},
-			 {{}, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "the landing, the frame a chunk south-west"},
+			 {{}, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "the landing, the frame a chunk north-west"},
 			 {far, {}, "5000 km"},
 			 {far, {world::kChunkMillimeters, 0}, "5000 km, the frame a chunk east"},
-			 {far, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "5000 km, the frame a chunk south-west"},
+			 {far, {-world::kChunkMillimeters, -world::kChunkMillimeters}, "5000 km, the frame a chunk north-west"},
 		 }) {
 		Tally					   ignored;
 		const std::vector<Outcome> there = sweep(shift, frameShift, ignored);

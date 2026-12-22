@@ -80,12 +80,12 @@ namespace ecs {
 		// Moves when the committed record does.
 		[[nodiscard]] std::uint64_t epoch() const { return seen.epoch(); }
 
-		// A box of ground: its south-west corner, and how far it reaches east and north in metres.
+		// A box of ground: its north-west corner, and how far it reaches east and south in metres.
 		struct SeenBox {
 			world::WorldPoint low;
 			glm::dvec2		  size{0.0};
 		};
-		// Boxes that together hold every point of the box from `low`, `size` metres east and north, the cover leaves showing
+		// Boxes that together hold every point of the box from `low`, `size` metres east and south, the cover leaves showing
 		// (player-visibility.md 3.4): SeenArea::appendSeenBoxes, the record's and the pending shapes'.
 		// The unseen fill leaves only those showing, so a colonist's bright shape needs no box of its
 		// own: any part of it past them is under the fill. Drawing and the camera's chunk loads are

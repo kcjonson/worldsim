@@ -30,22 +30,22 @@ namespace world {
 // (dx+1, dy+1) .. (dx+2, dy+2). See neighborCornerBiomes/neighborCornerElevations.
 inline constexpr int32_t kNeighborhoodLatticeSize = 4;
 
-// A place the world samplers read: a chunk and metres from its south-west corner, which may reach
+// A place the world samplers read: a chunk and metres from its north-west corner, which may reach
 // past the chunk (a corner it shares with a neighbour is on the far side of its square).
 struct ChunkPlace {
     ChunkCoordinate chunk;
     double          eastMeters = 0.0;
-    double          northMeters = 0.0;
+    double          southMeters = 0.0;
 };
 
-// Metres east and north of the sheet's zero, longitude 0 on the equator, where the samplers read
+// Metres east and south of the sheet's zero, longitude 0 on the equator, where the samplers read
 // the planet. A double holds them to a few nanometres anywhere on a planet.
 [[nodiscard]] inline glm::dvec2 sheetMeters(const ChunkPlace& place) {
     const auto size = static_cast<double>(kChunkSize);
-    return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.northMeters};
+    return {static_cast<double>(place.chunk.column()) * size + place.eastMeters, static_cast<double>(place.chunk.row()) * size + place.southMeters};
 }
 
-// A chunk's four corners: its corner, then one chunk east, one chunk north, and both.
+// A chunk's four corners: its corner, then one chunk east, one chunk south, and both.
 [[nodiscard]] inline std::array<ChunkPlace, 4> chunkCornerPlaces(ChunkCoordinate coord) {
     const auto size = static_cast<double>(kChunkSize);
     return {ChunkPlace{coord, 0.0, 0.0}, ChunkPlace{coord, size, 0.0}, ChunkPlace{coord, 0.0, size}, ChunkPlace{coord, size, size}};
@@ -105,7 +105,7 @@ struct ChunkSampleResult {
     }
 
     // The frame riverSegments and pondBlobs are in: meters from this chunk's
-    // south-west corner. A world sampler gathers them in the asking chunk's frame,
+    // north-west corner. A world sampler gathers them in the asking chunk's frame,
     // where two chunks that gather one river hold it to the bit
     // (worldgen/sampling/GatherFrame.h). In a result built by hand it is chunk
     // (0, 0)'s.
@@ -124,7 +124,7 @@ struct ChunkSampleResult {
         const int64_t rowSteps = static_cast<int64_t>(place.chunk.row()) - hydrologyChunk.row();
         return {
             static_cast<double>(columnSteps * kChunkSize) + place.eastMeters,
-            static_cast<double>(rowSteps * kChunkSize) + place.northMeters
+            static_cast<double>(rowSteps * kChunkSize) + place.southMeters
         };
     }
 
