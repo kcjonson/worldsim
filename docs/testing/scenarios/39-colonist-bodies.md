@@ -73,7 +73,7 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 28. Spawn a Long, a Bob, and a Crest and set each one's Energy to 3 at once with `speed=1` (step 23): each lies on the ground with his hair round his head and nothing of it over his face. Put the same three to bed as step 14 does: the same on the pillow.
 29. Seat a Long on a chair as scenario 40 does, at chair turns 0, 90, and 180: his hair is whole on his head and down his back at each. Seat a Long in the Traveller outfit and one in the Coat the same way: the same, with the pack put by.
 30. `speed=0`. Spawn a row of `hairStyle=Long` at `turn` 0, 45, 90, 135, 180, 225, 270, and 315 and dress each as a Traveller, and a second row as Coats. The Traveller's pack is over his hair at every turn from the side round to the back, the hair showing between his head and the top of the pack, and no arm or strap is cut by the hair or the pack. The Coat's hair lies whole on the coat's back, over the collar, and under the arm nearer the viewer. Set `speed=1` and watch them walk off: nothing of the hair, the pack, or an arm flickers from one frame to the next.
-31. Spawn twelve colonists in a row 0.9 m apart with `turn=180` and nothing else: from behind they are told apart by hair, by its shape as well as its colour, and no two side by side look the same person.
+31. Spawn twelve colonists in a row 0.9 m apart with `turn=180` and nothing else: from behind they are told apart by hair, by its shape as well as its colour, and no two side by side look the same person. Bald heads and crests are the rarest of the seven (about 1 in 15 and 1 in 20).
 32. Zoom 3: the styles still differ, by colour and by outline (a crest's ridge, a bun, long hair on the back).
 
 ### The same six again

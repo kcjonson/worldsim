@@ -2,7 +2,8 @@
 <!-- The human's hair and beards (skeleton-figures.md, sections 4.5 and 4.6). An edge is a cover's lower edge: its
      elevation by bearing round the head, the two sides alike. Each part of a style has a lod, the screen density in
      pixels a metre it is first drawn at. A style's weight is its share of the styles a new person is rolled from
-     (1 when not written, 0 for never), and beard="false" keeps a rolled person with that style clean-shaven. -->
+     (1 when not written, 0 for never): about one person in 15 is bald and one in 20 has the crest, and the other five
+     styles share the rest evenly. beard="false" keeps a rolled person with that style clean-shaven. -->
 <Hair>
   <edge name="crop">
     <at bearing="0" low="44"/>
@@ -51,7 +52,7 @@
     <at bearing="180" low="-44"/>
   </edge>
 
-  <style name="Bald" label="A bald head" ears="true"/>
+  <style name="Bald" label="A bald head" ears="true" weight="0.38"/>
 
   <style name="Crop" label="Cropped hair" ears="true">
     <cover edge="crop" skinTint="0.72"/>
@@ -97,7 +98,7 @@
     </fall>
   </style>
 
-  <style name="Crest" label="A crest of hair" ears="true">
+  <style name="Crest" label="A crest of hair" ears="true" weight="0.28">
     <cover edge="crop" skinTint="0.3"/>
     <mass bearing="0" elevation="74" reach="1.0" radii="0.024 0.04 0.04" lod="24"/>
     <mass bearing="0" elevation="90" reach="1.04" radii="0.026 0.06 0.045" lod="24"/>

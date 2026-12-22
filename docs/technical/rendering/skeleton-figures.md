@@ -191,7 +191,7 @@ Eleven numbers and a beard describe a person. The ranges are what the generator 
 | `chest` | 0 to 1 | `u^1.6` | Chest fullness |
 | `head` | 0.92 to 1.12 | even | Head size factor |
 | `skin` | one of the skin palette | even | |
-| `hairStyle` | a hair style name | by the styles' weights, which are even as shipped | |
+| `hairStyle` | a hair style name | by the styles' weights: as shipped bald about 1 in 15, the crest about 1 in 20, the other five even | |
 | `hairColor` | one of the hair palette | even | |
 | `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
 
