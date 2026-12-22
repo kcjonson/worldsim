@@ -528,8 +528,13 @@ namespace {
 					// deferred-destroy queue (this fires inside a live system iteration).
 					const auto* built = m_drawingSystem->world().get(structure->graphId);
 					if (built != nullptr && built->mergeTarget != construction::kInvalidFoundation) {
+						const construction::FoundationId mergeTarget = built->mergeTarget; // the merge erases the record
 						const ecs::EntityID extensionEntity = m_drawingSystem->mergeExtension(structure->graphId);
 						if (extensionEntity != ecs::kInvalidEntity) {
+							if (const auto* selected = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
+								selected != nullptr && selected->id == structure->graphId) {
+								m_selectionSystem->setSelection(world_sim::FoundationSelection{.id = mergeTarget});
+							}
 							m_pendingEntityRemoval.push_back(extensionEntity);
 							gameUI->pushNotification("Construction complete", "Foundation extended", sitka::ToastSeverity::Info);
 							return;
@@ -1626,23 +1631,18 @@ namespace {
 			sitka::Component* const overlay = topOverlay();
 			switch (world_sim::escapeAction({
 				.overlayOpen = overlay != nullptr,
+				.taskListOpen = gameUI->isTaskListOpen(),
+				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
+				.storagePanelOpen = gameUI->isStoragePanelOpen(),
 				.orderToolActive = orderTool.active(),
 				.drawingToolActive = m_drawingSystem->isActive(),
 				.placementActive = m_placementSystem->isActive(),
 				.colonistControlled = m_controlledColonist != 0,
 				.somethingSelected = m_selectionSystem->hasSelection(),
-				.taskListOpen = gameUI->isTaskListOpen(),
-				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
-				.storagePanelOpen = gameUI->isStoragePanelOpen(),
 			})) {
 				case world_sim::EscapeAction::CloseOverlay:
 					ui().dismissOverlay(overlay->self());
 					break;
-				case world_sim::EscapeAction::OrderTool:
-					orderTool.escape();
-					break;
-				case world_sim::EscapeAction::DrawingTool:
-					wallDoubleClick.forget();
 				case world_sim::EscapeAction::CloseTaskList:
 					gameUI->toggleTaskList();
 					break;
@@ -1652,6 +1652,11 @@ namespace {
 				case world_sim::EscapeAction::CloseStoragePanel:
 					gameUI->toggleStoragePanel();
 					break;
+				case world_sim::EscapeAction::OrderTool:
+					orderTool.escape();
+					break;
+				case world_sim::EscapeAction::DrawingTool:
+					wallDoubleClick.forget();
 					m_drawingSystem->cancel();
 					break;
 				case world_sim::EscapeAction::Placement:
