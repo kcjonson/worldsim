@@ -19,15 +19,11 @@ namespace conditions {
 
 	void provideTimeTerms(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 		const auto hourRefused = vocabulary.provide("hour", ValueType::Number, {}, [](const TermCall& call) {
-			const ecs::Location* position = positionOf(call);
-			if (position == nullptr) {
-				return TermValue::unknown();
-			}
 			const auto* time = call.context.world.tryGetSystem<ecs::TimeSystem>();
 			if (time == nullptr) {
 				return TermValue::unknown();
 			}
-			return TermValue::fromNumber(time->localHoursAt(position->point));
+			return TermValue::fromNumber(time->clockReading().secondsSinceMidnight / ecs::kSimulationSecondsPerGameHour);
 		});
 		if (hourRefused.has_value()) {
 			errors.push_back(*hourRefused);

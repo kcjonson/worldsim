@@ -3,7 +3,7 @@
 // TimeSystem - the planet's clock and the game's speed.
 //
 // It runs first (priority 10) and keeps the one planet time, game seconds since the first landing, from which the
-// day, the time in the landing's time zone and the sun at any place follow through the orbit library
+// day, the time of day and the sun at any place follow through the orbit library
 // (docs/design/features/game-clock.md, docs/technical/planet-orbit-and-rotation.md section 10). It also holds the
 // player's speed and gives other systems the two multipliers they scale a frame's real deltaTime by: speedScale()
 // for walking and what follows a walk, gameTimeScale() for everything on game time.
@@ -67,7 +67,7 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] bool isPaused() const { return currentSpeed == GameSpeed::Paused; }
 
 	// --- The clock ---
-	/// The day since landing and the game seconds since its midnight in the landing's time zone.
+	/// The day since landing and the game seconds since its midnight, the same everywhere on the planet.
 	[[nodiscard]] worldgen::ClockReading clockReading() const;
 	/// clockReading() to the minute.
 	[[nodiscard]] ClockTime clockTime() const;
@@ -81,9 +81,6 @@ class TimeSystem : public ISystem {
 	// --- The sun at a place ---
 	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return locator.latLonAt(point); }
 	[[nodiscard]] worldgen::SunState sunAt(world::WorldPoint point) const;
-	/// Hours since the local mean midnight at `point`, past 24 on a day longer than 24 hours. On a planet whose
-	/// sun stands still there is no local midnight, and it is the clock's hours since landing day's 00:00.
-	[[nodiscard]] double localHoursAt(world::WorldPoint point) const;
 
 	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
 	/// needs and timers run on, plus any skipTime or advanceToClock. Stops while paused and never goes back. It

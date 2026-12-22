@@ -7,11 +7,11 @@ Weather is a function of position and date. The climate normals say what a place
 ## What sets it
 
 - Climate normals at the position: mean temperature, seasonal range, and precipitation from worldgen's climate (`TemperatureMean`, `TemperatureRange`, and `Precipitation`), read from the planet at the position's latitude and longitude.
-- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date, and the season and time of day at the position's latitude and longitude, and keeps no calendar of its own.
+- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date, and the season and the sun's position at the position's latitude and longitude, and keeps no calendar of its own.
 - Variation: seeded noise in space and time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): every position has its own, worked out there. Two colonists on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant and crop stand reads the weather at its own position, and every 1 m tile at its centre (fire and smell run over the tiles), so a frost can take the seedlings in a hollow and spare those on the slope above.
+Weather is local, like the sun and the season ([Game clock](../../features/game-clock.md#the-sun-and-the-season-are-local)): every position has its own, worked out there. Two colonists on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant and crop stand reads the weather at its own position, and every 1 m tile at its centre (fire and smell run over the tiles), so a frost can take the seedlings in a hollow and spare those on the slope above.
 
 ### Read from the planet, not held by chunks
 
@@ -22,7 +22,7 @@ Weather is a function of position and time with no state of its own. Nothing abo
 - Within a cell, the ground at the position adjusts them: air cools with height above the cell's mean elevation, and a shore position reads the land's climate rather than the sea's.
 - The noise is continuous in space and time, with fronts kilometres to hundreds of kilometres across and spells days to weeks long, so ground close together reads as one sky and a front crosses it rather than switching in place.
 - Spells (heat waves, cold snaps, dry and wet runs) are runs in that noise, read off it over the days before; nothing counts them.
-- The day's minimum, mean and maximum come from fixed sample times through the local day, so a frost check gives the same answer on every load.
+- The day's minimum, mean and maximum come from fixed sample times through each day, so a frost check gives the same answer on every load.
 - A reader may cache the day's weather over a small area; that is a cache, never state.
 
 ### What it leaves behind
