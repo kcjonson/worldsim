@@ -462,10 +462,11 @@ TEST_F(FigureMeshTest, ACoverScriptPastItsBudgetIsAnErrorAndNoCloth) {
 TEST_F(FigureMeshTest, ALumpTooSmallForItsTonesShiftIsStillDrawn) {
 	const auto hairVertices = [&](float radius, float lod) {
 		FigureDef figure = *human->figure;
-		ASSERT_FALSE(figure.hair.styles.empty());
-		ASSERT_FALSE(figure.hair.styles[0].masses.empty());
-		figure.hair.styles[0].masses[0].radii = glm::vec3{radius};
-		figure.hair.styles[0].masses[0].lod = lod;
+		const auto bun = std::ranges::find(figure.hair.styles, figure.body.base.hairStyle, &HairStyleDef::name);
+		ASSERT_NE(bun, figure.hair.styles.end());
+		ASSERT_FALSE(bun->masses.empty());
+		bun->masses[0].radii = glm::vec3{radius};
+		bun->masses[0].lod = lod;
 		const FigureMesh built = buildFigureMesh({
 			.figure = figure,
 			.body = human->body,

@@ -54,6 +54,8 @@ namespace assets {
 		constexpr float kRoundCornerCosine = 0.5F;
 		// A cover's shape with a facing is seen when that has more than this along the view ray.
 		constexpr float kFacingSeen = 0.02F;
+		// A hair fall rests on the back over this last stretch of the spine's part.
+		constexpr float kFallRestsFrom = 0.8F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -217,6 +219,18 @@ namespace assets {
 			return out;
 		}
 
+		/// Whether `point` is inside the convex `ring`.
+		bool insideConvex(const Ring& ring, glm::vec2 point) {
+			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+			for (size_t i = 0; i < ring.size(); ++i) {
+				const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
+				if (sign * (edge.x * (point.y - ring[i].y) - edge.y * (point.x - ring[i].x)) < 0.0F) {
+					return false;
+				}
+			}
+			return true;
+		}
+
 		bool sameColor(cedar::Color first, cedar::Color second) {
 			return first.r == second.r && first.g == second.g && first.b == second.b;
 		}
@@ -309,7 +323,10 @@ namespace assets {
 			void				  drawPart(size_t index);
 			void				  drawDecals(const Part& part, const PartLayer& layer, float from, float to);
 			void				  drawHead(const FigurePose& pose);
-			void				  drawLump(const Ring& outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod);
+			void				  drawLump(
+								 const Ring& outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod, const Ring* rimOutside = nullptr
+							 );
+			void				  fillLump(const Ring& outline, const Ring& within, cedar::Color color, bool flat, float toneLod);
 			void				  noteOutline(const Ring& outline);
 
 			const FigureMeshArgs& args;
@@ -322,6 +339,9 @@ namespace assets {
 			FigureGarments		  garments;
 			std::deque<PartLayer> garmentLayers; ///< a hang's and a pack's one layer each
 			std::optional<HeadHelmet> helmet;
+			std::optional<HairFall> fall;
+			/// The rim and tone tags a hair fall is drawn by: the head's, whose hair it is.
+			BodyPartDef			  hairPart;
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
 			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
@@ -706,24 +726,59 @@ namespace assets {
 			part.drawn = true;
 		}
 
-		void Builder::drawLump(const Ring& outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod) {
-			color.a = opacity;
-			const bool twoTone = !flat && draws(toneLod);
-			if (!twoTone) {
-				appendConvexFill(outline, color, work);
-			} else {
-				const float off = toneShift(outline, kLumpLitShift, pixelsPerMeter);
-				const Ring	lit = clipConvex(shifted(outline, {-off, -0.8F * off}), outline);
-				// The shaded tone only where the lit one is not, so a lump fading in blends once.
-				for (const Ring& piece : convexDifference(outline, lit)) {
-					appendConvexFill(piece, shaded(color, args.figure.shade), work);
-				}
-				appendConvexFill(lit, color, work);
+		/// A lump's tones, as `outline` gives them, painted inside `within`.
+		void Builder::fillLump(const Ring& outline, const Ring& within, cedar::Color color, bool flat, float toneLod) {
+			if (flat || !draws(toneLod)) {
+				appendConvexFill(within, color, work);
+				return;
 			}
-			if (rimmed && draws(rimLod)) {
-				cedar::Color rimColor = view.outlineColor;
-				rimColor.a = opacity;
-				stroke(outline, rimColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
+			const float off = toneShift(outline, kLumpLitShift, pixelsPerMeter);
+			const Ring	lit = clipConvex(shifted(outline, {-off, -0.8F * off}), within);
+			// The shaded tone only where the lit one is not, so a lump fading in blends once.
+			for (const Ring& piece : convexDifference(within, lit)) {
+				appendConvexFill(piece, shaded(color, args.figure.shade), work);
+			}
+			appendConvexFill(lit, color, work);
+		}
+
+		/// With `rimOutside`, the rim is drawn only along the outline's runs outside that shape.
+		void Builder::drawLump(
+			const Ring& outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod, const Ring* rimOutside
+		) {
+			color.a = opacity;
+			fillLump(outline, outline, color, flat, toneLod);
+			if (!rimmed || !draws(rimLod)) {
+				return;
+			}
+			cedar::Color rimColor = view.outlineColor;
+			rimColor.a = opacity;
+			const float width = kLumpRimWidths * view.outlineHalfWidthMeters();
+			if (rimOutside == nullptr) {
+				stroke(outline, rimColor, width, true);
+				return;
+			}
+			// From a point inside the shape round to itself, so no run outside it is cut in two at the ring's seam.
+			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(*rimOutside, point); });
+			if (inside == outline.end()) {
+				stroke(outline, rimColor, width, true);
+				return;
+			}
+			const size_t first = static_cast<size_t>(inside - outline.begin());
+			Ring		 run;
+			for (size_t step = 1; step <= outline.size(); ++step) {
+				const glm::vec2 point = outline[(first + step) % outline.size()];
+				if (!insideConvex(*rimOutside, point)) {
+					if (run.empty()) {
+						run.push_back(outline[(first + step - 1) % outline.size()]);
+					}
+					run.push_back(point);
+					continue;
+				}
+				if (!run.empty()) {
+					run.push_back(point);
+					stroke(run, rimColor, width, false);
+					run.clear();
+				}
 			}
 		}
 
@@ -770,11 +825,28 @@ namespace assets {
 			const auto drawPlaced = [&](const PlacedLump& placed, float opacity, bool rimmed) {
 				drawLump(placed.outline, placed.lump->color, placed.lump->flat, opacity, rimmed, figure.body.headToneLod, figure.body.headRimLod);
 			};
+			// Masses of hair drawn together are one shape: each is painted again inside its own rim, over the others'.
+			const float rimInset = lineWidth(kLumpRimWidths * view.outlineHalfWidthMeters()) / 2.0F;
+			const auto	joinHair = [&](const auto& inGroup) {
+				 if (!draws(figure.body.headRimLod) || std::ranges::count_if(lumps, [&](const PlacedLump& placed) { return placed.lump->hair && inGroup(placed); }) < 2) {
+					 return;
+				 }
+				 for (const PlacedLump& placed : lumps) {
+					 const Box box = boxOf(placed.outline);
+					 if (!placed.lump->hair || !inGroup(placed) || std::min(box.high.x - box.low.x, box.high.y - box.low.y) < 4.0F * rimInset) {
+						 continue;
+					 }
+					 fillLump(placed.outline, grown(placed.outline, -rimInset), placed.lump->color, placed.lump->flat, figure.body.headToneLod);
+				 }
+			};
+			const auto behind = [](const PlacedLump& placed) { return placed.show < 1.0F || placed.lump->behind; };
+			const auto inFront = [](const PlacedLump& placed) { return placed.show >= 1.0F && !placed.lump->behind; };
 			for (const PlacedLump& placed : lumps) {
-				if (placed.show < 1.0F) {
+				if (behind(placed)) {
 					drawPlaced(placed, 1.0F, true);
 				}
 			}
+			joinHair(behind);
 
 			const Ring outline = outlineOf(volume, lumpPoints, view);
 			noteOutline(outline);
@@ -839,10 +911,14 @@ namespace assets {
 				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
 			}
 			for (const PlacedLump& placed : lumps) {
-				if (placed.show > 0.0F) {
-					drawPlaced(placed, placed.show, placed.lump->rimmed);
+				if (placed.show > 0.0F && !placed.lump->behind) {
+					drawLump(
+						placed.outline, placed.lump->color, placed.lump->flat, placed.show, placed.lump->rimmed, figure.body.headToneLod, figure.body.headRimLod,
+						placed.lump->blend ? &outline : nullptr
+					);
 				}
 			}
+			joinHair(inFront);
 		}
 
 		void Builder::build() {
@@ -970,29 +1046,33 @@ namespace assets {
 			}
 			const BodyPartDef* torsoDef = parts[kTorsoPart].def;
 			// `parts` grows no more once the first of these is cut, and their keys and layers stay where they are.
-			parts.reserve(parts.size() + garments.packs.size() + garments.hangs.size());
+			parts.reserve(parts.size() + garments.packs.size() + garments.hangs.size() + 1);
 			const auto addGarmentPart = [&](LoftSpec spec, std::span<const SectionKey> partKeys, float exponent, cedar::Color color, const FigureWorn* worn,
-											const std::vector<GarmentDecalDef>* decals, float from, float to, std::span<const OrderProxy> proxies) -> size_t {
+											const std::vector<GarmentDecalDef>* decals, float from, float to, std::span<const OrderProxy> proxies,
+											const BodyPartDef* def = nullptr, bool roundEnds = false) -> size_t {
 				Part& part = parts.emplace_back();
 				part.bone = SkeletonDef::kSpineBone;
-				part.def = torsoDef;
+				part.def = def != nullptr ? def : torsoDef;
 				part.spec = spec;
 				part.spec.keys = partKeys;
 				part.spec.exponent = exponent;
-				part.spec.roundStart = false;
-				part.spec.roundEnd = false;
+				part.spec.roundStart = roundEnds;
+				part.spec.roundEnd = roundEnds;
 				cutWhole(part, garmentLayers.emplace_back(PartLayer{.standOff = {}, .color = color, .rank = 0, .worn = worn, .decals = decals}), from, to);
 				OrderPart& proxied = order.emplace_back();
 				proxied.proxies.assign(proxies.begin(), proxies.end());
 				return parts.size() - 1;
 			};
+			std::vector<size_t> packParts;
 			for (const FigurePack& pack : garments.packs) {
 				const size_t index = addGarmentPart(parts[kTorsoPart].spec, pack.keys, pack.squareness, pack.color, nullptr, &pack.trim, pack.from, pack.to, pack.proxies);
 				parts[index].pack = &pack;
+				packParts.push_back(index);
 				// Of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both.
 				order[index].group = trunkGroup;
 				order[index].trunk = true;
 			}
+			std::vector<size_t> hangParts;
 			for (const FigureHang& hang : garments.hangs) {
 				const size_t index = addGarmentPart(
 					makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false), hang.keys, torsoDef->exponent, hang.color, hang.worn, &hang.def->decals,
@@ -1000,6 +1080,7 @@ namespace assets {
 				);
 				order[index].group = trunkGroup;
 				order[index].trunk = true;
+				hangParts.push_back(index);
 				// The limbs it hangs over are inside it: they leave the order and are drawn just before it.
 				for (size_t under = 0; under < spans.size(); ++under) {
 					const FigurePartSpan& span = spans[under];
@@ -1019,10 +1100,38 @@ namespace assets {
 				}
 			}
 
+			// The hair's fall down the back, a part of its own. It stands off what the back wears where it ends.
+			hairPart.rimLod = figure.body.headRimLod;
+			hairPart.toneLod = figure.body.headToneLod;
+			std::optional<size_t> fallPart;
+			fall = hairFall({
+				.figure = figure,
+				.body = body,
+				.pose = pose,
+				.wornOnBack = dressed[SkeletonDef::kSpineBone].wornBetween(kFallRestsFrom, 1.0F),
+				.helmeted = helmet.has_value(),
+				.pixelsPerMeter = pixelsPerMeter,
+			});
+			if (fall.has_value()) {
+				std::vector<OrderProxy> proxies;
+				for (const float share : {0.0F, 0.5F, 1.0F}) {
+					const LoftSection section = sectionAt(fall->keys, share);
+					proxies.push_back({glm::mix(fall->start, fall->end, share), (section.width + section.depth) / 2.0F});
+				}
+				fallPart = addGarmentPart(
+					makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false), fall->keys, 2.0F, fall->color, nullptr, nullptr, 0.0F, 1.0F, proxies, &hairPart,
+					true
+				);
+				orderHairFall(order, *fallPart, kNeckPart, hangParts, packParts, glm::dot(pose.front, ray) < 0.0F);
+			}
+
 			const size_t headIndex = order.size();
 			// The neck's top is inside the head, so the head is over it at any pose: judged by their spheres, a sleeper with
-			// his head up the screen had his neck drawn over his chin.
+			// his head up the screen had his neck drawn over his chin. A fall leaves the skull inside the head too.
 			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}, .after = {kNeckPart}});
+			if (fallPart.has_value()) {
+				order[headIndex].after.push_back(*fallPart);
+			}
 			const size_t coverIndex = order.size();
 			if (args.cloth != nullptr && args.clip.lying && !args.cloth->shapes.empty()) {
 				// A cover is over every part but the neck, and the head is over it. Against the neck it stands as its

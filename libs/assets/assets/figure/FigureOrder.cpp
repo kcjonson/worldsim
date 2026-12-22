@@ -75,6 +75,26 @@ namespace assets {
 		return nearer(first, second, extentOf(first, view), extentOf(second, view), view);
 	}
 
+	void orderHairFall(
+		std::span<OrderPart> parts, size_t fall, size_t neck, std::span<const size_t> hangs, std::span<const size_t> packs, bool backToViewer
+	) {
+		if (backToViewer) {
+			for (size_t part = 0; part < parts.size(); ++part) {
+				if (parts[part].torso || part == neck) {
+					parts[fall].after.push_back(part);
+				}
+			}
+			parts[fall].after.insert(parts[fall].after.end(), hangs.begin(), hangs.end());
+			return;
+		}
+		for (size_t part = 0; part < parts.size(); ++part) {
+			const bool pack = std::ranges::find(packs, part) != packs.end();
+			if (part != fall && !pack && (parts[part].trunk || parts[part].arm || part == neck)) {
+				parts[part].after.push_back(fall);
+			}
+		}
+	}
+
 	PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view) {
 		const size_t		count = parts.size();
 		std::vector<Extent> extents;

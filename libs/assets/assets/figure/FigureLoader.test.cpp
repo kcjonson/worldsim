@@ -93,6 +93,13 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_FLOAT_EQ(figure.face.featureLod[static_cast<size_t>(FaceFeature::Iris)], 24.0F);
 	ASSERT_NE(figure.hair.style("Bun"), nullptr);
 	EXPECT_FLOAT_EQ(figure.hair.style("Bun")->marksLod, 96.0F);
+	EXPECT_EQ(figure.hair.styles.size(), 7U);
+	ASSERT_NE(figure.hair.style("Long"), nullptr);
+	ASSERT_TRUE(figure.hair.style("Long")->fall.has_value());
+	EXPECT_EQ(figure.hair.style("Long")->fall->keys.size(), 3U);
+	EXPECT_FALSE(figure.hair.style("Bob")->beard);
+	EXPECT_FLOAT_EQ(figure.hair.beards.chance, 0.45F);
+	EXPECT_EQ(figure.hair.beards.full.masses.size(), 1U);
 	ASSERT_EQ(human.settler.size(), 3U);
 	// A decal's lod is the larger of its own and its piece's.
 	const GarmentPieceDef& belt = human.garments.at("Trousers")->pieces.back();
@@ -171,8 +178,8 @@ TEST_F(FigureLoaderTest, AClipsExpressionIsOneOfTheFace) {
 }
 
 TEST_F(FigureLoaderTest, AnUnknownElementOrMissingFileIsAProblem) {
-	edit("hair.xml", "<shine lod=\"48\"/>", "<fall length=\"0.36\"/>");
-	expectProblem("has an unknown element <fall>");
+	edit("hair.xml", "<marks kind=\"whorl\" lod=\"96\"/>", "<fringe length=\"0.04\"/>");
+	expectProblem("has an unknown element <fringe>");
 	report = {};
 	std::filesystem::remove(folder / "face.xml");
 	expectProblem("not readable XML");
@@ -364,6 +371,19 @@ TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
 	}
 	EXPECT_TRUE(refused);
 	registry.clear();
+}
+
+TEST_F(FigureLoaderTest, AFallsKeysAndTheBeardsSharesAreChecked) {
+	edit("hair.xml", "<key at=\"0.5\" width=\"0.125\" depth=\"0.05\"/>", "<key at=\"1.5\" width=\"0.125\" depth=\"0.05\"/>");
+	expectProblem("a <fall> has two or more <key>s of ascending 'at', the first at 0 and the last at 1");
+	report = {};
+	edit("hair.xml", "<key at=\"1.5\" width=\"0.125\" depth=\"0.05\"/>", "<key at=\"0.5\" width=\"0.125\" depth=\"0.05\"/>");
+	edit("hair.xml", "<beards chance=\"0.45\"", "<beards chance=\"1.45\"");
+	expectProblem("<beards>: 'chance' and 'fullShare' are shares, 0 to 1");
+	report = {};
+	edit("hair.xml", "<beards chance=\"1.45\"", "<beards chance=\"0.45\"");
+	edit("hair.xml", "<style name=\"Crop\"", "<style weight=\"-1\" name=\"Crop\"");
+	expectProblem("'weight' is 0 or more");
 }
 
 // A size of zero would divide by nothing in the body or the head, so each is a problem at load.
