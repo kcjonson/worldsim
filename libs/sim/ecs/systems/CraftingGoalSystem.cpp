@@ -18,7 +18,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -159,9 +158,8 @@ namespace ecs {
 				if (needed && !harvest.has_value()) {
 					harvest = collectColonyHarvest(*world, assetRegistry);
 				}
-				const bool		  harvestKnown = needed && harvest->knows(inputId);
-				const std::string missingTool = harvestKnown ? harvest->missingToolFor(inputId) : std::string{};
-				const auto keep = [&](GoalType type, bool wanted, GoalStatus own, const std::string& tool) {
+				const bool harvestKnown = needed && harvest->knows(inputId);
+				const auto keep = [&](GoalType type, bool wanted, GoalStatus own) {
 					const GoalStatus status = statusOf(own);
 					const GoalTask* child = nullptr;
 					for (const auto* candidate : goalRegistry.getChildGoals(craftId)) {
@@ -174,18 +172,13 @@ namespace ecs {
 							goalRegistry.removeGoal(child->id);
 						}
 					} else if (child != nullptr) {
-						goalRegistry.updateGoal(child->id, [&](GoalTask& goal) {
-							goal.status = status;
-							goal.missingTool = tool;
-						});
+						goalRegistry.updateGoal(child->id, [status](GoalTask& goal) { goal.status = status; });
 					} else {
-						GoalTask created = provisioningChild(type, *goalRegistry.getGoal(craftId), inputId, status);
-						created.missingTool = tool;
-						goalRegistry.createGoal(std::move(created));
+						goalRegistry.createGoal(provisioningChild(type, *goalRegistry.getGoal(craftId), inputId, status));
 					}
 				};
-				keep(GoalType::Haul, needed && (stockKnown || !harvestKnown), stockKnown ? GoalStatus::Available : GoalStatus::NoSource, {});
-				keep(GoalType::Harvest, harvestKnown, GoalStatus::Available, missingTool);
+				keep(GoalType::Haul, needed && (stockKnown || !harvestKnown), stockKnown ? GoalStatus::Available : GoalStatus::NoSource);
+				keep(GoalType::Harvest, harvestKnown, GoalStatus::Available);
 			}
 
 			const GoalStatus craftStatus = statusOf(allStaged ? GoalStatus::Available : GoalStatus::Blocked);

@@ -141,11 +141,6 @@ namespace ecs {
 		// For Harvest goals: what item type is yielded when harvesting completes
 		uint32_t yieldDefNameId = 0; // e.g., Tree yields Wood
 
-		// A storage or craft Harvest: the tool type ("Axe") its cut waits on, as of the owning system's last poll; empty
-		// when a colony member can cut for it (ColonyHarvest). For the Tasks list only: the goal stays Available, so a
-		// colonist who has just taken the tool up is offered the cut at his next decision, not at the next poll.
-		std::string missingTool;
-
 		// A Marked goal's thing, set on Marked goals only. A player's mark's destination is where the thing stands; a
 		// region's is a point inside its footprint, so its things rank by the trip there, as the build's other work does.
 		std::optional<MarkedThing> marked;

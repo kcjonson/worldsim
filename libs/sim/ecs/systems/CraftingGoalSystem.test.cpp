@@ -4,6 +4,7 @@
 // This test creates a crafting station with a job, runs the system multiple
 // times, and checks if goal count stays stable.
 
+#include "ColonyHarvest.h"
 #include "CraftingGoalSystem.h"
 #include "GoalSystemHelpers.h"
 #include "StorageGoalSystem.h"
@@ -1012,9 +1013,9 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
 }
 
-// A cut nobody who knows a source holds the tool for stays open and Available, so decisions read it as they would any
-// other, and carries the tool it waits on for the Tasks list; the next poll after someone takes the tool up clears it.
-TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForNamesTheTool) {
+// A cut nobody who knows a source holds the tool for stays open and Available, so a colonist who takes the tool up is
+// offered it at his next decision; what it waits on is the colony's harvest's to say.
+TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	registerWoodAndTree();
 	auto&					assetReg = assets::AssetRegistry::Get();
 	assets::AssetDefinition axeTree;
@@ -1052,10 +1053,10 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForNamesTheTool) {
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
 	const auto expectBothCutsWaitOn = [&](const std::string& tool, const char* why) {
 		runUpdates(60);
+		EXPECT_EQ(collectColonyHarvest(*world, assetReg).missingToolFor(assetReg.getDefNameId("Wood")), tool) << why;
 		const auto cuts = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest);
 		EXPECT_EQ(cuts.size(), 2U) << "the storage container's and the station's: " << why;
 		for (const GoalTask* cut : cuts) {
-			EXPECT_EQ(cut->missingTool, tool) << why;
 			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
 		}
 	};

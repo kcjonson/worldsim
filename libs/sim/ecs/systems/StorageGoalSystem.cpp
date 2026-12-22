@@ -136,44 +136,37 @@ namespace ecs {
 		GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 		std::optional<ColonyHarvest>& harvestThisPoll
 	) {
-		const auto colonyHarvest = [&]() -> const ColonyHarvest& {
-			if (!harvestThisPoll.has_value()) {
-				harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
-			}
-			return *harvestThisPoll;
-		};
-
 		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
-		// a harvestable that yields the item, its missing tool written every poll. The child only marks that cutting is open for the item;
+		// a harvestable that yields the item. The child only marks that cutting is open for the item;
 		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
 		// Category wildcard rules never drive harvest.
 		const auto stocksItem = [&](uint32_t itemDefNameId) {
 			for (const auto& rule : config.rules) {
 				if (!rule.isWildcard() && rule.minAmount > 0 && assetRegistry.getDefNameId(rule.defName) == itemDefNameId) {
-					return registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) > 0 &&
-						   colonyHarvest().knows(itemDefNameId);
+					if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
+						return false;
+					}
+					if (!harvestThisPoll.has_value()) {
+						harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
+					}
+					return harvestThisPoll->knows(itemDefNameId);
 				}
 			}
 			return false;
 		};
 
-		std::vector<uint64_t> kept;
 		std::vector<uint32_t> stocked;
 		std::vector<uint64_t> retired;
 		for (const auto* child : registry.getChildGoals(umbrellaId)) {
 			if (child->type == GoalType::Harvest && stocksItem(child->yieldDefNameId) &&
 				std::find(stocked.begin(), stocked.end(), child->yieldDefNameId) == stocked.end()) {
 				stocked.push_back(child->yieldDefNameId);
-				kept.push_back(child->id);
 			} else {
 				retired.push_back(child->id);
 			}
 		}
 		for (uint64_t id : retired) {
 			registry.removeGoal(id);
-		}
-		for (const uint64_t id : kept) {
-			registry.updateGoal(id, [&](GoalTask& goal) { goal.missingTool = colonyHarvest().missingToolFor(goal.yieldDefNameId); });
 		}
 
 		const auto* umbrella = registry.getGoal(umbrellaId);
@@ -191,7 +184,6 @@ namespace ecs {
 			harvest.acceptedDefNameIds = {itemDefNameId};
 			harvest.parentGoalId = umbrellaId;
 			harvest.yieldDefNameId = itemDefNameId;
-			harvest.missingTool = colonyHarvest().missingToolFor(itemDefNameId);
 			registry.createGoal(std::move(harvest));
 		}
 	}
