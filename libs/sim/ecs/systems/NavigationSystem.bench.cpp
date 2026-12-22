@@ -391,6 +391,7 @@ namespace {
 			: placement(obstacleField().place()),
 			  nav(world.registerSystem<ecs::NavigationSystem>()),
 			  gap(std::chrono::microseconds(gapMs * 1000)) {
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			nav.setChunkManager(chunks);
 			nav.setPlacementData(placement.get());
 			nav.setConstructionWorld(&construction);
@@ -813,7 +814,6 @@ namespace {
 			Rig					   rig(state.range(0));
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
-			rig.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			rig.world.registerSystem<ecs::MovementSystem>();
 			rig.world.registerSystem<ecs::PhysicsSystem>();
 			rig.settle();
@@ -943,7 +943,6 @@ namespace {
 			Rig					   rig(0);
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
-			rig.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), chains);
 			colony(rig);
@@ -1489,11 +1488,13 @@ namespace {
 		const std::int64_t	   step			= state.range(0);
 		const bool			   dense		= state.range(1) != 0;
 		const std::int64_t	   reach		= geometry::nav::limitCircumradius(kWalkRangeMm);
+		// The walk starts east of the sheet's seam, where x wraps, so no obstacle west of the first limit lands on the far side of the planet
+		const std::int64_t	   startMm		= reach + 2000;
 		for (auto _ : state) {
 			std::vector<std::pair<glm::vec2, geometry::nav::NavInputPolygon>> obstacles;
 			if (dense) {
 				const float r = static_cast<float>(reach) / 1000.0F + 1.0F;
-				obstacles	  = denseObstacles({-r, -r}, {static_cast<float>(kWalkMm) / 1000.0F + r, r}, kWalkSpacingM);
+				obstacles	  = denseObstacles({static_cast<float>(startMm) / 1000.0F - r, -r}, {static_cast<float>(startMm + kWalkMm) / 1000.0F + r, r}, kWalkSpacingM);
 			}
 			std::vector<std::uint8_t>	 added(obstacles.size(), 0);
 			geometry::nav::PatchableMesh mesh = navMeshLikeTheSystems();
@@ -1512,9 +1513,9 @@ namespace {
 				 mesh.applyPatch({.adds = {{geometry::nav::limitPolygon({x, 0}, kWalkRangeMm), false, nav::kProvenanceBorder}}});
 				 mesh.refreshWidths();
 			};
-			take(0);
+			take(startMm);
 			const MeshBytes before = meshBytes(mesh);
-			for (std::int64_t x = step; x <= kWalkMm; x += step) {
+			for (std::int64_t x = startMm + step; x <= startMm + kWalkMm; x += step) {
 				take(x);
 			}
 			const MeshBytes after = meshBytes(mesh);

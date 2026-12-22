@@ -259,6 +259,7 @@ namespace {
 			construction::ConstructionWorld walls;
 			buildBase(walls);
 			World					world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
 			VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			vision.setConstructionWorld(&walls);

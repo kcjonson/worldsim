@@ -19,6 +19,8 @@
 #include "world/chunk/RiverTestWorld.h"
 #include "world/chunk/TerrainDistanceField.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <random/HashNoise.h>
 
@@ -91,16 +93,19 @@ namespace {
 	}
 
 	void BM_TerrainDistanceField_LakeShore(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		auto chunk = std::make_unique<world::Chunk>(world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed, world::WorldGrid::active());
 		chunk->generate();
 		runBake(state, chunk->terrainPolygons());
 	}
 
 	void BM_TerrainDistanceField_Archipelago(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runBake(state, buildFromTiles(archipelago));
 	}
 
 	void BM_TerrainDistanceField_RiverSource(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
 		const ChunkCoordinate						coord = world.chunk(0, 0);

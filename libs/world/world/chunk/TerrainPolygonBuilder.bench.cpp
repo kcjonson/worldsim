@@ -26,6 +26,8 @@
 #include "world/chunk/LakeShoreTestWorld.h"
 #include "world/chunk/RiverTestWorld.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <random/HashNoise.h>
 
@@ -137,22 +139,27 @@ namespace {
 	}
 
 	void BM_TerrainPolygonBuilder_LakeShore(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runGeneratedBuild(state, world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
 	}
 
 	void BM_TerrainPolygonBuilder_Archipelago(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runBuild(state, archipelago, Biome::Lake);
 	}
 
 	void BM_TerrainPolygonBuilder_AllOcean(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runBuild(state, allWater, Biome::Ocean);
 	}
 
 	void BM_TerrainPolygonBuilder_RiverSource(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runRiverBuild(state, 0, 0);
 	}
 
 	void BM_TerrainPolygonBuilder_RiverTrunk(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runRiverBuild(state, 0, -1);
 	}
 
@@ -167,16 +174,19 @@ namespace {
 	}
 
 	void BM_ChunkGenerate_AllLand(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runGenerate(state, Biome::TemperateGrassland);
 	}
 
 	void BM_ChunkGenerate_AllWater(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runGenerate(state, Biome::Ocean);
 	}
 
 	// Sampling (the river and pond gather) plus generation, on the trunk chunk: what
 	// the gather margin costs the tile raster, which scans every gathered segment.
 	void BM_ChunkSampleAndGenerate_RiverTrunk(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
 		const ChunkCoordinate						trunk = world.chunk(0, -1);
@@ -193,6 +203,7 @@ namespace {
 	// The sampling (river and pond gather) alone, the part of the above the
 	// gather margin grows directly.
 	void BM_ChunkSample_RiverTrunk(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::river_test::CarvedRiverWorld world = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(world.world, world::WorldGrid::active());
 		const ChunkCoordinate						trunk = world.chunk(0, -1);
