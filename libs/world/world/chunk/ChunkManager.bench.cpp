@@ -154,16 +154,19 @@ namespace {
 	}
 
 	void BM_ChunkMemory_AllLand(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::MockWorldSampler sampler(kSeed);
 		const world::ChunkCoordinate  coord{world::Sheet::Main, 0, 0};
 		runChunkMemory(state, coord, sampler.sampleChunk(coord), kSeed);
 	}
 
 	void BM_ChunkMemory_LakeShore(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		runChunkMemory(state, world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed);
 	}
 
 	void BM_ChunkMemory_RiverSource(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::river_test::CarvedRiverWorld	riverWorld = world::river_test::makeCarvedRiverWorld();
 		const world::GeneratedWorldSampler			sampler(riverWorld.world, world::WorldGrid::active());
 		const world::ChunkCoordinate				coord = riverWorld.chunk(0, 0);

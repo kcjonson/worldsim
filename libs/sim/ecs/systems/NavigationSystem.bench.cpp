@@ -62,6 +62,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
+#include <core/Period.h>
 #include <nav/NavCoords.h>
 #include <nav/LimitPolygon.h>
 #include <nav/NavInputBuilder.h>
@@ -391,6 +392,7 @@ namespace {
 			: placement(obstacleField().place()),
 			  nav(world.registerSystem<ecs::NavigationSystem>()),
 			  gap(std::chrono::microseconds(gapMs * 1000)) {
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			nav.setChunkManager(chunks);
 			nav.setPlacementData(placement.get());
 			nav.setConstructionWorld(&construction);
@@ -813,7 +815,6 @@ namespace {
 			Rig					   rig(state.range(0));
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
-			rig.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			rig.world.registerSystem<ecs::MovementSystem>();
 			rig.world.registerSystem<ecs::PhysicsSystem>();
 			rig.settle();
@@ -943,7 +944,6 @@ namespace {
 			Rig					   rig(0);
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
-			rig.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), chains);
 			colony(rig);
@@ -1453,21 +1453,26 @@ namespace {
 	}
 
 	geometry::nav::PatchableMesh navMeshLikeTheSystems() {
-		return geometry::nav::PatchableMesh{};
+		return geometry::nav::PatchableMesh{geometry::nav::PatchableMeshArgs{.periodMm = nav::sheetPeriodMillimeters(world::Sheet::Main)}};
 	}
 
 	// NavScale.bench.cpp's dense placement: a placed obstacle every spacingM from lo up to hi on each
-	// axis, nudged up to 1.4 m, half extents by the oak's age classes plus the 0.05 m pad.
+	// axis, nudged up to 1.4 m, half extents by the oak's age classes plus the 0.05 m pad. Each corner is
+	// the copy nearest its obstacle's middle, as placedObstacleOutline takes them, so one astride the
+	// sheet's seam stays whole.
 	std::vector<std::pair<glm::vec2, geometry::nav::NavInputPolygon>> denseObstacles(glm::vec2 lo, glm::vec2 hi, float spacingM) {
 		std::vector<std::pair<glm::vec2, geometry::nav::NavInputPolygon>> obstacles;
-		const float halfExtents[] = {0.125F + 0.05F, 0.225F + 0.05F, 0.36F + 0.05F};
+		const float		   halfExtents[] = {0.125F + 0.05F, 0.225F + 0.05F, 0.36F + 0.05F};
+		const std::int64_t period		 = nav::sheetPeriodMillimeters(world::Sheet::Main);
 		for (float x = lo.x; x < hi.x; x += spacingM) {
 			for (float y = lo.y; y < hi.y; y += spacingM) {
-				const glm::vec2		p{x + std::fmod(y * 0.37F, 1.4F), y + std::fmod(x * 0.53F, 1.4F)};
-				const std::uint32_t h = static_cast<std::uint32_t>(p.x * 131.0F + p.y * 7.0F) % 100U;
-				const float			e = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
+				const glm::vec2			p{x + std::fmod(y * 0.37F, 1.4F), y + std::fmod(x * 0.53F, 1.4F)};
+				const std::uint32_t		h	   = static_cast<std::uint32_t>(p.x * 131.0F + p.y * 7.0F) % 100U;
+				const float				e	   = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
+				const geometry::Vec2i64 middle = nav::sheetMillimeters(kLanding + p);
+				const auto				corner = [&](glm::vec2 at) { return geometry::lift(nav::sheetMillimeters(kLanding + at), middle, period); };
 				obstacles.push_back({p,
-									 {{nav::sheetMillimeters(kLanding + (p - glm::vec2{e})), nav::sheetMillimeters(kLanding + glm::vec2{p.x + e, p.y - e}), nav::sheetMillimeters(kLanding + (p + glm::vec2{e})), nav::sheetMillimeters(kLanding + glm::vec2{p.x - e, p.y + e})},
+									 {{corner(p - glm::vec2{e}), corner({p.x + e, p.y - e}), corner(p + glm::vec2{e}), corner({p.x - e, p.y + e})},
 									  true,
 									  nav::kProvenancePlaced}});
 			}
@@ -1489,7 +1494,9 @@ namespace {
 		const std::int64_t	   step			= state.range(0);
 		const bool			   dense		= state.range(1) != 0;
 		const std::int64_t	   reach		= geometry::nav::limitCircumradius(kWalkRangeMm);
+		const std::int64_t	   period		= nav::sheetPeriodMillimeters(world::Sheet::Main);
 		for (auto _ : state) {
+			// The walk starts at the sheet's zero, so its first limits and obstacles cross the seam
 			std::vector<std::pair<glm::vec2, geometry::nav::NavInputPolygon>> obstacles;
 			if (dense) {
 				const float r = static_cast<float>(reach) / 1000.0F + 1.0F;
@@ -1498,10 +1505,11 @@ namespace {
 			std::vector<std::uint8_t>	 added(obstacles.size(), 0);
 			geometry::nav::PatchableMesh mesh = navMeshLikeTheSystems();
 			auto						 take = [&](std::int64_t x) {
+				 const geometry::Vec2i64	centre = nav::sheetMillimeters(kLanding + glm::dvec2(static_cast<double>(x) / 1000.0, 0.0));
 				 geometry::nav::PatchEdits edits;
 				 for (std::size_t i = 0; i < obstacles.size(); ++i) {
-					 const geometry::Vec2i64 at = nav::sheetMillimeters(kLanding + obstacles[i].first);
-					 if (added[i] == 0 && (at.x - x) * (at.x - x) + at.y * at.y <= (reach + 1000) * (reach + 1000)) {
+					 const geometry::Vec2i64 offset = geometry::relative(nav::sheetMillimeters(kLanding + obstacles[i].first), centre, period);
+					 if (added[i] == 0 && offset.x * offset.x + offset.y * offset.y <= (reach + 1000) * (reach + 1000)) {
 						 edits.adds.push_back(obstacles[i].second);
 						 added[i] = 1;
 					 }
@@ -1509,7 +1517,7 @@ namespace {
 				 if (!edits.adds.empty()) {
 					 mesh.applyPatch(edits);
 				 }
-				 mesh.applyPatch({.adds = {{geometry::nav::limitPolygon({x, 0}, kWalkRangeMm), false, nav::kProvenanceBorder}}});
+				 mesh.applyPatch({.adds = {{geometry::nav::limitPolygon(centre, kWalkRangeMm), false, nav::kProvenanceBorder}}});
 				 mesh.refreshWidths();
 			};
 			take(0);
