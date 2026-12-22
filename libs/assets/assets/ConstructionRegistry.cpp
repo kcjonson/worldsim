@@ -722,6 +722,12 @@ namespace assets {
 			cfg.opening.mullionAlpha = number(o, "mullionAlpha", cfg.opening.mullionAlpha);
 			cfg.opening.ghostAlpha = number(o, "ghostAlpha", cfg.opening.ghostAlpha);
 		}
+		section = "RoomShade";
+		{
+			const pugi::xml_node shade = root.child("RoomShade");
+			cfg.roomShade.color = color(shade, "color", cfg.roomShade.color);
+			cfg.roomShade.fillAlpha = number(shade, "fillAlpha", cfg.roomShade.fillAlpha);
+		}
 		section = "Preview";
 		{
 			const pugi::xml_node p = root.child("Preview");

@@ -721,6 +721,8 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     require(o.mullionSpacingMeters > 0.0F && o.mullionSpacingMeters <= 5.0F, "Opening mullionSpacingMeters", o.mullionSpacingMeters, "in (0, 5]");
     requireOpacity("Opening mullionAlpha", o.mullionAlpha);
     requireOpacity("Opening ghostAlpha", o.ghostAlpha);
+
+    requireOpacity("RoomShade fillAlpha", rendering.roomShade.fillAlpha);
     return found;
 }
 
