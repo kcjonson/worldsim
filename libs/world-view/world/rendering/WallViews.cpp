@@ -357,9 +357,9 @@ namespace worldview {
 		build.openingStyle = rendering.opening;
 		build.strips = graph.cut;
 		build.blueprintLineColor = {
-			rendering.wall.outlineColor.r, rendering.wall.outlineColor.g, rendering.wall.outlineColor.b, rendering.wall.outlineAlpha
+			rendering.blueprint.lineColor.r, rendering.blueprint.lineColor.g, rendering.blueprint.lineColor.b, rendering.blueprint.lineAlpha
 		};
-		build.blueprintLineWidthPixels = rendering.wall.outlineWidthBlueprint;
+		build.blueprintLineWidthPixels = rendering.blueprint.lineWidth;
 		for (const construction::SegmentId id : graph.shape.segments) {
 			const construction::WallSegment* segment = input.world.getSegment(id);
 			build.segmentColors.push_back(materialColor(segment != nullptr ? segment->material : std::string(), rendering.wall.fallbackColor));

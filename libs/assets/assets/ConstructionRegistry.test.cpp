@@ -182,8 +182,8 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	const auto& r = ConstructionRegistry::Get().rendering();
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMin, 0.4F);
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.9F);
-	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
-	EXPECT_FLOAT_EQ(r.wall.outlineWidthBlueprint, 1.5F);
+	EXPECT_FLOAT_EQ(r.blueprint.lineAlpha, 0.65F);
+	EXPECT_FLOAT_EQ(r.blueprint.lineWidth, 1.5F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
@@ -233,10 +233,10 @@ TEST_F(ConstructionRegistryTest, Rendering_MissingFile_KeepsDefaults) {
 TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 	const std::string xml = "<?xml version=\"1.0\"?>\n"
 							"<ConstructionRendering>\n"
-							"  <Foundation>\n"
-							"    <outlineColor>#FF0000FF</outlineColor>\n"
-							"    <outlineWidthBlueprint>3.5</outlineWidthBlueprint>\n"
-							"  </Foundation>\n"
+							"  <Blueprint>\n"
+							"    <lineColor>#FF0000FF</lineColor>\n"
+							"    <lineWidth>3.5</lineWidth>\n"
+							"  </Blueprint>\n"
 							"  <Opening>\n"
 							"    <jambWidth>0.20</jambWidth>\n"
 							"  </Opening>\n"
@@ -246,13 +246,13 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 
 	const auto& r = ConstructionRegistry::Get().rendering();
 	// Overridden fields take the file's values.
-	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBlueprint, 3.5F);
-	EXPECT_NEAR(r.foundation.outlineColor.r, 1.0F, 0.01F);
-	EXPECT_NEAR(r.foundation.outlineColor.g, 0.0F, 0.01F);
+	EXPECT_FLOAT_EQ(r.blueprint.lineWidth, 3.5F);
+	EXPECT_NEAR(r.blueprint.lineColor.r, 1.0F, 0.01F);
+	EXPECT_NEAR(r.blueprint.lineColor.g, 0.0F, 0.01F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
 	// Unspecified fields keep their built-in defaults.
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
-	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
+	EXPECT_FLOAT_EQ(r.blueprint.lineAlpha, 0.65F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
 }
 
@@ -262,11 +262,11 @@ TEST_F(ConstructionRegistryTest, Rendering_MalformedRoot_Fails) {
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_MalformedColor_IsRefusedNamingTheKey) {
-	expectLookRejected("<outlineColor>not-a-color</outlineColor>", "outlineColor must be a colour", "Foundation");
-	// The running look is the real file's: the foundation outline stays #8CB8FF, not black.
+	expectLookRejected("<lineColor>not-a-color</lineColor>", "lineColor must be a colour", "Blueprint");
+	// The running look is the real file's: the blueprint line stays #99C7FF, not black.
 	const auto& r = ConstructionRegistry::Get().rendering();
-	EXPECT_NEAR(r.foundation.outlineColor.r, 0x8C / 255.0F, 0.001F);
-	EXPECT_NEAR(r.foundation.outlineColor.b, 1.0F, 0.001F);
+	EXPECT_NEAR(r.blueprint.lineColor.r, 0x99 / 255.0F, 0.001F);
+	EXPECT_NEAR(r.blueprint.lineColor.b, 1.0F, 0.001F);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_RevisionMovesOnlyWhenAValueChanges) {
@@ -279,11 +279,11 @@ TEST_F(ConstructionRegistryTest, Rendering_RevisionMovesOnlyWhenAValueChanges) {
 	EXPECT_TRUE(again.changed.empty());
 	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded);
 
-	const std::string	changedXml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><Wall><outlineWidthBlueprint>3</outlineWidthBlueprint>"
-									 "</Wall></ConstructionRendering>";
+	const std::string	changedXml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><Blueprint><lineWidth>3</lineWidth>"
+									 "</Blueprint></ConstructionRendering>";
 	const RenderingLoad changed = ConstructionRegistry::Get().loadRendering(writeTempFile(changedXml, ".xml"));
 	ASSERT_TRUE(changed.applied());
-	EXPECT_NE(std::find(changed.changed.begin(), changed.changed.end(), "Wall outlineWidthBlueprint"), changed.changed.end());
+	EXPECT_NE(std::find(changed.changed.begin(), changed.changed.end(), "Blueprint lineWidth"), changed.changed.end());
 	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded + 1);
 }
 
@@ -992,9 +992,9 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<removalFillAlpha>1.5</removalFillAlpha>", "removalFillAlpha");
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Wall outlineWidthBuilt", "Wall");
-	expectLookRejected("<outlineWidthBlueprint>17</outlineWidthBlueprint>", "Wall outlineWidthBlueprint", "Wall");
-	expectLookRejected("<outlineAlpha>-0.1</outlineAlpha>", "Wall outlineAlpha", "Wall");
-	expectLookRejected("<outlineAlpha>1.2</outlineAlpha>", "Wall outlineAlpha", "Wall");
+	expectLookRejected("<lineWidth>17</lineWidth>", "Blueprint lineWidth", "Blueprint");
+	expectLookRejected("<lineAlpha>-0.1</lineAlpha>", "Blueprint lineAlpha", "Blueprint");
+	expectLookRejected("<lineAlpha>1.2</lineAlpha>", "Blueprint lineAlpha", "Blueprint");
 	expectLookRejected("<fallbackColor>#12345</fallbackColor>", "fallbackColor must be a colour", "Wall");
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
