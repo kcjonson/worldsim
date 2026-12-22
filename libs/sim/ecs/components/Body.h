@@ -23,7 +23,7 @@ namespace ecs {
 		uint8_t		  skin;		 ///< into the figure's skin palette
 		uint8_t		  hairColor; ///< into its hair palette
 		/// A style's name in the figure's hair file, not its place there: the styles are the list a mod reorders and
-		/// adds to. One the file no longer has is drawn as no hair (FigureDrawing logs it).
+		/// adds to. One the file no longer has is drawn as no hair (worldview::personLook logs it).
 		std::string	  hairStyle;
 		assets::Beard beard;
 
