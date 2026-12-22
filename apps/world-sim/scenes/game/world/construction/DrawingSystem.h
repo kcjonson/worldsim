@@ -1113,11 +1113,12 @@ namespace world_sim {
 		std::string						snapMemoRectangleLabel_;
 
 		// The last click with which a tool placed something (a point, an extension, or an opening): the tool, the
-		// raw pointer's world position, and what the tool held after it. Cleared when a tool starts
-		// or is put away, by Backspace, and by the first move that leaves it (restsOnLastPlacement).
+		// raw pointer's place in the world, whatever frame the next move takes, and what the tool held after it.
+		// Cleared when a tool starts or is put away, by Backspace, and by the first move that leaves it
+		// (restsOnLastPlacement).
 		struct Placement {
 			ToolKind				tool = ToolKind::Foundation;
-			cedar::Vec2		pointer{0.0F, 0.0F};
+			world::WorldPoint		pointer;
 			std::size_t				pointCount = 0;
 			construction::OpeningId opening = construction::kInvalidOpening;
 		};

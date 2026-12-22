@@ -321,7 +321,6 @@ namespace world_sim {
 			if (!(at == frame_)) {
 				frame_ = at;
 				snapMemoValid_ = false;
-				lastPlacement_.reset();
 			}
 		} else if (!frame_.reaches(pointer)) {
 			return std::nullopt;
@@ -1083,15 +1082,15 @@ namespace world_sim {
 	}
 
 	bool DrawingSystem::pointerLeftLastPlacement() const {
-		if (!lastPlacement_) {
+		if (!lastPlacement_ || !frame_.reaches(lastPlacement_->pointer)) {
 			return true;
 		}
-		const float distanceMeters = glm::distance(pointerWorld_, lastPlacement_->pointer);
+		const float distanceMeters = glm::distance(pointerWorld_, frame_.meters(lastPlacement_->pointer));
 		return distanceMeters * pixelsPerWorldMeter() > kRestTolerancePixels;
 	}
 
 	void DrawingSystem::recordPlacement(ec::OpeningId opening) {
-		lastPlacement_ = Placement{.tool = activeTool_, .pointer = pointerWorld_, .pointCount = points_.size(), .opening = opening};
+		lastPlacement_ = Placement{.tool = activeTool_, .pointer = frame_.point(pointerWorld_), .pointCount = points_.size(), .opening = opening};
 	}
 
 	DrawingSystem::PreviewVerdict DrawingSystem::previewVerdict() const {

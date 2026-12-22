@@ -3819,6 +3819,28 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerRestingWhereItPlacedAnExtensionPro
 	EXPECT_TRUE(drawing->snapshot().verdict.proposed);
 }
 
+// The extension runs from one side of a chunk border to the other. Its points gone, the next move takes
+// the tool's frame to the pointer's chunk, and the pointer still rests where it clicked.
+TEST_F(DrawingStripVerdictTest, AModifyPointerRestingWhereItPlacedAnExtensionAcrossAChunkBorderProposesNothing) {
+	const construction::FoundationId target = builtFloor({{-4.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 8.0F}, {-4.0F, 8.0F}});
+	ASSERT_NE(ecs::test::fromLanding(-2.0F, 8.0F).chunk(), ecs::test::fromLanding(2.0F, 8.0F).chunk());
+	drawing->activateModifyTool(target);
+	place({{-2.0F, 8.0F}, {-2.0F, 12.0F}, {2.0F, 12.0F}, {2.0F, 8.0F}});
+	const std::string placed = "Extension placed: merges into the foundation once built";
+	ASSERT_EQ(lastToast(), placed);
+
+	hoverFreeform({2.0F, 8.0F});
+	expectTheStripReadsThePreview();
+	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty()) << drawing->previewVerdict().refusalReason;
+	EXPECT_FALSE(drawing->snapshot().verdict.proposed);
+	click({2.0F, 8.0F});
+	EXPECT_EQ(lastToast(), placed);
+
+	hoverFreeform({2.0F, 8.2F});
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "finish the pending extension first");
+	EXPECT_TRUE(drawing->snapshot().verdict.proposed);
+}
+
 // The rest silences only the refusal of being on what was just placed. Angle steps turn the pointer
 // at 83 degrees from (20, 0) onto 90, so the point lands at (20, 34), inside the seen disc; the still
 // pointer then snaps a 4.1 m step east from it, out of the disc, and that refusal shows.
