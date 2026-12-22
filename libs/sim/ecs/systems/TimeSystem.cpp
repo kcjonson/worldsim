@@ -62,11 +62,14 @@ worldgen::ClockReading TimeSystem::clockReading() const {
 	return worldgen::readClock(*orbit, clockStart, planetTime().secondsSinceStart);
 }
 
+double TimeSystem::secondsSinceMidnight() const {
+	return clockReading().secondsSinceMidnight + worldgen::kClockRoundingSeconds;
+}
+
 ClockTime TimeSystem::clockTime() const {
-	const worldgen::ClockReading reading = clockReading();
 	return {
-		.day = static_cast<int>(reading.dayNumber),
-		.minuteOfDay = static_cast<int>(std::floor((reading.secondsSinceMidnight + worldgen::kClockRoundingSeconds) / kSimulationSecondsPerGameMinute))
+		.day = static_cast<int>(clockReading().dayNumber),
+		.minuteOfDay = static_cast<int>(std::floor(secondsSinceMidnight() / kSimulationSecondsPerGameMinute))
 	};
 }
 

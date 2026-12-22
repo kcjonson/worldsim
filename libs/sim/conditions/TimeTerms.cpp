@@ -23,7 +23,7 @@ namespace conditions {
 			if (time == nullptr) {
 				return TermValue::unknown();
 			}
-			return TermValue::fromNumber(time->clockReading().secondsSinceMidnight / ecs::kSimulationSecondsPerGameHour);
+			return TermValue::fromNumber(time->secondsSinceMidnight() / ecs::kSimulationSecondsPerGameHour);
 		});
 		if (hourRefused.has_value()) {
 			errors.push_back(*hourRefused);

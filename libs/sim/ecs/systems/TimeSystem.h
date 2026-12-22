@@ -69,7 +69,10 @@ class TimeSystem : public ISystem {
 	// --- The clock ---
 	/// The day since landing and the game seconds since its midnight, the same everywhere on the planet.
 	[[nodiscard]] worldgen::ClockReading clockReading() const;
-	/// clockReading() to the minute.
+	/// The clock's game seconds since midnight, put past a boundary it is within rounding of. The shown minute and the
+	/// `hour` condition both read it, so they turn over together.
+	[[nodiscard]] double secondsSinceMidnight() const;
+	/// The day, and secondsSinceMidnight() to the minute.
 	[[nodiscard]] ClockTime clockTime() const;
 	/// Game seconds from one midnight to the next; +infinity on a planet whose sun stands still.
 	[[nodiscard]] double solarDaySeconds() const { return orbit->solarDaySeconds; }

@@ -431,6 +431,26 @@ TEST_F(SimTermsTest, HourReadsThePlanetClockAndNightReadsTheSunAtTheColonistsPla
 	ASSERT_TRUE(time.advanceToClock(3.0 * ecs::kSimulationSecondsPerGameHour));
 	EXPECT_EQ(evaluate("hour > 2.9 and hour < 3.1"), Truth::True) << "the next day";
 	EXPECT_EQ(evaluate("is_night"), Truth::True);
+
+	// A reading a rounding error short of a minute is that minute, to the condition as to the top bar.
+	ASSERT_TRUE(time.advanceToClock(12.0 * ecs::kSimulationSecondsPerGameHour));
+	time.skipTime((10.0 * ecs::kSimulationSecondsPerGameHour) - 1e-7);
+	EXPECT_EQ(time.clockTime().minuteOfDay, 22 * 60);
+	EXPECT_EQ(evaluate("hour >= 22"), Truth::True);
+
+	// A 40-hour day, landed at 10:00, counts past 24.
+	ecs::TimeSystem& longDay =
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(ecs::testPlanetOrbit(40.0 * ecs::kSimulationSecondsPerGameHour)));
+	longDay.skipTime(26.0 * ecs::kSimulationSecondsPerGameHour);
+	EXPECT_EQ(evaluate("hour > 35.9 and hour < 36.1"), Truth::True);
+
+	// Where the sun stands still the hours count up from 06:00 without end.
+	worldgen::PlanetOrbit settled = *ecs::testPlanetOrbit(ecs::kSimulationSecondsPerGameDay);
+	worldgen::applyActualSpin(settled, 1.0, 0.0);
+	ecs::TimeSystem& still =
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(std::make_shared<const worldgen::PlanetOrbit>(settled)));
+	still.skipTime(100.0 * ecs::kSimulationSecondsPerGameHour);
+	EXPECT_EQ(evaluate("hour > 105.9 and hour < 106.1"), Truth::True);
 }
 
 TEST_F(SimTermsTest, NearCountsRememberedThingsWithinTheRadius) {
