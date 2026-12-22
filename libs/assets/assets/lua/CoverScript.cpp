@@ -4,8 +4,6 @@
 // one it does not know. Unlike a generator's, its state is kept between runs with the script compiled (read again only when the file is
 // saved), and each run
 // has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before the next.
-// A run has a budget: kRunInstructions of the Lua machine and kRunBytes of memory over what the state held when it
-// began. Past either the run ends in a script error like any other.
 // It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
 //   sleeper = { hips = {x, y, z}, neck = {..}, head = {..},
 //               parts = { { bone = "thigh", limb = "leg", side = "left", neck = false, from = {..}, to = {..},
@@ -23,14 +21,13 @@
 #include "assets/figure/FigureCover.h"
 #include "assets/lua/LuaEngine.h"
 #include "assets/lua/LuaTables.h"
+#include "assets/lua/ScriptState.h"
 
 #include <cedar/utils/Log.h>
 
-#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -46,38 +43,9 @@ namespace assets {
 		// A script that writes more than this has run away; a figure's whole mesh holds 65,535 vertices.
 		constexpr size_t kMostPoints = 8192;
 
-		// One run's budget. The shipped blanket's run over the settler is about 415,000 instructions and 200 KiB, so a
-		// script fifty times its work still fits, and one that loops is ended.
-		constexpr int	 kRunInstructions = 20'000'000;
-		constexpr size_t kRunBytes = size_t{64} * 1024 * 1024;
-
-		// The count hook of a run: reached once, when the budget is spent. From then every instruction raises, so a
-		// script that catches the error in a pcall and loops on is ended at its next instruction outside one.
-		void pastBudget(lua_State* state, lua_Debug* /*record*/) {
-			lua_sethook(state, &pastBudget, LUA_MASKCOUNT, 1);
-			luaL_error(state, "the script ran past its budget of %d instructions a run", kRunInstructions);
-		}
-
-		/// A kept state's memory: what it holds, and the most it may. The state's own allocator does the work.
-		struct Memory {
-			lua_Alloc inner = nullptr;
-			void*	  innerData = nullptr;
-			size_t	  held = 0;
-			size_t	  most = std::numeric_limits<size_t>::max();
-		};
-
-		void* boundedAllocate(void* data, void* block, size_t oldSize, size_t newSize) {
-			Memory&		 memory = *static_cast<Memory*>(data);
-			const size_t before = block != nullptr ? oldSize : 0; // for a new block Lua passes its kind there
-			if (newSize > before && newSize - before > memory.most - std::min(memory.held, memory.most)) {
-				return nullptr;
-			}
-			void* moved = memory.inner(memory.innerData, block, oldSize, newSize);
-			if (moved != nullptr || newSize == 0) {
-				memory.held = memory.held - before + newSize;
-			}
-			return moved;
-		}
+		// A cover's run is paid inside a frame of the game, so its budget is smaller than a script's at load. The shipped
+		// blanket's run over the settler is about 415,000 instructions, so a script fifty times its work still fits.
+		constexpr int kRunInstructions = 20'000'000;
 
 		sol::table tableOf(sol::state& lua, glm::vec3 point) {
 			return lua.create_table_with("x", point.x, "y", point.y, "z", point.z);
@@ -376,7 +344,6 @@ end
 		UseCover						cover;
 		std::filesystem::file_time_type written; ///< the file's time when it was read
 		Writer							writer;
-		Memory							memory;
 		std::string						error; ///< why it cannot run: the prelude's failure, or the file's
 		// The state closes before anything above goes, since closing it runs what finalizers it holds, and after the
 		// two functions below, which live in it.
@@ -392,14 +359,13 @@ end
 				error = engine.getLastError();
 				return;
 			}
-			lua_State* state = engine.state().lua_state();
-			memory.inner = lua_getallocf(state, &memory.innerData);
-			memory.held = static_cast<size_t>(lua_gc(state, LUA_GCCOUNT)) * 1024 + static_cast<size_t>(lua_gc(state, LUA_GCCOUNTB));
-			lua_setallocf(state, &boundedAllocate, &memory);
 			engine.bindParams(cover.params);
-			if (!engine.runPrelude()) {
-				error = engine.getLastError();
-				return;
+			{
+				const ScriptState::Run run(engine.state());
+				if (!engine.runPrelude()) {
+					error = engine.getLastError();
+					return;
+				}
 			}
 			std::ifstream file(cover.script);
 			if (!file.is_open()) {
@@ -409,8 +375,8 @@ end
 			}
 			std::stringstream source;
 			source << file.rdbuf();
-			sol::state&		 lua = engine.state();
-			sol::load_result compiled = lua.load(source.str(), "@" + path);
+			sol::state&		 lua = engine.state().lua();
+			sol::load_result compiled = engine.state().compile(source.str(), path);
 			if (!compiled.valid()) {
 				const sol::error failure = compiled;
 				error = std::string("Script execution failed: ") + failure.what();
@@ -440,14 +406,14 @@ end
 			spread.error = kept->error;
 			return spread;
 		}
-		sol::state& lua = kept->engine.state();
+		ScriptState& state = kept->engine.state();
+		sol::state&	 lua = state.lua();
 		kept->writer = Writer{.cloth = {}, .partCount = sleeper.parts.size()};
 		// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
 		lua["seed"] = seed;
-		LuaEngine::seedRandom(lua, seed);
-		kept->memory.most = kept->memory.held + kRunBytes;
-		lua_sethook(lua.lua_state(), &pastBudget, LUA_MASKCOUNT, kRunInstructions);
+		state.seedRandom(seed);
 		try {
+			const ScriptState::Run run(state, kRunInstructions);
 			const sol::table globals = kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
 			// A compiled file's one upvalue is its globals.
 			kept->script.push();
@@ -456,19 +422,12 @@ end
 				lua_pop(lua.lua_state(), 1);
 			}
 			lua_pop(lua.lua_state(), 1);
-			const sol::protected_function_result result = kept->script();
-			if (result.status() == sol::call_status::memory) {
-				spread.error = "Script execution failed: the script held more than its budget of " + std::to_string(kRunBytes / (1024 * 1024)) +
-							   " MiB a run";
-			} else if (!result.valid()) {
-				const sol::error failure = result;
-				spread.error = std::string("Script execution failed: ") + failure.what();
+			if (const std::string failure = ScriptState::failureOf(kept->script()); !failure.empty()) {
+				spread.error = "Script execution failed: " + failure;
 			}
 		} catch (const std::exception& failure) {
 			spread.error = std::string("Script execution failed: ") + failure.what();
 		}
-		lua_sethook(lua.lua_state(), nullptr, 0, 0);
-		kept->memory.most = std::numeric_limits<size_t>::max();
 		if (spread.error.empty()) {
 			spread.cloth = std::move(kept->writer.cloth);
 		} else {

@@ -20,14 +20,16 @@ class state;
 
 namespace assets {
 
+class ScriptState;
+
 /// The prelude files found in a folder, or why they could not be listed (error is empty on success).
 struct PreludeFiles {
 	std::vector<std::filesystem::path> files;
 	std::string						   error;
 };
 
-/// Lua scripting engine for procedural asset generation.
-/// Provides a sandboxed Lua environment with access to asset generation APIs.
+/// Lua scripting engine for procedural asset generation: a ScriptState, so every script runs in its sandbox and
+/// under its budget, with the asset generation API and the prelude.
 class LuaEngine {
   public:
 	/// Part of the ground bake cache key: bump it when a binding or builtin changes what a script generates.
@@ -80,11 +82,12 @@ class LuaEngine {
 	/// after this: the functions read it when a script calls them.
 	void bindParams(const GeneratorParams& params);
 
-	/// Runs the prelude files in the state; false (getLastError set, logged) at the first that fails.
+	/// Runs the prelude files in the state, inside the caller's run (ScriptState::Run); false (getLastError set,
+	/// logged) at the first that fails.
 	bool runPrelude();
 
 	/// The state, for a script kind that keeps one between runs (a cover's). Only after initialize.
-	[[nodiscard]] sol::state& state() { return *m_lua; }
+	[[nodiscard]] ScriptState& state() { return *m_script; }
 
 	/// Check if the engine is initialized
 	bool isInitialized() const { return m_initialized; }
@@ -92,18 +95,14 @@ class LuaEngine {
 	/// Get the last error message
 	const std::string& getLastError() const { return m_lastError; }
 
-	/// Takes from a state everything an asset script must not reach (files, the OS, loading other code,
-	/// the debug library): what every asset script runs under, generators and parts scripts alike.
-	static void sandbox(sol::state& lua);
-
-	/// Seeds math.random from `seed` alone, so a script draws the same numbers on every load and platform.
-	static void seedRandom(sol::state& lua, uint32_t seed);
-
   private:
 	/// Register all API bindings (Vec2, Color, Path, Asset)
 	void registerBindings();
 
-	std::unique_ptr<sol::state> m_lua;
+	/// Logs `error` and keeps it for getLastError. False, for the caller to return.
+	bool fail(std::string error);
+
+	std::unique_ptr<ScriptState> m_script;
 	std::filesystem::path m_preludeDir;
 	bool m_initialized = false;
 	std::string m_lastError;

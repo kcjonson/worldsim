@@ -13,8 +13,8 @@
 // It never draws (drawings are files) and takes no parameters. math.random is seeded the same on every load.
 
 #include "assets/PartsAsset.h"
-#include "assets/lua/LuaEngine.h"
 #include "assets/lua/LuaTables.h"
+#include "assets/lua/ScriptState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -118,11 +118,10 @@ namespace assets {
 		}
 		const std::string source{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 
-		sol::state lua;
-		lua.open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
-		LuaEngine::sandbox(lua);
+		ScriptState state;
+		sol::state& lua = state.lua();
 		// The script has no seed of its own: every load draws the same numbers.
-		LuaEngine::seedRandom(lua, 0);
+		state.seedRandom(0);
 
 		sol::table asset = lua.create_named_table("asset");
 		asset.set_function("addPart", [&authored](const sol::table&, const sol::table& table) {
@@ -199,12 +198,8 @@ namespace assets {
 			part.top = field(table, "top");
 		});
 
-		const sol::protected_function_result result = lua.safe_script(source, sol::script_pass_on_error, script.string());
-		if (!result.valid()) {
-			const sol::error failure = result;
-			return failure.what();
-		}
-		return {};
+		const ScriptState::Run run(state);
+		return state.run(source, script.string());
 	}
 
 } // namespace assets

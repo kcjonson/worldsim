@@ -915,6 +915,7 @@ namespace assets {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", "the parts script is outside the item's folder", script.string());
 			} else if (const std::string failure = runPartsScript(script, authored); !failure.empty()) {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", failure, script.string());
+				return;
 			}
 		}
 		const PartsLoadConfig loadConfig{
@@ -1619,8 +1620,9 @@ namespace assets {
 				continue;
 			}
 			GeneratedAsset tmp;
-			if (!generateAsset(name, 0, tmp)) {
-				LOG_WARNING(Engine, "Eager collision capture: generateAsset failed for '%s'; leaving collision None", name.c_str());
+			std::string	   scriptError;
+			if (!generateAsset(name, 0, tmp, {}, &scriptError)) {
+				m_validationReport.add(Severity::Error, name, "generator", "its generator failed: " + scriptError, def.scriptPath);
 				continue;
 			}
 			if (tmp.emittedCollision.has_value()) {

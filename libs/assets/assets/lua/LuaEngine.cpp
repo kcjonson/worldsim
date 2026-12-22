@@ -2,14 +2,12 @@
 // Initializes sol2 Lua state and registers asset generation API bindings.
 
 #include "assets/lua/LuaEngine.h"
+#include "assets/lua/ScriptState.h"
 
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
 #include <random/HashNoise.h>
 #include <cedar/utils/Log.h>
-
-#define SOL_ALL_SAFETIES_ON 1
-#include <sol/sol.hpp>
 
 #include <cmath>
 #include <algorithm>
@@ -137,12 +135,8 @@ namespace assets {
 		m_preludeDir = std::move(preludeDir);
 
 		try {
-			m_lua = std::make_unique<sol::state>();
-			m_lua->open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
-
+			m_script = std::make_unique<ScriptState>();
 			registerBindings();
-			sandbox(*m_lua);
-			LOG_DEBUG(Engine, "Lua sandbox configured");
 
 			m_initialized = true;
 			LOG_INFO(Engine, "Lua scripting engine initialized");
@@ -157,11 +151,12 @@ namespace assets {
 
 	void LuaEngine::registerBindings() {
 		using namespace cedar;
+		sol::state& lua = m_script->lua();
 
 		// Register Vec2 type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
-		m_lua->new_usertype<Vec2>(
+		lua.new_usertype<Vec2>(
 			"Vec2",
 			sol::constructors<Vec2(), Vec2(float, float)>(),
 			"x",
@@ -193,7 +188,7 @@ namespace assets {
 		);
 
 		// Register Color type
-		m_lua->new_usertype<Color>(
+		lua.new_usertype<Color>(
 			"Color",
 			sol::constructors<Color(), Color(float, float, float, float)>(),
 			"r",
@@ -219,7 +214,7 @@ namespace assets {
 		// Register GeneratedPath type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
-		m_lua->new_usertype<GeneratedPath>(
+		lua.new_usertype<GeneratedPath>(
 			"Path",
 			sol::constructors<GeneratedPath()>(),
 			"vertices",
@@ -262,7 +257,7 @@ namespace assets {
 		);
 
 		// Register GeneratedAsset type
-		m_lua->new_usertype<GeneratedAsset>(
+		lua.new_usertype<GeneratedAsset>(
 			"Asset",
 			sol::constructors<GeneratedAsset()>(),
 			"paths",
@@ -297,7 +292,6 @@ namespace assets {
 		);
 
 		// Register utility math functions
-		auto& lua = *m_lua;
 		lua["lerp"] = [](float a, float b, float t) {
 			return a + (b - a) * t;
 		};
@@ -340,50 +334,26 @@ namespace assets {
 		LOG_DEBUG(Engine, "Lua API bindings registered");
 	}
 
-	void LuaEngine::seedRandom(sol::state& lua, uint32_t seed) {
-		// sol2's call, not a built string, so nothing is injected.
-		lua["math"]["randomseed"](seed);
-	}
-
-	void LuaEngine::sandbox(sol::state& lua) {
-		// Sandbox Lua environment for safe asset generation scripts.
-		// Scripts can only use math, string manipulation, and our registered APIs.
-		// Removed capabilities:
-		// - os/io: Filesystem access could read/write arbitrary files
-		// - loadfile/dofile: Could execute untrusted code from disk
-		// - debug: Allows introspection/modification of Lua internals
-		// - package/require: Could load external modules with arbitrary code
-		lua["os"] = sol::lua_nil;
-		lua["io"] = sol::lua_nil;
-		lua["loadfile"] = sol::lua_nil;
-		lua["dofile"] = sol::lua_nil;
-		lua["debug"] = sol::lua_nil;
-		lua["package"] = sol::lua_nil;
-		lua["require"] = sol::lua_nil;
+	bool LuaEngine::fail(std::string error) {
+		m_lastError = std::move(error);
+		LOG_ERROR(Engine, "%s", m_lastError.c_str());
+		return false;
 	}
 
 	bool LuaEngine::runPrelude() {
 		const PreludeFiles prelude = preludeFiles(m_preludeDir);
 		if (!prelude.error.empty()) {
-			m_lastError = prelude.error;
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail(prelude.error);
 		}
 		for (const std::filesystem::path& file : prelude.files) {
 			std::ifstream in(file, std::ios::binary);
 			if (!in.is_open()) {
-				m_lastError = "Failed to open prelude file: " + file.string();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+				return fail("Failed to open prelude file: " + file.string());
 			}
 			std::stringstream buffer;
 			buffer << in.rdbuf();
-			auto result = m_lua->script(buffer.str(), [](lua_State*, sol::protected_function_result pfr) { return pfr; }, "@" + file.string());
-			if (!result.valid()) {
-				sol::error err = result;
-				m_lastError = "Prelude file " + file.string() + " failed: " + err.what();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+			if (const std::string failure = m_script->run(buffer.str(), file.string()); !failure.empty()) {
+				return fail("Prelude file " + file.string() + " failed: " + failure);
 			}
 		}
 		return true;
@@ -422,6 +392,7 @@ namespace assets {
 			lua["asset"] = &outAsset;
 		});
 		if (!ran) {
+			outAsset.clear(); // what it drew before it failed is not the asset
 			return false;
 		}
 		// Not necessarily an error: a script might intentionally produce nothing.
@@ -434,17 +405,18 @@ namespace assets {
 	}
 
 	void LuaEngine::bindParams(const GeneratorParams& params) {
+		sol::state& lua = m_script->lua();
 		// These capture by reference: a script runs inside the call that bound them, or its owner keeps the params.
-		(*m_lua)["getFloat"] = [&params](const std::string& key, float defaultVal) {
+		lua["getFloat"] = [&params](const std::string& key, float defaultVal) {
 			return params.getFloat(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
+		lua["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
 			return params.getString(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
+		lua["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
 			return params.getInt(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
+		lua["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
 			float min = 0;
 			float max = 0;
 			params.getFloatRange(key.c_str(), min, max, defaultMin, defaultMax);
@@ -456,55 +428,38 @@ namespace assets {
 		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
 	) {
 		if (!m_initialized) {
-			m_lastError = "Lua engine not initialized";
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail("Lua engine not initialized");
 		}
 
 		try {
 			// Read the script file
 			std::ifstream file(scriptPath);
 			if (!file.is_open()) {
-				m_lastError = "Failed to open script: " + scriptPath;
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+				return fail("Failed to open script: " + scriptPath);
 			}
 
 			std::stringstream buffer;
 			buffer << file.rdbuf();
-			std::string script = buffer.str();
 
-			(*m_lua)["seed"] = seed;
-			seedRandom(*m_lua, seed);
+			sol::state& lua = m_script->lua();
+			lua["seed"] = seed;
+			m_script->seedRandom(seed);
 
 			bindParams(params);
 
-			bind(*m_lua);
+			bind(lua);
 
+			const ScriptState::Run run(*m_script);
 			if (!runPrelude()) {
 				return false;
 			}
-
-			// Execute the script
-			auto result = m_lua->script(script, [](lua_State*, sol::protected_function_result pfr) { return pfr; }, "@" + scriptPath);
-
-			if (!result.valid()) {
-				sol::error err = result;
-				m_lastError = std::string("Script execution failed: ") + err.what();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+			if (const std::string failure = m_script->run(buffer.str(), scriptPath); !failure.empty()) {
+				return fail("Script " + scriptPath + " failed: " + failure);
 			}
-
 			return true;
 
-		} catch (const sol::error& e) {
-			m_lastError = std::string("Lua error: ") + e.what();
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
 		} catch (const std::exception& e) {
-			m_lastError = std::string("Exception: ") + e.what();
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail("Script " + scriptPath + " failed: " + e.what());
 		}
 	}
 
