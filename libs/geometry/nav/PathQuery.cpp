@@ -1007,14 +1007,23 @@ namespace geometry::nav {
 		// what it touches, not the mesh's size.
 		//
 		// kSeveral is the sweep from several starts, or one that answers every goal and not
-		// only the nearest. A funnel's length begins at its start's cost, so scores and walks
-		// are whole costs and everything above holds as it is; three things differ. Corridors
-		// from different starts can each be the cheapest to a stretch of one long portal, and
-		// those of one start to different goals, so a state holds every corridor that some
-		// point of the portal is reached cheapest by, compared exactly (reachesNoDearer), and
-		// for that a bend always resumes as the string-pull does (see advance). A goal's exact
-		// walk is always a label of its own. And answering every goal, a label is scored to the
-		// nearest goal still open, and scored again when it pops after one was answered.
+		// only the nearest. The two share the states, the expansion and its gates, the funnel
+		// and its string-pull, the bound a label is scored by, and the accepting of a goal at
+		// its exact walk. A funnel's length begins at its start's cost, so scores and walks are
+		// whole costs in both. They differ in:
+		//  - What a state keeps. The plain sweep keeps kLabelsPerState corridors and drops one
+		//    by its reach to three points of the portal, each reach a lower bound past the
+		//    funnel's cone, so it can miss the shortest walk by a little. Corridors from
+		//    different starts can each be the cheapest to a stretch of one long portal, and
+		//    those of one start to different goals, so kSeveral keeps every corridor that some
+		//    point of the portal is reached cheapest by, compared exactly (reachesNoDearer).
+		//  - A bend. For that comparison kSeveral always resumes as the string-pull does; the
+		//    plain sweep restarts the cone where that keeps its scores bounds (see advance).
+		//  - A goal's exact walk, always a label of its own in kSeveral.
+		//  - The cap: one for the plain sweep, one a start for kSeveral (see leave).
+		//  - Answering every goal, a label is scored to the nearest goal still open, and scored
+		//    again when it is next to pop after one was answered.
+		//  - Work: kSeveral also charges its comparisons, replays, and rescoring (sideWork).
 		template <bool kSeveral> class Sweep {
 		  public:
 			Sweep(const NavView& mesh, Ends endsIn, std::int64_t agentRadiusMm, const SearchBelief& beliefIn, Touched& touchedIn, bool everyGoalIn = false)
@@ -1027,7 +1036,7 @@ namespace geometry::nav {
 				for (StartEnd& start : ends.starts) {
 					start.cap += 1.0;
 				}
-				costCap = ends.starts.front().cap;
+				costCap = kSeveral ? std::numeric_limits<double>::infinity() : ends.starts.front().cap;
 				for (const Vec2i64& g : ends.goals) {
 					goalsD.push_back(toD(g));
 				}
@@ -1046,7 +1055,7 @@ namespace geometry::nav {
 					first.best	 = score(first.funnel, first.entry);
 					first.state	 = stateId(from.tri, kStartEntry);
 					if (kSeveral && first.best > from.cap) {
-						limited = true;
+						leave(first.funnel);
 						continue;
 					}
 					addLabel(first);
@@ -1077,11 +1086,21 @@ namespace geometry::nav {
 
 			std::int64_t nodesExpanded = 0; // labels popped and closed (each expanded once)
 			std::int64_t peakOpenSet   = 0;
+			std::int64_t sideWork	   = 0; // kSeveral: work units beyond the expansions and the wall gate
 			bool		 limited	   = false; // a corridor was left untried for the cost cap
 
 		  private:
 			static constexpr int kStartEntry = 3;
 			static std::int32_t	 stateId(std::int32_t tri, int entry) { return tri * 4 + entry; }
+
+			// What sideWork counts, at a rough share of an expansion's kWorkPerExpansion; as there,
+			// from counting what each does.
+			static constexpr std::int64_t kWorkPerComparison = 2; // reachesNoDearer
+			static constexpr std::int64_t kWorkPerReplayed	 = 1; // a portal pulled again
+			static constexpr std::int64_t kWorkPerRescore	 = 6;
+			static constexpr std::int64_t kGoalsPerWork		 = 8; // goals looked through for one score
+			void						  chargeReplay() { sideWork += static_cast<std::int64_t>(replay.size()) * kWorkPerReplayed; }
+			void						  chargeGoals() { sideWork += static_cast<std::int64_t>(openGoals.size()) / kGoalsPerWork; }
 
 			std::uint64_t tieOf(const NavView& mesh, const NavTriangle& t, const Vec2i64& entry, const Vec2d& apex) const {
 				const Vec2i64 corners = cornerSum(mesh, t);
@@ -1139,10 +1158,19 @@ namespace geometry::nav {
 			// The most a corridor may cost: with one start the cap is the sweep's.
 			double capOf(const Funnel& f) const {
 				if constexpr (kSeveral) {
-					return ends.starts[static_cast<std::size_t>(f.start)].cap;
+					return std::min(costCap, ends.starts[static_cast<std::size_t>(f.start)].cap);
 				} else {
 					return costCap;
 				}
+			}
+
+			// Leaves a corridor past its start's cap untried. It may be the cheapest way on, with
+			// dearer ones already dropped for it, so no walk costing more than that cap is known to
+			// be the least: the cap holds for every start from here on. Labels pop in order of
+			// cost, so what was accepted before is under it.
+			void leave(const Funnel& f) {
+				limited = true;
+				costCap = capOf(f);
 			}
 
 			void addLabel(const Label& label) {
@@ -1171,6 +1199,7 @@ namespace geometry::nav {
 					std::reverse(replay.begin(), replay.end());
 					Funnel taut = funnelAt(bound, -1, 0, 0.0);
 					pull(taut, replay, nullptr);
+					chargeReplay();
 					return same(taut.apex, bound) ? 0.0 : lengthTo(taut, end) - distanceD(bound, end);
 				};
 				return {detour(f.left, f.leftFrom, entry.left, 1.0), detour(f.right, f.rightFrom, entry.right, -1.0)};
@@ -1197,8 +1226,9 @@ namespace geometry::nav {
 					walk.closed = false;
 					walk.goal	= static_cast<std::int32_t>(k);
 					walk.best	= walkCorridor(li, walk.goal, points);
+					chargeReplay();
 					if (walk.best > capOf(walk.funnel)) {
-						limited = true;
+						leave(walk.funnel);
 						continue;
 					}
 					GoalWalk& known = goalWalks[k];
@@ -1341,6 +1371,9 @@ namespace geometry::nav {
 			funnel.leftFrom	 = from;
 			funnel.rightFrom = from;
 			pull(funnel, replay, nullptr);
+			if constexpr (kSeveral) {
+				chargeReplay();
+			}
 		}
 
 		// The string-pull of label li's corridor to goal `goal`, every portal from the start:
@@ -1367,7 +1400,7 @@ namespace geometry::nav {
 
 		template <bool kSeveral>
 		SearchProgress Sweep<kSeveral>::step(const NavView& mesh, StarMemo& stars, BeliefClearance& clearance, std::int64_t budget, std::int64_t expansionCap) {
-			const auto		   spent  = [&] { return nodesExpanded * kWorkPerExpansion + clearance.work(); };
+			const auto		   spent  = [&] { return nodesExpanded * kWorkPerExpansion + clearance.work() + (kSeveral ? sideWork : 0); };
 			const std::int64_t before = spent();
 			while (!open.empty()) {
 				const Node		   cur = open.top();
@@ -1375,6 +1408,12 @@ namespace geometry::nav {
 				if (labels[static_cast<std::size_t>(li)].closed || cur.f != labels[static_cast<std::size_t>(li)].best) {
 					open.pop();
 					continue; // stale entry (we push duplicates instead of decrease-key)
+				}
+				const std::int32_t s	 = labels[static_cast<std::size_t>(li)].state;
+				const std::int32_t ti	 = s / 4;
+				const int		   entry = s % 4;
+				if ((spent() - before >= budget || nodesExpanded >= expansionCap) && !expandsNothing(labels[static_cast<std::size_t>(li)], ti)) {
+					return SearchProgress::Running;
 				}
 				if constexpr (kSeveral) {
 					Label& label = labels[static_cast<std::size_t>(li)];
@@ -1386,26 +1425,22 @@ namespace geometry::nav {
 					if (!label.exact && scoredFor[static_cast<std::size_t>(li)] != openGoals.size()) {
 						scoredFor[static_cast<std::size_t>(li)] = openGoals.size();
 						label.best								= std::max(label.best, score(label.funnel, label.entry));
+						sideWork += kWorkPerRescore;
+						chargeGoals();
 						open.pop();
 						if (label.best > capOf(label.funnel)) {
 							label.closed = true;
-							limited		 = true;
+							leave(label.funnel);
 						} else {
 							open.push({label.best, nearest((label.entry.left + label.entry.right) * 0.5), cur.tie, li, cur.start});
 						}
 						continue;
 					}
 				}
-				const std::int32_t s	 = labels[static_cast<std::size_t>(li)].state;
-				const std::int32_t ti	 = s / 4;
-				const int		   entry = s % 4;
-				if ((spent() - before >= budget || nodesExpanded >= expansionCap) && !expandsNothing(labels[static_cast<std::size_t>(li)], ti)) {
-					return SearchProgress::Running;
-				}
 				open.pop();
 				// Scores pop in order and bound costs from below: past the cap nothing open can
 				// cost the cap or less.
-				if (!kSeveral && cur.f > costCap) {
+				if (cur.f > costCap) {
 					limited = true;
 					return SearchProgress::Exhausted;
 				}
@@ -1544,7 +1579,15 @@ namespace geometry::nav {
 					// discards below have kept the step.
 					auto passes = [&] { return apex < 0 || clearance.admits(mesh, ti, apex, diameterMm, radiusMm, belief, touched); };
 					const double score = this->score(next, step);
-					if (score > capOf(next)) {
+					if constexpr (kSeveral) {
+						chargeGoals();
+						if (score > capOf(next)) {
+							if (capOf(next) < costCap && passes()) {
+								leave(next);
+							}
+							continue;
+						}
+					} else if (score > costCap) {
 						limited = limited || passes();
 						continue;
 					}
@@ -1565,6 +1608,7 @@ namespace geometry::nav {
 						const Detours around = detoursOf(next, step, li);
 						bool		  beaten = false;
 						for (std::int32_t id = held.first; id >= 0 && !beaten; id = nextHeld[static_cast<std::size_t>(id)]) {
+							sideWork += kWorkPerComparison;
 							beaten = reachesNoDearer(labels[static_cast<std::size_t>(id)].funnel, detours[static_cast<std::size_t>(id)], next, around, step);
 						}
 						if (beaten || !passes()) {
@@ -1576,6 +1620,7 @@ namespace geometry::nav {
 						std::int32_t first = held.first;
 						for (std::int32_t* link = &first; *link >= 0;) {
 							const std::int32_t id = *link;
+							sideWork += kWorkPerComparison;
 							if (reachesNoDearer(next, around, labels[static_cast<std::size_t>(id)].funnel, detours[static_cast<std::size_t>(id)], step)) {
 								labels[static_cast<std::size_t>(id)].closed = true;
 								*link										= nextHeld[static_cast<std::size_t>(id)];
@@ -1773,8 +1818,8 @@ namespace geometry::nav {
 		// wall gate's reads and lookups theirs). A step is charged at most its grant and one
 		// expansion; what its last expansion read past that is charged to the steps after it.
 		std::int64_t billed = 0;
-		// What the search reads relative to: the first start, reduced. Every point it holds is
-		// relative to it (nav-mesh-variable-resolution.md 4.13), each goal in goalsFrom.
+		// What the search reads relative to: the first start it can use, reduced. Every point it
+		// holds is relative to it (nav-mesh-variable-resolution.md 4.13), each goal in goalsFrom.
 		Vec2i64				 origin;
 		std::vector<Vec2i64> goalsFrom;
 		// Where the ends stand: for each start and goal still in the search, its index in args
@@ -1783,10 +1828,11 @@ namespace geometry::nav {
 		std::vector<std::int32_t> liveStarts;
 		std::vector<std::int32_t> liveGoals;
 		std::vector<std::int32_t> goalTris;
-		// An end was left out for lying past what one search reaches with a period.
+		// With several starts or every goal, a goal was left out for lying past what one search
+		// reaches with a period.
 		bool beyondReach = false;
 		// The goal-side phase while it runs, then the search from the start; or the search from
-		// several starts or to every goal, kept once it ends for the walks to its goals.
+		// several starts or to every goal, kept once it has found some for the walks to them.
 		std::unique_ptr<Sweep<false>> phase;
 		std::unique_ptr<Sweep<false>> forward;
 		std::unique_ptr<Sweep<true>>  several;
@@ -1794,6 +1840,7 @@ namespace geometry::nav {
 		std::vector<GoalCost>		  goalCosts; // args.everyGoal: by args.goals
 		std::int64_t		   phaseExpanded = 0; // a phase given up
 		std::int64_t		   phasePeak	 = 0;
+		std::int64_t		   sideWork		 = 0; // of `several`, once it has ended
 
 		void end(SearchProgress how, PathStop stop) {
 			progress	= how;
@@ -1808,7 +1855,7 @@ namespace geometry::nav {
 			return ends;
 		}
 
-		// An end with no way to it, or one the search gave up on.
+		// No goal reached: nothing leads to one, or the search gave up on some way or goal.
 		PathStop stopShort(bool limited) const { return limited || beyondReach ? PathStop::LimitReached : PathStop::NoPath; }
 
 		void begin(const NavView& meshIn) {
@@ -1818,41 +1865,51 @@ namespace geometry::nav {
 			const std::int64_t	period	= meshIn.periodMm;
 			const SearchStart	single{args.start};
 			const std::span<const SearchStart> given = args.seeds ? std::span<const SearchStart>(*args.seeds) : std::span<const SearchStart>(&single, 1);
+			const bool						   severalSweep = given.size() > 1 || args.everyGoal;
 			goalCosts.assign(args.everyGoal ? args.goals.size() : 0, {PathStop::NoPath});
 			if (given.empty()) {
 				end(SearchProgress::Exhausted, PathStop::NoPath);
 				return;
 			}
-			origin			   = reduce(given.front().at, period);
-			const NavView mesh = meshIn.from(origin);
+			origin = reduce(given.front().at, period);
 			// An end on a face this belief cannot cross (a start inside a wall the agent knows
 			// blocks) has no path: without this, A* could exit a blocked start through a floor
 			// neighbor and "escape" a wall.
 			bool onMesh = false;
+			bool apart	= false;
 			for (std::size_t i = 0; i < given.size(); ++i) {
 				const SearchStart& from = given[i];
 				if (!std::isfinite(from.cost)) {
 					continue;
 				}
+				const Vec2i64	   at	= reduce(from.at, period);
+				const NavView	   here = meshIn.from(at);
+				const std::int32_t tri	= standOn(here, here.locate(at), Vec2i64{0, 0}, belief, touch);
+				onMesh					= onMesh || tri >= 0;
+				if (tri < 0 || !traversable(here, tri, belief)) {
+					continue;
+				}
+				if (starts.empty()) {
+					origin = at;
+				}
 				// With a period a walk stays within a quarter of it of the origin, so of a start
 				// that lies off the origin it may take what is left.
-				StartEnd at{relative(from.at, origin, period), -1, from.cost, args.maxCost};
+				StartEnd start{relative(from.at, origin, period), tri, from.cost, args.maxCost};
 				if (period != 0) {
-					const double left = static_cast<double>(period / 4 - 1) - distanceD(Vec2d{}, toD(at.at));
-					if (left < 0.0) {
-						beyondReach = true;
-						continue;
-					}
-					at.cap = std::min(at.cap, from.cost + left);
+					const double left = static_cast<double>(period / 4 - 1) - distanceD(Vec2d{}, toD(start.at));
+					apart			  = apart || left < 0.0;
+					start.cap		  = std::min(start.cap, from.cost + left);
 				}
-				at.tri = standOn(mesh, mesh.locate(reduce(from.at, period)), at.at, belief, touch);
-				onMesh = onMesh || at.tri >= 0;
-				if (at.tri >= 0 && traversable(mesh, at.tri, belief)) {
-					starts.push_back(at);
-					liveStarts.push_back(static_cast<std::int32_t>(i));
-				}
+				starts.push_back(start);
+				liveStarts.push_back(static_cast<std::int32_t>(i));
 			}
-			const bool severalSweep = given.size() > 1 || args.everyGoal;
+			assert(!apart && "SearchState: starts farther apart than one search reaches with a period");
+			if (apart) {
+				goalCosts.assign(goalCosts.size(), {PathStop::LimitReached});
+				end(SearchProgress::Exhausted, PathStop::LimitReached);
+				return;
+			}
+			const NavView mesh = meshIn.from(origin);
 			// No walk within the cap reaches a goal farther than it in a straight line.
 			double farthest = static_cast<double>(period / 4 - 1);
 			if (!severalSweep) {
@@ -1863,7 +1920,7 @@ namespace geometry::nav {
 				goalsFrom.push_back(relative(args.goals[g], origin, period));
 				if (period != 0 && distanceD(Vec2d{}, toD(goalsFrom.back())) > farthest + 1.0) {
 					goalBeyond = true;
-					if (args.everyGoal) {
+					if (args.everyGoal && !starts.empty()) {
 						goalCosts[g].stop = PathStop::LimitReached;
 					}
 					continue;
@@ -1874,8 +1931,9 @@ namespace geometry::nav {
 					goalTris.push_back(tri);
 				}
 			}
+			beyondReach = severalSweep && goalBeyond && !starts.empty();
 			if (starts.empty() || liveGoals.empty()) {
-				end(SearchProgress::Exhausted, stopShort(goalBeyond && liveGoals.empty() && onMesh));
+				end(SearchProgress::Exhausted, stopShort(!severalSweep && goalBeyond && liveGoals.empty() && onMesh));
 				return;
 			}
 			if (severalSweep) {
@@ -1907,8 +1965,8 @@ namespace geometry::nav {
 			}
 		}
 
-		// Work units done: every expansion and everything the wall gate asked.
-		std::int64_t done() const { return expanded() * kWorkPerExpansion + clearance.work(); }
+		// Work units done: every expansion, everything the wall gate asked, and the side work.
+		std::int64_t done() const { return expanded() * kWorkPerExpansion + clearance.work() + (several != nullptr ? several->sideWork : sideWork); }
 
 		void bill(std::int64_t grant) { billed = std::min(done(), billed + grant + kWorkPerExpansion); }
 
@@ -1950,13 +2008,14 @@ namespace geometry::nav {
 				goalCosts[static_cast<std::size_t>(liveGoals[k])] =
 					several->answered(k)
 						? GoalCost{PathStop::Found, several->costTo(k), liveStarts[static_cast<std::size_t>(several->startTo(k))]}
-						: GoalCost{progress == SearchProgress::Running ? PathStop::LimitReached : stopShort(several->limited)};
+						: GoalCost{progress == SearchProgress::Running || several->limited ? PathStop::LimitReached : PathStop::NoPath};
 			}
 		}
 
 		void finishSeveral(SearchProgress how) {
 			answer.nodesExpanded = several->nodesExpanded;
 			answer.peakOpenSet	 = several->peakOpenSet;
+			sideWork			 = several->sideWork;
 			progress			 = how;
 			std::int32_t nearest = how == SearchProgress::Found && !args.everyGoal ? several->answerGoal() : -1;
 			if (args.everyGoal) {
@@ -1970,6 +2029,7 @@ namespace geometry::nav {
 			}
 			if (nearest < 0) {
 				end(SearchProgress::Exhausted, stopShort(several->limited));
+				several.reset();
 				return;
 			}
 			end(SearchProgress::Found, PathStop::Found);

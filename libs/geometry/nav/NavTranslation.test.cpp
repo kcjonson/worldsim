@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -259,13 +260,65 @@ TEST(NavTranslation, GroundClosedRoundTheSheet) {
 	const PathResult beyond = route({1'000, 10'000}, {kPeriodMm / 2, 10'000});
 	EXPECT_EQ(beyond.stop, PathStop::LimitReached);
 
-	// From several starts the reach is a quarter of the period from the first, whatever they cost:
-	// one halfway round is left out though it stands beside a goal, and that goal is past the reach.
-	SearchArgs args{.goals = {{20'000, 10'000}, {kPeriodMm / 2, 10'000}}, .agentRadiusMm = 250, .everyGoal = true};
-	args.seeds = {{{kPeriodMm - 20'000, 10'000}, 1.0e12}, {{kPeriodMm / 2, 11'000}, 0.0}, {{kPeriodMm - 30'000, 10'000}, 1.0e12}};
-	SearchState search(std::move(args));
-	search.step(mesh.view(), kRunToEnd);
-	EXPECT_EQ(search.goalCosts()[0].start, 0);
-	EXPECT_NEAR(search.goalCosts()[0].cost, 1.0e12 + across.cost, 1.0);
-	EXPECT_EQ(search.goalCosts()[1].stop, PathStop::LimitReached);
+	const auto fromSeveral = [&](std::vector<SearchStart> starts, const std::vector<Vec2i64>& goals) {
+		SearchArgs args{.goals = goals, .agentRadiusMm = 250, .everyGoal = true};
+		args.seeds = std::move(starts);
+		SearchState search(std::move(args));
+		search.step(mesh.view(), kRunToEnd);
+		return search;
+	};
+	const SearchState wrapped = fromSeveral({{{kPeriodMm - 20'000, 10'000}, 1.0e12}, {{kPeriodMm - 30'000, 10'000}, 1.0e12}}, {{20'000, 10'000}, {kPeriodMm / 2, 10'000}});
+	EXPECT_EQ(wrapped.goalCosts()[0].start, 0);
+	EXPECT_NEAR(wrapped.goalCosts()[0].cost, 1.0e12 + across.cost, 1.0);
+	EXPECT_EQ(wrapped.goalCosts()[1].stop, PathStop::LimitReached);
+
+	// The start behind has the cheapest way to both goals and runs out of reach before the farther
+	// one. The others get there, for more than it would cost from behind: no answer.
+	const SearchState cut =
+		fromSeveral({{{10'000'000, 10'000}, 1.0e7}, {{5'000'000, 10'000}, 0.0}, {{35'000'000, 10'000}, 5.0e7}}, {{30'000'000, 10'000}, {40'000'000, 10'000}});
+	EXPECT_EQ(cut.goalCosts()[0].start, 1);
+	EXPECT_NEAR(cut.goalCosts()[0].cost, 2.5e7, 1.0);
+	EXPECT_EQ(cut.goalCosts()[1], GoalCost{PathStop::LimitReached});
+
+	// A start that can't be used has no say in the reach, listed first or not.
+	constexpr double		   kNever = std::numeric_limits<double>::infinity();
+	const Vec2i64			   ahead{kPeriodMm * 3 / 10, 10'000};
+	const std::vector<Vec2i64> between{{kPeriodMm / 5, 10'000}};
+	for (const SearchStart& unusable : {SearchStart{{20'000, 10'000}, kNever}, SearchStart{{0, 10'000}, 0.0}, SearchStart{{0, kPeriodMm / 4}, 0.0}}) {
+		const SearchState past = fromSeveral({unusable, {ahead, 0.0}}, between);
+		EXPECT_EQ(past.goalCosts()[0].start, 1);
+		EXPECT_NEAR(past.goalCosts()[0].cost, static_cast<double>(kPeriodMm / 10), 1.0);
+		const SearchState none = fromSeveral({unusable, {ahead, kNever}}, {between[0], {kPeriodMm / 2, 10'000}});
+		EXPECT_EQ(none.result().stop, PathStop::NoPath);
+		EXPECT_EQ(none.goalCosts()[0], GoalCost{PathStop::NoPath});
+		EXPECT_EQ(none.goalCosts()[1], GoalCost{PathStop::NoPath});
+	}
+}
+
+// Starts farther apart than one search reaches are a caller's mistake: it asserts, and without
+// asserts answers nothing rather than a walk that might not be the cheapest. Two that nothing joins
+// each answer their own side, whatever they cost.
+TEST(NavTranslation, StartsPastOneSearchsReach) {
+	PatchableMesh mesh({.periodMm = kPeriodMm});
+	for (const std::int64_t x : {std::int64_t{0}, std::int64_t{40'000}, kPeriodMm / 2}) {
+		PatchEdits edits;
+		edits.adds.push_back(ring(box({x + 1'000, 0}, {x + 21'000, 20'000}), false, -100, {0, 0}, kPeriodMm));
+		mesh.applyPatch(edits);
+	}
+	mesh.refreshWidths();
+	const auto search = [&](std::vector<SearchStart> starts, std::vector<Vec2i64> goals) {
+		SearchArgs args{.goals = std::move(goals), .agentRadiusMm = 250, .everyGoal = true};
+		args.seeds = std::move(starts);
+		return SearchState(std::move(args));
+	};
+	SearchState apart = search({{{5'000, 5'000}, 0.0}, {{45'000, 5'000}, 1.0e12}}, {{50'000, 5'000}});
+	apart.step(mesh.view(), kRunToEnd);
+	EXPECT_EQ(apart.goalCosts()[0], (GoalCost{PathStop::Found, 1.0e12 + 5'000.0, 1}));
+
+	SearchState tooFar = search({{{5'000, 5'000}, 1.0e9}, {{kPeriodMm / 2 + 5'000, 5'000}, 0.0}}, {{10'000, 5'000}});
+	EXPECT_DEBUG_DEATH(tooFar.step(mesh.view(), kRunToEnd), "farther apart");
+#ifdef NDEBUG
+	EXPECT_EQ(tooFar.result().stop, PathStop::LimitReached);
+	EXPECT_EQ(tooFar.goalCosts()[0], GoalCost{PathStop::LimitReached});
+#endif
 }

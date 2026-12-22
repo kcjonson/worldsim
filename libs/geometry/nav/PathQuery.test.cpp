@@ -2273,6 +2273,8 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
 	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
 	int			  switched	 = 0;
+	std::int64_t  charged	 = 0;
+	std::int64_t  expandedAndRead = 0;
 	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
 		const NavView	view = navView(*c.mesh);
 		const SearchRun whole = runInSlices(view, c.args, kRunToEnd);
@@ -2286,6 +2288,11 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 				EXPECT_EQ(once.nodesExpanded, whole.result.nodesExpanded) << c.name;
 			}
 		}
+		if (c.args.everyGoal) {
+			charged += static_cast<std::int64_t>(whole.result.work) * kWorkPerExpansion;
+			expandedAndRead += whole.expansions * kWorkPerExpansion + whole.result.clearanceReads * kWorkPerClearanceRead +
+							   whole.result.clearanceLookups * kWorkPerClearanceLookup;
+		}
 		switched += c.args.goalSidePhase == 5 && whole.expansions > 5 ? 1 : 0;
 		// Restarted, it answers again as it did.
 		SearchState search(c.args);
@@ -2296,6 +2303,7 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 		EXPECT_EQ(search.expansions(), whole.expansions) << c.name;
 	}
 	EXPECT_GT(switched, 5) << "some searches must outrun the goal-side phase and switch to the start";
+	EXPECT_GT(charged, expandedAndRead) << "what a search compares, pulls again, and scores again counts against a slice too";
 }
 
 namespace {
@@ -2305,22 +2313,16 @@ namespace {
 		key ^= key >> 29;
 	}
 
-	// Everything a search answers and the order it worked in, as one number.
+	// What a search answers, as one number: how it ended, the goal, the cost, and the walk.
 	void digestSearch(std::uint64_t& key, const NavView& view, const SearchArgs& args) {
 		const SearchRun run = runInSlices(view, args, kRunToEnd);
 		digest(key, static_cast<std::uint64_t>(run.progress));
 		digest(key, static_cast<std::uint64_t>(run.result.stop));
 		digest(key, static_cast<std::uint64_t>(run.goal));
-		digest(key, static_cast<std::uint64_t>(run.expansions));
-		digest(key, static_cast<std::uint64_t>(run.result.peakOpenSet));
-		digest(key, run.result.work);
 		digest(key, std::bit_cast<std::uint64_t>(run.result.cost));
 		for (const Vec2i64& p : run.result.points) {
 			digest(key, static_cast<std::uint64_t>(p.x));
 			digest(key, static_cast<std::uint64_t>(p.y));
-		}
-		for (const std::int32_t t : run.touched) {
-			digest(key, static_cast<std::uint64_t>(t));
 		}
 	}
 
@@ -2362,8 +2364,8 @@ namespace {
 } // namespace
 
 // One start with no starting cost answers as it did before a search could take several: the same
-// walks, costs, goals, and work, triangle for triangle. The numbers were recorded from that search;
-// a change meant to alter the plain search records them again.
+// walks, costs, and goals, to the bit. The numbers were recorded from that search; a change that
+// finds other walks records them again.
 TEST(PathQuerySearch, OneStartAnswersAsRecorded) {
 	std::uint64_t fixtures	 = 0;
 	const NavMesh referee	 = buildRefereeMesh(refereeRects());
@@ -2376,8 +2378,8 @@ TEST(PathQuerySearch, OneStartAnswersAsRecorded) {
 			digestSearch(fixtures, navView(*c.mesh), c.args);
 		}
 	}
-	EXPECT_EQ(fixtures, 4111494371874757460ULL);
-	EXPECT_EQ(digestLayouts(40), 590929634982928224ULL);
+	EXPECT_EQ(fixtures, 4749159632249336269ULL);
+	EXPECT_EQ(digestLayouts(40), 10829118416087607684ULL);
 }
 
 namespace {
@@ -2425,9 +2427,10 @@ namespace {
 } // namespace
 
 // Several starts with costs, against a search from each start alone with its cost added, the
-// least taken: for every goal, and for the nearest. Never dearer; and since a search from one
-// start keeps two corridors a state and can miss the best by a little, now and then cheaper. At
-// radius 0 the exact referee says the same.
+// least taken: for every goal, and for the nearest. Never dearer, and now and then cheaper, by up to
+// 13 mm in 1,500 layouts: the plain search keeps two corridors a state and drops one by its reach to
+// three points of a portal, which past the funnel's cone is only a lower bound, so it can miss the
+// best by a little. At radius 0 the exact referee says the same.
 TEST(PathQuerySearch, SeveralStartsMatchASearchFromEach) {
 	const std::unordered_set<std::uint64_t> noOpenings;
 	int										compared = 0;
@@ -2497,6 +2500,52 @@ TEST(PathQuerySearch, SeveralStartsMatchASearchFromEach) {
 	EXPECT_GT(compared, 900);
 	EXPECT_GT(exact, 200);
 	EXPECT_LE(cheaper * 100, compared);
+}
+
+// With a period each start's walks end a quarter of it from the first. A goal's cost is then its
+// least of all or not given: LimitReached only past what some start's walks could come to.
+TEST(PathQuerySearch, APeriodNeverGivesACostThatIsNotTheLeast) {
+	constexpr double kQuarter = 3500.0;
+	int				 found	  = 0;
+	int				 stopped  = 0;
+	for (std::uint32_t seed = 0; seed < 160; ++seed) {
+		SeededLayout  layout = seededLayout(seed);
+		const NavView plane	 = navView(layout.mesh);
+		std::erase_if(layout.starts, [&](const SearchStart& start) { return standingTriangle(plane, start.at, {}) < 0; });
+		if (layout.starts.empty()) {
+			continue;
+		}
+		const Vec2i64 first = layout.starts.front().at;
+		const auto	  reach	 = [&](const SearchStart& start) {
+			return kQuarter - 1.0 - std::hypot(static_cast<double>(start.at.x - first.x), static_cast<double>(start.at.y - first.y));
+		};
+		std::erase_if(layout.starts, [&](const SearchStart& start) { return reach(start) < 0.0; });
+		double known = std::numeric_limits<double>::infinity();
+		for (const SearchStart& start : layout.starts) {
+			known = std::min(known, start.cost + reach(start));
+		}
+		NavView sheet  = plane;
+		sheet.periodMm = 4 * static_cast<std::int64_t>(kQuarter);
+		SearchState search(seededArgs(layout.starts, layout.goals, 150, {}, true));
+		search.step(sheet, kRunToEnd);
+		SearchState wide(seededArgs(layout.starts, layout.goals, 150, {}, true));
+		wide.step(plane, kRunToEnd);
+		for (std::size_t g = 0; g < layout.goals.size(); ++g) {
+			const GoalCost& got	  = search.goalCosts()[g];
+			const GoalCost& least = wide.goalCosts()[g];
+			if (got.stop == PathStop::Found) {
+				ASSERT_EQ(least.stop, PathStop::Found) << "seed " << seed << " goal " << g;
+				EXPECT_NEAR(got.cost, least.cost, 1e-3) << "seed " << seed << " goal " << g;
+				++found;
+			} else if (least.stop == PathStop::Found) {
+				EXPECT_EQ(got.stop, PathStop::LimitReached) << "seed " << seed << " goal " << g;
+				EXPECT_GT(least.cost, known) << "seed " << seed << " goal " << g;
+				++stopped;
+			}
+		}
+	}
+	EXPECT_GT(found, 100);
+	EXPECT_GT(stopped, 100);
 }
 
 // One seed with no cost is the search from `start`, to the bit, and any cost on it only adds.

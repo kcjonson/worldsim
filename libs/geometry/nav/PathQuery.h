@@ -39,7 +39,9 @@ namespace geometry::nav {
 	// products) kWorkPerClearanceRead, a repeat (a lookup in that memo or the memo of a
 	// pair's answer) kWorkPerClearanceLookup. The ratios are an estimate of relative cost
 	// from counting what each does (an expansion pulls a funnel, scores a portal, and touches
-	// the open set and two hash maps for each neighbour); nothing was timed.
+	// the open set and two hash maps for each neighbour); nothing was timed. A search with
+	// several starts or SearchArgs::everyGoal also charges what it compares, pulls again, and
+	// scores again, at rates PathQuery.cpp keeps.
 	constexpr std::int64_t kWorkPerExpansion		= 24;
 	constexpr std::int64_t kWorkPerClearanceRead	= 3;
 	constexpr std::int64_t kWorkPerClearanceLookup = 1;
@@ -146,12 +148,21 @@ namespace geometry::nav {
 		std::uint32_t goalSidePhase = kGoalSidePhase;
 		// When set, the search starts from any of these and `start` is not read: the answer has
 		// the least of starting cost and walk together, which is the cost given and capped. A
-		// cost may be larger than any walk on the mesh. A start off the mesh, on ground the
-		// belief cannot cross, or with a cost that is not finite is left out; with none left
-		// there is no path. Totals that come out equal go to the start listed first. With more
-		// than one, as with everyGoal, there is no goal-side phase, so a goal nothing reaches costs
-		// a search of all the ground there is up to maxCost. With a period, a walk stays within a
-		// quarter of it of the first start.
+		// cost may be larger than any walk on the mesh, up to about 1e12 mm (a million km): totals
+		// are doubles, good there to a ten-thousandth of a millimetre, at 1e15 to an eighth of
+		// one, and past 9e15 no longer to one. A start off the mesh, on ground the belief cannot
+		// cross, or with a cost that is not finite is left out; with none left there is no path.
+		// Level totals go to the start listed first, except that totals within a double's rounding
+		// of each other can go either way, the same way on every machine. With more than one, as
+		// with everyGoal, there is no goal-side phase, so a goal nothing reaches costs a search of
+		// all the ground there is up to maxCost.
+		//
+		// With a period, a walk stays within a quarter of it of the first start that isn't left
+		// out, and all of them have to stand that near it: with one farther off the search asserts,
+		// and without asserts ends LimitReached for every goal. A start's walks end where the
+		// quarter does, and once one does, nothing that costs more than it had come to is given,
+		// since a cheaper way may lie past there: such a goal is LimitReached, never dearer than
+		// its least.
 		std::optional<std::vector<SearchStart>> seeds = std::nullopt;
 		// Go on past the nearest goal until every goal has its cost or cannot be reached: one
 		// search for the cost from the starts to each of many places. See goalCosts().
@@ -161,7 +172,8 @@ namespace geometry::nav {
 	// One goal of a search with SearchArgs::everyGoal.
 	struct GoalCost {
 		// NoPath once nothing can reach it; LimitReached while the search runs, and after it
-		// when the cost cap or the period stopped some corridor first.
+		// when the cost cap or the period stopped some corridor first, or the goal lies past
+		// what the period lets a search reach.
 		PathStop	 stop  = PathStop::LimitReached;
 		double		 cost  = 0.0; // of the cheapest walk, as PathResult::cost; when Found
 		std::int32_t start = -1;  // the index in SearchArgs::seeds that walk begins at; when Found
@@ -228,10 +240,10 @@ namespace geometry::nav {
 		std::vector<Vec2i64> walkTo(std::int32_t goal);
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
-		// Work charged so far, in expansions: an expansion is one, and the wall gate's reads
-		// and lookups their share (kWorkPerExpansion). A step is charged at most its count and
-		// one expansion more, the goal it accepts; reads its last expansion made past that are
-		// charged to the steps after it, a step that owes its whole count doing no expansion.
+		// Work charged so far, in expansions: an expansion is one, and all else that is charged
+		// its share (kWorkPerExpansion). A step is charged at most its count and one expansion
+		// more, the goal it accepts; what its last expansion did past that is charged to the
+		// steps after it, a step that owes its whole count doing no expansion.
 		std::int64_t work() const;
 
 		// Every triangle id the search has read, in the order first read.
