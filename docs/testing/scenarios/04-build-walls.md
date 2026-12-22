@@ -103,7 +103,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 ```
 
 5. At the Quick Start creek, `walls?pts=10,20;17,20&host=0&close=0&built=0` and `spawn?def=StorageBox&at=13.5,20` both answer 400 and create nothing.
-6. Centre the camera on (16, 20) with `control?action=camera&x=16&y=20&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (13.5, 20), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
+6. Centre the camera on (16, 20) with `control?action=camera&x=16&y=20&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (13.5, 20), "not on buildable ground" shows beside the pointer and in the strip, and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
 7. On the south bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
 8. `ground?pts=13.5,20` reads `valid` false and `buildableNow` false: the creek is a channel that blocks movement.
 
@@ -151,7 +151,7 @@ The drawing steps below read `/api/state?what=drawing`. Their points are world p
 18. Pick Wall in the Build menu and click (35, 4) and (38, 4) inside the second foundation, leaving the pointer on the second: the two points and the band between them show, nothing red, and no "wall too short" (`status.hint` "Right-click / Enter to finish", `verdict.proposed` false).
 19. Move the pointer off at an angle that is not square: an arc and the angle between the two walls show at the middle point.
 20. Read the second foundation's id from `?what=construction` (the one with a corner at (33, 2), SECOND_ID) and make a built wall on it: `walls?pts=34,6;40,6&material=Wood&thickness=Standard&host=<SECOND_ID>&built=1&close=0` (inside the 8 m x 6 m foundation from (33, 2) to (41, 8)): `?what=construction` lists the wall `Built`.
-21. Pick Door in the Build menu, click the wall at (37, 6), and leave the pointer there: the door shows in the wall with no red ghost and no "openings overlap" (`verdict.valid` true, `reason` empty, `proposed` false: the pointer is still on the door the click placed, so a second click there would place nothing; `status.hint` "Click a wall to place").
+21. Pick Door in the Build menu, click the wall at (37, 6), and leave the pointer there: the door shows in the wall with no red ghost and no "openings overlap", in the strip or beside the pointer (`verdict.valid` true, `reason` empty, `proposed` false: the pointer is still on the door the click placed, so a second click there would place nothing; `status.hint` "Click a wall to place").
 
 ---
 

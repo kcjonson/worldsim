@@ -48,7 +48,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 10. Click (46, 12) and (44, 15), then press Esc: `status.pointCount` is 3, then 0 with `tool` still `foundationFreeform`. Press Esc again: `tool` is `none`.
 11. Pick Build, then Foundation (Freeform opens again). Click (40, 10), (46, 10) and (43, 14), then move to (40.2, 10.2): `snap.closesShape` is true and `status.hint` is "Click origin to close". Click: `?what=construction` lists only that one foundation, with `"area":12`.
 12. Pick Build, then Wall: the strip shows the material and thickness cards and no Rectangle or Freeform cards.
-13. Pick Build, then Door, and move the pointer to (45, 12): the strip reads "Opening: Door" with no Rectangle or Freeform cards, the key guide lists two rows, "Click a wall" and "Esc / Right-click", and `status.hint` is "no wall in range". Pick Window: the same with "Opening: Window".
+13. Pick Build, then Door, and move the pointer to (45, 12): the strip reads "Opening: Door" with no Rectangle or Freeform cards, the key guide lists two rows, "Click a wall" and "Esc / Right-click", and `status.hint` is "no wall in range", with nothing beside the pointer. Pick Window: the same with "Opening: Window".
 14. Move the pointer out of the window (`ev=move,-5,-5`, raw window pixels, not a world point): `followingPointer` is false and `status.hint` is "Hover a wall". Move back over the ground: "no wall in range". Press Esc: `tool` is `none`.
 15. Click the foundation at (43, 11), and again if a tree on the spot takes the first click: its panel shows Modify and Cancel.
     - Pick Modify: `tool` is `foundationModify`, `modify.target` is the foundation's id and `modify.subtract` false.
@@ -99,7 +99,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 57. Make a foundation blueprint (`/api/dev/foundation?pts=40,30;48,30;48,36;40,36&material=Wood`): `?what=construction` lists it with `"area":48`. Note its id, BLUE_ID.
 58. Click it at (44, 33), and again if a tree takes the first click: its panel shows.
 59. Pick Modify: `tool` is `foundationModify` with `modify.target` BLUE_ID, and `/api/ui/lint` reads `"count":0`.
-60. Move to (44, 28), off the foundation: `verdict.valid` is false and `status.hint` reads "start on the foundation's edge".
+60. Move to (44, 28), off the foundation: `verdict.valid` is false, and "start on the foundation's edge" shows beside the pointer and in the strip (`status.hint`).
 61. Click there: `status.pointCount` stays 0 and a toast reads "Can't modify foundation: start on the foundation's edge".
 62. Click (48, 31), on the east edge: `status.pointCount` is 1 and `status.hint` reads "Ctrl to subtract".
 63. Click (51, 31), then (51, 35): `status.pointCount` is 3.
@@ -170,7 +170,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 128. In a fresh game, do steps 121 and 122, pick Wall at zoom 20, click (-38.082, -18.598), (-35.884, -22.406), and (-30.647, -19.383), press Enter, then click (-38.082, -18.598) and (-32.845, -15.575). Move anywhere within 14 cm of (-30.647, -19.383) along the line from (-32.845, -15.575), up to 3 cm either side of it: wherever `snap.point` is on ROOM, `verdict.valid` is true, and within about 10 cm of that corner `snap.kind` is "WallEndpoint" at the corner itself. Do the same at zoom 12.
 129. In a fresh game, do step 121, pick Wall at zoom 12, and click ROOM's inset corners (-35.884, -22.406), (-30.647, -19.383), (-32.845, -15.575), and (-38.082, -18.598), then the first again: a toast reads "Wall placed" with "4 segments (Wood)", and `?what=construction` lists four walls on ROOM.
 130. Click (-33.684, -21.136) on the south-east wall and (-35.882, -17.328) on the north-west wall, then press Enter: `verdict.valid` is true at each, a toast reads "Wall placed" with "5 segments (Wood)", and `?what=construction` lists seven walls on ROOM: the partition, the two short walls, and each long wall split in two where the partition meets it.
-131. Click (-34.6, -20.0), between the corner and the partition, and move to (-33.0, -18.9), across the partition: `verdict.valid` is false with the reason "walls can't cross". Press Esc.
+131. Click (-34.6, -20.0), between the corner and the partition, and move to (-33.0, -18.9), across the partition: `verdict.valid` is false, and "walls can't cross" shows beside the pointer and in the strip. Press Esc.
 132. Click (-35.0, -21.896) on the south-east wall and move to (-34.3, -21.492), along it: the reason is "walls overlap". Press Esc.
 133. Click (-32.882, -20.224), inside ROOM, which a guide moves to (-32.845, -20.175), and move to (-31.433, -19.836) on the south-east wall, a partition meeting it about 15 degrees off its line: `snap.kind` is "WallSegment", `verdict.valid` is false, and the reason is "corner too tight". Press Esc.
 134. Press Esc until `tool` is `none`, then click (-32.218, -20.29) on the south-east wall: its panel shows, with a Length. Pick Wall, click (-32.818, -19.251) and (-32.218, -20.29), and press Enter: the partition commits and splits that wall, the panel closes and nothing is selected, and `/api/ui/lint` reads `"count":0`.
@@ -264,7 +264,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 222. Click (-29, -36): `status.pointCount` is 3.
 223. Click (-34, -36): `status.pointCount` is 4.
 224. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
-225. Pick Build, then Door, and move to (-34.077, -37) on WEST's east wall, beside where EAST's north wall ends: `verdict.valid` is false with the reason "opens onto a wall".
+225. Pick Build, then Door, and move to (-34.077, -37) on WEST's east wall, beside where EAST's north wall ends: `verdict.valid` is false, and "opens onto a wall" shows beside the pointer and in the strip.
 226. Move to (-34.077, -38), mid-wall: `verdict.valid` is true.
 227. Click (-34.077, -38): the door blueprint is placed.
 228. Press Esc until `tool` is `none`.
@@ -293,7 +293,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 251. Click (-34, -40): a toast reads "Wall placed" with "4 segments (Wood)", hosted on EAST_ID, and no click was refused.
 252. Pick Build, then Door, and move to (-34.102, -38): `verdict.valid` is false with the reason "opens onto a wall".
 253. Move to (-33.898, -38): `verdict.valid` is false with the reason "opens onto a wall".
-254. Pick Window and move to (-34.102, -38): `verdict.valid` is false with the reason "opens onto a wall".
+254. Pick Window and move to (-34.102, -38): `verdict.valid` is false, and "opens onto a wall" shows beside the pointer and in the strip.
 255. Move to (-33.898, -38): `verdict.valid` is false with the reason "opens onto a wall".
 256. Press Esc until `tool` is `none`.
 257. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.

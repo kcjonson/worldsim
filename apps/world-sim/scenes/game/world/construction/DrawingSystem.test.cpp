@@ -543,6 +543,7 @@ TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
 		EXPECT_FALSE(drawing->previewVerdict().valid);
 		EXPECT_FALSE(drawing->status().valid);
 		EXPECT_EQ(drawing->status().message, reason);
+		EXPECT_EQ(drawing->previewVerdict().modifyReason, reason) << "beside the pointer";
 		clickFreeform(round.end);
 		EXPECT_EQ(drawing->status().pointCount, 1);
 		EXPECT_EQ(lastToast(), "Invalid point: " + reason);
@@ -1535,9 +1536,9 @@ TEST_F(DrawingCloseTest, AFirstPointOffTheEdgeIsRefused) {
 	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Start on the foundation's edge");
 }
 
-// A refused commit's reason draws beside the pointer. At twice the interface size it draws twice as
-// large and twice as far off the pointer, and the snap labels keep off the box it draws in.
-TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale) {
+// A refused click's reason draws beside the snapped point, its text following the interface size, and
+// the snap labels keep off its plate.
+TEST_F(DrawingCloseTest, TheLabelsKeepOffTheRefusalLabelsPlate) {
 	const construction::FoundationId target = blueprintFloor();
 	drawing->activateModifyTool(target);
 	drawing->setSubtractToggle(true);
@@ -1549,25 +1550,24 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 	const auto		measure = [](const std::string& text, float sizePx, world_sim::FeedbackTextWeight /*weight*/) {
 		 return cedar::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
 	};
-	const std::optional<world_sim::DrawingSystem::ModifyReason> reason =
-		drawing->modifyReason(kViewportWidth, kViewportHeight, kUiScale, measure);
-	ASSERT_TRUE(reason.has_value());
-	const glm::vec2 pointer = seen.screenOf({8.0F, 6.0F});
-	EXPECT_FLOAT_EQ(reason->position.x, pointer.x + 14.0F * kUiScale);
-	EXPECT_FLOAT_EQ(reason->position.y, pointer.y - 22.0F * kUiScale);
-	EXPECT_FLOAT_EQ(reason->textScale, 0.8F * kUiScale);
+	const std::optional<world_sim::FeedbackLabel> refusal =
+		drawing->refusalLabel(kViewportWidth, kViewportHeight, kUiScale, measure);
+	ASSERT_TRUE(refusal.has_value());
+	EXPECT_EQ(refusal->text, "must attach to the foundation from inside");
+	const glm::vec2 snapped = seen.screenOf({8.0F, 6.0F});
+	EXPECT_NEAR(refusal->plate.right, snapped.x - 9.0F, 1e-2F) << "up left: up right runs off the screen";
+	EXPECT_NEAR(refusal->plate.bottom, snapped.y - 9.0F, 1e-2F);
+	EXPECT_FLOAT_EQ(refusal->sizePx, 12.0F * kUiScale);
 
 	const world_sim::DrawingFeedbackInput input = drawing->feedbackInput(
 		assets::ConstructionRegistry::Get().rendering().preview, kViewportWidth, kViewportHeight, kUiScale, measure
 	);
 	EXPECT_FLOAT_EQ(input.uiScale, kUiScale);
 	ASSERT_TRUE(input.keepClear.has_value());
-	const cedar::Vec2 drawnSize = measure(reason->text, reason->textScale * world_sim::kRendererFontBaseSizePx, world_sim::FeedbackTextWeight::Regular);
-	constexpr float		   kShadowPx = 1.0F;
-	EXPECT_FLOAT_EQ(input.keepClear->left, reason->position.x);
-	EXPECT_FLOAT_EQ(input.keepClear->top, reason->position.y);
-	EXPECT_FLOAT_EQ(input.keepClear->right, reason->position.x + drawnSize.x + kShadowPx);
-	EXPECT_FLOAT_EQ(input.keepClear->bottom, reason->position.y + drawnSize.y + kShadowPx);
+	EXPECT_FLOAT_EQ(input.keepClear->left, refusal->plate.left);
+	EXPECT_FLOAT_EQ(input.keepClear->top, refusal->plate.top);
+	EXPECT_FLOAT_EQ(input.keepClear->right, refusal->plate.right);
+	EXPECT_FLOAT_EQ(input.keepClear->bottom, refusal->plate.bottom);
 	EXPECT_FALSE(input.canClose) << "Modify's chain never closes on its first point";
 }
 
@@ -3644,6 +3644,7 @@ TEST_F(DrawingRectangleTest, ARefusedRectanglePreviewsRedAndDoesNotCommit) {
 		EXPECT_FALSE(drawing->status().valid);
 		const std::string shown = drawing->status().message;
 		EXPECT_FALSE(shown.empty());
+		EXPECT_EQ(drawing->previewVerdict().modifyReason, shown) << "beside the pointer";
 		const std::size_t toastsBefore = toasts.size();
 		clickCorner(rectangle.second);
 		EXPECT_EQ(drawing->world().foundations().size(), 1U);
@@ -4567,6 +4568,7 @@ TEST_F(DrawingSnapshotTest, ARefusedPointReportsTheReasonTheStripShows) {
 	EXPECT_FALSE(shot.verdict.reason.empty());
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
 	EXPECT_EQ(shot.status.message, drawing->status().message);
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason) << "beside the pointer";
 	EXPECT_NE(shot.verdict.reason.find("unexplored"), std::string::npos) << shot.verdict.reason;
 }
 
@@ -4752,6 +4754,7 @@ TEST_F(DrawingOpeningSnapshotTest, OffAnyWallThereIsNoSnapAndTheStripsReason) {
 	EXPECT_TRUE(shot.verdict.proposed);
 	EXPECT_EQ(shot.verdict.reason, "no wall in range");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
+	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << "nothing to refuse, so nothing beside the pointer";
 }
 
 // The pointer moved a little along the wall from the door it just placed, still over it.
@@ -4766,6 +4769,7 @@ TEST_F(DrawingOpeningSnapshotTest, OnASpotAnOpeningOccupiesTheVerdictIsRefusedWi
 	EXPECT_TRUE(shot.verdict.proposed);
 	EXPECT_EQ(shot.verdict.reason, "openings overlap");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason) << "beside the pointer";
 	EXPECT_TRUE(drawing->pointerPreview().openingGhost);
 	click({4.3F, -26.0F});
 	EXPECT_EQ(drawing->world().openings().size(), 1U);

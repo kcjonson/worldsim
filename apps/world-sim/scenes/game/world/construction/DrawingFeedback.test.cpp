@@ -946,8 +946,8 @@ TEST_F(DrawingFeedbackTest, SegmentLabelAtTheMiddleKeepsOffAnOffCenterHalo) {
 	EXPECT_LT(plan().labels[0].plate.bottom, tip.y) << "above the segment, away from the shape, without the halo";
 }
 
-// A refused Modify commit's reason draws up right of the pointer; the label's end placement there
-// would cover it, so the label takes the next.
+// A refused click's reason draws up right of the pointer; the label's end placement there would
+// cover it, so the label takes the next, also when the raw pointer's ring touches every placement.
 TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheKeepClearBox) {
 	points = {worldAt({460.0F, 400.0F})};
 	cursor = worldAt({500.0F, 400.0F}); // 40 px, arriving from the left: up right comes first
@@ -960,6 +960,12 @@ TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheKeepClearBox) {
 	ASSERT_EQ(result.labels.size(), 1U);
 	EXPECT_FALSE(overlaps(result.labels[0].plate, reason));
 	EXPECT_LT(result.labels[0].plate.right, 500.0F) << "the next placement, up left";
+
+	pointer = cursor;
+	keepClear.reset();
+	ASSERT_TRUE(overlaps(plan().labels[0].plate, reason)) << "without the box the label sits on the reason";
+	keepClear = reason;
+	EXPECT_FALSE(overlaps(plan().labels[0].plate, reason));
 }
 
 // The snap ring round a short segment's end: the label's end placement moves off it as off the
@@ -3082,6 +3088,35 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
 		const cedar::Vec2 middle = centerOf(label.plate);
 		EXPECT_EQ(signOf(middle.x - place.corner.x), place.sideX);
 		EXPECT_EQ(signOf(middle.y - place.corner.y), place.sideY);
+	}
+}
+
+// The refusal label takes the size label's places, and the size label the next one along, near each
+// screen edge too: both on the screen, neither over the other, the refusal never at the lower right.
+// (In the screen's bottom-right corner only up left fits, and they share it.)
+TEST_F(RectangleFeedbackTest, TheSizeLabelKeepsOffTheRefusalLabel) {
+	const cedar::Vec2 corners[] = {{500.0F, 400.0F}, {990.0F, 400.0F}, {500.0F, 10.0F}, {500.0F, 795.0F}, {5.0F, 400.0F}};
+	for (const cedar::Vec2 corner : corners) {
+		SCOPED_TRACE(::testing::Message() << corner.x << ", " << corner.y);
+		cornerAt(corner);
+		const FeedbackLabel refusal = world_sim::planRefusalLabel(
+			{
+				.reason = "overlaps another foundation",
+				.point = corner,
+				.color = invalidColor,
+				.style = style,
+				.viewportWidth = viewportWidth,
+				.viewportHeight = viewportHeight,
+				.uiScale = uiScale,
+			},
+			fakeSize
+		);
+		EXPECT_TRUE(insideViewport(refusal.plate));
+		EXPECT_FALSE(lowerRightOf(refusal.plate, corner));
+		keepClear = refusal.plate;
+		const FeedbackLabel size = plannedSizeLabel();
+		EXPECT_TRUE(insideViewport(size.plate));
+		EXPECT_FALSE(overlaps(size.plate, refusal.plate));
 	}
 }
 

@@ -129,12 +129,6 @@ namespace world_sim {
 		// A closed foundation needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
-		// A refused Modify commit's reason: its text scale, its top-left off the snapped point,
-		// and its shadow's offset. The box the labels keep off covers the shadow too.
-		constexpr float			   kModifyReasonScale = 0.8F;
-		constexpr cedar::Vec2 kModifyReasonOffset{14.0F, -22.0F};
-		constexpr float			   kModifyReasonShadowPx = 1.0F;
-
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
 
@@ -897,10 +891,9 @@ namespace world_sim {
 		const assets::PreviewStyle& style, int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure
 	) const {
 		const PreviewVerdict verdict = previewVerdict();
-		// Labels keep off a refused Modify commit's reason.
 		std::optional<FeedbackBox> keepClear;
-		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measure)) {
-			keepClear = reason->box;
+		if (const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measure)) {
+			keepClear = refusal->plate;
 		}
 		const bool modifying = activeTool_ == ToolKind::FoundationModify;
 		return DrawingFeedbackInput{
@@ -1097,18 +1090,19 @@ namespace world_sim {
 	DrawingSystem::PreviewVerdict DrawingSystem::previewVerdict() const {
 		const ClickVerdict click = clickVerdict();
 		PreviewVerdict	   verdict{.valid = click.valid};
+		// The opening tool with no wall in reach has nothing to refuse: the strip asks for a wall.
+		if (!click.valid && (activeTool_ != ToolKind::Opening || openingSnap_.valid)) {
+			verdict.modifyReason = click.reason;
+		}
 		if (willClose_) {
 			// Modify's trial outline can be valid and its commit still refused, for the ground
-			// it would build on: the outline and the reason take the close's verdict. A
+			// it would build on: the outline takes the close's verdict. A
 			// rectangle does not close onto a first point, and Modify ends on the outline, so
 			// neither draws a halo.
 			const bool closesOnFirstPoint = activeTool_ != ToolKind::FoundationRectangle && activeTool_ != ToolKind::FoundationModify;
 			verdict.closeHalo = pendingClose_.accepted && closesOnFirstPoint;
 			verdict.markerInvalid = !pendingClose_.accepted;
 			verdict.trialOutlineValid = pendingClose_.accepted;
-			if (activeTool_ == ToolKind::FoundationModify && !pendingClose_.accepted) {
-				verdict.modifyReason = pendingClose_.reason;
-			}
 			return verdict;
 		}
 		verdict.markerInvalid = cursorOffBuildableGround;
@@ -3489,33 +3483,38 @@ namespace world_sim {
 			return;
 		}
 
+		switch (activeTool_) {
+			case ToolKind::Foundation:
+			case ToolKind::FoundationModify:
+				renderPolygonPreview(viewportWidth, viewportHeight, uiScale);
+				break;
+			case ToolKind::FoundationRectangle:
+				renderRectanglePreview(viewportWidth, viewportHeight, uiScale);
+				break;
+			case ToolKind::Wall:
+				renderWallChainPreview(viewportWidth, viewportHeight, uiScale);
+				break;
+			case ToolKind::Opening:
+				renderOpeningGhost(viewportWidth, viewportHeight);
+				break;
+		}
+
+		if (const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
+			drawRefusalLabel(activeTool_, *refusal);
+		}
+	}
+
+	void DrawingSystem::renderPolygonPreview(int viewportWidth, int viewportHeight, float uiScale) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
 		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
-		// Wall chain preview is a centerline + thickness band, not a closed polygon.
-		if (activeTool_ == ToolKind::Wall) {
-			renderWallChainPreview(viewportWidth, viewportHeight, uiScale);
-			return;
-		}
-
-		// Opening tool: a validity-colorized ghost at the snapped position.
-		if (activeTool_ == ToolKind::Opening) {
-			renderOpeningGhost(viewportWidth, viewportHeight);
-			return;
-		}
-
-		if (activeTool_ == ToolKind::FoundationRectangle) {
-			renderRectanglePreview(viewportWidth, viewportHeight, uiScale);
-			return;
-		}
-
 		// Modify: the target and the outline the commit would leave, under the chain.
 		const bool modifying = activeTool_ == ToolKind::FoundationModify;
 		if (modifying) {
-			renderModifyPreview(viewportWidth, viewportHeight, uiScale);
+			renderModifyPreview(viewportWidth, viewportHeight);
 		}
 
 		// The band and fill read what the click would do: while it closes, whether the close
@@ -3806,28 +3805,30 @@ namespace world_sim {
 		);
 	}
 
-	std::optional<DrawingSystem::ModifyReason>
-	DrawingSystem::modifyReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
+	std::optional<FeedbackLabel>
+	DrawingSystem::refusalLabel(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
 		if (camera_ == nullptr) {
 			return std::nullopt;
 		}
-		std::string text = previewVerdict().modifyReason;
-		if (text.empty()) {
+		std::string reason = previewVerdict().modifyReason;
+		if (reason.empty()) {
 			return std::nullopt;
 		}
-		const cedar::Vec2 position = camera_->worldToScreen(frame_.point(cursor_), viewportWidth, viewportHeight, kPixelsPerMeter) +
-										  cedar::Vec2{kModifyReasonOffset.x * uiScale, kModifyReasonOffset.y * uiScale};
-		const float			   textScale = kModifyReasonScale * uiScale;
-		const cedar::Vec2 size = measure(text, textScale * kRendererFontBaseSizePx, FeedbackTextWeight::Regular);
-		return ModifyReason{
-			.text = std::move(text),
-			.position = position,
-			.textScale = textScale,
-			.box = {position.x, position.y, position.x + size.x + kModifyReasonShadowPx, position.y + size.y + kModifyReasonShadowPx},
-		};
+		return planRefusalLabel(
+			{
+				.reason = std::move(reason),
+				.point = camera_->worldToScreen(frame_.point(cursor_), viewportWidth, viewportHeight, kPixelsPerMeter),
+				.color = invalidColor_,
+				.style = ConstructionRegistry::Get().rendering().preview,
+				.viewportWidth = viewportWidth,
+				.viewportHeight = viewportHeight,
+				.uiScale = uiScale,
+			},
+			measure
+		);
 	}
 
-	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 		auto		toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			   return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
@@ -3871,21 +3872,6 @@ namespace world_sim {
 			}
 			fillPolygon(piece, {color.r, color.g, color.b, previewStyle.fillPreviewAlpha}, "drawing_modify_piece", 896);
 			drawRing(modifyPreview_.outline, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
-		}
-
-		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
-			cedar::Primitives::drawText({
-				.text = reason->text,
-				.position = reason->position,
-				.scale = reason->textScale,
-				.color = invalidColor_,
-				.shadow =
-					cedar::BoxShadow{
-						.color = {0.0F, 0.0F, 0.0F, 0.8F}, .blur = 0.0F, .offset = {kModifyReasonShadowPx, kModifyReasonShadowPx}
-					},
-				.id = "drawing_modify_reason",
-				.key = 906,
-			});
 		}
 	}
 

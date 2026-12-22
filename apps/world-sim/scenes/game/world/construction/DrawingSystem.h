@@ -394,27 +394,20 @@ namespace world_sim {
 		void renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 		/// Modify: the target highlighted, and while the click would commit the outline it
-		/// would leave, colorized for validity, with the reason next to the cursor. Drawn
-		/// under the chain. INTERIM.
-		void renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale);
+		/// would leave, colorized for validity. Drawn under the chain. INTERIM.
+		void renderModifyPreview(int viewportWidth, int viewportHeight);
+
+		/// Render the Freeform tool's polygon in progress, or Modify's chain over its target. INTERIM.
+		void renderPolygonPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 		/// The snap feedback (drawSnapFeedback), while the tool follows the pointer.
 		void drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale) const;
 
 	  public:
-		/// A refused Modify commit's reason, drawn beside the cursor, where, and how large.
-		struct ModifyReason {
-			std::string		 text;
-			cedar::Vec2 position;	// the text's top-left, screen pixels
-			float			 textScale; // the renderer's text scale
-			FeedbackBox		 box;		// the text and its shadow, screen pixels: the snap labels keep off it
-		};
-
-		/// The reason text renderModifyPreview draws, while the commit the click would make
-		/// is refused, sized and placed in ui px of `uiScale` logical px and measured with
-		/// `measure`.
-		[[nodiscard]] std::optional<ModifyReason>
-		modifyReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const;
+		/// Why the click is refused, as renderPreview draws it beside the snapped point in every
+		/// tool, its text measured with `measure`; none while the click is not refused.
+		[[nodiscard]] std::optional<FeedbackLabel>
+		refusalLabel(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const;
 
 		/// The snap feedback's input for the current frame, its text measured with `measure`.
 		[[nodiscard]] DrawingFeedbackInput feedbackInput(
@@ -434,21 +427,21 @@ namespace world_sim {
 		/// closeVerdict() as of the last move: a halo means the checks the click runs before
 		/// committing pass (the commit itself can still be refused, with a toast, and the
 		/// picture can lag a world change by a frame). Otherwise both come from the point the
-		/// click would place. The snapped-point marker's red dot, and Modify's trial
-		/// outline color and reason text, follow the same verdict.
+		/// click would place. The snapped-point marker's red dot, Modify's trial outline
+		/// color, and the reason beside the pointer follow the same verdict.
 		struct PreviewVerdict {
 			bool		valid = true;
 			bool		closeHalo = false;
 			bool		markerInvalid = false;	  // the snapped-point marker's dot takes the invalid color
 			bool		trialOutlineValid = true; // the outline a Modify commit would leave
-			std::string modifyReason;			  // why that commit is refused, drawn beside the pointer; empty when it isn't
+			std::string modifyReason;			  // why the click is refused, in any tool, drawn beside the pointer; empty when it isn't
 		};
 		[[nodiscard]] PreviewVerdict previewVerdict() const;
 
 		/// What renderPreview draws that follows the pointer, all of it gone while the tool is
 		/// paused: the rubber band (and the wall's band) to the snapped point with the snap
-		/// feedback, Modify's trial outline of the foundation the click would leave with its
-		/// reason, and the opening tool's ghost on the wall it snapped to.
+		/// feedback, Modify's trial outline of the foundation the click would leave, and the
+		/// opening tool's ghost on the wall it snapped to.
 		struct PointerPreview {
 			bool snapFeedback = false;
 			bool trialOutline = false;
