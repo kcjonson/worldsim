@@ -11,6 +11,7 @@
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/EpisodeJson.h"
+#include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/WorkCommand.h"
@@ -272,6 +273,9 @@ namespace world_sim {
 			int height = 0;
 			cedar::Primitives::getLogicalViewport(width, height);
 			return cameraStateJson(*m_ctx.camera, m_ctx.pixelsPerMeter, width, height);
+		}));
+		registrations.push_back(server.stateProvider("rooms", [this] {
+			return roomStateJson(m_ctx.world->getSystem<ecs::RoomDetectionSystem>().rooms(), *m_ctx.roomFills, *m_ctx.roomShade);
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);

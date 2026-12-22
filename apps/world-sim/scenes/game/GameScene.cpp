@@ -64,6 +64,7 @@
 #include <world/rendering/PackagedLayout.h> // crate footprint (drop spacing)
 #include <world/rendering/PileLayout.h>	   // pile footprint (drop spacing)
 #include <world/rendering/RoomFillCache.h>
+#include <world/rendering/RoomShadeRenderer.h>
 #include <world/rendering/TemplateBounds.h>
 #include <world/rendering/VisibilityCoverRenderer.h>
 
@@ -692,6 +693,8 @@ namespace {
 				.dialogOpen = [this] { return modalDialogOpen(); },
 				.cover = m_visibilityCover.get(),
 				.nightShade = &nightShade,
+				.roomFills = &roomFills,
+				.roomShade = &roomShade,
 				.entries = &entries,
 				.wildAnimals = &wildAnimals,
 				.chunkDrawing = [this](world::ChunkCoordinate chunk) {
@@ -1396,6 +1399,16 @@ namespace {
 				.look = assets::GameViewConfig::Get().config().night,
 				.viewportWidth = w,
 				.viewportHeight = h,
+			});
+
+			// The enclosed look: each closed room a step darker than the ground outside it, by night as by day.
+			roomShade.render({
+				.rooms = ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms(),
+				.fills = roomFills,
+				.camera = *m_camera,
+				.viewportWidth = w,
+				.viewportHeight = h,
+				.pixelsPerMeter = kPixelsPerMeter,
 			});
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
@@ -2850,6 +2863,7 @@ namespace {
 		worldview::NightShade								nightShade;
 		// The rooms' areas as triangles, for the rooms overlay and the enclosed shade.
 		worldview::RoomFillCache							roomFills;
+		worldview::RoomShadeRenderer						roomShade;
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;

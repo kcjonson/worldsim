@@ -56,6 +56,8 @@ namespace worldgen {
 namespace worldview {
 	class VisibilityCoverRenderer;
 	class NightShade;
+	class RoomFillCache;
+	class RoomShadeRenderer;
 	enum class WallLook : std::uint8_t;
 }
 
@@ -83,6 +85,8 @@ namespace world_sim {
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
 		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
+		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
+		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
 		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals
 		std::function<ChunkDrawMemory(world::ChunkCoordinate)> chunkDrawing; // what drawing holds for a chunk, for the chunks view
@@ -120,7 +124,7 @@ namespace world_sim {
 		/// teleport, give, foundation, walls, test-base and opening answer a 400 with {"error":...} when they create
 		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
 		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
-		/// drawing, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// drawing, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:

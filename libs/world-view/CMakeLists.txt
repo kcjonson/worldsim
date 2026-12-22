@@ -16,6 +16,7 @@ add_library(world-view
     world/rendering/OverlapGrid.cpp
     world/rendering/RunPlanner.cpp
     world/rendering/RoomFillCache.cpp
+    world/rendering/RoomShadeRenderer.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/TileNoiseLattices.cpp
