@@ -687,10 +687,10 @@ namespace assets {
 
 		section = "Blueprint";
 		{
-			const pugi::xml_node b = root.child("Blueprint");
-			cfg.blueprint.lineColor = color(b, "lineColor", cfg.blueprint.lineColor);
-			cfg.blueprint.lineAlpha = number(b, "lineAlpha", cfg.blueprint.lineAlpha);
-			cfg.blueprint.lineWidth = number(b, "lineWidth", cfg.blueprint.lineWidth);
+			const pugi::xml_node blueprintNode = root.child("Blueprint");
+			cfg.blueprint.lineColor = color(blueprintNode, "lineColor", cfg.blueprint.lineColor);
+			cfg.blueprint.lineAlpha = number(blueprintNode, "lineAlpha", cfg.blueprint.lineAlpha);
+			cfg.blueprint.lineWidth = number(blueprintNode, "lineWidth", cfg.blueprint.lineWidth);
 		}
 		section = "Foundation";
 		{
