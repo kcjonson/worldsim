@@ -284,6 +284,7 @@ namespace assets {
 		float		period = 0.0F; ///< seconds a cycle; 0 for a clip paced by distance
 		float		stride = 0.0F; ///< leg lengths (the first limb's two long bones) a cycle; 0 for a clip paced by time
 		bool		lying = false;
+		bool		seated = false; ///< the root sits on what the figure rests on, and the legs are solved to the ground
 		ClipHands	hands = ClipHands::Free;
 		std::string expression; ///< the face the clip forces; empty for none
 		std::vector<ClipDrive> drives;
@@ -506,7 +507,7 @@ namespace assets {
 		std::optional<GarmentCoverDef> cover;
 
 		/// Whether it stays on a figure that lies down: a pack is put by, since its wearer would lie on it.
-		[[nodiscard]] bool wornLying() const { return packs.empty(); }
+		[[nodiscard]] bool wornResting() const { return packs.empty(); }
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
 			for (size_t index = 0; index < colors.size(); ++index) {

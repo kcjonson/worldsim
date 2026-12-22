@@ -70,6 +70,7 @@ namespace assets {
 			.layoutGeneration = sprite.layoutGeneration,
 			.partTransforms = animated ? sprite.partTransforms : nullptr,
 			.figureMesh = sprite.figureMesh,
+			.figureSlice = sprite.figureSlice,
 		};
 	}
 

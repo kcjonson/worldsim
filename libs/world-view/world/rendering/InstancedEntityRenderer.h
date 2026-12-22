@@ -361,6 +361,14 @@ class InstancedEntityRenderer {
 
 	/// Append a skeleton figure's mesh, mapped to the screen about its position, to the CPU batch (anim*).
 	void emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase);
+	/// What of a figure's mesh a record draws: all of it, or its slice.
+	struct FigureRun {
+		uint32_t firstVertex = 0;
+		uint32_t vertexCount = 0;
+		uint32_t firstIndex = 0;
+		uint32_t indexCount = 0;
+	};
+	[[nodiscard]] static FigureRun figureRun(const assets::Upright& upright);
 };
 
 }  // namespace worldview

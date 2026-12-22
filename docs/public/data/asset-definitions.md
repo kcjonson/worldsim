@@ -368,11 +368,11 @@ A creature running an action on the item plays a clip, in place of the one its a
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`, `workAtSurface`): a clip of a figure's [clips file](figures.md#clips-file), or of a cutout creature's motion file. |
-| x | number | metres | - | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do: where the head lies for a lying clip, else where it stands. With neither x nor y, it stays where it walked to; with one, the other is 0. |
+| motion | string | - | - | a clip's name | yes | Clip the creature plays (`sleep`, `sit`, `workAtSurface`): a clip of a figure's [clips file](figures.md#clips-file), or of a cutout creature's motion file. |
+| x | number | metres | - | - | no | Where it is drawn, in the item's frame, turning with the item as its use areas do: where the head lies for a lying clip, where the hips are for a seated one, else where it stands. With neither x nor y, it stays where it walked to; with one, the other is 0. |
 | y | number | metres | - | - | no | As x. |
 | facing | number | degrees | - | - | no | Added to the item's turn to give the creature's. 0 faces the way the item's front (+y) faces; 180 looks at the item from its front. A lying creature's head points away from where it faces. Left out, it turns toward the item. |
-| on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress). Left out, the ground. The part is placed exactly once. |
+| on | string | - | - | a part's name | no | The part whose top the creature rests on (a bed's mattress, a chair's seat). Left out, the ground. The part is placed exactly once. Needed when `motion` is a clip that seats a creature. |
 | hands | string | - | - | a part's name | no | The part whose top its hands rest on (a worktop), for a clip with `hands="pinned"`. Each hand goes 0.03 m above the top, 0.15 m either side of the creature's middle, and 0.46 m ahead of it or 0.05 m short of the part's far edge, whichever is nearer. The part is placed exactly once. |
 
 ##### cover
@@ -461,7 +461,12 @@ end
 <!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide
      at the middle of its front, so that is where he stands. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
+
+<!-- Wooden Chair: seated on the seat, hips over its middle, facing the chair's front. -->
+<usePose motion="sit" x="0" y="0.06" facing="0" on="seat"/>
 ```
+
+A creature seated in an item is drawn among the item's parts: over the seat, and behind the back when the back is toward the viewer. That works at every turn only where the seat and the back are separate solids with a gap between them of 6 cm or more, as the Wooden Chair's are; a seat drawn as one solid has its sitter wholly in front of it or wholly behind it.
 
 ## Examples
 

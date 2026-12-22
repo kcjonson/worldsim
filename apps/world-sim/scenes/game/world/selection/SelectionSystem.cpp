@@ -1174,6 +1174,27 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			if (shape == nullptr || !shape->valid) {
 				return outline;
 			}
+			// Seated in an item he is drawn slice by slice among its strips, and his outline with him: each slice's
+			// lines behind that slice, so the chair's back covers the line where it covers him.
+			if (std::vector<worldview::FigureDrawing::OutlinePiece> slices = figures->slicedOutlineOf(entityId); !slices.empty()) {
+				for (worldview::FigureDrawing::OutlinePiece& slice : slices) {
+					worldview::SelectionOutline::Piece& piece = outline.pieces.emplace_back();
+					piece.closed = false;
+					piece.anchorY = slice.anchorY;
+					for (const std::vector<glm::vec2>& line : slice.lines) {
+						std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
+						worldLine.reserve(line.size());
+						for (const glm::vec2& point : line) {
+							worldLine.push_back(cedar::Vec2{placed->position.x + point.x, placed->position.y + point.y});
+						}
+					}
+				}
+				outline.behindOwner = true;
+				outline.valid = true;
+				outline.rgba = {1.0F, 0.85F, 0.0F, 0.9F};
+				outline.widthPx = kOutlineWidthPx;
+				return outline;
+			}
 			appendWorldRings(shape->rings, assets::InstanceTransform(placed->position, 0.0F, 1.0F), worldRings);
 			anchorY = placed->anchorY;
 			outline.behindOwner = !placed->paintsPastOutline;

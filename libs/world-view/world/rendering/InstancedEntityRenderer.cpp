@@ -604,27 +604,37 @@ namespace worldview {
 
 	void InstancedEntityRenderer::emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase) {
 		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
+		const FigureRun					run = figureRun(upright);
 		// The screen is the frame scaled and shifted, so the mesh goes there from where its origin lands.
 		const cedar::Vec2 anchor = frame.toScreen(upright.position + origin);
 		const float		  scale = frame.scale() / assets::PackedFigureMesh::kStepsPerMeter;
 		const size_t	  firstVertex = animVertices.size();
-		animVertices.resize(firstVertex + mesh.vertices.size());
-		animColors.resize(firstVertex + mesh.vertices.size());
+		animVertices.resize(firstVertex + run.vertexCount);
+		animColors.resize(firstVertex + run.vertexCount);
 		cedar::Vec2*		vertexOut = animVertices.data() + firstVertex;
 		cedar::Color*		colorOut = animColors.data() + firstVertex;
 		const cedar::Color* palette = mesh.palette.data();
-		for (const assets::PackedFigureMesh::Vertex& vertex : mesh.vertices) {
+		for (const assets::PackedFigureMesh::Vertex& vertex : std::span(mesh.vertices).subspan(run.firstVertex, run.vertexCount)) {
 			*vertexOut++ = cedar::Vec2{anchor.x + static_cast<float>(vertex.x) * scale, anchor.y + static_cast<float>(vertex.y) * scale};
 			*colorOut++ = palette[vertex.color];
 		}
 		const size_t firstIndex = animIndices.size();
-		animIndices.resize(firstIndex + mesh.indices.size());
-		uint16_t*	   indexOut = animIndices.data() + firstIndex;
-		const uint16_t base = static_cast<uint16_t>(animVertexBase);
-		for (const uint16_t index : mesh.indices) {
-			*indexOut++ = static_cast<uint16_t>(base + index);
+		animIndices.resize(firstIndex + run.indexCount);
+		uint16_t* indexOut = animIndices.data() + firstIndex;
+		// A slice's indices count from its own first vertex (FigureSlice).
+		for (const uint16_t index : std::span(mesh.indices).subspan(run.firstIndex, run.indexCount)) {
+			*indexOut++ = static_cast<uint16_t>(animVertexBase + index);
 		}
-		animVertexBase += static_cast<uint32_t>(mesh.vertices.size());
+		animVertexBase += run.vertexCount;
+	}
+
+	InstancedEntityRenderer::FigureRun InstancedEntityRenderer::figureRun(const assets::Upright& upright) {
+		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
+		if (upright.figureSlice >= mesh.slices.size()) {
+			return {.vertexCount = static_cast<uint32_t>(mesh.vertices.size()), .indexCount = static_cast<uint32_t>(mesh.indices.size())};
+		}
+		const assets::FigureSlice& slice = mesh.slices[upright.figureSlice];
+		return {.firstVertex = slice.firstVertex, .vertexCount = slice.vertexCount, .firstIndex = slice.firstIndex, .indexCount = slice.indexCount};
 	}
 
 	void InstancedEntityRenderer::settleLevel(uint32_t templateId, TemplateLevels& levels, LevelStats& levelStats) {
@@ -996,14 +1006,16 @@ namespace worldview {
 			if (upright.figureMesh != nullptr) {
 				injectOutline(item.anchorY, std::nullopt, false);
 				flushRuns(); // draw the open runs behind this figure
-				if (animVertexBase + static_cast<uint32_t>(upright.figureMesh->vertices.size()) > 65535U) {
+				const FigureRun run = figureRun(upright);
+				if (animVertexBase + run.vertexCount > 65535U) {
 					flushAnim();
 				}
 				emitFigure(upright, item.origin, frame, animVertexBase);
 				stats.entities++;
-				++levelStats.figuresDrawn;
-				levelStats.figureTriangles += static_cast<uint32_t>(upright.figureMesh->indices.size() / 3);
-				levelStats.figureVertices += static_cast<uint32_t>(upright.figureMesh->vertices.size());
+				// A seated figure is a record a slice, and one figure.
+				levelStats.figuresDrawn += upright.figureSlice == assets::EntitySprite::kWholeFigure || upright.figureSlice == 0 ? 1 : 0;
+				levelStats.figureTriangles += run.indexCount / 3;
+				levelStats.figureVertices += run.vertexCount;
 				continue;
 			}
 

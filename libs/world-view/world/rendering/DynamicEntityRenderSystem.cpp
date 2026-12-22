@@ -145,11 +145,11 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // item's collider, its turn carried by the strip layout (rotatable-placed-items 8). Told by the
         // template's def, read with its mesh under the one lock that lookup always took.
         const assets::AssetRegistry::TemplateRecord templateRecord = assetRegistry.templateRecord(placed.templateId);
-        // A skeleton figure: its mesh at its pose, one record.
+        // A skeleton figure: its mesh at its pose, one record, or one a slice seated in an item.
         if (templateRecord.def != nullptr && templateRecord.def->figure != nullptr) {
-            if (std::optional<assets::EntitySprite> figure = figures.record(*world, entity, *templateRecord.def, pose)) {
-                figureRecords.push_back({entity, renderData.size()});
-                renderData.push_back(std::move(*figure));
+            const size_t first = renderData.size();
+            if (const size_t count = figures.record(*world, entity, *templateRecord.def, pose, renderData); count > 0) {
+                figureRecords.push_back({entity, first, count});
             }
             continue;
         }

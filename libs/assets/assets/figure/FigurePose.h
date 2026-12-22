@@ -49,7 +49,7 @@ namespace assets {
 
 	/// What a pose is fixed to in the world.
 	struct FigurePins {
-		/// The top of what a lying figure lies on, metres above the ground.
+		/// The top of what a lying figure lies on or a seated one sits on, metres above the ground.
 		float restTop = 0.0F;
 		/// The surface a pinned clip's hands rest on, metres above the ground; unset leaves the arms to the clip.
 		std::optional<float> handSurface;

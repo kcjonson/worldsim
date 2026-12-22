@@ -341,6 +341,10 @@ namespace assets {
 		/// against its item at load and not a sleeper with no cover in a game.
 		void checkCovers();
 
+		/// A <usePose> whose motion is a seated clip of a figure names the part he sits on (`on`): his mesh is cut
+		/// among the item's strips at that part's height, and without it he would sit on the ground inside the item.
+		void checkSeats();
+
 		/// The folder of Lua files that run before every generator: lib/ in the shared scripts folder.
 		/// Empty when no shared scripts folder is set.
 		[[nodiscard]] std::filesystem::path preludeDir() const;

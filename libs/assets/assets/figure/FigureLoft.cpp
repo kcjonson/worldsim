@@ -160,14 +160,14 @@ namespace assets {
 		return worn;
 	}
 
-	std::vector<DressedBone> dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, bool lying) {
+	std::vector<DressedBone> dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, bool resting) {
 		std::vector<DressedBone> bones(figure.skeleton.boneCount());
 		for (DressedBone& bone : bones) {
 			bone.layers.push_back({.standOff = {}, .color = skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
 		for (size_t index = 0; index < outfit.size(); ++index) {
 			const FigureWorn& worn = outfit[index];
-			if (lying && !worn.garment->wornLying()) {
+			if (resting && !worn.garment->wornResting()) {
 				continue;
 			}
 			for (const GarmentPieceDef& piece : worn.garment->pieces) {
@@ -190,7 +190,7 @@ namespace assets {
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
 		for (const FigureWorn& worn : outfit) {
-			if (lying && !worn.garment->wornLying()) {
+			if (resting && !worn.garment->wornResting()) {
 				continue;
 			}
 			for (const GarmentShellDef& shell : worn.garment->shells) {
