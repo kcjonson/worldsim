@@ -402,7 +402,8 @@ class NavigationSystem : public ISystem {
 		std::vector<geometry::Ring>										blocked;
 		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> blockedEdges;
 		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> meshEdges;
-		// Some of the box is not meshed: a seed off the mesh, or the mesh's edge inside the box.
+		// Some of the box is not meshed: a seed off the mesh, or the mesh's edge inside the box anywhere but on a join
+		// line, where the world ends.
 		bool reachesUnmeshed = false;
 	};
 	[[nodiscard]] GroundNear groundNear(world::WorldPoint lower, world::WorldPoint upper, const std::vector<world::WorldPoint>& seeds,
@@ -552,8 +553,8 @@ class NavigationSystem : public ISystem {
 	// Where `entry`'s ring keys start in obstacleInMesh; they run while sameObstacle holds.
 	[[nodiscard]] std::map<ObstacleKey, RingId>::const_iterator firstColliderEntityKey(const ColliderEntityIndex::Entry& entry) const;
 	// A mesh limit waiting to go in: who took it (kInvalidEntity for the landing), its centre
-	// and range, its outline, and the box its placed obstacles are looked for in (the outline's box
-	// grown by footprintReachMeters()).
+	// and range, its outline, and the box its placed obstacles are looked for in (the box of the whole
+	// limit grown by footprintReachMeters()), both cut at the edges of the sheet's rows.
 	struct MeshLimit {
 		EntityID						mover = kInvalidEntity;
 		world::WorldPoint				centre;
@@ -576,11 +577,12 @@ class NavigationSystem : public ISystem {
 	//
 	// `served` is his newest limit known to be in the union: one whose ground patch was joined, or one
 	// the meshed ground already held when he took it or when it came up in the queue. Ground never
-	// leaves, so its whole disc of R stays meshed, whoever meshed it, and what he sees stays inside
-	// the union while he is within R minus his sight of its centre. A mover walking inside ground
-	// others meshed takes covered limits a step apart, so `served` follows him and he is neither
-	// urgent nor stopped; one whose range reaches past the union's edge has a `served` that stays
-	// behind him until his own limit there lands, and that limit goes urgent before he sees past it.
+	// leaves, so its whole disc of R, as far as the sheet's edge rows, stays meshed, whoever meshed it,
+	// and what he sees on the sheet stays inside the union while he is within R minus his sight of its
+	// centre. A mover walking inside ground others meshed takes covered limits a step apart, so
+	// `served` follows him and he is neither urgent nor stopped; one whose range reaches past the
+	// union's edge has a `served` that stays behind him until his own limit there lands, and that
+	// limit goes urgent before he sees past it.
 	struct MoverDisc {
 		world::WorldPoint		   at; // where he last took a limit
 		float					   rangeMeters = 0.0F;
