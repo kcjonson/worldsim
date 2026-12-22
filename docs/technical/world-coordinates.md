@@ -4,7 +4,7 @@
 
 How a place in the 2D world is named, stored, and computed with, so that a colonist, a wall, or a fire on the far side of the planet behaves exactly as one at the landing does, so that walking east long enough brings a colonist home from the west, and so that the poles can be ordinary ground.
 
-Terms: a **sheet** is one flat grid of 512 m chunks. The **main sheet** covers the planet between 60 degrees south and 60 degrees north and closes on itself east to west (the **wrap**). A **cap** is the round sheet over a pole. A **join line** is where the main sheet meets a cap. A **world point** is a place: a sheet and two whole numbers of nanometres on it. An **offset** is the gap between two nearby points, in float metres. A **frame** is a flat patch of a sheet around one anchor chunk, where ordinary flat maths is valid. The **local scale** at a latitude is how large the planet's features are on the sheet against life size. The **seam meridian** is longitude 0, where a stored `x` on the main sheet jumps from the width back to zero; nothing in play can tell it from any other meridian. `WorldGrid` is the object that knows the sheets.
+Terms: a **sheet** is one flat grid of 512 m chunks. The **main sheet** covers the planet between 60 degrees south and 60 degrees north and closes on itself east to west (the **wrap**). A **cap** is the round sheet over a pole. A **join line** is where the main sheet meets a cap. A **world point** is a place: a sheet and two whole numbers of nanometres on it. An **offset** is the gap between two nearby points, in float metres. A **frame** is a flat patch of a sheet around one anchor chunk, where ordinary flat maths is valid. The **local scale** at a latitude is how large the planet's features are on the sheet against life size. The **seam meridian** is longitude 0, where a stored `x` on the main sheet jumps from the width back to zero; nothing in play can tell it from any other meridian. A point is **native** when it is on the sheet whose side of the join line it stands on. A structure's **home sheet** is the one its points are stored on, which can run past the line. The **turn** at a place is the angle between the two sheets' axes there. `WorldGrid` is the object that knows the sheets.
 
 ---
 
@@ -21,7 +21,8 @@ Terms: a **sheet** is one flat grid of 512 m chunks. The **main sheet** covers t
 9. There is no bare `x, y`. A stored place is a world point, stored exact geometry is millimetres on a named sheet, and a computation runs in a frame near its subject.
 10. Points are exact and offsets are floats. Subtracting two points gives a float offset the short way round the planet; adding a float offset to a point gives a point. Everything a system does between those two steps (steering, distances, dot products, tolerances) is ordinary float maths on small numbers.
 11. Chunks are always square and always 512 m.
-12. Exact geometry stays on one sheet. A wall, foundation, drawn area, or mesh triangle has all its points on one sheet. Colonists, paths, sight, and the camera cross a join line (section 2.4).
+12. Exact geometry stays on one sheet. A wall, foundation, drawn area, or mesh triangle has all its points on one sheet, and that sheet's numbers carry on past the join line, so the thing itself can stand across it (section 2.6).
+13. A join line has no effect on play. The player never learns that there is more than one sheet: nothing is refused, slowed, or drawn differently because of where a line runs. Section 2.8 lists what falls short.
 
 ## 2. The sheets
 
@@ -29,24 +30,24 @@ A sphere can't be laid flat without stretching it or cutting it, so the misfit h
 
 ### 2.1 The main sheet
 
-The main sheet is a shape-preserving cylinder (a Mercator projection) fixed to the planet: +x is east, +y is north, and north is +y everywhere on it. Columns run around the planet and wrap. Rows run from the southern join line to the northern one and do not wrap.
+The main sheet is a shape-preserving cylinder (a Mercator projection) fixed to the planet: +x is east, +y is south, and south is +y everywhere on it, so north is up on a screen whose y runs down. Columns run around the planet and wrap. Rows run from the northern join line to the southern one and do not wrap.
 
-- `x` is measured east from longitude 0 and `y` north from the equator.
+- `x` is measured east from longitude 0 and `y` south from the equator.
 - A row is `N` chunks around, columns `0` to `N - 1`. `N = 256 * round(2 * pi * R * c / (512 m * 256))`, with `R` the planet's radius and `c` the literal constant `0.70710678118654752` (the cosine of 45 degrees, written out so no library call decides the world's layout). The sheet is `W = N * 512 m` around.
 - `N` is a multiple of 256 so that the nav mesh's bucket cells, 256 mm doubled up to 1,048.576 m, divide the width exactly at any radius (section 6).
 - The sheet's scale is `s = W / (2 * pi * R)`, within a few percent of `c` at every allowed radius, so the sheet is life size near 45 degrees.
-- Rows run `-M` to `M - 1`, `M = floor(R * s * j / 512 m)`, with `j` the literal constant `1.3169578969248166` (the natural logarithm of 2 + sqrt(3), which is `atanh(sin(60 degrees))`), written out for the same reason as `c`. The join lines are the outer edges of the last rows, at or just under 60 degrees.
+- Rows run `-M` to `M - 1`, `M = floor(R * s * j / 512 m)`, with `j` the literal constant `1.3169578969248166` (the natural logarithm of 2 + sqrt(3), which is `atanh(sin(60 degrees))`), written out for the same reason as `c`. Row `-M` is the northernmost. The join lines are the outer edges of the last rows, at or just under 60 degrees: `y = -Y` in the north and `y = Y` in the south, `Y = M * 512 m`.
 
-For a point `x` metres east and `y` metres north of the sheet's zero:
+For a point `x` metres east and `y` metres south of the sheet's zero, latitude positive to the north:
 
 ```
 longitude degrees = x * 360 / W
-latitude          = asin(tanh(y / (R * s)))
-y                 = R * s * atanh(sin(latitude))
+latitude          = -asin(tanh(y / (R * s)))
+y                 = -R * s * atanh(sin(latitude))
 local scale       = s / cos(latitude)
 ```
 
-`worldgen` owns the mapping (it replaces the landing-centred projection) and hands the samplers latitude and longitude as before, longitude taken into the -180 to 180 range they use. It uses the deterministic maths the planet pipeline already uses (`exp`, `atan2`, `sin`, `cos`) and one function of its own. Latitude is taken as `atan2(sinh(u), 1)` with `u = y / (R * s)` and `sinh` built from one `exp`, which is `asin(tanh(u))` held closer near the poles; the inverse's `atanh(sin(latitude))` is half the natural logarithm of `(1 + sin) / (1 - sin)`, and that logarithm is `worldgen::naturalLog`, a series written from exact operations only (`frexp` for the exponent, then 21 odd terms of `2 * atanh(z)`), so it is the same on every platform. The local scale is `s * cosh(u)`, from the same `exp`.
+`worldgen` owns the mapping (it replaces the landing-centred projection) and hands the samplers latitude and longitude as before, longitude taken into the -180 to 180 range they use. It uses the deterministic maths the planet pipeline already uses (`exp`, `atan2`, `sin`, `cos`) and one function of its own. Latitude is taken as `atan2(sinh(u), 1)` with `u = -y / (R * s)` and `sinh` built from one `exp`, which is `asin(tanh(u))` held closer near the poles; the inverse's `atanh(sin(latitude))` is half the natural logarithm of `(1 + sin) / (1 - sin)`, and that logarithm is `worldgen::naturalLog`, a series written from exact operations only (`frexp` for the exponent, then 21 odd terms of `2 * atanh(z)`), so it is the same on every platform. The local scale is `s * cosh(u)`, from the same `exp`.
 
 At one Earth radius: `N` = 55,296 chunks (28,311.552 km around), life size at 44.99 degrees, `M` = 11,590 rows each way (5,934 km from the equator to the join line at 60.00 degrees). Planet radii from 0.1 to 10 Earth radii give `N` from 5,632 to 552,960. `WorldGrid` refuses a radius outside that range itself: the widest sheet uses all but a sliver of a point's bits (section 3).
 
@@ -75,30 +76,99 @@ A planet feature of true size `d` at some latitude is `d` times the local scale 
 
 ### 2.3 The caps
 
-Each cap is a shape-preserving disc (a stereographic projection) centred on its pole. The pole is an ordinary place on it, at the cap's zero.
+Each cap is a shape-preserving disc (a stereographic projection) centred on its pole. The pole is an ordinary place on it, at the cap's zero. Cap chunks are numbered from the pole, columns and rows can be negative, and nothing wraps.
 
-- A place at angular distance `a` from the pole and longitude `l` sits at radius `r = 2 * R * p * sin(a) / (1 + cos(a))` from the cap's zero, in the direction that puts longitude 0 toward -y on the north cap and toward +y on the south cap, so a colonist crossing the join line at longitude 0 keeps moving the same way up the screen.
-- `p`, the scale at the pole, is chosen so the cap's local scale at the join line equals the main sheet's there. The cap's local scale is `2 * p / (1 + cos(a))`.
-- A cap chunk exists if any of it lies within the cap's radius. Cap chunks are numbered from the pole and do not wrap.
+A cap is the main sheet carried on past its last row, and only the main sheet's own numbers are needed to say so. With `rho = W / (2 * pi)`, a place at main-sheet `x` and `y` is on a cap at
 
-At one Earth radius: `p` = 1.32, and the cap's radius is 4,505.9 km (8,801 chunks). Its edge is exactly `W` around, because the scales match at the line.
+```
+angle             = x / rho                         (which is the longitude)
+r                 = rho * exp(-(|y| - Y) / rho)
+north cap         : ( r * sin(angle),  r * cos(angle))
+south cap         : ( r * sin(angle), -r * cos(angle))
+```
 
-The main sheet is built first and stands alone until the caps exist (section 13). Until then the join lines are the edge of the world.
+- Longitude 0 runs from the pole toward +y on the north cap and toward -y on the south cap. At longitude 0 the caps' axes are the main sheet's, so a colonist who walks north over the line there keeps going up the screen.
+- **The turn.** Turns are measured from +x toward +y, clockwise on the screen, as item turns are. A direction on the main sheet turns by `-angle` going to the north cap and by `+angle` going to the south cap. Both are plain rotations, so nothing is mirrored.
+- **North up.** The view turns a cap by `+longitude` in the north and `-longitude` in the south to put north at the top. On the main sheet that turn is zero.
+- `r = rho` on the line, so a cap's radius is `rho` and its edge is exactly `W` around. The scales match there.
+- The local scale on a cap is `2 * p / (1 + cos(a))` at angular distance `a` from the pole, with `p` the scale at the pole, set by the match at the line.
+- A cap chunk exists if any of it lies within the cap's radius plus 8 m. The 8 m puts cap ground under the main sheet's edge, so no gap can show where the two are drawn (section 7).
+
+At one Earth radius `p` is 1.32 and the cap's radius is 4,505.9 km (8,801 chunks). On the smallest planet the radius is 458.9 km.
 
 ### 2.4 The join lines
 
-A join line is straight on the main sheet and a circle on the cap. Both sheets keep shapes and agree on scale along it, so the ground matches across it in shape and size; what differs is that one side's straight line is the other side's arc.
+A join line is straight on the main sheet and a circle on the cap. Both sheets keep shapes and agree on scale along it, so the ground matches across it in shape and size; one side's straight line is the other side's arc.
 
-- **Which sheet a thing is on.** Each sheet generates ground for a margin past the line, because the samplers answer any latitude and longitude. A thing belongs to the sheet on whose side of the line it stands.
-- **Crossing.** `WorldGrid::across(point)` gives the same place on the other sheet, deterministically and to the maths library's accuracy (millimetres at Earth radius), and the turn between the two sheets' axes there. A mover that steps over the line is moved to the other sheet and its heading turned by that angle. Sizes and speeds do not change.
-- **Seeing and steering across.** A frame near the line (section 4) includes points of the other sheet through `across` and the turn at the frame's anchor. That is exact at the anchor and off by the square of the distance from it over twice the cap's radius: 1 mm at 100 m and 0.11 m at 1 km at Earth radius, ten times that on the smallest planet. It serves steering, sight, the camera, and drawing the far side's ground. It is not exact, which is why rule 12 holds.
-- **Building.** A structure's points are all on one sheet (rule 12), because the two sheets disagree by that millimetre across a 100 m building and a room that closes on one would not close on the other. The join's design, done with the caps, decides whether a structure may reach past the line on its own sheet's margin of ground. Until it does, a drawn shape that would cross a join line is an invalid shape and is refused, the way an overlapping one is.
-- **Paths.** The nav mesh is one mesh per sheet. Portals along the line link them, and a route crosses through a portal with the same change of sheet a mover makes.
-- **Until the caps exist** (step 19), a join line is the end of the world. Movers stop at it: no route leads past the last row, and a push (collision) that would carry a mover past it clamps it to the last row, which acts as a wall.
+- **Which sheet a thing is on.** The one on whose side of the line it stands. The main sheet's rows decide: a place in one of them is the main sheet's, and every other place is a cap's.
+- **Crossing.** `WorldGrid::across(point)` gives the same place on the other sheet and the turn there. A mover that steps over the line is moved to the other sheet, and what it holds as a direction is turned. Sizes and speeds do not change.
+- **How exact it is.** Each point goes across by itself, exact to the nanometre rounding, so a line of any length lands where it should. What changes is distance: numbers of one sheet carried `d` past the line are off in size by `d / rho`, which is 0.02% at 1 km on Earth and 0.22% on the smallest planet. The cheaper way, one flat turn for everything near an anchor, is off by `d * d / (2 * rho)` at `d` from the anchor:
 
-### 2.5 Neighbours
+| Distance from the anchor | Earth | Smallest planet |
+|---|---|---|
+| 100 m | 1.1 mm | 11 mm |
+| 400 m | 18 mm | 174 mm |
+| 1 km | 0.11 m | 1.09 m |
 
-`WorldGrid` is the one way to get from a chunk to another: `neighbor(chunk, columns, rows)`, `chunksNear(point, radius, out)` (into the caller's buffer, so a look each frame allocates nothing), and `chunksCovering(ring)`. They wrap the column on the main sheet and report a chunk past a sheet's edge as absent. `ChunkCoordinate` carries its sheet and has no public arithmetic; its distance helper, `chebyshevDistance`, lives on `WorldGrid` and knows the wrap (decision 35). No other code adds to a chunk coordinate or loops from a minimum column to a maximum one.
+  So the simulation always takes points across one by one. Only drawing uses the flat turn (section 7).
+- **Until the caps exist** (step 19), a join line is the end of the world. A push that would carry a mover past it clamps him to the last row. Movement, collision, and commands stop there; the nav mesh itself isn't cut at the line, so a route can bend past the last row and have its waypoints clamped back, which is a bug with its own fix. A shape drawn past the northern line is refused. At the southern line the pointer is clamped onto the line first, so the shape is flattened against it.
+
+### 2.5 Neighbours across the sheets
+
+`WorldGrid` is the one way to get from a chunk to another: `neighbor(chunk, columns, rows)`, `chunksNear(point, radius, out)` (into the caller's buffer, so a look each frame allocates nothing), and `chunksCovering(ring)`. They wrap the column on the main sheet. Near a join line they answer with native chunks of both sheets, so a caller that asks for what is near a point gets the ground over the line without knowing there is one, and `cellsNear` does the same for cells. `neighbor` is for a chunk's own lattice: it answers with chunks of the same sheet and reports one past the edge as absent. `ChunkCoordinate` carries its sheet and has no public arithmetic; its distance helper, `chebyshevDistance`, lives on `WorldGrid` and knows the wrap (decision 35). No other code adds to a chunk coordinate or loops from a minimum column to a maximum one.
+
+### 2.6 Structures across a line
+
+A base grows any distance across a line, and two bases begun on opposite sides join, sharing walls, foundations, seams, and rooms.
+
+- **One home sheet for a structure.** Its points are all in that sheet's numbers, which stay valid past the line, so its walls are straight, its corners are square, and every exact test runs as it does anywhere else. A new structure's home is the sheet its first point stands on, and what is joined to it takes its home. The only limit is the one every structure has: a frame's reach less a chunk (section 5).
+- **Two structures that come together.** Structures within 64 m of each other are one (`kStructureJoinMillimeters`). When a draft brings two with different homes that close, the one with fewer pieces is **re-homed**: its points go across onto the other's sheet, one by one, to the nearest millimetre. A tie goes to the lower id keeping its home. Blueprints count as pieces. A piece is re-homed only into a group at least as large as its own, so its group at least doubles each time it moves.
+- **What re-homing keeps.** Ids, shared vertices, doors (stored by wall and distance along it), rooms, and materials. Item turns and a floor's board direction are turned by the turn there. Nothing is judged again, so nothing that stood is refused.
+- **What re-homing moves.** Every corner stays where it stood on the ground, to 0.7 mm of rounding. A straight edge between two corners bows by `L * L / (8 * rho)` against where it was:
+
+| Straight edge | Earth | Smallest planet |
+|---|---|---|
+| 10 m | under 0.01 mm | 0.03 mm |
+| 100 m | 0.3 mm | 2.7 mm |
+| 400 m | 4.4 mm | 44 mm |
+
+- **Contacts are put back.** Construction's own slack is 2 mm for touching, about 1.4 mm for a wall on a wall, and 4 mm for a seam, so a long edge could lose what rests on it. Everything held to an edge rides with it: a T-join, the pieces of one drawn wall, a wall inset from its foundation's edge, an extension's end on its target, a seam partner, and furniture flush against a wall. After the corners go across, each of those is placed again at the same fraction along the moved edge and the same distance off it. Collinear stays collinear.
+- **The draft shows the result.** When the pointer first brings a draft within reach of both, the re-homed copy is worked out once, the tools snap to it, and that copy is what the commit stores. The point a player snapped to is the point they get, to the bit.
+- **Everything else reads a structure where it stands.** Nav, collision, sight, item clearance, and drawing take the outline's points across into the sheet they work on. A sliver of a millimetre or two can open between two walls' outlines at a T-join there; it is far narrower than any mover.
+- **Single things are native.** An item, a crate, or a tree is one point, so it needs no home.
+- **Areas follow the same rule.** No field or drawn work area exists yet. When one does, it is a structure for this purpose.
+- **Tools align to the screen.** Up the screen isn't up a cap's sheet, so the tools' two square axes are the view's, taken when a draft starts and turned into the home sheet's numbers. An item's stored turn is the turn the player sees less the view's. Snapping to walls and corners that exist needs no change, since those directions come from the shapes.
+
+Weighed and not chosen: letting a structure overhang the line by a fixed margin, which only moves the wall the player runs into; re-homing with one flat turn, which keeps edges straight but slides the far end of a 400 m base 174 mm past the furniture and colonists in it on the smallest planet; and choosing the sheet by colony, which moves the line and leaves two colonies meeting at it.
+
+### 2.7 The ground at a line
+
+The main sheet's ground doesn't change by a bit. The cap does all the matching.
+
+- **What agrees by itself.** Anything read from the globe: climate, elevation, coasts, and where rivers run, since both sheets ask the samplers for the same latitude and longitude.
+- **What doesn't.** Anything drawn from a lattice, because the caps' lattices are their own: biome edge noise, bank and shore noise, groves, ponds, and texture.
+- **Fields blend.** Within 1 km of the line a cap reads those noises from the main sheet's lattices, through `across`, with directions turned. The main sheet's share is all of it at the line and fades to none at 1 km. Biome edges, groves, and banks then meet at the line and drift apart from it smoothly.
+- **Rivers** that can reach the main sheet are worked out on the main sheet and carried over point by point.
+- **Ponds** that touch the line are the main sheet's, carried over. A pond of the cap's own lattice that would reach the line is dropped.
+- **Water edges are pinned.** Where a waterline crosses, a cut cap chunk works out the main sheet's last row for itself and draws its own waterline to exactly that crossing over the last 8 m. It reads nothing that has to be loaded first.
+- **Things on the line.** A tree or rock belongs to the side its base stands on. A candidate whose base is over the line is dropped after its draws, so no other candidate moves. A cap's candidates give way to the main sheet's near the line, by the border-strip rule of section 8.
+- **Texture.** Cap ground dissolves from the main sheet's texture lattices to its own over 32 m.
+- **At a pole** nothing degenerates: the zero of a cap is the corner of four ordinary chunks.
+
+**Tolerance.** A waterline's two ends at the line are within 1 mm, and the bend there is no sharper than the sharpest bend the same waterline has in the 100 m either side. Biome weights at one place differ by under 0.001 between the sheets. It's measured by walking the whole of both lines on the test sheets, and 200 stretches of 2 km at even longitudes plus every river crossing on an Earth-sized planet and the smallest. Texture is judged by eye. Main-sheet chunks, the last rows included, are hashed before and after and must be equal.
+
+### 2.8 What a player could still notice
+
+None of these changes what a colonist can do, apart from the hour.
+
+- **North near a pole.** Within about 57 km of a pole north moves round faster than the view is let turn, so north isn't quite up, and which way up a place is shown depends on how the camera got there. Pan straight over the pole and the view needs up to 180 km of panning to come round. Removing it means either a view that spins or a view that isn't north up, since every direction is south at the pole.
+- **Squareness near a pole.** Two buildings drawn square to the screen a few kilometres apart near a pole aren't parallel. The same cause, and the ground there really is like that.
+- **The hour across a pole.** With the rule of section 9.1 a colonist's hour can jump by up to 12 as they leave the circle round a pole. Any rule has a jump somewhere, because every hour of the day meets at the pole; the choice is only where.
+- **A slip at the corners of the view.** At the farthest zoom a player has, the two sheets are drawn up to 0.3 pixels apart at the corner of a 4K window on Earth and 2.6 on the smallest planet (0.07 and 0.7 at 1080p). It's zero at the centre. Removing it means bending the ground in the shader.
+- **Size far over the line.** A structure keeps its home sheet's numbers, so 1 km over the line it is drawn 0.02% small on Earth and 0.22% on the smallest planet: 1% at 45 km and at 4.6 km. It takes one unbroken base that long. Removing it means re-homing a base as it grows.
+- **Long walls when two bases join.** The bow in section 2.6, once, at the moment they join. It would show only on a straight wall of several hundred metres on the smallest planet.
+- **Texture.** The 32 m dissolve, if someone looks for it.
+- **Polar ice** draws as open water. That has nothing to do with the join, and it's separate work.
 
 ## 3. World points
 
@@ -122,8 +192,8 @@ namespace world {
         bool operator==(const WorldPoint&) const = default;
 
       private:
-        std::int64_t xNanometers;  // main sheet: 0 up to the width, east of longitude 0. Cap: from the pole
-        std::int64_t yNanometers;  // main sheet: north of the equator. The sheet rides in the two top bits,
+        std::int64_t xNanometers;  // main sheet: 0 up to the width, east of longitude 0. Cap: from the pole, signed
+        std::int64_t yNanometers;  // main sheet: south of the equator. The sheet rides in the two top bits,
                                    // so y is read through a sign-extending shift
     };
 
@@ -138,13 +208,16 @@ namespace world {
 }
 ```
 
-- **Sixteen bytes, one form.** Every place has exactly one encoding: the constructors reduce `x` into the main sheet's width, so two points are the same place if and only if their bits are equal. Points hash (`std::hash<WorldPoint>`) and compare as integers, which is what the game needs of them wherever a position is an identity (remembered places, claims, loose piles, removed-entity records).
+- **Sixteen bytes, one native form.** Every place has exactly one native encoding: the constructors reduce `x` into the main sheet's width and leave a cap's signed, so two native points are the same place if and only if their bits are equal. Everything stored is native except a structure's points, which are on its home sheet (section 2.6) and are compared only with each other. Points hash (`std::hash<WorldPoint>`) and compare as integers, which is what the game needs of them wherever a position is an identity (remembered places, claims, loose piles, removed-entity records).
 - **One nanometre everywhere.** The widest sheet is under 2^58 nm, so a signed 64-bit integer holds any place with room for the sheet. A nanometre is fine enough that no mover is too slow to register in one frame (1 nm a frame at 1,000 frames a second is a micrometre a second), so adding an offset rounds once and nothing is carried on the side.
 - **Millimetres are an exact division.** Committed geometry lives on the millimetre lattice. `fromMillimeters` and `millimeters` convert, to the nearest millimetre with ties up, the one tie rule every rounding to the lattice uses; `onMillimeterLattice` says whether a point is on it. Finding a chunk or a cell floors.
 - **One grid is active.** `offset`, adding, `fromMillimeters`, and `Frame` need the sheets' sizes. They read the active `WorldGrid`, which a world installs for its lifetime (`WorldGrid::Scope`) and which is read-only while installed. The game has one world at a time; a test installs its own for the length of a fixture; code that runs with no world (the asset tools) never touches a point.
 - **Offsets are the short way round.** `offset` subtracts in integers, brings the `x` difference into plus or minus half the width on the main sheet, and only then converts to float metres. Between points a few kilometres apart the result is exact to the float's own spacing at that length (0.06 mm at 1 km). For two points exactly half the planet apart the offset points east, the one case where `offset(a, b)` is not the negative of `offset(b, a)`; nothing steers by an offset that long. `offsetExact` is as exact as a double, a few nanometres at Earth radius: it is for ranking and distances, never for rebuilding a point.
-- **Adding rounds to the nearest nanometre**, ties up, and stops just inside a sheet's edge (the edge itself is in no row). A mover asks `WorldGrid::leaves(point, offset)` before a step and crosses with `across`. A non-finite offset is a programming error: asserted, and in a release build the point is returned unchanged.
-- **Across sheets.** `offset` and `distanceMeters` between points on different sheets go through `across` and hold within a frame's reach of the join line. Farther apart, a system that wants a distance asks the grid for both places' latitude and longitude.
+- **Adding rounds to the nearest nanometre**, ties up, and stays on the point's sheet, past the join line too: a point can lie up to a frame's reach past its sheet's edge, in home form. It is clamped only there. No chunk of that sheet exists under it, so `chunk()` is asked of a native point. Until step 19 adding stops just inside the edge. A non-finite offset is a programming error: asserted, and in a release build the point is returned unchanged.
+- **Going across.** `WorldGrid::across(point)` answers the place on the other sheet and the turn. `native(point)` answers the native form, and is the point itself when it is native already. `step(point, offset)` is what a mover calls: it adds, makes the result native, and answers it with the turn, zero nearly always. The one function every position is written through makes the point native, so no `Location` is ever in home form.
+- **How `across` is computed.** Exponential, logarithm, sine, cosine, and arctangent from exact operations only, in the manner of `worldgen::naturalLog` and to a double's full accuracy. The planet pipeline's functions promise one part in 10^9, which is millimetres on an Earth-sized cap. The result is within a micrometre at every allowed radius and the same on every machine. Going across and back can be a few nanometres off, so nothing stored is sent over and back; `native` moves a result that rounds to the wrong side of the line in by those nanometres, so the native form of a native point is itself.
+- **No hysteresis on a position.** A mover pacing along a line changes sheet at each crossing, and it costs one conversion. What has to hold still, a route's mesh and a structure's home, is fixed when it is made.
+- **Offsets across sheets.** `offset(from, to)` between sheets takes `to` across onto `from`'s sheet, and answers in that sheet's axes. It holds within a frame's reach of the line and is refused beyond it; `distanceMeters` farther apart than that is the globe distance times the local scale halfway. The two ways round differ by `d / rho` in length and by the turn in direction, so sums over a pair (a collision's push) are done once, on the sheet of the one with the lower id, and turned for the other.
 - **The chunk is one floored division** by 512 m in nanometres. `point.chunk()` is the chunk to load, the bucket to index, and the key generation hashes.
 - **The fields are private.** `a.x - b.x` does not compile. Every difference goes through `offset`, which knows the wrap.
 
@@ -158,12 +231,14 @@ namespace world {
 | Sorting by x, or comparing x of two points | Meaningless on a sheet that wraps. Sort in a frame |
 | A loop from a minimum cell or chunk to a maximum one | Ask `WorldGrid` for the cells or chunks near a point; it wraps |
 | Neighbouring cells of a spatial hash near the wrap | Cell keys come from `WorldGrid::cell(point, cellSize)`, which wraps; neighbours come from the same helper. It takes cell sizes that divide 512 m and refuses others; a lattice of any other size comes from `WorldGrid::lattice` (section 8) |
+| A direction kept from one sheet and used on the other | Velocity, the facing, the body's rotation, and the turn animation are turned by `step`'s turn when the mover crosses. Stored places need nothing, being points. A new stored direction joins that list |
+| Comparing a structure's point with a native one by its bits | Take it through `native` first, or compare in a frame |
 | "Straight line" between far places | It is straight on the sheet, not a great circle. Fine for walking; anything that wants globe distance asks the grid for latitude and longitude |
 | A float narrowed from a large number | No float is measured from a sheet's zero. A frame's floats are measured from its anchor, and work that needs a millimetre stays within 4 km of it (section 4) |
 
 ## 4. Frames
 
-A frame is an anchor: the south-west corner of one chunk. It maps world points near it to flat coordinates measured from that corner, and back.
+A frame is an anchor: the north-west corner of one chunk, where both its coordinates are lowest. It maps world points near it to flat coordinates measured from that corner, and back.
 
 ```cpp
 namespace world {
@@ -197,7 +272,7 @@ namespace world {
 - **A frame is anchored at its subject:** the mover for collision and steering, the pointer for a drawing tool, the patch for a mesh edit, the camera for a frame of rendering. Simulation work picks its anchor from simulation state only, so the same state gives the same floats on every machine and at every camera position.
 - **How fine the floats are.** Float work that must hold a millimetre stays within about 4 km of its anchor, where a float still resolves a quarter of a millimetre; anchoring at the subject's own chunk keeps it within one chunk, at 0.03 mm.
 - **Converting between two frames** on one sheet is an integer shift by whole chunks, exact.
-- **Near a join line** a frame takes in points of the other sheet as section 2.4 describes, in floats only.
+- **Near a join line** a frame takes in points of the other sheet, each taken across by itself, to the nanometre in `metersExact` and to the nearest millimetre in `millimeters`. A frame can be anchored on its sheet past the line, for a structure in home form. A point it hands back is on the frame's sheet, and `native` puts it where it is stored.
 
 ## 5. What each system stores
 
@@ -210,10 +285,10 @@ namespace world {
 | A colonist's remembered places by kind (16 m cells) | Cells from `WorldGrid::cell` | The nearest-first walk runs in a frame at the colonist |
 | Spatial indexes (agents, placed items, occluders) | Cells from `WorldGrid::cell`; range visits from `WorldGrid::cellsNear` | A frame at the query |
 | Terrain polygons (waterlines, river rings, thalwegs, shore points) | Millimetre rings in their chunk's own frame, held by the chunk | The chunk's frame |
-| Construction: vertices, walls, foundations, floor pieces, rooms' representative points, and the task-side copies of footprints, builder spots, and wall stands | World points on the millimetre lattice, rings as `world::PointRing`. One structure is on one sheet (rule 12): the pieces whose boxes come within 64 m of each other on both axes (`kStructureJoinMillimeters`), or a wall and the foundation it names, the whole linked group spanning at most a frame's reach less a chunk (the Decisions section, item 18), and a commit that would stretch one past that is refused | A structure is read in a frame at its first piece; a piece being edited or validated in a frame at it; a stored ring in the frame at its first vertex |
+| Construction: vertices, walls, foundations, floor pieces, rooms' representative points, and the task-side copies of footprints, builder spots, and wall stands | World points on the millimetre lattice, rings as `world::PointRing`. One structure is on one home sheet (section 2.6), the group's, kept on each piece: the pieces whose boxes come within 64 m of each other on both axes (`kStructureJoinMillimeters`), or a wall and the foundation it names, the whole linked group spanning at most a frame's reach less a chunk (the Decisions section, item 18), and a commit that would stretch one past that is refused | A structure is read in a frame at its first piece; a piece being edited or validated in a frame at it; a stored ring in the frame at its first vertex |
 | The nav mesh and its book-keeping (mover discs, mesh limits, job boxes, obstacle keys, the route queue's starts and goals) | Section 6 | Section 6 |
-| The seen record and sight (the visibility owner's) | One mesh in sheet millimetres, nav's form (section 6): reduced by the sheet's period from step 17, as nav's mesh is. Its seen boxes and changed boxes are cached by chunk cell (decision 32) | Sight polygons in sheet millimetres as given, with no lift to the eye or to a ring before step 17; a read that compares a point with a stored shape takes the point's copy nearest the shape |
-| The camera | A world point for its centre, a float zoom | Section 7 |
+| The seen record and sight (the visibility owner's) | One mesh for each sheet (section 6.2), in sheet millimetres, nav's form (section 6): reduced by the sheet's period from step 17, as nav's mesh is. Its seen boxes and changed boxes are cached by chunk cell (decision 32) | Sight polygons in sheet millimetres as given, with no lift to the eye or to a ring before step 17; a read that compares a point with a stored shape takes the point's copy nearest the shape |
+| The camera | A native world point for its centre, a float zoom, and its heading: how far north is from up | Section 7 |
 | The landing | The resolved landing as latitude and longitude, its world point, and the drop as an offset from it | |
 
 Limits that follow: a single structure, sight shape, or mesh edit spans at most a frame's reach less one chunk (the anchor is a chunk corner, up to 512 m from its subject), and a single triangulation input spans at most 350 km, the bound the triangulator already asserts. A single path search covers up to a quarter of the main sheet's width (section 6).
@@ -233,17 +308,42 @@ The mesh is the largest thing that has to learn the wrap, and it stays where it 
 - **A mesh that closes round the planet can arise.** A lap through open ground is about 3 GB of mesh on the smallest planet and 28 GB at Earth radius (section 9), and rule 4 describes the walk that builds it. The rules above hold on it unchanged, because every operation reads within a quarter of the period of its reference. The tests build ordinary ground astride the seam meridian, and one closed ring of ground on the 256-chunk sheet.
 - **Cost.** Reading relative to a reference adds to the two hottest loops in the game's exact geometry. The route search and the patch job are benchmarked before and after the change. A patch lifts each ring it reads a period away once, into a copy it keeps for the patch and finds by the ring's id, and its arrangement, triangulation, and covers run on scratch copies of the vertices lifted once; the mesh vertices its gathering walk reads are lifted at each read, which measured under 1% of a patch. A box query reads the copies of its box a period either side only where the grid holds boxes.
 
+### 6.1 A mesh for each sheet
+
+- **Each sheet has its own mesh**, made only by the movers near it, as now. A cap's mesh has a period of zero. Each covers its sheet and a margin of 512 m past the line, in its own numbers, with trees, water, and walls taken across. A mover whose range reaches the line meshes ground in both.
+- **A route inside one mesh is one search**, the margin included, so work round a line is planned as it is anywhere. The start's own sheet is tried first.
+- **A longer one is a chain.** Free stretches of the line are crossings, each with an id and the connected ground it opens on either side. One search runs from the start to the crossings, the next from the crossings to the goals with each crossing's cost so far as its starting cost, so the pair finds the cheapest whole route and not the nearest crossing. A small graph of connected ground and crossings says which chains are worth searching, for a route that crosses more than once. The kink a crossing point leaves is taken out by one short search through the margin.
+- **A route keeps its mesh.** Its legs are fixed when it's planned. The mover's position changes sheet as they walk, the leg doesn't.
+- **Labels carry the sheet.** Whether two places connect is asked of the pair (sheet, label), joined through the crossings, and an answer is stale when either mesh has changed.
+
+### 6.2 Sight, memory, and movers
+
+- **Sight** is worked out on the eye's sheet, with what blocks it taken across. The finished polygon goes whole into that sheet's seen record and, corner by corner, into the other's when it reaches that sheet's ground. Whether a place is seen is asked of its own sheet's record.
+- **Movers.** Physics and every collision pass move through `step`. Neighbour searches ask `cellsNear`, which answers for both sheets.
+- **Memory, claims, and decisions** hold native points and place keys, and need nothing but distances that work across (section 3).
+- **Holds** need no rule of their own: `chunksNear` and `chunksCovering` answer with chunks of both sheets.
+
 [Nav Mesh: One Mesh, Variable Resolution](./nav-mesh-variable-resolution.md) owns the detail and carries these rules.
 
 ## 7. What the renderer is fed
 
-cedar takes a float camera position and float positions, and subtracts one from the other in the shader. It is handed small numbers and needs no change.
+cedar takes a float camera position and float positions, and subtracts one from the other in the shader. It is handed small numbers. The wrap needed no change to it; the caps need one, a turn on its camera (section 7.1).
 
 - **The render frame.** Each rendered frame picks `Frame::at(camera centre)`. `cedar::Primitives::WorldCamera::position` is the camera's own offset in that frame (under 512 m), and every per-frame position (instances, animated colonists, overlays, ghosts, outlines, world-anchored text) is `renderFrame.meters(point)`.
 - **Cached GPU data is chunk-relative.** Baked flora meshes, groundcover instance lists, tall-static lists, committed wall and floor geometry, and the seen-area mesh hold coordinates relative to their own chunk and are drawn with the camera shifted by that chunk's offset from the render frame's anchor (computed in integers, then narrowed). A pass that draws baked data sets its camera once a chunk. Moving the camera across a chunk border changes those per-draw offsets and rebuilds nothing.
 - **The tile pass** gets each chunk's origin as its whole-chunk offset from the render frame's anchor.
 - **Shader noise never reads a large float.** Land and water noise are keyed from each chunk's cell origin and remainder for every lattice the shader reads, worked out on the CPU (section 8), plus the position inside the chunk. Water keeps its look: its turned octaves and its drift in time stay, and each octave's wavelength is the nearest that closes round the planet. Groundcover variants are picked from the instance's wrapped cell.
 - **Screen to world.** `WorldCamera::screenToWorld` returns a world point (the centre plus an offset), and `worldToScreen` takes one. `visibleArea` is what the screen shows: the point at its top-left pixel and a size in metres. The pointer, selection, placement ghost, and the drawing tools receive points.
+
+### 7.1 Drawing at an angle
+
+- **The heading rule.** North is up. On a cap the view's turn follows the longitude of its centre, by at most 1 degree for each kilometre panned, and only while the view is moving; a view that stands still never turns. A jump, a landing, or a loaded world sets north up at once. A view set down on a pole itself takes longitude 0's turn, which puts longitude 0 at the bottom of the screen at the north pole and at the top at the south pole.
+- **On the main sheet with no cap in sight** the turn is zero and drawing is what it was, to the pixel.
+- **Two sheets in one view.** Each sheet is drawn through one flat map: a turn, a shift, and for the sheet the centre isn't on, its size there (section 2.4). The map is exact at the centre of the view and slips with the square of the distance from it, by the figures in section 2.8. A structure is drawn through its home sheet's map, so a base far over the line still stands on its ground.
+- **Order.** Cap ground first, then the main sheet's over it, whose straight edge is the join. The cap's extra 8 m lies under it, more than the slip at any corner. Everything standing is in one depth sort by height on the screen, and both seen records go into one cover.
+- **What stands up is rebuilt.** Trees, walls, and people are drawn standing up the screen, so a turned view isn't a turned picture. Trees, colonists, and tufts are placed by their base and stay upright. Baked low plants and lifted walls and floors are built for a turn and built again when the view has moved more than 0.25 degrees from it, a few chunks a frame, nearest first; until then cedar's turn makes up the difference, which at the top of a 3 m wall is 13 mm. That is a rebuild about every 20 km of panning at a cap's edge on Earth, and every 250 m near a pole.
+- **Light stays with the screen.** Shaded faces and texture relief are lit from the same side of the screen at every turn.
+- **cedar** gains a turn on `WorldCamera`, applied in the instanced, baked, and mask shaders. It is zero by default, and it reaches the game through a cedar tag and a salal tag.
 
 ## 8. Generation on the sheets
 
@@ -256,12 +356,12 @@ cedar takes a float camera position and float positions, and subtracts one from 
   - A lattice that samples at more than one frequency, or turns its octaves, takes a count that closes all of them round the planet: a multiple of 10 for grove noise, whose frequencies are 0.6 and 2.1 times its base, and a multiple of 25 for water's three turned octaves.
   - This covers every lattice in the code: the whole-metre integer noise lattices and their shader mirror, grove and tree-age noise, the terrain builder's bank and shore noise, pond cells, the ground's hex cells (whose column is reduced before it is hashed), and water.
   - A shader has 32-bit integers and cannot do this arithmetic at planet size. It is given, for each chunk and each lattice it reads, the chunk's cell origin and remainder from the CPU, and steps in floats inside the chunk. The tolerance the tests hold between the CPU's value and the shader's is unchanged.
-  - North to south, and on the caps, the nominal size stands.
+  - North to south, and on the caps, the nominal size stands. Within 1 km of a line a cap also reads the main sheet's lattices (section 2.7).
 - **A length is compared in the space it was measured in.** Section 2.2 has the rule. The planet-tile term of the river-gathering reach is the one globe length added to sheet lengths, and it alone takes the local scale.
 - **River and pond geometry is built per chunk** from the planet's tiles, through the sheet's latitude and longitude. A river segment's points are worked out relative to the sheet point of its own upstream tile, the same sums whichever chunk asks, and then moved into the asking chunk's frame by an integer shift, so two chunks that share a segment get the same points to the bit. A pond is worked out relative to its lattice cell the same way. Tiles are gathered by wrapped offset from the chunk. Nothing is laid out from a landing.
 - **Seeds drawn from a place** (the cell a tree's traits come from) use the wrapped decimetre cell. A removed thing is recorded by its candidate's number in its chunk, and a harvestable thing's first resource roll is a hash of its own key, so neither depends on a float comparing equal or on the order a chunk's list was built in. A thing drawn with a mark is recorded by its `ChunkOffset` instead, which the chunk's roll gives it to the micrometre every time: a mark can be set while its chunk is unloaded or still rolling on a worker, when only its point is known (chosen in the build).
 - **The draw scheme is part of the world.** A later change to how placement draws its numbers changes every world again, with everything recorded against it.
-- **Past a sheet's edge** the samplers still answer, so the last row builds its margin and gathers its rivers as any row does. No chunk exists there.
+- **Past a sheet's edge** the samplers still answer, so the last row builds its margin and gathers its rivers as any row does, and the caps change nothing in it. No chunk of that sheet exists there.
 
 ## 9. What holds a chunk
 
@@ -318,12 +418,17 @@ A building holds one chunk unless it straddles a border; a colonist holds up to 
 
 **The nav mesh is not affected by holds.** Only movers add to it and it never unloads. Meshed forest measures 435 to 490 MB a square kilometre and a mover meshes a strip 92 m wide, so a colonist walking through forest adds an estimated 40 to 45 MB a kilometre (about 1 MB a kilometre in open ground), and a 100 km walk through forest is 4 to 4.5 GB. Under that rule the length of a journey is bounded by memory, until the same later work on memory reaches the mesh.
 
+### 9.1 Time of day at a pole
+
+The hour at a place is read at its longitude, and at a pole every longitude is a few steps away. Within 100 km of a pole the hour is the landing's, the one the clock in the top bar shows. Everywhere else it's the place's own. Night and day follow the height of the sun, which is smooth over a pole, and aren't affected.
+
 ## 10. Dev verbs, views, and tests
 
-- A dev coordinate is an anchor plus an offset in metres. With no anchor named the anchor is the landing point, so `at=12,8` is 12 m east and 8 m north of the landing wherever on the planet that is, and the scenario scripts read as they always have. Named anchors: `landing`, `chunk:<sheet>,<column>,<row>`, `latlon:<latitude>,<longitude>`, and an entity (`entity:<id>`), written after the offset with `@` (`3,4@chunk:main,2,-1`), or alone for the anchor itself. Offsets parse and print as doubles. `latlon` is refused until the grid maps latitude and longitude (step 17). The syntax is in `docs/testing/README.md`, Coordinates.
+- A dev coordinate is an anchor plus an offset in metres. With no anchor named the anchor is the landing point, so `at=12,8` is 12 m east and 8 m south of the landing wherever on the planet that is, and the scenario scripts read as they always have. Named anchors: `landing`, `chunk:<sheet>,<column>,<row>`, `latlon:<latitude>,<longitude>`, and an entity (`entity:<id>`), written after the offset with `@` (`3,4@chunk:main,2,-1`), or alone for the anchor itself. Offsets parse and print as doubles. An offset is measured in north-up axes at its anchor on every sheet, so a script reads the same on a cap. `latlon` is still refused: step 17 didn't build it, and it comes with the caps (step 19). The syntax is in `docs/testing/README.md`, Coordinates.
 - State views print a point as its sheet and chunk, its metres inside the chunk to the millimetre, and its offset from the landing.
 - Tests build points with a helper that takes metres from a test origin, so literals stay readable. Unit tests run on the smallest wrapping sheet, 256 chunks around (131 km), where a frame reaches just under 32.8 km.
 - **The translation gate.** A scenario on flat synthetic ground, with no generated placement, gives bit-identical results when its whole world is shifted by any whole number of chunks: to the far side of the planet, across the seam meridian, and against a sheet's edge. It is the test that "no precision drop" means. It is stricter than running the same way twice, and it fails on anything that is deterministic but tied to absolute coordinates: a tie-break that hashes them (the path search's tie key is the first known case), a first-found loop over a container keyed on them (the loaded-chunk map, a colonist's cell index), a seed taken from a chunk coordinate, a key cut from a float by truncation (cells either side of a landing axis share cell 0, and one chunk over they do not). Passing it starts with finding those.
+- **The join gate.** A shift can't move a scenario onto a line unchanged, so the caps have a gate of their own. One scenario (walk, haul, build a room with a door and a T-join, furnish it, join a second base to it, sleep, a deer that wanders through) is played on open ground and again astride a line at longitudes 0, 90, 180, and 37, laid at the same turn, on both lines, at Earth radius and the smallest. The same things happen in the same order. Positions agree within 5 mm plus `d / rho` of the distance from the line, and a thing decided on a threshold may come one tick apart. No gap in the layout is within 10 mm of a mover's width, so rounding can't change a route. A second set crosses a pole.
 
 ## 11. Determinism, saving, memory, cost
 
@@ -404,7 +509,7 @@ No shipped game was found that keeps an unlimited number of far places fully sim
 
 The game runs correctly after every step. Old and new forms sit side by side only inside this migration. A step is a body of work and several are more than one change: steps 4, 7, 11, 12, 13, and 18 each land in parts.
 
-Steps 1 to 18 have landed (2026-12-14 to 2026-12-21). Step 19, the caps, is later work.
+Steps 1 to 18 have landed (2026-12-14 to 2026-12-21). Step 19, the caps, is designed in this document and not built.
 
 **The play frame (steps 2 to 16).** While systems moved over, a system that had not adopted world points read what it always had: float metres and integer millimetres measured from the landing, and chunk numbers counted from the landing's chunk. Those numbers were defined, for that part of the migration, as the play frame: unbounded, unwrapped, with float precision falling with distance as before, not a `Frame`, and outside section 4's reach. Step 16 deleted it. What replaced it: points and their offsets (`world::offset`, `world::offsetExact`, `ecs::metersApart`) between things, a `Frame` at the subject (`world::Frame::at`, its `meters` and `point`) for local geometry, the render frame for drawing, `nav::sheetMillimeters` for the mesh, and for the dev API only, metres from the landing through the dev coordinate functions (`devPointFromLanding`, `devMetersFromLanding`). Generation alone still rolls float metres from the landing, until step 17.
 
@@ -439,7 +544,26 @@ The world changes once:
 Then:
 
 18. **Holds.** Owned and acting things hold their chunks, counted and by kind; what is only drawn follows the view, with baking split from placement and generation on bounded workers; the loops over every loaded chunk run on change (section 9). Removed things already outlive unloading.
-19. **The caps.** The cap sheets generate, `across` exists, movers and routes cross the join lines, the camera and the renderer draw across them, the join's design settles whether a structure may reach past them (section 2.4), and the landing picker accepts the whole planet. This is its own body of work, begun when the main sheet is finished.
+19. **The caps**, in the parts below. A part waits for those named and for nothing else; parts that wait for the same thing own different files and can be built side by side. Every part keeps the main sheet's output and the whole-game translation gate, and the line stays the end of the world until 19n.
+
+| Part | What it does | Files it owns | Waits for | Proof |
+|---|---|---|---|---|
+| 19a | North at the top: y grows south. The world changes once more, and Quick Start, the scenarios, and the perf views are recorded again | Every reader of north | | The full suite, the translation gate, scenarios |
+| 19b | The nav mesh ends at the line, and chunk walks at the southern line ask for rows that exist | `NavigationSystem` | | Tests at both lines |
+| 19c | Points: `across`, `native`, `step`, home form, signed cap `x`, neighbours on both sheets, latitude and longitude on a cap, `latlon` anchors | `libs/world/world/coordinates`, `SheetMapping`, `PlanetLocator`, `DevCoordinate` | 19a | Round trips within a few nanometres and `across` within a micrometre of high-precision values, pinned to the bit, at three radii; main-sheet results unchanged to the bit |
+| 19d | Cap ground (section 2.7) | `libs/world/world/chunk`, `libs/assets/assets/placement` | 19c | The tolerances of section 2.7; main-sheet chunk hashes equal |
+| 19e | Movers cross | The physics and collision systems, `setPosition` | 19c | A walk, a push, and a wall slide across each line against the same on open ground |
+| 19f | Searches that start from several places, each with a cost | `libs/geometry/nav` | | The unseeded search unchanged to the bit; seeded against brute force |
+| 19g | Home sheets and re-homing (section 2.6) | `libs/sim/construction` | 19c | Two bases joined at the test longitudes over random layouts: same rooms, seams, and T-joins as the pair drawn on one sheet, contacts within slack, nothing refused |
+| 19h | cedar's camera turn | cedar, then a salal tag | | cedar's own test pages; zero turn unchanged |
+| 19i | The turned view on the main sheet, behind a dev verb | `WorldCamera`, `RenderFrame`, the renderers in `libs/world-view` but the cover | 19a, 19h | By eye at eight turns; zero turn unchanged; a `Perf:` line |
+| 19j | A mesh for each sheet, with margins | `NavigationSystem`, `libs/sim/nav` | 19b, 19e, 19g | Routes in the margin match open ground; the nav benchmarks |
+| 19k | Sight and the seen record on each sheet | `libs/sim/vision`, `VisionSystem`, `PlayerVisibilitySystem` | 19c, 19g | Seen ground astride a line matches open ground |
+| 19l | Crossings and chained routes, labels with their sheet | `NavigationSystem`, `libs/sim/nav` | 19f, 19j | Against one search over a joined test mesh, two crossings included |
+| 19m | Two sheets in one view, the cover, and the heading rule | As 19i, and `VisibilityCoverRenderer` | 19d, 19i, 19k | By eye along both lines and over a pole; the slip of section 2.8 measured; a `Perf:` line |
+| 19n | The line opens: tools square to the screen, decisions and claims checked across it, the pole's hour, landing anywhere, the refusals and the clamp deleted | `DrawingSystem`, `PlacementSystem`, the snap engine's axes, the decision systems, `TimeSystem`, the landing picker | 19g, 19l, 19m | The join gate (section 10), and a new scenario for a base across a line and one over a pole |
+
+19a, 19b, 19f, and 19h can start at once, though 19a and 19b both touch `NavigationSystem` and merge one after the other. After 19c, 19d, 19e, and 19g run together, and 19i runs beside them. 19j and 19k run together.
 
 Step 14 is the only one in another owner's hands. Steps 3 to 13 can merge before it; step 15 and everything after wait for it. Until step 14, sight works on play-frame floats and so degrades with distance from the landing as it does today, and every task is gated on what a colonist has seen, so far-side play is real at step 16 and not before.
 
@@ -492,7 +616,7 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 14. The layout. Shown three layouts and asked whether to revise this spec around "Wrapping sheet to 60 degrees plus two polar caps, shapes kept true", with the cube written up as the alternative and the review's fixes included: "Yes." (Kevin.)
 15. Chosen in the build: a point is a 64-bit integer of nanometres per axis on a sheet. The first version of this spec stored a chunk and 32-bit micrometres; a review against the code moved it (section 12.1). Kevin was told the single integer "may be the better choice" and has not ruled on it.
 16. Chosen in the build: the main sheet is life size at 45 degrees and joins the caps at 60; the caps are stereographic and matched to the main sheet at the line; `N` is a multiple of 256; the sheets' zeros are the equator at longitude 0 and the poles.
-17. Chosen in the build: a structure's points are all on one sheet. That a drawn shape crossing a join line is refused was also chosen in the build; decision 29 makes it temporary.
+17. Chosen in the build: a structure's points are all on one sheet. That a drawn shape crossing a join line is refused was also chosen in the build; decision 29 makes it temporary, and decision 43 ends it.
 18. Chosen in the build: frames reach 2^29 mm or just under a quarter of the width; one structure spans at most a frame's reach less a chunk, one triangulation 350 km, and one path search a quarter of the width; the points' operations read one active grid.
 19. Chosen in the build: section 9's wording of who holds a chunk, counted holds, and that a hold keeps simulation data and not draw caches.
 20. Chosen in the build: lattices take a whole number of cells around the main sheet; a river's meander and feeders are game-scale lengths in sheet metres; water keeps its look when its noise is keyed per chunk; placement draws are keyed per candidate, and a relationship across a chunk border is tested against candidates the chunk works out itself.
@@ -504,7 +628,7 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 26. On a limit to how many far-off places a colony keeps alive, shown the cost of section 9: "Memory management and paging to disk can come later." (Kevin, 2026-12-12.) No limit is set, and this spec designs none. Reading the same sentence as covering the nav mesh's growth on a long journey is chosen in the build; he was not asked that separately.
 27. On what the player sees at a join line before the caps exist: "Leave it for now." and "I meant don't worry about the join to the caps yet." (Kevin, 2026-12-12.) Sections 2.3 and 2.4 fix only what the main sheet must leave room for; the join's own design is done with the caps, in step 19.
 28. On the latitude where the planet is life size, shown the scale table for 45 degrees, 35 degrees, Quick Start's own latitude, and the equator: "Keep 45 for now". (Kevin, 2026-12-12.) It is the constant `c` of section 2.1. Changing it before the game runs on the main sheet costs nothing; after that it changes every world.
-29. On refusing anything built across a join line, told that the two sheets disagree by about 1 mm across a 100 m building, that the refusal is the simple answer and not the only one, and that a building could instead sit wholly on the sheet it was started on with that sheet's ground running past the line, and asked whether to reword the ban as temporary and settle it with the polar maps: "Yes, make it temporary". (Kevin, 2026-12-13.) The refusal holds until the join is designed in step 19 (section 2.4).
+29. On refusing anything built across a join line, told that the two sheets disagree by about 1 mm across a 100 m building, that the refusal is the simple answer and not the only one, and that a building could instead sit wholly on the sheet it was started on with that sheet's ground running past the line, and asked whether to reword the ban as temporary and settle it with the polar maps: "Yes, make it temporary". (Kevin, 2026-12-13.) The refusal holds until step 19 is built; section 2.6 is what replaces it.
 30. On section 13.1, which had nav handing the visibility system wall and obstacle outlines as lattice world points: asked "Can I correct section 13.1 to say nav hands vision only its obstacle outlines, in nav's own exact millimetres, and record your answer in the spec's Decisions section?", he answered "Go". (Kevin, 2026-12-15.) Vision reads placed obstacles' outlines from nav (`placedOccluders()`) as exact sheet-millimetre rings, read into its frame from each ring's first vertex and reduced from step 17; walls reach it from construction, at step 12. Decision 32 later put sight in nav's sheet millimetres, so it takes those rings as they are, with no lift to a ring's first vertex before step 17.
 31. On step 5 cutting placement's reads of its neighbours' indexes, which changes what places near chunk borders where the spec said it would change no output: asked "Do you accept step 5 changing where things land near chunk borders, recorded in the spec? Or should the worker keep the old output and find another way to fix the load-order problem?", he answered "Accept, changes are ok". (Kevin, 2026-12-18.) The old output was not one result to keep: a chunk read whichever neighbours happened to be placed before it, so what landed by a border hung on load order and worker timing, and the placement worker read the executor's indexes while the main thread wrote them. Since step 5 a chunk places the same whatever was loaded before it. The Quick Start pin, which placed (4, 1) after its neighbours (3, 1) and (5, 0), kept its hashes.
 32. On the seen record's form: section 5 and 13.1 had it in cells keyed by chunk with polygons in each cell's chunk's frame. Told that, unstitched, that draws straight seams along chunk borders, and that stitched, sight shapes still kink where they cross one, against keeping one mesh in sheet millimetres the way nav's mesh is held: "straight seams are unaccptable, as are kinks at the borders". (Kevin, 2026-12-18.) The seen record is one mesh in sheet millimetres, nav's form, and takes the sheet's period at step 17 with nav's mesh. It is the third holder of bare sheet millimetres in section 4, after terrain rings and the nav mesh. Following from his call, and chosen in the build: sight leaves its frame at the eye as well, so one form, nav's, runs through it. Sight shapes, nav's rings, and walls are in sheet millimetres as they are, with no lift to the eye or to each ring until step 17 gives the record and nav their period; a read that compares a point with a stored shape takes the point's copy nearest it. The cover draws the whole record about one anchor, so a corner two triangles share is drawn at the same place in each.
@@ -523,3 +647,11 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 
 39. On the view head start and where chunk work runs: "values with no noticeable player difference are mine to pick" (Kevin, 2026-12-18). Chosen by the orchestrator at step 18 under that rule: a head start of one second, and chunk work on one queue in the world library rather than in salal's task pool, which has only a blocking parallel loop; it moves to salal if a second user appears. That a held chunk's job ages rather than taking a reserved share of the workers was decided on 2026-12-20.
 40. Chosen in the build, by the orchestrator at step 18 (2026-12-20): a chunk's render tiles stay with its hold, not with the view as section 9 first said, because the simulation reads them: movement speeds every frame for every mover, and placement's land surface. Only their GPU texture follows the view, with the ground macro and the terrain distance field, so a held chunk's ground is about 2.5 MB, not 2.0.
+41. On putting north at the top of the screen before the caps are built, which changes the world once more: "yes". (Kevin, 2026-12-22.) The sheets' y grows south. Until then y grew north and the screen drew it downward, so the ground was a mirror image of the globe.
+42. On how a cap is drawn, offered north always up with the turn slowed very near the pole: "yes". (Kevin, 2026-12-22.) Section 7.1 has the rule; 1 degree for each kilometre panned is chosen in the build.
+43. On buildings across a join line: "yes, but this is the hardest part I think. if its possible, the player should never know that we have 3 different sheets, there should be no gameplay impact at all." (Kevin, 2026-12-22.) It is rule 13, and it is the bar for the whole of step 19, not for buildings alone. It ends the refusal of decisions 17 and 29.
+44. Chosen in the build: a structure has one home sheet and grows any distance over the line in its numbers; when two meet, the smaller is re-homed corner by corner and its contacts are put back (section 2.6).
+45. Chosen in the build: stored places are native and only a structure's points are not; `across` has its own maths functions, because the planet pipeline's are millimetres out at this size (section 3).
+46. Chosen in the build: the cap does all the matching at a line and the main sheet's ground doesn't change; the 1 km blend, the 8 m pin, the 32 m texture dissolve, and the tolerances of section 2.7.
+47. Chosen in the build: a mesh and a seen record for each sheet, a 512 m margin, and long routes as chains priced through the crossings (section 6.1).
+48. Chosen in the build: within 100 km of a pole the hour is the landing's (section 9.1).
