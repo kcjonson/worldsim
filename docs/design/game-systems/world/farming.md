@@ -802,7 +802,7 @@ Picking an early product can cost a later one, as picking blossoms costs fruit i
     <label>Potato</label>
     <assetType>procedural</assetType>
     <generator>
-      <script>potato.lua</script>   <!-- draws each stage and condition -->
+      <scriptPath>potato.lua</scriptPath>   <!-- draws each stage and condition -->
       <params>
         <leafColor>#3E7A35</leafColor>
       </params>

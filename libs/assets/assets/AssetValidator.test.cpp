@@ -637,3 +637,50 @@ TEST(AssetValidatorTest, RealAssetLibraryHasNoErrors) {
 	}
 	EXPECT_EQ(r.errorCount(), 0) << "the shipped asset library should have no validation errors";
 }
+
+namespace {
+
+	// The folders of an install, as findResource joins them: its own slashes, then forward ones.
+	const IssueRoots kInstall{.definitions = "C:\\game\\assets/world", .sharedScripts = "C:\\game\\assets/shared/scripts"};
+
+	ValidationIssue issueOf(std::string defName, std::string message, std::string context) {
+		return {.severity = Severity::Error, .defName = std::move(defName), .message = std::move(message), .context = std::move(context)};
+	}
+
+} // namespace
+
+TEST(AssetValidatorTest, AnIssuesLineShowsEveryFileFromItsRoot) {
+	// A file of no one asset leads the line.
+	EXPECT_EQ(
+		describeIssue(issueOf("", "XML parse error", "C:\\game\\assets\\world\\flora\\Oak\\Oak.xml"), kInstall),
+		"flora/Oak/Oak.xml: XML parse error"
+	);
+	// A duplicate defName names two files.
+	EXPECT_EQ(
+		describeIssue(
+			issueOf("Oak", "Duplicate defName", "C:\\game\\assets\\world\\flora\\Oak\\Oak.xml and C:/game/assets/world/flora/Elm/Elm.xml"),
+			kInstall
+		),
+		"Oak: Duplicate defName (flora/Oak/Oak.xml and flora/Elm/Elm.xml)"
+	);
+	// A shared generator is outside the definitions' folder.
+	EXPECT_EQ(
+		describeIssue(issueOf("Oak", "Generator script does not exist", "C:\\game\\assets\\shared\\scripts\\oak.lua"), kInstall),
+		"Oak: Generator script does not exist (@shared/oak.lua)"
+	);
+	// A folder whose name only starts like a root keeps its path, and so does the root itself.
+	EXPECT_EQ(describeIssue(issueOf("", "Not read", "C:\\game\\assets\\worlds\\a.xml"), kInstall), "C:\\game\\assets\\worlds\\a.xml: Not read");
+	EXPECT_EQ(describeIssue(issueOf("", "Not a folder", "C:\\game\\assets/world"), kInstall), "C:\\game\\assets/world: Not a folder");
+}
+
+TEST(AssetValidatorTest, AnIssuesContextIsLeftOutOnlyWhenTheMessageSaysItWhole) {
+	EXPECT_EQ(describeIssue(issueOf("Grass", "period must divide 512", "5"), kInstall), "Grass: period must divide 512 (5)");
+	EXPECT_EQ(describeIssue(issueOf("Grass", "period 5 does not divide 512", "5"), kInstall), "Grass: period 5 does not divide 512");
+	EXPECT_TRUE(messageNames("got '5'.", "5"));
+	EXPECT_TRUE(messageNames("the value is 5.", "5"));
+	EXPECT_FALSE(messageNames("at least 2.5", "5"));
+	EXPECT_FALSE(messageNames("at most -5", "5"));
+	EXPECT_FALSE(messageNames("OakTree.xml is unreadable", "Tree.xml"));
+	EXPECT_FALSE(messageNames("flora/Oak is empty", "flora"));
+	EXPECT_TRUE(messageNames("512 or 5", "5"));
+}

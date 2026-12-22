@@ -11,6 +11,8 @@
 #include <world/rendering/GroundTileCache.h>
 #include <world/rendering/PackagedLayout.h>
 
+#include <cedar/utils/ResourcePath.h>
+
 #include <cassert>
 #include <memory>
 #include <optional>
@@ -63,9 +65,12 @@ namespace world_sim {
 		}
 		if (report.hasErrors() || !recipeProblems.empty() || !crateProblems.empty()) {
 			GroundBakeStep failed{.done = true};
+			const assets::IssueRoots roots{
+				.definitions = cedar::findResourceString("assets/world"), .sharedScripts = cedar::findResourceString("assets/shared/scripts")
+			};
 			for (const assets::ValidationIssue& issue : report.issues) {
 				if (issue.severity == assets::Severity::Error) {
-					failed.errors.push_back((issue.defName.empty() ? std::string("-") : issue.defName) + ": " + issue.message);
+					failed.errors.push_back(assets::describeIssue(issue, roots));
 				}
 			}
 			for (const std::string& problem : recipeProblems) {

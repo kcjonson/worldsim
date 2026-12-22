@@ -146,13 +146,13 @@ Assets use a **3-level hierarchy**: `category/subcategory/Asset/`
 ```
 assets/
 ├── shared/                          # Shared resources
-│   ├── scripts/                     # Shared script modules (registered by name)
-│   │   ├── branch_utils.lua        # → require("branch_utils")
-│   │   ├── color.lua               # → require("color")
-│   │   └── noise.lua               # → require("noise")
+│   ├── scripts/                     # Shared generators (XML: @shared/<file>.lua)
+│   │   ├── deciduous.lua           # → <scriptPath>@shared/deciduous.lua</scriptPath>
+│   │   └── lib/                    # Modules every script gets, no loading call
+│   │       └── bark.lua            # → lib.bark.texturedTrunk(...)
 │   │
 │   └── components/                  # Shared SVG components
-│       └── leaf_shapes.svg         # → loadComponent("leaf_shapes")
+│       └── leaf_shapes.svg         # planned, nothing loads these yet
 │
 ├── world/                           # World generation assets
 │   ├── flora/                       # Plants

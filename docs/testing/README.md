@@ -229,8 +229,11 @@ above it, an `assets` or `sim` exe that does not hold the marker's name (one bui
 found `assets/` that way, which would time a load of a folder that is not there), an exe in a
 nightly snapshot folder whose snapshot is not staged, and a bare `--filter`; `compare` refuses two files that ran different filters or
 repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
-benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
-report and not judged.
+benchmarks are one cold iteration each. A benchmark that skips itself is named in the report and
+not judged. One that fails (`SkipWithError`) is listed as errored, with its message and side, is
+not judged, and makes `bench` and `compare` exit 1 once their results are written. A target with
+no benchmark it can judge is `inconclusive` if the tip errored or skipped any, and `unjudged` if it
+errored or skipped none.
 
 The nightly leaves out the sim sight-forest benches (`BM_SightForest*`), because one pass of them
 takes about ten minutes. A change to the sight-forest code times them by hand, on `main` and on the
