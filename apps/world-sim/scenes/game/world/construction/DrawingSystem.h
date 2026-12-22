@@ -216,8 +216,8 @@ namespace world_sim {
 			ecs::World*					world;
 			world::WorldCamera*			camera;
 			ecs::NavigationSystem*		navigation; // the ground gates (BuildableOnceCleared, foundations and walls); the dev verbs' too
-			// The preview's colors where a shape can and can't go, and a matched length's
-			// label, from the scene's theme.
+			// The door and window ghost's color where it can go, every tool's where the shape
+			// can't, and a matched length's label, from the scene's theme.
 			cedar::Color validColor{};
 			cedar::Color invalidColor{};
 			cedar::Color accentColor{};

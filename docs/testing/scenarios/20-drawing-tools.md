@@ -45,7 +45,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 7. Pick Freeform in the strip's picker: `tool` is `foundationFreeform`, `status.hint` is "Ready".
 8. Click (40, 10), then move to (45.37, 10.31): `lengthIncrementMeters` is 0.500 at the default zoom, `snap.lengthSnap` is `Rounded` and `snap.segmentLengthMeters` is 5.500. Zoom in to 6 (`control?action=camera&x=40&y=10&zoom=6`) and move there again: `lengthIncrementMeters` is 0.100 and `snap.segmentLengthMeters` 5.400; zoom back to 3.
 9. Click there, then press Backspace: `points` has two points, then one.
-10. Click (46, 12) and (44, 15), then press Esc: `status.pointCount` is 3, then 0 with `tool` still `foundationFreeform`. Press Esc again: `tool` is `none`.
+10. Click (46, 12) and (44, 15): `status.pointCount` is 3, and the points, the edges, and the faint fill are light blue, not green. Press Esc: `status.pointCount` is 0 with `tool` still `foundationFreeform`. Press Esc again: `tool` is `none`.
 11. Pick Build, then Foundation (Freeform opens again). Click (40, 10), (46, 10) and (43, 14), then move to (40.2, 10.2): `snap.closesShape` is true and `status.hint` is "Click origin to close". Click: `?what=construction` lists only that one foundation, with `"area":12`.
 12. Pick Build, then Wall: the strip shows the material and thickness cards and no Rectangle or Freeform cards.
 13. Pick Build, then Door, and move the pointer to (45, 12): the strip reads "Opening: Door" with no Rectangle or Freeform cards, the key guide lists two rows, "Click a wall" and "Esc / Right-click", and `status.hint` is "no wall in range", with nothing beside the pointer. Pick Window: the same with "Opening: Window".
@@ -107,7 +107,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 65. Click: a toast reads "Foundation reshaped: area added", BLUE_ID reads `"area":60`, `tool` is still `foundationModify` and `status.pointCount` 0.
 66. Pick the strip's Subtract card (`config_strip_modify_Subtract`): `modify.subtract` and `status.subtractToggle` read true.
 67. Click (40, 32), on the west edge, then (42, 32).
-68. Move to (42, 30), on the south edge: the chain and the piece show in the subtract colour, `status.areaSquareMeters` is 56.000 and `status.areaDeltaSquareMeters` -4.000.
+68. Move to (42, 30), on the south edge: the chain, its points, and the piece show in the subtract colour, `status.areaSquareMeters` is 56.000 and `status.areaDeltaSquareMeters` -4.000.
 69. Click: a toast reads "Foundation reshaped: area removed" and BLUE_ID reads `"area":56`.
 70. Click (44, 36), on the north edge, then (44, 39) and (46, 39).
 71. Move to (46, 36): `verdict.valid` is false and the reason beside the pointer reads "must attach to the foundation from inside".

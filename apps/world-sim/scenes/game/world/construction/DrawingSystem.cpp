@@ -3521,7 +3521,6 @@ namespace world_sim {
 		// commits (the halo draws only then); otherwise whether the point may be placed. A cut
 		// draws in the subtract colour.
 		const bool				valid = previewVerdict().valid;
-		const cedar::Color okColor = validColor_;	  // green
 		const cedar::Color badColor = invalidColor_; // red
 		const cedar::Color drawnColor =
 			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
@@ -3535,8 +3534,7 @@ namespace world_sim {
 
 		// Faint fill once >= 3 points (the implied closed polygon). Modify's chain is open.
 		if (!modifying && points_.size() >= 3) {
-			const cedar::Color fillColor = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.fillPreviewAlpha}
-													  : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.fillPreviewAlpha};
+			const cedar::Color fillColor{lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
 		}
 
@@ -3570,7 +3568,7 @@ namespace world_sim {
 			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = okColor},
+				.style = {.fill = drawnColor},
 				.id = "drawing_vertex",
 				.key = 903,
 			});
@@ -3886,9 +3884,8 @@ namespace world_sim {
 		// whether the close commits (the halo draws only then); otherwise whether the point
 		// may be placed (off buildable ground reads red like a geometry violation).
 		const bool				valid = previewVerdict().valid;
-		const cedar::Color okColor = validColor_;	  // green
-		const cedar::Color badColor = invalidColor_; // red
 		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
+		const cedar::Color lineColor = valid ? drawnColor : invalidColor_;
 
 		std::vector<cedar::Vec2> screen;
 		screen.reserve(points_.size());
@@ -3902,7 +3899,8 @@ namespace world_sim {
 		if (preset != nullptr) {
 			const std::int64_t halfThick = preset->halfThicknessMm;
 
-			auto drawBand = [&](cedar::Vec2 start, cedar::Vec2 end, cedar::Color color) {
+			auto drawBand = [&](cedar::Vec2 start, cedar::Vec2 end, cedar::Color line) {
+				const cedar::Color color{line.r, line.g, line.b, previewStyle.bandPreviewAlpha};
 				const geometry::Ring band = geometry::band(ec::nearestMillimeter(start), ec::nearestMillimeter(end), halfThick);
 				if (band.size() < 3) {
 					return;
@@ -3915,14 +3913,11 @@ namespace world_sim {
 				fillRing(bandScreen, color, {color.r, color.g, color.b, 0.0F}, 0.0F, "wall_preview_band", "", 906, 906);
 			};
 
-			const cedar::Color bandColor{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha};
 			for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
-				drawBand(points_[i], points_[i + 1], bandColor);
+				drawBand(points_[i], points_[i + 1], drawnColor);
 			}
 			if (!points_.empty() && pointerPreview().snapFeedback) {
-				const cedar::Color rubberBand = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha}
-												   : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.bandPreviewAlpha};
-				drawBand(points_.back(), cursor_, rubberBand);
+				drawBand(points_.back(), cursor_, lineColor);
 			}
 		}
 
@@ -3944,7 +3939,7 @@ namespace world_sim {
 			cedar::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
-				.style = {.color = valid ? drawnColor : badColor, .width = previewStyle.lineWidth},
+				.style = {.color = lineColor, .width = previewStyle.lineWidth},
 				.id = "wall_rubberband",
 				.key = 908,
 			});
@@ -3957,7 +3952,7 @@ namespace world_sim {
 			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = okColor},
+				.style = {.fill = drawnColor},
 				.id = "wall_vertex",
 				.key = 909,
 			});

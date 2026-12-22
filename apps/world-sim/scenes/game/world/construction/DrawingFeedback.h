@@ -214,7 +214,7 @@ namespace world_sim {
 
 	/// `glyph` in a kLegendGlyphWidth by kLegendGlyphHeight box at the origin, planned with the
 	/// preview's own strokes, markers, and look keys. `geometryColor` is the solid edges', the
-	/// preview's valid color.
+	/// preview's `drawingColor`.
 	[[nodiscard]] DrawingFeedbackPlan
 	planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, cedar::Color geometryColor);
 
