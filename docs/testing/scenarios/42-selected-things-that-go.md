@@ -24,4 +24,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 11. Steps 9 and 10 with `def=CraftingArea`: set up, the panel reads "Crafting Area", "Status: Idle", and Open Crafting Menu.
 12. Before the kill, queue a Primitive Axe from that menu: the panel reads "Crafting: Primitive Axe (0/1)" and "Primitive Axe x1" under Work Orders, in the names the dialog uses.
 13. Pause, `/api/dev/spawn?def=RedDeer&at=<X+4>,<Y+4>&n=1&scatter=0`, click the deer, and kill it (`kill?colonist=<its id>`): the panel closes.
-14. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=-1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.
+14. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.
