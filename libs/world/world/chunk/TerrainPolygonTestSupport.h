@@ -347,69 +347,107 @@ inline geometry::nav::NavMesh buildSeamMesh(const std::vector<SeamSide>& sides) 
 	return geometry::nav::buildNavMesh(input);
 }
 
-// Along the border between `a` (low side) and `b`, sample 1 mm either side.
-// Everywhere: the mesh has a triangle (no gap) and classifies the point the way
-// the owning chunk's unclipped rings do. Away from the border vertices (where
-// a crossing shoreline legitimately flips within a mm): both sides agree, so
-// there is no walkable sliver or blocked strip along the border. A shore that
-// meets the border at a slant s (across over along) flips within 1 mm / s of its
-// vertex there: the clearance is that far, 20 mm for slants steeper than 1 in 20.
-inline void expectSeamClassificationAgrees(
-	const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical, int64_t crossingClearanceMm = 20
-) {
-	constexpr int64_t kStepMm = 50;
+inline constexpr int64_t kSeamStepMm = 50;
+
+// Along the border between `a` (low side) and `b`, sample 1 mm either side. At
+// every point the two chunks' unclipped rings agree on what is there (water,
+// land, or the shore itself), and the mesh has a triangle (no gap) that reads
+// the way they do, so there is no walkable sliver or blocked strip along the
+// border. A point on a shore is neither, so the mesh may read it as either.
+inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical) {
 	const int64_t line = vertical ? a.max.x : a.max.y;
 	const int64_t from = vertical ? a.min.y : a.min.x;
 	const int64_t to = vertical ? a.max.y : a.max.x;
-
-	std::vector<int64_t> crossings;
-	for (const SeamSide* side : {&a, &b}) {
-		for (const Vec2i64& v : navVerticesOnLine(*side->polys, vertical, line)) {
-			crossings.push_back(vertical ? v.y : v.x);
-		}
-	}
-
-	int checked = 0;
-	int agreed = 0;
-	for (int64_t s = from + kStepMm / 2; s < to; s += kStepMm) {
-		const Vec2i64 pa = vertical ? Vec2i64{line - 1, s} : Vec2i64{s, line - 1};
-		const Vec2i64 pb = vertical ? Vec2i64{line + 1, s} : Vec2i64{s, line + 1};
-
-		bool water[2] = {false, false};
-		for (int k = 0; k < 2; ++k) {
-			const Vec2i64& p = k == 0 ? pa : pb;
-			const SeamSide& owner = k == 0 ? a : b;
+	for (int64_t s = from + kSeamStepMm / 2; s < to; s += kSeamStepMm) {
+		for (const int64_t across : {line - 1, line + 1}) {
+			const Vec2i64 p = vertical ? Vec2i64{across, s} : Vec2i64{s, across};
+			bool onShoreA = false;
+			bool onShoreB = false;
+			const bool waterA = navWater(a.polys->rings, p, onShoreA);
+			const bool waterB = navWater(b.polys->rings, p, onShoreB);
+			EXPECT_EQ(onShoreA, onShoreB) << "only one chunk has a shore at (" << p.x << ", " << p.y << ")";
 			const std::int32_t tri = geometry::nav::locateTriangle(mesh, p);
 			ASSERT_GE(tri, 0) << "nav mesh gap at (" << p.x << ", " << p.y << ")";
-			water[k] = !geometry::nav::isFloorFace(mesh.triangles[static_cast<size_t>(tri)]);
-			bool onBoundary = false;
-			const bool truth = navWater(owner.polys->rings, p, onBoundary);
-			if (!onBoundary) {
-				EXPECT_EQ(water[k], truth) << "nav disagrees with rings at (" << p.x << ", " << p.y << ")";
+			if (onShoreA || onShoreB) {
+				continue;
 			}
-		}
-
-		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s, crossingClearanceMm](int64_t c) {
-			return std::abs(c - s) <= crossingClearanceMm;
-		});
-		if (!nearCrossing) {
-			++checked;
-			agreed += water[0] == water[1] ? 1 : 0;
-			EXPECT_EQ(water[0], water[1]) << "seam sliver at " << (vertical ? "y=" : "x=") << s;
+			EXPECT_EQ(waterA, waterB) << "the chunks' rings disagree at (" << p.x << ", " << p.y << ")";
+			const bool meshWater = !geometry::nav::isFloorFace(mesh.triangles[static_cast<size_t>(tri)]);
+			EXPECT_EQ(meshWater, across < line ? waterA : waterB) << "nav disagrees with rings at (" << p.x << ", " << p.y << ")";
 		}
 	}
-	EXPECT_GT(checked, 0);
-	EXPECT_EQ(agreed, checked);
 }
 
-// The border between `a` and `b` (b to the east or south): identical navRings
-// vertices on it.
+// The edges of `side`'s unclipped rings with an end on its border along the line, each from start to end (water on
+// its left), sorted.
+inline std::vector<std::pair<Vec2i64, Vec2i64>> edgesAtBorder(const SeamSide& side, bool vertical, int64_t line) {
+	const auto onBorder = [&](const Vec2i64& v) {
+		return (vertical ? v.x : v.y) == line && v.x >= side.min.x && v.x <= side.max.x && v.y >= side.min.y && v.y <= side.max.y;
+	};
+	std::vector<std::pair<Vec2i64, Vec2i64>> out;
+	for (const TerrainRing& ring : side.polys->rings) {
+		for (size_t i = 0; i < ring.ring.size(); ++i) {
+			const Vec2i64& start = ring.ring[i];
+			const Vec2i64& end = ring.ring[(i + 1) % ring.ring.size()];
+			if (onBorder(start) || onBorder(end)) {
+				out.emplace_back(start, end);
+			}
+		}
+	}
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
+// The vertices clipping `side`'s rings to its square has to leave on the line: a ring's own vertex there when an edge
+// at it runs through the square, or along the square's outline with the ring's inside on the square's side (the water,
+// or for a hole the land), and the square's corner where a ring holds it.
+inline std::vector<Vec2i64> clippedVerticesOnLine(const SeamSide& side, bool vertical, int64_t line) {
+	const Vec2i64 center{(side.min.x + side.max.x) / 2, (side.min.y + side.max.y) / 2};
+	const auto inSquare = [&](const Vec2i64& v) {
+		return v.x >= side.min.x && v.x <= side.max.x && v.y >= side.min.y && v.y <= side.max.y;
+	};
+	std::vector<Vec2i64> out;
+	for (const TerrainRing& ring : side.polys->rings) {
+		const bool counterClockwise = geometry::windingOrder(ring.ring) == geometry::Winding::CounterClockwise;
+		const auto kept = [&](const Vec2i64& start, const Vec2i64& end) {
+			const bool alongOutline = (start.x == end.x && (start.x == side.min.x || start.x == side.max.x)) ||
+									  (start.y == end.y && (start.y == side.min.y || start.y == side.max.y));
+			const bool squareOnLeft = geometry::orientation(start, end, center) == geometry::Orientation::CounterClockwise;
+			return inSquare(start) && inSquare(end) && (!alongOutline || squareOnLeft == counterClockwise);
+		};
+		const size_t n = ring.ring.size();
+		for (size_t i = 0; i < n; ++i) {
+			const Vec2i64& v = ring.ring[i];
+			if ((vertical ? v.x : v.y) == line && (kept(ring.ring[(i + n - 1) % n], v) || kept(v, ring.ring[(i + 1) % n]))) {
+				out.push_back(v);
+			}
+		}
+		for (const Vec2i64& corner : {side.min, side.max}) {
+			const Vec2i64 end = vertical ? Vec2i64{line, corner.y} : Vec2i64{corner.x, line};
+			if (geometry::pointInPolygon(end, ring.ring) == geometry::PointInPolygon::Inside) {
+				out.push_back(end);
+			}
+		}
+	}
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
+// The border between `a` and `b` (b to the east or south): both chunks' unclipped rings meet it in the same edges, and
+// each chunk's navRings have the vertices on it that clipping its own rings leaves. Where the shore crosses the border
+// those are the same in both; a shore along it, or touching it from one side, can leave vertices in one chunk alone.
 inline void expectBorderVerticesMatch(const SeamSide& a, const SeamSide& b, bool vertical) {
 	const int64_t line = vertical ? b.min.x : b.min.y;
 	const std::vector<Vec2i64> va = navVerticesOnLine(*a.polys, vertical, line);
 	const std::vector<Vec2i64> vb = navVerticesOnLine(*b.polys, vertical, line);
-	EXPECT_FALSE(va.empty());
-	EXPECT_EQ(va, vb);
+	EXPECT_FALSE(va.empty() && vb.empty());
+	EXPECT_EQ(edgesAtBorder(a, vertical, line), edgesAtBorder(b, vertical, line)) << "the chunks' shores meet the border differently";
+	EXPECT_EQ(va, clippedVerticesOnLine(a, vertical, line)) << "the low side's clip";
+	EXPECT_EQ(vb, clippedVerticesOnLine(b, vertical, line)) << "the high side's clip";
+	for (const Vec2i64& corner : {b.min, vertical ? Vec2i64{line, b.max.y} : Vec2i64{b.max.x, line}}) {
+		bool onShore = false;
+		EXPECT_EQ(navWater(a.polys->rings, corner, onShore), navWater(b.polys->rings, corner, onShore)) << "the border's end";
+	}
 }
 
 inline void expectBorderVerticesMatch(const Chunk& a, const Chunk& b, bool vertical) {
