@@ -259,7 +259,7 @@ namespace world_sim {
 			EXPECT_EQ(queueBlocked(), "needs a tool");
 
 			EXPECT_EQ(panelBlocked(), "needs a tool");
-			EXPECT_EQ(panelList("Needs a tool nobody is carrying"), std::vector<std::string>{"Wood: Axe"});
+			EXPECT_EQ(panelList("Needs a tool"), std::vector<std::string>{"Wood: Axe"});
 			EXPECT_TRUE(panelList("No known source for").empty());
 		}
 
@@ -380,7 +380,7 @@ namespace world_sim {
 			EXPECT_EQ(queueBlocked(), "no materials found nearby");
 			EXPECT_EQ(panelBlocked(), "no materials found nearby");
 			EXPECT_EQ(panelList("No known source for"), std::vector<std::string>{"Wood"});
-			EXPECT_TRUE(panelList("Needs a tool nobody is carrying").empty());
+			EXPECT_TRUE(panelList("Needs a tool").empty());
 		}
 
 		// The dialog redraws its recipes and materials on a Full refresh only.

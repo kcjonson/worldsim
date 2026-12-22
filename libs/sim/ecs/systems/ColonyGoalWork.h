@@ -65,7 +65,7 @@ namespace ecs {
 		/// a craft, a placement, or a storage container taking several items or a category.
 		[[nodiscard]] std::optional<GoalItemCount> itemCount(World& world, const GoalTask& goal) const;
 
-		/// Whether a cut waits on a tool no colony member holds (GoalTask::missingTool) while its root still needs
+		/// Whether a cut waits on a tool no member who knows a source holds (GoalTask::missingTool) while its root still needs
 		/// more than is on its way. A stocking cut in this state has no work, yet is listed, to say why nobody takes it.
 		[[nodiscard]] bool waitsOnTool(World& world, const GoalTask& goal) const;
 

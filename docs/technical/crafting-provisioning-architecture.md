@@ -125,7 +125,7 @@ colonist can carry, whether he can reach the thing, and whether it is regrowing 
 
 An input known only through harvestables whose tool the colonists who know them do not carry reads
 as blocked with the tool's type: "6x Wood [no Axe]" in the dialog, and on the panel "Blocked: needs
-a tool" with "Wood: Axe" under "Needs a tool nobody is carrying". One with no known source reads
+a tool" with "Wood: Axe" under "Needs a tool". One with no known source reads
 "[X]" and "Blocked: no materials found nearby". In the dialog's queue the job at the head stands
 under the same "Blocked: ..." words with no progress bar, where a job that can be provisioned stands
 under "In Progress:". The Harvest goal stays open while a source is known; a colonist without the

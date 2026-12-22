@@ -96,14 +96,14 @@ struct UnobtainableItem {
 [[nodiscard]] std::string blockedReason(const std::vector<UnobtainableItem>& missing);
 
 /// The heading over missingToolText lines, on the station's panel and the storage dialog's toast.
-inline constexpr const char* kMissingToolHeading = "Needs a tool nobody is carrying";
+inline constexpr const char* kMissingToolHeading = "Needs a tool";
 
 /// An item and the tool type it waits on: "Wood: Axe".
 [[nodiscard]] std::string missingToolText(const UnobtainableItem& item);
 
 /// Adapt crafting station status to panel content
 /// Shows: station name, current job, progress, pending work count, and a "Blocked" line when the
-/// current job's materials have no known source or need a tool nobody is carrying.
+/// current job's materials have no known source or need a tool no colonist who knows one carries.
 PanelContent adaptCraftingStatus(
 	ecs::World& world,
 	ecs::EntityID entityId,
