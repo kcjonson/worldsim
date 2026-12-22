@@ -303,6 +303,10 @@ class AIDecisionSystemTest;
 struct MarkPruning;
 }
 
+/// The work-distance limit: how far from a colonist a goal's destination may be for work to be offered toward it. No
+/// colonist treks across the map for work, and the goals of places held far off cost his decision nothing.
+inline constexpr float kWorkDistanceLimitMeters = 2000.0F;
+
 	/// A refused chain's first target (AIDecisionSystem::chainRefusals): its identity, with a storage container's item, so a
 	/// refusal of one item leaves the container's others; any place but a builder spot by its own place key.
 	struct RefusedTarget {
@@ -1152,6 +1156,8 @@ private:
 	DecisionTrace arrivalOptions;
 	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
+	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
+	std::vector<uint64_t> nearGoals;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.

@@ -109,13 +109,6 @@ namespace ecs {
 			return std::nullopt;
 		}
 
-		constexpr std::array<GoalType, 7> kGoalTypes = {
-			GoalType::Haul,
-			GoalType::Harvest,
-			GoalType::Craft,
-			GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged, GoalType::Marked
-		};
-
 		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a storage container's key
 		/// and item, a creature or an entity, a builder spot's index, a place's spot.
 		[[nodiscard]] RefusedTarget refusalKeyOf(const ChainTarget& target) {
@@ -1414,9 +1407,13 @@ namespace ecs {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
 		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
-		// root has nowhere to stand. Work on marks reads the marks nearest him first (offerMarkedWork).
+		// root has nowhere to stand. Only goals within kWorkDistanceLimitMeters of him are read. Work on marks reads the marks
+		// nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
+		nearGoals.clear();
+		goals.goalsWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
+		std::ranges::sort(nearGoals);
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const assets::WorkEntry& work = library->work[workIndex];
 			const WorkChains&		 resolved = workChains[workIndex];
@@ -1429,18 +1426,16 @@ namespace ecs {
 				continue;
 			}
 			goalOrder.clear();
-			for (const GoalType type : kGoalTypes) {
-				// A mark's goal is no root that work for any root serves (workRootKindOf).
-				if (roots ? type != GoalType::Marked : type == *resolved.goalType) {
-					goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
-						// Work for any root serves a build site, a crafting station, or a storage container.
-						if (!roots || (!goal.parentGoalId.has_value() && workRootKindOf(goal) != assets::kWorkRootKinds)) {
-							goalOrder.push_back(goal.id);
-						}
-					});
+			for (const uint64_t goalId : nearGoals) {
+				const GoalTask* goal = goals.getGoal(goalId);
+				// A mark's goal is no root that work for any root serves (workRootKindOf), and work for any root serves a
+				// build site, a crafting station, or a storage container.
+				if (goal != nullptr &&
+					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && workRootKindOf(*goal) != assets::kWorkRootKinds
+						   : goal->type == *resolved.goalType)) {
+					goalOrder.push_back(goalId);
 				}
 			}
-			std::sort(goalOrder.begin(), goalOrder.end());
 			for (const uint64_t goalId : goalOrder) {
 				if (const GoalTask* goal = goals.getGoal(goalId)) {
 					offerWorkFor(decision, workIndex, *goal, trace);

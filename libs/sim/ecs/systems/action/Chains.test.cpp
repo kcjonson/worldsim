@@ -2441,7 +2441,7 @@ namespace ecs::test {
 			std::size_t records = 0;
 		};
 		const auto oneDecision = [&](int perKind) {
-			const EntityID	colonist = createTester({0.0F, 100.0F * static_cast<float>(perKind)});
+			const EntityID	colonist = createTester({0.0F, 3.0F * static_cast<float>(perKind)}); // within his work-distance limit of both sites
 			const glm::vec2 home = position(colonist);
 			for (int i = 0; i < perKind; ++i) {
 				const float		angle = static_cast<float>(i) * 0.37F;
@@ -2469,6 +2469,58 @@ namespace ecs::test {
 		EXPECT_EQ(doubled.queries, single.queries);
 		EXPECT_EQ(single.queries, 6U) << "unwind's and bask's queries, and one source query per work entry and site";
 		EXPECT_LE(single.records, single.queries) << "at most one record per creature, query, and goal asked";
+	}
+
+	TEST_F(ChainWorkTest, ASiteJustInsideTheWorkDistanceLimitIsWorkedAndOneJustBeyondGivesNoRow) {
+		const float limit = kWorkDistanceLimitMeters;
+		const Root	inside = buildRoot("Stick", 2, {limit - 10.0F, 0.0F});
+		const Root	beyond = buildRoot("Stick", 2, {-(limit + 10.0F), 0.0F});
+		const EntityID colonist = createTester({0.0F, 0.0F});
+		for (int i = 0; i < 4; ++i) {
+			remember(colonist, {3.0F + static_cast<float>(i), 1.0F}, "Stick", assets::CapabilityType::Carryable);
+		}
+		world->update(kTick);
+		EXPECT_TRUE(task(colonist).chain.active());
+		EXPECT_EQ(task(colonist).chain.goal.rootGoalId, inside.goal) << "the site 1990 m off is worked";
+		for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
+			EXPECT_NE(option.chainGoalId, beyond.goal) << "a row toward the site 2010 m off";
+		}
+	}
+
+	TEST_F(ChainWorkTest, GoalsBeyondTheWorkDistanceLimitCostHisDecisionNothing) {
+		// Two sites beside him, then two hundred held far off: a colonist deciding after they are made asks the evaluator
+		// as many queries as one deciding before, and is offered work toward the same goals, none of them far.
+		buildRoot("Stick", 40, {8.0F, 0.0F});
+		buildRoot("Stick", 40, {-8.0F, 0.0F});
+		const auto oneDecision = [&](glm::vec2 at) {
+			const EntityID colonist = createTester(at);
+			for (int i = 0; i < 20; ++i) {
+				const float angle = static_cast<float>(i) * 0.37F;
+				remember(colonist, at + (3.0F + static_cast<float>(i) * 0.05F) * glm::vec2{std::cos(angle), std::sin(angle)}, "Stick",
+						 assets::CapabilityType::Carryable);
+			}
+			const uint64_t queriesBefore = wired.evaluator->evaluations;
+			world->update(kTick);
+			std::set<uint64_t> offered;
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
+				if (option.chainGoalId != 0) {
+					offered.insert(option.chainGoalId);
+				}
+			}
+			return std::pair{wired.evaluator->evaluations - queriesBefore, offered};
+		};
+		const auto [nearQueries, nearOffered] = oneDecision({0.0F, 1.0F});
+		std::set<uint64_t> far;
+		for (int i = 0; i < 200; ++i) {
+			far.insert(buildRoot("Stick", 40, {20'000.0F + 20.0F * static_cast<float>(i), 0.0F}).goal);
+		}
+		const auto [withFarQueries, withFarOffered] = oneDecision({0.0F, -1.0F});
+		ASSERT_FALSE(nearOffered.empty());
+		EXPECT_EQ(withFarQueries, nearQueries);
+		EXPECT_EQ(withFarOffered, nearOffered);
+		for (const uint64_t goal : withFarOffered) {
+			EXPECT_FALSE(far.contains(goal)) << "work offered toward a goal 20 km off";
+		}
 	}
 #endif
 
@@ -5678,17 +5730,17 @@ namespace ecs::test {
 		EXPECT_TRUE(dropped.empty());
 	}
 
-	// Two piles beside him whose site, 3 km off on ground no mover has meshed, is not connected to him: the pile option reads
+	// Two piles beside him whose site, 1.8 km off (within his work-distance limit) on ground no mover has meshed, is not connected to him: the pile option reads
 	// NoSource, no route is asked for the site, and he goes on deciding.
 	TEST_F(ChainMeshGatheringTest, APileWhoseSiteIsNotConnectedIsNotPicked) {
 		const EntityID colonist = createTester({0.0F, 0.0F});
-		const Root	   site = gatheringSite("Stick", 3, {3000.0F, 0.0F});
+		const Root	   site = gatheringSite("Stick", 3, {1800.0F, 0.0F});
 		pileAt(colonist, {10.0F, 0.0F}, "Stick", 3, 3);
 		pileAt(colonist, {-10.0F, 0.0F}, "Stick", 3, 3);
 		settle();
 		ASSERT_TRUE(nav->connected(fromLanding(0.0F, 0.0F), fromLanding(10.0F, 0.0F)));
 		ASSERT_TRUE(nav->connected(fromLanding(0.0F, 0.0F), fromLanding(-10.0F, 0.0F)));
-		ASSERT_FALSE(nav->connected(fromLanding(0.0F, 0.0F), fromLanding(3000.0F, 0.0F)));
+		ASSERT_FALSE(nav->connected(fromLanding(0.0F, 0.0F), fromLanding(1800.0F, 0.0F)));
 		const std::uint64_t refused = nav->routeStats().answeredAtOnce;
 		float				lastDecision = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
 		int					decisions = 0;

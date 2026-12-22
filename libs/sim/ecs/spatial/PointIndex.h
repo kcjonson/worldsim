@@ -41,6 +41,10 @@ namespace ecs {
 		/// One walk at a time: `visit` may not start another, nor change the index.
 		void nearestFirst(world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit) const;
 
+		/// Appends to `out` the id of every point within `meters` of `from` (metersApart), in no order. Reads only the cells
+		/// the circle touches, or every cell when there are fewer of those, so points far off cost it nothing.
+		void within(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const;
+
 	  private:
 		struct Entry {
 			uint64_t		  id = 0;

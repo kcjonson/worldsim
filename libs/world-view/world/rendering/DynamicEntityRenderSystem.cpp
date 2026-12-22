@@ -51,9 +51,28 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         .visibleHigh = visibleHigh,
     });
 
+    // A thing that does not walk is made into records only within a chunk of the ground the camera shows, wider than
+    // any sprite reaches: one far off (a storage container holding its chunks) costs the frame nothing. Creatures are
+    // all made, as the figures' builds and markers read every one.
+    const glm::vec2 nearLow = visibleLow - glm::vec2(world::kChunkWorldSize);
+    const glm::vec2 nearHigh = visibleHigh + glm::vec2(world::kChunkWorldSize);
+
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
+        if (!ecs::isMover(*world, entity)) {
+            const glm::vec2 at = world::offset(originPoint, location.point);
+            if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
+                // A pending install keeps its layout asked for wherever it lies, as below.
+                if (const auto* packaged = world->getComponent<ecs::Packaged>(entity); packaged != nullptr && packaged->targetPosition.has_value()) {
+                    (void)assetRegistry.stripLayout(
+                        assetRegistry.templateId(appearance.defName, {}),
+                        assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians))
+                    );
+                }
+                continue;
+            }
+        }
         if (!ecs::moverShows(*world, entity, location.point, visibility)) {
             continue;
         }

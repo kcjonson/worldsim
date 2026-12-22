@@ -139,3 +139,70 @@ TEST_F(ColliderEntityIndexTest, DefScaleAndAgeChangesReplaceTheEntry) {
 	EXPECT_TRUE(changes.added.empty());
 	EXPECT_EQ(index.find(entity), nullptr);
 }
+
+// queryBox reads only the chunks its box touches, and finds what a walk of every entry finds, in entity order: boxes
+// across chunk corners and edges, entries on and a hair past the chunk lines, and entries a hundred kilometres off.
+TEST_F(ColliderEntityIndexTest, QueryBoxFindsWhatAWalkOfEveryEntryFinds) {
+	World			  world;
+	const float		  chunk = world::kChunkWorldSize;
+	std::vector<float> lines{-chunk - 0.3F, -0.5F, -0.001F, 0.0F, 0.001F, 0.5F, chunk - 0.001F, chunk, chunk + 0.4F};
+	for (const float x : lines) {
+		for (const float y : lines) {
+			place(world, kSolid, {x, y});
+		}
+	}
+	for (int far = 0; far < 50; ++far) {
+		place(world, kSolid, {-14600.0F + static_cast<float>(far) * 50.0F, 107880.0F});
+	}
+	ColliderEntityIndex index;
+	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
+
+	const auto walked = [&index](world::WorldPoint low, glm::vec2 size) {
+		std::vector<const ColliderEntityIndex::Entry*> found;
+		for (const auto& [entity, entry] : index.all()) {
+			const glm::vec2 at = world::offset(low, entry.point);
+			if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
+				found.push_back(&entry);
+			}
+		}
+		return found;
+	};
+	std::size_t nonEmpty = 0;
+	for (const float x : lines) {
+		for (const float y : lines) {
+			for (const glm::vec2 size : {glm::vec2{0.0F}, glm::vec2{0.002F}, glm::vec2{1.0F, 0.6F}, glm::vec2{chunk + 1.0F}}) {
+				const world::WorldPoint low = fromLanding(x - 0.5F * size.x, y - 0.5F * size.y);
+				std::vector<const ColliderEntityIndex::Entry*> found{nullptr};
+				index.queryBox(low, size, found);
+				const std::vector<const ColliderEntityIndex::Entry*> expected = walked(low, size);
+				ASSERT_EQ(found.front(), nullptr) << "appended after what out held";
+				found.erase(found.begin());
+				EXPECT_EQ(found, expected) << "box at " << x << ", " << y << " size " << size.x;
+				nonEmpty += expected.empty() ? 0 : 1;
+			}
+		}
+	}
+	EXPECT_GT(nonEmpty, 100U);
+	std::vector<const ColliderEntityIndex::Entry*> farOff;
+	index.queryBox(fromLanding(-14700.0F, 107800.0F), {3000.0F, 200.0F}, farOff);
+	EXPECT_EQ(farOff.size(), 50U);
+}
+
+// A refresh that finds nothing changed reports nothing and moves no revision, with entities far off or near.
+TEST_F(ColliderEntityIndexTest, RefreshWithNothingChangedMovesNoRevision) {
+	World world;
+	place(world, kSolid, {1.0F, 1.0F});
+	place(world, kSolid, {-14600.0F, 107880.0F});
+	ColliderEntityIndex index;
+	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
+	const std::uint64_t revision = index.revision();
+	const std::uint64_t partsRevision = index.partsRevision();
+	for (int pass = 0; pass < 3; ++pass) {
+		const ColliderEntityIndex::Changes changes = index.refresh(world, AssetRegistry::Get());
+		EXPECT_TRUE(changes.added.empty());
+		EXPECT_TRUE(changes.removed.empty());
+	}
+	EXPECT_EQ(index.revision(), revision);
+	EXPECT_EQ(index.partsRevision(), partsRevision);
+	EXPECT_EQ(index.size(), 2U);
+}

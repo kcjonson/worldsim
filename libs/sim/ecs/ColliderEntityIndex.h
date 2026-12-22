@@ -11,11 +11,13 @@
 //
 // Derived data: refresh() reads the ECS and diffs it against what the index held, so it is never
 // saved and a world whose entities were restored is indexed by its first refresh. Nothing creating,
-// moving, or destroying an entity has to tell it.
+// moving, or destroying an entity has to tell it. A refresh that finds nothing changed allocates nothing,
+// and queryBox reads only the chunks its box touches, so far-off held things cost a query nothing.
 
 #include "EntityID.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -63,8 +65,7 @@ namespace ecs {
 
 		[[nodiscard]] const Entry* find(EntityID entity) const;
 		// The entries whose point lies in the box with low corner `low` and `size` metres east and north, edges
-		// included, in entity order, appended to `out`. A linear walk: the index holds what spawning creates, a
-		// handful against the placement executor's thousands.
+		// included, in entity order, appended to `out`. Reads only the entries of the chunks the box touches.
 		void					  queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const;
 		[[nodiscard]] std::size_t size() const { return entries.size(); }
 		/// Moves on every refresh that changed anything, so a reader deriving from the entries re-reads them only then.
@@ -92,8 +93,18 @@ namespace ecs {
 		// the def's colliders).
 		[[nodiscard]] const DefSeen& defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry);
 
+		// Holds in `items` the entry refresh() makes of the entity, replacing the one it held unless that is the same
+		// obstacle; a replaced or new entry is reported in `removed` and `added` when given. True when `items` changed.
+		static bool keepEntry(std::map<EntityID, Entry>& items, Entry&& made, std::vector<Entry>* removed, std::vector<Entry>* added);
+		void		indexByChunk();
+
 		std::map<EntityID, Entry>			  entries;
 		std::map<EntityID, Entry>			  partsItems;
+		// Each chunk's entries in entity order, pointing into `entries`: what queryBox reads. Rebuilt when they change.
+		std::unordered_map<world::ChunkCoordinate, std::vector<const Entry*>> byChunk;
+		// The registry's generation when the entries' colliders were last read from it: an entry the same since then
+		// needs no second look.
+		std::uint64_t registryGeneration = 0;
 		std::uint64_t						  partsRevisionCount = 0;
 		std::unordered_map<EntityID, DefSeen> defsSeen;
 		std::uint64_t						  pass = 0;
