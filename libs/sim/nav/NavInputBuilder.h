@@ -139,9 +139,8 @@ namespace nav {
 	// junctionTag of the vertex its walls meet at, with those walls as its blocker group, so a
 	// belief knowing any of them sees it). A graph the offsetter rejects gives
 	// its segments' raw bands and no junctions, and leaves every other graph alone.
-	// For each BUILT pathable opening (a door) on an accepted graph, the hosting segment's
-	// trimmed band comes as geometry::wallSpans cuts it at its doors' gaps
-	// (construction::openingGaps): door spans tagged with their opening, solid spans with
+	// For each BUILT pathable opening (a door), the hosting segment's band comes as
+	// geometry::wallSpans cuts it at its doors' gaps (construction::openingGaps): door spans tagged with their opening, solid spans with
 	// none. Each door also emits a DoorPortal with its two jamb points and the opening's
 	// clear width. A non-pathable opening (a window) leaves its band solid and emits a
 	// DoorPortal with clearWidthMm == 0 so a later vision pass can still find it.

@@ -62,10 +62,15 @@ namespace construction {
 	/// it is. When every other wall in the graph is built the two are one graph, resolved
 	/// once. A segment with no thickness preset has no band and no trims. Empty when the
 	/// segment or one of its vertices is missing, it has zero length, or the offsetter
-	/// rejects either graph: the renderer draws a rejected graph as bare centerlines and
-	/// nav keeps every band in it whole, so a door there would not open.
+	/// rejects either graph: the renderer draws a rejected graph as bare centerlines, so
+	/// there is no corner to measure from.
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
+
+	/// Whether the offsetter resolves the drawn wall graph holding `segment`, blueprint and built walls alike: every
+	/// wall in it is longer than the corners and junctions at its two ends cut from it. One that is not leaves the
+	/// whole graph drawn as bare centrelines. True for a segment that is missing or has no thickness preset.
+	[[nodiscard]] bool wallGraphResolves(const ConstructionWorld& world, SegmentId segment);
 
 	/// The oriented footprint of an opening in `frame`'s millimetres (CCW, 4 verts; empty where the frame does not reach its wall):
 	/// the wall-thickness rectangle centered on the opening, sized to its clear

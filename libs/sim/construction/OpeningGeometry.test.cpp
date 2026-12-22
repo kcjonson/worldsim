@@ -381,8 +381,8 @@ TEST_F(OpeningRangeTest, FootprintsAndGapShareOneSpanAtAWallsEnd) {
 	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
 }
 
-// The renderer draws a graph the offsetter rejects as bare centerlines, and nav keeps
-// every band in it whole, so no opening may go on any wall of it.
+// The renderer draws a graph the offsetter rejects as bare centerlines, so no opening may
+// go on any wall of it, and the reason says why.
 TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 	ConstructionWorld world;
 	// A 0.4 m Heavy wall between two 30 degree corners: its trims overrun it even stepped.
@@ -400,14 +400,16 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 	EXPECT_FALSE(openingRange(world, longWall, kDoorWidthMeters, marginMeters()).has_value());
 	EXPECT_FALSE(openingRange(world, shortWall, kDoorWidthMeters, marginMeters()).has_value());
 	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
-	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningSegmentInvalid);
+	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallUnresolved);
+	EXPECT_FALSE(wallGraphResolves(world, longWall));
+	EXPECT_FALSE(wallGraphResolves(world, shortWall));
 }
 
 // A 0.15 m Light stub off a Standard wall at 60 degrees: the acute corner's trims overrun
 // the stub, so the offsetter rejects the two. A third wall at 55 degrees splits that
 // corner and the three resolve. With the third wall a blueprint the drawn graph is
-// accepted but nav's built graph is rejected, and nav keeps those walls whole, so no
-// door goes on the Standard wall until the third wall is built.
+// accepted but nav's built graph is rejected, so there is no built corner to measure from
+// and no door goes on the Standard wall until the third wall is built.
 TEST_F(OpeningRangeTest, NoRangeWhileNavsBuiltGraphIsRejected) {
 	const Vec2i64 corner{0, 0};
 	const auto	  rangeOnLongWall = [&](std::optional<FoundationState> thirdState) {

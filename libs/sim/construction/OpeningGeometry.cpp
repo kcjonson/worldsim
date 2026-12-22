@@ -174,6 +174,18 @@ namespace construction {
 		return range;
 	}
 
+	bool wallGraphResolves(const ConstructionWorld& world, SegmentId segment) {
+		const WallIndex	   index(world);
+		const WallSegment* wall = index.segment(segment);
+		const Vertex*	   v0 = wall != nullptr ? index.vertex(wall->v0) : nullptr;
+		if (v0 == nullptr) {
+			return true;
+		}
+		const world::Frame						   frame = world::Frame::at(v0->point);
+		const std::optional<geometry::WallSegment> own = drawnWall(index, frame, *wall);
+		return !own || firstWallTrims(wallGraph(index, frame, *wall, *own, false).walls).has_value();
+	}
+
 	geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm) {
 		const double runX = static_cast<double>(to.x - from.x);
 		const double runY = static_cast<double>(to.y - from.y);

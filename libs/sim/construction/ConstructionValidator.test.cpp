@@ -1246,6 +1246,50 @@ TEST_F(WallVsExisting, AWallAtACornerMakesTheJunctionAngleWithEveryWallThere) {
 	EXPECT_EQ(leaving(40.0), ValidationCode::Ok);
 }
 
+// Two 0.5 m Heavy walls at 31 degrees: the corner cuts 0.54 m from each, more than there is of them. At 35 degrees, or
+// with thinner walls, there is wall left and the corner is taken. The refusal has its own reason.
+TEST_F(WallVsExisting, ACornerThatCutsAwayAWholeWallIsRefused) {
+	const auto corner = [](const std::string& preset, double degrees) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		const TurnedFrame  along({6000.0, 6000.0}, 0.0);
+		const TurnedFrame  turned({6000.0, 6000.0}, degrees);
+		EXPECT_TRUE(world.commitSegment(construction::test::at(along.at(0, 0)), construction::test::at(along.at(500, 0)), "Wood", preset, host, world.version()).ok());
+		return validateSpan(world, turned.at(0, 0), turned.at(500, 0), host, woodPreset(preset)).code;
+	};
+	EXPECT_EQ(corner("Heavy", 31.0), ValidationCode::WallTooShortToJoin);
+	EXPECT_EQ(corner("Heavy", 35.0), ValidationCode::Ok);
+	EXPECT_EQ(corner("Standard", 31.0), ValidationCode::Ok);
+	EXPECT_EQ(corner("Light", 31.0), ValidationCode::Ok);
+	EXPECT_EQ(std::string(validationReason(ValidationCode::WallTooShortToJoin)), "wall too short to join here");
+}
+
+// A wall leaning at 45 degrees off a room's wall, 0.25 m from the room's corner: the piece between the two joins has
+// nothing left, so it is refused, with no door anywhere near. Half a metre further along it is taken.
+TEST_F(WallVsExisting, AWallLeavingAShortPieceBetweenTwoJoinsIsRefused) {
+	ConstructionWorld					 world;
+	const FoundationId					 host = hostFoundation(world);
+	const std::vector<geometry::Vec2i64> room{{2000, 2000}, {6000, 2000}, {6000, 5000}, {2000, 5000}};
+	for (std::size_t index = 0; index < room.size(); ++index) {
+		ASSERT_TRUE(world.commitSegment(construction::test::at(room[index]), construction::test::at(room[(index + 1) % room.size()]), "Wood", "Standard", host, world.version()).ok());
+	}
+	EXPECT_EQ(validateSpan(world, {5750, 5000}, {6811, 6061}, host).code, ValidationCode::WallTooShortToJoin);
+	EXPECT_EQ(validateSpan(world, {5250, 5000}, {6311, 6061}, host).code, ValidationCode::Ok);
+}
+
+// A 0.65 m Light wall with a Heavy wall at 30 degrees on its far end: a Light wall joining the near end at 30 degrees
+// is judged with the Heavy one's cut, though it does not touch it.
+TEST_F(WallVsExisting, AThickWallOnTheFarEndCountsAgainstAShortWall) {
+	ConstructionWorld		world;
+	const FoundationId		host = hostFoundation(world);
+	const geometry::Vec2i64 nearEnd{5000, 6000};
+	const geometry::Vec2i64 farEnd{5650, 6000};
+	ASSERT_TRUE(world.commitSegment(construction::test::at(nearEnd), construction::test::at(farEnd), "Wood", "Light", host, world.version()).ok());
+	ASSERT_EQ(validateSpan(world, farEnd, {farEnd.x - 2598, farEnd.y + 1500}, host, woodPreset("Heavy")).code, ValidationCode::Ok);
+	ASSERT_TRUE(world.commitSegment(construction::test::at(farEnd), construction::test::at({farEnd.x - 2598, farEnd.y + 1500}), "Wood", "Heavy", host, world.version()).ok());
+	EXPECT_EQ(validateSpan(world, nearEnd, {nearEnd.x + 2598, nearEnd.y - 1500}, host, woodPreset("Light")).code, ValidationCode::WallTooShortToJoin);
+}
+
 // An existing wall ending on the new wall's interior at 20 degrees to it, from either side, is a tight corner.
 TEST_F(WallVsExisting, AWallEndingOnANewWallAtAShallowAngleIsATightCornerFromEitherSide) {
 	for (const int side : {-1, 1}) {

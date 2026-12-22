@@ -285,9 +285,10 @@ namespace nav {
 		}
 
 		// Each connected wall graph is resolved on its own, so a graph the offsetter rejects
-		// (degenerate or self-intersecting band) changes no other. It falls back to its raw
-		// per-segment bands, door segments whole, with no junctions: a blocked obstacle ring is
-		// safer than a hole in the navmesh. Bands come out in segment order, then the junctions.
+		// (a wall its corners cut away, or a degenerate band) changes no other. Its walls are their
+		// raw bands, untrimmed and with no junctions, which overlap at the corners: blocked ground
+		// is safer than a hole in the navmesh. Their doors are cut out all the same, as sight cuts
+		// them. Bands come out in segment order, then the junctions.
 		struct Junction {
 			geometry::Ring						 ring;
 			construction::VertexId				 vertex = construction::kInvalidVertex;
@@ -301,15 +302,12 @@ namespace nav {
 			for (const std::size_t i : graph) {
 				members.push_back(geoSegments[i]);
 			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
+			geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
 			if (!geometry::bandsAccepted(bands)) {
-				for (const std::size_t i : graph) {
-					geometry::Ring ring = geometry::band(geoSegments[i].a, geoSegments[i].b, geoSegments[i].halfThicknessMm);
-					if (ring.size() >= 3) {
-						polygonsOfSegment[i].push_back({std::move(ring), true, static_cast<std::int64_t>(segmentIds[i])});
-					}
+				bands = {.trimAtA = std::vector<std::int64_t>(members.size(), 0), .trimAtB = std::vector<std::int64_t>(members.size(), 0)};
+				for (const geometry::WallSegment& member : members) {
+					bands.bands.push_back(geometry::band(member.a, member.b, member.halfThicknessMm));
 				}
-				continue;
 			}
 
 			// A segment hosting doors is its trimmed band in spans: the door spans are blocked faces

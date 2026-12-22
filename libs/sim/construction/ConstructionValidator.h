@@ -35,6 +35,7 @@
 
 #include "ConstructionWorld.h"
 #include "SeamClosure.h"
+#include "WallJoin.h"
 
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
@@ -87,9 +88,13 @@ namespace construction {
 		// Within the clearance of a wall on a foundation it meets at a seam, with no seam closure between them
 		// (SeamClosure.h): only a closable meeting may come that near across a seam.
 		MissesNeighboursWall,
+		// Where the wall joins, a wall there (the new one, one it joins, or a piece either is split into) is no longer
+		// than its corners and junctions cut from it, so none of the walls joined to it could be drawn.
+		WallTooShortToJoin,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
-		OpeningSegmentInvalid,	// target segment is missing, or its wall graph cannot be resolved (openingRange)
+		OpeningSegmentInvalid,	// target segment is missing
+		OpeningWallUnresolved,	// a wall in the target's wall graph is too short for its corners, so the graph has no bands (openingRange)
 		OpeningTypeInvalid,		// opening type name is not a known opening type
 		OpeningMaterialInvalid, // opening material name is not a known material
 		OpeningThicknessInvalid, // opening thickness preset name is not a known opening thickness
@@ -319,8 +324,8 @@ namespace construction {
 
 		// Every rule for a segment a->b but the two a chain takes whole, the clearance and the seam
 		// rule: length, host containment, off any part being removed, X-crossing against existing wall centerlines,
-		// overlap against existing wall footprints, and the openings' clearance. Two walls that join (WallJoin.h)
-		// legitimately touch and are exempt from the overlap check. The per-segment commit gate of a chain.
+		// overlap against existing wall footprints, room for the joins it makes, and the openings' clearance. Two walls
+		// that join (WallJoin.h) legitimately touch and are exempt from the overlap check. The per-segment commit gate of a chain.
 		[[nodiscard]] ValidationResult
 		validateWallSpan(geometry::Vec2i64 a, geometry::Vec2i64 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
@@ -423,6 +428,17 @@ namespace construction {
 		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
 
 	  private:
+		// Whether every wall joined to the span a->b, itself included, is still longer than its corners and junctions
+		// cut from it once the span is committed (wallGraphResolves). `contacts` are the span's with the world's walls.
+		// A graph already unresolved as it stands is not this span's doing, and passes.
+		[[nodiscard]] bool joinsHaveRoom(
+			const geometry::Vec2i64&		a,
+			const geometry::Vec2i64&		b,
+			const assets::ThicknessPreset&	thickness,
+			FoundationId					host,
+			const std::vector<WallContact>& contacts
+		) const;
+
 		// Shared ring-shape checks (spacing, angle, simplicity, clearance) over a
 		// quantized ring. `closed` selects whether the implicit closing edge and
 		// the wrap-around corner/spacing are included.
