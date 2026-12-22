@@ -107,8 +107,8 @@ namespace world {
 		bool contains(ChunkCoordinate chunk) const;
 
 		// The same place on the other sheet, and the turn there (section 2.4): from the main sheet the cap of the point's
-		// own side of the equator, from a cap the main sheet. Each point goes by itself, to within 1 nm on the
-		// smallest planet, 3 on Earth, and 20 on the largest.
+		// own side of the equator, from a cap the main sheet. Each point goes by itself, to within about 1 nm on
+		// the smallest planet, 3 on Earth, and 20 on the largest.
 		// The answer can lie past that sheet's edge, in home form, but no more than homeReachNanometers past it: a place
 		// farther from the line is refused, asserted and in a release build answered with itself.
 		Crossing across(WorldPoint point) const;
@@ -118,7 +118,8 @@ namespace world {
 		// its sheet's edge.
 		WorldPoint native(WorldPoint point) const;
 		// How a mover moves: the offset added, in the axes of the point's sheet, and the result made native, with the turn
-		// its directions take, zero unless it changed sheet.
+		// its directions take, zero unless it changed sheet. The sum stops homeReachNanometers past the sheet's extent on
+		// each axis, before it is made native, so an offset that would go farther lands short.
 		Crossing step(WorldPoint point, glm::dvec2 offsetMeters) const;
 		// The turn from axes with north up and east right at the point to its sheet's own: none on the main sheet. At a
 		// pole, longitude 0's.

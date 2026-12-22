@@ -89,7 +89,7 @@ namespace {
 	// worked out to 80 digits; the south cap's is its mirror in y. Then how far off that `across`
 	// answers, on each cap. These are samples, not bounds. A double's step grows
 	// with the size of the number, so the error grows with the planet: over tens of thousands of random places the worst
-	// either way is 1 nm at the smallest, 2.4 nm at Earth, and 20 nm at the largest.
+	// either way is about 1 nm at the smallest, 2.4 nm at Earth, and 20 nm at the largest.
 	struct Known {
 		std::int64_t x;
 		std::int64_t pastLine;
