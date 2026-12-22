@@ -19,6 +19,7 @@
 #include "components/Transform.h"
 #include "components/WildAnimal.h"
 
+#include <math/DeterministicMath.h>
 #include <random/SplitMix64.h>
 
 #include <algorithm>
@@ -100,7 +101,7 @@ namespace ecs {
 						const double	 angle = spreads[member][0] * 2.0 * std::numbers::pi;
 						const double	 distance = std::sqrt(spreads[member][1]) * kHerdSpreadMeters;
 						const glm::dvec2 inChunk = glm::clamp(
-							centre + glm::dvec2(std::cos(angle), std::sin(angle)) * distance, glm::dvec2(0.0),
+							centre + glm::dvec2(foundation::det_math::cos(angle), foundation::det_math::sin(angle)) * distance, glm::dvec2(0.0),
 							glm::dvec2(static_cast<double>(world::kChunkWorldSize) - 0.001)
 						);
 						const world::WorldPoint point(chunk, inChunk);
