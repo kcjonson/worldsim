@@ -21,7 +21,7 @@ namespace assets {
 		};
 		const FigureChannels		   channels = evaluateClip(figure, clip, 0.0F, body.girth);
 		const FigurePose			   pose = poseFigure(figure, body, clip, channels, pins, 0.0F);
-		const std::vector<DressedBone> dressed = dressFigure(figure, outfit, body.parameters.skin, figure.detailLevels[level]);
+		const std::vector<DressedBone> dressed = dressFigure(figure, outfit, body.parameters.skin, figure.detailLevels[level], clip.lying);
 
 		CoverSleeper sleeper{
 			.hips = pose.joints[kRootJoint],
@@ -53,10 +53,7 @@ namespace assets {
 					spec.roundEnd = def.roundEnd;
 				}
 			}
-			float worn = 0.0F;
-			for (const PartLayer& layer : dressed[span.bone].layers) {
-				worn = std::max({worn, layer.standOff.start, layer.standOff.end});
-			}
+			const float worn = dressed[span.bone].wornBetween(0.0F, 1.0F);
 			const LoftGeometry geometry = loftGeometry(spec, 0.0F, 1.0F, {.from = 0.0F, .to = 1.0F, .start = worn, .end = worn}, detail);
 			for (size_t ring = 0; ring < geometry.rings.size(); ++ring) {
 				CoverSection& section = part.sections.emplace_back();

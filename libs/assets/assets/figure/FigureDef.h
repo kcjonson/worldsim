@@ -415,6 +415,64 @@ namespace assets {
 		std::vector<GarmentDecalDef> decals;
 	};
 
+	/// A piece that hangs from a joint over both of the limbs mounted there: a coat's skirt.
+	struct GarmentHangDef {
+		std::string					 from; ///< the figure's root joint
+		float						 hem = 1.0F; ///< where it ends, in lengths of the limb's first bone; past 1 it runs on down the second
+		float						 standOff = 0.0F;
+		float						 flare = 1.0F; ///< how much wider the hem is than the limbs it holds
+		size_t						 color = 0;
+		float						 lod = 0.0F;
+		std::vector<GarmentDecalDef> decals; ///< by fraction along the hang and bearing round it
+	};
+
+	/// An ellipsoid at a bone's start joint: a pauldron.
+	struct GarmentCapDef {
+		std::string bone;
+		glm::vec3	radii{0.0F}; ///< across, front, up
+		glm::vec3	shift{0.0F}; ///< out to the side, front, up
+		size_t		color = 0;
+		float		lod = 0.0F;
+	};
+
+	/// A box-like loft on the back of a trunk bone.
+	struct GarmentPackDef {
+		std::string bone;
+		float		from = 0.0F;
+		float		to = 1.0F;
+		float		halfWidth = 0.0F;
+		float		halfDepth = 0.0F;
+		size_t		color = 0;
+		size_t		trim = 0;		///< its end cap, ring, and the line down its back
+		float		lod = 0.0F;
+		float		trimLod = 0.0F; ///< the ring and the line
+	};
+
+	/// Marks drawn over whatever a bone's part shows: a pack's straps over a shirt.
+	struct GarmentShellDef {
+		std::string					 bone;
+		float						 from = 0.0F;
+		float						 to = 1.0F;
+		float						 standOff = 0.0F;
+		float						 lod = 0.0F;
+		std::vector<GarmentDecalDef> decals;
+	};
+
+	/// A helmet: the head's cover in this garment's colour along one of the figure's hair edges, in place of the hair's.
+	struct GarmentCoverDef {
+		std::string edge;		  ///< a hair edge's name
+		float		scale = 1.0F; ///< the head's ellipsoid under it, times this
+		size_t		color = 0;
+		size_t		trim = 0;
+		float		lod = 0.0F;
+		bool		edgeLine = false; ///< <edgeLine>: the rim along its edge, with a trim line on it
+		float		edgeLineLod = 0.0F;
+		bool		ridge = false; ///< <ridge>: from the brow over the crown to the nape
+		float		ridgeLod = 0.0F;
+		bool		nasal = false; ///< <nasal>: a bar down from the edge over the nose
+		float		nasalLod = 0.0F;
+	};
+
 	struct GarmentColorDef {
 		std::string	 name;
 		cedar::Color value;
@@ -424,6 +482,14 @@ namespace assets {
 		std::string					 fits; ///< the figure def it is cut for
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
+		std::vector<GarmentHangDef>	 hangs;
+		std::vector<GarmentCapDef>	 caps;
+		std::vector<GarmentPackDef>	 packs;
+		std::vector<GarmentShellDef> shells;
+		std::optional<GarmentCoverDef> cover;
+
+		/// Whether it stays on a figure that lies down: a pack is put by, since its wearer would lie on it.
+		[[nodiscard]] bool wornLying() const { return packs.empty(); }
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
 			for (size_t index = 0; index < colors.size(); ++index) {
@@ -444,6 +510,27 @@ namespace assets {
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;
+	};
+
+	/// One of the outfits a figure may start in, and how often against the others.
+	struct WardrobeStartDef {
+		std::string outfit;
+		float		weight = 1.0F;
+	};
+
+	/// The colours one of a garment's colours is drawn from when a figure is dressed at its start.
+	struct WardrobeDyeDef {
+		std::string				  garment;
+		std::string				  color; ///< the colour of the garment that is dyed
+		std::string				  shade; ///< another of its colours, set to the dye times `shadeFactor`; empty for none
+		float					  shadeFactor = 1.0F;
+		std::vector<cedar::Color> values;
+	};
+
+	/// What a figure is dressed from when it is made (<wardrobe>): empty for a figure that always starts in its first outfit.
+	struct WardrobeDef {
+		std::vector<WardrobeStartDef> starts;
+		std::vector<WardrobeDyeDef>	  dyes;
 	};
 
 	// ─── The figure ──────────────────────────────────────────────────────────────────────────────────────
@@ -469,6 +556,7 @@ namespace assets {
 		HairDef				   hair;
 		float				   shade = 1.0F; ///< a lofted part's shaded tone, of its colour
 		std::vector<OutfitDef> outfits;
+		WardrobeDef			   wardrobe;
 
 		[[nodiscard]] const ClipDef* clip(std::string_view name) const {
 			for (const ClipDef& candidate : clips) {

@@ -7,8 +7,12 @@
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigureLoft.h"
 
+#include <cedar/graphics/Color.h>
+
 #include <memory>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace assets {
@@ -22,6 +26,10 @@ namespace assets {
 		std::vector<std::shared_ptr<const GarmentDef>> garments; ///< kept for `outfit`, which points into them
 		std::vector<FigureWorn>						   outfit;	 ///< innermost first
 	};
+
+	/// Puts `garment` on `look` over what it wears, in `colors` when they are as many as the garment's own, else in its
+	/// own. A name that is no garment def is left off.
+	void wearGarment(FigureLook& look, const AssetRegistry& registry, std::string_view garment, std::span<const cedar::Color> colors);
 
 	/// A figure def's look: its base body in its first outfit. A garment def's: the figure it fits, wearing it and
 	/// nothing else. None for any other def, and for a garment whose figure is not loaded.

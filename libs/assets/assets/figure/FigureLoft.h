@@ -86,13 +86,13 @@ namespace assets {
 	/// `garment` as `wear` wears it.
 	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear);
 
-	/// One layer on a bone's part: the bare body (no piece), or a garment's piece.
+	/// One layer on a bone's part: the bare body (no garment), a garment's piece, or a shell, which shows only its marks.
 	struct PartLayer {
-		StandOff			   standOff;
-		cedar::Color		   color;
-		int					   rank = 0;
-		const FigureWorn*	   worn = nullptr;
-		const GarmentPieceDef* piece = nullptr;
+		StandOff							standOff;
+		cedar::Color						color;
+		int									rank = 0;
+		const FigureWorn*					worn = nullptr;
+		const std::vector<GarmentDecalDef>* decals = nullptr;
 	};
 
 	/// A stretch of a bone and the layer that shows on it.
@@ -105,11 +105,16 @@ namespace assets {
 	struct DressedBone {
 		std::vector<PartLayer>	 layers; ///< the bare body first
 		std::vector<PartStretch> stretches; ///< in order along the bone
+		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
+		std::vector<PartLayer> shells;
+
+		/// The largest stand-off any layer has between two fractions of the bone; 0 on the bare body.
+		[[nodiscard]] float wornBetween(float from, float to) const;
 	};
 
 	/// Every bone's layers and visible stretches under `outfit` (innermost garment first), with the pieces a level of
-	/// `pixelsPerMeter` draws.
+	/// `pixelsPerMeter` draws. A `lying` figure wears only the garments that stay on lying down (GarmentDef::wornLying).
 	[[nodiscard]] std::vector<DressedBone>
-	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter);
+	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, bool lying);
 
 } // namespace assets

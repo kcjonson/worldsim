@@ -11,11 +11,51 @@
                     lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
     </figure>
     <detailLevels>4, 8, 24, 48, 96</detailLevels>
+    <!-- The starting outfits, each its garments innermost first: a later garment stands outside an earlier one
+         wherever they share a bone. The first is what a figure nothing dressed wears. A colonist is given one of the
+         <wardrobe>'s at landing, by its weight, his shirt and trousers in a colour drawn from its lists. -->
     <outfit name="Settler">
       <wear garment="Shirt"/>
       <wear garment="Trousers"/>
       <wear garment="Shoes"/>
     </outfit>
+    <outfit name="Underclothes">
+      <wear garment="Underclothes"/>
+    </outfit>
+    <outfit name="Coat">
+      <wear garment="Shirt"/>
+      <wear garment="Trousers"/>
+      <wear garment="Boots"/>
+      <wear garment="LongCoat"/>
+    </outfit>
+    <outfit name="Jacket">
+      <wear garment="Shirt"/>
+      <wear garment="Trousers"/>
+      <wear garment="Boots"/>
+      <wear garment="PaddedJacket"/>
+    </outfit>
+    <outfit name="Guard">
+      <wear garment="Shirt"><color name="main" value="#7B6A55"/><color name="trim" value="#57493A"/></wear>
+      <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+      <wear garment="Boots"/>
+      <wear garment="Breastplate"/>
+      <wear garment="Helmet"/>
+    </outfit>
+    <outfit name="Traveller">
+      <wear garment="Trousers"><color name="main" value="#6F6048"/></wear>
+      <wear garment="Shirt"><color name="main" value="#B9B08F"/><color name="trim" value="#857D62"/></wear>
+      <wear garment="Boots"/>
+      <wear garment="Backpack"/>
+    </outfit>
+    <wardrobe>
+      <start outfit="Settler" weight="5"/>
+      <start outfit="Coat" weight="2"/>
+      <start outfit="Jacket" weight="2"/>
+      <start outfit="Traveller" weight="1"/>
+      <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62"
+           values="#C8623F #5F8291 #B9A04A #7D5A8A #4F7A55 #B9B08F #8C3F3F #3F6A8C"/>
+      <dye garment="Trousers" color="main" values="#465068 #6F6048 #4A443C #59523F"/>
+    </wardrobe>
     <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. A
          behavior brings its needs (assets/config/behaviors). A <moodCost> is the most mood a need takes off, at
          its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. walkSpeed is

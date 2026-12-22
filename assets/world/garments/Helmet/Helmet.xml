@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Helmet - a steel cap with a ridge over the crown and a bar down the nose. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Helmet</defName>
+    <label>Helmet</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#9AA4AC"/>
+      <color name="trim" value="#6A737B"/>
+      <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->
+      <cover edge="helmet" scale="1.07">
+        <edgeLine lod="24"/>
+        <ridge lod="48"/>
+        <nasal lod="24"/>
+      </cover>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

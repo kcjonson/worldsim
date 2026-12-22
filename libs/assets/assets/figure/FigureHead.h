@@ -68,6 +68,18 @@ namespace assets {
 		std::vector<HeadLump>  lumps;
 	};
 
+	/// A helmet on the head (a garment's <cover>), with the lines the level draws: the head's cover is the helmet's, in
+	/// its colour along its edge, and the hair and ears under it are not drawn.
+	struct HeadHelmet {
+		const HairEdgeDef* edge = nullptr;
+		float			   scale = 1.0F; ///< the head's ellipsoid under it, times this
+		cedar::Color	   color;
+		cedar::Color	   trim;
+		bool			   edgeLine = false;
+		bool			   ridge = false;
+		bool			   nasal = false;
+	};
+
 	struct HeadArgs {
 		const FigureDef&	 figure;
 		const FigureBody&	 body;
@@ -79,6 +91,7 @@ namespace assets {
 		float				 pixelsPerMeter = 0.0F; ///< the detail level's density: what its lod tags are read against
 		int					 coverColumns = 60;
 		int					 coverRows = 3;
+		const HeadHelmet*	 helmet = nullptr; ///< null for a bare head
 	};
 
 	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);

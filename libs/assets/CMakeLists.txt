@@ -23,6 +23,7 @@ add_library(assets
     assets/ViewConfig.cpp
     assets/figure/FigureBody.cpp
     assets/figure/FigureCover.cpp
+    assets/figure/FigureGarments.cpp
     assets/figure/FigureHead.cpp
     assets/figure/FigureLoader.cpp
     assets/figure/FigureLoft.cpp
