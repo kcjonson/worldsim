@@ -406,9 +406,9 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 // A 0.15 m Light stub off a Standard wall at 60 degrees: the acute corner's trims overrun
 // the stub, so the offsetter rejects the two. A third wall at 55 degrees splits that
 // corner and the three resolve. With the third wall a blueprint the drawn graph is
-// accepted but nav's built graph is rejected, so there is no built corner to measure from
-// and no door goes on the Standard wall until the third wall is built.
-TEST_F(OpeningRangeTest, NoRangeWhileNavsBuiltGraphIsRejected) {
+// accepted but nav's built graph is rejected; nav cuts its doors from the untrimmed bands
+// then, so the drawn trims are the range, the same as once the third wall is built.
+TEST_F(OpeningRangeTest, TheDrawnTrimsAreTheRangeWhileNavsBuiltGraphIsRejected) {
 	const Vec2i64 corner{0, 0};
 	const auto	  rangeOnLongWall = [&](std::optional<FoundationState> thirdState) {
 		   ConstructionWorld world;
@@ -430,8 +430,11 @@ TEST_F(OpeningRangeTest, NoRangeWhileNavsBuiltGraphIsRejected) {
 	ASSERT_TRUE(resolves(true));
 
 	EXPECT_FALSE(rangeOnLongWall(std::nullopt).has_value());
-	EXPECT_FALSE(rangeOnLongWall(FoundationState::Blueprint).has_value());
+	const std::optional<OpeningRange> thirdDrawn = rangeOnLongWall(FoundationState::Blueprint);
 	const std::optional<OpeningRange> thirdBuilt = rangeOnLongWall(FoundationState::Built);
+	ASSERT_TRUE(thirdDrawn.has_value());
 	ASSERT_TRUE(thirdBuilt.has_value());
 	EXPECT_TRUE(thirdBuilt->fits());
+	EXPECT_EQ(thirdDrawn->minT, thirdBuilt->minT);
+	EXPECT_EQ(thirdDrawn->maxT, thirdBuilt->maxT);
 }

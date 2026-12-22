@@ -131,7 +131,8 @@ namespace construction {
 		}
 
 		// The trims of `wall`'s band at its v0 and v1 ends that openingRange measures from
-		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in the frame at its v0.
+		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, or the drawn graph's alone where
+		// nav's is rejected, worked in the frame at its v0.
 		std::optional<Trims> openingTrims(const WallIndex& index, const WallSegment& wall) {
 			const Vertex* v0 = index.vertex(wall.v0);
 			if (v0 == nullptr) {
@@ -149,7 +150,7 @@ namespace construction {
 			}
 			const std::optional<Trims> builtTrims = firstWallTrims(wallGraph(index, frame, wall, *own, true).walls);
 			if (!builtTrims) {
-				return std::nullopt;
+				return drawnTrims;
 			}
 			return Trims{std::max(drawnTrims->first, builtTrims->first), std::max(drawnTrims->second, builtTrims->second)};
 		}

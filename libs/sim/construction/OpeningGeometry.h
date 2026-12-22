@@ -61,10 +61,11 @@ namespace construction {
 	/// graph, so a blueprint can shrink a built wall's drawn trim below nav's. An unbuilt
 	/// segment counts as built in nav's graph, the graph nav will cut its doors from once
 	/// it is. When every other wall in the graph is built the two are one graph, resolved
-	/// once. A segment with no thickness preset has no band and no trims. Empty when the
-	/// segment or one of its vertices is missing, it has zero length, or the offsetter
-	/// rejects either graph: the renderer draws a rejected graph as bare centerlines, so
-	/// there is no corner to measure from.
+	/// once. Where the offsetter rejects nav's graph alone, nav cuts the door from the
+	/// untrimmed band, so the drawn trims are the range's. A segment with no thickness preset
+	/// has no band and no trims. Empty when the segment or one of its vertices is missing, it
+	/// has zero length, or the offsetter rejects the drawn graph: the renderer draws that as
+	/// bare centerlines, so there is no corner to measure from.
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
 
