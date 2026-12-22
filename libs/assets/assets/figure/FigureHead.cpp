@@ -186,8 +186,8 @@ namespace assets {
 		}
 		const cedar::Color beardColor = beard != nullptr ? mixed(skin, hair, beard->hairShare) : skin;
 		if (beard != nullptr) {
-			// Columns round the jaw from one cheek to the other, as the cover's are round the skull: a quad is drawn by
-			// where its own middle faces, so the band holds at any turn.
+			// Columns round the jaw from one cheek to the other, as the cover's are round the skull: a quad is cut where
+			// the head turns away, so the band ends on the head's seen edge at any turn.
 			HeadPaint& band = head.paint.emplace_back();
 			band.kind = HeadPaintKind::Quads;
 			band.color = beardColor;

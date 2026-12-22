@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace assets {
 	struct UseCover;
@@ -50,6 +51,10 @@ namespace ecs {
 
 	/// The furthest ahead a hand rests on a surface.
 	inline constexpr float kHandReachMeters = 0.46F;
+
+	/// How far ahead hands rest on the surface `outline` for someone at `standing` facing along `ahead` (unit), both
+	/// in the item's frame: a little short of its far edge, and no further than kHandReachMeters.
+	[[nodiscard]] float handForwardMeters(const std::vector<glm::vec2>& outline, glm::vec2 standing, glm::vec2 ahead);
 
 	/// The pose of `entity`: none unless it runs an action where its task's walk ended. At an installed item whose
 	/// definition has a <usePose>, the item's; otherwise the action's motion, turned toward what it works on.

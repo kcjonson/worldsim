@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <initializer_list>
 #include <optional>
 #include <set>
@@ -424,10 +425,33 @@ namespace assets {
 				.chest = readBodyRange(node, "chest", false, problems),
 				.head = readBodyRange(node, "head", false, problems),
 			};
-			if (!(ranges.height.least() > 0.0F) || !(ranges.head.least() > 0.0F) || !(ranges.legs.least() > 0.0F) || !(ranges.legs.most() < 1.0F)) {
+			if (!(ranges.least(ranges.height) > 0.0F) || !(ranges.least(ranges.head) > 0.0F) || !(ranges.least(ranges.legs) > 0.0F) || !(ranges.most(ranges.legs) < 1.0F)) {
 				problems.add("<ranges>: <height> and <head> stay above 0, and <legs> is a share between 0 and 1");
 			}
 			return ranges;
+		}
+
+		/// The base body is one the ranges could roll.
+		void checkBaseInRanges(const BodyParameters& base, const BodyRanges& ranges, Problems& problems) {
+			struct Held {
+				const char*		 name;
+				float			 value;
+				const BodyRange& range;
+			};
+			const Held held[] = {
+				{"height", base.height, ranges.height}, {"legs", base.legs, ranges.legs},		{"shoulders", base.shoulders, ranges.shoulders},
+				{"hips", base.hips, ranges.hips},		{"girth", base.girth, ranges.girth},	{"muscle", base.muscle, ranges.muscle},
+				{"chest", base.chest, ranges.chest},	{"head", base.head, ranges.head},
+			};
+			// A range's end as it is written is inside it, whatever the last bit of the float it reads as.
+			constexpr float kEndSlack = 1.0e-5F;
+			for (const Held& number : held) {
+				const float least = ranges.least(number.range);
+				const float most = ranges.most(number.range);
+				if (number.value < least - kEndSlack || number.value > most + kEndSlack) {
+					problems.add(std::format("<base>: '{}' is {:g}, and <ranges> rolls it from {:g} to {:g}", number.name, number.value, least, most));
+				}
+			}
 		}
 
 		std::vector<cedar::Color> readPalette(pugi::xml_node body, std::string_view name, Problems& problems) {
@@ -594,6 +618,7 @@ namespace assets {
 				}
 			}
 
+			const size_t problemsBefore = problems.count;
 			if (const pugi::xml_node base = root.child("base")) {
 				body.base = readBaseBody(base, problems);
 			} else {
@@ -603,6 +628,9 @@ namespace assets {
 				body.ranges = readBodyRanges(ranges, problems);
 			} else {
 				problems.add("<Body> has a <ranges>, what a body is rolled from");
+			}
+			if (problems.count == problemsBefore) {
+				checkBaseInRanges(body.base, body.ranges, problems);
 			}
 			for (const pugi::xml_node palette : root.children("palette")) {
 				const std::string_view name = palette.attribute("name").value();

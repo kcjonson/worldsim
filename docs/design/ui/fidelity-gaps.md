@@ -154,7 +154,7 @@ High:
 - Tabs: spec order Bio / Needs / Skills / Social / Gear / Log. Rename Health →
   Needs (Mood Meter + need rows); add Skills + Log; decide the fate of the non-spec
   Memory/Tasks debug tabs.
-- Gear tab: rebuild as the 3-column paperdoll (worn slots / silhouette / back-belt)
+- Gear tab: rebuild as the 3-column paperdoll (worn slots / the colonist's own figure / back-belt)
   + Field Pack (weight readout + Meter + stack rows) + Tool Belt grid + carry Meter.
 
 Med/Low: footer button row (Close/Work Priorities/Draft); title 14 → 18; content

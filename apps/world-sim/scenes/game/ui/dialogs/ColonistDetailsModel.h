@@ -76,8 +76,8 @@ namespace world_sim {
 		/// Extract Social tab data (placeholder for now)
 		void extractSocialData();
 
-		/// Extract Gear tab data
-		void extractGearData(const ecs::World& world, ecs::EntityID colonistId);
+		/// Extract Gear tab data. True when his figure, his body, or what he wears changed: those are copied only then.
+		[[nodiscard]] bool extractGearData(const ecs::World& world, ecs::EntityID colonistId);
 
 		/// Extract Memory tab data
 		void extractMemoryData(const ecs::World& world, ecs::EntityID colonistId);

@@ -190,6 +190,20 @@ namespace asset_manager {
 			return;
 		}
 
+		if (def->figure != nullptr) {
+			sitka::Ref<FigurePreview> figure = content.addChild<FigurePreview>({
+				.minSize = {sitka::kAuto, 0.0F},
+				.layout = {.flexGrow = 1.0F},
+				.defName = defName,
+				.state = figureState,
+				.factsWidth = kInfoWidth,
+				.onChange = [this](const FigurePreviewState& state) { figureState = state; },
+			});
+			issues(figure.get()->factsColumn());
+			definitionWell(figure.get()->factsColumn(), false);
+			return;
+		}
+
 		if (ground) {
 			content.addChild<sitka::SegmentedControl>({
 				.id = "am_ground_mode",
@@ -255,16 +269,8 @@ namespace asset_manager {
 		if (!procedural && !ground) {
 			// A def with a motion picks which clip plays. A clip written again for one side ("work_left" beside
 			// "work") is the same pick: the preview plays the one for the side the def is drawn from.
-			// A skeleton figure's clips are its own, one name each: there are no sides.
-			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
-			const bool					   figure = def != nullptr && def->figure != nullptr;
-			std::string&				   shownClip = figure ? figureClipPick : clipPick;
-			std::vector<std::string>	   clips;
-			if (figure) {
-				for (const assets::ClipDef& clip : def->figure->clips) {
-					clips.push_back(clip.name);
-				}
-			} else if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
+			std::vector<std::string> clips;
+			if (const assets::MotionDef* motion = assets::AssetRegistry::Get().getMotion(defName)) {
 				for (const assets::MotionClip& clip : motion->clips) {
 					const std::size_t side = clip.name.rfind('_');
 					if (side == std::string::npos || motion->findClip(std::string_view(clip.name).substr(0, side)) == nullptr) {
@@ -273,7 +279,7 @@ namespace asset_manager {
 				}
 			}
 			if (clips.size() > 1) {
-				const auto picked = std::ranges::find(clips, shownClip);
+				const auto picked = std::ranges::find(clips, clipPick);
 				column.addChild<sitka::SegmentedControl>({
 					.id = "am_motion_clip",
 					.layout = kHug,
@@ -281,18 +287,17 @@ namespace asset_manager {
 					.selected = picked == clips.end() ? 0 : static_cast<int>(picked - clips.begin()),
 					.controlSize = sitka::ControlSize::Sm,
 					.onChange =
-						[this, clips, figure](int index) {
-							std::string& shownClip = figure ? figureClipPick : clipPick;
-							shownClip = clips[static_cast<std::size_t>(index)];
+						[this, clips](int index) {
+							clipPick = clips[static_cast<std::size_t>(index)];
 							if (AssetThumbnail* thumb = variants[0].get()) {
-								thumb->setClip(shownClip);
+								thumb->setClip(clipPick);
 							}
 						},
 				});
 			}
 			cell(column, 0);
 			if (AssetThumbnail* thumb = variants[0].get()) {
-				thumb->setClip(clips.empty() || std::ranges::find(clips, shownClip) != clips.end() ? shownClip : clips.front());
+				thumb->setClip(clips.empty() || std::ranges::find(clips, clipPick) != clips.end() ? clipPick : clips.front());
 			}
 		} else {
 			column.addChild<sitka::Button>({.layout = kHug, .label = "Randomize", .controlSize = sitka::ControlSize::Sm, .onPress = [this] {
@@ -320,7 +325,6 @@ namespace asset_manager {
 	// The asset's facts, its validation issues, and its source XML.
 	void AssetDetailView::info(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition&		   def = *assets::AssetRegistry::Get().getDefinition(defName);
-		const sitka::Theme&					   palette = getContext()->getTheme();
 
 		std::string meta;
 		if (!def.label.empty()) {
@@ -345,7 +349,11 @@ namespace asset_manager {
 			meta += "\ngroups  " + groups;
 		}
 		column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = meta, .wrap = true});
+		issues(column);
+		definitionWell(column, true);
+	}
 
+	void AssetDetailView::issues(sitka::Ref<sitka::Component> column) {
 		std::string warnings;
 		bool		anyError = false;
 		for (const auto& issue : assets::AssetRegistry::Get().getValidationReport().issues) {
@@ -364,12 +372,11 @@ namespace asset_manager {
 			const sitka::ColorToken tone = anyError ? theme::tokens::theme::color::statusCrit : theme::tokens::theme::color::statusWarn;
 			column.addChild<sitka::Text>(
 				{.layout = kKeepHeight,
-				 .style = sitka::styles::text::body.extend({.color = palette.get(tone)}),
+				 .style = sitka::styles::text::body.extend({.color = getContext()->getTheme().get(tone)}),
 				 .text = warnings,
 				 .wrap = true}
 			);
 		}
-		definitionWell(column, true);
 	}
 
 	// The def's source XML in a well that scrolls, filling the column's height, or at its full height in a

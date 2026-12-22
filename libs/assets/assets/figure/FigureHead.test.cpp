@@ -258,6 +258,49 @@ TEST_F(FigureHeadTest, APartedStylesEdgeIsLowerOnOneSide) {
 	EXPECT_NEAR(lowestCover(even, true), lowestCover(even, false), 1.0e-4F);
 }
 
+// A cover reaches the edge of the head he is seen by: no scalp shows between its last quads and the rim.
+TEST_F(FigureHeadTest, ACoverReachesTheSeenEdgeOfTheHead) {
+	for (const HairStyleDef& style : human->figure->hair.styles) {
+		const FigureBody body = person(style.name, Beard::None);
+		if (!style.edge.has_value()) {
+			continue;
+		}
+		const FigureMesh built = build(body, {}, 0.0F, 96.0F);
+		const auto		 isSkin = [&](cedar::Color color) {
+			  const cedar::Color skin = human->figure->body.base.skin;
+			  return std::abs(color.r - skin.r) < 1.0e-3F && std::abs(color.g - skin.g) < 1.0e-3F && std::abs(color.b - skin.b) < 1.0e-3F;
+		};
+		float top = std::numeric_limits<float>::max();
+		for (size_t vertex = 0; vertex < built.mesh.vertices.size(); ++vertex) {
+			if (isSkin(built.mesh.colors[vertex])) {
+				top = std::min(top, built.mesh.vertices[vertex].y);
+			}
+		}
+		// A step to the side of a middle part's line, down from the rim.
+		for (const float below : {0.02F, 0.025F, 0.03F}) {
+			const glm::vec2 point{0.02F, top + below};
+			cedar::Color	painted;
+			for (size_t index = 0; index + 2 < built.mesh.indices.size(); index += 3) {
+				const auto corner = [&](size_t which) {
+					const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[index + which]];
+					return glm::vec2{vertex.x, vertex.y};
+				};
+				const auto side = [&](glm::vec2 from, glm::vec2 to) {
+					return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x);
+				};
+				const float first = side(corner(0), corner(1));
+				const float second = side(corner(1), corner(2));
+				const float third = side(corner(2), corner(0));
+				const bool	within = (first >= 0.0F && second >= 0.0F && third >= 0.0F) || (first <= 0.0F && second <= 0.0F && third <= 0.0F);
+				if (within && built.mesh.colors[built.mesh.indices[index]].a >= 1.0F) {
+					painted = built.mesh.colors[built.mesh.indices[index]];
+				}
+			}
+			EXPECT_FALSE(isSkin(painted)) << style.name << ", " << below << " m under the top of the head";
+		}
+	}
+}
+
 // Section 5.8: a fall has explicit rules against the trunk, the arms, and a pack, and none of them may chase another
 // round: every style with a fall, in every outfit on the ends of the body, standing, walking, asleep, and seated.
 TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {

@@ -8,6 +8,9 @@
 // asset's facts, its validation issues, and its source XML in a scrolling well. A ground def also gets a
 // Vectors / Bake switch; Bake swaps both columns for its GroundBakeView.
 //
+// A skeleton figure def shows its FigurePreview in place of both columns, its validation issues and source XML under
+// the figure's own facts.
+//
 // A parts def (rotatable-placed-items.md, section 16) shows its item view at a turn instead: step buttons, a
 // degrees entry, and Left / Right (Alt for 1 degree) once the preview has focus; overlay toggles that are the
 // legend; a level picker; and a sheet of the item every 15 degrees, a click on one turning the large view to it.
@@ -16,6 +19,7 @@
 // metres and its proportion check, and the validation issues by part.
 
 #include "AssetThumbnail.h"
+#include "FigurePreview.h"
 #include "PartsListView.h"
 #include "PartsPreview.h"
 
@@ -64,6 +68,7 @@ namespace asset_manager {
 		void info(sitka::Ref<sitka::Component> column);
 		void partsPreview(sitka::Ref<sitka::Component> column);
 		void partsInfo(sitka::Ref<sitka::Component> column);
+		void issues(sitka::Ref<sitka::Component> column);
 		void definitionWell(sitka::Ref<sitka::Component> column, bool fill);
 		void applyOverlays();
 		void applyMarked();
@@ -81,7 +86,7 @@ namespace asset_manager {
 		bool										   ground = false;
 		bool										   bakeMode = false; // kept across selections
 		std::string									   clipPick = "walk"; // the motion clip the preview plays, kept across selections
-		std::string									   figureClipPick = "stand"; // the same for a skeleton figure, which opens standing
+		FigurePreviewState							   figureState; // a skeleton figure's, kept across selections and reloads
 		std::string									   markPick; // the mark the preview is drawn with (AssetMarks.h), empty: unmarked
 		uint32_t									   variantBase = 1U;
 		sitka::Ref<sitka::Component>						   content;
