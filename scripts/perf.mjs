@@ -542,6 +542,13 @@ function benchTargets(text) {
 	return targets;
 }
 
+// A benchmark that errored fails the command, after everything else it measured has been written and reported
+function failOnBenchErrors(errors) {
+	if (errors.length === 0) return;
+	progress(`benchmarks errored: ${[...new Set(errors.map((entry) => entry.name))].join(', ')}`);
+	process.exitCode = 1;
+}
+
 // A session's own --exe run repeats as the nightly does, by the target its file name carries
 const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')] ?? { repetitions: 1 };
 
@@ -562,7 +569,8 @@ async function bench(options) {
 		fs.mkdirSync(path.dirname(out), { recursive: true });
 		fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
 		if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
-		return { file: out, void: result.void, voidReasons: result.voidReasons };
+		failOnBenchErrors(result.errors);
+		return { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors };
 	}
 
 	const run = nightRun(options, 'bench');
@@ -581,6 +589,7 @@ async function bench(options) {
 		built, items: targets, key: 'target', folder: 'bench',
 		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
+	failOnBenchErrors(result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : [])));
 	return result;
 }
 
@@ -667,6 +676,7 @@ function compare(options) {
 			into[name] = {
 				...summary,
 				skipped: result.skipped,
+				errors: result.errors,
 				moved: result.cells
 					.filter((cell) => cell.regressed || cell.improved)
 					.map((cell) => ({ benchmark: cell.benchmark, baseMs: cell.base, tipMs: cell.tip, share: cell.share, noiseMs: cell.noise, major: cell.major, improved: cell.improved })),
@@ -686,6 +696,7 @@ function compare(options) {
 	if (mdPath) fs.writeFileSync(mdPath, `${markdown.join('\n\n')}\n`);
 	else console.error(markdown.join('\n\n'));
 	const verdict = worstVerdict([...Object.values(views), ...Object.values(benchmarks)].map((entry) => entry.verdict));
+	failOnBenchErrors(Object.values(benchmarks).flatMap((entry) => entry.errors ?? []));
 	return { verdict, markdown: mdPath, views, benchmarks };
 }
 

@@ -11,9 +11,10 @@ const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iterat
 const aggregate = (name, kind, ms) => ({ name: `${name}_${kind}`, run_name: name, run_type: 'aggregate', aggregate_name: kind, real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 5 });
 
 test('one repetition reads the runs themselves', () => {
-	const { benchmarks, skipped } = readReport({ benchmarks: [run('BM_A', 2), run('BM_B', 3, { error_occurred: true })] }, 1);
+	const { benchmarks, skipped, errors } = readReport({ benchmarks: [run('BM_A', 2), run('BM_B', 3, { error_occurred: true })] }, 1);
 	assert.deepEqual(benchmarks.map((entry) => [entry.name, entry.realTimeMs]), [['BM_A', 2]]);
-	assert.deepEqual(skipped, [{ name: 'BM_B', message: '' }]);
+	assert.deepEqual(skipped, []);
+	assert.deepEqual(errors, [{ name: 'BM_B', message: '' }]);
 });
 
 test('repetitions read the median aggregate under the benchmark name', () => {
@@ -22,10 +23,11 @@ test('repetitions read the median aggregate under the benchmark name', () => {
 	assert.deepEqual(benchmarks.map((entry) => [entry.name, entry.realTimeMs]), [['BM_A', 2]]);
 });
 
-test('a failed benchmark is named with its message, never timed', () => {
-	const { benchmarks, skipped } = readReport({ benchmarks: [run('BM_B', 0, { error_occurred: true, error_message: 'no asset definitions' })] }, 1);
+test('a failed benchmark is an error with its message, neither a skip nor a time', () => {
+	const { benchmarks, skipped, errors } = readReport({ benchmarks: [run('BM_B', 0, { error_occurred: true, error_message: 'no asset definitions' })] }, 1);
 	assert.deepEqual(benchmarks, []);
-	assert.deepEqual(skipped, [{ name: 'BM_B', message: 'no asset definitions' }]);
+	assert.deepEqual(skipped, []);
+	assert.deepEqual(errors, [{ name: 'BM_B', message: 'no asset definitions' }]);
 });
 
 test('the arguments carry repetitions and filter only when a target has them', () => {
@@ -81,8 +83,8 @@ test("a snapshot gets the SHA's assets as copies, without planets, and the marke
 
 test('one errored repetition names the benchmark and keeps its median row for compare to drop', () => {
 	const json = { benchmarks: [run('BM_A', 2), run('BM_A', 0, { error_occurred: true, error_message: 'repetition failed' }), run('BM_A', 2), aggregate('BM_A', 'median', 2)] };
-	const { benchmarks, skipped } = readReport(json, 3);
-	assert.deepEqual(skipped, [{ name: 'BM_A', message: 'repetition failed' }]);
+	const { benchmarks, errors } = readReport(json, 3);
+	assert.deepEqual(errors, [{ name: 'BM_A', message: 'repetition failed' }]);
 	assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 });
 
@@ -113,7 +115,8 @@ test('a skipped benchmark is named, never timed', () => {
 	const skip = { skipped: true, skip_message: 'no planet (WORLDSIM_PLANET)', real_time: 0, cpu_time: 0 };
 	for (const repetitions of [1, 3]) {
 		const json = { benchmarks: [run('BM_Real', 0, skip), run('BM_Real', 0, skip), run('BM_A', 2), aggregate('BM_A', 'median', 2)] };
-		const { benchmarks, skipped } = readReport(json, repetitions);
+		const { benchmarks, skipped, errors } = readReport(json, repetitions);
+		assert.deepEqual(errors, []);
 		assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 		assert.deepEqual(skipped, [{ name: 'BM_Real', message: 'no planet (WORLDSIM_PLANET)' }]);
 	}
