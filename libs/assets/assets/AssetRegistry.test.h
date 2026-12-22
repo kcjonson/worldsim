@@ -1,16 +1,11 @@
 #pragma once
 
-// Test helpers that wait for AssetRegistry::beginLoadAsync to finish.
-//
-// There is no deadline. The load runs every Lua generator in the shipped library,
-// which a Debug build on a slow CI runner can stretch well past the old 10 s budget,
-// and that budget couldn't tell a slow runner from a hang. The worker always ends by
-// setting done (a throw terminates the process), so a load that never finishes is a
-// hang, caught by the TIMEOUT on the assets-tests ctest entry. Every kHeartbeat the
-// wait prints how many definitions have loaded, so a timed-out log shows whether the
-// load was still advancing.
+// What tests of the asset registry share: loading the shipped assets and view config so that a fault in them fails
+// the test by name, throwaway asset folders and a view config of the tests' own, the wait for an async load, and
+// how far a mesh reaches past its silhouette.
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetValidator.h"
 #include "assets/ViewConfig.h"
 
 #include <gtest/gtest.h>
@@ -103,6 +98,15 @@ namespace assets {
 		return reach;
 	}
 
+	// Waits for AssetRegistry::beginLoadAsync to finish.
+	//
+	// There is no deadline. The load runs every Lua generator in the shipped library,
+	// which a Debug build on a slow CI runner can stretch well past the old 10 s budget,
+	// and that budget couldn't tell a slow runner from a hang. The worker always ends by
+	// setting done (a throw terminates the process), so a load that never finishes is a
+	// hang, caught by the TIMEOUT on the assets-tests ctest entry. Every kHeartbeat the
+	// wait prints how many definitions have loaded, so a timed-out log shows whether the
+	// load was still advancing.
 	inline void waitForAsyncLoad(const AssetRegistry& reg) {
 		using Clock = std::chrono::steady_clock;
 		constexpr auto kHeartbeat = std::chrono::seconds(30);
@@ -187,12 +191,14 @@ namespace assets {
 		return GameViewConfig::Get().loadFromFile(testConfigFolder(), kViewConfigFile);
 	}
 
-	// Fails with every error of reg's last folder load, each with the file or value it is about.
+	// Fails with every error in reg's report, each as the game's load failure shows it.
 	inline ::testing::AssertionResult loadedClean(const AssetRegistry& reg) {
-		::testing::AssertionResult failure = ::testing::AssertionFailure();
+		const std::filesystem::path assetsRoot = test_support::repoRoot() / "assets";
+		const IssueRoots			roots{.definitions = assetsRoot / "world", .sharedScripts = assetsRoot / "shared" / "scripts"};
+		::testing::AssertionResult	failure = ::testing::AssertionFailure();
 		for (const ValidationIssue& issue : reg.getValidationReport().issues) {
 			if (issue.severity == Severity::Error) {
-				failure << "\n" << issue.defName << " " << issue.field << ": " << issue.message << " [" << issue.context << "]";
+				failure << "\n" << describeIssue(issue, roots);
 			}
 		}
 		if (reg.getValidationReport().hasErrors()) {
@@ -202,7 +208,9 @@ namespace assets {
 	}
 
 	// Loads the shipped library (<root>/assets/world), or the one folder of it named, into reg beside what it holds,
-	// with the shared scripts and the view config. Fails when any of it doesn't load.
+	// with the shared scripts and the view config. Fails when any of it doesn't load. A folder has to stand alone, since
+	// a def it refers to in another one is an error, and must not be loaded already: only new definitions count, so a
+	// second load fails with "no definitions loaded". A script the load doesn't run is only checked to be there.
 	inline ::testing::AssertionResult loadShipped(AssetRegistry& reg, const std::filesystem::path& folder = {}) {
 		const std::filesystem::path root = test_support::repoRoot();
 		const std::filesystem::path world = root / "assets" / "world";

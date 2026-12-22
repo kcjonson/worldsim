@@ -4,6 +4,7 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/MoodConfig.h"
 #include "assets/WorkConfig.h"
 #include "assets/figure/Figure.test.h"
@@ -349,16 +350,13 @@ TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
 	std::filesystem::copy(test_support::repoRoot() / "assets" / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clear();
+	ASSERT_TRUE(loadShippedViewConfig());
 	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	EXPECT_TRUE(loadedClean(registry));
 	const AssetDefinition* human = registry.getDefinition("Human");
 	ASSERT_NE(human, nullptr);
 	EXPECT_EQ(human->assetType, AssetType::Figure);
 	EXPECT_NE(human->figure, nullptr);
-	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
-		if (issue.severity == Severity::Error) {
-			ADD_FAILURE() << issue.defName << " " << issue.field << ": " << issue.message;
-		}
-	}
 	EXPECT_EQ(registry.getDefinition("Human_down"), nullptr) << "no facing defs";
 
 	edit("Human.xml", "<assetType>figure</assetType>", "<assetType>procedural</assetType>");

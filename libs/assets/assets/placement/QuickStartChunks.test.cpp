@@ -5,8 +5,8 @@
 // double by its bits, and the terrain rings built from them, vertex by vertex with their shore
 // profiles. A nanometre's change in a river point, a pond centre, or the shore noise changes these
 // hashes where it would seldom move a tree. The chunks hold a river, ponds, a pond's rim, and
-// dense forest. Skipped without the shipped planet (WORLDSIM_PLANET names another .wsplanet), which
-// CI does not have, so a local run is the proof.
+// dense forest. Skipped without the shipped planet, which CI does not have, so a local run is the
+// proof. WORLDSIM_PLANET names another .wsplanet, and one named that isn't there fails.
 
 #include "AsyncChunkProcessor.h"
 #include "BiomeProvisions.h"
@@ -15,7 +15,7 @@
 
 #include <assets/AssetBootstrap.h>
 #include <assets/AssetRegistry.h>
-#include <assets/AssetValidator.h>
+#include <assets/AssetRegistry.test.h>
 #include <test-support/RepoRoot.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
@@ -205,16 +205,10 @@ namespace {
 				assets::AssetChecks::Game
 			);
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			loadErrors.clear();
-			for (const assets::ValidationIssue& issue : registry.getValidationReport().issues) {
-				if (issue.severity == assets::Severity::Error) {
-					loadErrors.push_back(issue.defName + ": " + issue.message + " [" + issue.context + "]");
-				}
-			}
 
-			const char*					planetEnv = std::getenv("WORLDSIM_PLANET");
-			planetPath =
-				planetEnv != nullptr ? std::filesystem::path(planetEnv) : repo / "planets" / "quickstart.wsplanet";
+			const char* planetEnv = std::getenv("WORLDSIM_PLANET");
+			planetNamed = planetEnv != nullptr;
+			planetPath = planetNamed ? std::filesystem::path(planetEnv) : repo / "planets" / "quickstart.wsplanet";
 			if (!std::filesystem::exists(planetPath)) {
 				return;
 			}
@@ -241,8 +235,9 @@ namespace {
 
 		void SetUp() override {
 			// Every asset the pins place from loaded, the parts defs included.
-			ASSERT_TRUE(loadErrors.empty()) << loadErrors.size() << " asset validation errors, the first: " << loadErrors.front();
+			ASSERT_TRUE(assets::loadedClean(assets::AssetRegistry::Get()));
 			if (!std::filesystem::exists(planetPath)) {
+				ASSERT_FALSE(planetNamed) << "WORLDSIM_PLANET names " << planetPath.string() << ", which isn't there";
 				GTEST_SKIP() << "no planet (planets/quickstart.wsplanet or WORLDSIM_PLANET)";
 			}
 			ASSERT_TRUE(planet) << planetPath.string() << " did not load (the log says why)";
@@ -267,7 +262,7 @@ namespace {
 		inline static std::unique_ptr<world::WorldGrid::Scope>			  grid;
 		inline static world::ChunkCoordinate							  landingChunk;
 		inline static bool											  found = false;
-		inline static std::vector<std::string>						  loadErrors;
+		inline static bool											  planetNamed = false; // by WORLDSIM_PLANET
 	};
 
 } // namespace

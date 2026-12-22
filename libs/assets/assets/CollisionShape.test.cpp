@@ -409,13 +409,7 @@ TEST(CollisionShapeTest, RectDegenerateYIsNone) {
 }
 
 TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
-	namespace fs = std::filesystem;
-
-	auto&	  reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		sharedScripts = repo / "assets" / "shared" / "scripts";
-	ASSERT_TRUE(fs::exists(sharedScripts / "deciduous.lua")) << sharedScripts / "deciduous.lua";
-
+	auto&	   reg = AssetRegistry::Get();
 	TempAssets t;
 	// Same generator as OakTree (deciduous.lua with a 0.5 m trunk -> would emit half-extents 0.25),
 	// but XML <collision> supplies half-extents 0.1. XML must win.
@@ -435,8 +429,10 @@ TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
 	);
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(sharedScripts);
+	reg.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+	ASSERT_TRUE(loadShippedViewConfig());
 	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadedClean(reg));
 	const AssetDefinition* def = reg.getDefinition("TestXmlWins");
 	ASSERT_NE(def, nullptr);
 

@@ -4,6 +4,7 @@
 #include "assets/AssetMarks.h"
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/placement/PlacementExecutor.h"
 
 #include <world/chunk/Chunk.h>
@@ -536,11 +537,9 @@ TEST(AssetMarksTest, MarkKindsAreReadFromTheShippedConfig) {
 // The Oak, built from its Lua with the chop mark, draws its sign on its trunk, every age class and variant: above the
 // ground, and centred across the bark drawn at its height. Unmarked it draws none.
 TEST(AssetMarksTest, TheOaksSignIsNailedToItsTrunk) {
-	auto&			registry = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
+	auto& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	registry.loadDefinitions((repo / "assets" / "world" / "flora" / "OakTree" / "OakTree.xml").string(), AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(registry, "flora/OakTree"));
 	const AssetDefinition* oak = registry.getDefinition("Flora_TreeOak");
 	ASSERT_NE(oak, nullptr);
 	ASSERT_TRUE(oak->drawsMark("chop"));
