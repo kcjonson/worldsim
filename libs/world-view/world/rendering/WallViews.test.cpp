@@ -338,7 +338,7 @@ namespace {
 		EXPECT_EQ(views->report().viewKeys, 4U);
 
 		// Section 7.8: the blueprint ordered taken down again stands as it stood, with no wireframe, and runs down.
-		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().wall.outlineColor;
+		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().blueprint.lineColor;
 		const cedar::Color		  wireframe{line.r, line.g, line.b, 1.0F};
 		EXPECT_TRUE(drawsColor(*views->views().back(), wireframe));
 		work.demolishing = true;
@@ -378,7 +378,7 @@ namespace {
 			return top;
 		};
 		const float wholeTop = topOf(*views->views().front());
-		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().wall.outlineColor;
+		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().blueprint.lineColor;
 		const cedar::Color		  wireframe{line.r, line.g, line.b, 1.0F};
 
 		work.demolishing = true;
