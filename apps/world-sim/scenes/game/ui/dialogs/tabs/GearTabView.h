@@ -1,9 +1,12 @@
 #pragma once
 
 // GearTabView - the dossier's Gear tab, after the prototype's Gear panel: a three-column paperdoll (what is
-// worn, the body silhouette, back, belt and hand slots), the Field Pack (a cargo meter over its stacks),
+// worn, the colonist himself, back, belt and hand slots), the Field Pack (a cargo meter over its stacks),
 // the Tool Belt's two quick-draw slots, and the total carry load. Built once on mount; update() sets the
 // kept children.
+
+#include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/ProgressBar.h>
@@ -17,6 +20,7 @@
 namespace world_sim {
 
 	// Leaf components, in GearTabView.cpp.
+	class GearFigure;
 	class GearSlotBox;
 	class GearTextRow;
 	class GearStackRow;
@@ -29,7 +33,18 @@ namespace world_sim {
 		float		totalKg = 0.0F;
 	};
 
+	// Who the paperdoll draws: a figure def, and the person of it. None of a body or of worn is the def's own.
+	struct GearPerson {
+		std::string				 defName;
+		std::optional<ecs::Body> body;
+		std::optional<ecs::Worn> worn;
+
+		bool operator==(const GearPerson&) const = default;
+	};
+
 	struct GearData {
+		GearPerson person;
+
 		// What is worn, by each garment's label, outermost first.
 		std::vector<std::string> worn;
 
@@ -76,6 +91,8 @@ namespace world_sim {
 		std::array<sitka::Ref<GearTextRow>, kWornRowPool> wornRows;
 		sitka::Ref<GearTextRow>							  wornMoreRow;
 		sitka::Ref<GearTextRow>							  wornEmptyRow;
+
+		sitka::Ref<GearFigure> figure;
 
 		sitka::Ref<GearSlotBox> bothHandsBox;
 		sitka::Ref<GearSlotBox> leftHandBox;

@@ -65,6 +65,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-22 - Finish buildings: turned shapes, clean joins, and rooms that read as indoors](./entries/2026-12-22-finish-buildings.md)
+- [2026-12-22 - Skeleton colonists, stage 8: the figure preview, and the colonist in his Gear tab](./entries/2026-12-22-figure-preview.md)
+- [2026-12-22 - Skeleton colonists, stage 7: carrying, and a crate that shows its item](./entries/2026-12-22-colonist-carrying.md)
 - [2026-12-22 - Closed rooms are a step darker](./entries/2026-12-22-enclosed-room-shade.md)
 - [2026-12-22 - Skeleton colonists, stage 6: moods as posture](./entries/2026-12-22-colonist-moods.md)
 - [2026-12-22 - Skeleton colonists, stage 5: hair styles and beards](./entries/2026-12-22-colonist-hair.md)
@@ -177,8 +179,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 136 (entry files; the Major Milestones list below highlights notable ones)
-- **Latest Entry:** 2026-12-19
+- **Total Entries:** 145 (entry files; the Major Milestones list below highlights notable ones)
+- **Latest Entry:** 2026-12-22
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)
   - Behavior data migration: everything a colonist does on purpose is chains, queries, and action entries in XML (2026-12-13)
