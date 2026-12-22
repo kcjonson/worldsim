@@ -325,9 +325,9 @@ class VisionSystem : public ISystem {
 		const Appearance* appearance = nullptr;
 	};
 	void				  gatherSeeables();
-	std::vector<Seeable>  m_seeables;
-	PointIndex			  m_seeableIndex{*world::CellSize::fromMillimeters(32'000)};
-	std::vector<uint64_t> m_nearSeeables;
+	std::vector<Seeable>  seeables;
+	PointIndex			  seeableIndex{*world::CellSize::fromMillimeters(32'000)};
+	std::vector<std::uint64_t> nearSeeables;
 	// The chunks within a look's sight, reused across looks.
 	std::vector<world::ChunkCoordinate> chunksInSightScratch;
 

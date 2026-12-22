@@ -30,6 +30,7 @@ namespace ecs {
 		void insert(uint64_t id, world::WorldPoint point);
 		/// Erase `id`, inserted at `point`; nothing when it isn't there.
 		void erase(uint64_t id, world::WorldPoint point);
+		/// Erase every point; a cell's storage stays while the last clear found a point in it.
 		void clear();
 
 		[[nodiscard]] std::size_t size() const { return count; }
@@ -42,7 +43,8 @@ namespace ecs {
 		void nearestFirst(world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit) const;
 
 		/// Appends to `out` the id of every point within `meters` of `from` (metersApart), in no order. Reads only the cells
-		/// the circle touches, or every cell when there are fewer of those, so points far off cost it nothing.
+		/// the circle touches, or every cell when there are fewer of those, so points far off cost it nothing. One walk at a
+		/// time, as nearestFirst: neither may run while the other is under way.
 		void within(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const;
 
 	  private:
@@ -61,8 +63,8 @@ namespace ecs {
 		// A walk's own, kept so each walk reuses their storage.
 		mutable std::unordered_set<world::WorldCell> readCells;
 		mutable std::vector<Found>					 heap;
-		// within's cells, kept so each call reuses their storage.
-		mutable std::vector<world::WorldCell> withinRing;
+		// The cells a walk reads round its point, kept so each walk reuses their storage.
+		mutable std::vector<world::WorldCell> ringCells;
 	};
 
 } // namespace ecs

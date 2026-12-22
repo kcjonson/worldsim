@@ -30,6 +30,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
 
@@ -1453,29 +1454,49 @@ TEST_F(VisionSystemTest, MoverOutOfRangeOrBehindAWallIsNotRemembered) {
 	EXPECT_NE(sightingOf(world, observer, sameSide), nullptr);
 }
 
-// Pass 2 reads the movers near him from an index of cells; one just inside his sight is seen and one just past it is
-// not, in every direction, from a corner where four cells meet.
+// Pass 2 reads the movers near him from an index of 32 m cells. From a corner where four cells meet, with movers in far
+// cells too so the index reads only the cells his sight touches, one just inside his sight is seen and one just past it
+// is not, in every direction; the same astride the small sheet's seam, a metre west of it.
 TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotFromACellCorner) {
-	World		  world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	const auto expectRing = [](world::WorldPoint eye) {
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		const auto	  moverAt = [&world](world::WorldPoint at) {
+			   const EntityID mover = world.createEntity();
+			   ecs::setPosition(world, mover, at);
+			   world.addComponent<Memory>(mover, Memory{});
+			   world.getComponent<Memory>(mover)->owner = mover;
+			   world.addComponent<Appearance>(mover, Appearance{.defName = kMoverDefName});
+			   world.addComponent<AgentRadius>(mover, AgentRadius{});
+			   return mover;
+		};
 
-	const glm::vec2 eye{32.0F, 32.0F};
-	const EntityID	observer = spawnMover(world, eye);
-	std::vector<EntityID> inside;
-	std::vector<EntityID> outside;
-	for (int step = 0; step < 16; ++step) {
-		const float		angle = 6.2831853F * static_cast<float>(step) / 16.0F;
-		const glm::vec2 along{std::cos(angle), std::sin(angle)};
-		inside.push_back(spawnMover(world, eye + along * (kDefaultSightRadius - 0.05F)));
-		outside.push_back(spawnMover(world, eye + along * (kDefaultSightRadius + 0.05F)));
-	}
-	tick(sys);
+		const EntityID		  observer = moverAt(eye);
+		std::vector<EntityID> inside;
+		std::vector<EntityID> outside;
+		for (int step = 0; step < 16; ++step) {
+			const double	 angle = 6.283185307179586 * static_cast<double>(step) / 16.0;
+			const glm::dvec2 along{std::cos(angle), std::sin(angle)};
+			inside.push_back(moverAt(eye + along * static_cast<double>(kDefaultSightRadius - 0.05F)));
+			outside.push_back(moverAt(eye + along * static_cast<double>(kDefaultSightRadius + 0.05F)));
+			moverAt(eye + along * (100.0 + 6.0 * static_cast<double>(step)));
+		}
+		tick(sys);
 
-	for (std::size_t index = 0; index < inside.size(); ++index) {
-		EXPECT_NE(sightingOf(world, observer, inside[index]), nullptr) << "just inside, direction " << index;
-		EXPECT_EQ(sightingOf(world, observer, outside[index]), nullptr) << "just past, direction " << index;
+		for (std::size_t index = 0; index < inside.size(); ++index) {
+			EXPECT_NE(sightingOf(world, observer, inside[index]), nullptr) << "just inside, direction " << index;
+			EXPECT_EQ(sightingOf(world, observer, outside[index]), nullptr) << "just past, direction " << index;
+		}
+		EXPECT_EQ(world.getComponent<Memory>(observer)->knownDynamicEntities.size(), inside.size()) << "nothing far off";
+	};
+	{
+		SCOPED_TRACE("a cell corner");
+		expectRing(world::WorldPoint({world::Sheet::Main, 3, 2}, glm::dvec2(32.0, 32.0)));
 	}
+	const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
+	SCOPED_TRACE("a metre west of the small sheet's seam");
+	expectRing(world::WorldPoint({world::Sheet::Main, 0, 2}, glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
 }
 
 // Seeing a mover again moves its one entry to the new place and time.

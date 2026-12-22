@@ -545,11 +545,11 @@ namespace ecs {
 	}
 
 	void VisionSystem::gatherSeeables() {
-		m_seeables.clear();
-		m_seeableIndex.clear();
+		seeables.clear();
+		seeableIndex.clear();
 		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
-			m_seeableIndex.insert(m_seeables.size(), location.point);
-			m_seeables.push_back({.entity = entity, .point = location.point, .appearance = &appearance});
+			seeableIndex.insert(seeables.size(), location.point);
+			seeables.push_back({.entity = entity, .point = location.point, .appearance = &appearance});
 		}
 	}
 
@@ -814,11 +814,11 @@ namespace ecs {
 		// (other colonists) among them.
 		// The index finds a candidate by float distance; the margin keeps every one inRadius takes.
 		constexpr float kSeeableMarginMeters = 1.0F;
-		m_nearSeeables.clear();
-		m_seeableIndex.within(center, radiusMeters + kSeeableMarginMeters, m_nearSeeables);
-		std::ranges::sort(m_nearSeeables);
-		for (const uint64_t seeableIndex : m_nearSeeables) {
-			const auto& [otherEntity, otherAt, appearancePointer] = m_seeables[seeableIndex];
+		nearSeeables.clear();
+		seeableIndex.within(center, radiusMeters + kSeeableMarginMeters, nearSeeables);
+		std::ranges::sort(nearSeeables);
+		for (const std::uint64_t nearIndex : nearSeeables) {
+			const auto& [otherEntity, otherAt, appearancePointer] = seeables[nearIndex];
 			const Appearance& appearance = *appearancePointer;
 			// Don't "see" yourself
 			if (otherEntity == observer) {

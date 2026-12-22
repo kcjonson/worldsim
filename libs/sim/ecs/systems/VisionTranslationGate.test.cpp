@@ -330,13 +330,15 @@ namespace ecs {
 		// place has its own, and what sight remembers of it is held to the chunk's stored shore points, which are in
 		// the chunk's frame, put on the sheet by integers. The synthetic sampler lays the pond in the chunk's
 		// numbering, its column times the chunk's width: the corner's sheet millimetres as the point stores them.
-		void expectShoreAsStored(world::ChunkCoordinate chunk) {
+		// The pond at `pondMeters` and the eye at `eyeMeters`, both from the chunk's corner; an eye west of it stands in the
+		// chunk to its west, looking across the line between them.
+		void expectShoreAsStored(world::ChunkCoordinate chunk, glm::dvec2 pondMeters = {40.0, 40.0}, glm::dvec2 eyeMeters = {40.0, 20.0}) {
 			const world::Frame	   frame(chunk);
 			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
 			const Vec2i64			cornerMm = corner.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
-				.cx = static_cast<double>(cornerMm.x) / 1000.0 + 40.0,
-				.cy = static_cast<double>(cornerMm.y) / 1000.0 + 40.0,
+				.cx = static_cast<double>(cornerMm.x) / 1000.0 + pondMeters.x,
+				.cy = static_cast<double>(cornerMm.y) / 1000.0 + pondMeters.y,
 				.radius = 12.0F,
 				.phaseA = 0.0F,
 				.phaseB = 0.0F,
@@ -344,7 +346,7 @@ namespace ecs {
 			};
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(11U, world::SyntheticMap{.pond = pond}));
 			chunks.setLoadRadius(0);
-			chunks.update(corner + glm::dvec2(40.0, 40.0));
+			chunks.update(corner + pondMeters);
 			chunks.finishPendingGeneration();
 			placeEveryChunk(chunks);
 			const world::Chunk* generated = chunks.getChunk(corner.chunk());
@@ -357,7 +359,7 @@ namespace ecs {
 			VisionSystem& vision = world.registerSystem<VisionSystem>();
 			vision.setUpdateInterval(1);
 			vision.setChunkManager(&chunks);
-			const world::WorldPoint eye = corner + glm::dvec2{40.0, 20.0};
+			const world::WorldPoint eye = corner + eyeMeters;
 			const EntityID			observer = world.createEntity();
 			setPosition(world, observer, eye);
 			world.addComponent<Memory>(observer, Memory{});
@@ -376,7 +378,7 @@ namespace ecs {
 			) - 1;
 			std::vector<std::pair<std::int64_t, std::int64_t>> expected;
 			std::vector<std::pair<std::int64_t, std::int64_t>> onTheRim;
-			const Vec2i64									   eyeInChunk{40000, 20000};
+			const Vec2i64									   eyeInChunk{std::llround(eyeMeters.x * 1000.0), std::llround(eyeMeters.y * 1000.0)};
 			for (const Vec2i64& stored : shore) {
 				const Vec2i64			apart = stored - eyeInChunk;
 				const std::int64_t		squared = (apart.x * apart.x) + (apart.y * apart.y);
@@ -486,8 +488,12 @@ namespace ecs {
 			SCOPED_TRACE("small wrapping sheet, the last column");
 			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
 		}
-		SCOPED_TRACE("small wrapping sheet, the column east of the half-width line");
-		expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
+		{
+			SCOPED_TRACE("small wrapping sheet, the column east of the half-width line");
+			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
+		}
+		SCOPED_TRACE("small wrapping sheet, a metre west of the seam looking east across it");
+		expectShoreAsStored({world::Sheet::Main, 0, -2}, {16.0, 30.0}, {-1.0, 30.0});
 	}
 
 } // namespace ecs
