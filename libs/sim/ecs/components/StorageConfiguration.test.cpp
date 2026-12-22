@@ -26,4 +26,14 @@ TEST(StorageConfigurationTests, SetRuleReplacesAWildcardOnlyInItsOwnCategory) {
 	EXPECT_TRUE(config.acceptsItem("Berry", assets::ItemCategory::Food));
 }
 
+TEST(StorageConfigurationTests, AMinimumAboveTheMaximumCountsAsTheMaximum) {
+	StorageConfiguration config;
+	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10, .maxAmount = 4});
+	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
+	EXPECT_EQ(config.getNamedMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
+
+	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 10U) << "no maximum";
+}
+
 } // namespace ecs::test

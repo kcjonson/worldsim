@@ -12,7 +12,7 @@
 // - Wildcards: Rules with defName="*" match entire categories
 // - Priority: Higher priority containers "pull" items from lower priority ones
 // - Min Amount: Pull threshold - maintain at least this many items
-// - Max Amount: Stop accepting after this many (0 = unlimited)
+// - Max Amount: Stop accepting after this many (0 = unlimited); a minimum above it counts as the maximum
 // - A rule naming an item governs that item alone; a category wildcard governs the rest
 //
 // Example rules:
@@ -65,6 +65,9 @@ struct StorageRule {
 	// Quality filtering (placeholder for future)
 	// uint8_t minQuality = 0;   // 0 = Any
 	// uint8_t maxQuality = 255; // 255 = Any
+
+	/// The minimum the container is kept at: minAmount, or the maximum when that is lower, since it takes no more.
+	[[nodiscard]] uint32_t keptMinimum() const { return maxAmount == 0 ? minAmount : std::min(minAmount, maxAmount); }
 
 	/// Check if this is a wildcard rule (matches entire category)
 	[[nodiscard]] bool isWildcard() const { return defName == "*"; }
@@ -134,14 +137,14 @@ struct StorageConfiguration {
 	[[nodiscard]] uint32_t getMinAmountFor(const std::string& defName,
 										   assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);
-		return rule != nullptr ? rule->minAmount : 0U;
+		return rule != nullptr ? rule->keptMinimum() : 0U;
 	}
 
 	/// The min amount the rule naming this item sets, 0 when none does: a category wildcard never drives
 	/// cutting, so its minimum is left out.
 	[[nodiscard]] uint32_t getNamedMinAmountFor(const std::string& defName, assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);
-		return rule != nullptr && !rule->isWildcard() ? rule->minAmount : 0U;
+		return rule != nullptr && !rule->isWildcard() ? rule->keptMinimum() : 0U;
 	}
 
 	/// Check if any rules exist

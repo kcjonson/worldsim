@@ -3498,6 +3498,36 @@ namespace ecs::test {
 		EXPECT_EQ(carriedFibre(colonist) + onTheGround(fibreId), 3U * static_cast<uint32_t>(cut.size())) << "nothing cut is lost";
 	}
 
+	// A minimum of twelve over a maximum of six: he cuts the six the container takes and no more, and the cut is retired.
+	TEST_F(ChainWalkTest, AMinimumAboveTheMaximumIsCutForOnlyUpToTheMaximum) {
+		world->registerSystem<StorageGoalSystem>();
+		const EntityID container = world->createEntity();
+		ecs::setPosition(*world, container, kLanding + glm::vec2{0.0F, 12.0F});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		StorageConfiguration config;
+		config.setRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 12, .maxAmount = 6});
+		world->addComponent<StorageConfiguration>(container, std::move(config));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		rememberReeds(colonist, {{2.0F, 0.0F}, {4.0F, 0.0F}, {6.0F, 0.0F}, {8.0F, 0.0F}});
+
+		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Fibre"); };
+		for (int frame = 0; frame < 3000 && stored() < 6U; ++frame) {
+			world->update(0.1F);
+			landDrops();
+		}
+		ASSERT_EQ(stored(), 6U);
+		for (int frame = 0; frame < 600; ++frame) {
+			world->update(0.1F);
+			landDrops();
+		}
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Harvest), 0U) << "the cut is retired at the maximum";
+		EXPECT_FALSE(cutting(colonist));
+		EXPECT_EQ(cut.size(), 2U) << "two reeds of three and none beyond";
+		EXPECT_EQ(carriedFibre(colonist) + onTheGround(fibreId), 0U);
+		EXPECT_EQ(stored(), 6U);
+	}
+
 	// A storage container one unit short of full asks for many more by its minimum: a reed gives three, so a cut for the
 	// storage container would leave two carried about. It is not taken, and the trace says why.
 	TEST_F(ChainWalkTest, NoCutForAStorageContainerWithRoomForLessThanItLands) {
