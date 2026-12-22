@@ -233,8 +233,6 @@ namespace ecs::test {
 	TEST(ThoughtSources, AnActionThoughtFollowsWhereItHappenedAndAFirstIsOncePerKind) {
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		// Id 0 is the registry's "no definition", which an action about no thing reports.
-		registry.registerSyntheticDefinition("Test_Thought_IdZeroReservation", 0);
 		const uint32_t bed = registry.registerSyntheticDefinition(
 			"Test_Thought_Bed", static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable))
 		);
