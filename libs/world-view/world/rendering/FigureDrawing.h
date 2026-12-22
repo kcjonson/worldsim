@@ -14,10 +14,16 @@
 // and its mesh is built the frame it sits down or its seat moves, never put off; at another detail level in the same
 // seat it waits its turn as a stander does.
 //
+// What a figure carries in both arms (section 4.11) is not in his mesh. It is drawn from its own asset as records of
+// its own, the strips of the crated item or the sprites of the pile it is on the ground, between the two runs his mesh is cut into about
+// it, all at his depth key. His key holds the box the thing fills and nothing else of it.
+//
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
 // without it. Each cover's script is readied once and kept until the asset registry reloads.
+
+#include "world/rendering/PackagedLayout.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -29,6 +35,7 @@
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
+#include <cedar/graphics/Rect.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
@@ -83,6 +90,11 @@ namespace worldview {
 		int32_t						   seatAcrossMillimeters = 0;
 		int32_t						   seatAlongMillimeters = 0;
 		uint8_t					 level = 0;
+		/// The box of what he carries in both arms (assets::FigureCarried), which places it and orders his parts about
+		/// it: all 0 for nothing. What the thing is does not enter the key, so two kinds that fill one box share a mesh.
+		int32_t carriedHalfWidthMillimeters = 0;
+		int32_t carriedHalfDepthMillimeters = 0;
+		int32_t carriedHalfHeightMillimeters = 0;
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
 		bool					 operator==(const FigureKey&) const = default;
@@ -138,7 +150,7 @@ namespace worldview {
 		void beginFrame(const Frame& frame);
 
 		/// Appends the stream records of `entity` to `records` and answers how many: one, or one a slice for a figure
-		/// seated in an item. It is a creature whose def is the figure def `def`, doing what `pose` says: its
+		/// seated in an item, or for a figure carrying something his mesh's two runs with the thing's sprites between. It is a creature whose def is the figure def `def`, doing what `pose` says: its
 		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
 		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
 		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
@@ -159,8 +171,9 @@ namespace worldview {
 		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
 		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
 		/// seated figure's records take their slices' keys, each a key no other slice of any figure has, and nobody
-		/// standing by shares one.
-		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
+		/// standing by shares one. What a figure has and does not hold in his arms is added to `records` as a thing
+		/// standing on the ground by him.
+		void finish(std::span<const Drawn> figures, std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
 		void endFrame();
@@ -180,8 +193,8 @@ namespace worldview {
 
 		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
 		/// whether a point of the world is on it (inside one of the convex polygons, and for a figure seated in an
-		/// item not where a strip of the item is drawn over him), and their union in millimetres, which the selection
-		/// outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
+		/// item not where a strip of the item is drawn over him; or on a sprite of what he carries), and their union
+		/// in millimetres, which the selection outline is: the outline is his own and leaves out what he carries. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
 		/// when first asked for at a key and kept while it is asked for.
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
@@ -234,6 +247,31 @@ namespace worldview {
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
+		/// One sprite of a pile he carries: where it lies from the pile's middle before his turn, how far south of
+		/// where it lies its ground key is, and its template's box.
+		struct CarriedPiece {
+			uint32_t	templateId = 0;
+			glm::vec2	offset{0.0F};
+			float		scale = 1.0F;
+			glm::vec4	colorTint{1.0F};
+			float		keyOffset = 0.0F;
+			cedar::Rect bounds;
+		};
+		/// What one kind of carried thing is drawn from (skeleton-figures 4.11), kept across frames until the registry
+		/// reloads: its box, and a pile's sprites or, for packaged furniture, the item on its crate, whose strips at
+		/// his turn are its records (PackagedLayout.h).
+		struct CarriedLook {
+			assets::FigureCarried	  box;
+			std::optional<CratedItem> crate;
+			std::vector<CarriedPiece> pieces;
+		};
+		/// A turn a carried crate was drawn at, and the frame it last was.
+		struct CrateTurn {
+			uint32_t crateTemplate = 0;
+			uint32_t itemTemplate = 0;
+			uint32_t turnQuanta = 0;
+			uint64_t frame = 0;
+		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
 			std::shared_ptr<const assets::PackedFigureMesh> mesh;
@@ -254,6 +292,22 @@ namespace worldview {
 			float			   seatY = 0.0F;
 			std::vector<float> sliceKeys;
 			bool									  inView = false;
+			/// The turn his pose asks for this frame, in radians.
+			float turn = 0.0F;
+			/// What he has in both arms, null with nothing, and what of his inventory it was looked up from, so the
+			/// registry is asked again only when that changes.
+			std::shared_ptr<const CarriedLook> carried;
+			bool							   carriedRead = false;
+			uint64_t						   carriedPackage = 0; ///< the packaged entity's id and one, 0 for an armful
+			std::string						   carriedDef;
+			uint32_t						   carriedQuantity = 0;
+			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
+			/// him. The turn it has: his while he holds it, and the last he held it at once it is down. How many
+			/// records it has this frame. One he never held in this view (he came into view lying down) has his heading.
+			bool   carriedInArms = false;
+			float  carriedTurn = 0.0F;
+			bool   carriedTurnKnown = false;
+			size_t carriedRecords = 0;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
 		struct ClothKey {
@@ -300,6 +354,19 @@ namespace worldview {
 		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
+		/// Reads what `entity` has in both arms into `mine` (4.11), from what the sim already holds: a packaged thing
+		/// he has lifted is that item on its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on
+		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
+		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
+		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
+		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const std::string& defName, uint32_t quantity);
+		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's and its item's
+		/// layouts there.
+		[[nodiscard]] static size_t carriedPieces(const CarriedLook& carried, float turn);
+		/// The ground under the middle of what `mine` has: under his arms, or where it stands set down by him.
+		[[nodiscard]] static glm::vec2 carriedGround(const Held& mine);
+		/// Writes the records of what `mine` has: at his key in his arms, at its own where it stands.
+		void writeCarried(const Held& mine, std::span<assets::EntitySprite> into);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 		/// The depth key of a slice of the figure `mine` is: just after its strip of the item, or for a slice before
@@ -324,6 +391,14 @@ namespace worldview {
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
+		/// The carried things looked up since the registry loaded: a crated item by its template on the crate, a pile
+		/// by its template and how many sprites it is. Null for one that cannot be drawn.
+		std::unordered_map<uint64_t, std::shared_ptr<const CarriedLook>> carriedLooks;
+		/// The figure defs already logged as having no carry and hold clips.
+		std::unordered_set<std::string> carriedUnheldLogged;
+		/// The turns carried crates were drawn at lately. Their layouts are asked for each frame (endFrame), so the
+		/// registry and the renderer keep them and their views while a carrier turns back and forth through them.
+		std::vector<CrateTurn> crateTurns;
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run

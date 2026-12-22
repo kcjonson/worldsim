@@ -35,6 +35,9 @@ namespace {
 			);
 		}
 
+		/// A stride clip's planted foot moves back at one speed, which the clip's written stride is.
+		void keepsAPlantedFootStill(const char* clipName);
+
 		static HumanFigure* human;
 	};
 
@@ -199,10 +202,30 @@ TEST_F(FigurePoseTest, PinnedHandsRestOnTheSurface) {
 // The walk's stride is matched to the ground: over the frames a foot is planted its toe moves back at one speed, and
 // the clip's stride is that speed over a cycle, so the game moving him that far a cycle leaves the foot where it is.
 TEST_F(FigurePoseTest, WalkKeepsAPlantedFootStill) {
+	for (const char* clip : {"walk", "carry"}) {
+		keepsAPlantedFootStill(clip);
+	}
+}
+
+// Arms under something carried are drawn where they truly are, so the thing rests on them at any turn.
+TEST_F(FigurePoseTest, ArmsHoldingAreDrawnAtTheirTrueReach) {
+	for (const char* clip : {"carry", "hold"}) {
+		const FigurePose holding = pose(clip, 0.3F, 40.0F);
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			for (const size_t joint : {size_t{2}, size_t{3}}) {
+				EXPECT_NEAR(glm::distance(holding.joints[limbJoint(kArm, side, joint)], holding.honest[limbJoint(kArm, side, joint)]), 0.0F, 1.0e-5F) << clip;
+			}
+			EXPECT_GT(holding.joints[limbJoint(kArm, side, 3)].z, 0.8F) << "the hands are held up before him";
+		}
+	}
+}
+
+void FigurePoseTest::keepsAPlantedFootStill(const char* clipName) {
+	SCOPED_TRACE(clipName);
 	const int				frames = 64;
 	std::vector<FigurePose> cycle;
 	for (int frame = 0; frame < frames; ++frame) {
-		cycle.push_back(pose("walk", static_cast<float>(frame) / static_cast<float>(frames), 0.0F));
+		cycle.push_back(pose(clipName, static_cast<float>(frame) / static_cast<float>(frames), 0.0F));
 	}
 	const auto contact = [&](int frame, size_t side) {
 		return std::min(cycle[frame].joints[limbJoint(kLeg, side, 2)].z, cycle[frame].joints[limbJoint(kLeg, side, 3)].z);
@@ -253,7 +276,7 @@ TEST_F(FigurePoseTest, WalkKeepsAPlantedFootStill) {
 		longest = std::max(longest, shin);
 	}
 	const float legLength = human->body.value("thigh") + human->body.value("shin");
-	const float written = human->figure->clip("walk")->stride * legLength;
+	const float written = human->figure->clip(clipName)->stride * legLength;
 	EXPECT_NEAR(written, stride, 0.02F * stride)
 		<< "the stride written is " << stride / legLength << " leg lengths of " << legLength << " m as measured, his foot planted "
 		<< 100.0F * count / static_cast<float>(frames) << "% of the cycle";

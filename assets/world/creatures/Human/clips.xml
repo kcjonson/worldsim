@@ -74,6 +74,32 @@
     <drive channel="arm.inward" offset="0.6"/>
   </clip>
 
+  <!-- Walking with something held in both arms against the chest (section 4.11): the walk's legs, so the feet keep
+       the ground, and the arms held under the thing. -->
+  <clip name="carry" stride="1.421" hands="holding">
+    <drive channel="lean" offset="-3"/>
+    <drive channel="leg.swing" side="alternate" offset="2" fn="triangle" amp="25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="62" phase="0.25"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" offset="24"/>
+    <drive channel="arm.bend" offset="66"/>
+    <drive channel="arm.out" offset="10"/>
+    <drive channel="arm.inward" offset="0.3"/>
+  </clip>
+
+  <!-- Standing with it. -->
+  <clip name="hold" period="4" hands="holding">
+    <drive channel="lean" offset="-3"/>
+    <drive channel="leg.swing" side="left" offset="3"/>
+    <drive channel="leg.swing" side="right" offset="-3"/>
+    <drive channel="leg.bend" offset="3"/>
+    <drive channel="leg.out" offset="5"/>
+    <drive channel="arm.swing" offset="24"/>
+    <drive channel="arm.bend" offset="66"/>
+    <drive channel="arm.out" offset="10"/>
+    <drive channel="arm.inward" offset="0.3"/>
+  </clip>
+
   <!-- Moods as stances (section 4.10). A posture is laid over whatever clip plays: each channel it drives takes its
        value in place of the clip's. Its lean, head, and shoulder drives hold over every clip, and its arm and leg
        drives only while he stands, so a walk keeps its stride and a worker his hands. Which one a colonist holds is

@@ -777,6 +777,42 @@ TEST_F(ItemViewTest, OutlinesKeepTheirWidthAcrossASkewedEdge) {
 	}
 }
 
+// A parts def at another size (AssetRegistry::scaledPartsTemplate) is its parts resolved again smaller, so its view is
+// built as any item's: half the box, with outlines as wide as the whole box's.
+TEST_F(ItemViewTest, AScaledPartsTemplateIsTheItemSmallerWithOutlinesAsWide) {
+	const AssetDefinition* whole = loadBox();
+	ASSERT_NE(whole, nullptr);
+	AssetRegistry&	  registry = AssetRegistry::Get();
+	const ViewConfig& config = viewConfig();
+	EXPECT_EQ(registry.scaledPartsTemplate("Box", 1000), registry.templateId("Box", {}));
+	EXPECT_EQ(registry.scaledPartsTemplate("NoSuchItem", 500), 0U);
+	const uint32_t half = registry.scaledPartsTemplate("Box", 500);
+	ASSERT_NE(half, 0U);
+	EXPECT_NE(half, registry.templateId("Box", {}));
+	EXPECT_EQ(registry.scaledPartsTemplate("Box", 500), half);
+	const AssetDefinition* def = registry.templateRecord(half).def;
+	ASSERT_TRUE(def != nullptr && def->parts != nullptr);
+	EXPECT_NEAR(partsHeightMeters(*def->parts), 0.4F, 1.0e-5F);
+	ASSERT_EQ(def->parts->placedFootprints.size(), 1U);
+	for (const glm::vec2& corner : def->parts->placedFootprints[0]) {
+		EXPECT_NEAR(std::abs(corner.x), 0.25F, 1.0e-5F);
+		EXPECT_NEAR(std::abs(corner.y), 0.15F, 1.0e-5F);
+	}
+	EXPECT_FALSE(whole->parts->useAreas.empty()) << "the whole box has the default use area";
+	EXPECT_TRUE(def->parts->useAreas.empty()) << "nothing uses the smaller one: no area, the default neither";
+	EXPECT_TRUE(def->parts->clearance.polygons.empty());
+	EXPECT_NE(registry.stripLayout(half, quantaOf(35.0)), nullptr);
+	for (const double degrees : {20.0, 330.0}) {
+		const ItemView view = checkedView(*def, quantaOf(degrees), 0, config);
+		ASSERT_TRUE(view.error.empty()) << view.error;
+		const std::optional<VisibleFace> front = findFace(visibleFaces(*def->parts, radiansOf(degrees), config), 0, 2);
+		ASSERT_TRUE(front.has_value());
+		const glm::vec2 bottom{0.0F, -0.1F * config.heightRatio};
+		EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, front->left + bottom, front->right + bottom, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F)
+			<< degrees << " degrees";
+	}
+}
+
 // Section 6.5: both outlines take their width from the view config's one rule at the view's level. Under the levels
 // that hold a line they are as wide as written, at the 24 level a pixel there, and at the 48 level as written again,
 // where that is over a pixel. The reach every level's strips are cut round is the widest level's.
