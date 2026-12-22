@@ -63,7 +63,9 @@ Everything relevant is already together on the tip, so the first run covers the 
 
 The exception is a ground boundary: a merge whose `Perf:` line says the views "stand on different ground". The view places are one set for both SHAs of a comparison, so no comparison spans such a merge. The night's tip is the boundary's first parent, run with that parent's `scripts/perf.mjs`, whose places match that ground. Once that leg is settled `lastTested` is set to the boundary merge itself, and the batch goes on from there to the real tip, the same night if there is time, else the next. What the boundary merge itself cost is never measured, so it has to be checked before it merges.
 
-The phrase has to be on the `Perf:` line's first line, which is all `range` reads. Without `gh`, `range` has no `Perf:` lines and can't see a boundary.
+The phrase has to be on the `Perf:` line's first line, which is all `range` reads. `range` asks `gh` for every PR in the range, tries again after a short wait, and fails naming the PR if it still can't read it; the batch reports that, leaves `lastTested` alone, and stops. A revert of a boundary merge is a boundary too.
+
+A planet change is not a boundary of this kind. When a leg's base and tip have a different `kMaxGridSubdivision` (R4), its verdict can't be acted on: the batch doesn't measure it, isolates nothing, opens no revert and no bug, reports that `lastTested` needs moving past the planet change, leaves it where it is, and stops. That covers #766, whose `Perf:` line says its view "stands on different ground".
 
 ## R4. The run
 
@@ -113,7 +115,7 @@ The idle gate and the 07:00 stop apply throughout. A night that runs out reports
 ## R7. Outcome
 
 - Clean: `lastTested` advances to the tip.
-- Major regression: for each offender, a draft PR reverting its merge (`git revert -m 1`), with the table of cells, base and tip numbers, and noise; a comment on the original PR linking it; a bug in Specboard filed from the original item. Kevin decides whether the revert merges. `lastTested` advances to the tip either way, and the offender is recorded as open so later nights measure against it instead of reporting it again.
+- Major regression: for each offender, a draft PR reverting its merge (`git revert -m 1`), with the table of cells, base and tip numbers, and noise; a comment on the original PR linking it; a bug in Specboard filed from the original item. Kevin decides whether the revert merges. When the offender is a ground boundary, the revert moves the ground back, so its `Perf:` line carries the same phrase. `lastTested` advances to the tip either way, and the offender is recorded as open so later nights measure against it instead of reporting it again.
 - Every night writes `perf-results/nightly/<date>/report.md` and the raw captures beside it: the range, what was relevant, the verdict per view, anything void or inconclusive, and open regressions. The agent ends its session with the report's summary.
 
 The batch never merges or reverts on `main` itself.
