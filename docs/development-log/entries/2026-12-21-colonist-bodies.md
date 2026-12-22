@@ -30,9 +30,12 @@ The mesh table's bound is unchanged, 128 MiB, and it is by size, so it holds wha
 
 `/api/dev/colonist` takes any of the eight numbers and `skin` and `hairColor`, each replacing what the roll gave, refuses one outside what its range can roll, and answers the new `entities`. `/api/state?what=colonists` reads each colonist's `body` back.
 
+### Hands on a bench top
+
+Stage 1's pinned hands were a two-bone reach clamped to the arm's length, under the clip's 5 degree lean. A worktop is at one height for everybody and a shoulder rises with the body faster than an arm lengthens, so for most bodies the target was past reach: the arm went straight along the line from the shoulder to the target and the hand stopped short of it, in the air over the top (about 0.07 m over it for the base human, 0.17 m for the tallest). `poseFigure` now leans such a figure from the hips by the least that brings the target inside his reach, his legs left as the clip stood them, 45 degrees at most. Over the corners of the ranges at the Workbench that is 10 to 36 degrees, and every body's hands are on the top. Bringing the hands back toward him instead was tried first and dropped: near the limit of reach they end at his own belt, off the bench.
+
 ### Left as it is
 
-- A tall body's hands hang over a bench top: its shoulders are too far above it for the arms to reach 0.46 m ahead on it. The reach clamp is stage 1's and the base human's hands are 0.07 m over the top already; the tallest body's are about 0.17 m. Bringing them down is a lean from the hips sized to the body. Bringing the hands back toward him instead was tried and dropped: near the limit of reach they end at his own belt, off the bench.
 - Sight does not follow the body. Every colonist's eye is at the one height (`vision::kEyeHeightMm`).
 - The enlarged head still makes a figure read taller than its height (design section 9). Against a 2.5 m wall the 1.92 m body's bun comes a little past halfway up the face as drawn, standing 0.15 m in front of it.
 

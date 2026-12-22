@@ -103,6 +103,52 @@ TEST_F(FigurePoseTest, FaceCheatsAreFullFacingAndGoneFromBehind) {
 	EXPECT_GT(behind.away, 0.99F);
 }
 
+// Whatever the body, the hands are on the surface: a body whose shoulders stand too far over it for its arms leans
+// from the hips until they reach, his legs left as they stood, and one that reaches already stands as the clip has him.
+TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {
+	const ClipDef&	  clip = *human->figure->clip("workAtSurface");
+	const FigurePins  pins{.handSurface = 0.85F};
+	const BodyRanges& ranges = human->figure->body.ranges;
+	const auto		  posedAs = [&](const FigureBody& body) {
+		   return poseFigure(*human->figure, body, clip, evaluateClip(*human->figure, clip, 0.0F, body.girth), pins, 0.0F);
+	};
+	float mostLean = 0.0F;
+	for (int corner = 0; corner < 256; ++corner) {
+		const auto		 end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? range.most() : range.least(); };
+		BodyParameters parameters = human->figure->body.base;
+		parameters.height = end(0, ranges.height);
+		parameters.legs = end(1, ranges.legs);
+		parameters.shoulders = end(2, ranges.shoulders);
+		parameters.hips = end(3, ranges.hips);
+		parameters.girth = end(4, ranges.girth);
+		parameters.muscle = end(5, ranges.muscle);
+		parameters.chest = end(6, ranges.chest);
+		parameters.head = end(7, ranges.head);
+		const FigureBody body = resolveBody(*human->figure, parameters);
+		const FigurePose working = posedAs(body);
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			// The reach counts 0.6 of the hand, so that point of it is the one on the surface, 0.03 m over it.
+			const glm::vec3 wrist = working.honest[limbJoint(kArm, side, 2)];
+			const glm::vec3 resting = wrist + (working.honest[limbJoint(kArm, side, 3)] - wrist) * 0.6F;
+			ASSERT_NEAR(resting.z, 0.88F, 0.004F) << "corner " << corner;
+			ASSERT_NEAR(resting.y, 0.46F, 0.004F) << "corner " << corner;
+		}
+		const float lean = glm::degrees(std::atan2(working.up.y, working.up.z));
+		mostLean = std::max(mostLean, lean);
+		// The feet are where the clip stood them, but for the turn of the hip joints 0.02 m under the hips.
+		FigurePins free = pins;
+		free.handSurface.reset();
+		const FigurePose standing = poseFigure(*human->figure, body, clip, evaluateClip(*human->figure, clip, 0.0F, body.girth), free, 0.0F);
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			ASSERT_NEAR(glm::distance(working.honest[limbJoint(kLeg, side, 2)], standing.honest[limbJoint(kLeg, side, 2)]), 0.0F, 0.015F) << "corner " << corner;
+		}
+	}
+	EXPECT_GT(mostLean, 10.0F);
+	EXPECT_LT(mostLean, 40.0F) << "no body in the ranges is left short at the most a figure leans";
+	const FigurePose atAHighTop = pose("workAtSurface", 0.0F, 0.0F, {.handSurface = 1.1F});
+	EXPECT_NEAR(glm::degrees(std::atan2(atAHighTop.up.y, atAHighTop.up.z)), 5.0F, 1.0e-3F) << "arms that reach leave the clip's lean";
+}
+
 TEST_F(FigurePoseTest, PinnedHandsRestOnTheSurface) {
 	const FigurePose working = pose("workAtSurface", 0.0F, 40.0F, {.handSurface = 0.9F});
 	for (const size_t side : {kLeftSide, kRightSide}) {
