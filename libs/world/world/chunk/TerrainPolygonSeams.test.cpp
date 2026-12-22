@@ -639,22 +639,21 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 
 namespace {
 
-	// The carved-river world with its river carved east across the seam meridian: from a tile on the equator 3
-	// degrees west of longitude 0, 40 degrees east. `row` is the row the trunk's chord between the two
-	// tiles either side of the meridian crosses it in.
+	// The carved-river world with its river carved east across the seam meridian: from the tile at `sourcePlace`,
+	// west of longitude 0, 40 degrees east. `row` is the row the trunk's chord between the two tiles
+	// either side of the meridian crosses it in.
 	struct SeamRiverWorld {
 		std::shared_ptr<worldgen::GeneratedWorld> world;
 		int32_t									  row = 0;
 	};
 
-	SeamRiverWorld seamRiverWorld() {
+	SeamRiverWorld seamRiverWorld(worldgen::LatLon sourcePlace) {
 		SeamRiverWorld out;
 		out.world = river_test::makeSemiDesertWorld();
 		const worldgen::SphereGrid&	  sphere = *out.world->grid;
 		const worldgen::SheetMapping mapping = WorldGrid::active().sheetMapping(out.world->derived.planetRadiusMeters);
 		const double				  width = mapping.widthMeters();
-		const worldgen::TileId		  source = sphere.fromLatLon(0.0, -3.1);
-		worldgen::LatLon sourcePlace;
+		const worldgen::TileId		  source = sphere.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg);
 		sphere.latLonOf(source, sourcePlace.latDeg, sourcePlace.lonDeg);
 		river_test::carveRiver(*out.world, source, sphere.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg + 40.0));
 
@@ -682,76 +681,92 @@ namespace {
 		return out;
 	}
 
+	// The river from GeneratedWorldSampler, carved across the seam meridian, reads as a river does across any border: the
+	// chunks west of the seam (the last column) and east of it (column 0) build the same ring edges and thalweg points
+	// near their shared border, and the same nav water, with no gap or sliver along it. Each chunk gathers the river in its
+	// own frame; column 0's polygons are read a period east, beside the last column's, as a reader across the seam lifts
+	// them. RealRiverBordersReadTheSameGeometry is the same river world away from the seam. Returns how many shore edges
+	// run down the seam itself.
+	size_t expectSeamRiverReadsTheSame(worldgen::LatLon sourcePlace) {
+		const SeamRiverWorld		river = seamRiverWorld(sourcePlace);
+		const WorldGrid&			grid = WorldGrid::active();
+		const int32_t				last = grid.columnsAround() - 1;
+		const GeneratedWorldSampler sampler(river.world, grid);
+		const auto					generated = [&](ChunkCoordinate coord) {
+			auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), grid);
+			chunk->generate();
+			return chunk;
+		};
+
+		size_t edges = 0;
+		size_t points = 0;
+		size_t crossings = 0;
+		size_t alongSeam = 0;
+		std::map<int32_t, std::pair<SeamSide, SeamSide>> sides;
+		for (int32_t row = river.row - 1; row <= river.row + 1; ++row) {
+			const ChunkCoordinate west{Sheet::Main, last, row};
+			const ChunkCoordinate east{Sheet::Main, 0, row};
+			const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
+			const auto			  westChunk = generated(west);
+			const auto			  eastChunk = generated(east);
+			EXPECT_FALSE(westChunk->biomeData().riverSegments.empty()) << "row " << row << ": the last column gathered no river";
+			EXPECT_FALSE(eastChunk->biomeData().riverSegments.empty()) << "row " << row << ": column 0 gathered no river";
+			const ChunkTerrainPolygons westPolygons = landingPolygons(*westChunk);
+			const ChunkTerrainPolygons eastPolygons = inLandingFrame(eastChunk->terrainPolygons(), eastLifted);
+			const auto [e, p] = expectPairSeamless(west, westPolygons, eastLifted, eastPolygons, "seam row " + std::to_string(row));
+			edges += e;
+			points += p;
+			sides.emplace(row, std::pair{seamSide(west, westPolygons), seamSide(eastLifted, eastPolygons)});
+		}
+		for (int32_t row = river.row - 1; row <= river.row; ++row) {
+			const ChunkCoordinate west{Sheet::Main, last, row};
+			const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
+			const ChunkCoordinate westAbove{Sheet::Main, last, row + 1};
+			const ChunkCoordinate eastAboveLifted{Sheet::Main, last + 1, row + 1};
+			const auto [e, p] = expectPairSeamless(
+				west, *sides.at(row).first.polys, eastAboveLifted, *sides.at(row + 1).second.polys, "seam diagonal row " + std::to_string(row)
+			);
+			const auto [f, q] = expectPairSeamless(
+				eastLifted, *sides.at(row).second.polys, westAbove, *sides.at(row + 1).first.polys, "seam antidiagonal row " + std::to_string(row)
+			);
+			edges += e + f;
+			points += p + q;
+		}
+		std::cout << "[ river across the seam ] compared " << edges << " ring edges and " << points << " thalweg points\n";
+		EXPECT_GT(edges, 100U);
+		EXPECT_GT(points, 100U);
+
+		std::vector<SeamSide> all;
+		for (const auto& [row, pair] : sides) {
+			all.push_back(pair.first);
+			all.push_back(pair.second);
+		}
+		const geometry::nav::NavMesh mesh = buildSeamMesh(all);
+		for (const auto& [row, pair] : sides) {
+			SCOPED_TRACE("nav water, seam row " + std::to_string(row));
+			expectSeamClassificationAgrees(mesh, pair.first, pair.second, true);
+			const int64_t seam = pair.second.min.x;
+			for (const bool waterOnLowSide : {true, false}) {
+				alongSeam += edgesAlongLine(pair.first, true, seam, waterOnLowSide).size();
+			}
+			if (!navVerticesOnLine(*pair.first.polys, true, seam).empty() || !navVerticesOnLine(*pair.second.polys, true, seam).empty()) {
+				expectBorderVerticesMatch(pair.first, pair.second, true);
+				++crossings;
+			}
+		}
+		EXPECT_GE(crossings, 1U) << "no water crosses the seam";
+		return alongSeam;
+	}
+
 } // namespace
 
-// The river from GeneratedWorldSampler, carved across the seam meridian, reads as a river does across any border: the
-// chunks west of the seam (the last column) and east of it (column 0) build the same ring edges and thalweg points
-// near their shared border, and the same nav water, with no gap or sliver along it. Each chunk gathers the river in its
-// own frame; column 0's polygons are read a period east, beside the last column's, as a reader across the seam lifts
-// them. RealRiverBordersReadTheSameGeometry is the same river world away from the seam.
 TEST(TerrainPolygonSeamsTest, ARiverAcrossTheSeamMeridianReadsTheSameFromEitherSide) {
-	const SeamRiverWorld		river = seamRiverWorld();
-	const WorldGrid&			grid = WorldGrid::active();
-	const int32_t				last = grid.columnsAround() - 1;
-	const GeneratedWorldSampler sampler(river.world, grid);
-	const auto					generated = [&](ChunkCoordinate coord) {
-		auto chunk = std::make_unique<Chunk>(coord, sampler.sampleChunk(coord), sampler.getWorldSeed(), grid);
-		chunk->generate();
-		return chunk;
-	};
+	expectSeamRiverReadsTheSame({33.51, -23.53});
+}
 
-	size_t edges = 0;
-	size_t points = 0;
-	size_t crossings = 0;
-	std::map<int32_t, std::pair<SeamSide, SeamSide>> sides;
-	for (int32_t row = river.row - 1; row <= river.row + 1; ++row) {
-		const ChunkCoordinate west{Sheet::Main, last, row};
-		const ChunkCoordinate east{Sheet::Main, 0, row};
-		const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
-		const auto			  westChunk = generated(west);
-		const auto			  eastChunk = generated(east);
-		EXPECT_FALSE(westChunk->biomeData().riverSegments.empty()) << "row " << row << ": the last column gathered no river";
-		EXPECT_FALSE(eastChunk->biomeData().riverSegments.empty()) << "row " << row << ": column 0 gathered no river";
-		const ChunkTerrainPolygons westPolygons = landingPolygons(*westChunk);
-		const ChunkTerrainPolygons eastPolygons = inLandingFrame(eastChunk->terrainPolygons(), eastLifted);
-		const auto [e, p] = expectPairSeamless(west, westPolygons, eastLifted, eastPolygons, "seam row " + std::to_string(row));
-		edges += e;
-		points += p;
-		sides.emplace(row, std::pair{seamSide(west, westPolygons), seamSide(eastLifted, eastPolygons)});
-	}
-	for (int32_t row = river.row - 1; row <= river.row; ++row) {
-		const ChunkCoordinate west{Sheet::Main, last, row};
-		const ChunkCoordinate eastLifted{Sheet::Main, last + 1, row};
-		const ChunkCoordinate westAbove{Sheet::Main, last, row + 1};
-		const ChunkCoordinate eastAboveLifted{Sheet::Main, last + 1, row + 1};
-		const auto [e, p] = expectPairSeamless(
-			west, *sides.at(row).first.polys, eastAboveLifted, *sides.at(row + 1).second.polys, "seam diagonal row " + std::to_string(row)
-		);
-		const auto [f, q] = expectPairSeamless(
-			eastLifted, *sides.at(row).second.polys, westAbove, *sides.at(row + 1).first.polys, "seam antidiagonal row " + std::to_string(row)
-		);
-		edges += e + f;
-		points += p + q;
-	}
-	std::cout << "[ river across the seam ] compared " << edges << " ring edges and " << points << " thalweg points\n";
-	EXPECT_GT(edges, 100U);
-	EXPECT_GT(points, 100U);
-
-	std::vector<SeamSide> all;
-	for (const auto& [row, pair] : sides) {
-		all.push_back(pair.first);
-		all.push_back(pair.second);
-	}
-	const geometry::nav::NavMesh mesh = buildSeamMesh(all);
-	for (const auto& [row, pair] : sides) {
-		SCOPED_TRACE("nav water, seam row " + std::to_string(row));
-		expectSeamClassificationAgrees(mesh, pair.first, pair.second, true);
-		if (!navVerticesOnLine(*pair.first.polys, true, pair.second.min.x).empty()) {
-			expectBorderVerticesMatch(pair.first, pair.second, true);
-			++crossings;
-		}
-	}
-	EXPECT_GE(crossings, 1U) << "no water crosses the seam";
+// A bank that grazes the seam can lie on it for a stretch, a shore the clip gives only to the chunk with the water.
+TEST(TerrainPolygonSeamsTest, AShoreDownTheSeamMeridianReadsTheSameFromEitherSide) {
+	EXPECT_GE(expectSeamRiverReadsTheSame({53.88, -17.27}), 1U) << "no shore runs down the seam";
 }
 
 // ============================================================================

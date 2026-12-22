@@ -347,25 +347,38 @@ inline geometry::nav::NavMesh buildSeamMesh(const std::vector<SeamSide>& sides) 
 	return geometry::nav::buildNavMesh(input);
 }
 
+// Whether a blocking shore of `edges` passes between two points 1 mm either side of the border, touching counts.
+inline bool shoreBetween(const std::vector<std::pair<Vec2i64, Vec2i64>>& edges, Vec2i64 low, Vec2i64 high) {
+	return std::any_of(edges.begin(), edges.end(), [&](const std::pair<Vec2i64, Vec2i64>& edge) {
+		return geometry::intersectSegments(low, high, edge.first, edge.second).relation != geometry::SegmentRelation::Disjoint;
+	});
+}
+
 // Along the border between `a` (low side) and `b`, sample 1 mm either side.
 // Everywhere: the mesh has a triangle (no gap) and classifies the point the way
-// the owning chunk's unclipped rings do. Away from the border vertices (where
-// a crossing shoreline legitimately flips within a mm): both sides agree, so
-// there is no walkable sliver or blocked strip along the border. A shore that
-// meets the border at a slant s (across over along) flips within 1 mm / s of its
-// vertex there: the clearance is that far, 20 mm for slants steeper than 1 in 20.
-inline void expectSeamClassificationAgrees(
-	const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical, int64_t crossingClearanceMm = 20
-) {
+// the owning chunk's unclipped rings do. Where no shore passes between the two
+// points, both sides agree, so there is no walkable sliver or blocked strip along
+// the border. A shore passes between them where it crosses the border, for as far
+// either way as its slant takes to cover 1 mm, and all along a stretch where it
+// runs down the line; both chunks' unclipped rings have to say so.
+inline void expectSeamClassificationAgrees(const geometry::nav::NavMesh& mesh, const SeamSide& a, const SeamSide& b, bool vertical) {
 	constexpr int64_t kStepMm = 50;
 	const int64_t line = vertical ? a.max.x : a.max.y;
 	const int64_t from = vertical ? a.min.y : a.min.x;
 	const int64_t to = vertical ? a.max.y : a.max.x;
 
-	std::vector<int64_t> crossings;
-	for (const SeamSide* side : {&a, &b}) {
-		for (const Vec2i64& v : navVerticesOnLine(*side->polys, vertical, line)) {
-			crossings.push_back(vertical ? v.y : v.x);
+	// The blocking shore edges within 1 mm of the line, from each side's unclipped rings.
+	std::vector<std::pair<Vec2i64, Vec2i64>> shores[2];
+	for (int k = 0; k < 2; ++k) {
+		for (const TerrainRing& ring : (k == 0 ? a : b).polys->rings) {
+			for (size_t i = 0; ring.blocksMovement && i < ring.ring.size(); ++i) {
+				const Vec2i64& start = ring.ring[i];
+				const Vec2i64& end = ring.ring[(i + 1) % ring.ring.size()];
+				const auto [low, high] = std::minmax(vertical ? start.x : start.y, vertical ? end.x : end.y);
+				if (low <= line + 1 && high >= line - 1) {
+					shores[k].emplace_back(start, end);
+				}
+			}
 		}
 	}
 
@@ -389,10 +402,7 @@ inline void expectSeamClassificationAgrees(
 			}
 		}
 
-		const bool nearCrossing = std::any_of(crossings.begin(), crossings.end(), [s, crossingClearanceMm](int64_t c) {
-			return std::abs(c - s) <= crossingClearanceMm;
-		});
-		if (!nearCrossing) {
+		if (!(shoreBetween(shores[0], pa, pb) && shoreBetween(shores[1], pa, pb))) {
 			++checked;
 			agreed += water[0] == water[1] ? 1 : 0;
 			EXPECT_EQ(water[0], water[1]) << "seam sliver at " << (vertical ? "y=" : "x=") << s;
@@ -402,13 +412,53 @@ inline void expectSeamClassificationAgrees(
 	EXPECT_EQ(agreed, checked);
 }
 
+// The ring edges of `side`'s unclipped set that run along the line within the border `side` has on it, water on the
+// line's low side or its high side (every ring keeps water on its left), each as its two ends, sorted.
+inline std::vector<std::pair<Vec2i64, Vec2i64>> edgesAlongLine(const SeamSide& side, bool vertical, int64_t line, bool waterOnLowSide) {
+	const int64_t from = vertical ? side.min.y : side.min.x;
+	const int64_t to = vertical ? side.max.y : side.max.x;
+	std::vector<std::pair<Vec2i64, Vec2i64>> out;
+	for (const TerrainRing& ring : side.polys->rings) {
+		for (size_t i = 0; i < ring.ring.size(); ++i) {
+			const Vec2i64& start = ring.ring[i];
+			const Vec2i64& end = ring.ring[(i + 1) % ring.ring.size()];
+			const int64_t startAlong = vertical ? start.y : start.x;
+			const int64_t endAlong = vertical ? end.y : end.x;
+			const bool onLine = (vertical ? start.x : start.y) == line && (vertical ? end.x : end.y) == line;
+			if (!onLine || std::min(startAlong, endAlong) < from || std::max(startAlong, endAlong) > to) {
+				continue;
+			}
+			if ((vertical == (endAlong > startAlong)) == waterOnLowSide) {
+				out.emplace_back(std::min(start, end), std::max(start, end));
+			}
+		}
+	}
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
 // The border between `a` and `b` (b to the east or south): identical navRings
-// vertices on it.
+// vertices on it. An edge that runs along the line is the exception: the clip
+// keeps it only in the chunk with the water, so that chunk has to have both its
+// ends, and they are left out of the comparison.
 inline void expectBorderVerticesMatch(const SeamSide& a, const SeamSide& b, bool vertical) {
 	const int64_t line = vertical ? b.min.x : b.min.y;
-	const std::vector<Vec2i64> va = navVerticesOnLine(*a.polys, vertical, line);
-	const std::vector<Vec2i64> vb = navVerticesOnLine(*b.polys, vertical, line);
-	EXPECT_FALSE(va.empty());
+	std::vector<Vec2i64> va = navVerticesOnLine(*a.polys, vertical, line);
+	std::vector<Vec2i64> vb = navVerticesOnLine(*b.polys, vertical, line);
+	EXPECT_FALSE(va.empty() && vb.empty());
+	for (const bool waterOnLowSide : {true, false}) {
+		const std::vector<std::pair<Vec2i64, Vec2i64>> along = edgesAlongLine(a, vertical, line, waterOnLowSide);
+		EXPECT_EQ(along, edgesAlongLine(b, vertical, line, waterOnLowSide)) << "the two chunks see different shores along the line";
+		const std::vector<Vec2i64> wet = navVerticesOnLine(waterOnLowSide ? *a.polys : *b.polys, vertical, line);
+		for (const auto& [start, end] : along) {
+			for (const Vec2i64& vertex : {start, end}) {
+				EXPECT_TRUE(std::binary_search(wet.begin(), wet.end(), vertex))
+					<< "the shore along the line lost its end at (" << vertex.x << ", " << vertex.y << ")";
+				std::erase(va, vertex);
+				std::erase(vb, vertex);
+			}
+		}
+	}
 	EXPECT_EQ(va, vb);
 }
 
