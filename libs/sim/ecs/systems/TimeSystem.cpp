@@ -62,11 +62,14 @@ worldgen::ClockReading TimeSystem::clockReading() const {
 	return worldgen::readClock(*orbit, clockStart, planetTime().secondsSinceStart);
 }
 
+double TimeSystem::secondsSinceMidnight() const {
+	return clockReading().secondsSinceMidnight + worldgen::kClockRoundingSeconds;
+}
+
 ClockTime TimeSystem::clockTime() const {
-	const worldgen::ClockReading reading = clockReading();
 	return {
-		.day = static_cast<int>(reading.dayNumber),
-		.minuteOfDay = static_cast<int>(std::floor((reading.secondsSinceMidnight + worldgen::kClockRoundingSeconds) / kSimulationSecondsPerGameMinute))
+		.day = static_cast<int>(clockReading().dayNumber),
+		.minuteOfDay = static_cast<int>(std::floor(secondsSinceMidnight() / kSimulationSecondsPerGameMinute))
 	};
 }
 
@@ -79,13 +82,6 @@ worldgen::PlanetTime TimeSystem::planetTime() const {
 
 worldgen::SunState TimeSystem::sunAt(world::WorldPoint point) const {
 	return worldgen::sunAt(*orbit, planetTime(), locator.latLonAt(point));
-}
-
-double TimeSystem::localHoursAt(world::WorldPoint point) const {
-	if (orbit->solarDaysPerOrbit == 0.0) {
-		return clockReading().secondsSinceMidnight / kSimulationSecondsPerGameHour;
-	}
-	return sunAt(point).localMeanTimeFraction * orbit->solarDaySeconds / kSimulationSecondsPerGameHour;
 }
 
 void TimeSystem::skipTime(double gameSeconds) {
