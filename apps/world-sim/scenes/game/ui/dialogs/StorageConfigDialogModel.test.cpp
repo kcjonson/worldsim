@@ -131,12 +131,16 @@ namespace world_sim {
 
 		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {
 			const auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			model.setUnlimited(false);
+			model.setMaxAmount(10);
 			ASSERT_TRUE(model.addRule(world));
 			ASSERT_TRUE(model.addCategoryWildcard(world));
 			ASSERT_TRUE(model.addCategoryWildcard(world));
 			EXPECT_EQ(config.getRuleCount(), 2U) << "the item's own rule and one for its category";
 			ASSERT_EQ(model.refresh(world, assets::AssetRegistry::Get()), StorageConfigDialogModel::UpdateType::Rules);
 			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_EQ(model.selectedItemData()->requestedCount, 10U) << "its own rule's maximum, not the category's unlimited";
 		}
 
 		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it holds an axe.

@@ -39,7 +39,7 @@ struct AvailableItem {
 	std::string					 label;		// Display name
 	assets::ItemCategory category;
 	uint32_t					 currentCount;	  // Items in this container
-	uint32_t					 requestedCount;  // Sum of max amounts from rules (0 = unlimited)
+	uint32_t					 requestedCount;  // The most its governing rule lets in (0 = unlimited)
 	bool						 hasRules;		  // True if any rules exist for this item
 };
 

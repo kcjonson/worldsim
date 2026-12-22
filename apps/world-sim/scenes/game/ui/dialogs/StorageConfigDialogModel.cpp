@@ -331,21 +331,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
 	if (config != nullptr) {
 		for (auto& item : items) {
-			auto matchingRules = config->getRulesFor(item.defName, item.category);
-			if (!matchingRules.empty()) {
-				item.hasRules = true;
-				// Sum up max amounts (0 means unlimited, so any unlimited = unlimited)
-				uint32_t total = 0;
-				bool	 hasUnlimited = false;
-				for (const auto* rule : matchingRules) {
-					if (rule->maxAmount == 0) {
-						hasUnlimited = true;
-					} else {
-						total += rule->maxAmount;
-					}
-				}
-				item.requestedCount = hasUnlimited ? 0 : total;
-			}
+			item.hasRules = config->acceptsItem(item.defName, item.category);
+			item.requestedCount = config->getMaxAmountFor(item.defName, item.category);
 		}
 	}
 }
