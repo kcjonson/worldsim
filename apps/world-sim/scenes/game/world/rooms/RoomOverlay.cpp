@@ -1,11 +1,9 @@
 #include "RoomOverlay.h"
 
 #include <construction/RoomHitTest.h>
-#include <construction/SnapEngine.h>
 #include <core/Vec2i64.h>
+#include <polygon/Polygon.h>
 #include <cedar/primitives/Primitives.h>
-#include <cedar/utils/Log.h>
-#include <cedar/vector/Tessellator.h>
 
 #include <cstdint>
 #include <string>
@@ -37,7 +35,8 @@ namespace world_sim {
 
 	RoomOverlay::RoomOverlay(const Args& args)
 		: camera(args.camera),
-		  roomDetection(args.roomDetection) {}
+		  roomDetection(args.roomDetection),
+		  fills(args.fills) {}
 
 	std::optional<std::uint64_t> RoomOverlay::handleClick(float screenX, float screenY, int viewportW, int viewportH) const {
 		if (camera == nullptr || roomDetection == nullptr) {
@@ -72,61 +71,12 @@ namespace world_sim {
 		return std::nullopt;
 	}
 
-	void RoomOverlay::syncFills() {
-		const auto& rooms = roomDetection->rooms();
-		fills.resize(rooms.size());
-		cedar::Tessellator tessellator;
-		for (std::size_t i = 0; i < rooms.size(); ++i) {
-			const auto& room = rooms[i];
-			RoomFill&	fill = fills[i];
-			if (fill.roomId == room.roomId && fill.ring == room.ring && fill.holes == room.holes) {
-				continue;
-			}
-			fill.roomId = room.roomId;
-			fill.ring = room.ring;
-			fill.holes = room.holes;
-			fill.mesh.clear();
-			if (room.ring.size() < 3) {
-				continue;
-			}
-
-			// Relative to the ring's first vertex, which keeps the tessellator's input small and
-			// the mesh in a frame at that vertex, where it is projected. The ring is CCW and
-			// every hole CW, so the nonzero rule cuts the holes out; the camera projection
-			// is affine, so the triangles stay valid on screen.
-			fill.origin = room.ring.front();
-			const auto toPath = [&fill](const geometry::Ring& loop) {
-				cedar::VectorPath path;
-				path.vertices.reserve(loop.size());
-				for (const auto& vertex : loop) {
-					path.addVertex(geometry::dequantize(vertex - fill.origin));
-				}
-				return path;
-			};
-			std::vector<cedar::VectorPath> contours;
-			contours.reserve(1 + room.holes.size());
-			contours.push_back(toPath(room.ring));
-			for (const auto& hole : room.holes) {
-				contours.push_back(toPath(hole));
-			}
-			if (!tessellator.Tessellate(contours, fill.mesh)) {
-				fill.mesh.clear();
-				LOG_DEBUG(Game, "Room #%llu failed to tessellate, not tinted", static_cast<unsigned long long>(room.roomId));
-			}
-		}
-	}
-
 	void RoomOverlay::render(int viewportW, int viewportH, float uiScale) {
-		if (!active || camera == nullptr || roomDetection == nullptr) {
+		if (!active || camera == nullptr || roomDetection == nullptr || fills == nullptr) {
 			return;
 		}
 
-		syncFills();
-
-		const auto& rooms = roomDetection->rooms();
-		for (std::size_t roomIndex = 0; roomIndex < rooms.size(); ++roomIndex) {
-			const auto&			room = rooms[roomIndex];
-			const RoomFill&		fill = fills[roomIndex];
+		for (const auto& room : roomDetection->rooms()) {
 			const world::Frame& frame = room.frame;
 			const auto			project = [&](const geometry::Vec2i64& point) {
 				 return camera->worldToScreen(frame.point(point), viewportW, viewportH, kPixelsPerMeter);
@@ -145,21 +95,15 @@ namespace world_sim {
 			const std::string labelId = "room_label_" + idSuffix;
 
 			// The selected room gets a brighter tint at a higher z so it reads as picked.
-			if (fill.mesh.indices.size() >= 3) {
-				const cedar::Vec2 origin = construction::metersFloatOf(fill.origin);
-				screenPoints.clear();
-				screenPoints.reserve(fill.mesh.vertices.size());
-				for (const auto& vertex : fill.mesh.vertices) {
-					screenPoints.push_back(camera->worldToScreen(
-						frame.point(glm::vec2{origin.x + vertex.x, origin.y + vertex.y}), viewportW, viewportH, kPixelsPerMeter
-					));
-				}
+			const worldview::RoomFill* fill = fills->find(room.roomId);
+			if (fill != nullptr && !fill->mesh.indices.empty()) {
+				worldview::projectFill(*fill, *camera, viewportW, viewportH, kPixelsPerMeter, screenPoints);
 				cedar::Primitives::drawTriangles(
 					cedar::Primitives::TrianglesArgs{
 						.vertices = screenPoints.data(),
-						.indices = fill.mesh.indices.data(),
+						.indices = fill->mesh.indices.data(),
 						.vertexCount = screenPoints.size(),
-						.indexCount = fill.mesh.indices.size(),
+						.indexCount = fill->mesh.indices.size(),
 						.color = selected ? kSelectedTint : kTint,
 						.id = fillId.c_str(),
 						.key = selected ? kZSelected : kZFill,

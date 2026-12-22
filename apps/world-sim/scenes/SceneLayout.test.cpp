@@ -806,7 +806,7 @@ namespace world_sim::testing {
 			}
 		});
 		press("tasks_header");
-		scene.hud().toggleDecisionInspector();
+		scene.hud().toggleTaskList();
 		frame();
 		ASSERT_TRUE(scene.hud().isBuildMenuVisible());
 		const sitka::Component* globalTasks = shown("tasks_scroll");
@@ -1225,7 +1225,7 @@ namespace world_sim::testing {
 	// collapsed: the HUD lints clean and the key guide meets nothing round it.
 	TEST_F(SceneLayout, TheKeyGuideHoldsTogetherOpenAndCollapsedWithEachTool) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawingSettings = everyHelperOn(); });
-		scene.hud().toggleDecisionInspector();
+		scene.hud().toggleTaskList();
 		const construction::FoundationId floor = commitFloor(scene.drawing());
 		for (const DrawingToolOn& tool : everyDrawingTool()) {
 			tool.activate(scene.drawing(), floor);
