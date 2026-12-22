@@ -177,9 +177,9 @@ A built wall is drawn with height, its cap lifted up the screen from the band it
 - Roofs and open-air enclosures.
 - The formation pulse, which is the design's notification and draws apart from the shade.
 
-**Cost.** Per frame: the ring compare in `sync` (linear in the total ring and hole vertices), a box test per room, and for each room in view one projection of its mesh vertices and one batched triangle draw, then one flush for them all. Per topology change: one multi-contour tessellation for each room whose ring or holes compare different, which can include an unchanged room whose ring comes back starting at another vertex; on the main thread at the next frame's sync, shared by the overlay and the shade.
+**Cost.** Per frame: the ring compare in `sync` (linear in the total ring and hole vertices), a box test per room, and for each room in view one projection of its mesh vertices and one batched triangle draw. With any room in view there are up to two flushes, one before the first room for what is queued and one after the last. Per topology change: one multi-contour tessellation for each room whose ring or holes compare different, which can include an unchanged room whose ring comes back starting at another vertex; on the main thread at the next frame's sync, shared by the overlay and the shade.
 
-Tests cover the cache, the config, the renderer, and the state view; [scenario 41](../testing/scenarios/41-enclosed-room-shade.md) reads `what=rooms` and compares pixels in the running game, which is what checks the draw order.
+Tests cover the cache, the config, the renderer, and the state view; [scenario 41](../testing/scenarios/41-enclosed-room-shade.md) reads `what=rooms` and compares pixels in the running game. The draw order is checked by a renderer test, which queues a rect at the night's key and expects it submitted under the shade.
 
 ### D7: Construction lifecycle — goal source into the task system
 

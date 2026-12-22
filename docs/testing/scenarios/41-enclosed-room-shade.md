@@ -46,7 +46,7 @@ The shade alone can be taken off and put back: set `<RoomShade>`'s `<fillAlpha>`
 6. Stamp a room inside it, `walls?pts=-43,-20;-42,-20;-42,-19;-43,-19&material=Wood&thickness=Standard&built=1&host=0&close=1`: two rooms, both at 0.05; the outer `fillArea` drops to 24 and the inner reads 1.
 7. `reveal?on=0`: both rooms still read `drawn` true. Take the shade off and put it back, a screenshot each: the floor in the room reads about 0.95 with it, and the floor outside 1. Teleport the colonist out to (-25, -18.5), so nobody sees into the room, and compare again: the floor is half as bright and still reads about 0.95.
 8. `reveal?on=1` and `time?set=23:30`: the same comparison, in the dark, reads about 0.95 again.
-9. Click the outer loop's north wall at its middle, (-43.5, -21), and press Demolish segment: when the work completes (`speed=3`) the outer room leaves `what=rooms`, the inner one stays at 0.05, and the floor between them reads about 1.05 of what it did.
+9. `time?set=12:00`, so both captures of this step have the same light, and screenshot. Click the outer loop's north wall at its middle, (-43.5, -21), and press Demolish segment: when the work completes (`speed=3`) the outer room leaves `what=rooms`, the inner one stays at 0.05, and the floor between them reads about 1.05 of what it did in that screenshot.
 10. Move the camera 100 m away: `drawnCount` is 0 and the inner room reads `drawn` false and `shadeAlpha` null.
 11. Exit the game.
 
