@@ -135,11 +135,14 @@ The storage dialog reads the same things for an item a rule names, with two diff
 only in a storage container of lower priority, and cutting counts only while the rule is short of its
 minimum, since nobody cuts for it otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a
 tool [no Axe]", or "No known source [X]", the last two with a toast
-([storage-system.md](../design/features/storage-system.md)). So does the Tasks list. `CraftingGoalSystem` and `StorageGoalSystem`
-write the tool each Harvest child waits on (`GoalTask::missingTool`) at their poll, and its row reads
-"Blocked: needs a tool" with the tool's name. The goal's status stays `Available`, so nothing a
-colonist decides goes by the note: his own cut query asks what he holds at that moment. All of them
-ask one function which cuts the colony has the tools for, `collectColonyHarvest`
+([storage-system.md](../design/features/storage-system.md)).
+
+In the Tasks list the row of a cut, a craft's, a storage container's, or a construction site's, reads
+"Blocked: needs a tool" with the tool's name, worked out as the list refreshes. It speaks of the cut
+alone, where the dialogs also count loose piles and stock: with a loose log known and no axe, the row
+reads blocked while the dialogs read Wood as sourced, and a Haul brings the log. The goal's status stays
+`Available`: a colonist's own cut query asks what he holds at that moment. The dialogs, the list, and
+the goal systems all ask one function which cuts the colony has the tools for, `collectColonyHarvest`
 (`libs/sim/ecs/systems/ColonyHarvest.h`).
 
 A recipe's work time in the dialog is its craft action's duration (`jobWorkSeconds`) written as game

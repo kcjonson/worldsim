@@ -1,7 +1,8 @@
 #pragma once
 
-// What cutting can bring the colony. The goal systems and the crafting and storage dialogs read it, so a cut the Tasks
-// list calls blocked and a material a dialog calls blocked are the same answer.
+// What cutting can bring the colony, and the tool it waits on. The goal systems, the Tasks list, and the crafting and
+// storage dialogs read it. A row of the Tasks list speaks of its cut alone, where the dialogs also count loose piles and
+// stock, so a cut can read blocked while the dialog finds its item elsewhere.
 
 #include <cstdint>
 #include <string>
