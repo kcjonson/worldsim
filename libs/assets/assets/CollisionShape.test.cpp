@@ -2,6 +2,7 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/DetailLevels.h"
 
 #include <gtest/gtest.h>
@@ -312,18 +313,9 @@ TEST(CollisionShapeTest, EmptyCollisionBlockIsNone) {
 // the trunk width, which deciduous.lua takes from the age alone (its trunkWidth
 // curve through each class's age), so the footprint is a stable square per class.
 TEST(CollisionShapeTest, OakTreeRectFollowsTrunkByAgeClass) {
-	namespace fs = std::filesystem;
-
 	auto&	   reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		oak = repo / "assets" / "world" / "flora" / "OakTree";
-	if (!fs::exists(oak)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((oak / "OakTree.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/OakTree"));
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(def, nullptr);
@@ -339,18 +331,9 @@ TEST(CollisionShapeTest, OakTreeRectFollowsTrunkByAgeClass) {
 // The oak's mesh is a pure function of (age class, variant): generated twice it is the same, and
 // two variants of a class differ.
 TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
-	namespace fs = std::filesystem;
-
 	auto&	 reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		oak = repo / "assets" / "world" / "flora" / "OakTree";
-	if (!fs::exists(oak)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitionsFromFolder(oak.string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/OakTree"));
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(def, nullptr);
 
@@ -372,18 +355,9 @@ TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
 }
 
 TEST(CollisionShapeTest, MapleTreeRectFollowsTrunkByAgeClass) {
-	namespace fs = std::filesystem;
-
 	auto&	   reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		maple = repo / "assets" / "world" / "flora" / "MapleTree";
-	if (!fs::exists(maple)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((maple / "MapleTree.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/MapleTree"));
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeMaple");
 	ASSERT_NE(def, nullptr);
@@ -396,18 +370,9 @@ TEST(CollisionShapeTest, MapleTreeRectFollowsTrunkByAgeClass) {
 }
 
 TEST(CollisionShapeTest, PalmTreeHasRectHalfExtent0_06) {
-	namespace fs = std::filesystem;
-
 	auto&	   reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		palm = repo / "assets" / "world" / "flora" / "PalmTree";
-	if (!fs::exists(palm)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((palm / "PalmTree.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/PalmTree"));
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePalm");
 	ASSERT_NE(def, nullptr);
@@ -417,18 +382,9 @@ TEST(CollisionShapeTest, PalmTreeHasRectHalfExtent0_06) {
 }
 
 TEST(CollisionShapeTest, PineTreeHasRectHalfExtent0_09) {
-	namespace fs = std::filesystem;
-
 	auto&	   reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		pine = repo / "assets" / "world" / "flora" / "PineTree";
-	if (!fs::exists(pine)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((pine / "PineTree.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/PineTree"));
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePine");
 	ASSERT_NE(def, nullptr);
@@ -453,15 +409,7 @@ TEST(CollisionShapeTest, RectDegenerateYIsNone) {
 }
 
 TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
-	namespace fs = std::filesystem;
-
-	auto&	  reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		sharedScripts = repo / "assets" / "shared" / "scripts";
-	if (!fs::exists(sharedScripts)) {
-		GTEST_SKIP() << "assets/shared/scripts not found";
-	}
-
+	auto&	   reg = AssetRegistry::Get();
 	TempAssets t;
 	// Same generator as OakTree (deciduous.lua with a 0.5 m trunk -> would emit half-extents 0.25),
 	// but XML <collision> supplies half-extents 0.1. XML must win.
@@ -481,8 +429,10 @@ TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
 	);
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(sharedScripts);
+	reg.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+	ASSERT_TRUE(loadShippedViewConfig());
 	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadedClean(reg));
 	const AssetDefinition* def = reg.getDefinition("TestXmlWins");
 	ASSERT_NE(def, nullptr);
 
@@ -534,18 +484,9 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 }
 
 TEST(CollisionShapeTest, BerryBushHasNoCollision) {
-	namespace fs = std::filesystem;
-
 	auto&	  reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		bush = repo / "assets" / "world" / "flora" / "BerryBush";
-	if (!fs::exists(bush)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((bush / "BerryBush.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "flora/BerryBush"));
 
 	// BerryBush defName - find whatever loaded
 	const auto names = reg.getDefinitionNames();
@@ -662,17 +603,9 @@ TEST(CollisionShapeTest, SvgMetadataPolygon) {
 // rim's eleven points, so it loads as that polygon end-to-end, in the pivot frame (the rim's bbox
 // centre, (78, 61), at 1.5 m over 90 units) and with nothing for the validation report.
 TEST(CollisionShapeTest, BigRockHasRimPolygonFromSvgMetadata) {
-	namespace fs = std::filesystem;
-
 	auto&	 reg = AssetRegistry::Get();
-	const fs::path& repo = test_support::repoRoot();
-	fs::path		rock = repo / "assets" / "world" / "misc" / "BigRock";
-	if (!fs::exists(rock)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-
 	reg.clearDefinitions();
-	reg.loadDefinitions((rock / "BigRock.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(reg, "misc/BigRock"));
 
 	const AssetDefinition* def = reg.getDefinition("BigRock");
 	ASSERT_NE(def, nullptr);

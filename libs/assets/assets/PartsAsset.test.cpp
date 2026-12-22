@@ -1178,10 +1178,9 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 		if (!entry.is_regular_file() || entry.path().extension() != ".xml") {
 			continue;
 		}
-		pugi::xml_document document;
-		if (!document.load_file(entry.path().c_str())) {
-			continue;
-		}
+		pugi::xml_document			 document;
+		const pugi::xml_parse_result parsed = document.load_file(entry.path().c_str());
+		ASSERT_TRUE(parsed) << entry.path() << ": " << parsed.description();
 		const pugi::xml_object_range defs = document.child("AssetDefinitions").children("AssetDef");
 		if (std::none_of(defs.begin(), defs.end(), [](const pugi::xml_node& def) {
 				std::string type = def.child_value("assetType");
@@ -1190,13 +1189,13 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 			})) {
 			continue;
 		}
-		registry.clearDefinitions();
+		registry.clear();
 		ASSERT_TRUE(registry.loadDefinitions(entry.path().string(), AssetChecks::Authoring)) << entry.path();
+		EXPECT_TRUE(loadedClean(registry)) << entry.path();
 		for (const std::string& name : registry.getDefinitionNames()) {
 			const AssetDefinition* def = registry.getDefinition(name);
 			if (def != nullptr && def->assetType == AssetType::Parts) {
 				++partsDefs;
-				EXPECT_FALSE(hasIssue(name, "vertices at")) << entry.path();
 			}
 		}
 	}
@@ -1205,7 +1204,7 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 	registry.clearDefinitions();
 	EXPECT_GT(registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string(), AssetChecks::Authoring), 0U);
 	const ValidationReport& report = registry.getValidationReport();
-	EXPECT_EQ(report.errorCount(), 0) << ::testing::PrintToString(issues("Workbench"));
+	EXPECT_TRUE(loadedClean(registry));
 	EXPECT_EQ(report.warningCount(), 0) << ::testing::PrintToString(issues("Workbench", Severity::Warning));
 	EXPECT_NE(registry.getDefinition("Workbench"), nullptr);
 }
@@ -1218,6 +1217,7 @@ TEST_F(PartsAssetTest, TheShippedWorkbenchsUseAreaHoldsACrafterAtTheMiddleOfItsF
 	registry.clearDefinitions();
 	const std::filesystem::path bench = shippedConfigFolder().parent_path() / "world" / "stations" / "Workbench";
 	ASSERT_GT(registry.loadDefinitionsFromFolder(bench.string(), AssetChecks::Authoring), 0U);
+	ASSERT_TRUE(loadedClean(registry));
 	const AssetDefinition* def = registry.getDefinition("Workbench");
 	ASSERT_TRUE(def != nullptr && def->parts != nullptr);
 	ASSERT_EQ(def->parts->useAreas.size(), 1U);

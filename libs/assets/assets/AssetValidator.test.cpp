@@ -626,9 +626,6 @@ TEST(AssetValidatorTest, RealAssetLibraryHasNoErrors) {
 	const fs::path root = test_support::repoRoot();
 	const fs::path assetsWorld = root / "assets" / "world";
 	const fs::path shared = root / "assets" / "shared" / "scripts";
-	if (!fs::exists(assetsWorld)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
 
 	const ValidationReport r = AssetValidator::validate(assetsWorld, shared);
 	for (const auto& i : r.issues) {
@@ -670,6 +667,7 @@ TEST(AssetValidatorTest, AnIssuesLineShowsEveryFileFromItsRoot) {
 	);
 	// A folder whose name only starts like a root keeps its path, and so does the root itself.
 	EXPECT_EQ(describeIssue(issueOf("", "Not read", "C:\\game\\assets\\worlds\\a.xml"), kInstall), "C:\\game\\assets\\worlds\\a.xml: Not read");
+	EXPECT_EQ(describeIssue(issueOf("", "rendering/view.xml: not readable XML", "rendering/view.xml"), kInstall), "rendering/view.xml: not readable XML");
 	EXPECT_EQ(describeIssue(issueOf("", "Not a folder", "C:\\game\\assets/world"), kInstall), "C:\\game\\assets/world: Not a folder");
 }
 

@@ -382,7 +382,7 @@ namespace assets {
 		const std::string message = shownFromRoots(issue.message, roots);
 		const std::string context = shownFromRoots(issue.context, roots);
 		if (issue.defName.empty()) {
-			return context.empty() ? message : context + ": " + message;
+			return messageNames(message, context) ? message : context + ": " + message;
 		}
 		return issue.defName + ": " + message + (messageNames(message, context) ? "" : " (" + context + ")");
 	}
