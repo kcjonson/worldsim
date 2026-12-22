@@ -27,13 +27,11 @@
 namespace assets {
 
 	/// Something carried in both arms against the chest (section 4.11): the box it fills, as half sizes in metres.
+	/// It turns with him.
 	struct FigureCarried {
 		float halfWidth = 0.0F; ///< across its carrier
 		float halfDepth = 0.0F; ///< out from his chest
 		float halfHeight = 0.0F;
-		/// It lies across his arms and turns with him (a pile). One that does not is a picture that faces the viewer
-		/// at every turn (a crate), as far out from his chest as it is wide when he is seen from the side.
-		bool turns = false;
 	};
 
 	/// Where a mesh's carried thing is drawn, and the run of the mesh painted before it: the rest is painted after.
@@ -41,6 +39,7 @@ namespace assets {
 		glm::vec2 point{0.0F}; ///< its middle, in the mesh's frame
 		uint32_t  indexCount = 0;
 		uint32_t  vertexCount = 0; ///< the later run's indices count from here
+		bool	  handsOver = false; ///< his hands reach past its far face, so they are painted after it
 	};
 
 	struct FigureMeshArgs {

@@ -439,6 +439,14 @@ TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {
 	expectProblem("the body names a value 'backDepth'");
 }
 
+// A figure carries in both of its holding clips or in neither (section 4.11).
+TEST_F(FigureLoaderTest, CarryAndHoldComeTogetherWithHandsHolding) {
+	edit("clips.xml", "<clip name=\"hold\" period=\"4\" hands=\"holding\">", "<clip name=\"hold\" period=\"4\">");
+	expectProblem("the clip 'hold' has hands=\"holding\"");
+	edit("clips.xml", "<clip name=\"hold\" period=\"4\">", "<clip name=\"holdNot\" period=\"4\">");
+	expectProblem("the clips 'carry' and 'hold' come together");
+}
+
 // The shipped postures and the table that says who holds which (section 4.10), and what a posture may not be.
 TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	const std::shared_ptr<const FigureDef> figure = load();

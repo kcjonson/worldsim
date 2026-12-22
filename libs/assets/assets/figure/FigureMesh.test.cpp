@@ -52,15 +52,19 @@ namespace {
 		}
 
 		/// Walking with something in both arms.
-		[[nodiscard]] static FigureMesh carrying(const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit) {
+		[[nodiscard]] static FigureMesh carrying(
+			const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit, const FigureBody* body = nullptr,
+			const PostureDef* posture = nullptr
+		) {
 			return buildFigureMesh({
 				.figure = *human->figure,
-				.body = human->body,
+				.body = body != nullptr ? *body : human->body,
 				.outfit = outfit,
 				.clip = *human->figure->clip("carry"),
 				.phase = phase,
 				.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
 				.carried = carried,
+				.posture = posture,
 				.level = detailLevelFor(human->figure->detailLevels, 4.0F),
 				.view = human->view,
 			});
@@ -587,8 +591,8 @@ TEST_F(FigureMeshTest, APackedMeshIsTheMeshInUnderHalfTheBytes) {
 
 // What he carries is a record of its own: his mesh holds none of it, says where it goes, and is cut in two about it.
 TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
-	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F, .turns = true};
-	const FigureCarried crate{.halfWidth = 0.5F, .halfDepth = 0.28F, .halfHeight = 0.28F, .turns = false};
+	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F};
+	const FigureCarried crate{.halfWidth = 0.45F, .halfDepth = 0.3F, .halfHeight = 0.25F};
 	const FigureMesh	empty = carrying(nullptr, 0.3F, 0.0F, human->settler);
 	EXPECT_FALSE(empty.carry.has_value());
 	EXPECT_FALSE(build("walk", 0.3F, 0.0F, 4.0F).carry.has_value());
@@ -620,8 +624,6 @@ TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 	EXPECT_GT(std::abs(at(pile, 90.0F).x), 0.15F);
 	EXPECT_LT(at(pile, 90.0F).x * at(pile, 270.0F).x, 0.0F);
 	EXPECT_NEAR(at(pile, 0.0F).x, 0.0F, 0.02F);
-	// A crate does not turn, so from the side it is half its width out from his chest, and clear of him.
-	EXPECT_GT(std::abs(at(crate, 90.0F).x), std::abs(at(pile, 90.0F).x) + 0.3F);
 	// Facing the viewer all of him but his hands is under a log, and his hands too under a crate; from behind most
 	// of him is over either.
 	const auto under = [&](const FigureCarried& carried, float turn) {
@@ -633,20 +635,72 @@ TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 	EXPECT_LT(under(pile, 180.0F), under(pile, 0.0F));
 }
 
-// Carrying under every outfit (a pack, a long coat) and a long fall of hair, the order has no loop.
+// His hands are over a thing they reach past and under a deeper one, and which it is turns where his hands are level
+// with its far face: 1.85 of its half depth out from his chest, its middle being 0.85 out. An arm's reach decides
+// it, so it is found here by halving and held to the arm.
+TEST_F(FigureMeshTest, HandsAreOverACarriedThingTheyReachPastItsFarFace) {
+	const auto over = [&](float halfDepth) {
+		const FigureCarried thing{.halfWidth = 0.3F, .halfDepth = halfDepth, .halfHeight = 0.1F};
+		return carrying(&thing, 0.0F, 0.0F, human->settler).carry->handsOver;
+	};
+	ASSERT_TRUE(over(0.02F));
+	ASSERT_FALSE(over(0.6F));
+	float shallow = 0.02F;
+	float deep = 0.6F;
+	while (deep - shallow > 0.0005F) {
+		const float middle = (shallow + deep) / 2.0F;
+		(over(middle) ? shallow : deep) = middle;
+	}
+	// The far face at the turn is where the hands are: out from the chest, and no further than an arm.
+	EXPECT_GT(1.85F * deep, 0.1F);
+	EXPECT_LT(1.85F * deep, 0.7F);
+	// Either side of it the thing is the same thing but for the hands, which change runs of the mesh.
+	const FigureCarried under{.halfWidth = 0.3F, .halfDepth = deep + 0.001F, .halfHeight = 0.1F};
+	const FigureCarried past{.halfWidth = 0.3F, .halfDepth = shallow - 0.001F, .halfHeight = 0.1F};
+	const FigureMesh	handsUnder = carrying(&under, 0.0F, 0.0F, human->settler);
+	const FigureMesh	handsOver = carrying(&past, 0.0F, 0.0F, human->settler);
+	EXPECT_FALSE(handsUnder.carry->handsOver);
+	EXPECT_TRUE(handsOver.carry->handsOver);
+	EXPECT_GT(handsUnder.carry->indexCount, handsOver.carry->indexCount);
+	// Two people with one load agree unless their arms differ: the same body twice is the same answer.
+	EXPECT_EQ(carrying(&under, 0.5F, 90.0F, human->settler).carry->handsOver, handsUnder.carry->handsOver);
+}
+
+// Carrying a pile and a crate through the carry cycle at 24 turns, the order has no loop: in every outfit (a pack, a
+// long coat) on the base body, the lean, the heavy, and the brawny, with the Long style's fall of hair, and in the
+// tired and hurt postures.
 TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
-	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F, .turns = true};
-	const FigureCarried crate{.halfWidth = 0.5F, .halfDepth = 0.28F, .halfHeight = 0.28F, .turns = false};
+	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F};
+	const FigureCarried crate{.halfWidth = 0.45F, .halfDepth = 0.3F, .halfHeight = 0.25F};
+	BodyParameters		longHaired = human->figure->body.base;
+	longHaired.hairStyle = "Long";
+	ASSERT_NE(human->figure->hair.style("Long"), nullptr);
+	const std::vector<std::pair<const char*, FigureBody>> bodies = {
+		{"base", human->body},
+		{"lean", human->built(0.0F, 0.0F)},
+		{"heavy", human->built(1.0F, 0.0F)},
+		{"brawny", human->built(0.5F, 1.0F)},
+		{"long hair", resolveBody(*human->figure, longHaired)},
+	};
+	const auto loops = [&](const FigureCarried& carried, const std::vector<FigureWorn>& worn, const FigureBody& body, const PostureDef* posture) {
+		int count = 0;
+		for (int turn = 0; turn < 24; ++turn) {
+			for (int frame = 0; frame < 8; ++frame) {
+				count += carrying(&carried, static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 15.0F, worn, &body, posture).orderLoops;
+			}
+		}
+		return count;
+	};
 	for (const OutfitDef& outfit : human->figure->outfits) {
 		const std::vector<FigureWorn> worn = human->wearing(outfit.name);
-		for (const FigureCarried* carried : {&pile, &crate}) {
-			int loops = 0;
-			for (int turn = 0; turn < 24; ++turn) {
-				for (int frame = 0; frame < 8; ++frame) {
-					loops += carrying(carried, static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 15.0F, worn).orderLoops;
-				}
-			}
-			EXPECT_EQ(loops, 0) << outfit.name << (carried->turns ? ", a pile" : ", a crate");
+		for (const auto& [name, body] : bodies) {
+			EXPECT_EQ(loops(pile, worn, body, nullptr), 0) << outfit.name << ", " << name << ", a pile";
+			EXPECT_EQ(loops(crate, worn, body, nullptr), 0) << outfit.name << ", " << name << ", a crate";
+		}
+		for (const char* posture : {"tired", "hurt"}) {
+			ASSERT_NE(human->figure->posture(posture), nullptr);
+			EXPECT_EQ(loops(crate, worn, human->body, human->figure->posture(posture)), 0) << outfit.name << ", " << posture;
+			EXPECT_EQ(loops(pile, worn, bodies.back().second, human->figure->posture(posture)), 0) << outfit.name << ", long hair, " << posture;
 		}
 	}
 }

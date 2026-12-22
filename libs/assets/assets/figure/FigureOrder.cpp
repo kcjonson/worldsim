@@ -106,8 +106,16 @@ namespace assets {
 		}
 	}
 
-	void orderCarried(std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, bool backToViewer, bool handsOver) {
+	void orderCarried(
+		std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, size_t neck, size_t head, bool backToViewer, bool handsOver
+	) {
 		const auto after = [&](size_t part, size_t other) { parts[part].after.push_back(other); };
+		// Judged by its spheres, the neck of a man crouched over the thing with his back to the viewer came before
+		// it, and closed a loop through his torso.
+		parts[neck].trunk = true;
+		if (backToViewer) {
+			after(head, carried);
+		}
 		std::vector<size_t> trunk;
 		for (size_t part = 0; part < parts.size(); ++part) {
 			if (parts[part].trunk) {
@@ -136,6 +144,9 @@ namespace assets {
 			} else {
 				after(arm.fore, arm.upper);
 				after(arm.hand, arm.fore);
+				// Judged by its spheres, the upper arm of a man leaning forward over the thing came after it, and
+				// closed a loop through his forearm.
+				after(carried, arm.upper);
 			}
 			// Judged part by part against a pack or a coat's skirt, a forearm closed a loop through the torso.
 			for (const size_t part : trunk) {

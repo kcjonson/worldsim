@@ -61,9 +61,12 @@ namespace assets {
 	/// always. Facing the viewer it, the forearms, and the hands are after every part of the trunk (the parts flagged
 	/// so by now), each forearm after its upper arm, and each hand after its forearm. With the back to the viewer every
 	/// part of the trunk is after it, the forearms, and the hands, and each upper arm after its forearm, the thing, and
-	/// both hands. A hand that reaches past the thing (`handsOver`: a log) is after it; a hand under something deeper
-	/// (a crate) is before it.
-	void orderCarried(std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, bool backToViewer, bool handsOver);
+	/// both hands. Facing the viewer the thing is after each upper arm too. The neck is a part of the trunk in all of
+	/// this, and with the back to the viewer the head is after the thing. A hand that reaches past the thing
+	/// (`handsOver`: a log) is after it; a hand under something deeper (a crate) is before it.
+	void orderCarried(
+		std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, size_t neck, size_t head, bool backToViewer, bool handsOver
+	);
 
 	/// 1 when the part `first` stands for is nearer the viewer than `second`'s, -1 when further, 0 when the pair is
 	/// not ordered: they are apart on the screen, or too near in depth to tell.

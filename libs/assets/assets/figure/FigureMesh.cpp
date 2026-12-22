@@ -1184,6 +1184,7 @@ namespace assets {
 			// What he carries is no part of the mesh, but it has a place in the order: the mesh is cut in two there.
 			std::optional<size_t> carriedIndex;
 			glm::vec2			  carriedPoint{0.0F};
+			bool				  carriedHandsOver = false;
 			if (args.carried != nullptr && args.clip.hands == ClipHands::Holding) {
 				const FigureCarried&  carried = *args.carried;
 				const FigurePartSpan& torso = spans[kTorsoPart];
@@ -1191,8 +1192,6 @@ namespace assets {
 				const float			  worn = dressed[SkeletonDef::kSpineBone].wornBetween(kCarriedAtChest - 0.01F, kCarriedAtChest + 0.01F);
 				const glm::vec2		  flatFront{pose.front.x, pose.front.y};
 				const glm::vec2		  ahead = glm::length(flatFront) > 0.0F ? glm::normalize(flatFront) : glm::vec2{0.0F, 1.0F};
-				// A picture that does not turn is as far out from his chest as it is wide when he is seen from the side.
-				const float		halfOut = carried.turns ? carried.halfDepth : std::hypot(carried.halfDepth * ahead.y, carried.halfWidth * ahead.x);
 				const glm::vec3 atChest = glm::mix(torso.start, torso.end, kCarriedAtChest);
 				const float		chestFront = chest.forward + chest.depth + worn;
 				std::vector<ArmParts> arms;
@@ -1212,18 +1211,20 @@ namespace assets {
 					handOut = std::min(handOut, glm::dot(glm::vec2{hand.x, hand.y}, ahead) - chestFront);
 				}
 				if (!arms.empty()) {
-					const glm::vec2 flat = glm::vec2{atChest.x, atChest.y} + ahead * (chestFront + kCarriedOutShare * halfOut);
+					const glm::vec2 flat = glm::vec2{atChest.x, atChest.y} + ahead * (chestFront + kCarriedOutShare * carried.halfDepth);
 					const glm::vec3 middle{flat.x, flat.y, armHeight / static_cast<float>(arms.size() * 2) + elbowRadius + kCarriedOverArms + carried.halfHeight};
 					const glm::vec2 flatAcross{pose.across.x, pose.across.y};
-					const glm::vec3 along = carried.turns && glm::length(flatAcross) > 0.0F ? glm::vec3{glm::normalize(flatAcross), 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
+					const glm::vec3 along = glm::length(flatAcross) > 0.0F ? glm::vec3{glm::normalize(flatAcross), 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
 					carriedIndex = order.size();
 					carriedPoint = project(middle);
 					OrderPart& held = order.emplace_back();
 					for (const float share : {-0.8F, -0.4F, 0.0F, 0.4F, 0.8F}) {
 						held.proxies.push_back({middle + along * (share * carried.halfWidth), carried.halfDepth});
 					}
-					// His hands are over something they reach past (a log), and under something deeper (a crate).
-					orderCarried(order, *carriedIndex, arms, glm::dot(pose.front, ray) < 0.0F, handOut > 2.0F * kCarriedOutShare * halfOut);
+					// His hands are over something they reach past (a log), and under something deeper (a crate): past
+					// its far face, which is its whole depth out from where its near face stands.
+					carriedHandsOver = handOut > (kCarriedOutShare + 1.0F) * carried.halfDepth;
+					orderCarried(order, *carriedIndex, arms, kNeckPart, headIndex, glm::dot(pose.front, ray) < 0.0F, carriedHandsOver);
 				}
 			}
 
@@ -1270,6 +1271,7 @@ namespace assets {
 						.point = carriedPoint,
 						.indexCount = static_cast<uint32_t>(work.indices.size()),
 						.vertexCount = static_cast<uint32_t>(work.positions.size()),
+						.handsOver = carriedHandsOver,
 					};
 				} else if (index == headIndex) {
 					drawn(sorting[entry].proxies, [&] { drawHead(pose); });

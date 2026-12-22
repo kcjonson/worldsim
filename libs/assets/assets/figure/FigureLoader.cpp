@@ -1111,6 +1111,18 @@ namespace assets {
 			if (sits && std::ranges::none_of(figure.body.named, [](const NamedBodyValue& value) { return value.name == "thighTop"; })) {
 				problems.add("a clip is seated, so the body names a value 'thighTop'");
 			}
+			// A figure is drawn with a load in its arms in both clips or neither (FigureDrawing): walking with it and
+			// standing with it, the arms held under it.
+			const ClipDef* carry = figure.clip("carry");
+			const ClipDef* hold = figure.clip("hold");
+			if ((carry != nullptr) != (hold != nullptr)) {
+				problems.add("the clips 'carry' and 'hold' come together: a figure that walks with a load stands with it");
+			}
+			for (const ClipDef* holding : {carry, hold}) {
+				if (holding != nullptr && holding->hands != ClipHands::Holding) {
+					problems.add("the clip '" + holding->name + "' has hands=\"holding\"");
+				}
+			}
 
 			problems.field = "skeleton";
 			std::set<std::string> known;
