@@ -945,6 +945,10 @@ namespace construction {
 				return "walls can't cross";
 			case ValidationCode::WallTooShortToJoin:
 				return "wall too short to join here";
+			case ValidationCode::WallJoinsTooClose:
+				return "too close to another join";
+			case ValidationCode::WallEndTooClose:
+				return "too close to the wall's end";
 			case ValidationCode::OpeningSegmentInvalid:
 				return "no wall here";
 			case ValidationCode::OpeningWallUnresolved:
@@ -1685,17 +1689,16 @@ namespace construction {
 			}
 		}
 
-		if (!joinsHaveRoom(a, b, thickness, host, contacts)) {
-			return {ValidationCode::WallTooShortToJoin, 0, 0, 0.0};
+		if (const ValidationCode room = checkRoomForJoins(a, b, thickness, contacts); room != ValidationCode::Ok) {
+			return {room, 0, 0, 0.0};
 		}
 		return checkSpanClearOfOpenings(a, b, thickness, host);
 	}
 
-	bool ConstructionValidator::joinsHaveRoom(
+	ValidationCode ConstructionValidator::checkRoomForJoins(
 		const geometry::Vec2i64&		a,
 		const geometry::Vec2i64&		b,
 		const assets::ThicknessPreset&	thickness,
-		FoundationId					host,
 		const std::vector<WallContact>& contacts
 	) const {
 		const std::vector<WallSegment>& walls = world_->segments();
@@ -1706,11 +1709,11 @@ namespace construction {
 			}
 		}
 		if (alongTheSpan.size() == 2) {
-			return true;
+			return ValidationCode::Ok;
 		}
 
 		// At the junction angle or more no corner or junction cuts a band back past the miter bound of the thickest wall
-		// there, so only a wall shorter than two of those can run out, and the commit is tried only where the joins leave
+		// there, so only a wall shorter than two of those can run out, and the joins are resolved only where they leave
 		// one. The thickest wall anywhere: one at the far end of a wall this span joins cuts that wall too.
 		std::int64_t largestHalf = thickness.halfThicknessMm;
 		for (const WallSegment& wall : walls) {
@@ -1724,8 +1727,11 @@ namespace construction {
 		std::ranges::sort(alongTheSpan, [&a, &b](const geometry::Vec2i64& left, const geometry::Vec2i64& right) {
 			return geometry::dot(left - a, b - a) < geometry::dot(right - a, b - a);
 		});
-		bool worthTrying = false;
+		alongTheSpan.erase(std::ranges::unique(alongTheSpan).begin(), alongTheSpan.end());
+		std::vector<geometry::WallSegment> newPieces;
+		bool							   worthTrying = false;
 		for (std::size_t index = 0; index + 1 < alongTheSpan.size(); ++index) {
+			newPieces.push_back({alongTheSpan[index], alongTheSpan[index + 1], thickness.halfThicknessMm});
 			worthTrying = worthTrying || mayRunOut(alongTheSpan[index], alongTheSpan[index + 1]);
 		}
 		for (std::size_t index = 0; index < contacts.size() && !worthTrying; ++index) {
@@ -1735,21 +1741,20 @@ namespace construction {
 			}
 		}
 		if (!worthTrying) {
-			return true;
+			return ValidationCode::Ok;
 		}
 
-		ConstructionWorld		  trial = *world_;
-		const SegmentCommitResult committed =
-			trial.commitSegment(frame_.point(a), frame_.point(b), thickness.material, thickness.name, host, trial.version());
-		if (!committed.ok() || wallGraphResolves(trial, committed.id)) {
-			return true;
+		switch (roomForJoins(*world_, frame_, newPieces, contacts)) {
+			case JoinRoom::Enough:
+				return ValidationCode::Ok;
+			case JoinRoom::WallTooShort:
+				return ValidationCode::WallTooShortToJoin;
+			case JoinRoom::JoinsTooClose:
+				return ValidationCode::WallJoinsTooClose;
+			case JoinRoom::WallEndTooClose:
+				return ValidationCode::WallEndTooClose;
 		}
-		for (std::size_t index = 0; index < contacts.size(); ++index) {
-			if (contacts[index].meeting == WallMeeting::Joined && !wallGraphResolves(*world_, walls[index].id)) {
-				return true;
-			}
-		}
-		return false;
+		return ValidationCode::Ok;
 	}
 
 	ClearanceVerdict ConstructionValidator::checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const {
@@ -2002,11 +2007,11 @@ namespace construction {
 
 		// The openings whose host wall the span touches (an end on its interior, an end or a pass through one of its
 		// vertices, or a run along it; a proper crossing is refused elsewhere), leaving out those too far from the
-		// contact for the junction's trim to reach them. A graph the offsetter cannot resolve at all is refused
-		// before this, for its own reason (joinsHaveRoom), whether or not a door is near.
-		std::vector<OpeningId> touched;
+		// contact for the junction's trim to reach them.
+		std::vector<OpeningId>	 touched;
+		std::vector<WallContact> contacts;
 		if (!world_->openings().empty()) {
-			const std::vector<WallContact> contacts = meetWalls(*world_, frame_, spanStart, spanEnd);
+			contacts = meetWalls(*world_, frame_, spanStart, spanEnd);
 			for (const Opening& opening : world_->openings()) {
 				// Contacts are in segments() order, which is ascending id.
 				const auto contact = std::ranges::lower_bound(contacts, opening.segment, {}, &WallContact::wall);
@@ -2053,6 +2058,12 @@ namespace construction {
 				after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, rehosted->thicknessPreset, id);
 			if (withinTolerance(result)) {
 				continue;
+			}
+			// No room for the joins themselves: that is the reason, not the opening they happen near.
+			if (result.code == ValidationCode::OpeningWallUnresolved) {
+				if (const ValidationCode room = checkRoomForJoins(spanStart, spanEnd, thickness, contacts); room != ValidationCode::Ok) {
+					return {room, 0, 0, 0.0};
+				}
 			}
 			if (withinTolerance(before.validateOpening(
 					standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id

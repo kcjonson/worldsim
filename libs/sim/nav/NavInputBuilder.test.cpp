@@ -1081,7 +1081,7 @@ TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		buildWall(cw, {3750, 3000}, {4811, 4061});
-		ASSERT_FALSE(construction::wallGraphResolves(cw, south));
+		ASSERT_FALSE(construction::openingRange(cw, south, 0.9, 0.3).has_value());
 		OpeningId door = construction::kInvalidOpening;
 		if (withDoor) {
 			door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");

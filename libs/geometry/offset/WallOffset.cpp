@@ -1276,6 +1276,7 @@ namespace geometry {
 				}
 				failedBands[i] = st != OffsetStatus::Ok ? 1 : 0;
 				if (st != OffsetStatus::Ok) {
+					result.segmentsWithoutBand.push_back(i);
 					if (result.status == OffsetStatus::Ok) {
 						result.status = st;
 					}

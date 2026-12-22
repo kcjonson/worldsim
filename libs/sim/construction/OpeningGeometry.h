@@ -11,6 +11,7 @@
 // open along its wall (openingGaps), which the wall render, nav, and sight all cut at.
 
 #include "construction/ConstructionWorld.h"
+#include "construction/WallJoin.h"
 
 #include <world/coordinates/Frame.h>
 
@@ -67,10 +68,24 @@ namespace construction {
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
 
-	/// Whether the offsetter resolves the drawn wall graph holding `segment`, blueprint and built walls alike: every
-	/// wall in it is longer than the corners and junctions at its two ends cut from it. One that is not leaves the
-	/// whole graph drawn as bare centrelines. True for a segment that is missing or has no thickness preset.
-	[[nodiscard]] bool wallGraphResolves(const ConstructionWorld& world, SegmentId segment);
+	/// Whether a new wall leaves room for the joins it makes, and if not, what ran out.
+	enum class JoinRoom {
+		Enough,
+		WallTooShort,	 // a whole wall, as drawn: the new one or one joined to it
+		JoinsTooClose,	 // a piece of a longer wall, between two joins
+		WallEndTooClose, // a piece of a longer wall, between the new join and a free end
+	};
+
+	/// Whether the offsetter resolves every wall joined to a new one once it is committed, worked without committing it:
+	/// `newPieces` is the new wall, split where it joins others on its way, and `contacts` its meetings with every wall
+	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. Enough where a
+	/// graph the wall joins is rejected as it stands: that is not the new wall's doing.
+	[[nodiscard]] JoinRoom roomForJoins(
+		const ConstructionWorld&				  world,
+		const world::Frame&						  frame,
+		const std::vector<geometry::WallSegment>& newPieces,
+		const std::vector<WallContact>&			  contacts
+	);
 
 	/// The oriented footprint of an opening in `frame`'s millimetres (CCW, 4 verts; empty where the frame does not reach its wall):
 	/// the wall-thickness rectangle centered on the opening, sized to its clear

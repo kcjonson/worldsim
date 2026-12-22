@@ -401,8 +401,6 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 	EXPECT_FALSE(openingRange(world, shortWall, kDoorWidthMeters, marginMeters()).has_value());
 	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
 	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallUnresolved);
-	EXPECT_FALSE(wallGraphResolves(world, longWall));
-	EXPECT_FALSE(wallGraphResolves(world, shortWall));
 }
 
 // A 0.15 m Light stub off a Standard wall at 60 degrees: the acute corner's trims overrun

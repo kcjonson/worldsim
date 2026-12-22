@@ -88,9 +88,12 @@ namespace construction {
 		// Within the clearance of a wall on a foundation it meets at a seam, with no seam closure between them
 		// (SeamClosure.h): only a closable meeting may come that near across a seam.
 		MissesNeighboursWall,
-		// Where the wall joins, a wall there (the new one, one it joins, or a piece either is split into) is no longer
-		// than its corners and junctions cut from it, so none of the walls joined to it could be drawn.
+		// Where the wall joins, a wall there is no longer than its corners and junctions cut from it, so none of the
+		// walls joined to it could be drawn. One code for each thing that can run out (JoinRoom): a whole wall as it was
+		// drawn, a piece of a longer wall between two joins, or a piece between the join and a wall's free end.
 		WallTooShortToJoin,
+		WallJoinsTooClose,
+		WallEndTooClose,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
 		OpeningSegmentInvalid,	// target segment is missing
@@ -429,13 +432,12 @@ namespace construction {
 
 	  private:
 		// Whether every wall joined to the span a->b, itself included, is still longer than its corners and junctions
-		// cut from it once the span is committed (wallGraphResolves). `contacts` are the span's with the world's walls.
-		// A graph already unresolved as it stands is not this span's doing, and passes.
-		[[nodiscard]] bool joinsHaveRoom(
+		// cut from it once the span is committed (roomForJoins): Ok, or the code for what ran out. `contacts` are the
+		// span's with the world's walls. A graph already unresolved as it stands is not this span's doing, and passes.
+		[[nodiscard]] ValidationCode checkRoomForJoins(
 			const geometry::Vec2i64&		a,
 			const geometry::Vec2i64&		b,
 			const assets::ThicknessPreset&	thickness,
-			FoundationId					host,
 			const std::vector<WallContact>& contacts
 		) const;
 
