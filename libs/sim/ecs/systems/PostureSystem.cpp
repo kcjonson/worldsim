@@ -6,7 +6,10 @@
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/Posture.h"
+#include "../components/Thoughts.h"
 #include "../figure/MoodPosture.h"
+#include "ThoughtSystem.h"
+#include "TimeSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
@@ -24,6 +27,8 @@ namespace ecs {
 			moody.push_back(entity);
 		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto*					 thoughtSystem = world->tryGetSystem<ThoughtSystem>();
+		const auto*					 time = world->tryGetSystem<TimeSystem>();
 		for (const EntityID entity : moody) {
 			const auto*					   appearance = world->getComponent<Appearance>(entity);
 			const assets::AssetDefinition* def = appearance != nullptr ? registry.getDefinition(appearance->defName) : nullptr;
@@ -40,7 +45,10 @@ namespace ecs {
 				*def->figure,
 				{.asleep = action != nullptr && action->asleep(),
 				 .episode = world->hasComponent<LowMoodEpisode>(entity),
-				 .band = band < config.bands().size() ? std::string_view(config.bands()[band].name) : std::string_view()},
+				 .band = band < config.bands().size() ? std::string_view(config.bands()[band].name) : std::string_view(),
+				 .thoughts = world->getComponent<Thoughts>(entity),
+				 .thoughtTypes = thoughtSystem != nullptr ? &thoughtSystem->types() : nullptr,
+				 .now = time != nullptr ? time->simulationSeconds() : 0.0},
 				*posture
 			);
 		}

@@ -1427,13 +1427,21 @@ namespace assets {
 			checkAttributes(table, {}, problems);
 			checkChildren(table, {"when"}, problems);
 			for (const pugi::xml_node node : table.children("when")) {
-				checkAttributes(node, {"asleep", "episode", "band", "posture"}, problems);
+				checkAttributes(node, {"asleep", "episode", "band", "feeling", "withinGameMinutes", "posture"}, problems);
 				std::string row = "<when";
 				for (const pugi::xml_attribute attribute : node.attributes()) {
 					row += std::string(" ") + attribute.name() + "=\"" + attribute.value() + "\"";
 				}
 				row += ">";
-				PostureRuleDef rule{.band = node.attribute("band").as_string(), .posture = node.attribute("posture").as_string()};
+				PostureRuleDef rule{
+					.band = node.attribute("band").as_string(),
+					.feeling = node.attribute("feeling").as_string(),
+					.withinGameMinutes = number(node, "withinGameMinutes", 0.0F, problems),
+					.posture = node.attribute("posture").as_string(),
+				};
+				if (rule.feeling.empty() ? static_cast<bool>(node.attribute("withinGameMinutes")) : !(rule.withinGameMinutes > 0.0F)) {
+					problems.add(row + " has a 'feeling' and a 'withinGameMinutes' above 0, or neither");
+				}
 				if (node.attribute("asleep")) {
 					rule.asleep = flag(node, "asleep", problems);
 				}
@@ -1451,7 +1459,8 @@ namespace assets {
 				// row again, or any row after one with no condition.
 				const bool reached = std::ranges::none_of(figure->postureRules, [&](const PostureRuleDef& before) {
 					return (!before.asleep.has_value() || before.asleep == rule.asleep) && (!before.episode.has_value() || before.episode == rule.episode) &&
-						   (before.band.empty() || before.band == rule.band);
+						   (before.band.empty() || before.band == rule.band) &&
+						   (before.feeling.empty() || (before.feeling == rule.feeling && before.withinGameMinutes >= rule.withinGameMinutes));
 				});
 				if (!reached) {
 					problems.add(row + " is never reached: a <when> before it matches whenever it would");

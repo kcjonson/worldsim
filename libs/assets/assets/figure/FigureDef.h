@@ -315,6 +315,8 @@ namespace assets {
 		std::optional<bool> asleep;
 		std::optional<bool> episode;
 		std::string			band;	 ///< a mood band's name; empty for any
+		std::string			feeling; ///< a thought that felt this landed no more than withinGameMinutes ago; empty for any
+		float				withinGameMinutes = 0.0F;
 		std::string			posture; ///< empty for none: the clip alone
 	};
 

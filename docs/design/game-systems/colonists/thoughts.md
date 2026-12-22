@@ -49,6 +49,8 @@ One event, three colonists: a finished chair is smashed. The Volatile one is fur
 
 Feelings are a shared list of emotion words. Each has an icon and a colonist expression, so a feeling can be shown without text.
 
+A thought that delights a colonist shows on him: for ten game minutes after it lands he is joyful, his arms thrown up if he is standing still, and only his face and bearing if he is busy. It never stops what he is doing, and it does not show over sleep, a low-mood episode, or a collapsing mood ([Colonist figures](../../../technical/rendering/skeleton-figures.md#410-moods-as-postures)).
+
 ### What creates thoughts
 
 | Source | When | Example | Mood effect |

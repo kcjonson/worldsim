@@ -12,6 +12,7 @@
 #include <ecs/NeedLevels.h>
 #include <ecs/ThoughtTypes.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/figure/MoodPosture.h>
 #include <queries/Facts.h>
 #include <theme/Icons.h>
 #include <theme/Theme.h>
@@ -160,9 +161,17 @@ namespace world_sim {
 		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, libraryLoaded ? &load.entries : nullptr);
 		load.errors.insert(load.errors.end(), colonistRules.errors.begin(), colonistRules.errors.end());
 		load.rules = std::move(colonistRules.rules);
-		// The episodes name attributes, traits, and a thought type, which the colonist rules just loaded; with no library
-		// they built no thought types.
+		// The episodes name attributes, traits, and a thought type, and a figure's posture table feelings, which the
+		// colonist rules just loaded; with no library they built no thought types.
 		if (libraryLoaded && colonistRules.errors.empty()) {
+			const assets::AssetRegistry& figures = assets::AssetRegistry::Get();
+			for (const std::string& name : figures.getDefinitionNames()) {
+				if (const assets::AssetDefinition* def = figures.getDefinition(name); def->figure != nullptr) {
+					for (std::string& error : ecs::postureFeelingProblems(name, *def->figure, *load.rules.thoughtTypes)) {
+						load.errors.push_back(std::move(error));
+					}
+				}
+			}
 			for (std::string& error : ecs::checkEpisodeNames(assets::MoodConfig::Get().episodes(), load.rules)) {
 				load.errors.push_back(std::move(error));
 			}

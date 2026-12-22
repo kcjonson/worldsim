@@ -426,15 +426,18 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 }
 
 // The sim settles a mood's posture (PostureSystem) and it is part of what a figure's mesh is built for (sections
-// 4.10 and 5.14): a stander whose mood leaves
-// its band builds one mesh, mood hovering at the band's edge builds none, a posture he has held before is the kept
-// mesh, an episode outranks his band, and asleep he has no posture.
+// 4.10 and 5.14): a stander whose mood leaves its band builds one mesh, mood hovering at the edge the sim holds the band
+// at builds none, a posture he has held before is the kept mesh, an episode outranks his band, and asleep he has no posture.
 TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
 	world.registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());
 	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 80.0F, .target = 80.0F});
 	const auto held = [&]() -> const std::string& { return world.getComponent<ecs::Posture>(colonist)->name; };
-	const auto mood = [&](float value) { world.getComponent<ecs::Mood>(colonist)->value = value; };
+	const auto mood = [&](float value) {
+		ecs::Mood& feels = *world.getComponent<ecs::Mood>(colonist);
+		feels.value = value;
+		feels.band = assets::MoodConfig::Get().heldBandIndex(value, feels.band);
+	};
 
 	const assets::PackedFigureMesh* content = frame().figureMesh;
 	EXPECT_EQ(held(), "content");

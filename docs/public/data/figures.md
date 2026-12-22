@@ -137,6 +137,7 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
   <when asleep="true" posture="none"/>
   <when episode="true" posture="upset"/>
   <when band="Collapsing" posture="hurt"/>
+  <when feeling="delighted" withinGameMinutes="10" posture="joyful"/>
   <when band="Very low" posture="tired"/>
   <when band="Low" posture="tired"/>
   <when band="Content" posture="content"/>
@@ -148,6 +149,8 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
 | asleep | bool | - | either | true, false | no | Whether the creature's action has it asleep. |
 | episode | bool | - | either | true, false | no | Whether it is in a low-mood episode. |
 | band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A creature keeps its band until its mood is `<Bands edgeHold>` points (`mood.xml`, 2 as shipped) past the band's edge, so a mood at an edge does not flip its posture. |
+| feeling | string | - | any | a `<feeling>` id of the thoughts config | no | A feeling one of its thoughts gave it lately. An id the thoughts config does not have is refused when the game loads its config. |
+| withinGameMinutes | number | game minutes | - | above 0 | with `feeling` | How long after the thought lands, or a repeat of one still held, the row matches. |
 | posture | string | - | - | none, or a posture of the clips file | yes | The posture held. |
 
 ### Skeleton file
@@ -709,6 +712,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<when ...> is never reached: a <when> before it matches whenever it would` | A row repeated, or after a row that covers it. |
 | `<when ...> has a 'posture': none, or a <posture> of the figure's clips` | A row with no `posture`. |
 | `[%s] <postures>: <when band="%s"> names no mood band (%s), so it never matches` | A band `mood.xml` lacks; reported with the config's errors. |
+| `[%s] <postures>: <when feeling="%s"> names no feeling, so it never matches` | A feeling the thoughts config lacks; reported with the config's errors. |
+| `<when ...> has a 'feeling' and a 'withinGameMinutes' above 0, or neither` | One without the other, or no time. |
 | `%s: a posture leaves the root to the clip it is laid over` | A posture drives a root channel. |
 | `<when posture="%s"> is none, or a <posture> of the figure's clips` | A row of the def's table names a posture the clips file lacks. |
 | `<figure> has one <postures> at most` | A second table. |

@@ -156,7 +156,6 @@
     <drive channel="arm.inward" side="right" offset="1.4"/>
     <drive channel="arm.lowerOut" offset="0"/>
   </posture>
-  <!-- Held by nobody yet: nothing in the game says a colonist is joyful. -->
   <posture name="joyful" expression="joyful">
     <drive channel="lean" offset="-5"/>
     <drive channel="headPitch" offset="-8"/>

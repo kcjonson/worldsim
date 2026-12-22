@@ -474,13 +474,15 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 		ASSERT_NE(figure->posture(posture), nullptr) << posture;
 		EXPECT_NE(figure->face.expression(figure->posture(posture)->expression), nullptr) << posture;
 	}
-	ASSERT_EQ(figure->postureRules.size(), 6U);
+	ASSERT_EQ(figure->postureRules.size(), 7U);
 	EXPECT_EQ(figure->postureRules[0].asleep, std::optional<bool>(true));
 	EXPECT_TRUE(figure->postureRules[0].posture.empty()) << "none is no posture";
 	EXPECT_EQ(figure->postureRules[1].episode, std::optional<bool>(true));
 	EXPECT_EQ(figure->postureRules[1].posture, "upset");
-	EXPECT_EQ(figure->postureRules[3].band, "Very low");
-	EXPECT_FALSE(figure->postureRules[3].asleep.has_value());
+	EXPECT_EQ(figure->postureRules[3].feeling, "delighted");
+	EXPECT_FLOAT_EQ(figure->postureRules[3].withinGameMinutes, 10.0F);
+	EXPECT_EQ(figure->postureRules[4].band, "Very low");
+	EXPECT_FALSE(figure->postureRules[4].asleep.has_value());
 	EXPECT_EQ(figure->face.expression("hurt")->eye, EyeShape::Shut);
 	EXPECT_EQ(figure->face.expression("hurt")->mouth, MouthShape::Grimace);
 
@@ -543,6 +545,19 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	expectProblem("<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"> is never reached");
 	edit("Human.xml", "<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"/>", "");
 	report = {};
+	// A feeling and how long it counts for go together, and a row for less of one is under a row for more of it.
+	const std::string delighted = "<when feeling=\"delighted\" withinGameMinutes=\"10\" posture=\"joyful\"/>";
+	for (const char* wrong : {"<when feeling=\"delighted\" posture=\"joyful\"/>", "<when withinGameMinutes=\"10\" posture=\"joyful\"/>"}) {
+		edit("Human.xml", delighted, wrong);
+		expectProblem("has a 'feeling' and a 'withinGameMinutes' above 0, or neither");
+		edit("Human.xml", wrong, delighted);
+	}
+	const std::string shorter = "<when feeling=\"delighted\" withinGameMinutes=\"5\" posture=\"content\"/>";
+	edit("Human.xml", delighted, delighted + shorter);
+	expectProblem("<when feeling=\"delighted\" withinGameMinutes=\"5\" posture=\"content\"> is never reached");
+	edit("Human.xml", shorter, "");
+	report = {};
+
 	// A row with no posture is one problem.
 	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when band=\"Low\"/>");
 	expectProblem("<when band=\"Low\"> has a 'posture': none, or a <posture> of the figure's clips");
