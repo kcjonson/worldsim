@@ -194,7 +194,7 @@ function waitOptions(options, untilDefault) {
 async function prView(pr) {
 	for (let attempt = 1; ; attempt++) {
 		try {
-			return JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--json', 'title,url,body'], { cwd: buildTree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+			return JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--json', 'title,url,body'], { cwd: buildTree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }));
 		} catch (error) {
 			if (attempt === 3) fail(`range: gh pr view ${pr} failed ${attempt} times, so PR #${pr}'s Perf: line is unread: ${String(error.stderr || error.message).trim()}`);
 			await sleep(10000);

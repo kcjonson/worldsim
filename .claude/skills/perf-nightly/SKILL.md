@@ -45,7 +45,7 @@ Two lists decide the night:
 
 **Planet changes.** Before measuring a leg (a base and a tip), read `kMaxGridSubdivision` at both (`git grep kMaxGridSubdivision <sha>`, as in nightly-perf-batch.md, R4). If they differ, the two open different planets and no verdict on the leg can be acted on: don't measure it, don't isolate, open no revert and no bug. Report that `lastTested` needs moving past the planet change, leave it where it is, and stop. A `Perf:` line on the planet change itself, like #766's "stands on different ground", falls under this rule; it is not a boundary B.
 
-**Ground boundaries.** A merge whose `perfLine` says the views "stand on different ground" is a boundary: no comparison spans it. Look through `merges` for one before going on. With a boundary B:
+**Ground boundaries.** A merge whose `perfLine` says the views "stand on different ground" is a boundary: no comparison spans it. So is a merge that reverts a boundary merge (its title or body names that PR), even with no `Perf:` line. Look through `merges` for one before going on. With a boundary B:
 
 1. The night's tip is `B^1`, not `range`'s `tip`. Take `relevant` and `benchTargets` from the `merges` before B only: each entry has its own `relevant`, `bench`, and `benchRewritten`.
 2. `B^1` holds the places that match that ground, so run its `scripts/perf.mjs`: `git checkout --detach B^1` in the batch worktree, again before each `measure`, `bench`, and `compare` (`measure` and `bench` leave the worktree on `origin/main`). Steps 2 to 5 then run as written, with `B^1` as the tip.
