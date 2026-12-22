@@ -132,10 +132,6 @@ namespace assets {
 		float power = 1.0F;
 		float girth = 0.0F;
 		float muscle = 0.0F;
-
-		/// The least and the most a draw can give.
-		[[nodiscard]] float least() const { return from + std::min(girth, 0.0F) + std::min(muscle, 0.0F); }
-		[[nodiscard]] float most() const { return to + std::max(girth, 0.0F) + std::max(muscle, 0.0F); }
 	};
 
 	/// The ranges a person is rolled from (section 4.3).
@@ -148,6 +144,14 @@ namespace assets {
 		BodyRange muscle;
 		BodyRange chest;
 		BodyRange head;
+
+		/// The least and the most a draw from `range`, one of these, can give, over the girths and muscles these give.
+		[[nodiscard]] float least(const BodyRange& range) const {
+			return range.from + std::min(range.girth * girth.from, range.girth * girth.to) + std::min(range.muscle * muscle.from, range.muscle * muscle.to);
+		}
+		[[nodiscard]] float most(const BodyRange& range) const {
+			return range.to + std::max(range.girth * girth.from, range.girth * girth.to) + std::max(range.muscle * muscle.from, range.muscle * muscle.to);
+		}
 	};
 
 	struct BodyDef {

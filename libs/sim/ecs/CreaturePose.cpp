@@ -54,6 +54,11 @@ namespace ecs {
 		return std::atan2(-direction.x, direction.y);
 	}
 
+	float handForwardMeters(const std::vector<glm::vec2>& outline, glm::vec2 standing, glm::vec2 ahead) {
+		const std::optional<float> edge = farEdgeAlong(outline, standing, ahead);
+		return edge.has_value() ? std::clamp(*edge - kHandEdgeMarginMeters, 0.0F, kHandReachMeters) : kHandReachMeters;
+	}
+
 	CreaturePose creaturePose(const World& world, EntityID entity) {
 		const auto* action = world.getComponent<Action>(entity);
 		const auto* task = world.getComponent<Task>(entity);
@@ -114,9 +119,7 @@ namespace ecs {
 				// In the item's frame: where he stands, and the way he faces.
 				const glm::vec2 standing = turned(world::offset(item->position, pose.point.value_or(location->point)), -item->turnRadians);
 				const glm::vec2 ahead = turned({0.0F, 1.0F}, *pose.turnRadians - item->turnRadians);
-				if (const std::optional<float> edge = farEdgeAlong(use.hands->outline, standing, ahead)) {
-					pose.handForwardMeters = std::clamp(*edge - kHandEdgeMarginMeters, 0.0F, kHandReachMeters);
-				}
+				pose.handForwardMeters = handForwardMeters(use.hands->outline, standing, ahead);
 			}
 		}
 		return pose;

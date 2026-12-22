@@ -25,6 +25,10 @@ namespace assets {
 		constexpr float kLeastProxyRadius = 0.02F;
 		constexpr float kMostProxyRadius = 0.14F;
 
+		/// How far the side of a cut painted later runs past the column, metres. The item's own strips end on that column too,
+		/// rounded their own way, and one painted between the two sides would show through a pixel wide.
+		constexpr float kCutOverlap = 0.0005F;
+
 		/// The part of the convex `ring` with x from `low` to `high`.
 		Ring clippedToColumns(const Ring& ring, float low, float high) {
 			const auto keep = [](const Ring& from, float edge, float sign) {
@@ -356,7 +360,7 @@ namespace assets {
 			}
 
 			// Cut only where its place changes from one stretch to the next.
-			const auto cutInto = [&](std::vector<Corner> shape, size_t first, size_t last, const auto& emit) {
+			const auto cutInto = [&](std::vector<Corner> shape, size_t first, size_t last, float overlap, const auto& emit) {
 				for (size_t from = first; from <= last;) {
 					size_t to = from;
 					while (to < last && placeIn[to + 1] == placeIn[from]) {
@@ -368,10 +372,10 @@ namespace assets {
 					}
 					std::vector<Corner> within = shape;
 					if (from > first) {
-						keepSide(within, lowOf(from), 1.0F);
+						keepSide(within, lowOf(from) - (placeIn[from] > placeIn[from - 1] ? overlap : 0.0F), 1.0F);
 					}
 					if (to < last) {
-						keepSide(within, highOf(to), -1.0F);
+						keepSide(within, highOf(to) + (placeIn[to] > placeIn[to + 1] ? overlap : 0.0F), -1.0F);
 					}
 					if (within.size() >= 3) {
 						emit(buckets[placeIn[from]], within);
@@ -398,7 +402,7 @@ namespace assets {
 					continue;
 				}
 				const auto [first, last] = stretchesOf(shape);
-				cutInto(std::move(shape), first, last, [mostSliceVertices](Bucket& bucket, const std::vector<Corner>& fan) {
+				cutInto(std::move(shape), first, last, kCutOverlap, [mostSliceVertices](Bucket& bucket, const std::vector<Corner>& fan) {
 					bucket.fill(fan, mostSliceVertices);
 				});
 			}
@@ -411,7 +415,7 @@ namespace assets {
 					shape.push_back({point, {}});
 				}
 				const auto [first, last] = stretchesOf(shape);
-				cutInto(std::move(shape), first, last, [](Bucket& bucket, const std::vector<Corner>& ring) {
+				cutInto(std::move(shape), first, last, 0.0F, [](Bucket& bucket, const std::vector<Corner>& ring) {
 					Ring& kept = bucket.hulls.emplace_back();
 					for (const Corner& corner : ring) {
 						kept.push_back(corner.position);

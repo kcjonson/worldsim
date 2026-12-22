@@ -6,6 +6,7 @@ add_executable(asset-manager
     AssetDetailView.cpp
     PartsPreview.cpp
     PartsListView.cpp
+    FigurePreview.cpp
     GroundBakeView.cpp
     TileImageStrip.cpp
     scenes/BrowserScene.cpp
