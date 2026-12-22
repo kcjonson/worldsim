@@ -24,11 +24,11 @@ Look with `camera&x=-42&y=-15&zoom=3` (the default zoom) and `zoom=8`, and for s
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
 Steps 24 to 42 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
 stand over parts of it. Steps 104 to 106, 114 to 116, 130, and 131 move Bob (`<BOB_ID>`, his `id` in `what=colonists`, read after step 98). A colonist
-is drawn centred on the point he is sent to, so his feet are about half a metre south of it, and it is
-his feet a wall sorts him by: at `-39.7,-13.6` they are just north of the south wall's inner face (y -13.1),
-at `-39.7,-13.2` south of its outer face (y -12.9). Step 107's storage container is 0.54 m deep, its body
-flush with that inner face. Steps 114 to 116 take Bob through step 112's doorway at x -42: at `-42,-13.5` his
-feet are on the wall's centreline, at `-42,-13.3` south of its outer face. Steps 120 to 140 are the full-height view
+stands on the point he is sent to, his figure drawn upward (north) from it, and it is that point a wall
+sorts him by: at `-39.7,-13.2` he is just north of the south wall's inner face (y -13.1), at `-39.7,-12.7`
+south of its outer face (y -12.9). Step 107's storage container is 0.54 m deep, its body
+flush with that inner face. Steps 114 to 116 take Bob through step 112's doorway at x -42: at `-42,-13.05` he is
+at the wall's centreline, at `-42,-12.85` south of its outer face. Steps 120 to 140 are the full-height view
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `-40.5,-13.6` Bob, north of the south wall, is behind its face.
@@ -40,9 +40,9 @@ game, and steps 99 to 140 build nothing east of x -38, so the second floor (x -3
 `work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
 built, and a built wall is ordered torn down with that share left; with `down=1` a blueprint is ordered taken
 down again, standing at that share. A wall's `entity` is in `what=construction`, found by its ends. Time stands
-still from step 116 to step 186. Steps 165 and 166 send Bob to points 0.6 m and 0.2 m north of step 142's
-centreline (y -16): his feet are drawn on the wall's north face, then 0.2 m past its south face. Neither is the
-point 0.4 m north of the centreline, where his feet are level with the south face: a colonist standing against
+still from step 116 to step 186. Steps 165 and 166 send Bob to points 0.1 m north and 0.3 m south of step 142's
+centreline (y -16): his feet are on the wall's north face, then 0.2 m past its south face. Neither is the
+point 0.1 m south of the centreline, where his feet are level with the south face: a colonist standing against
 the north side of a wall is drawn on top of it there, a known fault, and no step stands him there. A wall's view
 is built off the frame, so a screenshot asked for in the same instant as a `work` can show the height before
 it; one taken a moment later shows the new height, and `what=walls` reads `stepsBehind` 0 by then.
@@ -235,8 +235,8 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 101. Step 1's `walls` call: the closed room stands on it.
 102. `time?speed=0`: the colonists stand still.
 103. `camera&x=-39.7&y=-14&zoom=6`: the room's south wall crosses the frame.
-104. `teleport?colonist=<BOB_ID>&to=-39.7,-13.6`: the south wall's cap hides Bob's feet.
-105. `teleport?colonist=<BOB_ID>&to=-39.7,-13.2`: Bob draws over the south wall, feet and all.
+104. `teleport?colonist=<BOB_ID>&to=-39.7,-13.2`: the south wall's cap hides Bob's feet.
+105. `teleport?colonist=<BOB_ID>&to=-39.7,-12.7`: Bob draws over the south wall, feet and all.
 106. `teleport?colonist=<BOB_ID>&to=-39.7,-16.6`: Bob stands inside by the north wall, his head drawn over it.
 107. `spawn?def=StorageBox&at=-39.7,-13.37&n=1&scatter=0&turn=0`: the south wall's cap hides the lower front of
      the storage container.
@@ -248,9 +248,9 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
      foot is hidden behind the room's north wall.
 112. `opening?type=Door&pt=-42,-13&built=1`: `"status":"ok"`.
 113. `camera&x=-42&y=-13&zoom=12`: the door is in the middle of the frame, its leaf between two jambs under the cap.
-114. `teleport?colonist=<BOB_ID>&to=-42,-13.8`, then `to=-42,-13.6`, then `to=-42,-13.5`: at each the cap, the door's
+114. `teleport?colonist=<BOB_ID>&to=-42,-13.3`, then `to=-42,-13.15`, then `to=-42,-13.05`: at each the cap, the door's
      leaf, and both jambs are drawn over Bob, hiding what of his legs and feet they cross.
-115. `teleport?colonist=<BOB_ID>&to=-42,-13.3`, then `to=-42,-13`, then `to=-42,-12.6`: at each Bob is drawn over the
+115. `teleport?colonist=<BOB_ID>&to=-42,-12.85`, then `to=-42,-12.7`, then `to=-42,-12.4`: at each Bob is drawn over the
      cap, the leaf, and both jambs alike, feet and all.
 116. `teleport?colonist=<BOB_ID>&to=-42,-14.1`, `time?speed=1`, and
      `order?colonist=<BOB_ID>&order=relieve_here&at=-42,-12` (the order walks him to the point): Bob walks south
@@ -276,7 +276,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 129. `camera&x=-42&y=-13&zoom=6`: the south wall crosses the frame, its face standing tall with the door in it.
 130. `teleport?colonist=<BOB_ID>&to=-39.4,-12.6`: Bob stands south of the south wall, drawn whole over the foot of
      its face.
-131. `teleport?colonist=<BOB_ID>&to=-40.5,-13.6`: the south wall hides Bob but for the top of his head over its cap.
+131. `teleport?colonist=<BOB_ID>&to=-40.5,-13.15`: the south wall hides Bob but for the top of his head over its cap.
      That is the expected result: nothing shows a colonist behind a tall wall until "Seeing colonists behind
      tall things: walls, roofs, and tree crowns" is built.
 132. `opening?type=Window&pt=-40.2,-13&built=1`: `"status":"ok"`.
@@ -333,11 +333,11 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 162. `work` on step 142's wall with `done=0.5`: `what=walls` reads its graph `[25]`.
 163. `camera&x=-31.7&y=-16&zoom=6`: step 142's wall crosses the frame, half built inside its lines.
 164. `what=walls`: `stepsBehind` 0 and `pending` 0.
-165. `teleport?colonist=<BOB_ID>&to=-31.7,-16.6`: Bob stands north of the wall, the point 0.6 m north of its
+165. `teleport?colonist=<BOB_ID>&to=-31.7,-16.1`: Bob stands north of the wall, the point 0.1 m north of its
      centreline and his feet on its north face. The wall's cap and the lines above it are drawn over his feet.
      The point keeps clear of the known fault (a colonist standing against the north side of a wall is drawn
      on top of it), which shows 0.2 m further south.
-166. `teleport?colonist=<BOB_ID>&to=-31.7,-16.2`: Bob stands across the wall, the point 0.2 m north of its
+166. `teleport?colonist=<BOB_ID>&to=-31.7,-15.7`: Bob stands across the wall, the point 0.3 m south of its
      centreline and his feet 0.2 m past its south face, also clear of that fault. He is drawn over the wall and
      its lines, feet and all.
 167. `walls?pts=-35,-17.2;-29,-17.2&material=Wood&thickness=Standard&host=<FLOOR2>&built=1&close=0`: `"committed":1`.

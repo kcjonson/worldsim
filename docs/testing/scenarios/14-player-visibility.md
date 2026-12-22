@@ -36,7 +36,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 19. Read `ground` at (-34.1, -66.9), the footprint's middle and the spawn point: `valid` is false.
 20. Order him to (-32, -73.2), then to (-24, -73.2): the box's shadow turns, its soft side sliding with no jump.
 21. Watch behind him on that walk: the tinted area never shrinks.
-22. Order him to (-37, -65.4), past the box on a straight line through it: he walks round its south face.
+22. Order him to (-37, -65.4), past the box on a straight line through it: he walks round its north face.
 23. `kill?colonist=<the box's id>`: its shadow and its body are gone.
 24. Read `ground` at (-34.1, -66.9): `valid` is true.
 25. Order him to (-20, -64.7): he walks there.
@@ -58,7 +58,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 41. Teleport him to (-23, -29), press B, click Crafting Area, and hover tinted ground at zoom 6: the ghost reads valid.
 42. Click: a crafting area is placed, and the tool closes.
 43. Jump 250 m north into the black, press B, click Crafting Area again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
-44. Right-click the black 100 m north of the edge: a marker at the edge, and Bob walks there and stops.
+44. Right-click the black 100 m west of his seen ground (north of him is across the river): a marker at the edge, and Bob walks there and stops.
 45. As he arrives: a bright disc opens past the old edge.
 46. Right-click the black again: he walks on to the new edge.
 47. Turn reveal on: no black, no tint.
