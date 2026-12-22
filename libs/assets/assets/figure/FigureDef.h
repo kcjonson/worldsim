@@ -279,7 +279,9 @@ namespace assets {
 		float		  perGirth = 0.0F;
 	};
 
-	enum class ClipHands : uint8_t { Free, Pinned };
+	/// What a clip does with the hands: the clip's own angles, solved to a surface (Pinned), or held under something
+	/// carried in both arms (Holding), where the clip's angles stand and the arms are drawn at their true reach.
+	enum class ClipHands : uint8_t { Free, Pinned, Holding };
 
 	/// The clip every figure has: the pose of a figure doing nothing, and the one a posture's limb drives are laid over.
 	inline constexpr std::string_view kStandClip = "stand";

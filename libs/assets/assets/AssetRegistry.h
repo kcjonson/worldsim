@@ -57,7 +57,8 @@ namespace assets {
 		/// Load asset definitions from an XML file
 		/// @param xmlPath Path to the XML definitions file
 		/// @param checks Which checks the load runs
-		/// @return true if loading succeeded
+		/// @return true if loading succeeded. A generator script that is missing is only logged: AssetValidator is what
+		///         reports one, and only loadDefinitionsFromFolder runs it.
 		bool loadDefinitions(const std::string& xmlPath, AssetChecks checks);
 
 		/// Load all asset definitions from a folder recursively
@@ -92,6 +93,16 @@ namespace assets {
 		/// of its own for it, and for any other def, or an empty kind, it is the unmarked template.
 		/// Thread-safe; generation and tessellation run outside the cache lock.
 		uint32_t templateId(const std::string& defName, TreeTraits traits, std::string_view mark = {});
+
+		/// The template of a parts def at `scalePermille` thousandths of its size: what it wrote, every length scaled, is
+		/// resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's are and
+		/// their outlines are the width every item's are. It has layouts, views, and a silhouette as any parts template
+		/// has; its def is a copy the registry keeps, named `<defName>@<scalePermille>`, with no areas and no use pose.
+		/// At 1000 it is the def's own template (templateId's, with its own 0 and log). Built on first ask and kept
+		/// until the definitions are cleared. 0, logged the first time and kept, for a def that is unknown or not parts,
+		/// a size of 0, or parts that do not resolve at that size; 0, not logged and not kept, while no view config is
+		/// loaded. Main thread only.
+		uint32_t scaledPartsTemplate(const std::string& defName, uint32_t scalePermille);
 
 		/// The kind of mark a template is drawn with; empty for an unmarked one, 0, or an id not handed out.
 		[[nodiscard]] std::string templateMark(uint32_t templateId) const;
@@ -145,9 +156,17 @@ namespace assets {
 		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
-		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so a layout
-		/// stays exactly while an item stands at its template and turn.
+		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so an item's
+		/// layout stays exactly while it stands at its template and turn. A carried crate's and its item's stay longer:
+		/// FigureDrawing asks again each frame for the turns one was drawn at lately.
 		void releaseUnaskedLayouts();
+
+		/// How many strip layouts were worked out since the registry was made: each first ask of a template at a turn,
+		/// and each ask after its layout was released.
+		[[nodiscard]] uint64_t stripLayoutsMade() const {
+			std::lock_guard<std::mutex> lock(layoutMutex);
+			return layoutsMade;
+		}
 
 		/// Whether a strip layout is kept for the template at the turn, without asking for it.
 		[[nodiscard]] bool keepsStripLayout(uint32_t templateId, uint32_t turnQuanta) const;
@@ -247,7 +266,7 @@ namespace assets {
 		/// @param traits The variant being generated: Lua sees variantIndex and the age class
 		///        name as ageClass (nil for a def without age classes)
 		/// @return true if generation succeeded
-		/// @param error When given, receives the script error of a failed Lua generation
+		/// @param error When given, receives why a failed generation failed
 		/// @param level The def's detail level to cut for (Lua sees its density as detailPxPerMeter, nil
 		///        for a def without levels); the reference level when left out
 		/// @param mark The kind of mark it is drawn with (Lua sees it as mark, nil when empty)
@@ -317,10 +336,10 @@ namespace assets {
 
 		/// Builds every template (each age class and variant) of each def with <detailLevels> at every
 		/// level, in parallel, and adds an error to `report` for a def with no level at
-		/// kReferencePixelsPerMeter, and for a level whose generator fails (an oversize mesh
-		/// included), whose collision rect differs from the reference level's, or whose reach is past
-		/// kLevelReachMargin times the reference level's. For the render
-		/// smoke, not for load.
+		/// kReferencePixelsPerMeter, for a def's first level whose generator fails (an oversize mesh
+		/// included), after which the def is checked no further, and for a level whose collision rect
+		/// differs from the reference level's, or whose reach is past kLevelReachMargin times the
+		/// reference level's. For the render smoke, not for load.
 		void checkDetailLevels(ValidationReport& report);
 
 		/// Writes `params` over a def's generator params, as if its XML said so, and drops every built
@@ -333,6 +352,9 @@ namespace assets {
 		/// the shared scripts folder. Empty when the def names no script, or a @shared/ one with no
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
+
+		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder.
+		[[nodiscard]] bool scriptMissing(const AssetDefinition& def) const;
 
 		/// The same for a script path as a def of `folder` writes it.
 		[[nodiscard]] std::filesystem::path resolveScript(const std::string& written, const std::filesystem::path& folder) const;
@@ -546,7 +568,8 @@ namespace assets {
 
 		/// Builds every variant of each named def with age classes at its reference detail level (the
 		/// default view's; the renderer requests the others as the camera needs them), in parallel,
-		/// before the first chunk asks for one. A variant over kMaxMeshVertices is an error in the validation report.
+		/// before the first chunk asks for one. A def's first variant to fail (one over kMaxMeshVertices does) is an
+		/// error in the validation report, and those after it get no template here.
 		/// Each class's collision rect is taken from its variant 0 (unless the def authors one).
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);
@@ -565,6 +588,16 @@ namespace assets {
 		void clearCaches();
 
 		std::unordered_map<std::string, AssetDefinition> definitions;
+
+		/// What each parts def wrote, after its parts script, and the folder its drawings are read from: what
+		/// scaledPartsTemplate resolves again at another size.
+		struct PartsSource {
+			PartsAuthored		  authored;
+			std::filesystem::path folder;
+		};
+		std::unordered_map<std::string, PartsSource> partsSources;
+		/// The defs scaledPartsTemplate made, by their names; null for one that did not resolve.
+		std::unordered_map<std::string, std::unique_ptr<AssetDefinition>> scaledPartsDefs;
 
 		// Templates by id - 1. unique_ptr keeps each entry's address stable while the vector grows,
 		// so getTemplate's pointer outlives the lock. Guarded by templateCacheMutex, which getTemplate
@@ -589,6 +622,7 @@ namespace assets {
 		std::unordered_map<uint64_t, uint32_t>	 layoutIds; // into layouts
 		std::vector<std::unique_ptr<KeptLayout>> layouts;	// null where an id was released
 		std::vector<uint32_t>					 freeLayoutIds;
+		uint64_t								 layoutsMade = 0;
 		mutable std::mutex						 layoutMutex;
 
 		/// The kept layout of (template, turn), made the first time and marked asked; null for a template that isn't

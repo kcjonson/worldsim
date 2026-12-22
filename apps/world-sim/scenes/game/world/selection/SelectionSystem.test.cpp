@@ -6,6 +6,7 @@
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
+#include "world/rendering/PackagedLayout.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
@@ -301,6 +302,13 @@ namespace {
 		void SetUp() override {
 			PartsTest::SetUp();
 			writeDef("Box", "<parts>" + block("box", -0.6F, -0.3F, 0.6F, 0.3F, 0.0F, 0.8F) + "</parts><placements>" + place("box") + "</placements>");
+			// The crate a packaged thing stands on, the size of the shipped one: a deck and a post at each corner.
+			writeDef(
+				worldview::kCrateDefName,
+				"<parts>" + block("deck", -0.48F, -0.33F, 0.48F, 0.33F, 0.0F, 0.0F) + block("post", -0.025F, -0.025F, 0.025F, 0.025F, 0.0F, 0.2F) +
+					"</parts><placements>" + place("deck") + place("post", -0.455F, -0.305F) + place("post", 0.455F, -0.305F) +
+					place("post", 0.455F, 0.305F) + place("post", -0.455F, 0.305F) + "</placements>"
+			);
 			ASSERT_NE(load("Box"), nullptr);
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
@@ -348,7 +356,7 @@ TEST_F(SelectionPartsTest, APackagedItemStaysFurniture) {
 	const glm::vec2		at{5.0F, 5.0F};
 	const ecs::EntityID box = addBox(at, 0.0);
 	seen.world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
-	EXPECT_EQ(clickAt(at), box);
+	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(at)), box) << "its crate stands on the middle of its ground";
 }
 
 // A turned box is clicked on its turned shape, and a click beside it selects nothing.
@@ -387,14 +395,32 @@ TEST_F(SelectionPartsTest, OfTwoOverlappingItemsTheOneDrawnInFrontIsPicked) {
 	EXPECT_GT(nearerTheBack, 0U) << "some of those clicks are nearer the box behind";
 }
 
+// A packaged thing whose def is not a parts def is drawn as a bare crate, and is picked and outlined as that crate.
+TEST_F(SelectionPartsTest, APackagedThingWithNoPartsIsPickedAndOutlinedAsItsCrate) {
+	const glm::vec2		at{5.0F, 5.0F};
+	const ecs::EntityID thing = seen.world.createEntity();
+	ecs::setPosition(seen.world, thing, ecs::test::pointFromLanding(at));
+	seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(thing, ecs::Appearance{"NoSuchDef", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::Packaged>(thing, ecs::Packaged{});
+	const worldview::CratedItem& crated = worldview::cratedItem("NoSuchDef");
+	ASSERT_NE(crated.crateTemplate, 0U);
+	ASSERT_EQ(crated.itemTemplate, 0U);
+	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(at)), thing);
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	EXPECT_EQ(outline.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.crateTemplate, worldview::kGroundCrateTurnQuanta));
+}
+
 // A packaged item a colonist is carrying is not drawn where it was, so it isn't picked there.
 TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const glm::vec2		at{5.0F, 5.0F};
 	const ecs::EntityID box = addBox(at, 0.0);
 	seen.world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
-	EXPECT_EQ(clickAt(at), box) << "packaged and on the ground";
+	const glm::vec2 crate = worldview::packagedFootprintCenter(at);
+	EXPECT_EQ(clickAt(crate), box) << "packaged and on the ground";
 	seen.world.getComponent<ecs::Packaged>(box)->beingCarried = true;
-	EXPECT_EQ(clickAt(at), 0U);
+	EXPECT_EQ(clickAt(crate), 0U);
 }
 
 // A station on the ground in its crate is crated furniture, to be placed, and not picked while carried; installed, it is
@@ -404,12 +430,13 @@ TEST_F(SelectionPartsTest, ACratedStationIsPickedAsCratedFurnitureAndAnInstalled
 	const ecs::EntityID station = addBox(stationAt, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
-	EXPECT_EQ(clickAt(stationAt), station) << "a packaged station on the ground";
+	const glm::vec2 crateAt = worldview::packagedFootprintCenter(stationAt);
+	EXPECT_EQ(clickAt(crateAt), station) << "a packaged station on the ground";
 	const auto* crated = std::get_if<world_sim::FurnitureSelection>(&selection->current());
 	ASSERT_NE(crated, nullptr);
 	EXPECT_TRUE(crated->isPackaged) << "so its panel offers Place";
 	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
-	EXPECT_EQ(clickAt(stationAt), 0U) << "carried";
+	EXPECT_EQ(clickAt(crateAt), 0U) << "carried";
 	EXPECT_FALSE(std::holds_alternative<world_sim::CraftingStationSelection>(selection->current()));
 
 	seen.world.removeComponent<ecs::Packaged>(station);
@@ -433,8 +460,9 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 	EXPECT_EQ(clickAt(overlap), crate);
 }
 
-// An installed station outlines as its turned item; in its crate it is crated furniture, drawn and outlined as its crate.
-TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
+// An installed station outlines as its turned item; packaged it is crated furniture, outlined as the item that stands
+// on its crate, at the size and the place it is drawn there, and with no outline at all while a colonist carries it.
+TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
 	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F})});
@@ -446,9 +474,16 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	selection->setSelection(world_sim::FurnitureSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F}), true});
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
-	EXPECT_EQ(packaged.itemLayout, nullptr);
-	ASSERT_EQ(packaged.pieces.size(), 1U);
-	EXPECT_TRUE(packaged.pieces.front().closed) << "the crate's closed rings";
+	ASSERT_NE(packaged.itemLayout, nullptr);
+	const worldview::CratedItem& crated = worldview::cratedItem("Box");
+	ASSERT_NE(crated.itemTemplate, 0U);
+	EXPECT_LT(crated.scalePermille, 1000U) << "a box a metre wide is shrunk onto the crate";
+	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.itemTemplate, worldview::kGroundCrateTurnQuanta))
+		<< "the fitted item's strip pieces as it stands on the crate, and not the installed item's at its turn";
+	EXPECT_EQ(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter({5.0F, 5.0F}), 0.0F));
+
+	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
+	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
 }
 
 // The outline of a selected colonist is keyed by the very depth key DynamicEntityRenderSystem sorts him by, and sits

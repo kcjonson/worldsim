@@ -66,6 +66,7 @@ add_library(assets
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp
     assets/lua/PartsScript.cpp
+    assets/lua/ScriptState.cpp
     assets/placement/DependencyGraph.cpp
     assets/placement/SpatialIndex.cpp
     assets/placement/PlacementExecutor.cpp
@@ -142,6 +143,8 @@ if(BUILD_TESTING)
     if(ASSETS_TEST_SOURCES)
         find_package(GTest CONFIG REQUIRED)
         add_executable(assets-tests ${ASSETS_TEST_SOURCES})
+        # assets/lua/ScriptState.h, which the library keeps to itself, is sol2's.
+        target_include_directories(assets-tests PRIVATE ${LUA_INCLUDE_DIR} ${SOL2_INCLUDE_DIRS})
         # AssetRenderer.test.cpp draws through a hidden GL window with the game's base
         # shader, which world-view assembles.
         target_link_libraries(assets-tests

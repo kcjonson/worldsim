@@ -756,10 +756,10 @@ namespace assets {
 					problems.add(where + " is lying or seated, not both");
 				}
 				const std::string_view hands = node.attribute("hands").value();
-				if (!hands.empty() && hands != "pinned") {
-					problems.add(where + ": 'hands' is pinned (" + std::string(hands) + ")");
+				if (!hands.empty() && hands != "pinned" && hands != "holding") {
+					problems.add(where + ": 'hands' is pinned or holding (" + std::string(hands) + ")");
 				}
-				clip.hands = hands == "pinned" ? ClipHands::Pinned : ClipHands::Free;
+				clip.hands = hands == "pinned" ? ClipHands::Pinned : hands == "holding" ? ClipHands::Holding : ClipHands::Free;
 				clip.expression = node.attribute("expression").as_string();
 				for (const pugi::xml_node driveNode : node.children("drive")) {
 					clip.drives.push_back(readDrive(driveNode, skeleton, where, problems));
@@ -1110,6 +1110,18 @@ namespace assets {
 			const bool sits = std::ranges::any_of(figure.clips, [](const ClipDef& clip) { return clip.seated; });
 			if (sits && std::ranges::none_of(figure.body.named, [](const NamedBodyValue& value) { return value.name == "thighTop"; })) {
 				problems.add("a clip is seated, so the body names a value 'thighTop'");
+			}
+			// A figure is drawn with a load in its arms in both clips or neither (FigureDrawing): walking with it and
+			// standing with it, the arms held under it.
+			const ClipDef* carry = figure.clip("carry");
+			const ClipDef* hold = figure.clip("hold");
+			if ((carry != nullptr) != (hold != nullptr)) {
+				problems.add("the clips 'carry' and 'hold' come together: a figure that walks with a load stands with it");
+			}
+			for (const ClipDef* holding : {carry, hold}) {
+				if (holding != nullptr && holding->hands != ClipHands::Holding) {
+					problems.add("the clip '" + holding->name + "' has hands=\"holding\"");
+				}
 			}
 
 			problems.field = "skeleton";

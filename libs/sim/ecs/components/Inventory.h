@@ -312,16 +312,6 @@ namespace ecs {
 		/// Clear all items from inventory (backpack only)
 		void clear() { items.clear(); }
 
-		/// Clear everything including hands, belt, and carried entity
-		void clearAll() {
-			items.clear();
-			leftHand.reset();
-			rightHand.reset();
-			belt[0].reset();
-			belt[1].reset();
-			carryingPackagedEntity.reset();
-		}
-
 		// ============================================================================
 		// Hand Mutation Methods
 		// ============================================================================

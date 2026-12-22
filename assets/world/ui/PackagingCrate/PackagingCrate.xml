@@ -1,33 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Packaging Crate - side-view open crate around packaged furniture awaiting placement.
-     Drawn in two layers so the item sits inside: the back layer behind it, the front layer
-     (posts + low slats) over it. Both are 1.0 m x 0.75 m; see PackagedLayout.h. -->
+<!-- Packaging Crate - what packaged furniture waits and is carried on: a plank pallet 0.96 m wide and
+     0.66 m deep with a short post at each corner. It says the thing on it is packed and can be moved,
+     and hides none of it: the item stands on the deck between the posts, drawn from its own def at the
+     size that fits (PackagedLayout.h). One drawing on the ground and in a colonist's arms, at any turn. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>PackagingCrate</defName>
     <label>Packaging Crate</label>
-    <assetType>simple</assetType>
-    <svgPath>packaging_crate.svg</svgPath>
-    <worldHeight>0.75</worldHeight>
+    <assetType>parts</assetType>
+    <detailLevels>8, 24, 48</detailLevels>
 
-    <rendering>
-      <complexity>simple</complexity>
-    </rendering>
+    <parts>
+      <part name="deck">
+        <footprint><rect minX="-0.48" minY="-0.33" maxX="0.48" maxY="0.33"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="deck.svg"/>
+      </part>
+      <part name="post">
+        <footprint><rect minX="-0.025" minY="-0.025" maxX="0.025" maxY="0.025"/></footprint>
+        <height bottom="0" top="0.2"/>
+        <top color="#A08868"/>
+        <sides color="#8B7355"/>
+      </part>
+    </parts>
 
-    <variantCount>1</variantCount>
-  </AssetDef>
-
-  <AssetDef>
-    <defName>PackagingCrateFront</defName>
-    <label>Packaging Crate (front)</label>
-    <assetType>simple</assetType>
-    <svgPath>packaging_crate_front.svg</svgPath>
-    <worldHeight>0.75</worldHeight>
-
-    <rendering>
-      <complexity>simple</complexity>
-    </rendering>
-
-    <variantCount>1</variantCount>
+    <placements>
+      <place part="deck"/>
+      <place part="post" x="-0.455" y="-0.305"/>
+      <place part="post" x="0.455" y="-0.305"/>
+      <place part="post" x="0.455" y="0.305"/>
+      <place part="post" x="-0.455" y="0.305"/>
+    </placements>
   </AssetDef>
 </AssetDefinitions>
