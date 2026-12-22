@@ -12,9 +12,9 @@
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/figure/BodyRoll.h>
-#include <ecs/figure/MoodPosture.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
+#include <ecs/components/Posture.h>
 #include <ecs/components/Transform.h>
 #include <cedar/utils/Log.h>
 #include <core/Vec2i64.h>
@@ -453,11 +453,8 @@ namespace worldview {
 									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
 
 		// The stance of his mood is laid over a clip that stands, walks, works, or sits; lying down he has none.
-		const assets::PostureDef* posture = ecs::heldPosture(world, entity, figure, animation);
-		if (clip->lying) {
-			posture = nullptr;
-			animation.posture.clear();
-		}
+		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
+		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() && !clip->lying ? figure.posture(stance->name) : nullptr;
 
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];

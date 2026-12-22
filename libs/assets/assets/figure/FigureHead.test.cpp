@@ -394,6 +394,24 @@ TEST_F(FigureHeadTest, EveryExpressionIsAFaceOfItsOwn) {
 	};
 	const std::vector<ExpressionDef>& expressions = human->figure->face.expressions;
 	ASSERT_EQ(expressions.size(), 6U);
+	// Where an open eye is an iris dot and no line is drawn yet, an eye that is a line has a mark too: no face
+	// loses its eyes between the two levels.
+	const auto paintsAt = [&](const ExpressionDef& expression, float density) {
+		return describeHead({
+								.figure = *human->figure,
+								.body = body,
+								.expression = expression,
+								.strength = 1.0F,
+								.headAxes = {glm::vec3{1.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, 0.0F, 1.0F}},
+								.outlineColor = human->view.outlineColor,
+								.pixelsPerMeter = density,
+							})
+			.paint.size();
+	};
+	for (const ExpressionDef& expression : expressions) {
+		EXPECT_EQ(paintsAt(expression, 24.0F), paintsAt(*human->figure->face.expression("content"), 24.0F)) << expression.name;
+		EXPECT_GT(paintsAt(expression, 24.0F), paintsAt(expression, 8.0F)) << expression.name;
+	}
 	for (size_t first = 0; first < expressions.size(); ++first) {
 		EXPECT_FALSE(painted(expressions[first]).empty());
 		for (size_t second = first + 1; second < expressions.size(); ++second) {

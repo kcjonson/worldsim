@@ -3,6 +3,8 @@
 
 #include "MoodPosture.h"
 
+#include "ecs/components/Posture.h"
+
 #include <assets/MoodConfig.h>
 #include <assets/figure/FigureDef.h>
 
@@ -43,7 +45,7 @@ namespace ecs {
 		EXPECT_STREQ(named(postureFor(figure, {.band = "Collapsing"})), "hurt");
 		EXPECT_STREQ(named(postureFor(figure, {.episode = true, .band = "Collapsing"})), "upset") << "an episode comes before his band";
 		EXPECT_STREQ(named(postureFor(figure, {.asleep = true, .episode = true, .band = "Low"})), "none") << "the sleep clip has its own face";
-		EXPECT_STREQ(named(postureFor(figure, {})), "none") << "a creature with no mood matches no band's row";
+		EXPECT_STREQ(named(postureFor(figure, {})), "none") << "no band, no band's row";
 		EXPECT_STREQ(named(postureFor(assets::FigureDef{}, {.band = "Content"})), "none");
 	}
 
@@ -68,6 +70,38 @@ namespace ecs {
 		// At the ends of the scale the margin runs off it and the band there is kept.
 		EXPECT_EQ(steadyBand(config, 99.5F, 0), 0U);
 		EXPECT_EQ(steadyBand(config, 0.5F, 3), 3U);
+	}
+
+	// What the sim settles each tick: the band is held at its edge, a forced posture outranks the table, and one the
+	// figure no longer has (a reload took it) is let go.
+	TEST(MoodPosture, ATicksPostureIsSettled) {
+		assets::MoodConfig config;
+		ASSERT_TRUE(config.loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
+		const assets::FigureDef figure = humanTable();
+		Posture					posture;
+		settlePosture(figure, config, {.mood = 80.0F}, posture);
+		EXPECT_EQ(posture.name, "content");
+		settlePosture(figure, config, {.mood = 54.0F}, posture);
+		EXPECT_EQ(posture.name, "content") << "held at the band's edge";
+		settlePosture(figure, config, {.mood = 40.0F}, posture);
+		EXPECT_EQ(posture.name, "tired");
+		settlePosture(figure, config, {.episode = true, .mood = 40.0F}, posture);
+		EXPECT_EQ(posture.name, "upset");
+		settlePosture(figure, config, {.asleep = true, .episode = true, .mood = 40.0F}, posture);
+		EXPECT_TRUE(posture.name.empty());
+
+		posture.forced = "joyful";
+		settlePosture(figure, config, {.asleep = true, .mood = 40.0F}, posture);
+		EXPECT_EQ(posture.name, "joyful");
+		settlePosture(figure, config, {.mood = 5.0F}, posture);
+		EXPECT_EQ(posture.name, "joyful");
+		EXPECT_EQ(posture.band, std::optional<std::size_t>(3)) << "the band is followed under a forced posture";
+
+		assets::FigureDef reloaded = humanTable();
+		std::erase_if(reloaded.postures, [](const assets::PostureDef& gone) { return gone.name == "joyful"; });
+		settlePosture(reloaded, config, {.mood = 5.0F}, posture);
+		EXPECT_FALSE(posture.forced.has_value());
+		EXPECT_EQ(posture.name, "hurt");
 	}
 
 } // namespace ecs

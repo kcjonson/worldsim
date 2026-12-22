@@ -6,6 +6,7 @@ add_library(sim
     ecs/systems/ThoughtSystem.cpp
     ecs/systems/ThoughtSourceSystem.cpp
     ecs/systems/MoodSystem.cpp
+    ecs/systems/PostureSystem.cpp
     ecs/systems/VisionSystem.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp

@@ -936,7 +936,7 @@ namespace assets {
 			const float			 phase = args.phase - std::floor(args.phase);
 			FigureChannels		 channels = evaluateClip(figure, args.clip, phase, body.girth);
 			if (args.posture != nullptr) {
-				channels = layPosture(figure, args.clip, std::move(channels), *args.posture, body.girth);
+				channels = layPosture(args.clip, std::move(channels), *args.posture, body.girth);
 			}
 			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
 			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);

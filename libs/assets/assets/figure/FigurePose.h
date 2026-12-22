@@ -49,10 +49,10 @@ namespace assets {
 
 	/// `channels`, which are `clip`'s, with `posture` laid over them for a body of `girth` (section 4.10): each
 	/// channel the posture drives takes the posture's value in place of the clip's. The trunk, head, and shoulder
-	/// channels are laid over every clip, and a limb's only over the figure's stand, so a walk keeps its stride and a
+	/// channels are laid over every clip, and a limb's only over the clip named kStandClip, so a walk keeps its stride and a
 	/// worker his hands. A lying clip takes none of it.
 	[[nodiscard]] FigureChannels
-	layPosture(const FigureDef& figure, const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth);
+	layPosture(const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth);
 
 	/// What a pose is fixed to in the world.
 	struct FigurePins {

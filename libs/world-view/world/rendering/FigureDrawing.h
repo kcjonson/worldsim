@@ -64,7 +64,7 @@ namespace worldview {
 		/// ecs::Worn), and 0 is the def's base body in its first outfit.
 		uint32_t person = 0;
 		const assets::ClipDef*	 clip = nullptr;
-		/// The stance its mood lays over the clip (ecs::heldPosture); null for none, and for a figure lying down.
+		/// The stance its mood lays over the clip (ecs::Posture, which the sim settles); null for none, and for a figure lying down.
 		const assets::PostureDef* posture = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;

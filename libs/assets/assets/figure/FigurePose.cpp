@@ -91,11 +91,11 @@ namespace assets {
 		return channels;
 	}
 
-	FigureChannels layPosture(const FigureDef& figure, const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth) {
+	FigureChannels layPosture(const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth) {
 		if (clip.lying) {
 			return channels;
 		}
-		const bool stands = &clip == figure.clip("stand");
+		const bool stands = clip.name == kStandClip;
 		const auto laid = [&](const ClipDrive& drive) { return stands || !isLimbChannel(drive.channel); };
 		// Drives on one channel add, so each channel the posture drives is emptied of the clip's value first.
 		for (const ClipDrive& drive : posture.drives) {

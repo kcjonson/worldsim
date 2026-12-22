@@ -285,7 +285,7 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 
 	const ClipDef&		 stand = *figure.clip("stand");
 	const FigureChannels standing = evaluateClip(figure, stand, 0.0F, girth);
-	const FigureChannels sulking = layPosture(figure, stand, standing, upset, girth);
+	const FigureChannels sulking = layPosture(stand, standing, upset, girth);
 	EXPECT_FLOAT_EQ(sulking.lean, driven(upset, FigureChannel::Lean));
 	EXPECT_FLOAT_EQ(sulking.headPitch, driven(upset, FigureChannel::HeadPitch));
 	EXPECT_FLOAT_EQ(sulking.shoulderDrop, driven(upset, FigureChannel::ShoulderDrop));
@@ -300,7 +300,7 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 	}
 	// A drive for one side leaves the other side's to the clip.
 	const PostureDef&	 easy = *figure.posture("content");
-	const FigureChannels content = layPosture(figure, stand, standing, easy, girth);
+	const FigureChannels content = layPosture(stand, standing, easy, girth);
 	EXPECT_FLOAT_EQ(content.limbs[kArm][kLeftSide].swing, standing.limbs[kArm][kLeftSide].swing);
 	EXPECT_FLOAT_EQ(content.limbs[kArm][kRightSide].swing, driven(easy, FigureChannel::LimbSwing, kArm, kRightSide));
 	EXPECT_NE(content.limbs[kArm][kRightSide].swing, standing.limbs[kArm][kRightSide].swing);
@@ -309,7 +309,7 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 	const ClipDef&		 walk = *figure.clip("walk");
 	const FigureChannels walking = evaluateClip(figure, walk, 0.3F, girth);
 	const PostureDef&	 tired = *figure.posture("tired");
-	const FigureChannels trudging = layPosture(figure, walk, walking, tired, girth);
+	const FigureChannels trudging = layPosture(walk, walking, tired, girth);
 	EXPECT_FLOAT_EQ(trudging.lean, driven(tired, FigureChannel::Lean));
 	EXPECT_FLOAT_EQ(trudging.headRoll, driven(tired, FigureChannel::HeadRoll));
 	EXPECT_FLOAT_EQ(trudging.shoulderForward, driven(tired, FigureChannel::ShoulderForward));
@@ -324,7 +324,7 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 
 	const ClipDef&		 sleep = *figure.clip("sleep");
 	const FigureChannels sleeping = evaluateClip(figure, sleep, 0.0F, girth);
-	const FigureChannels still = layPosture(figure, sleep, sleeping, upset, girth);
+	const FigureChannels still = layPosture(sleep, sleeping, upset, girth);
 	EXPECT_FLOAT_EQ(still.lean, sleeping.lean);
 	EXPECT_FLOAT_EQ(still.headPitch, sleeping.headPitch);
 }
@@ -336,7 +336,7 @@ TEST_F(FigurePoseTest, EveryPostureKeepsPinnedHandsAndASeat) {
 	for (const PostureDef& posture : figure.postures) {
 		const ClipDef&	 work = *figure.clip("workAtSurface");
 		const FigurePose working = poseFigure(
-			figure, human->body, work, layPosture(figure, work, evaluateClip(figure, work, 0.0F, human->body.girth), posture, human->body.girth),
+			figure, human->body, work, layPosture(work, evaluateClip(figure, work, 0.0F, human->body.girth), posture, human->body.girth),
 			{.handSurface = 0.85F}, 0.0F
 		);
 		for (const size_t side : {kLeftSide, kRightSide}) {
@@ -347,7 +347,7 @@ TEST_F(FigurePoseTest, EveryPostureKeepsPinnedHandsAndASeat) {
 		}
 		const ClipDef&	 sit = *figure.clip("sit");
 		const FigurePose sitting = poseFigure(
-			figure, human->body, sit, layPosture(figure, sit, evaluateClip(figure, sit, 0.0F, human->body.girth), posture, human->body.girth),
+			figure, human->body, sit, layPosture(sit, evaluateClip(figure, sit, 0.0F, human->body.girth), posture, human->body.girth),
 			{.restTop = 0.34F}, 0.0F
 		);
 		EXPECT_NEAR(sitting.honest[kRootJoint].z, 0.34F + human->body.value("thighTop") + 0.03F, 1.0e-4F) << posture.name;

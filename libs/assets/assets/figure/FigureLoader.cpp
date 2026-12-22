@@ -784,13 +784,28 @@ namespace assets {
 				posture.name = text(node, "name", problems);
 				posture.expression = node.attribute("expression").as_string();
 				const std::string where = describe(node);
+				// A <when> row says none for no posture, and a forced posture is given back by the word mood.
+				if (posture.name == "none" || posture.name == "mood") {
+					problems.add(where + ": none and mood are not names a posture can have (none is a <when> row's no posture, mood gives a forced one back)");
+				}
 				for (const pugi::xml_node driveNode : node.children("drive")) {
-					const ClipDrive drive = readDrive(driveNode, skeleton, where, problems);
-					// A posture is held, and what places the figure is the clip's: a posture that set the root would
-					// lift a sitter off his seat.
-					if (drive.wave != ClipWave::None) {
-						problems.add(where + ": a posture is a held stance, so its drives have no 'fn'");
+					// A posture is held: a wave has nothing to run on, and alternate is a wave's half cycle between the sides.
+					bool held = true;
+					for (const char* waves : {"fn", "amp", "freq", "phase", "power"}) {
+						if (driveNode.attribute(waves)) {
+							problems.add(where + ": a posture is a held stance, so its drives have no '" + waves + "'");
+							held = false;
+						}
 					}
+					if (std::string_view(driveNode.attribute("side").value()) == "alternate") {
+						problems.add(where + ": a posture's drive is for the left, the right, or both, not alternate");
+						held = false;
+					}
+					if (!held) {
+						continue;
+					}
+					const ClipDrive drive = readDrive(driveNode, skeleton, where, problems);
+					// What places the figure is the clip's: a posture that set the root would lift a sitter off his seat.
 					if (drive.channel == FigureChannel::RootHeight || drive.channel == FigureChannel::RootForward || drive.channel == FigureChannel::RootPitch) {
 						problems.add(where + ": a posture leaves the root to the clip it is laid over");
 					}
@@ -1117,7 +1132,7 @@ namespace assets {
 					problems.add("<clip name=\"" + clip.name + "\">: '" + clip.expression + "' is no expression of the face");
 				}
 			}
-			if (figure.clip("stand") == nullptr) {
+			if (figure.clip(kStandClip) == nullptr) {
 				problems.add("<Clips> has a clip named stand, the pose of a figure doing nothing");
 			}
 			for (const PostureDef& posture : figure.postures) {
@@ -1373,17 +1388,33 @@ namespace assets {
 			checkChildren(table, {"when"}, problems);
 			for (const pugi::xml_node node : table.children("when")) {
 				checkAttributes(node, {"asleep", "episode", "band", "posture"}, problems);
-				PostureRuleDef rule{.band = node.attribute("band").as_string(), .posture = text(node, "posture", problems)};
+				std::string row = "<when";
+				for (const pugi::xml_attribute attribute : node.attributes()) {
+					row += std::string(" ") + attribute.name() + "=\"" + attribute.value() + "\"";
+				}
+				row += ">";
+				PostureRuleDef rule{.band = node.attribute("band").as_string(), .posture = node.attribute("posture").as_string()};
 				if (node.attribute("asleep")) {
 					rule.asleep = flag(node, "asleep", problems);
 				}
 				if (node.attribute("episode")) {
 					rule.episode = flag(node, "episode", problems);
 				}
-				if (rule.posture == "none") {
+				if (!node.attribute("posture")) {
+					problems.add(row + " has a 'posture': none, or a <posture> of the figure's clips");
+				} else if (rule.posture == "none") {
 					rule.posture.clear();
 				} else if (figure->posture(rule.posture) == nullptr) {
 					problems.add("<when posture=\"" + rule.posture + "\"> is none, or a <posture> of the figure's clips");
+				}
+				// The first matching row wins, so a row is dead when one before it matches whenever it would: the same
+				// row again, or any row after one with no condition.
+				const bool reached = std::ranges::none_of(figure->postureRules, [&](const PostureRuleDef& before) {
+					return (!before.asleep.has_value() || before.asleep == rule.asleep) && (!before.episode.has_value() || before.episode == rule.episode) &&
+						   (before.band.empty() || before.band == rule.band);
+				});
+				if (!reached) {
+					problems.add(row + " is never reached: a <when> before it matches whenever it would");
 				}
 				figure->postureRules.push_back(std::move(rule));
 			}

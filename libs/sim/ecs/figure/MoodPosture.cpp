@@ -1,10 +1,6 @@
 #include "MoodPosture.h"
 
-#include "ecs/World.h"
-#include "ecs/components/Action.h"
-#include "ecs/components/AnimationState.h"
-#include "ecs/components/LowMood.h"
-#include "ecs/components/Mood.h"
+#include "ecs/components/Posture.h"
 
 #include <assets/MoodConfig.h>
 
@@ -31,26 +27,24 @@ namespace ecs {
 		return matching == figure.postureRules.end() || matching->posture.empty() ? nullptr : figure.posture(matching->posture);
 	}
 
-	const assets::PostureDef* heldPosture(const World& world, EntityID entity, const assets::FigureDef& figure, AnimationState& animation) {
-		const assets::PostureDef* posture = nullptr;
-		if (animation.forcedPosture.has_value()) {
-			posture = figure.posture(*animation.forcedPosture);
-		} else {
-			const auto*				  action = world.getComponent<Action>(entity);
-			const assets::MoodConfig& config = assets::MoodConfig::Get();
-			PostureFacts			  facts{.asleep = action != nullptr && action->asleep(), .episode = world.hasComponent<LowMoodEpisode>(entity)};
-			if (const auto* mood = world.getComponent<Mood>(entity); mood != nullptr && !config.bands().empty()) {
-				animation.postureBand = steadyBand(config, mood->value, animation.postureBand);
-				facts.band = config.bands()[*animation.postureBand].name;
-			}
-			posture = postureFor(figure, facts);
+	void settlePosture(const assets::FigureDef& figure, const assets::MoodConfig& config, const PostureMoment& moment, Posture& posture) {
+		if (posture.forced.has_value() && figure.posture(*posture.forced) == nullptr) {
+			posture.forced.reset();
 		}
-		if (posture == nullptr) {
-			animation.posture.clear();
-		} else if (animation.posture != posture->name) {
-			animation.posture = posture->name;
+		const assets::PostureDef* held = nullptr;
+		if (!config.bands().empty()) {
+			posture.band = steadyBand(config, moment.mood, posture.band);
 		}
-		return posture;
+		if (posture.forced.has_value()) {
+			held = figure.posture(*posture.forced);
+		} else if (posture.band.has_value()) {
+			held = postureFor(figure, {.asleep = moment.asleep, .episode = moment.episode, .band = config.bands()[*posture.band].name});
+		}
+		if (held == nullptr) {
+			posture.name.clear();
+		} else if (posture.name != held->name) {
+			posture.name = held->name;
+		}
 	}
 
 } // namespace ecs

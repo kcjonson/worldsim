@@ -85,17 +85,17 @@
     <drive channel="arm.bend" side="right" offset="16"/>
   </posture>
   <posture name="tired" expression="tired">
-    <drive channel="lean" offset="6"/>
-    <drive channel="headPitch" offset="6"/>
-    <drive channel="headRoll" offset="17"/>
-    <drive channel="shoulderDrop" offset="0.04"/>
-    <drive channel="shoulderForward" offset="0.05"/>
-    <drive channel="leg.swing" offset="5"/>
-    <drive channel="leg.bend" offset="10"/>
-    <drive channel="leg.out" offset="2"/>
-    <drive channel="arm.swing" offset="2"/>
-    <drive channel="arm.bend" offset="3"/>
-    <drive channel="arm.out" offset="2" perGirth="9"/>
+    <drive channel="lean" offset="9"/>
+    <drive channel="headPitch" offset="5"/>
+    <drive channel="headRoll" offset="14"/>
+    <drive channel="shoulderDrop" offset="0.08"/>
+    <drive channel="shoulderForward" offset="0.10"/>
+    <drive channel="leg.swing" offset="6"/>
+    <drive channel="leg.bend" offset="12"/>
+    <drive channel="leg.out" offset="0"/>
+    <drive channel="arm.swing" offset="16"/>
+    <drive channel="arm.bend" offset="6"/>
+    <drive channel="arm.out" offset="0" perGirth="6"/>
   </posture>
   <posture name="upset" expression="upset">
     <drive channel="lean" offset="4"/>

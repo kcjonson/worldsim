@@ -241,10 +241,7 @@ namespace assets {
 					lid.push_back(at(bearing + corner, elevation - 0.5F * features));
 					fill(std::move(lid), shaded(skin, 0.9F));
 					line(through({{-8.6F, -0.5F}, {0.0F, -1.4F}, {8.6F, -0.5F}}, bearing, elevation, features), rim, 0.009F * features);
-					line(
-						{at(bearing - 6.0F, elevation - 12.0F * features), at(bearing, elevation - 13.5F * features), at(bearing + 6.0F, elevation - 12.0F * features)},
-						shaded(skin, 0.8F), 0.007F
-					);
+					line(through({{-6.0F, -12.0F}, {0.0F, -13.5F}, {6.0F, -12.0F}}, bearing, elevation, features), shaded(skin, 0.8F), 0.007F * features);
 				} else if (face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
 					std::vector<glm::vec3> lash;
 					for (int step = 0; step <= 12; ++step) {
@@ -253,7 +250,12 @@ namespace assets {
 					}
 					line(std::move(lash), rim, 0.008F * features);
 				}
-			} else if (face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
+			} else if (!face.draws(FaceFeature::Lash, args.pixelsPerMeter)) {
+				// Too far for its line: a flat dark mark where an open eye has its iris dot, so no face is eyeless.
+				if (face.draws(FaceFeature::Iris, args.pixelsPerMeter)) {
+					fill(ring(bearing, elevation - 0.8F * features, 6.2F * features, 3.0F * features, 10), rim);
+				}
+			} else {
 				if (eye == EyeShape::Happy) {
 					line(
 						through({{-8.0F, -3.0F}, {-5.0F, 3.0F}, {0.0F, 6.0F}, {5.0F, 3.0F}, {8.0F, -3.0F}}, bearing, elevation, features), rim, 0.013F * features

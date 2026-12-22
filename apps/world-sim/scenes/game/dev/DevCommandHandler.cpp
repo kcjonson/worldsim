@@ -49,7 +49,7 @@
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
-#include <ecs/components/AnimationState.h>
+#include <ecs/components/Posture.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
@@ -970,9 +970,10 @@ namespace world_sim {
 
 	DevRefusal DevCommandHandler::devPosture(const app::DevRequest& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
-		auto*				animation = m_ctx.world->getComponent<ecs::Colonist>(id) != nullptr ? m_ctx.world->getComponent<ecs::AnimationState>(id) : nullptr;
-		if (animation == nullptr) {
-			return refuse("posture: no colonist #" + param(cmd, "colonist"));
+		// PostureSystem gives every creature with a mood its Posture at its first tick.
+		auto* posture = m_ctx.world->getComponent<ecs::Colonist>(id) != nullptr ? m_ctx.world->getComponent<ecs::Posture>(id) : nullptr;
+		if (posture == nullptr) {
+			return refuse("posture: no colonist with a posture #" + param(cmd, "colonist"));
 		}
 		const assets::AssetDefinition* human = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 		if (human == nullptr || human->figure == nullptr) {
@@ -980,9 +981,9 @@ namespace world_sim {
 		}
 		const std::string name = param(cmd, "posture");
 		if (name == "mood") {
-			animation->forcedPosture.reset();
+			posture->forced.reset();
 		} else if (human->figure->posture(name) != nullptr) {
-			animation->forcedPosture = name;
+			posture->forced = name;
 		} else {
 			std::string known = "mood";
 			for (const assets::PostureDef& candidate : human->figure->postures) {
@@ -2432,10 +2433,10 @@ namespace world_sim {
 				}
 				out << "]";
 			}
-			// The stance his mood gave him in the last frame drawn (ecs::heldPosture).
-			if (const auto* animation = m_ctx.world->getComponent<ecs::AnimationState>(entity)) {
-				out << ",\"posture\":" << (animation->posture.empty() ? std::string("null") : "\"" + jsonEscape(animation->posture) + "\"")
-					<< ",\"postureForced\":" << (animation->forcedPosture.has_value() ? "true" : "false");
+			// The stance PostureSystem settled for him at the last tick.
+			if (const auto* posture = m_ctx.world->getComponent<ecs::Posture>(entity)) {
+				out << ",\"posture\":" << (posture->name.empty() ? std::string("null") : "\"" + jsonEscape(posture->name) + "\"")
+					<< ",\"postureForced\":" << (posture->forced.has_value() ? "true" : "false");
 			}
 			if (const auto* thoughts = m_ctx.world->getComponent<ecs::Thoughts>(entity)) {
 				serializeThoughts(out, *thoughts);

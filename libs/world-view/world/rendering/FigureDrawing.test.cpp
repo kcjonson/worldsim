@@ -20,12 +20,14 @@
 #include <ecs/components/Body.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/Posture.h>
 #include <ecs/components/Worn.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/PlacedItemSystem.h>
+#include <ecs/systems/PostureSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <gtest/gtest.h>
@@ -410,21 +412,24 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
 }
 
-// A mood's posture is part of what a figure's mesh is built for (sections 4.10 and 5.14): a stander whose mood leaves
+// The sim settles a mood's posture (PostureSystem) and it is part of what a figure's mesh is built for (sections
+// 4.10 and 5.14): a stander whose mood leaves
 // its band builds one mesh, mood hovering at the band's edge builds none, a posture he has held before is the kept
 // mesh, an episode outranks his band, and asleep he has no posture.
 TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
+	world.registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());
 	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 80.0F, .target = 80.0F});
+	const auto held = [&]() -> const std::string& { return world.getComponent<ecs::Posture>(colonist)->name; };
 	const auto mood = [&](float value) { world.getComponent<ecs::Mood>(colonist)->value = value; };
 
 	const assets::PackedFigureMesh* content = frame().figureMesh;
-	EXPECT_EQ(animation().posture, "content");
+	EXPECT_EQ(held(), "content");
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
 
 	mood(40.0F);
 	const assets::PackedFigureMesh* tired = frame().figureMesh;
-	EXPECT_EQ(animation().posture, "tired");
+	EXPECT_EQ(held(), "tired");
 	EXPECT_NE(tired, content);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
 	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "built the frame his mood changed";
@@ -442,23 +447,23 @@ TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 
 	world.addComponent<ecs::LowMoodEpisode>(colonist, ecs::LowMoodEpisode{});
 	static_cast<void>(frame());
-	EXPECT_EQ(animation().posture, "upset");
+	EXPECT_EQ(held(), "upset");
 	mood(5.0F);
 	static_cast<void>(frame());
-	EXPECT_EQ(animation().posture, "upset") << "an episode comes before his band";
+	EXPECT_EQ(held(), "upset") << "an episode comes before his band";
 	world.removeComponent<ecs::LowMoodEpisode>(colonist);
 	static_cast<void>(frame());
-	EXPECT_EQ(animation().posture, "hurt");
+	EXPECT_EQ(held(), "hurt");
 
-	animation().forcedPosture = "joyful";
+	world.getComponent<ecs::Posture>(colonist)->forced = "joyful";
 	static_cast<void>(frame());
-	EXPECT_EQ(animation().posture, "joyful");
-	animation().forcedPosture.reset();
+	EXPECT_EQ(held(), "joyful");
+	world.getComponent<ecs::Posture>(colonist)->forced.reset();
 
 	asleepWhereHeStands();
 	static_cast<void>(frame());
 	EXPECT_EQ(animation().clip, "sleep");
-	EXPECT_TRUE(animation().posture.empty());
+	EXPECT_TRUE(held().empty());
 	assets::MoodConfig::Get().clear();
 }
 

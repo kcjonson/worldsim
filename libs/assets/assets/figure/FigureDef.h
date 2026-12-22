@@ -281,6 +281,9 @@ namespace assets {
 
 	enum class ClipHands : uint8_t { Free, Pinned };
 
+	/// The clip every figure has: the pose of a figure doing nothing, and the one a posture's limb drives are laid over.
+	inline constexpr std::string_view kStandClip = "stand";
+
 	struct ClipDef {
 		std::string name;
 		float		period = 0.0F; ///< seconds a cycle; 0 for a clip paced by distance

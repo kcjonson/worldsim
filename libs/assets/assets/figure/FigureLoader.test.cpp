@@ -4,6 +4,8 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/MoodConfig.h"
+#include "assets/WorkConfig.h"
 #include "assets/figure/Figure.test.h"
 
 #include <gtest/gtest.h>
@@ -451,6 +453,18 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	EXPECT_EQ(figure->face.expression("hurt")->eye, EyeShape::Shut);
 	EXPECT_EQ(figure->face.expression("hurt")->mouth, MouthShape::Grimace);
 
+	// A row's band is checked against the mood bands once those are loaded (loadWorkConfig).
+	MoodConfig mood;
+	ASSERT_TRUE(mood.loadFromFile(folder, "mood.xml"));
+	EXPECT_TRUE(postureBandProblems("Human", *figure, mood).empty());
+	edit("Human.xml", "<when band=\"Very low\" posture=\"tired\"/>", "<when band=\"Verylow\" posture=\"tired\"/>");
+	const std::shared_ptr<const FigureDef> misspelt = load();
+	ASSERT_NE(misspelt, nullptr);
+	const std::vector<std::string> bandProblems = postureBandProblems("Human", *misspelt, mood);
+	ASSERT_EQ(bandProblems.size(), 1U);
+	EXPECT_EQ(bandProblems[0], "[Human] <postures>: <when band=\"Verylow\"> names no mood band (Content, Low, Very low, Collapsing), so it never matches");
+	edit("Human.xml", "band=\"Verylow\"", "band=\"Very low\"");
+
 	edit("Human.xml", "<when band=\"Collapsing\" posture=\"hurt\"/>", "<when band=\"Collapsing\" posture=\"limp\"/>");
 	expectProblem("<when posture=\"limp\"> is none, or a <posture> of the figure's clips");
 	edit("Human.xml", "posture=\"limp\"", "posture=\"hurt\"");
@@ -459,13 +473,50 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	expectProblem("'weary' is no expression of the face");
 	edit("clips.xml", "expression=\"weary\"", "expression=\"tired\"");
 	report = {};
-	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"17\"/>", "<drive channel=\"headRoll\" offset=\"17\" fn=\"sine\" amp=\"4\"/>");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" fn=\"sine\" amp=\"4\"/>");
 	expectProblem("a posture is a held stance, so its drives have no 'fn'");
 	edit("clips.xml", " fn=\"sine\" amp=\"4\"", "");
 	report = {};
-	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"17\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
 	expectProblem("a posture leaves the root to the clip it is laid over");
-	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"headRoll\" offset=\"17\"/>");
+	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
+	report = {};
+	edit("clips.xml", "<drive channel=\"leg.out\" offset=\"0\"/>", "<drive channel=\"leg.out\" side=\"alternate\" offset=\"0\"/>");
+	expectProblem("a posture's drive is for the left, the right, or both, not alternate");
+	edit("clips.xml", " side=\"alternate\" offset=\"0\"", " offset=\"0\"");
+	report = {};
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" amp=\"4\"/>");
+	expectProblem("a posture is a held stance, so its drives have no 'amp'");
+	EXPECT_EQ(report.issues.size(), 1U) << "and not the clip's own complaint that amp wants an fn";
+	edit("clips.xml", " amp=\"4\"", "");
+	report = {};
+	for (const char* taken : {"none", "mood"}) {
+		edit("clips.xml", "<posture name=\"joyful\"", std::string("<posture name=\"") + taken + "\"");
+		expectProblem("none and mood are not names a posture can have");
+		edit("clips.xml", std::string("<posture name=\"") + taken + "\"", "<posture name=\"joyful\"");
+		report = {};
+	}
+	// A row no colonist can reach: the same row again, a row after one with no condition, and a narrower row
+	// after a wider one.
+	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when band=\"Low\" posture=\"tired\"/><when band=\"Low\" posture=\"hurt\"/>");
+	expectProblem("<when band=\"Low\" posture=\"hurt\"> is never reached: a <when> before it matches whenever it would");
+	EXPECT_EQ(report.issues.size(), 1U);
+	edit("Human.xml", "<when band=\"Low\" posture=\"hurt\"/>", "");
+	report = {};
+	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when posture=\"tired\"/>");
+	expectProblem("<when band=\"Content\" posture=\"content\"> is never reached");
+	EXPECT_EQ(report.issues.size(), 1U);
+	edit("Human.xml", "<when posture=\"tired\"/>", "<when band=\"Low\" posture=\"tired\"/>");
+	report = {};
+	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when band=\"Low\" posture=\"tired\"/><when band=\"Collapsing\" episode=\"true\" posture=\"upset\"/>");
+	expectProblem("<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"> is never reached");
+	edit("Human.xml", "<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"/>", "");
+	report = {};
+	// A row with no posture is one problem.
+	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when band=\"Low\"/>");
+	expectProblem("<when band=\"Low\"> has a 'posture': none, or a <posture> of the figure's clips");
+	EXPECT_EQ(report.issues.size(), 1U);
+	edit("Human.xml", "<when band=\"Low\"/>", "<when band=\"Low\" posture=\"tired\"/>");
 	report = {};
 	edit("face.xml", "eye=\"lidded\"", "eye=\"winking\"");
 	expectProblem("'eye' is open, closed, happy, lidded, angry, or shut (winking)");
