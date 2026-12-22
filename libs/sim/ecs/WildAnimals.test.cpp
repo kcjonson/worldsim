@@ -10,8 +10,11 @@
 #include "components/Movement.h"
 #include "components/WildAnimal.h"
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace ecs::test {
@@ -57,6 +60,45 @@ namespace ecs::test {
 		const std::vector<HerdAnimal> otherChunk = herdsInChunk(library, world::ChunkCoordinate(world::Sheet::Main, 13, -7), 424242, ground);
 		EXPECT_NE(first.front().point, otherSeed.front().point);
 		EXPECT_NE(first.front().point.metersInChunk(), otherChunk.front().point.metersInChunk());
+	}
+
+	// A seed's herds are these to the nanometre with every compiler and standard library: the whole chunk's count, its
+	// first herd, and its last, which stands where it does only when every square before it drew what it should.
+	TEST(WildAnimalsTest, ASeedsHerdsAreTheseEverywhere) {
+		const std::vector<HerdAnimal> animals = herdsInChunk(deerLibrary(), kChunk, 424242, everywhere(world::Biome::TemperateGrassland));
+		ASSERT_EQ(animals.size(), 41U);
+		const std::vector<std::pair<size_t, glm::dvec2>> pinned{
+			{0, {9.384111902, 108.571897301}},
+			{1, {7.243424955, 102.234546364}},
+			{2, {4.357645630, 103.703673192}},
+			{3, {2.624960451, 103.477923845}},
+			// The one the standard library's trigonometry moves.
+			{24, {211.635765813, 283.306943874}},
+			{39, {444.726242529, 461.223747397}},
+			{40, {444.398191396, 458.548870755}},
+		};
+		for (const auto& [index, inChunk] : pinned) {
+			const glm::dvec2 stands = animals[index].point.metersInChunk();
+			EXPECT_EQ(animals[index].point, world::WorldPoint(kChunk, inChunk)) << index << " stands at " << stands.x << ", " << stands.y;
+		}
+	}
+
+	// A herd is as large as its row says and stands within its spread of one point, so no two of it are farther apart
+	// than the spread twice.
+	TEST(WildAnimalsTest, AHerdStandsTogether) {
+		assets::EntryLibrary library = deerLibrary();
+		library.creatures.front().herds.front().fewest = assets::kMostInHerd;
+		library.creatures.front().herds.front().most = assets::kMostInHerd;
+		const std::vector<HerdAnimal> animals = herdsInChunk(library, kChunk, 424242, everywhere(world::Biome::TemperateGrassland));
+		ASSERT_EQ(animals.size(), 16U * assets::kMostInHerd);
+		double farthest = 0.0;
+		for (size_t first = 0; first < animals.size(); ++first) {
+			for (size_t second = first + 1; second < (first / assets::kMostInHerd + 1) * assets::kMostInHerd; ++second) {
+				farthest = std::max(farthest, glm::distance(animals[first].point.metersInChunk(), animals[second].point.metersInChunk()));
+			}
+		}
+		EXPECT_LE(farthest, 2.0 * kHerdSpreadMeters + 1e-6);
+		EXPECT_GT(farthest, kHerdSpreadMeters) << "spread out, not in a heap";
 	}
 
 	// A placed chunk puts its herds down once a session, though it unloads and is placed again, and the chunks placed

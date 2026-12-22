@@ -25,7 +25,6 @@ double landingOrbitFraction(const PlanetOrbit& orbit, LatLon landingSite) {
 
 ClockStart startClock(const PlanetOrbit& orbit, double sliderOrbitFraction, LatLon landingSite) {
     ClockStart start;
-    start.timeZoneLongitudeDegrees = landingSite.lonDeg;
     start.planetTimeOrigin = {sliderOrbitFraction, 0.0};
 
     // Only a planet whose snap is under 1/60 of the year snaps; anywhere else it would move the season.
@@ -40,7 +39,7 @@ ClockStart startClock(const PlanetOrbit& orbit, double sliderOrbitFraction, LatL
             if (!nearest || std::fabs(offset) < std::fabs(*nearest)) nearest = offset;
         }
         if (!nearest) {
-            // Polar day or night: the nearest moment the zone's clock reads the morning hour, which the
+            // Polar day or night: the nearest moment the clock reads the morning hour, which the
             // mean time reaches at exactly the solar rate.
             const double morningClockSeconds = std::min(kMorningClockSeconds, solarDay / 4.0);
             const double clockNow = sunAt(orbit, start.planetTimeOrigin, landingSite).localMeanTimeFraction * solarDay;

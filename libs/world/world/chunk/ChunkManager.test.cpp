@@ -208,21 +208,26 @@ TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	EXPECT_EQ(visible[1]->coordinate(), ChunkCoordinate(Sheet::Main, 0, 0));
 }
 
-// A camera ring and a mover's span that run past the sheet's last row load nothing there: the grid names no chunk
-// past the edge.
-TEST_F(ChunkManagerTest, NothingLoadsPastTheLastRow) {
+// A camera ring and a mover's span that run past the sheet's lowest or highest row load nothing there: the grid names
+// no chunk past the edge.
+TEST_F(ChunkManagerTest, NothingLoadsPastTheEdgeRows) {
 	const WorldGrid::Scope smallSheet{test::smallWrappingSheet()};
-	const int32_t		   lastRow = test::kSmallSheetRows - 1;
-	const double		   lastRowMiddle = lastRow * 512.0 + 256.0;
 	manager->setLoadRadius(1);
 	manager->setUnloadRadius(1);
-	manager->hold(HoldKind::Mover, chunksNear(at(256.0, lastRowMiddle + 250.0), moverNearRange(kColonistRange)));
-	manager->update(at(256.0, lastRowMiddle));
-	manager->finishPendingGeneration();
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, lastRow));
-	EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the last two rows";
-	for (const Chunk* chunk : manager->getLoadedChunks()) {
-		EXPECT_LE(chunk->coordinate().row(), lastRow);
+	for (const bool low : {true, false}) {
+		SCOPED_TRACE(low ? "the lowest row" : "the highest row");
+		const int32_t edgeRow = low ? -test::kSmallSheetRows : test::kSmallSheetRows - 1;
+		const double  edgeRowMiddle = edgeRow * 512.0 + 256.0;
+		const auto	  moverChunks = chunksNear(at(256.0, edgeRowMiddle + (low ? -250.0 : 250.0)), moverNearRange(kColonistRange));
+		manager->hold(HoldKind::Mover, moverChunks);
+		manager->update(at(256.0, edgeRowMiddle));
+		manager->finishPendingGeneration();
+		EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, edgeRow));
+		EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the two rows at the edge";
+		for (const Chunk* chunk : manager->getLoadedChunks()) {
+			EXPECT_TRUE(WorldGrid::active().contains(chunk->coordinate()));
+		}
+		manager->release(HoldKind::Mover, moverChunks);
 	}
 }
 

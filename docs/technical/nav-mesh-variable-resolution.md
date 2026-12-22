@@ -504,7 +504,9 @@ the disc of R lies inside (`nav::meshLimit`, from `geometry::nav::limitPolygon` 
 `libs/geometry/nav/LimitPolygon.h`). Its directions come from a table made at compile time with
 + - x / alone and pinned by a test, so every toolchain draws the same polygon from the same centre
 and range. Vertex 0 points along +x and the winding is counter-clockwise. Its corners reach a
-little past R, so the meshed area is that much larger than the disc. A limit the meshed ground
+little past R, so the meshed area is that much larger than the disc. Where it reaches past the
+outer edge of the sheet's lowest or highest row, a join line, the polygon is cut along that edge
+(`nav::limitOnSheet`), so ground ends exactly on the line. A limit the meshed ground
 already holds (`groundCovers`) is not queued: it is his served limit at once.
 
 **The meshed area is the union, and the mesh ends there.** Each limit is a ground outline (4.3.3).
@@ -516,7 +518,7 @@ in the same patch as its ground, and hang over unmeshed ground, where they add n
 doors are global (4.2) and hang the same way.
 
 **Placed obstacles by entity.** Placed items (furniture, stations, storage) are ECS entities outside the executor's chunk index and reach the mesh through their own source, `PlacedItemIndex`, queried beside it and diffed like walls, each collider ring keyed by entity and ring index in `obstacleInMesh`, and pending install targets never enter ([Rotatable placed items, section 11](./rendering/rotatable-placed-items.md#11-collision-nav-and-the-obstacle-source)). For a limit going in, each chunk its query box meets (the
-polygon's box grown by `NavigationSystem::footprintReachMeters()`) is asked for its placed entities in that box
+uncut polygon's box grown by `NavigationSystem::footprintReachMeters()`, then cut at the same edge rows) is asked for its placed entities in that box
 (`SpatialIndex::queryBox`). An entity whose footprint box meets the disc the limit circumscribes,
 and that is not in the mesh already (`obstacleInMesh`, by `ObstacleKey`: chunk, position, def),
 goes in whole, in key order; its part outside the union is registry only. The reach is
@@ -1043,6 +1045,14 @@ walks a footprint across it. Each row fails if a request misses a goal it was ch
 patch is refused or changes nothing, and the Earth's rows fail unless every route and every triangle
 of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
 period.
+
+### 4.14 The polar caps
+
+Not built. The planet's two caps are sheets of their own, each with its own mesh at a period of zero.
+A mesh covers its sheet and 64 m past the join line. A route that has to leave it, or that could be
+cheaper leaving it, is a chain of searches through crossings on the line. A shape astride the line is
+judged part by part, each on its own side's mesh. [World coordinates](./world-coordinates.md) section 6.1 has the
+rules, and step 19 in its section 13 the order they're built in: 19b, 19j, 19k, and 19l are this document's.
 
 ## 5. What gets deleted
 

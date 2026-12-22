@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace assets {
@@ -36,6 +37,19 @@ namespace assets {
 		[[nodiscard]] int	warningCount() const;
 		[[nodiscard]] bool	hasErrors() const;
 	};
+
+	// Whether `message` already says `context`, as a whole word or path: "5" is not said by "512".
+	[[nodiscard]] bool messageNames(std::string_view message, std::string_view context);
+
+	// The folders a load reads, which its issues' file names are shown from; an empty one shortens nothing.
+	struct IssueRoots {
+		std::filesystem::path definitions;
+		std::filesystem::path sharedScripts; // shown as @shared/, as a def writes it
+	};
+
+	// An issue as one line of a load failure. Its context is where the file is named (a path, or two), or the
+	// value at fault; an issue of no one asset, such as a file that doesn't parse, leads with it.
+	[[nodiscard]] std::string describeIssue(const ValidationIssue& issue, const IssueRoots& roots);
 
 	class AssetValidator {
 	  public:

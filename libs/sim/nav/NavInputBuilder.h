@@ -28,6 +28,7 @@
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
 
+#include "NavCoords.h"
 #include "PlacedObstacle.h"
 
 #include <cstdint>
@@ -85,6 +86,11 @@ namespace nav {
 	// `rangeMm`, blocked=false, provenance=kProvenanceBorder. The same centre and range give the
 	// same ring on every machine.
 	[[nodiscard]] geometry::nav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm);
+
+	// The part of a mesh limit's outline on its sheet: cut along the edge of the sheet's lowest or highest row where it
+	// reaches past, so ground ends at a join line (world-coordinates.md 2.4), and unchanged where it does not. The
+	// limit's centre is on the sheet.
+	[[nodiscard]] geometry::Ring limitOnSheet(const geometry::Ring& outline, const SheetRows& rows);
 
 	// Appends every navRing of `chunk`'s stored polygons in stored order, orientation kept (a
 	// Waterline island stays a CW hole): one with blocksMovement as a blocked ring with

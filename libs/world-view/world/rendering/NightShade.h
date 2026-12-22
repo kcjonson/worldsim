@@ -9,10 +9,10 @@
 
 namespace worldview {
 
-	// When the cover draws, its flush submits the shade before the cover's fills, so the key doesn't decide that order.
-	// It matters only when the cover returns early (revealed, or no visibility system): the shade then waits in the
-	// batch with the overlays, every one keyed 40 or above, and 29 sorts it under them.
-	constexpr std::int32_t kNightShadeKey = 29;
+	// Under the enclosed shade (29, RoomShadeRenderer.h), which waits in the batch with it. When the cover draws, its
+	// flush submits both before the cover's fills, so the keys don't decide that order. When it returns early (revealed,
+	// or no visibility system) they wait with the overlays, every one keyed 40 or above, and sort under them.
+	constexpr std::int32_t kNightShadeKey = 28;
 
 	/// The shade's opacity for the sun `elevationRadians` above the horizon: none while the sun's centre is up (day and
 	/// polar day), `look.darkestOpacity` at or below `look.nightElevationDegrees`, and a smoothstep between, so dusk

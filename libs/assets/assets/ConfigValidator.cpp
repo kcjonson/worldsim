@@ -699,15 +699,15 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     // The preview draws it as given, so it carries no transparency of its own.
     require(p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
 
+    const BlueprintStyle& blueprint = rendering.blueprint;
+    requireOpacity("Blueprint lineAlpha", blueprint.lineAlpha);
+    requireWidth("Blueprint lineWidth", blueprint.lineWidth);
+
     const FoundationStyle& f = rendering.foundation;
-    requireWidth("Foundation outlineWidthBlueprint", f.outlineWidthBlueprint);
     requireRamp("Foundation progressAlphaMin", f.progressAlphaMin, "Foundation progressAlphaMax", f.progressAlphaMax);
-    requireRamp("Foundation outlineAlphaMin", f.outlineAlphaMin, "Foundation outlineAlphaMax", f.outlineAlphaMax);
 
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
-    requireWidth("Wall outlineWidthBlueprint", w.outlineWidthBlueprint);
-    requireOpacity("Wall outlineAlpha", w.outlineAlpha);
 
     const OpeningStyle& o = rendering.opening;
     requireWidth("Opening outlineWidthBuilt", o.outlineWidthBuilt);
@@ -721,6 +721,8 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     require(o.mullionSpacingMeters > 0.0F && o.mullionSpacingMeters <= 5.0F, "Opening mullionSpacingMeters", o.mullionSpacingMeters, "in (0, 5]");
     requireOpacity("Opening mullionAlpha", o.mullionAlpha);
     requireOpacity("Opening ghostAlpha", o.ghostAlpha);
+
+    requireOpacity("RoomShade fillAlpha", rendering.roomShade.fillAlpha);
     return found;
 }
 
