@@ -2,6 +2,8 @@
 
 #include "world/rendering/RoomShadeRenderer.h"
 
+#include "world/rendering/NightShade.h"
+
 #include "BaseShader.h"
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
@@ -33,21 +35,38 @@ namespace {
 
 	const world::WorldPoint kLanding{};
 
-	// A square room with its low corner at `corner`, in millimetres from the landing.
-	RoomRecord squareRoom(std::uint64_t roomId, geometry::Vec2i64 corner, std::int64_t side) {
+	// A square room with its low corner at `corner`, in millimetres from `place`.
+	RoomRecord squareRoom(std::uint64_t roomId, geometry::Vec2i64 corner, std::int64_t side, world::WorldPoint place = kLanding) {
 		RoomRecord room;
 		room.roomId = roomId;
-		room.frame = world::Frame::at(kLanding);
+		room.frame = world::Frame::at(place);
 		room.ring = {corner, {corner.x + side, corner.y}, {corner.x + side, corner.y + side}, {corner.x, corner.y + side}};
 		return room;
 	}
+
+	// Keeps each quad as it is drawn: the next flush overwrites the buffer it was read from.
+	class QuadBackend : public NullBackend {
+	  public:
+		void draw(std::span<const cedar::backend::DrawCall> calls) override {
+			for (const cedar::backend::DrawCall& call : calls) {
+				const std::span<const uint8_t> bytes = bufferContents(geometry(call.geometry)->vertices);
+				for (std::uint32_t index = 0; index < call.instanceCount; ++index) {
+					cedar::BatchInstance& quad = quads.emplace_back();
+					std::memcpy(&quad, bytes.data() + ((call.firstInstance + index) * sizeof(quad)), sizeof(quad));
+				}
+			}
+			NullBackend::draw(calls);
+		}
+
+		std::vector<cedar::BatchInstance> quads; // in the order they reached the GPU
+	};
 
 	class RoomShadeRendererTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
 			loadStrength("0.3");
-			auto null = std::make_unique<NullBackend>();
+			auto null = std::make_unique<QuadBackend>();
 			backend = null.get();
 			cedar::Primitives::init(std::move(null), base_shader::source());
 			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
@@ -67,6 +86,7 @@ namespace {
 		void render(const std::vector<RoomRecord>& rooms) {
 			fills.sync(rooms);
 			backend->clearRecord();
+			backend->quads.clear();
 			shade.render({
 				.rooms = rooms,
 				.fills = fills,
@@ -77,21 +97,8 @@ namespace {
 			});
 		}
 
-		// Every quad submitted since the record was cleared.
-		std::vector<cedar::BatchInstance> submitted() const {
-			std::vector<cedar::BatchInstance> quads;
-			for (const NullBackend::RecordedDraw& draw : backend->draws()) {
-				const std::span<const uint8_t> bytes = backend->bufferContents(backend->geometry(draw.call.geometry)->vertices);
-				for (std::uint32_t index = 0; index < draw.call.instanceCount; ++index) {
-					cedar::BatchInstance& quad = quads.emplace_back();
-					std::memcpy(&quad, bytes.data() + ((draw.call.firstInstance + index) * sizeof(quad)), sizeof(quad));
-				}
-			}
-			return quads;
-		}
-
 		test_support::TempFolder	  folder{"room-shade"};
-		NullBackend*				  backend = nullptr;
+		QuadBackend*				  backend = nullptr;
 		world::WorldCamera			  camera;
 		worldview::RoomFillCache	  fills;
 		worldview::RoomShadeRenderer shade;
@@ -100,25 +107,45 @@ namespace {
 } // namespace
 
 TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessItsHoles) {
-	RoomRecord room = squareRoom(7, {0, 0}, 5000);
-	room.holes = {{{2000, 2000}, {2000, 3000}, {3000, 3000}, {3000, 2000}}};
-	render({room});
+	// At the landing and some 10,000 km from the origin.
+	const world::WorldPoint farAway(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000), glm::dvec2(0.0));
+	for (const world::WorldPoint& place : {kLanding, farAway}) {
+		camera.setCenter(place + glm::vec2(5.0F, 5.0F));
+		RoomRecord room = squareRoom(7, {0, 0}, 5000, place);
+		room.holes = {{{2000, 2000}, {2000, 3000}, {3000, 3000}, {3000, 2000}}};
+		render({room});
 
-	ASSERT_EQ(shade.lastFrame().size(), 1U);
-	EXPECT_EQ(shade.lastFrame().front().roomId, 7U);
-	EXPECT_FLOAT_EQ(shade.lastFrame().front().alpha, 0.3F);
+		ASSERT_EQ(shade.lastFrame().size(), 1U);
+		EXPECT_EQ(shade.lastFrame().front().roomId, 7U);
+		EXPECT_FLOAT_EQ(shade.lastFrame().front().alpha, 0.3F);
 
-	double						 pixels = 0.0;
-	const std::vector<cedar::BatchInstance> quads = submitted();
-	ASSERT_FALSE(quads.empty()) << "the shade submits itself, whatever is drawn after it";
-	for (const cedar::BatchInstance& quad : quads) {
-		EXPECT_EQ(quad.fills[0], 77U << 24U) << "black at 0.3";
-		const cedar::Vec2 one = quad.corners[1] - quad.corners[0];
-		const cedar::Vec2 other = quad.corners[2] - quad.corners[0];
-		pixels += std::abs((one.x * other.y) - (one.y * other.x)) * 0.5;
+		double									pixels = 0.0;
+		const std::vector<cedar::BatchInstance> quads = backend->quads;
+		ASSERT_FALSE(quads.empty()) << "the shade submits itself, whatever is drawn after it";
+		for (const cedar::BatchInstance& quad : quads) {
+			EXPECT_EQ(quad.fills[0], 77U << 24U) << "black at 0.3";
+			const cedar::Vec2 one = quad.corners[1] - quad.corners[0];
+			const cedar::Vec2 other = quad.corners[2] - quad.corners[0];
+			pixels += std::abs((one.x * other.y) - (one.y * other.x)) * 0.5;
+		}
+		const double pixelsAMeter = kPixelsPerMeter * camera.zoom();
+		EXPECT_NEAR(pixels, 24.0 * pixelsAMeter * pixelsAMeter, 1.0);
 	}
-	const double pixelsAMeter = kPixelsPerMeter * camera.zoom();
-	EXPECT_NEAR(pixels, 24.0 * pixelsAMeter * pixelsAMeter, 1.0);
+}
+
+TEST_F(RoomShadeRendererTest, TheShadeIsSubmittedOverTheNightStillQueued) {
+	cedar::Primitives::drawRect({
+		.bounds = {0.0F, 0.0F, static_cast<float>(kViewportWidth), static_cast<float>(kViewportHeight)},
+		.style = {.fill = cedar::Color{1.0F, 0.0F, 0.0F, 1.0F}},
+		.id = "night",
+		.key = worldview::kNightShadeKey,
+	});
+	render({squareRoom(1, {0, 0}, 5000)});
+
+	const std::vector<cedar::BatchInstance> quads = backend->quads;
+	ASSERT_GE(quads.size(), 2U);
+	EXPECT_EQ(quads.front().fills[0], 0xFF0000FFU) << "the night's quad";
+	EXPECT_EQ(quads.back().fills[0], 77U << 24U) << "the shade's";
 }
 
 TEST_F(RoomShadeRendererTest, NothingIsDrawnWithNoRoomInViewOrNoStrength) {

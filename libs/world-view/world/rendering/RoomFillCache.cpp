@@ -17,10 +17,10 @@ namespace worldview {
 	double fillAreaSquareMeters(const RoomFill& fill) {
 		double area = 0.0;
 		for (std::size_t corner = 0; corner + 2 < fill.mesh.indices.size(); corner += 3) {
-			const glm::dvec2 a = fill.mesh.vertices[fill.mesh.indices[corner]];
-			const glm::dvec2 b = glm::dvec2(fill.mesh.vertices[fill.mesh.indices[corner + 1]]) - a;
-			const glm::dvec2 c = glm::dvec2(fill.mesh.vertices[fill.mesh.indices[corner + 2]]) - a;
-			area += std::abs((b.x * c.y) - (b.y * c.x)) * 0.5;
+			const glm::dvec2 first = fill.mesh.vertices[fill.mesh.indices[corner]];
+			const glm::dvec2 toSecond = glm::dvec2(fill.mesh.vertices[fill.mesh.indices[corner + 1]]) - first;
+			const glm::dvec2 toThird = glm::dvec2(fill.mesh.vertices[fill.mesh.indices[corner + 2]]) - first;
+			area += std::abs((toSecond.x * toThird.y) - (toSecond.y * toThird.x)) * 0.5;
 		}
 		return area;
 	}
