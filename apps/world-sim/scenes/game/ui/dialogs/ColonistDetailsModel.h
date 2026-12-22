@@ -76,8 +76,8 @@ namespace world_sim {
 		/// Extract Social tab data (placeholder for now)
 		void extractSocialData();
 
-		/// Extract Gear tab data
-		void extractGearData(const ecs::World& world, ecs::EntityID colonistId);
+		/// Extract Gear tab data. True when his figure, his body, or what he wears changed: those are copied only then.
+		[[nodiscard]] bool extractGearData(const ecs::World& world, ecs::EntityID colonistId);
 
 		/// Extract Memory tab data
 		void extractMemoryData(const ecs::World& world, ecs::EntityID colonistId);
@@ -106,7 +106,6 @@ namespace world_sim {
 		float				 prevMood = 0.0F;
 		MoodBreakdown		 prevMoodBreakdown;
 		std::string			 prevGearSig;
-		GearPerson			 prevPerson;
 		size_t				 prevMemoryCount = 0;
 		// The bio "Current:" line is derived from the chain, state, navState, and labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.
