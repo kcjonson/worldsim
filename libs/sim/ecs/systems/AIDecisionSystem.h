@@ -303,8 +303,10 @@ class AIDecisionSystemTest;
 struct MarkPruning;
 }
 
-/// The work-distance limit: how far from a colonist a goal's destination may be for work to be offered toward it. No
-/// colonist treks across the map for work, and the goals of places held far off cost his decision nothing.
+/// The work-distance limit: work is offered toward a goal only when its destination, a marked thing's place, or a marked
+/// creature is within this of the colonist; the goal of the work chain he runs, and its root, are offered wherever they
+/// are. Sources are not limited by it. No colonist treks across the map for work, and the goals of places held far off
+/// cost his decision nothing.
 inline constexpr float kWorkDistanceLimitMeters = 2000.0F;
 
 	/// A refused chain's first target (AIDecisionSystem::chainRefusals): its identity, with a storage container's item, so a

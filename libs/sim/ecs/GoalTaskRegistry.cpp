@@ -237,7 +237,7 @@ namespace ecs {
 		parentToChildren.clear();
 		markedPlaces.clear();
 		markedCreatures.clear();
-		places.clear();
+		goalsByDestination.clear();
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
@@ -297,8 +297,8 @@ namespace ecs {
 
 		typeToGoals[it->second.type].insert(goalId);
 		if (it->second.destinationPosition != wasAt) {
-			places.erase(goalId, wasAt);
-			places.insert(goalId, it->second.destinationPosition);
+			goalsByDestination.erase(goalId, wasAt);
+			goalsByDestination.insert(goalId, it->second.destinationPosition);
 		}
 	}
 
@@ -529,7 +529,7 @@ namespace ecs {
 		// Type index
 		typeToGoals[goal.type].insert(goal.id);
 
-		places.insert(goal.id, goal.destinationPosition);
+		goalsByDestination.insert(goal.id, goal.destinationPosition);
 
 		// Owner index
 		ownerToGoals[goal.owner].insert(goal.id);
@@ -565,7 +565,7 @@ namespace ecs {
 			}
 		}
 
-		places.erase(goal.id, goal.destinationPosition);
+		goalsByDestination.erase(goal.id, goal.destinationPosition);
 
 		// Owner index
 		auto ownerIt = ownerToGoals.find(goal.owner);

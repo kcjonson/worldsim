@@ -2487,6 +2487,36 @@ namespace ecs::test {
 		}
 	}
 
+	TEST_F(ChainWorkTest, AChainWhoseSourceIsPastTheWorkDistanceLimitFromItsSiteKeepsItsTaskAtTheSource) {
+		// The site 1.5 km east, the pile 1 km west: at the pile he is 2.5 km from the site, past the limit, and re-deciding
+		// there his chain still has its row, so he keeps it, takes the goods, and carries them on.
+		const EntityID colonist = createTester({0.0F, 0.0F});
+		const Root	   site = buildRoot("Stick", 2, {1500.0F, 0.0F});
+		pileAt(colonist, {-1000.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(task(colonist).chain.goal.rootGoalId, site.goal);
+		const uint64_t instance = task(colonist).instanceId;
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{-999.6F, 0.0F});
+		float lastDecision = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+		int	  decisions = 0;
+		int	  withoutItsRow = 0;
+		for (int i = 0; i < 600; ++i) {
+			world->update(kTick);
+			const float decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+			if (decided != lastDecision) {
+				++decisions;
+				withoutItsRow += std::ranges::any_of(tracedOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.chainGoalId == site.goal; }) ? 0 : 1;
+			}
+			lastDecision = decided;
+		}
+		EXPECT_GT(decisions, 0) << "he never re-decided at the pile";
+		EXPECT_EQ(withoutItsRow, 0) << "decisions at the pile with no row for the chain he runs";
+		EXPECT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(task(colonist).instanceId, instance);
+		EXPECT_TRUE(task(colonist).chain.goodsTaken) << "he took the goods at the pile";
+	}
+
 	TEST_F(ChainWorkTest, GoalsBeyondTheWorkDistanceLimitCostHisDecisionNothing) {
 		// Two sites beside him, then two hundred held far off: a colonist deciding after they are made asks the evaluator
 		// as many queries as one deciding before, and is offered work toward the same goals, none of them far.

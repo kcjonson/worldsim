@@ -22,9 +22,20 @@
 #include "world/rendering/TemplateBounds.h"
 
 #include <cmath>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace worldview {
+
+namespace {
+
+std::string_view facingSide(ecs::World& world, ecs::EntityID entity) {
+    const auto* facing = world.getComponent<ecs::FacingDirection>(entity);
+    return facing != nullptr ? ecs::directionSuffix(facing->direction) : std::string_view{};
+}
+
+} // namespace
 
 void DynamicEntityRenderSystem::update(float deltaTime) {
     renderData.clear();
@@ -63,12 +74,20 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         if (!ecs::isMover(*world, entity)) {
             const glm::vec2 at = world::offset(originPoint, location.point);
             if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
-                // A pending install keeps its layout asked for wherever it lies, as below.
-                if (const auto* packaged = world->getComponent<ecs::Packaged>(entity); packaged != nullptr && packaged->targetPosition.has_value()) {
-                    (void)assetRegistry.stripLayout(
-                        assetRegistry.templateId(appearance.defName, {}),
-                        assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians))
-                    );
+                // A pending install, and an installed parts item, keep their layouts asked for wherever they lie, as
+                // below, so one coming into view draws on its first frame.
+                if (const auto* packaged = world->getComponent<ecs::Packaged>(entity)) {
+                    if (packaged->targetPosition.has_value()) {
+                        (void)assetRegistry.stripLayout(
+                            assetRegistry.templateId(appearance.defName, {}),
+                            assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians))
+                        );
+                    }
+                } else {
+                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(*world, entity)), appearance.traits);
+                    if (const assets::AssetDefinition* def = assetRegistry.templateRecord(templateId).def; def != nullptr && def->parts != nullptr) {
+                        (void)assetRegistry.stripLayout(templateId, assets::turnQuantaFromRadians(rot.radians));
+                    }
                 }
                 continue;
             }
@@ -115,13 +134,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // Normal (non-packaged) entity rendering
         assets::EntitySprite placed;
 
-        // Check if entity has FacingDirection for directional sprite selection
-        std::string defName = appearance.defName;
-        std::string_view side;
-        if (auto* facing = world->getComponent<ecs::FacingDirection>(entity)) {
-            side = ecs::directionSuffix(facing->direction);
-            defName += side;
-        }
+        // A thing with a FacingDirection draws the sprite of its side.
+        const std::string_view side = facingSide(*world, entity);
+        std::string defName = appearance.defName + std::string(side);
 
         placed.traits = appearance.traits;
         placed.templateId = assetRegistry.templateId(defName, appearance.traits);

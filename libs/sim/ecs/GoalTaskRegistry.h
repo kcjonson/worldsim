@@ -253,7 +253,7 @@ namespace ecs {
 		/// Appends to `out` the id of every goal whose destinationPosition is within `meters` of `from`, in no order.
 		/// Reads only the chunks round `from`, so goals far off cost it nothing.
 		void goalsWithin(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const {
-			places.within(from, meters, out);
+			goalsByDestination.within(from, meters, out);
 		}
 
 		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest
@@ -363,7 +363,7 @@ namespace ecs {
 		// Index: every goal by its destinationPosition, in chunk-sized cells, so work is offered for the goals near a
 		// colonist without reading the goals of places held far off.
 		static constexpr world::CellSize kGoalPlaceCellSize = *world::CellSize::fromMillimeters(512'000);
-		PointIndex						 places{kGoalPlaceCellSize};
+		PointIndex						 goalsByDestination{kGoalPlaceCellSize};
 
 		// Next goal ID
 		uint64_t nextGoalId = 1;

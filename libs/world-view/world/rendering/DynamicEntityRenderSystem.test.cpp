@@ -110,7 +110,7 @@ TEST_F(MoverRenderTest, MoverInsideAColonistsSightIsPresent) {
 	EXPECT_EQ(drawn(kMoverDefName), 1U);
 }
 
-TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveAlwaysDraw) {
+TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveDrawWhereThePlayerCannotSee) {
 	addEntity({100.0F, 0.0F}, "Test_RenderedStill");
 	ASSERT_FALSE(visibility.isVisible(kLanding + glm::vec2{100.0F, 0.0F}));
 	EXPECT_EQ(drawn("Test_RenderedStill"), 1U);
@@ -323,6 +323,19 @@ TEST_F(ItemStripRecordTest, AFarPendingInstallKeepsTheLayoutAtItsTarget) {
 	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
 	const ecs::EntityID crate = add("Bench", {-14600.0F, 107880.0F}, 0.0F);
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = kLanding + glm::vec2{-14600.0F, 107885.0F}, .targetRotation = std::numbers::pi_v<float> / 4.0F});
+	for (int frame = 0; frame < 3; ++frame) {
+		EXPECT_TRUE(records().empty()) << "frame " << frame;
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;
+	}
+}
+
+// An installed parts item far outside the view makes no record but keeps its layout asked for, so it draws on the frame
+// it comes into view.
+TEST_F(ItemStripRecordTest, AFarInstalledItemKeepsItsLayout) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const uint32_t		   bench = registry.templateId("Bench", {});
+	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
+	add("Bench", {-14600.0F, 107880.0F}, std::numbers::pi_v<float> / 4.0F);
 	for (int frame = 0; frame < 3; ++frame) {
 		EXPECT_TRUE(records().empty()) << "frame " << frame;
 		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;

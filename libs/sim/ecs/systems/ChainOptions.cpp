@@ -1407,13 +1407,22 @@ namespace ecs {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
 		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
-		// root has nowhere to stand. Only goals within kWorkDistanceLimitMeters of him are read. Work on marks reads the marks
-		// nearest him first (offerMarkedWork).
+		// root has nowhere to stand. Only goals within kWorkDistanceLimitMeters of him are read, and the goal of the work
+		// chain he runs and its root wherever they are, so a chain whose source is far from its site keeps its row. Work on
+		// marks reads the marks nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
 		nearGoals.clear();
 		goals.goalsWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
+		if (const ChainProgress& running = decision.currentTask.chain; running.active() && running.entryKind == ChainEntryKind::Work) {
+			for (const uint64_t goalId : {running.goal.goalId, running.goal.rootGoalId}) {
+				if (goalId != 0) {
+					nearGoals.push_back(goalId);
+				}
+			}
+		}
 		std::ranges::sort(nearGoals);
+		nearGoals.erase(std::ranges::unique(nearGoals).begin(), nearGoals.end());
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const assets::WorkEntry& work = library->work[workIndex];
 			const WorkChains&		 resolved = workChains[workIndex];
@@ -1481,7 +1490,8 @@ namespace ecs {
 	void AIDecisionSystem::offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, DecisionTrace& trace) {
 		// The marks are read nearest first and the walk stops once no mark farther could outrank the best option found
 		// (markScoreCeiling), so of thousands he offers the few that could be his pick. A tie is offered, the pick among equal
-		// scores being the lower goal id (higherPriority). The running mark and the creatures, who walk, are offered first.
+		// scores being the lower goal id (higherPriority). The running mark and the creatures, who walk, are offered first. No mark
+		// past kWorkDistanceLimitMeters of him is offered but the running one.
 		const assets::WorkEntry& work = library->work[workIndex];
 		const WorkChains&		 resolved = workChains[workIndex];
 		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
@@ -1545,7 +1555,8 @@ namespace ecs {
 			}
 		}
 		goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
-			if (goal.id != running) {
+			const auto* creature = world->getComponent<Location>(std::get<MoverKey>(goal.marked->key).entity);
+			if (goal.id != running && (creature == nullptr || metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters)) {
 				offer(goal);
 			}
 		});
@@ -1557,7 +1568,7 @@ namespace ecs {
 			return;
 		}
 		goals.forEachMarkedPlaceNearestFirst(work.mark->handle, decision.position, [&](const GoalTask& goal, float meters) {
-			if (outranked(markScoreCeiling(workIndex, skill, meters, nullptr), 0)) {
+			if (meters > kWorkDistanceLimitMeters || outranked(markScoreCeiling(workIndex, skill, meters, nullptr), 0)) {
 				return false;
 			}
 			if (goal.id != running && !outranked(markScoreCeiling(workIndex, skill, meters, &goal), goal.id) && canTake(goal)) {

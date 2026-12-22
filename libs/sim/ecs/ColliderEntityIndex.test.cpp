@@ -9,6 +9,8 @@
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
@@ -205,4 +207,37 @@ TEST_F(ColliderEntityIndexTest, RefreshWithNothingChangedMovesNoRevision) {
 	EXPECT_EQ(index.revision(), revision);
 	EXPECT_EQ(index.partsRevision(), partsRevision);
 	EXPECT_EQ(index.size(), 2U);
+}
+
+// A box across the seam of a sheet that wraps finds the entries either side of it: in the last column and in the first.
+TEST_F(ColliderEntityIndexTest, QueryBoxAcrossTheSeamFindsBothSides) {
+	world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
+	const world::WorldPoint middle = world::test::origin({world::Sheet::Main, 7, 3});
+	const double			seam = -7.0 * static_cast<double>(world::kChunkWorldSize); // the west edge of column 0
+	World					world;
+	std::vector<EntityID>	placed;
+	for (const double x : {-2.5, -0.3, 0.3, 2.0}) {
+		const EntityID entity = world.createEntity();
+		ecs::setPosition(world, entity, middle + glm::dvec2(seam + x, 1.0));
+		world.addComponent<Rotation>(entity, Rotation{0.0F});
+		world.addComponent<Appearance>(entity, Appearance{kSolid});
+		placed.push_back(entity);
+	}
+	ColliderEntityIndex index;
+	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
+	ASSERT_NE(index.find(placed.front())->point.chunk().column(), index.find(placed.back())->point.chunk().column())
+		<< "test setup: the entries lie either side of the seam";
+
+	std::vector<const ColliderEntityIndex::Entry*> found;
+	index.queryBox(middle + glm::dvec2(seam - 5.0, -4.0), {10.0F, 10.0F}, found);
+	std::vector<EntityID> entities;
+	for (const ColliderEntityIndex::Entry* entry : found) {
+		entities.push_back(entry->entity);
+	}
+	EXPECT_EQ(entities, placed) << "all four, in entity order";
+
+	found.clear();
+	index.queryBox(middle + glm::dvec2(seam - 3.0, -4.0), {2.0F, 10.0F}, found);
+	ASSERT_EQ(found.size(), 1U) << "a box in the last column alone";
+	EXPECT_EQ(found.front()->entity, placed.front());
 }

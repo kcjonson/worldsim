@@ -54,9 +54,9 @@ namespace ecs {
 		return placed;
 	}
 
-	const ColliderEntityIndex::DefSeen& ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
+	const ColliderEntityIndex::DefSeen& ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry, bool registryMoved) {
 		auto [known, inserted] = defsSeen.try_emplace(entity);
-		if (inserted || known->second.defName != defName) {
+		if (inserted || registryMoved || known->second.defName != defName) {
 			const assets::AssetDefinition* def = registry.getDefinition(defName);
 			known->second.defName = defName;
 			known->second.collides = collidesAtAnyAge(def);
@@ -95,19 +95,15 @@ namespace ecs {
 		std::size_t entriesSeen	 = 0;
 		std::size_t partsSeen	 = 0;
 		std::size_t defsStamped	 = 0;
-		// Each entity is asked for three components: the pools are looked up once.
-		const ComponentPool<AgentRadius>* movers	= world.poolOf<AgentRadius>();
-		const ComponentPool<Packaged>*	  packed	= world.poolOf<Packaged>();
-		const ComponentPool<Rotation>*	  rotations = world.poolOf<Rotation>();
 		for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
-			if ((movers != nullptr && movers->has(entity)) || (packed != nullptr && packed->has(entity))) {
+			if (world.hasComponent<AgentRadius>(entity) || world.hasComponent<Packaged>(entity)) {
 				continue;
 			}
-			const DefSeen& seen = defOf(entity, appearance.defName, registry);
+			const DefSeen& seen = defOf(entity, appearance.defName, registry, registryMoved);
 			++defsStamped;
-			const Rotation* rotation = rotations != nullptr ? rotations->get(entity) : nullptr;
+			const Rotation* rotation = world.getComponent<Rotation>(entity);
 			const float		radians	 = rotation != nullptr ? rotation->radians : 0.0F;
 			if (seen.parts) {
 				const auto held = partsItems.find(entity);
@@ -187,8 +183,9 @@ namespace ecs {
 
 	void ColliderEntityIndex::indexByChunk() {
 		byChunk.clear();
+		const world::WorldGrid& grid = world::WorldGrid::active();
 		for (const auto& [entity, entry] : entries) {
-			byChunk[entry.point.chunk()].push_back(&entry);
+			byChunk[grid.cell(entry.point, kChunkCell)].push_back(&entry);
 		}
 	}
 
@@ -206,21 +203,23 @@ namespace ecs {
 		constexpr double  kChunkSlackMeters = 0.01;
 		const std::size_t first				= out.size();
 		std::size_t		  chunksRead		= 0;
-		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(
-				 low + glm::dvec2(-kChunkSlackMeters), glm::dvec2(size) + glm::dvec2(2.0 * kChunkSlackMeters)
-			 )) {
-			const auto held = byChunk.find(chunk);
-			if (held == byChunk.end()) {
-				continue;
-			}
-			++chunksRead;
-			for (const Entry* entry : held->second) {
-				const glm::vec2 at = world::offset(low, entry->point);
-				if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
-					out.push_back(entry);
+		world::WorldGrid::active().eachCellCovering(
+			low + glm::dvec2(-kChunkSlackMeters), glm::dvec2(size) + glm::dvec2(2.0 * kChunkSlackMeters), kChunkCell,
+			[&](const world::WorldCell& chunk) {
+				const auto held = byChunk.find(chunk);
+				if (held == byChunk.end()) {
+					return true;
 				}
+				++chunksRead;
+				for (const Entry* entry : held->second) {
+					const glm::vec2 at = world::offset(low, entry->point);
+					if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
+						out.push_back(entry);
+					}
+				}
+				return true;
 			}
-		}
+		);
 		if (chunksRead > 1) {
 			std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end(), [](const Entry* left, const Entry* right) {
 				return left->entity < right->entity;

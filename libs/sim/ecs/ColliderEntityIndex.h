@@ -17,7 +17,7 @@
 #include "EntityID.h"
 
 #include <assets/placement/SpatialIndex.h>
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -87,11 +87,10 @@ namespace ecs {
 		};
 
 		// Whether the entity's def has a collider at any age class, and whether it is a parts def, looked up in the
-		// registry only when the entity is new or its def name changed, so the piles and props with neither cost a
-		// compare a refresh. A registry hot reload does not refresh it: a def that gains a collider mid-game leaves its
-		// existing entities non-blocking until they are re-created (a stale true is harmless, since refresh() re-checks
-		// the def's colliders).
-		[[nodiscard]] const DefSeen& defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry);
+		// registry only when the entity is new, its def name changed, or the registry changed since the last refresh
+		// (`registryMoved`), so the piles and props with neither cost a compare a refresh.
+		[[nodiscard]] const DefSeen&
+		defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry, bool registryMoved);
 
 		// Holds in `items` the entry refresh() makes of the entity, replacing the one it held unless that is the same
 		// obstacle; a replaced or new entry is reported in `removed` and `added` when given. True when `items` changed.
@@ -101,7 +100,8 @@ namespace ecs {
 		std::map<EntityID, Entry>			  entries;
 		std::map<EntityID, Entry>			  partsItems;
 		// Each chunk's entries in entity order, pointing into `entries`: what queryBox reads. Rebuilt when they change.
-		std::unordered_map<world::ChunkCoordinate, std::vector<const Entry*>> byChunk;
+		static constexpr world::CellSize kChunkCell = *world::CellSize::fromMillimeters(world::kChunkMillimeters);
+		std::unordered_map<world::WorldCell, std::vector<const Entry*>> byChunk;
 		// The registry's generation when the entries' colliders were last read from it: an entry the same since then
 		// needs no second look.
 		std::uint64_t registryGeneration = 0;
