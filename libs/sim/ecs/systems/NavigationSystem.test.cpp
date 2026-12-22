@@ -8131,6 +8131,177 @@ TEST_F(NavigationSystemTest, NoMeshedGroundIsNeverValid) {
 }
 
 namespace {
+	enum class EdgeRow { Low, High };
+
+	// Places by a join line, the outer edge of the sheet's lowest or highest row: metres along the line from the
+	// middle of a chunk, and metres in from the line.
+	struct ByTheLine {
+		explicit ByTheLine(EdgeRow row)
+			: low(row == EdgeRow::Low)
+			, chunk(world::Sheet::Main, 7000, low ? -world::WorldGrid::active().rowsEachWay() : world::WorldGrid::active().rowsEachWay() - 1) {}
+
+		[[nodiscard]] world::WorldPoint operator()(double along, double inward) const {
+			constexpr double kLength = static_cast<double>(world::kChunkSize);
+			return {chunk, glm::dvec2(kLength / 2.0 + along, low ? inward : kLength - inward)};
+		}
+		[[nodiscard]] std::int64_t lineMillimeters() const {
+			return (low ? chunk.row() : chunk.row() + 1) * world::kChunkMillimeters;
+		}
+		// How far in from the line a place of the mesh is, in millimetres: negative past it.
+		[[nodiscard]] std::int64_t inwardMillimeters(const Vec2i64& place) const {
+			return low ? place.y - lineMillimeters() : lineMillimeters() - place.y;
+		}
+
+		bool			low;
+		ChunkCoordinate chunk;
+	};
+
+	// Land by a join line, two rows of it, every chunk placed with nothing but `obstacles` of `defName`.
+	class NavigationByTheJoinLine : public NavigationSystemTest, public ::testing::WithParamInterface<EdgeRow> {
+	  protected:
+		void wire(const std::string& defName = {}, const std::vector<world::WorldPoint>& obstacles = {}) {
+			chunks = std::make_unique<world::ChunkManager>(landSampler());
+			chunks->setLoadRadius(1);
+			chunks->setUnloadRadius(3);
+			chunks->update(line(0.0, 100.0));
+			chunks->finishPendingGeneration();
+			placeEveryChunk(*chunks);
+			assets::AsyncChunkPlacementResult placed{.coord = line.chunk, .grid = world::WorldGrid::active()};
+			for (const world::WorldPoint obstacle : obstacles) {
+				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(obstacle)});
+			}
+			executor.storeChunkResult(std::move(placed));
+			placeNothingElsewhere(executor, {world::Sheet::Main, line.chunk.column() - 3, line.chunk.row() - 3},
+								  {world::Sheet::Main, line.chunk.column() + 3, line.chunk.row() + 3});
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			sys = &world.registerSystem<NavigationSystem>();
+			sys->setChunkManager(chunks.get());
+			sys->setPlacementData(&executor);
+		}
+
+		EntityID colonistAt(world::WorldPoint at) {
+			const EntityID colonist = addColonist(world, {0.0F, 0.0F}, "Colonist");
+			ecs::setPosition(world, colonist, at);
+			return colonist;
+		}
+
+		// The mesh reaches the line and no vertex of it lies past.
+		void expectMeshEndsAtTheLine() const {
+			std::int64_t least = std::numeric_limits<std::int64_t>::max();
+			for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(sys->navMesh().triangles().size()); ++triangle) {
+				if (!sys->navMesh().triangleLive(triangle)) {
+					continue;
+				}
+				for (const std::int32_t vertex : sys->navMesh().triangles()[static_cast<std::size_t>(triangle)].v) {
+					least = std::min(least, line.inwardMillimeters(sys->navMesh().vertices()[static_cast<std::size_t>(vertex)]));
+				}
+			}
+			EXPECT_EQ(least, 0) << "the mesh's nearest place to the line, in millimetres in from it";
+		}
+
+		std::optional<RouteAnswer> routed(world::WorldPoint from, world::WorldPoint goal) {
+			const nav::RouteTicket ticket = sys->requestRoute(from, std::array{goal}, kAgentRadius);
+			for (int tick = 0; tick < 600; ++tick) {
+				if (std::optional<RouteAnswer> answer = sys->takeRouteAnswer(ticket)) {
+					return answer;
+				}
+				sys->update(kTick);
+				sys->endTick();
+			}
+			return std::nullopt;
+		}
+
+		const ByTheLine						 line{GetParam()};
+		PlacementExecutor					 executor{AssetRegistry::Get()};
+		std::unique_ptr<world::ChunkManager> chunks;
+		World								 world;
+		NavigationSystem*					 sys = nullptr;
+	};
+} // namespace
+
+// A colonist whose sight reaches past a join line, the end of the world (world-coordinates.md 2.4), has ground under
+// him and as far as he sees along the line and in from it, as he walks up to it from farther in and stands on it. The
+// limits he takes on the way wait for no chunk he does not hold.
+TEST_P(NavigationByTheJoinLine, AColonistWalkingUpToItIsMeshed) {
+	wire();
+	const EntityID colonist = colonistAt(line(0.0, 80.0));
+	settle(*sys);
+	const float reach = kDefaultSightRadius;
+	for (double inward = 80.0; inward >= 0.0; inward -= 1.0) {
+		ecs::setPosition(world, colonist, line(0.0, inward));
+		step(world, *sys);
+		ASSERT_TRUE(sys->isValidPosition(line(0.0, inward))) << "no ground under him " << inward << " m from the line";
+		for (const double side : {-1.0, 1.0}) {
+			ASSERT_TRUE(sys->inSimArea(line(side * reach, inward))) << inward << " m from the line, along it";
+		}
+		ASSERT_TRUE(sys->inSimArea(line(0.0, inward + reach))) << inward << " m from the line, in from it";
+	}
+	expectMeshEndsAtTheLine();
+}
+
+// An obstacle astride the line: the way round its far side is past the end of the world, so the route takes the longer
+// way round its near side, and no leg of it enters the obstacle.
+TEST_P(NavigationByTheJoinLine, ARouteRoundAnObstacleAcrossItStaysInTheWorld) {
+	constexpr float	 kHalfExtent = 4.0F;
+	constexpr double kInward = 3.0;
+	registerObstacle("Test_NavJoinLineObstacle", kHalfExtent);
+	wire("Test_NavJoinLineObstacle", {line(0.0, kInward)});
+	colonistAt(line(-8.0, 1.0));
+	settle(*sys);
+	expectMeshEndsAtTheLine();
+
+	for (const double goalInward : {1.0, 0.0}) {
+		SCOPED_TRACE(::testing::Message() << "a goal " << goalInward << " m from the line");
+		const std::optional<RouteAnswer> answer = routed(line(-8.0, 1.0), line(8.0, goalInward));
+		ASSERT_TRUE(answer.has_value());
+		ASSERT_EQ(answer->outcome, nav::RouteOutcome::Routed);
+		double farthestIn = 0.0;
+		for (std::size_t i = 1; i < answer->waypoints.size(); ++i) {
+			for (int k = 0; k <= 100; ++k) {
+				const world::WorldPoint at = world::lerp(answer->waypoints[i - 1], answer->waypoints[i], k / 100.0);
+				const glm::dvec2		out = glm::abs(world::offsetExact(line(0.0, kInward), at));
+				ASSERT_GE(std::max(out.x, out.y), static_cast<double>(kHalfExtent)) << "leg " << i << " enters the obstacle";
+				farthestIn = std::max(farthestIn, std::abs(world::offsetExact(line(0.0, 0.0), at).y));
+			}
+		}
+		EXPECT_GT(farthestIn, kInward + kHalfExtent) << "round its near side";
+	}
+}
+
+// The landing's limit reaches farther than a colonist's and ends at the line too, and the crew lands apart on it.
+TEST_P(NavigationByTheJoinLine, ALandingBesideItMeshesNothingPastIt) {
+	constexpr float kSeparation = 0.8F;
+	wire();
+	const NavigationSystem::GroupSpawn spawn = sys->groupSpawnPoints(line(0.0, 5.0), 3, 1.5F, kSeparation, kAgentRadius);
+	expectMeshValid(*sys);
+	expectMeshEndsAtTheLine();
+	EXPECT_TRUE(sys->inSimArea(line(0.0, NavigationSystem::kLandingSightMeters))) << "the landing's limit is in";
+	ASSERT_EQ(spawn.points.size(), 3U);
+	for (std::size_t i = 0; i < spawn.points.size(); ++i) {
+		EXPECT_TRUE(sys->isValidPosition(spawn.points[i])) << "member " << i;
+		for (std::size_t j = 0; j < i; ++j) {
+			EXPECT_GE(world::distanceMeters(spawn.points[i], spawn.points[j]), kSeparation - 1e-4) << "members " << j << " and " << i;
+		}
+	}
+}
+
+// Nothing is left to explore past the line: ground beside it that is otherwise meshed reaches no unmeshed ground,
+// and the line is an edge of the mesh all the same.
+TEST_P(NavigationByTheJoinLine, GroundBesideItReachesNoUnmeshedGround) {
+	wire();
+	colonistAt(line(0.0, 5.0));
+	settle(*sys);
+	const auto [lower, upper] = line.low ? std::pair{line(-2.0, 0.0), line(2.0, 4.0)} : std::pair{line(-2.0, 4.0), line(2.0, 0.0)};
+	const NavigationSystem::GroundNear ground = sys->groundNear(lower, upper, {line(0.0, 2.0)}, {});
+	EXPECT_FALSE(ground.reachesUnmeshed);
+	EXPECT_FALSE(ground.meshEdges.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(BothLines, NavigationByTheJoinLine, ::testing::Values(EdgeRow::Low, EdgeRow::High), [](const ::testing::TestParamInfo<EdgeRow>& info) {
+	return std::string(info.param == EdgeRow::Low ? "LowestRow" : "HighestRow");
+});
+
+namespace {
 	// The long walk's route, and trunks scattered beside it, none within 1.5 m of it, a forest the walk
 	// passes through without stepping round anything.
 	const std::vector<glm::vec2> kLongWalk = {{200.0F, 200.0F}, {330.0F, 210.0F}, {350.0F, 320.0F}, {240.0F, 360.0F}, {260.0F, 480.0F}, {420.0F, 470.0F}};
