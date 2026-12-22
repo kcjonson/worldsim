@@ -1,0 +1,82 @@
+#include "LiveSelection.h"
+
+#include "WorldEntityResolve.h"
+
+#include <ecs/ColonyMembership.h>
+#include <ecs/WorkingStation.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
+#include <ecs/components/WildAnimal.h>
+
+#include <algorithm>
+#include <type_traits>
+#include <variant>
+
+namespace world_sim {
+
+	namespace {
+
+		/// A piece of furniture or a station, in its crate or out of it: one entity whichever it is.
+		template <typename Item>
+		Selection liveItem(const Item& item, const ecs::World& entities) {
+			if (!entities.isAlive(item.entityId)) {
+				return NoSelection{};
+			}
+			const ecs::Location*	location = entities.getComponent<ecs::Location>(item.entityId);
+			const world::WorldPoint point = location != nullptr ? location->point : item.point;
+			if (ecs::isWorkingStation(entities, item.entityId)) {
+				return CraftingStationSelection{.entityId = item.entityId, .defName = item.defName, .point = point};
+			}
+			return FurnitureSelection{
+				.entityId = item.entityId,
+				.defName = item.defName,
+				.point = point,
+				.isPackaged = entities.hasComponent<ecs::Packaged>(item.entityId),
+			};
+		}
+
+		template <typename>
+		inline constexpr bool kUnhandled = false;
+
+	} // namespace
+
+	Selection liveSelection(const Selection& selection, const SelectableWorld& world) {
+		return std::visit(
+			[&](const auto& thing) -> Selection {
+				using Kind = std::decay_t<decltype(thing)>;
+				const auto keptIf = [&thing](bool there) { return there ? Selection{thing} : Selection{NoSelection{}}; };
+				if constexpr (std::is_same_v<Kind, NoSelection>) {
+					return thing;
+				} else if constexpr (std::is_same_v<Kind, ColonistSelection>) {
+					// One who leaves the colony is no longer one the player selects.
+					return keptIf(ecs::isColonyMember(world.entities, thing.entityId));
+				} else if constexpr (std::is_same_v<Kind, AnimalSelection>) {
+					return keptIf(world.entities.hasComponent<ecs::WildAnimal>(thing.entityId));
+				} else if constexpr (std::is_same_v<Kind, WorldEntitySelection>) {
+					return keptIf(resolveWorldEntity(world.placement, thing) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, CraftingStationSelection> || std::is_same_v<Kind, FurnitureSelection>) {
+					return liveItem(thing, world.entities);
+				} else if constexpr (std::is_same_v<Kind, ResourcePileSelection>) {
+					return keptIf(world.entities.hasComponent<ecs::ResourceStack>(thing.entityId));
+				} else if constexpr (std::is_same_v<Kind, GroundThingSelection>) {
+					return keptIf(world.entities.isAlive(thing.entityId));
+				} else if constexpr (std::is_same_v<Kind, WallSegmentSelection>) {
+					return keptIf(world.construction.getSegment(thing.id) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, OpeningSelection>) {
+					return keptIf(world.construction.getOpening(thing.id) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, FoundationSelection>) {
+					return keptIf(world.construction.get(thing.id) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, FloorRemovalSelection>) {
+					return keptIf(world.construction.getRemoval(thing.id) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, RoomSelection>) {
+					return keptIf(std::ranges::find(world.rooms, thing.roomId, &ecs::RoomDetectionSystem::RoomRecord::roomId) != world.rooms.end());
+				} else {
+					static_assert(kUnhandled<Kind>, "a selection kind liveSelection does not know");
+				}
+			},
+			selection
+		);
+	}
+
+} // namespace world_sim

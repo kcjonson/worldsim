@@ -13,7 +13,7 @@ The rule this spec exists to keep: **nobody drops what they're doing because the
 
 ## The schedule runs on the planet's clock
 
-A schedule is a strip of whole hours laid across the planet's day, the same clock face the HUD shows ([Game clock](../../features/game-clock.md)): 24 cells on a 24-hour day, 40 on a 40-hour day, 10 on a 10-hour day. It repeats every day. Lining up with the planet's clock means lining up with daylight and night, so a night shift means working in the dark, and the player can see that on the dial.
+A schedule is a strip of whole hours laid across the planet's day, the same clock face the HUD shows ([Game clock](../../features/game-clock.md)): 24 cells on a 24-hour day, 40 on a 40-hour day, 10 on a 10-hour day. It repeats every day. There is one clock for the whole planet, so a schedule's hours are the same wherever a colonist is. Around the first landing they line up with daylight and night, so a night shift means working in the dark, and the player can see that on the dial; far east or west of it the sun runs ahead of the clock or behind it.
 
 Colonists' bodies don't follow the planet. They keep a 24-hour body clock, tired after about 16 waking hours and rested after about 8 of sleep. On a 24-hour day a schedule and a body line up. On a 40-hour day they don't, and the player sees it: a colonist on one 8-hour sleep block will be tired again two-thirds of the way through the day. Two sleep blocks in a long day is the answer, and it's the player's to paint. The Energy need still decides when someone has to sleep, schedule or not.
 
@@ -86,13 +86,13 @@ The colony has named schedules ("Day shift", "Night shift", "Kitchen"), and each
 
 ### The default schedule
 
-At landing, "Everyone" is filled in as close to a human day on Earth as the planet allows: about a third of the time asleep, a stretch of leisure at the end of each waking stretch, and the rest at work, with sleep over the night at the landing site. On a 24-hour day that's Sleep 22:00 to 06:00, Work 06:00 to 20:00, and Leisure 20:00 to 22:00.
+At landing, "Everyone" is filled in as close to a human day on Earth as the planet allows: about a third of the time asleep, a stretch of leisure at the end of each waking stretch, and the rest at work, with sleep over the night at the first landing. On a 24-hour day that's Sleep 22:00 to 06:00, Work 06:00 to 20:00, and Leisure 20:00 to 22:00.
 
 A planet whose day isn't 24 hours gets the same human rhythm scaled to fit:
 
 - The day is split into the whole number of human days nearest its length (its hours over 24, rounded, at least one), each a cycle of sleep, work, and leisure.
 - Each cycle keeps the human proportions: a third asleep, and of the waking two-thirds, about an eighth leisure and the rest work, rounded to whole hours.
-- The first cycle's sleep is centred on the landing site's midnight.
+- The first cycle's sleep is centred on the clock's midnight.
 
 So a 40-hour day holds two 20-hour cycles of about 7 hours' sleep, 11 of work, and 2 of leisure, and a 10-hour day holds one short cycle of about 3, 6, and 1. A planet whose day is past the 72-hour cut-off, or never ends, schedules on 24 hours from midnight and gets the Earth day as it is.
 

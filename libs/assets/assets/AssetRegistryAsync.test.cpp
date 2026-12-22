@@ -494,3 +494,14 @@ TEST(AssetRegistryYieldIndexTest, ASyntheticDefinitionNamedAsAYieldTakesItsCapab
 
 	reg.clearDefinitions();
 }
+
+// Id 0 is "none" to everything that reads an id, so no first registration into an empty table may take it.
+TEST(AssetRegistryInternTest, AFirstSyntheticDefinitionDoesNotTakeTheInvalidId) {
+	AssetRegistry& reg = AssetRegistry::Get();
+	for (void (AssetRegistry::*empty)() : {&AssetRegistry::clear, &AssetRegistry::clearDefinitions}) {
+		(reg.*empty)();
+		EXPECT_EQ(reg.registerSyntheticDefinition("Test_Shore", 0), 1U);
+		EXPECT_EQ(reg.getDefName(0), "");
+	}
+	reg.clearDefinitions();
+}

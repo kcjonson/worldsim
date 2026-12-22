@@ -685,24 +685,24 @@ namespace assets {
 		};
 		auto token = [&](pugi::xml_node parent, const char* tag) { record(tag, parent.child(tag).text().as_string()); };
 
+		section = "Blueprint";
+		{
+			const pugi::xml_node blueprintNode = root.child("Blueprint");
+			cfg.blueprint.lineColor = color(blueprintNode, "lineColor", cfg.blueprint.lineColor);
+			cfg.blueprint.lineAlpha = number(blueprintNode, "lineAlpha", cfg.blueprint.lineAlpha);
+			cfg.blueprint.lineWidth = number(blueprintNode, "lineWidth", cfg.blueprint.lineWidth);
+		}
 		section = "Foundation";
 		{
 			const pugi::xml_node f = root.child("Foundation");
 			cfg.foundation.blueprintFill = color(f, "blueprintFill", cfg.foundation.blueprintFill);
-			cfg.foundation.outlineColor = color(f, "outlineColor", cfg.foundation.outlineColor);
 			cfg.foundation.progressAlphaMin = number(f, "progressAlphaMin", cfg.foundation.progressAlphaMin);
 			cfg.foundation.progressAlphaMax = number(f, "progressAlphaMax", cfg.foundation.progressAlphaMax);
-			cfg.foundation.outlineAlphaMin = number(f, "outlineAlphaMin", cfg.foundation.outlineAlphaMin);
-			cfg.foundation.outlineAlphaMax = number(f, "outlineAlphaMax", cfg.foundation.outlineAlphaMax);
-			cfg.foundation.outlineWidthBlueprint = number(f, "outlineWidthBlueprint", cfg.foundation.outlineWidthBlueprint);
 		}
 		section = "Wall";
 		{
 			const pugi::xml_node w = root.child("Wall");
 			cfg.wall.fallbackColor = color(w, "fallbackColor", cfg.wall.fallbackColor);
-			cfg.wall.outlineColor = color(w, "outlineColor", cfg.wall.outlineColor);
-			cfg.wall.outlineAlpha = number(w, "outlineAlpha", cfg.wall.outlineAlpha);
-			cfg.wall.outlineWidthBlueprint = number(w, "outlineWidthBlueprint", cfg.wall.outlineWidthBlueprint);
 			cfg.wall.outlineWidthBuilt = number(w, "outlineWidthBuilt", cfg.wall.outlineWidthBuilt);
 		}
 		section = "Opening";
@@ -721,6 +721,12 @@ namespace assets {
 			cfg.opening.mullionSpacingMeters = number(o, "mullionSpacingMeters", cfg.opening.mullionSpacingMeters);
 			cfg.opening.mullionAlpha = number(o, "mullionAlpha", cfg.opening.mullionAlpha);
 			cfg.opening.ghostAlpha = number(o, "ghostAlpha", cfg.opening.ghostAlpha);
+		}
+		section = "RoomShade";
+		{
+			const pugi::xml_node shade = root.child("RoomShade");
+			cfg.roomShade.color = color(shade, "color", cfg.roomShade.color);
+			cfg.roomShade.fillAlpha = number(shade, "fillAlpha", cfg.roomShade.fillAlpha);
 		}
 		section = "Preview";
 		{

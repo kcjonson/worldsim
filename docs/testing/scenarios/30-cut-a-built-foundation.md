@@ -47,7 +47,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 7. A's panel reads "Removal: 20.0 m² (waiting on walls)", "Area: 100.0 m²", and has no Modify button; `/api/ui/lint` reads `"count":0`.
 8. Click the part at (-32, -28): the removal's panel, "Wood Floor Removal", reads "State: Waiting on walls (3 walls, 1 door left)", "Returns" a share of Wood, and has Cancel; `/api/ui/lint` reads `"count":0`.
 9. Click again on the same spot: A's panel.
-10. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1` answers 200 with `"status":"rejected"` and `"reason":"finish the pending removal first"`; `/api/dev/foundation-modify?id=1&pts=-30,-22;-27,-22;-27,-21;-30,-21&subtract=0`, an addition on the east edge, answers the same.
+10. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1` answers 400 `{"error":"foundation-modify: finish the pending removal first (foundation #1)"}`; `/api/dev/foundation-modify?id=1&pts=-30,-22;-27,-22;-27,-21;-30,-21&subtract=0`, an addition on the east edge, answers the same.
 11. `/api/dev/package?def=Workbench&at=-26,-24&target=-32,-28`: refused, "the target is refused: Being removed".
 12. Pick Build, Wall, and move to (-32, -27), on the part: `verdict.reason` reads "being removed"; a click places no point.
 13. Click (-37, -26) and move to (-32, -26): "being removed". Press Esc.
@@ -58,7 +58,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 18. The removal reads `"wallsLeft":0`; its panel reads "Removing floor" with a work bar, and loses Cancel once its `"teardownBegun"` reads true. It leaves the list after the walls: the log has "Removal #1 done: foundation #1 now 80.0 m^2" and "Dropped 20 x 'Wood'" at a point inside the part, and nothing is selected (no panel).
 19. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":43200`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`, or the Rooms button in the bottom bar) shows no room on A.
 20. Set `time?speed=0`. Select B, pick Modify and Subtract, and cut its south-east corner (`/api/dev/foundation-modify?id=2&pts=-37,-4;-37,-7;-34,-7&subtract=1` does the same): a removal of `"area":9` and `"required":{"Wood":18}`, `"state":"removing"`.
-21. `/api/dev/place?def=Workbench&at=-35.5,-5.5` starts placing a workbench; move the ghost to (-35.5, -5.5): `what=placement` reads `"reason":"Being removed"`; move it to (-38, -8): valid. Press Esc.
+21. `/api/dev/place?def=Workbench` starts placing a workbench; move the ghost to (-35.5, -5.5): `what=placement` reads `"reason":"Being removed"`; move it to (-38, -8): valid. Press Esc.
 22. Click B at (-39, -6) and pick Demolish building: `removals` is empty at once.
 23. Set `time?speed=3`: wall 7 then B are deconstructed; the log drops "36 x 'Wood'" for B (half its 72), once, and no 9 for the cancelled order.
 24. Set Interface size to 70% (Menu, Settings, the `70%` choice of `interface_size_choice`, `settings_back`, `pause_menu_resume`), select A, pick Modify and Subtract, click (-38, -20) and (-38, -22), and move to (-40, -22): `status.hint` reads "Demolishes 2 wall segments, 1 door" and `/api/ui/lint` reads `"count":0`.

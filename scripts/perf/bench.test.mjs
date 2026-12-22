@@ -1,19 +1,21 @@
 // node --test scripts/perf/bench.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { benchArguments, exeRefusal, findsRootByMarker, isSnapshotExe, kRepoRootMarker, kSnapshotsFolder, readReport, repoRootAbove, runBenchmarks, snapshotRefusal, snapshotRoot, stageSnapshotRoot } from './bench.mjs';
 
 const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iteration', real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 1, ...extra });
 const aggregate = (name, kind, ms) => ({ name: `${name}_${kind}`, run_name: name, run_type: 'aggregate', aggregate_name: kind, real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 5 });
 
 test('one repetition reads the runs themselves', () => {
-	const { benchmarks, skipped } = readReport({ benchmarks: [run('BM_A', 2), run('BM_B', 3, { error_occurred: true })] }, 1);
+	const { benchmarks, skipped, errors } = readReport({ benchmarks: [run('BM_A', 2), run('BM_B', 3, { error_occurred: true })] }, 1);
 	assert.deepEqual(benchmarks.map((entry) => [entry.name, entry.realTimeMs]), [['BM_A', 2]]);
-	assert.deepEqual(skipped, [{ name: 'BM_B', message: '' }]);
+	assert.deepEqual(skipped, []);
+	assert.deepEqual(errors, [{ name: 'BM_B', message: '' }]);
 });
 
 test('repetitions read the median aggregate under the benchmark name', () => {
@@ -22,10 +24,11 @@ test('repetitions read the median aggregate under the benchmark name', () => {
 	assert.deepEqual(benchmarks.map((entry) => [entry.name, entry.realTimeMs]), [['BM_A', 2]]);
 });
 
-test('a failed benchmark is named with its message, never timed', () => {
-	const { benchmarks, skipped } = readReport({ benchmarks: [run('BM_B', 0, { error_occurred: true, error_message: 'no asset definitions' })] }, 1);
+test('a failed benchmark is an error with its message, neither a skip nor a time', () => {
+	const { benchmarks, skipped, errors } = readReport({ benchmarks: [run('BM_B', 0, { error_occurred: true, error_message: 'no asset definitions' })] }, 1);
 	assert.deepEqual(benchmarks, []);
-	assert.deepEqual(skipped, [{ name: 'BM_B', message: 'no asset definitions' }]);
+	assert.deepEqual(skipped, []);
+	assert.deepEqual(errors, [{ name: 'BM_B', message: 'no asset definitions' }]);
 });
 
 test('the arguments carry repetitions and filter only when a target has them', () => {
@@ -81,8 +84,8 @@ test("a snapshot gets the SHA's assets as copies, without planets, and the marke
 
 test('one errored repetition names the benchmark and keeps its median row for compare to drop', () => {
 	const json = { benchmarks: [run('BM_A', 2), run('BM_A', 0, { error_occurred: true, error_message: 'repetition failed' }), run('BM_A', 2), aggregate('BM_A', 'median', 2)] };
-	const { benchmarks, skipped } = readReport(json, 3);
-	assert.deepEqual(skipped, [{ name: 'BM_A', message: 'repetition failed' }]);
+	const { benchmarks, errors } = readReport(json, 3);
+	assert.deepEqual(errors, [{ name: 'BM_A', message: 'repetition failed' }]);
 	assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 });
 
@@ -113,7 +116,8 @@ test('a skipped benchmark is named, never timed', () => {
 	const skip = { skipped: true, skip_message: 'no planet (WORLDSIM_PLANET)', real_time: 0, cpu_time: 0 };
 	for (const repetitions of [1, 3]) {
 		const json = { benchmarks: [run('BM_Real', 0, skip), run('BM_Real', 0, skip), run('BM_A', 2), aggregate('BM_A', 'median', 2)] };
-		const { benchmarks, skipped } = readReport(json, repetitions);
+		const { benchmarks, skipped, errors } = readReport(json, repetitions);
+		assert.deepEqual(errors, []);
 		assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 		assert.deepEqual(skipped, [{ name: 'BM_Real', message: 'no planet (WORLDSIM_PLANET)' }]);
 	}
@@ -218,6 +222,100 @@ test('--exe refuses an exe outside a checkout, and an assets-reading exe built b
 		assert.match(exeRefusal(older, true), /does not hold the name .* built before benchmarks found assets/);
 		// A target that reads no assets (world, worldgen) never calls repoRoot(), and runs either way
 		assert.equal(exeRefusal(older, false), null);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// Loaded into perf.mjs with --import: a *-benchmarks exe is not launched, its report is BENCH_TEST_ROWS
+const kFakeBenchmarkExe = `
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+	if (!/-benchmarks(\\.exe)?$/.test(command)) return spawn(command, args, options);
+	const report = args.find((arg) => arg.startsWith('--benchmark_out=')).slice('--benchmark_out='.length);
+	fs.writeFileSync(report, JSON.stringify({ benchmarks: JSON.parse(process.env.BENCH_TEST_ROWS) }));
+	const child = Object.assign(new EventEmitter(), { kill() {} });
+	setImmediate(() => child.emit('exit', 0));
+	return child;
+};
+syncBuiltinESMExports();
+`;
+
+test('bench exits 1 and names an errored benchmark after writing its results, and 0 without one', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-exit-'));
+	try {
+		const preload = path.join(root, 'fake.mjs');
+		fs.writeFileSync(preload, kFakeBenchmarkExe);
+		fs.writeFileSync(path.join(root, kRepoRootMarker), '');
+		// The world target reads no assets, so its exe needs no marker name in it
+		const exe = path.join(root, 'world-benchmarks.exe');
+		fs.writeFileSync(exe, '');
+		const out = path.join(root, 'out.json');
+		const script = fileURLToPath(new URL('../perf.mjs', import.meta.url));
+		const bench = (rows) => spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, script, 'bench', '--exe', exe, '--out', out],
+			{ encoding: 'utf8', env: { ...process.env, BENCH_TEST_ROWS: JSON.stringify(rows) } });
+
+		const failed = bench([run('BM_A', 2), run('BM_Seam', 0, { error_occurred: true, error_message: 'route differs' })]);
+		assert.equal(failed.status, 1, failed.stderr);
+		assert.match(failed.stderr, /benchmarks errored: BM_Seam/);
+		assert.deepEqual(JSON.parse(failed.stdout).errors, [{ name: 'BM_Seam', message: 'route differs' }]);
+		assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).benchmarks.map((entry) => entry.name), ['BM_A']);
+
+		const clean = bench([run('BM_A', 2)]);
+		assert.equal(clean.status, 0, clean.stderr);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// A throwaway repo holding the scripts, so perf.mjs takes it for the main checkout, with the SHA's
+// snapshot already made, so nothing is built
+test('bench --refs exits 1 and names a benchmark that errored in a take, taken now or read back', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-refs-'));
+	try {
+		const top = fileURLToPath(new URL('../..', import.meta.url));
+		const repo = path.join(root, 'repo');
+		for (const file of ['scripts/perf.mjs', 'scripts/perf', 'scripts/machine-load.mjs', 'libs/test-support/test-support/RepoRoot.cpp']) {
+			fs.cpSync(path.join(top, file), path.join(repo, file), { recursive: true });
+		}
+		const git = (...args) => {
+			const done = spawnSync('git', ['-C', repo, '-c', 'user.name=bench', '-c', 'user.email=bench@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+			assert.equal(done.status, 0, done.stderr);
+			return done.stdout.trim();
+		};
+		git('init', '--quiet', '--initial-branch=main');
+		git('add', '.');
+		git('commit', '--quiet', '-m', 'scripts');
+		git('remote', 'add', 'origin', repo);
+		git('fetch', '--quiet', 'origin');
+		git('worktree', 'add', '--quiet', '--detach', path.join('.claude', 'worktrees', 'perf-nightly'), 'main');
+
+		const snapshot = path.join(repo, 'perf-results', 'nightly', kSnapshotsFolder, git('rev-parse', 'main'));
+		fs.mkdirSync(path.join(snapshot, 'world-benchmarks'), { recursive: true });
+		fs.writeFileSync(path.join(snapshot, 'world-benchmarks', '.complete'), '');
+		fs.writeFileSync(path.join(snapshot, kRepoRootMarker), '');
+		// runBenchmarks wants the file there; the preload stands in for launching it
+		fs.writeFileSync(path.join(snapshot, 'world-benchmarks', `world-benchmarks${process.platform === 'win32' ? '.exe' : ''}`), '');
+		const preload = path.join(root, 'fake.mjs');
+		fs.writeFileSync(preload, kFakeBenchmarkExe);
+
+		const rows = [run('BM_A', 2), run('BM_Seam', 0, { error_occurred: true, error_message: 'route differs' })];
+		const bench = () => spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, path.join(repo, 'scripts', 'perf.mjs'),
+			'bench', '--refs', 'main', '--targets', 'world', '--runs', '1', '--no-idle-gate', '--night', path.join(root, 'night')],
+		{ encoding: 'utf8', env: { ...process.env, BENCH_TEST_ROWS: JSON.stringify(rows) } });
+
+		for (const reused of [undefined, true]) {
+			const failed = bench();
+			assert.equal(failed.status, 1, failed.stderr);
+			assert.match(failed.stderr, /benchmarks errored: BM_Seam/);
+			const output = JSON.parse(failed.stdout);
+			assert.equal(output.taken[0].reused, reused);
+			assert.deepEqual(output.errors, [{ name: 'BM_Seam', message: 'route differs' }]);
+		}
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
