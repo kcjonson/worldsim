@@ -106,6 +106,49 @@ namespace assets {
 		}
 	}
 
+	void orderCarried(std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, bool backToViewer, bool handsOver) {
+		const auto after = [&](size_t part, size_t other) { parts[part].after.push_back(other); };
+		std::vector<size_t> trunk;
+		for (size_t part = 0; part < parts.size(); ++part) {
+			if (parts[part].trunk) {
+				trunk.push_back(part);
+			}
+		}
+		for (const ArmParts& arm : arms) {
+			// The upper arm stays in the whole-arm rule, alone: it takes one side of the whole trunk.
+			parts[arm.fore].arm = false;
+			parts[arm.hand].arm = false;
+			after(carried, arm.fore);
+			if (handsOver) {
+				after(arm.hand, carried);
+			} else {
+				after(carried, arm.hand);
+			}
+			if (backToViewer) {
+				after(arm.upper, arm.fore);
+				after(arm.upper, carried);
+				for (const ArmParts& other : arms) {
+					after(arm.upper, other.hand);
+				}
+				if (handsOver) {
+					after(arm.hand, arm.fore);
+				}
+			} else {
+				after(arm.fore, arm.upper);
+				after(arm.hand, arm.fore);
+			}
+			// Judged part by part against a pack or a coat's skirt, a forearm closed a loop through the torso.
+			for (const size_t part : trunk) {
+				for (const size_t held : {arm.fore, arm.hand}) {
+					backToViewer ? after(part, held) : after(held, part);
+				}
+			}
+		}
+		for (const size_t part : trunk) {
+			backToViewer ? after(part, carried) : after(carried, part);
+		}
+	}
+
 	PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view) {
 		const size_t		count = parts.size();
 		std::vector<Extent> extents;

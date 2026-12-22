@@ -362,13 +362,15 @@ namespace assets {
 			place(kHeadJoint, kSpineTopJoint, squeeze);
 			for (size_t limb = 0; limb < skeleton.limbs.size(); ++limb) {
 				const bool	arm = isArm(skeleton.limbs[limb]);
-				const float share = arm && pinned ? 1.0F : squeeze;
+				// Arms on a surface or under something carried are drawn at their true reach.
+				const bool	trueReach = arm && (pinned || clip.hands == ClipHands::Holding);
+				const float share = trueReach ? 1.0F : squeeze;
 				for (const size_t side : {kLeftSide, kRightSide}) {
 					place(limbJoint(limb, side, 0), arm ? kSpineTopJoint : kRootJoint, 1.0F);
 					place(limbJoint(limb, side, 1), limbJoint(limb, side, 0), share);
 					place(limbJoint(limb, side, 2), limbJoint(limb, side, 1), share);
 					place(limbJoint(limb, side, 3), limbJoint(limb, side, 2), skeleton.limbs[limb].bones[2].end == BoneEnd::Foot ? 1.0F : share);
-					if (arm && pinned) {
+					if (trueReach) {
 						pose.joints[limbJoint(limb, side, 2)] = pose.honest[limbJoint(limb, side, 2)];
 						pose.joints[limbJoint(limb, side, 3)] = pose.honest[limbJoint(limb, side, 3)];
 					}

@@ -51,6 +51,21 @@ namespace {
 			});
 		}
 
+		/// Walking with something in both arms.
+		[[nodiscard]] static FigureMesh carrying(const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit) {
+			return buildFigureMesh({
+				.figure = *human->figure,
+				.body = human->body,
+				.outfit = outfit,
+				.clip = *human->figure->clip("carry"),
+				.phase = phase,
+				.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
+				.carried = carried,
+				.level = detailLevelFor(human->figure->detailLevels, 4.0F),
+				.view = human->view,
+			});
+		}
+
 		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) { return hasColor(built, *parseRgbHexColor(hex)); }
 
 		[[nodiscard]] static bool hasColor(const FigureMesh& built, cedar::Color color) {
@@ -568,4 +583,70 @@ TEST_F(FigureMeshTest, APackedMeshIsTheMeshInUnderHalfTheBytes) {
 
 	built.mesh.vertices.front().x = 7.0F;
 	EXPECT_FALSE(packFigureMesh(built).has_value());
+}
+
+// What he carries is a record of its own: his mesh holds none of it, says where it goes, and is cut in two about it.
+TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
+	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F, .turns = true};
+	const FigureCarried crate{.halfWidth = 0.5F, .halfDepth = 0.28F, .halfHeight = 0.28F, .turns = false};
+	const FigureMesh	empty = carrying(nullptr, 0.3F, 0.0F, human->settler);
+	EXPECT_FALSE(empty.carry.has_value());
+	EXPECT_FALSE(build("walk", 0.3F, 0.0F, 4.0F).carry.has_value());
+	for (const FigureCarried* carried : {&pile, &crate}) {
+		for (int turn = 0; turn < 24; ++turn) {
+			const FigureMesh built = carrying(carried, 0.3F, static_cast<float>(turn) * 15.0F, human->settler);
+			ASSERT_TRUE(built.error.empty());
+			ASSERT_TRUE(built.carry.has_value());
+			const FigureCarry& carry = *built.carry;
+			// The thing adds nothing to his mesh: it is the mesh of the same pose with empty arms, but for what the
+			// order of his own parts hides.
+			const FigureMesh bare = carrying(nullptr, 0.3F, static_cast<float>(turn) * 15.0F, human->settler);
+			EXPECT_NEAR(static_cast<float>(built.mesh.vertices.size()), static_cast<float>(bare.mesh.vertices.size()), 8.0F);
+			EXPECT_EQ(carry.indexCount % 3, 0U);
+			ASSERT_LE(carry.indexCount, built.mesh.indices.size());
+			for (size_t index = 0; index < built.mesh.indices.size(); ++index) {
+				// Each run's indices count from its own first vertex.
+				const size_t reach = index < carry.indexCount ? carry.vertexCount : built.mesh.vertices.size() - carry.vertexCount;
+				ASSERT_LT(built.mesh.indices[index], reach) << "at " << turn * 15;
+			}
+			const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
+			ASSERT_TRUE(packed.has_value());
+			EXPECT_TRUE(packed->carry.has_value());
+		}
+	}
+	// Before him as he faces the viewer, past him from behind, and to the side he faces from the side.
+	const auto at = [&](const FigureCarried& carried, float turn) { return carrying(&carried, 0.3F, turn, human->settler).carry->point; };
+	EXPECT_GT(at(pile, 0.0F).y, at(pile, 180.0F).y + 0.3F);
+	EXPECT_GT(std::abs(at(pile, 90.0F).x), 0.15F);
+	EXPECT_LT(at(pile, 90.0F).x * at(pile, 270.0F).x, 0.0F);
+	EXPECT_NEAR(at(pile, 0.0F).x, 0.0F, 0.02F);
+	// A crate does not turn, so from the side it is half its width out from his chest, and clear of him.
+	EXPECT_GT(std::abs(at(crate, 90.0F).x), std::abs(at(pile, 90.0F).x) + 0.3F);
+	// Facing the viewer all of him but his hands is under a log, and his hands too under a crate; from behind most
+	// of him is over either.
+	const auto under = [&](const FigureCarried& carried, float turn) {
+		const FigureMesh built = carrying(&carried, 0.3F, turn, human->settler);
+		return static_cast<float>(built.carry->indexCount) / static_cast<float>(built.mesh.indices.size());
+	};
+	EXPECT_GT(under(pile, 0.0F), 0.6F);
+	EXPECT_LT(under(pile, 0.0F), under(crate, 0.0F));
+	EXPECT_LT(under(pile, 180.0F), under(pile, 0.0F));
+}
+
+// Carrying under every outfit (a pack, a long coat) and a long fall of hair, the order has no loop.
+TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
+	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F, .turns = true};
+	const FigureCarried crate{.halfWidth = 0.5F, .halfDepth = 0.28F, .halfHeight = 0.28F, .turns = false};
+	for (const OutfitDef& outfit : human->figure->outfits) {
+		const std::vector<FigureWorn> worn = human->wearing(outfit.name);
+		for (const FigureCarried* carried : {&pile, &crate}) {
+			int loops = 0;
+			for (int turn = 0; turn < 24; ++turn) {
+				for (int frame = 0; frame < 8; ++frame) {
+					loops += carrying(carried, static_cast<float>(frame) / 8.0F, static_cast<float>(turn) * 15.0F, worn).orderLoops;
+				}
+			}
+			EXPECT_EQ(loops, 0) << outfit.name << (carried->turns ? ", a pile" : ", a crate");
+		}
+	}
 }

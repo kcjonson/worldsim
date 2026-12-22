@@ -91,6 +91,10 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_TRUE(figure.clip("sit")->seated);
 	EXPECT_FALSE(figure.clip("sit")->lying);
 	EXPECT_EQ(figure.clip("workAtSurface")->hands, ClipHands::Pinned);
+	for (const char* clip : {"carry", "hold"}) {
+		ASSERT_NE(figure.clip(clip), nullptr) << clip;
+		EXPECT_EQ(figure.clip(clip)->hands, ClipHands::Holding) << clip;
+	}
 	EXPECT_NE(figure.face.expression("asleep"), nullptr);
 	EXPECT_FLOAT_EQ(figure.face.featureLod[static_cast<size_t>(FaceFeature::Iris)], 24.0F);
 	ASSERT_NE(figure.hair.style("Bun"), nullptr);

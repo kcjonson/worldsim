@@ -56,6 +56,11 @@ namespace assets {
 		constexpr float kFacingSeen = 0.02F;
 		// A hair fall rests on the back over this last stretch of the spine's part.
 		constexpr float kFallRestsFrom = 0.8F;
+		// Something carried (section 4.11): held at this share of the torso, its middle this share of its half-depth
+		// out from the chest, and this far over the arms it rests on.
+		constexpr float kCarriedAtChest = 0.62F;
+		constexpr float kCarriedOutShare = 0.85F;
+		constexpr float kCarriedOverArms = 0.02F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -296,6 +301,7 @@ namespace assets {
 			float			  frontGroundY = std::numeric_limits<float>::lowest();
 			int				  loops = 0;
 			bool			  paintsPastOutline = false;
+			std::optional<FigureCarry> carry;
 
 		  private:
 			[[nodiscard]] bool	draws(float lod) const { return drawnAt(lod, pixelsPerMeter); }
@@ -1175,6 +1181,52 @@ namespace assets {
 				}
 			}
 
+			// What he carries is no part of the mesh, but it has a place in the order: the mesh is cut in two there.
+			std::optional<size_t> carriedIndex;
+			glm::vec2			  carriedPoint{0.0F};
+			if (args.carried != nullptr && args.clip.hands == ClipHands::Holding) {
+				const FigureCarried&  carried = *args.carried;
+				const FigurePartSpan& torso = spans[kTorsoPart];
+				const LoftSection	  chest = sectionAt(body.sections[SkeletonDef::kSpineBone], kCarriedAtChest);
+				const float			  worn = dressed[SkeletonDef::kSpineBone].wornBetween(kCarriedAtChest - 0.01F, kCarriedAtChest + 0.01F);
+				const glm::vec2		  flatFront{pose.front.x, pose.front.y};
+				const glm::vec2		  ahead = glm::length(flatFront) > 0.0F ? glm::normalize(flatFront) : glm::vec2{0.0F, 1.0F};
+				// A picture that does not turn is as far out from his chest as it is wide when he is seen from the side.
+				const float		halfOut = carried.turns ? carried.halfDepth : std::hypot(carried.halfDepth * ahead.y, carried.halfWidth * ahead.x);
+				const glm::vec3 atChest = glm::mix(torso.start, torso.end, kCarriedAtChest);
+				const float		chestFront = chest.forward + chest.depth + worn;
+				std::vector<ArmParts> arms;
+				float				  armHeight = 0.0F;
+				float				  elbowRadius = 0.0F;
+				float				  handOut = std::numeric_limits<float>::max();
+				for (size_t index = 0; index < spans.size(); ++index) {
+					const FigurePartSpan& span = spans[index];
+					if (!span.limb.has_value() || span.limbBone != 0 || skeleton.limbs[*span.limb].mount != skeleton.spineTopJoint) {
+						continue;
+					}
+					arms.push_back({.upper = index, .fore = index + 1, .hand = index + 2});
+					armHeight += spans[index + 1].start.z + spans[index + 1].end.z;
+					const SectionKey& elbow = body.sections[spans[index + 1].bone].front();
+					elbowRadius = (elbow.width + elbow.depth) / 2.0F;
+					const glm::vec3 hand = spans[index + 2].end - atChest;
+					handOut = std::min(handOut, glm::dot(glm::vec2{hand.x, hand.y}, ahead) - chestFront);
+				}
+				if (!arms.empty()) {
+					const glm::vec2 flat = glm::vec2{atChest.x, atChest.y} + ahead * (chestFront + kCarriedOutShare * halfOut);
+					const glm::vec3 middle{flat.x, flat.y, armHeight / static_cast<float>(arms.size() * 2) + elbowRadius + kCarriedOverArms + carried.halfHeight};
+					const glm::vec2 flatAcross{pose.across.x, pose.across.y};
+					const glm::vec3 along = carried.turns && glm::length(flatAcross) > 0.0F ? glm::vec3{glm::normalize(flatAcross), 0.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
+					carriedIndex = order.size();
+					carriedPoint = project(middle);
+					OrderPart& held = order.emplace_back();
+					for (const float share : {-0.8F, -0.4F, 0.0F, 0.4F, 0.8F}) {
+						held.proxies.push_back({middle + along * (share * carried.halfWidth), carried.halfDepth});
+					}
+					// His hands are over something they reach past (a log), and under something deeper (a crate).
+					orderCarried(order, *carriedIndex, arms, glm::dot(pose.front, ray) < 0.0F, handOut > 2.0F * kCarriedOutShare * halfOut);
+				}
+			}
+
 			// The parts under a hang are not sorted: the rest are, under their own numbers.
 			constexpr size_t	   kUnsorted = std::numeric_limits<size_t>::max();
 			std::vector<size_t>	   sortedAs(order.size(), kUnsorted);
@@ -1213,7 +1265,13 @@ namespace assets {
 			};
 			for (const size_t entry : sorted.order) {
 				const size_t index = entries[entry];
-				if (index == headIndex) {
+				if (index == carriedIndex) {
+					carry = FigureCarry{
+						.point = carriedPoint,
+						.indexCount = static_cast<uint32_t>(work.indices.size()),
+						.vertexCount = static_cast<uint32_t>(work.positions.size()),
+					};
+				} else if (index == headIndex) {
 					drawn(sorting[entry].proxies, [&] { drawHead(pose); });
 				} else if (index == coverIndex) {
 					drawn(sorting[entry].proxies, [&] { drawCover(); });
@@ -1255,6 +1313,13 @@ namespace assets {
 		result.mesh.indices.reserve(builder.work.indices.size());
 		for (const uint32_t index : builder.work.indices) {
 			result.mesh.indices.push_back(static_cast<uint16_t>(index));
+		}
+		result.carry = builder.carry;
+		if (result.carry.has_value()) {
+			// The run painted after the carried thing is drawn as a record of its own, its indices from its own first vertex.
+			for (size_t index = result.carry->indexCount; index < result.mesh.indices.size(); ++index) {
+				result.mesh.indices[index] = static_cast<uint16_t>(result.mesh.indices[index] - result.carry->vertexCount);
+			}
 		}
 		result.crown = builder.crown;
 		result.frontGroundY = builder.frontGroundY;

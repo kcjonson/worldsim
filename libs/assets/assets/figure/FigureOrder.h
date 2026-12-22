@@ -49,6 +49,22 @@ namespace assets {
 		std::span<OrderPart> parts, size_t fall, size_t neck, std::span<const size_t> hangs, std::span<const size_t> packs, bool backToViewer
 	);
 
+	/// One arm's parts, from the shoulder out.
+	struct ArmParts {
+		size_t upper = 0;
+		size_t fore = 0;
+		size_t hand = 0;
+	};
+
+	/// The rules for something carried in both arms against the chest (section 5.8), written into the parts' `after`.
+	/// The forearms and hands leave the whole-arm rule; an upper arm stays in it. The thing is after both forearms
+	/// always. Facing the viewer it, the forearms, and the hands are after every part of the trunk (the parts flagged
+	/// so by now), each forearm after its upper arm, and each hand after its forearm. With the back to the viewer every
+	/// part of the trunk is after it, the forearms, and the hands, and each upper arm after its forearm, the thing, and
+	/// both hands. A hand that reaches past the thing (`handsOver`: a log) is after it; a hand under something deeper
+	/// (a crate) is before it.
+	void orderCarried(std::span<OrderPart> parts, size_t carried, std::span<const ArmParts> arms, bool backToViewer, bool handsOver);
+
 	/// 1 when the part `first` stands for is nearer the viewer than `second`'s, -1 when further, 0 when the pair is
 	/// not ordered: they are apart on the screen, or too near in depth to tell.
 	[[nodiscard]] int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view);

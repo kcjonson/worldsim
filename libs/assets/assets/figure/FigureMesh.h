@@ -19,11 +19,29 @@
 #include <glm/vec2.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace assets {
+
+	/// Something carried in both arms against the chest (section 4.11): the box it fills, as half sizes in metres.
+	struct FigureCarried {
+		float halfWidth = 0.0F; ///< across its carrier
+		float halfDepth = 0.0F; ///< out from his chest
+		float halfHeight = 0.0F;
+		/// It lies across his arms and turns with him (a pile). One that does not is a picture that faces the viewer
+		/// at every turn (a crate), as far out from his chest as it is wide when he is seen from the side.
+		bool turns = false;
+	};
+
+	/// Where a mesh's carried thing is drawn, and the run of the mesh painted before it: the rest is painted after.
+	struct FigureCarry {
+		glm::vec2 point{0.0F}; ///< its middle, in the mesh's frame
+		uint32_t  indexCount = 0;
+		uint32_t  vertexCount = 0; ///< the later run's indices count from here
+	};
 
 	struct FigureMeshArgs {
 		const FigureDef&  figure;
@@ -41,6 +59,9 @@ namespace assets {
 		/// The item a seated figure sits in (section 5.9), which cuts its mesh into slices; null for none, and not read
 		/// for a clip that is not seated.
 		const FigureSeat* seat = nullptr;
+		/// What he carries in both arms; null for nothing, and not read for a clip whose hands do not hold. The thing
+		/// is not in the mesh: the mesh says where it goes and is cut in two about it (FigureMesh::carry).
+		const FigureCarried* carried = nullptr;
 		/// The mood's stance laid over the clip (section 4.10); null for the clip alone.
 		const PostureDef* posture = nullptr;
 		/// The face; null for the clip's own, else the posture's, else `content`.
@@ -63,6 +84,8 @@ namespace assets {
 		/// the slice each outline hull is of. Empty for a figure drawn as one record.
 		std::vector<FigureSlice> slices;
 		std::vector<uint32_t>	 hullSlices;
+		/// Set for a figure carrying something: the thing is a record of its own between the mesh's two runs.
+		std::optional<FigureCarry> carry;
 		/// The mesh paints outside the outline hulls: a cover's flat shapes round the figure. An outline drawn behind
 		/// such a mesh would be hidden by it.
 		bool paintsPastOutline = false;

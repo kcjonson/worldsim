@@ -756,10 +756,10 @@ namespace assets {
 					problems.add(where + " is lying or seated, not both");
 				}
 				const std::string_view hands = node.attribute("hands").value();
-				if (!hands.empty() && hands != "pinned") {
-					problems.add(where + ": 'hands' is pinned (" + std::string(hands) + ")");
+				if (!hands.empty() && hands != "pinned" && hands != "holding") {
+					problems.add(where + ": 'hands' is pinned or holding (" + std::string(hands) + ")");
 				}
-				clip.hands = hands == "pinned" ? ClipHands::Pinned : ClipHands::Free;
+				clip.hands = hands == "pinned" ? ClipHands::Pinned : hands == "holding" ? ClipHands::Holding : ClipHands::Free;
 				clip.expression = node.attribute("expression").as_string();
 				for (const pugi::xml_node driveNode : node.children("drive")) {
 					clip.drives.push_back(readDrive(driveNode, skeleton, where, problems));
