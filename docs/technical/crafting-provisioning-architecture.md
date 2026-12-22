@@ -110,7 +110,8 @@ one child per way of getting it, re-resolved on every poll:
 the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again every refresh, so an
 open dialog follows it. An input is obtainable when it is
 
-- in any inventory, the station's own store included,
+- in stock: what a colony member carries, and what the colony's storage containers and stations hold,
+  the station's own store included,
 - a loose pile a colony member remembers, or
 - the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
   hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
@@ -119,18 +120,31 @@ open dialog follows it. An input is obtainable when it is
   outside the colony remembers or a tool such a human holds. Colonists never fetch a tool, so one in
   a storage container or on the ground unblocks nothing.
 
-Stock is counted in every inventory, a human outside the colony's included.
-
 The reading does not ask what changes from one decision to the next: whether the yield fits what the
 colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed.
 
 An input known only through harvestables whose tool the colonists who know them do not carry reads
 as blocked with the tool's type: "6x Wood [no Axe]" in the dialog, and on the panel "Blocked: needs
-a tool" with "Wood: Axe" under "Needs a tool nobody is carrying". One with no known source reads
+a tool" with "Wood: Axe" under "Needs a tool". One with no known source reads
 "[X]" and "Blocked: no materials found nearby". In the dialog's queue the job at the head stands
 under the same "Blocked: ..." words with no progress bar, where a job that can be provisioned stands
 under "In Progress:". The Harvest goal stays open while a source is known; a colonist without the
 tool is not offered it.
+
+The storage dialog reads the same things for an item a rule names, with two differences: stock counts
+only in a storage container of lower priority, and cutting counts only while the container has a need to
+cut for, by the function the goals' own need comes from (`ecs::storageNeed`), since nobody cuts for it
+otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source
+[X]", or, when the container takes no more, "No room for more"; the tool and the unknown source raise a toast
+([storage-system.md](../design/features/storage-system.md)).
+
+In the Tasks list the row of a cut, a craft's, a storage container's, or a construction site's, reads
+"Blocked: needs a tool" with the tool's name, worked out as the list refreshes. It speaks of the cut
+alone, where the dialogs also count loose piles and stock: with a loose log known and no axe, the row
+reads blocked while the dialogs read Wood as sourced, and a Haul brings the log. The goal's status stays
+`Available`: a colonist's own cut query asks what he holds at that moment. The dialogs, the list, and
+the goal systems all ask one function which cuts the colony has the tools for, `collectColonyHarvest`
+(`libs/sim/ecs/systems/ColonyHarvest.h`).
 
 A recipe's work time in the dialog is its craft action's duration (`jobWorkSeconds`) written as game
 time, the way the thought log writes a duration: an action's seconds are game seconds, and work that

@@ -472,7 +472,8 @@ namespace assets {
 		/// These don't have XML definitions but need to participate in the capability system.
 		/// @param defName The definition name (e.g., "Terrain_Water")
 		/// @param capabilityMask Bitmask of capabilities
-		/// @return The assigned defNameId, or 0 if registration failed
+		/// @return The name's defNameId, never 0: a new one, or the one it already has. A definition loaded under the
+		/// name keeps its own capabilities.
 		uint32_t registerSyntheticDefinition(const std::string& defName, uint16_t capabilityMask);
 
 		/// Get the total number of capability types (Edible..Huntable)

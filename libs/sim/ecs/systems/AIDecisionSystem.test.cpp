@@ -408,7 +408,7 @@ namespace ecs::test {
 			world->addComponent<Inventory>(container, std::move(inv));
 
 			ecs::StorageConfiguration config;
-			config.addRule(ecs::StorageRule{
+			config.setRule(ecs::StorageRule{
 				.defName = item,
 				.category = assets::ItemCategory::RawMaterial,
 				.priority = priority,
@@ -1359,8 +1359,8 @@ namespace ecs::test {
 			const glm::vec2 at{static_cast<float>(i) * 4.0F, 20.0F};
 			const EntityID	containerEntity = makeStorageContainer(at, "StorageContainer", "Ore", StoragePriority::Medium, 0, /*minAmount=*/30);
 			auto&			config = *world->getComponent<StorageConfiguration>(containerEntity);
-			config.addRule(StorageRule{.defName = "Clay", .category = assets::ItemCategory::RawMaterial});
-			config.addRule(StorageRule{.defName = "Flint", .category = assets::ItemCategory::RawMaterial});
+			config.setRule(StorageRule{.defName = "Clay", .category = assets::ItemCategory::RawMaterial});
+			config.setRule(StorageRule{.defName = "Flint", .category = assets::ItemCategory::RawMaterial});
 			GoalTask umbrella;
 			umbrella.type = GoalType::Haul;
 			umbrella.owner = GoalOwner::StorageGoalSystem;
@@ -4088,8 +4088,8 @@ namespace ecs::test {
 		world->addComponent<Inventory>(storage, storageInv);
 		// It takes Pellet and Plank only, so the Ballast and Logs the colonist carries are not stocked into it.
 		StorageConfiguration storageConfig;
-		storageConfig.addRule(StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial});
-		storageConfig.addRule(StorageRule{.defName = "Plank", .category = assets::ItemCategory::RawMaterial});
+		storageConfig.setRule(StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial});
+		storageConfig.setRule(StorageRule{.defName = "Plank", .category = assets::ItemCategory::RawMaterial});
 		world->addComponent<StorageConfiguration>(storage, std::move(storageConfig));
 		GoalTask goal;
 		goal.type = GoalType::Haul;
@@ -4407,7 +4407,7 @@ namespace ecs::test {
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
 			for (StorageRule& rule : rules) {
-				config.addRule(std::move(rule));
+				config.setRule(std::move(rule));
 			}
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			return container;
