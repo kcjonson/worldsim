@@ -473,6 +473,13 @@ namespace assets {
 		float	   ghostAlpha = 0.5F;
 	};
 
+	/// The enclosed look: one flat darkening over each closed room and everything in it, drawn by
+	/// worldview::RoomShadeRenderer.
+	struct RoomShadeStyle {
+		StyleColor color{0.0F, 0.0F, 0.0F, 1.0F}; // rgb only, alpha is fillAlpha
+		float	   fillAlpha = 0.05F;
+	};
+
 	enum class GuideLineStyle { Solid, Dashed, Dotted };
 
 	enum class GuideColorMode { One, BySource };
@@ -561,6 +568,7 @@ namespace assets {
 		FoundationStyle	 foundation;
 		WallStyle		 wall;
 		OpeningStyle	 opening;
+		RoomShadeStyle	 roomShade;
 		PreviewStyle	 preview;
 		ItemOverlayStyle itemOverlays;
 	};

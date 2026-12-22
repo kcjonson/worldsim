@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Construction rendering style. Drives the one line every blueprint is drawn in, the fill of
-  unbuilt foundations, drawn by DrawingSystem via Renderer::Primitives, and the look of
-  openings (doors/windows), drawn by the opening drawer.
+  unbuilt foundations, drawn by DrawingSystem via Renderer::Primitives, the look of openings
+  (doors/windows), drawn by the opening drawer, and the shade over closed rooms, drawn by the
+  room shade renderer.
   This is NOT the SVG/vector asset pipeline; it is plain styling data.
 
   Colors are "#RRGGBBAA". Material FILL color comes from each material's palette in
@@ -55,6 +56,12 @@
     <mullionAlpha>0.9</mullionAlpha>
     <ghostAlpha>0.5</ghostAlpha>                      <!-- placement-preview dimming -->
   </Opening>
+
+  <!-- The enclosed look: one flat darkening over each closed room and everything in it. -->
+  <RoomShade>
+    <color>#000000FF</color>                          <!-- rgb only, alpha is fillAlpha -->
+    <fillAlpha>0.05</fillAlpha>
+  </RoomShade>
 
   <!-- Drawing-tool preview chrome (construction-specific; the refused red, and the door and window ghost's green, come from the UI theme). -->
   <Preview>
