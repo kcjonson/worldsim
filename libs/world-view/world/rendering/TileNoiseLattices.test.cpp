@@ -113,7 +113,7 @@ namespace {
 		const world::Lattice lattice = grid.lattice(look.wavelengthM[index], kWaterNoiseClosing);
 		glm::dvec2			 p{
 			  (static_cast<double>(chunk.column()) * 512.0 + local.x) / lattice.cellMetersEast() + look.driftCellsPerSecond[index].x * kSeconds,
-			  (static_cast<double>(chunk.row()) * 512.0 + local.y) / lattice.cellMetersNorth() + look.driftCellsPerSecond[index].y * kSeconds,
+			  (static_cast<double>(chunk.row()) * 512.0 + local.y) / lattice.cellMetersSouth() + look.driftCellsPerSecond[index].y * kSeconds,
 		  };
 		double sum = 0.0;
 		double amp = 0.5;
@@ -143,8 +143,8 @@ namespace {
 TEST(TileNoiseLatticesTest, WaterMatchesTheFieldInDoublesAtAnyDistance) {
 	const WorldGrid		 grid = world::test::earthSheet();
 	const WaterNoiseLook look = defaultLook();
-	// The sheet's zero, one west of the seam and south, and one 10,000 km east and 5,600 km
-	// north, where a float world coordinate holds no fraction of a cell.
+	// The sheet's zero, one west of the seam and north, and one 10,000 km east and 5,600 km
+	// south, where a float world coordinate holds no fraction of a cell.
 	for (const ChunkCoordinate chunk : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, 55'159, -3}, ChunkCoordinate{world::Sheet::Main, 19531, 11000}}) {
 		const WaterNoiseOrigins origins = waterNoiseOrigins(grid, chunk, look, kSeconds);
 		for (const WaterNoise noise : kNoises) {

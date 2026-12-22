@@ -25,7 +25,7 @@ namespace assets {
 	};
 
 	/// The cell a tree's traits are drawn from: the 0.1 m cell, floored, of the spot `metersInChunk` from `chunk`'s
-	/// south-west corner, its column wrapped round `sheet` and no other grid (docs/technical/world-coordinates.md
+	/// north-west corner, its column wrapped round `sheet` and no other grid (docs/technical/world-coordinates.md
 	/// section 8).
 	struct TraitCell {
 		int64_t x = 0; // 64 bits: the columns run past an int32 on a large planet

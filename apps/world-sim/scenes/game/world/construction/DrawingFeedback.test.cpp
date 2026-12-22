@@ -25,7 +25,7 @@
 
 namespace {
 
-	// The tests' metres are east and north of the landing.
+	// The tests' metres are east and south of the landing.
 	const world::test::TestPoints fromLanding{world::WorldPoint{}};
 
 	using construction::GuideRelation;

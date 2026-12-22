@@ -134,10 +134,10 @@ TEST(GeneratedWorldSamplerRivers, ApronReachesRiverJustAcrossChunkCorner) {
     const glm::dvec2 fromCorner = offsetExact(WorldPoint(WorldGrid::active(), carved.corner, glm::dvec2(0.0)), carved.source);
     ASSERT_LT(glm::length(fromCorner), 8.0) << "the source sits at the corner";
     const int32_t east = fromCorner.x >= 0.0 ? 0 : -1;
-    const int32_t north = fromCorner.y >= 0.0 ? 0 : -1;
+    const int32_t south = fromCorner.y >= 0.0 ? 0 : -1;
 
-    ChunkSampleResult originResult = sampler.sampleChunk(carved.chunk(east, north));
-    ChunkSampleResult farCornerResult = sampler.sampleChunk(carved.chunk(-1 - east, -1 - north));
+    ChunkSampleResult originResult = sampler.sampleChunk(carved.chunk(east, south));
+    ChunkSampleResult farCornerResult = sampler.sampleChunk(carved.chunk(-1 - east, -1 - south));
 
     EXPECT_FALSE(originResult.riverSegments.empty())
         << "the chunk holding the river source must gather it";

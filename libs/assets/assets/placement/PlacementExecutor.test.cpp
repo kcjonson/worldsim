@@ -1091,7 +1091,7 @@ TEST(PlacementExecutorTests, RelationshipsReachAcrossChunkBorders) {
 
 	const world::ChunkCoordinate	west{world::Sheet::Main, 0, 0};
 	std::vector<PlacedEntity> westEntities = executor.computeChunkEntities(createTestContext(west, 5)).entities;
-	// Only the west chunk's loners by its east and north borders can come near the others
+	// Only the west chunk's loners by its east and south borders can come near the others
 	std::erase_if(westEntities, [&](const PlacedEntity& entity) {
 		const glm::dvec2 inChunk = entity.offset.meters();
 		return inChunk.x < world::kChunkSize - 2.0 * kApart && inChunk.y < world::kChunkSize - 2.0 * kApart;

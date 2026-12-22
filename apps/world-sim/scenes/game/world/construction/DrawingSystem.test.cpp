@@ -354,8 +354,8 @@ TEST_F(DrawingWallChainTest, AWallEndOnADoorsSpanIsRefusedEverywhereTheVerdictIs
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
 	ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
-	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+	const construction::SegmentId north = drawing->world().segments().front().id;
+	ASSERT_NE(drawing->world().addOpening(north, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	clickWith(*drawing, {0.0F, 4.0F});
@@ -382,8 +382,8 @@ TEST_F(DrawingWallChainTest, AFirstClickOnADoorsSpanIsRefusedAndPlacesNothing) {
 	drawing->activateWallTool();
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
-	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+	const construction::SegmentId north = drawing->world().segments().front().id;
+	ASSERT_NE(drawing->world().addOpening(north, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	hover({0.0F, -8.0F});
@@ -403,8 +403,8 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 	drawing->activateWallTool();
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
-	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+	const construction::SegmentId north = drawing->world().segments().front().id;
+	ASSERT_NE(drawing->world().addOpening(north, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	const auto skipped = drawing->devCommitWalls(pointsFromLanding({{0.0F, 4.0F}, {0.0F, -8.0F}}), "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
@@ -869,9 +869,9 @@ namespace {
 
 		virtual ecs::NavigationSystem& meshTheWorld() { return world_sim::testing::meshCreekWorld(seen.world, emptyPlacement); }
 
-		void hostFoundation(float southY, float northY) {
+		void hostFoundation(float northY, float southY) {
 			const auto foundation =
-				drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{4.0F, southY}, {16.0F, southY}, {16.0F, northY}, {4.0F, northY}}), "Wood");
+				drawing->world().commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{4.0F, northY}, {16.0F, northY}, {16.0F, southY}, {4.0F, southY}}), "Wood");
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		}
@@ -4512,7 +4512,7 @@ namespace {
 	// preview read.
 	class DrawingSnapshotTest : public DrawingRectangleTest {
 	  protected:
-		// `actual` is one of `shot`'s places; `expected` is metres east and north of the landing.
+		// `actual` is one of `shot`'s places; `expected` is metres east and south of the landing.
 		static void expectPoint(const world_sim::DrawingSnapshot& shot, cedar::Vec2 actual, cedar::Vec2 expected) {
 			const glm::vec2 meters = landingMeters(shot, actual);
 			EXPECT_FLOAT_EQ(meters.x, expected.x);

@@ -213,10 +213,10 @@ TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSe
 // two spawned ones sorts between them, whichever kind each is.
 TEST_F(SelectionVisibilityTest, AnOrderClickListsPlacedAndSpawnedThingsFrontmostTogether) {
 	const glm::vec2 placedAt = kSeenPoint;
-	const glm::vec2 northAt = kSeenPoint + glm::vec2(0.0F, 0.5F);
-	const glm::vec2 southAt = kSeenPoint - glm::vec2(0.0F, 0.5F);
+	const glm::vec2 southAt = kSeenPoint + glm::vec2(0.0F, 0.5F);
+	const glm::vec2 northAt = kSeenPoint - glm::vec2(0.0F, 0.5F);
 	placeTrees({placedAt});
-	for (const glm::vec2 at : {northAt, southAt}) {
+	for (const glm::vec2 at : {southAt, northAt}) {
 		const ecs::EntityID tree = seen.world.createEntity();
 		ecs::setPosition(seen.world, tree, ecs::test::pointFromLanding(at));
 		seen.world.addComponent<ecs::Appearance>(tree, ecs::Appearance{kTree, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
@@ -228,7 +228,7 @@ TEST_F(SelectionVisibilityTest, AnOrderClickListsPlacedAndSpawnedThingsFrontmost
 	ASSERT_EQ(under.size(), 3U);
 	EXPECT_EQ(under[1].point, ecs::test::pointFromLanding(placedAt)) << "the placed tree sorts between the spawned ones";
 	const world::WorldPoint first = under[0].point;
-	EXPECT_TRUE(first == ecs::test::pointFromLanding(northAt) || first == ecs::test::pointFromLanding(southAt));
+	EXPECT_TRUE(first == ecs::test::pointFromLanding(southAt) || first == ecs::test::pointFromLanding(northAt));
 	EXPECT_NE(under[0].point, under[2].point);
 }
 

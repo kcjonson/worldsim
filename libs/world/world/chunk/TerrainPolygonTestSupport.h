@@ -137,7 +137,7 @@ inline std::vector<geometry::Vec2d> uBend(double cx, double cy, double radius, d
 	return out;
 }
 
-// The meters of chunk `coord`'s south-west corner from the sheet's zero, the frame a test lays its world out in.
+// The meters of chunk `coord`'s north-west corner from the sheet's zero, the frame a test lays its world out in.
 inline geometry::Vec2d landingCornerMeters(ChunkCoordinate coord) {
 	return {static_cast<double>(coord.column()) * kChunkSize, static_cast<double>(coord.row()) * kChunkSize};
 }
@@ -402,7 +402,7 @@ inline void expectSeamClassificationAgrees(
 	EXPECT_EQ(agreed, checked);
 }
 
-// The border between `a` and `b` (b to the east or north): identical navRings
+// The border between `a` and `b` (b to the east or south): identical navRings
 // vertices on it.
 inline void expectBorderVerticesMatch(const SeamSide& a, const SeamSide& b, bool vertical) {
 	const int64_t line = vertical ? b.min.x : b.min.y;

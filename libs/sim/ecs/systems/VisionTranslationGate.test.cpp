@@ -75,14 +75,14 @@ namespace ecs {
 		constexpr const char* kMoverDefName = "Test_GateMover";
 		constexpr float		  kLandingMeters = 30.0F;
 
-		// The scenario, in metres from its origin, a chunk's south-west corner. It reaches west and south of that
+		// The scenario, in metres from its origin, a chunk's north-west corner. It reaches west and north of that
 		// corner, so it lies across chunk edges, and across the seam meridian when the origin is in column 0.
 		constexpr glm::vec2 kTallBody{6.0F, 2.5F};
 		constexpr glm::vec2 kTrunk{-4.0F, -3.5F};
 		constexpr glm::vec2 kTarget{-9.0F, 6.0F};
 		constexpr glm::vec2 kStillMover{3.0F, -8.0F};
-		constexpr glm::vec2 kWallSouth{1.0F, 1.0F};
-		constexpr glm::vec2 kWallNorth{1.0F, 7.0F};
+		constexpr glm::vec2 kWallNorth{1.0F, 1.0F};
+		constexpr glm::vec2 kWallSouth{1.0F, 7.0F};
 		constexpr glm::vec2 kWalkFrom{-14.0F, 3.0F};
 		constexpr glm::vec2 kWalkTo{14.0F, 4.5F};
 		constexpr int		kWalkSteps = 140;
@@ -154,7 +154,7 @@ namespace ecs {
 
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall =
-				construction.commitSegment(point(kWallSouth), point(kWallNorth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				construction.commitSegment(point(kWallNorth), point(kWallSouth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			EXPECT_TRUE(wall.ok());
 			for (const construction::SegmentId id : wall.createdSegments) {
 				construction.setSegmentState(id, construction::FoundationState::Built);
@@ -460,7 +460,7 @@ namespace ecs {
 			EXPECT_EQ(shifted.remembered, base.remembered);
 		};
 		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
 		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
@@ -476,7 +476,7 @@ namespace ecs {
 			expectShoreAsStored({world::Sheet::Main, 0, 0});
 		}
 		{
-			SCOPED_TRACE("3,000 km east and 1,000 km south");
+			SCOPED_TRACE("3,000 km east and 1,000 km north");
 			expectShoreAsStored({world::Sheet::Main, 6003, -1998});
 		}
 		{

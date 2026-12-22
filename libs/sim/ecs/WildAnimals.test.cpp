@@ -66,19 +66,19 @@ namespace ecs::test {
 		using world::ChunkChange;
 		using world::ChunkChangeKind;
 		const world::ChunkCoordinate west(world::Sheet::Main, -1, 0);
-		const world::ChunkCoordinate north(world::Sheet::Main, 0, 3);
+		const world::ChunkCoordinate south(world::Sheet::Main, 0, 3);
 		const world::ChunkCoordinate east(world::Sheet::Main, 2, 0);
-		const world::ChunkCoordinate south(world::Sheet::Main, 0, -3);
+		const world::ChunkCoordinate north(world::Sheet::Main, 0, -3);
 		HerdChunks					 herds;
 
 		const std::vector<ChunkChange> landing{
 			{east, ChunkChangeKind::GroundReady},
-			{south, ChunkChangeKind::GroundReady},
+			{north, ChunkChangeKind::GroundReady},
 			{east, ChunkChangeKind::Placed},
-			{north, ChunkChangeKind::Placed},
+			{south, ChunkChangeKind::Placed},
 			{west, ChunkChangeKind::Placed},
 		};
-		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{west, north, east}));
+		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{west, south, east}));
 		herds.record(west);
 		herds.record(east);
 
@@ -86,11 +86,11 @@ namespace ecs::test {
 			{east, ChunkChangeKind::Unloaded},
 			{east, ChunkChangeKind::GroundReady},
 			{east, ChunkChangeKind::Placed},
-			{south, ChunkChangeKind::Placed},
+			{north, ChunkChangeKind::Placed},
 			{west, ChunkChangeKind::Placed},
 		};
-		EXPECT_EQ(herds.fresh(later), (std::vector<world::ChunkCoordinate>{south}));
-		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{north}));
+		EXPECT_EQ(herds.fresh(later), (std::vector<world::ChunkCoordinate>{north}));
+		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{south}));
 	}
 
 	TEST(WildAnimalsTest, NoHerdOutsideItsBiomeOrWhereItCannotStand) {

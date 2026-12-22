@@ -4,8 +4,8 @@
 // the water generation feeds placement: the river segments and ponds sampled for each chunk, every
 // double by its bits, and the terrain rings built from them, vertex by vertex with their shore
 // profiles. A nanometre's change in a river point, a pond centre, or the shore noise changes these
-// hashes where it would seldom move a tree. The chunks hold a river, ponds, a pond's rim, and
-// dense forest. Skipped without the shipped planet (WORLDSIM_PLANET names another .wsplanet), which
+// hashes where it would seldom move a tree. The chunks hold a river, ponds, and dense
+// forest. Skipped without the shipped planet (WORLDSIM_PLANET names another .wsplanet), which
 // CI does not have, so a local run is the proof.
 
 #include "AsyncChunkProcessor.h"
@@ -44,7 +44,7 @@
 namespace {
 
 	struct PinnedChunk {
-		glm::ivec2	coord; // chunks east and north of the landing's chunk
+		glm::ivec2	coord; // chunks east and south of the landing's chunk
 		const char*			   holds;
 		std::size_t			   entities;
 		std::uint64_t		   hash;
@@ -52,16 +52,17 @@ namespace {
 		std::uint64_t		   terrainHash; // its terrain rings, nav rings, and thalwegs
 	};
 
-	// Every hash re-recorded at the flip (world coordinates step 17), when Quick Start moved onto the planet's main
-	// sheet: the chunks are counted from the landing's own chunk there, and every position is hashed from that
-	// chunk's corner. The pinned chunks were chosen again from the survey for what they hold.
+	// Every hash re-recorded when north went to the top of the screen (world coordinates 2.1), which mirrored the
+	// planet's ground on the sheet: rivers and ponds fall elsewhere, so the pinned chunks were chosen again from the
+	// survey for what they hold. The chunks are counted from the landing's own chunk, and every position is hashed
+	// from that chunk's corner.
 	const std::vector<PinnedChunk> kPinned = {
-		{{0, 0}, "the landing, by its river", 25555, 0xc956369eccf9ccf8ULL, 0xdc702e1fda6e1c35ULL, 0xf4c7b7348f415864ULL},
-		{{1, -1}, "a wide reach of the river", 30021, 0x2522d91596d06b00ULL, 0xc3cf79e447cf7576ULL, 0x1161c4cb5645ce1cULL},
-		{{3, 0}, "a river meeting ponds in forest", 26306, 0x96ad8669d04fe4d8ULL, 0x2fcff034527ad9bdULL, 0x81d23fd7003c2305ULL},
-		{{-6, -4}, "ponds in grassland", 70765, 0xec8382ad61d2ba22ULL, 0x2f5a5b7cdc2b550eULL, 0xf2a02396b78db3e9ULL},
-		{{-3, -3}, "dense forest, dry", 27605, 0x12cda1f315b840b9ULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
-		{{4, 0}, "a pond's rim", 25530, 0xb448644eb2ed78f7ULL, 0xaf3012064f55605aULL, 0x81d23fd7003c2305ULL},
+		{{0, 0}, "the landing, by its river", 23362, 0x728354cf36102c44ULL, 0x15ff57e7d658cd3dULL, 0x22adee3225ccbaa2ULL},
+		{{1, 1}, "a wide reach of the river", 26955, 0x9c2ff65281a5e33bULL, 0x5f904b500991a53aULL, 0xbde0eedee81f54c9ULL},
+		{{1, 4}, "forest with a river and ponds just past its edges", 30081, 0xb6b50cc00b92d027ULL, 0xfe55c79debdf8916ULL, 0x81d23fd7003c2305ULL},
+		{{-6, -1}, "ponds in grassland", 146079, 0x19df994627fcf83aULL, 0x5c85426871b56752ULL, 0xfd1ce8d40cddc1d6ULL},
+		{{3, 0}, "dense forest, dry", 27534, 0x7b047de8cbbbaa0cULL, 0x88201fb960ff6465ULL, 0x81d23fd7003c2305ULL},
+		{{4, 1}, "forest with ponds just past its edges", 28072, 0x0acfa01813b7467cULL, 0x3c476cf9475c9663ULL, 0x81d23fd7003c2305ULL},
 	};
 
 	struct Hasher {
@@ -248,7 +249,7 @@ namespace {
 			ASSERT_TRUE(found) << "the planet has no Quick Start landing site";
 		}
 
-		// The chunk the given number of chunks east and north of the landing's.
+		// The chunk the given number of chunks east and south of the landing's.
 		[[nodiscard]] static world::ChunkCoordinate fromLanding(glm::ivec2 steps) {
 			return world::WorldGrid::active().neighbor(landingChunk, steps.x, steps.y).value();
 		}

@@ -305,10 +305,10 @@ namespace {
 		// across x = 512.
 		append(all, riverThrough(30, [](double t) { return std::pair{250.0 + 400.0 * t, 405.0 + 10.0 * std::sin(kTwoPi * t)}; },
 								 [](double) { return 25.0; }));
-		// Wide (hw 40 m) north across y = 512, width varying like a riffle.
+		// Wide (hw 40 m) south across y = 512, width varying like a riffle.
 		append(all, riverThrough(40, [](double t) { return std::pair{150.0 + 25.0 * std::sin(kTwoPi * 1.5 * t), -150.0 + 900.0 * t}; },
 								 [](double t) { return 40.0 + 6.0 * std::sin(kTwoPi * 4.0 * t); }));
-		// Narrow north across y = 512.
+		// Narrow south across y = 512.
 		append(all, riverThrough(30, [](double t) { return std::pair{305.0 + 8.0 * std::sin(kTwoPi * 2.0 * t), 430.0 + 300.0 * t}; },
 								 [](double) { return 1.8; }));
 		// Diagonally through the corner lake: in and out right at the corner.
@@ -639,8 +639,8 @@ TEST(TerrainPolygonSeamsTest, RealRiverBordersReadTheSameGeometry) {
 
 namespace {
 
-	// The carved-river world with its river carved east across the seam meridian: from a tile a few degrees west of
-	// longitude 0, within 30 degrees of the equator, 40 degrees east. `row` is the row the trunk's chord between the two
+	// The carved-river world with its river carved east across the seam meridian: from a tile on the equator 3
+	// degrees west of longitude 0, 40 degrees east. `row` is the row the trunk's chord between the two
 	// tiles either side of the meridian crosses it in.
 	struct SeamRiverWorld {
 		std::shared_ptr<worldgen::GeneratedWorld> world;
@@ -653,15 +653,7 @@ namespace {
 		const worldgen::SphereGrid&	  sphere = *out.world->grid;
 		const worldgen::SheetMapping mapping = WorldGrid::active().sheetMapping(out.world->derived.planetRadiusMeters);
 		const double				  width = mapping.widthMeters();
-		worldgen::TileId			  source = worldgen::kInvalidTile;
-		for (worldgen::TileId tile = 0; tile < sphere.tileCount() && source == worldgen::kInvalidTile; ++tile) {
-			worldgen::LatLon place;
-			sphere.latLonOf(tile, place.latDeg, place.lonDeg);
-			if (std::abs(place.latDeg) < 30.0 && place.lonDeg > -8.0 && place.lonDeg < -3.0) {
-				source = tile;
-			}
-		}
-		EXPECT_NE(source, worldgen::kInvalidTile);
+		const worldgen::TileId		  source = sphere.fromLatLon(0.0, -3.1);
 		worldgen::LatLon sourcePlace;
 		sphere.latLonOf(source, sourcePlace.latDeg, sourcePlace.lonDeg);
 		river_test::carveRiver(*out.world, source, sphere.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg + 40.0));
@@ -753,9 +745,7 @@ TEST(TerrainPolygonSeamsTest, ARiverAcrossTheSeamMeridianReadsTheSameFromEitherS
 	const geometry::nav::NavMesh mesh = buildSeamMesh(all);
 	for (const auto& [row, pair] : sides) {
 		SCOPED_TRACE("nav water, seam row " + std::to_string(row));
-		// The river's shore meets the seam at about 2 degrees in one row: 1 mm either side of the line it flips 25 mm
-		// from its vertex there.
-		expectSeamClassificationAgrees(mesh, pair.first, pair.second, true, 50);
+		expectSeamClassificationAgrees(mesh, pair.first, pair.second, true);
 		if (!navVerticesOnLine(*pair.first.polys, true, pair.second.min.x).empty()) {
 			expectBorderVerticesMatch(pair.first, pair.second, true);
 			++crossings;

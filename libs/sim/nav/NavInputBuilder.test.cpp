@@ -363,8 +363,8 @@ TEST(NavInputBuilder, Water_ConfluenceAndMouthOverlaps_NeverWalkable) {
 	ChunkTerrainPolygons& c		 = terrain.at({world::Sheet::Main, 0, 0});
 	const Ring			  lake	 = box(200, 200, 300, 300);
 	const Ring			  island = box(230, 230, 270, 270);
-	const Ring			  trunk	 = box(246, 170, 254, 290); // enters the lake from the south, crosses the island
-	const Ring			  feeder = box(220, 180, 250, 186); // joins the trunk south of the lake: a confluence
+	const Ring			  trunk	 = box(246, 170, 254, 290); // enters the lake from the north, crosses the island
+	const Ring			  feeder = box(220, 180, 250, 186); // joins the trunk north of the lake: a confluence
 	const Ring			  pond	 = box(290, 290, 310, 310); // overlaps the lake's corner
 	c.navRings.push_back(terrainRing(lake, TerrainRingKind::Waterline));
 	c.navRings.push_back(terrainRing(box(230, 230, 270, 270, true), TerrainRingKind::Waterline));
@@ -965,11 +965,11 @@ TEST_F(NavWallTest, Window_LeavesBandSolidEmitsZeroWidthPortal) {
 // junctions included, as they are without it.
 TEST_F(NavWallTest, RejectedGraphElsewhere_LeavesRoomPolygonsUnchanged) {
 	auto buildDoorRoom = [](ConstructionWorld& cw) {
-		const SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
+		const SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
 		buildWall(cw, {4000, 0}, {4000, 3000});
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
-		const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
+		const OpeningId op = cw.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(op, construction::kInvalidOpening);
 		ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	};
@@ -1035,16 +1035,16 @@ class NavEndToEndTest : public ::testing::Test {
 	}
 	void TearDown() override { ConstructionRegistry::Get().clear(); }
 
-	// A 4x3 m room of built walls with the south wall hosting an opening at t=0.5.
+	// A 4x3 m room of built walls with the north wall hosting an opening at t=0.5.
 	// `pathable` chooses Door vs Window (window => no passage).
 	NavMeshInput buildRoom(bool withDoor, bool pathableOpening) {
 		ConstructionWorld cw;
-		SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
+		SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
 		buildWall(cw, {4000, 0}, {4000, 3000});
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		if (withDoor) {
-			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
+			OpeningId op = cw.addOpening(north, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
 			EXPECT_NE(op, construction::kInvalidOpening);
 			EXPECT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 		}
@@ -1061,7 +1061,7 @@ TEST_F(NavEndToEndTest, BuildsNonEmptyMeshAndDoorPathSucceeds) {
 	NavMesh mesh = geometry::nav::buildNavMesh(input);
 	ASSERT_FALSE(mesh.triangles.empty());
 
-	// Outside the room (below the south wall) to inside (room center). Agent radius
+	// Outside the room (above the north wall) to inside (room center). Agent radius
 	// 0.3 m fits the 0.9 m door.
 	const Vec2i64 outside{2000, -1000};
 	const Vec2i64 inside{2000, 1500};
