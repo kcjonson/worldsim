@@ -33,10 +33,12 @@
 #include "world/chunk/TilePostProcessor.h"
 #include "world/coordinates/WorldPointTestSupport.h"
 
+#include <contour/ClipRing.h>
 #include <core/ShiftGrid.h>
 #include <math/DeterministicMath.h>
 #include <random/HashNoise.h>
 
+#include <gtest/gtest-spi.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -685,9 +687,9 @@ namespace {
 	// chunks west of the seam (the last column) and east of it (column 0) build the same ring edges and thalweg points
 	// near their shared border, and the same nav water, with no gap or sliver along it. Each chunk gathers the river in its
 	// own frame; column 0's polygons are read a period east, beside the last column's, as a reader across the seam lifts
-	// them. RealRiverBordersReadTheSameGeometry is the same river world away from the seam. Returns how many shore edges
-	// run down the seam itself.
-	size_t expectSeamRiverReadsTheSame(worldgen::LatLon sourcePlace) {
+	// them. RealRiverBordersReadTheSameGeometry is the same river world away from the seam. Returns the length of the
+	// longest blocking shore edge that runs down the seam itself, in millimetres.
+	int64_t expectSeamRiverReadsTheSame(worldgen::LatLon sourcePlace) {
 		const SeamRiverWorld		river = seamRiverWorld(sourcePlace);
 		const WorldGrid&			grid = WorldGrid::active();
 		const int32_t				last = grid.columnsAround() - 1;
@@ -701,7 +703,7 @@ namespace {
 		size_t edges = 0;
 		size_t points = 0;
 		size_t crossings = 0;
-		size_t alongSeam = 0;
+		int64_t alongSeamMm = 0;
 		std::map<int32_t, std::pair<SeamSide, SeamSide>> sides;
 		for (int32_t row = river.row - 1; row <= river.row + 1; ++row) {
 			const ChunkCoordinate west{Sheet::Main, last, row};
@@ -746,27 +748,70 @@ namespace {
 			SCOPED_TRACE("nav water, seam row " + std::to_string(row));
 			expectSeamClassificationAgrees(mesh, pair.first, pair.second, true);
 			const int64_t seam = pair.second.min.x;
-			for (const bool waterOnLowSide : {true, false}) {
-				alongSeam += edgesAlongLine(pair.first, true, seam, waterOnLowSide).size();
-			}
-			if (!navVerticesOnLine(*pair.first.polys, true, seam).empty() || !navVerticesOnLine(*pair.second.polys, true, seam).empty()) {
+			if (!edgesAtBorder(pair.first, true, seam).empty() || !edgesAtBorder(pair.second, true, seam).empty()) {
 				expectBorderVerticesMatch(pair.first, pair.second, true);
-				++crossings;
+			}
+			for (const TerrainRing& ring : pair.first.polys->rings) {
+				const size_t n = ring.ring.size();
+				for (size_t i = 0; ring.blocksMovement && i < n; ++i) {
+					const Vec2i64& before = ring.ring[(i + n - 1) % n];
+					const Vec2i64& at = ring.ring[i];
+					const Vec2i64& after = ring.ring[(i + 1) % n];
+					if (at.x != seam || at.y < pair.first.min.y || at.y > pair.first.max.y) {
+						continue;
+					}
+					crossings += (before.x < seam && after.x > seam) || (before.x > seam && after.x < seam) ? 1 : 0;
+					alongSeamMm = std::max(alongSeamMm, after.x == seam ? std::abs(after.y - at.y) : 0);
+				}
 			}
 		}
-		EXPECT_GE(crossings, 1U) << "no water crosses the seam";
-		return alongSeam;
+		EXPECT_GE(crossings, 2U) << "the river's banks do not both cross the seam";
+		return alongSeamMm;
 	}
 
 } // namespace
 
 TEST(TerrainPolygonSeamsTest, ARiverAcrossTheSeamMeridianReadsTheSameFromEitherSide) {
-	expectSeamRiverReadsTheSame({33.51, -23.53});
+	EXPECT_EQ(expectSeamRiverReadsTheSame({33.51, -23.53}), 0) << "a shore runs down the seam";
 }
 
-// A bank that grazes the seam can lie on it for a stretch, a shore the clip gives only to the chunk with the water.
+// A bank that grazes the seam can lie on it for a stretch, a shore the clip gives to one chunk only: the one with the
+// water, or for an island's bank the one with the land.
 TEST(TerrainPolygonSeamsTest, AShoreDownTheSeamMeridianReadsTheSameFromEitherSide) {
-	EXPECT_GE(expectSeamRiverReadsTheSame({53.88, -17.27}), 1U) << "no shore runs down the seam";
+	EXPECT_GT(expectSeamRiverReadsTheSame({53.88, -17.27}), kSeamStepMm) << "no shore runs down the seam past a sample";
+}
+
+// expectBorderVerticesMatch on shores that run along the border: a river bank that runs down it, bulges east, and runs
+// down it again, and an island whose east bank is on it. A piece missing from either chunk fails.
+TEST(TerrainPolygonSeamsTest, AShoreAlongTheBorderIsCheckedInBothChunks) {
+	const int64_t line = kChunkMillimeters;
+	const auto side = [](ChunkCoordinate coord, const std::vector<Ring>& rings) {
+		ChunkTerrainPolygons polys;
+		const Vec2i64 min{static_cast<int64_t>(coord.column()) * kChunkMillimeters, 0};
+		for (const Ring& ring : rings) {
+			polys.rings.push_back({.ring = ring, .blocksMovement = false});
+			for (const Ring& piece : geometry::clipRingToRect(ring, {min, {min.x + kChunkMillimeters, kChunkMillimeters}})) {
+				polys.navRings.push_back({.ring = piece, .blocksMovement = false});
+			}
+		}
+		return seamSide(coord, polys);
+	};
+	const std::vector<Ring> bank{{{line - 2000, 1000}, {line, 1000}, {line, 3000}, {line + 500, 4000}, {line, 5000}, {line, 7000}, {line - 2000, 7000}}};
+	const std::vector<Ring> island{
+		{{line - 9000, 1000}, {line, 1000}, {line + 9000, 1000}, {line + 9000, 9000}, {line, 9000}, {line - 9000, 9000}},
+		{{line - 2000, 3000}, {line - 2000, 6000}, {line, 6000}, {line, 3000}},
+	};
+	for (const std::vector<Ring>& rings : {bank, island}) {
+		const SeamSide west = side({Sheet::Main, 0, 0}, rings);
+		const SeamSide east = side({Sheet::Main, 1, 0}, rings);
+		expectBorderVerticesMatch(west, east, true);
+		for (const SeamSide* whole : {&west, &east}) {
+			auto dropped = std::make_shared<ChunkTerrainPolygons>(*whole->polys);
+			dropped->navRings.pop_back();
+			const SeamSide broken{dropped, whole->min, whole->max};
+			EXPECT_NONFATAL_FAILURE(expectBorderVerticesMatch(whole == &west ? broken : west, whole == &east ? broken : east, true), "side's clip");
+		}
+	}
 }
 
 // ============================================================================
