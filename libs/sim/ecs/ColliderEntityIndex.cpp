@@ -95,15 +95,19 @@ namespace ecs {
 		std::size_t entriesSeen	 = 0;
 		std::size_t partsSeen	 = 0;
 		std::size_t defsStamped	 = 0;
+		// Each entity is asked for three components: the pools are looked up once.
+		const ComponentPool<AgentRadius>* movers	= world.poolOf<AgentRadius>();
+		const ComponentPool<Packaged>*	  packed	= world.poolOf<Packaged>();
+		const ComponentPool<Rotation>*	  rotations = world.poolOf<Rotation>();
 		for (auto [entity, location, appearance] : world.view<Location, Appearance>()) {
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
-			if (world.hasComponent<AgentRadius>(entity) || world.hasComponent<Packaged>(entity)) {
+			if ((movers != nullptr && movers->has(entity)) || (packed != nullptr && packed->has(entity))) {
 				continue;
 			}
 			const DefSeen& seen = defOf(entity, appearance.defName, registry, registryMoved);
 			++defsStamped;
-			const Rotation* rotation = world.getComponent<Rotation>(entity);
+			const Rotation* rotation = rotations != nullptr ? rotations->get(entity) : nullptr;
 			const float		radians	 = rotation != nullptr ? rotation->radians : 0.0F;
 			if (seen.parts) {
 				const auto held = partsItems.find(entity);

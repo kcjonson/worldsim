@@ -134,6 +134,12 @@ public:
         return View<Components...>(registry);
     }
 
+    /// The pool of T, null before any entity has held one: a walk asking many entities for a T looks the pool up once.
+    template <typename T>
+    [[nodiscard]] const ComponentPool<T>* poolOf() const {
+        return registry.getPool<T>();
+    }
+
     /// How many entities hold a T.
     template <typename T>
     [[nodiscard]] std::size_t count() const {
