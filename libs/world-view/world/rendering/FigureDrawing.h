@@ -14,6 +14,10 @@
 // and its mesh is built the frame it sits down or its seat moves, never put off; at another detail level in the same
 // seat it waits its turn as a stander does.
 //
+// What a figure carries in both arms (section 4.11) is not in his mesh. It is drawn from its own asset as records of
+// its own, the sprites of the crate or the pile it is on the ground, between the two runs his mesh is cut into about
+// it, all at his depth key. His key holds the box the thing fills and nothing else of it.
+//
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
@@ -29,6 +33,7 @@
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
+#include <cedar/graphics/Rect.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
@@ -83,6 +88,12 @@ namespace worldview {
 		int32_t						   seatAcrossMillimeters = 0;
 		int32_t						   seatAlongMillimeters = 0;
 		uint8_t					 level = 0;
+		/// The box of what he carries in both arms (assets::FigureCarried), which places it and orders his parts about
+		/// it: all 0 for nothing. What the thing is does not enter the key, so two kinds that fill one box share a mesh.
+		int32_t carriedHalfWidthMillimeters = 0;
+		int32_t carriedHalfDepthMillimeters = 0;
+		int32_t carriedHalfHeightMillimeters = 0;
+		bool	carriedTurns = false;
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
 		bool					 operator==(const FigureKey&) const = default;
@@ -138,7 +149,7 @@ namespace worldview {
 		void beginFrame(const Frame& frame);
 
 		/// Appends the stream records of `entity` to `records` and answers how many: one, or one a slice for a figure
-		/// seated in an item. It is a creature whose def is the figure def `def`, doing what `pose` says: its
+		/// seated in an item, or for a figure carrying something his mesh's two runs with the thing's sprites between. It is a creature whose def is the figure def `def`, doing what `pose` says: its
 		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
 		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
 		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
@@ -180,8 +191,8 @@ namespace worldview {
 
 		/// The shape of `entity` as the last frame drew it (FigureMesh::outlineHulls), in view metres from its origin:
 		/// whether a point of the world is on it (inside one of the convex polygons, and for a figure seated in an
-		/// item not where a strip of the item is drawn over him), and their union in millimetres, which the selection
-		/// outline is. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
+		/// item not where a strip of the item is drawn over him; or on a sprite of what he carries), and their union
+		/// in millimetres, which the selection outline is: the outline is his own and leaves out what he carries. False and null for an entity the last frame drew no figure for. A shape costs a build of its own, so it is built
 		/// when first asked for at a key and kept while it is asked for.
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
@@ -234,6 +245,10 @@ namespace worldview {
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
+		struct CarriedSprite {
+			assets::EntitySprite sprite;
+			cedar::Rect			 bounds;
+		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
 			std::shared_ptr<const assets::PackedFigureMesh> mesh;
@@ -254,6 +269,12 @@ namespace worldview {
 			float			   seatY = 0.0F;
 			std::vector<float> sliceKeys;
 			bool									  inView = false;
+			/// What he carries this frame: its sprites about its own middle, as they lie before his turn, each with its
+			/// template's box, and whether they turn with him. `carriedDrawn` of them are in his records: between the two
+		/// runs of his mesh, or before it when he lies down with them set down.
+			std::vector<CarriedSprite> carried;
+			bool					   carriedTurns = false;
+			size_t					   carriedDrawn = 0;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
 		struct ClothKey {
@@ -300,6 +321,9 @@ namespace worldview {
 		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
+		/// The sprite of something `mine` carries where his mesh puts it: about the thing's middle, turned with him
+		/// when it turns. A figure lying down has it set down beside him.
+		[[nodiscard]] static assets::EntitySprite carriedSprite(const Held& mine, const CarriedSprite& carried);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 		/// The depth key of a slice of the figure `mine` is: just after its strip of the item, or for a slice before

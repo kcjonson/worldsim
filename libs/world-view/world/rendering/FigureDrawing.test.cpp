@@ -18,6 +18,7 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Posture.h>
@@ -60,6 +61,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
+			std::filesystem::copy(repo / "world" / "misc" / "Wood", temporary.path() / "Wood");
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
@@ -1079,4 +1081,53 @@ TEST_F(FigureDrawingTest, ASeatWithNoPartToSitOnIsRefused) {
 	EXPECT_FALSE(refused());
 	rewrite("Chair/Chair.xml", " on=\"seat\"", "");
 	EXPECT_TRUE(refused());
+}
+
+// An armful (4.11) is drawn by its carrier: the under run of his mesh, the pile's sprites, the over run, at one depth
+// key in that order. The mesh is cut for it the frame he picks it up and whole again the frame he puts it down, a
+// click on the pile is a click on him, and lying down with it still his it is on the ground under him.
+TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
+	frame();
+	ASSERT_EQ(render.getRenderData().size(), 1U);
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	const auto armful = [&](uint32_t quantity) {
+		auto* inventory = world.getComponent<ecs::Inventory>(colonist);
+		inventory->leftHand = ecs::ItemStack{"Wood", quantity};
+		inventory->rightHand = ecs::ItemStack{"Wood", quantity};
+	};
+	armful(1);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "built the frame he picked it up";
+	const auto& carrying = render.getRenderData();
+	ASSERT_EQ(carrying.size(), 3U);
+	EXPECT_EQ(carrying[0].figureSlice, assets::EntitySprite::kUnderCarried);
+	EXPECT_EQ(carrying[1].figureMesh, nullptr);
+	EXPECT_EQ(carrying[1].defName, "Wood");
+	EXPECT_EQ(carrying[2].figureSlice, assets::EntitySprite::kOverCarried);
+	EXPECT_EQ(carrying[0].figureMesh, carrying[2].figureMesh);
+	EXPECT_EQ(carrying[1].anchorY, carrying[0].anchorY);
+	EXPECT_EQ(carrying[2].anchorY, carrying[0].anchorY);
+	const assets::PackedFigureMesh* cut = carrying[0].figureMesh;
+	const glm::vec2					pile = carrying[1].position;
+	EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + pile)) << "the pile is him to a click";
+
+	world.getComponent<ecs::Inventory>(colonist)->leftHand.reset();
+	world.update(kFrameSeconds);
+	ASSERT_EQ(render.getRenderData().size(), 1U) << "one hand is not an armful";
+	EXPECT_EQ(render.getRenderData()[0].figureSlice, assets::EntitySprite::kWholeFigure);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "whole again the frame he put it down";
+
+	armful(1);
+	world.update(kFrameSeconds);
+	ASSERT_EQ(render.getRenderData().size(), 3U);
+	EXPECT_EQ(render.getRenderData()[0].figureMesh, cut) << "the mesh cut for that box was kept";
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+
+	asleepWhereHeStands();
+	world.update(kFrameSeconds);
+	const auto& asleep = render.getRenderData();
+	ASSERT_EQ(asleep.size(), 2U);
+	EXPECT_EQ(asleep[0].defName, "Wood") << "set down, under him";
+	EXPECT_EQ(asleep[1].figureSlice, assets::EntitySprite::kWholeFigure);
+	EXPECT_EQ(asleep[0].anchorY, asleep[1].anchorY);
 }

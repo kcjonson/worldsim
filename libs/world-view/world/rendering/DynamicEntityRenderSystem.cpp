@@ -104,7 +104,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         if (packaged != nullptr) {
             const bool pending = packaged->targetPosition.has_value();
-            // Skip entities that are being carried by a colonist
+            // One a colonist carries is drawn by its carrier, in his arms (FigureDrawing, skeleton-figures 4.11): the
+            // sim lifts it and gives it to him in one step, so it is never both here and there, nor neither.
             if (packaged->beingCarried && !pending) {
                 continue;
             }
