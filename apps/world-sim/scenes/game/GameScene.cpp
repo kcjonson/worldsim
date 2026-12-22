@@ -13,6 +13,7 @@
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
+#include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
@@ -241,9 +242,7 @@ namespace {
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 						if (m_controlledColonist == entityId) {
-							ai.releaseControl(entityId);
-							m_controlledColonist = 0;
-							m_moveMarkerTtl = 0.0F;
+							releaseControlledColonist();
 						} else {
 							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
 							// controls stays his.
@@ -667,9 +666,7 @@ namespace {
 					}
 					const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&sel);
 					if (colonistSel == nullptr || colonistSel->entityId != m_controlledColonist) {
-						ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
-						m_controlledColonist = 0;
-						m_moveMarkerTtl = 0.0F;
+						releaseControlledColonist();
 					}
 				}}
 			});
@@ -933,23 +930,7 @@ namespace {
 			}
 			if (event.type == Type::KeyDown && !event.repeat) {
 				if (event.key == sitka::Key::Escape) {
-					// The ui closes a dialog its focus is in; the dossier, opened from the world, has none. So
-					// the top menu, dialog or panel closes first, then the drawing tool or placement cancels,
-					// and with nothing left to close the pause menu opens.
-					if (dismissTopOverlay()) {
-						return true;
-					}
-					if (orderTool.active()) {
-						// Like the drawing tool's: the first Esc drops a drag under way, the next leaves the tool.
-						orderTool.escape();
-					} else if (m_drawingSystem->isActive()) {
-						wallDoubleClick.forget();
-						m_drawingSystem->cancel();
-					} else if (m_placementSystem->isActive()) {
-						m_placementSystem->cancel();
-					} else {
-						openPauseMenu();
-					}
+					handleEscape();
 					return true;
 				}
 				// Typing in a dialog's field sends its keys here too, so a modal dialog holds them off the world.
@@ -1658,8 +1639,51 @@ namespace {
 			gameUI->showPauseMenu();
 		}
 
-		// The topmost menu, dialog or panel, closed as the stack closes it: false when there is none.
-		bool dismissTopOverlay() {
+		void handleEscape() {
+			// The ui closes a dialog its focus is in; the dossier, opened from the world, has none, so it is closed here.
+			sitka::Component* const overlay = topOverlay();
+			switch (world_sim::escapeAction({
+				.overlayOpen = overlay != nullptr,
+				.orderToolActive = orderTool.active(),
+				.drawingToolActive = m_drawingSystem->isActive(),
+				.placementActive = m_placementSystem->isActive(),
+				.colonistControlled = m_controlledColonist != 0,
+				.somethingSelected = m_selectionSystem->hasSelection(),
+			})) {
+				case world_sim::EscapeAction::CloseOverlay:
+					ui().dismissOverlay(overlay->self());
+					break;
+				case world_sim::EscapeAction::OrderTool:
+					orderTool.escape();
+					break;
+				case world_sim::EscapeAction::DrawingTool:
+					wallDoubleClick.forget();
+					m_drawingSystem->cancel();
+					break;
+				case world_sim::EscapeAction::Placement:
+					m_placementSystem->cancel();
+					break;
+				case world_sim::EscapeAction::ReleaseControl:
+					releaseControlledColonist();
+					break;
+				case world_sim::EscapeAction::ClearSelection:
+					m_selectionSystem->clearSelection();
+					break;
+				case world_sim::EscapeAction::OpenPauseMenu:
+					openPauseMenu();
+					break;
+			}
+		}
+
+		/// Hands the controlled colonist back to his own decisions; his pending move order goes with it.
+		void releaseControlledColonist() {
+			ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
+			m_controlledColonist = 0;
+			m_moveMarkerTtl = 0.0F;
+		}
+
+		// The topmost menu, dialog or panel; null when there is none.
+		sitka::Component* topOverlay() {
 			const std::vector<sitka::ComponentId> open = ui().overlays();
 			for (auto it = open.rbegin(); it != open.rend(); ++it) {
 				sitka::Component* entry = ui().find(*it);
@@ -1667,10 +1691,9 @@ namespace {
 					entry->getOverlayKind() == sitka::OverlayKind::Tooltip) {
 					continue;
 				}
-				ui().dismissOverlay(entry->self());
-				return true;
+				return entry;
 			}
-			return false;
+			return nullptr;
 		}
 
 		/// Initialize ECS world with systems and spawn initial entities.

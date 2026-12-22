@@ -203,6 +203,7 @@ if(BUILD_TESTING)
         scenes/game/dev/WorkCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
+        scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingByHand.test.cpp
