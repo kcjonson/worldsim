@@ -3,7 +3,8 @@
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
 // key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one, and
-// the key says whose body it is, so two people never do. Builds are
+// the key says whose body it is, so two people never do. The key holds the posture a mood gives, so a
+// change of mood is a mesh of its own, built as any is while the figure draws the one it held. Builds are
 // capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
 // shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
 // none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
@@ -63,6 +64,8 @@ namespace worldview {
 		/// ecs::Worn), and 0 is the def's base body in its first outfit.
 		uint32_t person = 0;
 		const assets::ClipDef*	 clip = nullptr;
+		/// The stance its mood lays over the clip (ecs::Posture, which the sim settles); null for none, and for a figure lying down.
+		const assets::PostureDef* posture = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;
 		int32_t					 restTopMillimeters = 0;

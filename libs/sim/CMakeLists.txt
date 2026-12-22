@@ -6,6 +6,7 @@ add_library(sim
     ecs/systems/ThoughtSystem.cpp
     ecs/systems/ThoughtSourceSystem.cpp
     ecs/systems/MoodSystem.cpp
+    ecs/systems/PostureSystem.cpp
     ecs/systems/VisionSystem.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp
@@ -69,6 +70,7 @@ add_library(sim
     ecs/components/Traits.cpp
     ecs/figure/BodyRoll.cpp
     ecs/figure/WornRoll.cpp
+    ecs/figure/MoodPosture.cpp
     conditions/ColonistTerms.cpp
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp

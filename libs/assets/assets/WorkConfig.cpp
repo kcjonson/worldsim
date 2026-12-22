@@ -1,5 +1,6 @@
 #include "assets/WorkConfig.h"
 
+#include "assets/AssetRegistry.h"
 #include "assets/ConfigFiles.h"
 #include "assets/ConfigValidator.h"
 #include "assets/ConstructionRegistry.h"
@@ -7,10 +8,29 @@
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
 #include "assets/TerrainConfig.h"
+#include "assets/figure/FigureDef.h"
 
+#include <algorithm>
 #include <cassert>
+#include <iterator>
 
 namespace assets {
+
+	std::vector<std::string> postureBandProblems(std::string_view defName, const FigureDef& figure, const MoodConfig& mood) {
+		std::string known;
+		for (const MoodBand& band : mood.bands()) {
+			known += (known.empty() ? "" : ", ") + band.name;
+		}
+		std::vector<std::string> problems;
+		for (const PostureRuleDef& rule : figure.postureRules) {
+			if (!rule.band.empty() && std::ranges::find(mood.bands(), rule.band, &MoodBand::name) == mood.bands().end()) {
+				problems.push_back(
+					"[" + std::string(defName) + "] <postures>: <when band=\"" + rule.band + "\"> names no mood band (" + known + "), so it never matches"
+				);
+			}
+		}
+		return problems;
+	}
 
 	std::vector<std::string> loadWorkConfig(const std::filesystem::path& configRoot, const CreatureConfigFiles& human) {
 		assert(human.errors.empty() && "loadWorkConfig takes a human folder with no errors; its errors are the load's");
@@ -72,6 +92,19 @@ namespace assets {
 		const std::filesystem::path mood = configFileName(human.mood.front(), human.folder);
 		if (!MoodConfig::Get().loadFromFile(human.folder, mood)) {
 			return loadFailure(mood, MoodConfig::Get().problems());
+		}
+
+		// A figure's posture table names mood bands, and the bands are only now known.
+		std::vector<std::string> postureProblems;
+		std::vector<std::string> definitionNames = AssetRegistry::Get().getDefinitionNames();
+		std::ranges::sort(definitionNames);
+		for (const std::string& name : definitionNames) {
+			if (const AssetDefinition* def = AssetRegistry::Get().getDefinition(name); def != nullptr && def->figure != nullptr) {
+				std::ranges::move(postureBandProblems(name, *def->figure, MoodConfig::Get()), std::back_inserter(postureProblems));
+			}
+		}
+		if (!postureProblems.empty()) {
+			return postureProblems;
 		}
 
 		const std::filesystem::path memory = configFileName(human.memory.front(), human.folder);

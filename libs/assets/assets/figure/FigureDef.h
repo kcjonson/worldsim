@@ -281,6 +281,9 @@ namespace assets {
 
 	enum class ClipHands : uint8_t { Free, Pinned };
 
+	/// The clip every figure has: the pose of a figure doing nothing, and the one a posture's limb drives are laid over.
+	inline constexpr std::string_view kStandClip = "stand";
+
 	struct ClipDef {
 		std::string name;
 		float		period = 0.0F; ///< seconds a cycle; 0 for a clip paced by distance
@@ -292,10 +295,30 @@ namespace assets {
 		std::vector<ClipDrive> drives;
 	};
 
+	/// A mood's stance (section 4.10): drives laid over whatever clip plays, each replacing the clip's own value on
+	/// its channel. The trunk, head, and shoulder drives hold over every clip; a limb's only while the figure stands.
+	struct PostureDef {
+		std::string			   name;
+		std::string			   expression; ///< the face that goes with it; empty for the clip's own or content
+		std::vector<ClipDrive> drives;
+	};
+
+	/// One row of a figure's <postures> table: what the sim has to say of a creature for the row to match, and the
+	/// posture it then holds. An unset condition matches anything; the first row that matches wins.
+	struct PostureRuleDef {
+		std::optional<bool> asleep;
+		std::optional<bool> episode;
+		std::string			band;	 ///< a mood band's name; empty for any
+		std::string			posture; ///< empty for none: the clip alone
+	};
+
 	// ─── Face (section 4.6) ──────────────────────────────────────────────────────────────────────────────
 
-	enum class EyeShape : uint8_t { Open, Closed };
-	enum class MouthShape : uint8_t { Smile, Small };
+	enum class EyeShape : uint8_t { Open, Closed, Happy, Lidded, Angry, Shut };
+	/// As <expression eye> writes them, in the enum's order.
+	inline constexpr std::array<std::string_view, 6> kEyeShapeNames = {"open", "closed", "happy", "lidded", "angry", "shut"};
+	enum class MouthShape : uint8_t { Smile, Small, Open, Flat, Frown, Grimace };
+	inline constexpr std::array<std::string_view, 6> kMouthShapeNames = {"smile", "small", "open", "flat", "frown", "grimace"};
 
 	struct ExpressionDef {
 		std::string			 name;
@@ -618,6 +641,9 @@ namespace assets {
 		SkeletonDef			   skeleton;
 		BodyDef				   body;
 		std::vector<ClipDef>   clips;
+		std::vector<PostureDef> postures; ///< the clips file's <posture>s
+		/// The def's <postures> table; empty for a figure that holds none.
+		std::vector<PostureRuleDef> postureRules;
 		FaceDef				   face;
 		HairDef				   hair;
 		float				   shade = 1.0F; ///< a lofted part's shaded tone, of its colour
@@ -626,6 +652,14 @@ namespace assets {
 
 		[[nodiscard]] const ClipDef* clip(std::string_view name) const {
 			for (const ClipDef& candidate : clips) {
+				if (candidate.name == name) {
+					return &candidate;
+				}
+			}
+			return nullptr;
+		}
+		[[nodiscard]] const PostureDef* posture(std::string_view name) const {
+			for (const PostureDef& candidate : postures) {
 				if (candidate.name == name) {
 					return &candidate;
 				}

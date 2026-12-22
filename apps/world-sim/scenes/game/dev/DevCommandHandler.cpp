@@ -49,6 +49,7 @@
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Posture.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
@@ -215,6 +216,8 @@ namespace world_sim {
 		verb("need", &DevCommandHandler::devNeed);
 		verb("attribute", &DevCommandHandler::devAttribute);
 		verb("wear", &DevCommandHandler::devWear);
+		verb("mood", &DevCommandHandler::devMood);
+		verb("posture", &DevCommandHandler::devPosture);
 		verb("time", &DevCommandHandler::devTime);
 		verb("teleport", &DevCommandHandler::devTeleport);
 		verb("select", &DevCommandHandler::devSelect);
@@ -944,6 +947,52 @@ namespace world_sim {
 		}
 		LOG_INFO(Game, "[DevAPI] wear: %s on #%llu", name.c_str(), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", name + " outfit put on", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devMood(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		auto*				mood = m_ctx.world->getComponent<ecs::Mood>(id);
+		if (mood == nullptr) {
+			return refuse("mood: no colonist with a mood #" + param(cmd, "colonist"));
+		}
+		char*			  end = nullptr;
+		const std::string text = param(cmd, "value");
+		const float		  value = std::strtof(text.c_str(), &end);
+		if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || value < 0.0F || value > ecs::kFullMood) {
+			return refuse("mood: value '" + text + "' is not a number from 0 to 100");
+		}
+		mood->value = value;
+		LOG_INFO(Game, "[DevAPI] mood: %.1f on #%llu", static_cast<double>(value), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Mood set", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devPosture(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		// PostureSystem gives every creature with a mood its Posture at its first tick.
+		auto* posture = m_ctx.world->getComponent<ecs::Colonist>(id) != nullptr ? m_ctx.world->getComponent<ecs::Posture>(id) : nullptr;
+		if (posture == nullptr) {
+			return refuse("posture: no colonist with a posture #" + param(cmd, "colonist"));
+		}
+		const assets::AssetDefinition* human = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
+		if (human == nullptr || human->figure == nullptr) {
+			return refuse("posture: the human is no figure, so it holds no posture");
+		}
+		const std::string name = param(cmd, "posture");
+		if (name == "mood") {
+			posture->forced.reset();
+		} else if (human->figure->posture(name) != nullptr) {
+			posture->forced = name;
+		} else {
+			std::string known = "mood";
+			for (const assets::PostureDef& candidate : human->figure->postures) {
+				known += ", " + candidate.name;
+			}
+			return refuse("posture: no posture '" + name + "' (" + known + ")");
+		}
+		LOG_INFO(Game, "[DevAPI] posture: %s on #%llu", name.c_str(), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Posture set", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -2383,6 +2432,11 @@ namespace world_sim {
 					out << "]}";
 				}
 				out << "]";
+			}
+			// The stance PostureSystem settled for him at the last tick.
+			if (const auto* posture = m_ctx.world->getComponent<ecs::Posture>(entity)) {
+				out << ",\"posture\":" << (posture->name.empty() ? std::string("null") : "\"" + jsonEscape(posture->name) + "\"")
+					<< ",\"postureForced\":" << (posture->forced.has_value() ? "true" : "false");
 			}
 			if (const auto* thoughts = m_ctx.world->getComponent<ecs::Thoughts>(entity)) {
 				serializeThoughts(out, *thoughts);
