@@ -23,12 +23,12 @@ namespace world_sim {
 			uint32_t		  group = 0;
 		};
 
-		// A forest stand: `columns` x `rows` trees `spacing` metres apart from (east, south), every other one waiting.
-		std::vector<Placed> stand(const world::test::TestPoints& at, double east, double south, int columns, int rows, double spacing) {
+		// A forest stand: `columns` x `rows` trees `spacing` metres apart from (east, north), every other one waiting.
+		std::vector<Placed> stand(const world::test::TestPoints& at, double east, double north, int columns, int rows, double spacing) {
 			std::vector<Placed> trees;
 			for (int column = 0; column < columns; ++column) {
 				for (int row = 0; row < rows; ++row) {
-					trees.push_back({at(east + column * spacing, south + row * spacing), (column + row) % 2 == 0 ? 0U : 1U});
+					trees.push_back({at(east + column * spacing, north + row * spacing), (column + row) % 2 == 0 ? 0U : 1U});
 				}
 			}
 			return trees;

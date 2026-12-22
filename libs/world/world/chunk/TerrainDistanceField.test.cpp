@@ -452,7 +452,7 @@ TEST(TerrainDistanceFieldTest, StraightChannelThalwegRatioFrameAndProfile) {
 			}
 		}
 	}
-	// The texel just south of the bank at x = 200.5 m reads the vertex (200, 302.5) or (201, 302.5).
+	// The texel just north of the bank at x = 200.5 m reads the vertex (200, 302.5) or (201, 302.5).
 	const ByteTexel	   bank = f.shoreProfileTexel(200, 303);
 	const ShoreProfile a	= profileFromPosition({mm(200.0), mm(302.5)});
 	const ShoreProfile b	= profileFromPosition({mm(201.0), mm(302.5)});

@@ -28,11 +28,11 @@ namespace ecs {
 
 		struct Thing {
 			std::int64_t eastMillimeters;
-			std::int64_t southMillimeters;
+			std::int64_t northMillimeters;
 			std::uint32_t defNameId;
 		};
 
-		// Around the origin, a chunk's north-west corner: either side of both its axes, on and beside cell edges, and two
+		// Around the origin, a chunk's south-west corner: either side of both its axes, on and beside cell edges, and two
 		// definitions at one spot. Most are closer than a float's step 3,000 km out.
 		const std::vector<Thing> kThings{
 			{-50, 0, 1},  {50, 0, 1},	 {0, -50, 1},  {0, 50, 1},	 {-1, -1, 1},	{0, 0, 1},	 {99, 99, 1},	 {100, 0, 1},
@@ -45,11 +45,11 @@ namespace ecs {
 
 		bool shareACell(const Thing& first, const Thing& second) {
 			return floorDecimeters(first.eastMillimeters) == floorDecimeters(second.eastMillimeters) &&
-				   floorDecimeters(first.southMillimeters) == floorDecimeters(second.southMillimeters) && first.defNameId == second.defNameId;
+				   floorDecimeters(first.northMillimeters) == floorDecimeters(second.northMillimeters) && first.defNameId == second.defNameId;
 		}
 
 		world::WorldPoint pointOf(const world::test::TestPoints& at, const Thing& thing) {
-			return at(static_cast<double>(thing.eastMillimeters) / 1000.0, static_cast<double>(thing.southMillimeters) / 1000.0);
+			return at(static_cast<double>(thing.eastMillimeters) / 1000.0, static_cast<double>(thing.northMillimeters) / 1000.0);
 		}
 
 		struct Trace {
@@ -113,9 +113,9 @@ namespace ecs {
 		EXPECT_TRUE(base.knownAfterForgetting[1]) << "a thing 10 cm east of a forgotten one is still known";
 		EXPECT_FALSE(base.knownAfterForgetting[15]) << "forgetting one forgets the other in its cell";
 
-		expectSame("Earth-sized main sheet, north-west of the sheet's zero", {world::Sheet::Main, -1, -1}, base);
+		expectSame("Earth-sized main sheet, south-west of the sheet's zero", {world::Sheet::Main, -1, -1}, base);
 		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998}, base);
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998}, base);
 		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};

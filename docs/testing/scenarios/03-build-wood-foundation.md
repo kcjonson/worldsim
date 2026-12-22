@@ -23,16 +23,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands east of the river, across it from the site. Put Bob on open ground beside the site (`<BOB_ID>` is `colonists[0].id`):
+The crew lands north of the river. Put Bob on open ground beside the site (`<BOB_ID>` is `colonists[0].id`):
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=-10,-36"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=-12,-36"
 ```
 
 Choose a ~3x3 area near him with at least one or two trees and a berry bush
-(`Flora_BerryBush`) standing on it: at the Quick Start landing (-15, -37) to (-12, -34) holds two trees
-(`/api/dev/flora?rect=-15,-37,-12,-34` reads `"trees":2`), and
-`spawn?def=Flora_BerryBush&at=-13.5,-34.5` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
+(`Flora_BerryBush`) standing on it: at the Quick Start landing (-16.8, -40.9) to (-13.8, -37.9) holds three maples
+(`/api/dev/flora?rect=-16.8,-40.9,-13.8,-37.9` reads `"trees":3`), and
+`spawn?def=Flora_BerryBush&at=-15.3,-38.4` adds the bush. A tree or bush placed with `/api/dev/spawn` blocks the footprint and is cleared the same way
 as world-generated ones. Note the corner coordinates as `FX0,FY0` and `FX1,FY1`.
 
 Blueprint the foundation (built=0 queues the colonist to build it):
@@ -124,9 +124,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    Screenshot the built foundation: it sits on bare ground, with no bush, grass tuft or stone
    drawn on it.
 
-8. Blueprint an L-shaped foundation beside the first (six points: an 8 m square with its south-east
+8. Blueprint an L-shaped foundation beside the first (six points: an 8 m square with its north-east
    quarter cut away, `pts=X,Y;X+8,Y;X+8,Y+4;X+4,Y+4;X+4,Y+8;X,Y+8`), placed so a tree stands in the
-   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=-19, Y=-30 puts two maples at about (-13, -24) in the notch, and four trees on the floor). Bob does not clear the notch's tree (no "Clearing ...
+   notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=-19.3, Y=-33.2 puts a maple at about (-13.1, -27.2) in the notch, and three trees on the floor). Bob does not clear the notch's tree (no "Clearing ...
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
    for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn sits
    just outside the floor once building starts; one lying in the notch has not moved.
@@ -139,7 +139,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 The drawing steps expect the Drawing Settings at their defaults, which a launch with `--no-settings` gives: every helper on, Round lengths on, Show key guide while drawing on, and the Rectangle tool opening from Build > Foundation. A launch without it starts from whatever was saved.
 
-Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground east of the river, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
+Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground east of the creek, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
 
 12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
@@ -271,10 +271,10 @@ value at the time of freeze. Cross-check against the harvest-reachability regres
 
 ## Notes
 
-The crew lands east of the river, which blocks movement, and the footprints are across it; the teleport in Setup puts Bob beside the site. Steps 12 to 61 only draw, so they need no crew.
+The crew lands north of the river, which blocks movement, and the footprints are on the same bank a few metres from the landing; the teleport in Setup puts Bob beside the site. Steps 12 to 61 only draw, so they need no crew.
 
 Wood floors take 540 work a m2, 50 game minutes a m2 for Bob (Construction 1, 10.8 work a game
-minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's two
+minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's three
 trees take about a real minute to clear and its 9 m2 floor 45 s more after the Wood is in; step 8's
 48 m2 L takes 40 game hours of building, about 4 real minutes, and step 10's teardown as long again.
 

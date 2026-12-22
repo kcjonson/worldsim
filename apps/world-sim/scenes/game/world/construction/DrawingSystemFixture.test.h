@@ -30,7 +30,7 @@ namespace world_sim::testing {
 		return world::Frame::at(world::WorldPoint{});
 	}
 
-	// A place the drawing snapshot holds (metres in its frame), as metres east and south of the landing.
+	// A place the drawing snapshot holds (metres in its frame), as metres east and north of the landing.
 	inline glm::vec2 landingMeters(const world_sim::DrawingSnapshot& shot, cedar::Vec2 frameMeters) {
 		return world::offset(world::WorldPoint{}, shot.frame.point(frameMeters));
 	}

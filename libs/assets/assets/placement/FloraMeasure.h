@@ -130,7 +130,7 @@ namespace assets {
 	// one, else of its per-harvest amount; 0 when it does not yield Wood.
 	[[nodiscard]] double woodPerTree(const AssetDefinition& def);
 
-	// Measures `entities` over `rect`, whose metres, and `loadedAreas`', are east and south of `origin`.
+	// Measures `entities` over `rect`, whose metres, and `loadedAreas`', are east and north of `origin`.
 	// `loadedAreas` are the disjoint squares placement
 	// holds data for (loaded chunks); only their overlap with the rect is measured.
 	// Entities that are not tall occluders are skipped. A tall occluder is counted when
@@ -149,7 +149,7 @@ namespace assets {
 		const CrownLookup&									   crowns
 	);
 
-	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` (metres east and south of
+	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` (metres east and north of
 	// `origin`, as the sightings' positions are) first,
 	// at most `limit`. With `defName` set, only trees of that def. A tree is what measureFlora
 	// counts as one.

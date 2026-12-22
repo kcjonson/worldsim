@@ -15,15 +15,15 @@ namespace world {
 
 		constexpr double kEarthRadiusMeters = 6.371e6;
 
-		// The main sheet's zero is latitude 0, longitude 0, +x is east and +y south, as the chunks sample the planet.
-		TEST(PlanetLocatorTest, TheSheetsZeroIsTheEquatorAtTheSeamAndYIsSouth) {
+		// The main sheet's zero is latitude 0, longitude 0, +x is east and +y north, as the chunks sample the planet.
+		TEST(PlanetLocatorTest, TheSheetsZeroIsTheEquatorAtTheSeamAndYIsNorth) {
 			const WorldGrid::Scope grid{test::earthSheet()};
 			const PlanetLocator	   locator(WorldGrid::active().sheetMapping(kEarthRadiusMeters));
 			const worldgen::LatLon origin = locator.latLonAt(WorldPoint{});
 			EXPECT_DOUBLE_EQ(origin.latDeg, 0.0);
 			EXPECT_DOUBLE_EQ(origin.lonDeg, 0.0);
 
-			const worldgen::LatLon northEast = locator.latLonAt(WorldPoint{} + glm::dvec2(1000.0, -1000.0));
+			const worldgen::LatLon northEast = locator.latLonAt(WorldPoint{} + glm::dvec2(1000.0, 1000.0));
 			EXPECT_GT(northEast.latDeg, 0.0);
 			EXPECT_GT(northEast.lonDeg, 0.0);
 		}

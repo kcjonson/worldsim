@@ -383,7 +383,7 @@ namespace {
 		}
 
 		// Chunk (0, 0) and the eight round it, all land, generated once for every test: a mover's
-		// limit near the origin reaches into the chunks west and north of it.
+		// limit near the origin reaches into the chunks west and south of it.
 		static world::ChunkManager* landChunk() {
 			static const std::unique_ptr<world::ChunkManager> chunks = [] {
 				auto c = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));

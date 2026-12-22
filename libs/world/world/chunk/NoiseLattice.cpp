@@ -31,7 +31,7 @@ namespace world {
 		const int64_t	  origin = static_cast<int64_t>(east ? args.chunk.column() : args.chunk.row()) * kPerChunk +
 								   (east ? args.offsetX : args.offsetY) * kPerMeter + fromMeters(static_cast<double>(args.phaseM));
 		const auto		  axisAt = [&](int64_t place) { return east ? lattice.column(place) : lattice.row(place); };
-		const float		  inverse = 1.0F / static_cast<float>(east ? lattice.cellMetersEast() : lattice.cellMetersSouth());
+		const float		  inverse = 1.0F / static_cast<float>(east ? lattice.cellMetersEast() : lattice.cellMetersNorth());
 		std::vector<Axis> axis(static_cast<size_t>(args.side));
 		firstCell = axisAt(origin).cell;
 		for (int32_t t = 0; t < args.side; ++t) {

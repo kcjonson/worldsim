@@ -4,7 +4,7 @@
 //
 // One chunk's placed entities, each stored as where it stands in that chunk (ChunkOffset), filed in square cells of the
 // chunk's own frame. The chunk is the index's key in whatever holds it, so the index itself knows no sheet, no grid, and
-// no world point (docs/technical/world-coordinates.md section 5): every query is in metres from the chunk's north-west
+// no world point (docs/technical/world-coordinates.md section 5): every query is in metres from the chunk's south-west
 // corner, and a reader with a world point takes it into the chunk's frame first (metersInChunk).
 //
 // Key Operations:
@@ -41,12 +41,12 @@
 
 namespace assets {
 
-	/// Where a placed entity stands in its chunk: whole micrometres east and south of the chunk's north-west corner, each
+	/// Where a placed entity stands in its chunk: whole micrometres east and north of the chunk's south-west corner, each
 	/// in [0, 512 m). Eight bytes; the chunk is the key of the index that holds it.
 	class ChunkOffset {
 	  public:
 
-		/// The spot `metersInChunk` east and south of the corner, taken to the nanometre as a world point takes it and
+		/// The spot `metersInChunk` east and north of the corner, taken to the nanometre as a world point takes it and
 		/// floored to the micrometre. None when the spot is outside the chunk on either axis.
 		[[nodiscard]] static std::optional<ChunkOffset> fromMeters(glm::dvec2 metersInChunk);
 
@@ -65,7 +65,7 @@ namespace assets {
 	};
 	static_assert(sizeof(ChunkOffset) == 8);
 
-	/// Metres from `chunk`'s north-west corner to `point`, the short way round `grid`: a world point in the chunk's
+	/// Metres from `chunk`'s south-west corner to `point`, the short way round `grid`: a world point in the chunk's
 	/// frame, for a query of the chunk's index. Outside [0, 512) on an axis when the point is not in the chunk.
 	[[nodiscard]] glm::dvec2 metersInChunk(const world::WorldGrid& grid, world::ChunkCoordinate chunk, world::WorldPoint point);
 
@@ -77,7 +77,7 @@ namespace assets {
 		float		scale = 1.0F;		// Scale factor
 		glm::vec4	colorTint{1.0F, 1.0F, 1.0F, 1.0F}; // RGBA color tint
 
-		// 2.5D depth key, as metres south of the point: where the mesh's bottom-most ground contact is drawn
+		// 2.5D depth key, as metres north of the point: where the mesh's bottom-most ground contact is drawn
 		// (computeAnchorY from 0). A drawn copy's key is its y in the frame it is drawn in plus this. Computed
 		// once at placement (PlacementExecutor) so WorldDepthGather reads it instead of re-deriving it per frame.
 		float anchorRise = 0.0F;
@@ -187,7 +187,7 @@ namespace assets {
 		/// `center`, edge included.
 		[[nodiscard]] bool hasNearbyGroup(glm::dvec2 center, float radius, const std::unordered_set<std::string>& defNames) const;
 
-		/// The entities in the box with low corner `low` and `size` metres east and south, edges included, in the
+		/// The entities in the box with low corner `low` and `size` metres east and north, edges included, in the
 		/// same order.
 		[[nodiscard]] std::vector<const PlacedEntity*> queryBox(glm::dvec2 low, glm::vec2 size) const;
 

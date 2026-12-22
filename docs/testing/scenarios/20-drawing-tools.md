@@ -30,7 +30,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=camera"
 
 Every helper starts on; the steps up to 44 assume them off. Open the top bar's Menu, then Settings, pick Basic (`settings` reads every helper false), then Back and Resume.
 
-Every point below is a world point (x, y in meters) on dry ground: up to step 120 east of the river, and from step 121 on west of it, north of the creek (steps 285 to 288 south of the creek). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
+Every point below is a world point (x, y in meters) on dry ground: up to step 120 south of the river and east of the creek, and from step 121 on north of the river by the crew (steps 285 to 288 south of its western reach). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
 
 ---
 
@@ -56,7 +56,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
     - The strip reads "Modify foundation (wood)" with the Add and Subtract cards, Add picked, and no Rectangle, Freeform, or material cards.
     - The key guide lists six rows: "Click the edge, points outside, the edge again: Add", "Ctrl: Hold to subtract (points inside)", "Backspace: Undo a point", "Esc / Right-click: Cancel the edit", "Esc again: Stop modifying" and "Alt: Hold to turn snapping off".
 16. Move the pointer out of the window and back: `followingPointer` is false with `pointer` null, then true.
-17. Click (43, 10), on the foundation's north edge, and leave the pointer on it: no red reason beside the cursor, `status.hint` is "Ctrl to subtract" and `verdict.proposed` is false. Press Backspace.
+17. Click (43, 10), on the foundation's south edge, and leave the pointer on it: no red reason beside the cursor, `status.hint` is "Ctrl to subtract" and `verdict.proposed` is false. Press Backspace.
 18. Press `?` (inject `char,63`): `keyGuide.collapsed` is true and the guide is a "Keys ?" chip. Press Esc once: `tool` is `none`.
 19. Open the top bar's Menu, then pick Settings: the Settings screen replaces the game view, with the Drawing Settings section on it, and the game clock stays stopped.
 20. Switch Align to existing buildings on and Round lengths off: the two switches read on and off.
@@ -75,7 +75,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 33. Person only: pick Build, Foundation, then Freeform, click a point, hold Alt and move the pointer: the point goes where the pointer is, with no guide and no rounding.
 34. Person only: make a built foundation (`/api/dev/foundation?pts=52,6;56,6;56,9;52,9&material=Wood&built=1`), pick Rectangle in the picker, hold Alt and move the pointer within 0.3 m of its corner (52, 6): the corner lands on the raw pointer, not the foundation's corner, and no ring shows.
 35. Person only: pick Wall, hold Ctrl and click the near edge of a foundation: a wall is queued along the whole edge. Then press Esc until the tool closes.
-36. Press Esc until `tool` is `none`. Turn reveal on (`/api/dev/reveal?on=1`), make a built foundation on clear ground (`/api/dev/foundation?pts=19,8;32,8;32,18;19,18&material=Wood&built=1`) and read its id from `?what=construction` (`foundations[0].id`, FOUND_ID), then a wall blueprint on it (`/api/dev/walls?pts=20,10;30,10&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`): `?what=construction` lists the wall `Blueprint`. Note its `id` (WALL_ID) and `entity` (WALL_ENTITY).
+36. Press Esc until `tool` is `none`. Turn reveal on (`/api/dev/reveal?on=1`), make a built foundation on clear ground (`/api/dev/foundation?pts=18,8;32,8;32,18;18,18&material=Wood&built=1`) and read its id from `?what=construction` (`foundations[0].id`, FOUND_ID), then a wall blueprint on it (`/api/dev/walls?pts=20,10;30,10&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`): `?what=construction` lists the wall `Blueprint`. Note its `id` (WALL_ID) and `entity` (WALL_ENTITY).
 37. Pick Build, then Door, and move the pointer onto the wall at (24, 10) (send two moves, the first only wakes the pointer): `status.hint` is "Click a wall to place", `opening.snap.wall` is WALL_ID, and the door ghost shows on the blueprint wall.
 38. Click: a "Door blueprint" toast shows, `?what=construction` lists one opening `Blueprint` on that wall (note its `entity`, DOOR_ENTITY), and the wall's ghost band has a gap at the door.
 39. Pick Build, then Window, and click the wall 3 m along from the door toward larger x: a second opening, `Window` (note its `x`, WINDOW_X, and its `entity`, WINDOW_ENTITY), `Blueprint` on the same wall. `/api/ui/lint` reads `"count":0`.
@@ -90,7 +90,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `foundationRectangle` and `settings.foundationTool` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `foundationRectangle`. Pick Freeform in the strip's picker: `settings.foundationTool` is `Freeform`.
 49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `foundationFreeform` with `status.pointCount` 2, and `settings.foundationTool` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is still `foundationFreeform`. Press Esc again, then pick Build, Foundation: `tool` is `foundationRectangle`. Press Esc until `tool` is `none`.
 50. Open the Menu, then Settings, pick Freeform with helpers, Back, then Resume. Pick Build, Foundation (Freeform opens, the preset's tool), click (40, 10) and (46, 10), then move to (49.1, 6.9): `snap.kind` is `Angle`, with an `AngleStep` guide from (46, 10), and `snap.segmentLengthMeters` is 4.500 (the 0.5 m step at the default zoom). Press Esc until `tool` is `none`.
-51. Pick Build, then Wall, and click (20, 15.5), (28, 15.5) and (28, 17) on step 36's foundation, south of step 43's walls and clear of the guide through its end at x = MID, then move the pointer to (22, 17) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (20, 15.5) to (28, 15.5) and (28, 15.5) to (28, 17), and none to (22, 17).
+51. Pick Build, then Wall, and click (20, 15.5), (28, 15.5) and (28, 17) on step 36's foundation, north of step 43's walls and clear of the guide through its end at x = MID, then move the pointer to (22, 17) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (20, 15.5) to (28, 15.5) and (28, 15.5) to (28, 17), and none to (22, 17).
 52. Pick Build, then Wall, click (20, 17), move to (24, 17) and right-click: `tool` is `none` and no wall is added.
 53. Pick Build, then Wall, and right-click open ground: `tool` is `none`.
 54. Pick Build, then Foundation (Freeform opens), then Rectangle in the strip's picker, and move to (36.37, 22.21): `snap.kind` is `None` and `snap.point` is (36.37, 22.21), where the pointer is. Click, then move to (40.41, 25.24): `snap.kind` is `Rounded`, `snap.point` is (40.37, 25.21), and `rectangle.sizeLabel` is "4 m x 3 m". Press Esc: `rectangle.firstCorner` is null.
@@ -107,9 +107,9 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 65. Click: a toast reads "Foundation reshaped: area added", BLUE_ID reads `"area":60`, `tool` is still `foundationModify` and `status.pointCount` 0.
 66. Pick the strip's Subtract card (`config_strip_modify_Subtract`): `modify.subtract` and `status.subtractToggle` read true.
 67. Click (40, 32), on the west edge, then (42, 32).
-68. Move to (42, 30), on the north edge: the chain, its points, and the piece show in the subtract colour, `status.areaSquareMeters` is 56.000 and `status.areaDeltaSquareMeters` -4.000.
+68. Move to (42, 30), on the south edge: the chain, its points, and the piece show in the subtract colour, `status.areaSquareMeters` is 56.000 and `status.areaDeltaSquareMeters` -4.000.
 69. Click: a toast reads "Foundation reshaped: area removed" and BLUE_ID reads `"area":56`.
-70. Click (44, 36), on the south edge, then (44, 39) and (46, 39).
+70. Click (44, 36), on the north edge, then (44, 39) and (46, 39).
 71. Move to (46, 36): `verdict.valid` is false and the reason beside the pointer reads "must attach to the foundation from inside".
 72. Click: the same words toast and `status.pointCount` stays 3.
 73. Press Esc: `status.pointCount` is 0.
@@ -117,21 +117,21 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 75. Click (44, 36), (44, 39) and (46, 39), then move to (44, 36), the first point: there is no halo, `verdict.valid` is false and the reason reads "must attach to the foundation at two points".
 76. Click: `status.pointCount` stays 3 and BLUE_ID still reads `"area":56`. Press Esc.
 77. Click (44, 36) and (44, 38), then move to (42, 34), inside: `verdict.valid` is false and `status.hint` reads "crosses the foundation's edge". Press Esc.
-    - Still on Add, click (44, 36), on the south edge, then (44, 34), inside, and move to (40, 34), on the west edge: `verdict.valid` is false, and "hold Ctrl to cut" shows beside the pointer and in the strip (`status.hint`).
+    - Still on Add, click (44, 36), on the north edge, then (44, 34), inside, and move to (40, 34), on the west edge: `verdict.valid` is false, and "hold Ctrl to cut" shows beside the pointer and in the strip (`status.hint`).
     - Click: a toast reads "Can't modify foundation: hold Ctrl to cut", `status.pointCount` stays 2 and BLUE_ID still reads `"area":56`. Press Esc.
-78. Click (44, 30) on the north edge, then (44, 27), (37, 27), (37, 39), (54, 39), (54, 27) and (45, 27), round the whole foundation, then move to (45, 30): the reason reads "must attach to the foundation at two points" (the addition would wrap around the foundation). Press Esc.
+78. Click (44, 30) on the south edge, then (44, 27), (37, 27), (37, 39), (54, 39), (54, 27) and (45, 27), round the whole foundation, then move to (45, 30): the reason reads "must attach to the foundation at two points" (the addition would wrap around the foundation). Press Esc.
 79. Zoom in (`control?action=camera&x=48&y=36&zoom=8`), where the corner catch alone is 0.25 m, and read `?what=camera` until `zoom` reads 8.000 and `center` (48, 36), since the pixel for the next move comes from it. Move to (48, 35.7), on the east edge 0.3 m from the corner (48, 36): `snap.point` is (48, 36), the corner. Zoom back (`control?action=camera&x=44&y=36&zoom=3`).
-80. Pick the Subtract card, then click (46, 30) on the north edge, (46, 33), then (46, 36) on the south edge, a cut straight across through a middle point: a toast reads "Foundation reshaped: area removed", and BLUE_ID's `corners` hold (46, 30) and (46, 36) but not (46, 33).
-81. Press Esc: `tool` is `none` and the panel still shows the foundation.
+80. Pick the Subtract card, then click (46, 30) on the south edge, (46, 33), then (46, 36) on the north edge, a cut straight across through a middle point: a toast reads "Foundation reshaped: area removed", and BLUE_ID's `corners` hold (46, 30) and (46, 36) but not (46, 33).
+81. Press Esc twice: `tool` is `none` and the panel still shows the foundation.
 82. Make a built foundation (`/api/dev/foundation?pts=40,40;46,40;46,46;40,46&material=Wood&built=1`), note its id, BUILT_ID, and its `corners` (four).
 83. Click it at (43, 43) and pick Modify.
 84. Click (46, 41), (49, 41) and (49, 45), then (46, 45): a toast reads "Extension placed", `?what=construction` lists a new foundation blueprint with `"area":12` that merges into BUILT_ID, and BUILT_ID's `corners` are still its four.
-85. Press Esc, click the extension at (47.5, 43) and pick Cancel: the extension goes, and BUILT_ID's `corners` are still its four.
+85. Press Esc twice, click the extension at (47.5, 43) and pick Cancel: the extension goes, and BUILT_ID's `corners` are still its four.
 86. Click BUILT_ID at (43, 43), pick Modify, and draw the extension of step 84 again: "Extension placed". Complete it (`/api/dev/complete?id=<its entity>`): `?what=construction` no longer lists it, and BUILT_ID reads `"area":48` with eight corners.
-87. Pick the Subtract card and move to (43, 40), on BUILT_ID's north edge: `verdict.valid` is true, a cut on a built floor starts there ([scenario 30](./30-cut-a-built-foundation.md) carries it through).
+87. Pick the Subtract card and move to (43, 40), on BUILT_ID's south edge: `verdict.valid` is true, a cut on a built floor starts there ([scenario 30](./30-cut-a-built-foundation.md) carries it through).
 88. Press Esc until `tool` is `none`.
 89. Person only: select BLUE_ID, pick Modify, hold Ctrl, and click (40, 34) on the west edge and (42, 34).
-90. Person only: still holding Ctrl, move to (42, 36) on the south edge: the chain and the piece show in the subtract colour.
+90. Person only: still holding Ctrl, move to (42, 36) on the north edge: the chain and the piece show in the subtract colour.
 91. Person only: release Ctrl with the mouse still: they turn blueprint blue and the reason reads "hold Ctrl to cut". Click: the same words toast and nothing is cut.
 92. Person only: hold Ctrl again and click: "Foundation reshaped: area removed". Press Esc twice.
 93. Make a foundation blueprint (`/api/dev/foundation?pts=40,50;48,50;48,58;40,58&material=Wood`): it reads `"area":64`. Note its id, CUT_ID.
@@ -142,7 +142,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 98. Supply every site (`/api/dev/give?material=Wood&n=5000&where=site`): CUT_ID reads `"required":{"Wood":128}`, `"delivered":{"Wood":128}` and `"workTotal":34560`, and each wall and the door holds its `required` too.
 99. Stop time (`/api/dev/time?speed=0`) and click CUT_ID at (46, 57), clear of its trees: its panel reads "Materials: 128/128 Wood".
 100. Pick Modify, then the Subtract card.
-101. Click (44, 50) on the north edge, then (44, 54).
+101. Click (44, 50) on the south edge, then (44, 54).
 102. Move to (48, 54), on the east edge: `status.hint` reads "Cancels 2 wall blueprints, 1 door", `status.areaDeltaSquareMeters` is -16.000, the strip shows the same words in amber, and `/api/ui/lint` reads `"count":0`.
 103. Click: a toast reads "Foundation reshaped: area removed", CUT_ID reads `"area":48`, the walls at y 51 and y 54.05 and the door are gone from `?what=construction`, and the wall at y 56 is still there.
 104. CUT_ID reads `"required":{"Wood":96}`, `"delivered":{"Wood":96}` and `"workTotal":25920`, its phase is unchanged, and its panel reads "Materials: 96/96 Wood".
@@ -150,7 +150,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 106. Pick the Add card and move to (48, 56), on the east edge: `status.hint` reads "materials already delivered", and a click there places no point.
 107. Set Interface size to 70% (Menu, Settings, 70%, Back, Resume).
 108. Pick the Subtract card, then click (40, 55) on the west edge and (42, 55).
-109. Move to (42, 58), on the south edge: `status.hint` reads "Cancels 1 wall blueprint" and `/api/ui/lint` reads `"count":0`.
+109. Move to (42, 58), on the north edge: `status.hint` reads "Cancels 1 wall blueprint" and `/api/ui/lint` reads `"count":0`.
 110. Click: CUT_ID reads `"area":42` and `"required":{"Wood":84}`, and `?what=construction` lists no walls and no openings.
 111. Set Interface size back to 100% and press Esc until `tool` is `none`.
 112. Make a foundation blueprint (`/api/dev/foundation?pts=55,62;61,62;61,68;55,68&material=Wood`), note its id, PANEL_ID, and a wall blueprint on it (step 94's `walls` verb with `host=PANEL_ID&pts=59,63;60.5,63`).
@@ -159,23 +159,23 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 115. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `verdict.valid` is true. Press Esc until `tool` is `none`.
 116. Make a 4 m by 4 m foundation blueprint on open ground near the colonist (`/api/dev/ground` reads `buildable` true at its corners), note its id, WORK_ID, and supply it (step 98's `give`): it reads `"workTotal":8640`.
 117. Run time (`/api/dev/time?speed=3`) until WORK_ID reads `UnderConstruction` and its `workDone` is between 20% and 80% of `workTotal`, then stop it (`speed=0`). Note `workDone`.
-118. Select WORK_ID, pick Modify and the Subtract card, and click the middle of its north edge, its centre, then the middle of its east edge: a toast reads "Foundation reshaped: area removed".
+118. Select WORK_ID, pick Modify and the Subtract card, and click the middle of its south edge, its centre, then the middle of its east edge: a toast reads "Foundation reshaped: area removed".
 119. WORK_ID reads `"area":12`, `"workTotal":6480`, `workDone` three quarters of step 117's (the same fraction of the total), and `UnderConstruction`.
 120. Press Esc until `tool` is `none`, run time (`speed=3`) until WORK_ID reads `Built`: it is built at `"area":12`.
 121. Make a rotated foundation, ROOM: `/api/dev/foundation?pts=-38.221,-18.561;-35.921,-22.545;-30.508,-19.420;-32.808,-15.436&material=Wood`.
 122. Make its neighbour, `/api/dev/foundation?pts=-21.342,-22.545;-21.342,-27.145;-18.242,-27.145;-12.542,-22.545;-16.122,-18.109&material=Wood`, note its id, NEXT_ID, and wall it: `/api/dev/walls?pts=-18.278,-27.043;-12.685,-22.53;-16.136,-18.254;-21.24,-22.592;-21.24,-27.043&material=Wood&thickness=Standard&host=<NEXT_ID>&built=0&close=1`. Its west wall is 4.451 m, a little longer than the 4.397 m between ROOM's inset corners along its short edge.
 123. Centre the camera on (-34.5, -14) at zoom 3.
 124. Pick Build, then Wall, and click (-35.95, -22.5) then (-30.55, -19.45): the points are the inset corners (-35.884, -22.406) and (-30.647, -19.383).
-125. Move to (-32.974, -15.896), inside ROOM 0.35 m from its south inset corner: `snap.kind` is "Vertex" at the inset corner (-32.845, -15.575), `lengthSnap` is "None", and `segmentLengthMeters` reads 4.396 or 4.397, not 4.451. Click, then press Enter.
+125. Move to (-32.974, -15.896), inside ROOM 0.35 m from its north inset corner: `snap.kind` is "Vertex" at the inset corner (-32.845, -15.575), `lengthSnap` is "None", and `segmentLengthMeters` reads 4.396 or 4.397, not 4.451. Click, then press Enter.
 126. Click (-35.95, -22.5) and (-38.18, -18.6), which lands on (-38.082, -18.598), then move to (-32.9, -15.5): `snap.kind` is "WallEndpoint" at the inset corner (-32.845, -15.575), the end of step 125's wall, and `verdict.valid` is true. Click, then press Enter: `?what=construction` lists four walls on ROOM, meeting at its four inset corners.
-127. In a fresh game, do steps 121 and 122, add `/api/dev/foundation?pts=-36,-13;-32.491,-11.079;-33.932,-8.448;-37.441,-10.369&material=Wood`, pick Wall at zoom 20 (centre the camera on each point before moving to it), and click (-35.884, -22.406) and (-30.734, -19.433), 10 cm short of the next inset corner, which lands on (-30.774, -19.456). Move to (-32.798, -15.663), 10 cm short of the south inset corner: the snap point is that corner, (-32.845, -15.575), with `lengthSnap` "None" (a rounded 4.3 m would stop 0.097 m short, where a wall along the next edge would overlap it). Click (-37.995, -18.548), then the first point: four walls commit.
+127. In a fresh game, do steps 121 and 122, add `/api/dev/foundation?pts=-36,-13;-32.491,-11.079;-33.932,-8.448;-37.441,-10.369&material=Wood`, pick Wall at zoom 20 (centre the camera on each point before moving to it), and click (-35.884, -22.406) and (-30.734, -19.433), 10 cm short of the next inset corner, which lands on (-30.774, -19.456). Move to (-32.798, -15.663), 10 cm short of the north inset corner: the snap point is that corner, (-32.845, -15.575), with `lengthSnap` "None" (a rounded 4.3 m would stop 0.097 m short, where a wall along the next edge would overlap it). Click (-37.995, -18.548), then the first point: four walls commit.
 128. In a fresh game, do steps 121 and 122, pick Wall at zoom 20, click (-38.082, -18.598), (-35.884, -22.406), and (-30.647, -19.383), press Enter, then click (-38.082, -18.598) and (-32.845, -15.575). Move anywhere within 14 cm of (-30.647, -19.383) along the line from (-32.845, -15.575), up to 3 cm either side of it: wherever `snap.point` is on ROOM, `verdict.valid` is true, and within about 10 cm of that corner `snap.kind` is "WallEndpoint" at the corner itself. Do the same at zoom 12.
 129. In a fresh game, do step 121, pick Wall at zoom 12, and click ROOM's inset corners (-35.884, -22.406), (-30.647, -19.383), (-32.845, -15.575), and (-38.082, -18.598), then the first again: a toast reads "Wall placed" with "4 segments (Wood)", and `?what=construction` lists four walls on ROOM.
-130. Click (-33.684, -21.136) on the north-east wall and (-35.882, -17.328) on the south-west wall, then press Enter: `verdict.valid` is true at each, a toast reads "Wall placed" with "5 segments (Wood)", and `?what=construction` lists seven walls on ROOM: the partition, the two short walls, and each long wall split in two where the partition meets it.
+130. Click (-33.684, -21.136) on the south-east wall and (-35.882, -17.328) on the north-west wall, then press Enter: `verdict.valid` is true at each, a toast reads "Wall placed" with "5 segments (Wood)", and `?what=construction` lists seven walls on ROOM: the partition, the two short walls, and each long wall split in two where the partition meets it.
 131. Click (-34.6, -20.0), between the corner and the partition, and move to (-33.0, -18.9), across the partition: `verdict.valid` is false, and "walls can't cross" shows beside the pointer and in the strip. Press Esc.
-132. Click (-35.0, -21.896) on the north-east wall and move to (-34.3, -21.492), along it: the reason is "walls overlap". Press Esc.
-133. Click (-32.882, -20.224), inside ROOM, which a guide moves to (-32.845, -20.175), and move to (-31.433, -19.836) on the north-east wall, a partition meeting it about 15 degrees off its line: `snap.kind` is "WallSegment", `verdict.valid` is false, and the reason is "corner too tight". Press Esc.
-134. Press Esc until `tool` is `none`, then click (-32.218, -20.29) on the north-east wall, and again if a tree takes the first click: its panel shows, with a Length. Pick Wall, click (-32.818, -19.251) and (-32.218, -20.29), and press Enter: the partition commits and splits that wall, the panel closes and nothing is selected, and `/api/ui/lint` reads `"count":0`.
+132. Click (-35.0, -21.896) on the south-east wall and move to (-34.3, -21.492), along it: the reason is "walls overlap". Press Esc.
+133. Click (-32.882, -20.224), inside ROOM, which a guide moves to (-32.845, -20.175), and move to (-31.433, -19.836) on the south-east wall, a partition meeting it about 15 degrees off its line: `snap.kind` is "WallSegment", `verdict.valid` is false, and the reason is "corner too tight". Press Esc.
+134. Press Esc until `tool` is `none`, then click (-32.218, -20.29) on the south-east wall: its panel shows, with a Length. Pick Wall, click (-32.818, -19.251) and (-32.218, -20.29), and press Enter: the partition commits and splits that wall, the panel closes and nothing is selected, and `/api/ui/lint` reads `"count":0`.
 135. In a fresh game, do step 121, pick Wall at zoom 12, click (-32.847, -20.652) and (-35.045, -16.845), each a point typed near an inset line that lands on it at (-32.846, -20.652) and (-35.044, -16.845), and press Enter. Then wall ROOM as in step 129: a toast reads "Wall placed" with "6 segments (Wood)", and `?what=construction` lists seven walls on ROOM.
 136. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make a foundation turned 68 degrees, `/api/dev/foundation?pts=-26,-14;-23.752,-8.437;-27.461,-6.938;-29.709,-12.502&material=Wood`, note its id, ROOM68_ID, and wall it: `/api/dev/walls?pts=-26.056,-13.867;-23.885,-8.493;-27.405,-7.071;-29.576,-12.445&material=Wood&thickness=Standard&host=<ROOM68_ID>&built=0&close=1`. Pick Wall at zoom 3, click its corner (-26.056, -13.867), where `snap.kind` is "WallEndpoint", and move to (-26.404, -11.392), 2.5 m out at 30 degrees to the long wall: `verdict.valid` is true. Move to (-26.187, -11.371), at 25 degrees: the reason is "corner too tight". Press Esc until `tool` is `none`, then do the same at zoom 12 and at zoom 20.
 137. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,-40;-34,-40;-34,-36;-40,-36&material=Wood&built=1`, and note its id, WEST_ID.
@@ -195,48 +195,48 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 151. Click (-40, -40): a toast reads "Wall placed" with "4 segments (Wood)".
 152. Look at the shared edge: the four new wall blueprints stand inside WEST's outline, its east wall just west of the edge, back to back with EAST's west wall with a hairline between them.
 153. In a fresh game, turn reveal on and make WEST as in step 137.
-154. Make a built foundation touching WEST at one corner only, `/api/dev/foundation?pts=-46,-44;-40,-44;-40,-40;-46,-40&material=Wood&built=1`, and note its id, NORTHWEST_ID.
+154. Make a built foundation touching WEST at one corner only, `/api/dev/foundation?pts=-46,-44;-40,-44;-40,-40;-46,-40&material=Wood&built=1`, and note its id, SOUTHWEST_ID.
 155. Pick Wall (Standard) at zoom 12 and click (-39.9, -39.9), 0.1 m inside WEST at the shared corner: `status.pointCount` is 1.
-156. Click (-46, -40): `wall.hostFoundation` is NORTHWEST_ID and the first point has hopped to (-40.102, -40.102).
+156. Click (-46, -40): `wall.hostFoundation` is SOUTHWEST_ID and the first point has hopped to (-40.102, -40.102).
 157. Click (-46, -44): `status.pointCount` is 3.
 158. Click (-40, -44): `status.pointCount` is 4.
 159. Click (-39.9, -39.9): a toast reads "Wall placed" with "4 segments (Wood)".
-160. Look at NORTHWEST: four wall blueprints stand inside its outline, and none on WEST.
+160. Look at SOUTHWEST: four wall blueprints stand inside its outline, and none on WEST.
 161. Click (-39.9, -39.9) again: `wall.hostFoundation` is WEST_ID and the point sits at (-39.898, -39.898), WEST's inset corner at the shared point.
 162. Click (-34, -40): `status.pointCount` is 2.
 163. Click (-34, -36): `status.pointCount` is 3.
 164. Click (-40, -36): `status.pointCount` is 4.
 165. Click (-39.9, -39.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
 166. Press Esc until `tool` is `none`.
-167. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+167. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 168. Run time, `/api/dev/time?speed=3`, until all eight walls read `Built`.
 169. Click the Rooms toggle (`rooms_toggle`): two room tints, one on each foundation, each with its room name, and nothing tinted where their corners meet.
-170. In a fresh game, turn reveal on and make a built 4 m square, `/api/dev/foundation?pts=-40,-40;-36,-40;-36,-36;-40,-36&material=Wood&built=1`, and note its id, NW_ID.
-171. Make NE beside it, `/api/dev/foundation?pts=-36,-40;-32,-40;-32,-36;-36,-36&material=Wood&built=1`, and note its id, NE_ID.
-172. Make SW below NW, `/api/dev/foundation?pts=-40,-36;-36,-36;-36,-32;-40,-32&material=Wood&built=1`, and note its id, SW_ID.
-173. Make SE, touching NW at (-36, -36) only, `/api/dev/foundation?pts=-36,-36;-32,-36;-32,-32;-36,-32&material=Wood&built=1`, and note its id, SE_ID.
-174. Pick Wall (Standard) at zoom 12 and click (-35.9, -35.9), 0.1 m inside SE at the middle corner: `wall.hostFoundation` is SE_ID.
+170. In a fresh game, turn reveal on and make a built 4 m square, `/api/dev/foundation?pts=-40,-40;-36,-40;-36,-36;-40,-36&material=Wood&built=1`, and note its id, SW_ID.
+171. Make SE beside it, `/api/dev/foundation?pts=-36,-40;-32,-40;-32,-36;-36,-36&material=Wood&built=1`, and note its id, SE_ID.
+172. Make NW above SW, `/api/dev/foundation?pts=-40,-36;-36,-36;-36,-32;-40,-32&material=Wood&built=1`, and note its id, NW_ID.
+173. Make NE, touching SW at (-36, -36) only, `/api/dev/foundation?pts=-36,-36;-32,-36;-32,-32;-36,-32&material=Wood&built=1`, and note its id, NE_ID.
+174. Pick Wall (Standard) at zoom 12 and click (-35.9, -35.9), 0.1 m inside NE at the middle corner: `wall.hostFoundation` is NE_ID.
 175. Click (-32, -36): `status.pointCount` is 2.
 176. Click (-32, -32): `status.pointCount` is 3.
 177. Click (-36, -32): `status.pointCount` is 4.
 178. Click (-35.9, -35.9): a toast reads "Wall placed" with "4 segments (Wood)".
-179. Pick Wall (Standard) and click (-36.1, -36.1), 0.1 m inside NW at the middle corner: `wall.hostFoundation` is NW_ID.
+179. Pick Wall (Standard) and click (-36.1, -36.1), 0.1 m inside SW at the middle corner: `wall.hostFoundation` is SW_ID.
 180. Click (-40, -36): `status.pointCount` is 2.
 181. Click (-40, -40): `status.pointCount` is 3.
 182. Click (-36, -40): `status.pointCount` is 4.
 183. Click (-36.1, -36.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
-184. Pick Wall (Standard) and click (-35.9, -36.1), 0.1 m inside NE at the middle corner: `wall.hostFoundation` is NE_ID.
+184. Pick Wall (Standard) and click (-35.9, -36.1), 0.1 m inside SE at the middle corner: `wall.hostFoundation` is SE_ID.
 185. Click (-36, -40): `status.pointCount` is 2.
 186. Click (-32, -40): `status.pointCount` is 3.
 187. Click (-32, -36): `status.pointCount` is 4.
 188. Click (-35.9, -36.1): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
-189. Pick Wall (Standard) and click (-36.1, -35.9), 0.1 m inside SW at the middle corner: `wall.hostFoundation` is SW_ID.
+189. Pick Wall (Standard) and click (-36.1, -35.9), 0.1 m inside NW at the middle corner: `wall.hostFoundation` is NW_ID.
 190. Click (-36, -32): `status.pointCount` is 2.
 191. Click (-40, -32): `status.pointCount` is 3.
 192. Click (-40, -36): `status.pointCount` is 4.
 193. Click (-36.1, -35.9): a toast reads "Wall placed" with "4 segments (Wood)", and no click was refused.
 194. Press Esc until `tool` is `none`.
-195. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+195. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 196. Run time, `/api/dev/time?speed=3`, until all sixteen walls read `Built`.
 197. Click the Rooms toggle: four room tints, one on each square, each with its room name, and nothing tinted where the four corners meet.
 198. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
@@ -248,11 +248,11 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 204. Click (-34, -40): `status.pointCount` is 1.
 205. Click (-29, -40): `wall.hostFoundation` is EAST_ID and the first point sits at (-33.898, -39.898).
 206. Click (-29, -36): `status.pointCount` is 3.
-207. Move to (-34, -36): the point sits at (-33.898, -36.102), 0.204 m from the end of WEST's south wall, and `verdict.valid` is true.
+207. Move to (-34, -36): the point sits at (-33.898, -36.102), 0.204 m from the end of WEST's north wall, and `verdict.valid` is true.
 208. Click (-34, -36): `status.pointCount` is 4.
 209. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
 210. Press Esc until `tool` is `none`.
-211. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+211. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 212. Run time, `/api/dev/time?speed=3`, until all six walls read `Built`.
 213. Click the Rooms toggle: one room tint covers both foundations, with one room name on it.
 214. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
@@ -266,11 +266,11 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 222. Click (-29, -36): `status.pointCount` is 3.
 223. Click (-34, -36): `status.pointCount` is 4.
 224. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
-225. Pick Build, then Door, and move to (-34.077, -37) on WEST's east wall, beside where EAST's south wall ends: `verdict.valid` is false, and "opens onto a wall" shows beside the pointer and in the strip.
+225. Pick Build, then Door, and move to (-34.077, -37) on WEST's east wall, beside where EAST's north wall ends: `verdict.valid` is false, and "opens onto a wall" shows beside the pointer and in the strip.
 226. Move to (-34.077, -38), mid-wall: `verdict.valid` is true.
 227. Click (-34.077, -38): the door blueprint is placed.
 228. Press Esc until `tool` is `none`.
-229. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+229. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 230. Run time, `/api/dev/time?speed=3`, until every wall and the door read `Built`.
 231. Click the Rooms toggle: two room tints, one on each foundation, each with its room name.
 232. In a fresh game, turn reveal on and make WEST and EAST as in steps 137 and 138.
@@ -298,7 +298,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 254. Pick Window and move to (-34.102, -38): `verdict.valid` is false, and "opens onto a wall" shows beside the pointer and in the strip.
 255. Move to (-33.898, -38): `verdict.valid` is false with the reason "opens onto a wall".
 256. Press Esc until `tool` is `none`.
-257. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+257. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 258. Run time, `/api/dev/time?speed=3`, until all eight walls read `Built`.
 259. Click the Rooms toggle: two room tints, one on each foundation.
 260. In a fresh game, turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-20,-40;-16.491,-38.079;-18.412,-34.57;-21.921,-36.491&material=Wood&built=1`.
@@ -314,29 +314,29 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 270. Click (-18.412, -34.57): `status.pointCount` is 4.
 271. Press Enter: a toast reads "Wall placed" with "3 segments (Wood)", and no click was refused.
 272. Press Esc until `tool` is `none`.
-273. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`. No colonist crosses the river to these sites unaided, so teleport one beside them first (`teleport?colonist=<ID>&to=-37,-33`).
+273. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 274. Run time, `/api/dev/time?speed=3`, until all six walls read `Built`.
 275. Click the Rooms toggle: one room tint covers both foundations.
 276. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make and wall ROOM68 as in step 136, and pick Wall at zoom 12.
-277. Click (-28.49, -9.758), the middle of the south-west long wall, and move to (-25.62, -10.918), straight across the room and 0.6 m short of the far wall's face: `verdict.valid` is false with the reason "walls too close".
+277. Click (-28.49, -9.758), the middle of the north-west long wall, and move to (-25.62, -10.918), straight across the room and 0.6 m short of the far wall's face: `verdict.valid` is false with the reason "walls too close".
 278. Move to (-24.971, -11.18), on the far wall: `snap.kind` is "WallSegment" and `verdict.valid` is true. Press Esc.
-279. Move to (-26.182, -12.309), 0.6 m from the north-east wall's face, with no point placed: `verdict.valid` is true, a first point there is legal (the wall drawn from it is judged at its second point).
-280. Click (-24.534, -8.231) on the south-east wall, 0.7 m from its east corner, and move to (-25.658, -11.013), a wall parallel to the north-east wall with 0.5 m between their faces: the reason is "walls too close". Press Esc.
+279. Move to (-26.182, -12.309), 0.6 m from the south-east wall's face, with no point placed: `verdict.valid` is true, a first point there is legal (the wall drawn from it is judged at its second point).
+280. Click (-24.534, -8.231) on the north-east wall, 0.7 m from its east corner, and move to (-25.658, -11.013), a wall parallel to the south-east wall with 0.5 m between their faces: the reason is "walls too close". Press Esc.
 281. Click (-28.49, -9.758) and (-24.971, -11.18), then press Enter: a toast reads "Wall placed", a partition across the room.
-282. Click (-27.099, -10.32) on the partition, 1.5 m from the south-west wall, and (-26.013, -7.633) on the south-east wall, then press Enter: a toast reads "Wall placed".
-283. Click (-26.636, -10.507) on the partition, 0.5 m on from step 282's, and move to (-27.722, -13.194) on the north-west wall, on the partition's other side: `verdict.valid` is true. Click, then press Enter: a toast reads "Wall placed", and no click was refused.
-284. Click (-26.45, -10.582) on the partition and move to (-25.364, -7.895) on the south-east wall, on step 282's side with 0.5 m between their faces: the reason is "walls too close". Press Esc until `tool` is `none`.
+282. Click (-27.099, -10.32) on the partition, 1.5 m from the north-west wall, and (-26.013, -7.633) on the north-east wall, then press Enter: a toast reads "Wall placed".
+283. Click (-26.636, -10.507) on the partition, 0.5 m on from step 282's, and move to (-27.722, -13.194) on the south-west wall, on the partition's other side: `verdict.valid` is true. Click, then press Enter: a toast reads "Wall placed", and no click was refused.
+284. Click (-26.45, -10.582) on the partition and move to (-25.364, -7.895) on the north-east wall, on step 282's side with 0.5 m between their faces: the reason is "walls too close". Press Esc until `tool` is `none`.
 285. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,20;-32,20;-32,26;-40,26&material=Wood&built=1`.
 286. Pick Wall (Standard) at zoom 12 and click (-39, 21), (-33, 21), (-33, 25), and (-39, 25): `status.pointCount` is 4.
 287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
 288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
-289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-17.992,-33.393;-13.607,-30.992;-16.008,-26.607;-20.393,-29.008&material=Wood&built=1`.
-290. Pick Wall at zoom 15, centred on (-17, -30), and press `?` (`char,63`) so the key guide, which covers (-16.014, -26.691) there, collapses to its chip.
-291. Move to (-16.014, -26.691): `verdict.valid` is true. Click.
-292. Move to (-20.211, -29.071): `verdict.valid` is true. Click.
-293. Move to (-17.86, -33.256): `verdict.valid` is true. Click.
-294. Move to (-13.736, -30.887): `verdict.valid` is true. Click.
-295. Move to (-16.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
+289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-5.992,-33.393;-1.607,-30.992;-4.008,-26.607;-8.393,-29.008&material=Wood&built=1`.
+290. Pick Wall at zoom 15, centred on (-5, -30).
+291. Move to (-4.014, -26.691): `verdict.valid` is true. Click.
+292. Move to (-8.211, -29.071): `verdict.valid` is true. Click.
+293. Move to (-5.86, -33.256): `verdict.valid` is true. Click.
+294. Move to (-1.736, -30.887): `verdict.valid` is true. Click.
+295. Move to (-4.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
 296. Press Esc until `tool` is `none`: `?what=construction` lists four new walls, each `Blueprint`, on the foundation, one along each of its edges, the last ending where the first starts.
 297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
 298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
