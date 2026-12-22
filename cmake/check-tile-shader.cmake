@@ -17,7 +17,18 @@ if(NOT EXISTS "${GLSLANG}")
         "Reconfigure, or set CEDAR_GLSLANG_VALIDATOR.")
 endif()
 
+# cedar refuses a file a stage has already included, the stage's own file too (its preprocessor
+# never takes a name out of the set it checks for a circular include), so this does as well
 function(assemble file out)
+    get_filename_component(real "${file}" REALPATH)
+    get_property(included GLOBAL PROPERTY stageFiles)
+    list(FIND included "${real}" seen)
+    if(NOT seen EQUAL -1)
+        message(FATAL_ERROR
+            "check-tile-shader: ${real} is included a second time in one stage, which cedar refuses "
+            "as a circular include")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY stageFiles "${real}")
     file(READ "${file}" source)
     get_filename_component(folder "${file}" DIRECTORY)
     set(assembled "")
@@ -41,6 +52,7 @@ function(assemble file out)
 endfunction()
 
 foreach(stage vert frag)
+    set_property(GLOBAL PROPERTY stageFiles "")
     assemble("${SHADERS}/tile.${stage}" assembled)
     file(WRITE "${DIR}/tile.${stage}" "${assembled}")
 endforeach()
