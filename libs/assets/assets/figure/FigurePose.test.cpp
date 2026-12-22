@@ -27,7 +27,7 @@ namespace {
 		}
 		void SetUp() override { ASSERT_NE(human->figure, nullptr); }
 
-		[[nodiscard]] static FigurePose pose(const char* clipName, float phase, float turnDegrees, const FigurePins& pins = {}) {
+		[[nodiscard]] static FigurePose pose(const std::string& clipName, float phase, float turnDegrees, const FigurePins& pins = {}) {
 			const ClipDef& clip = *human->figure->clip(clipName);
 			return poseFigure(
 				*human->figure, human->body, clip, evaluateClip(*human->figure, clip, phase, human->body.girth), pins,
@@ -36,7 +36,7 @@ namespace {
 		}
 
 		/// A stride clip's planted foot moves back at one speed, which the clip's written stride is.
-		void keepsAPlantedFootStill(const char* clipName);
+		void keepsAPlantedFootStill(const std::string& clipName, size_t side);
 
 		static HumanFigure* human;
 	};
@@ -202,8 +202,33 @@ TEST_F(FigurePoseTest, PinnedHandsRestOnTheSurface) {
 // The walk's stride is matched to the ground: over the frames a foot is planted its toe moves back at one speed, and
 // the clip's stride is that speed over a cycle, so the game moving him that far a cycle leaves the foot where it is.
 TEST_F(FigurePoseTest, WalkKeepsAPlantedFootStill) {
-	for (const char* clip : {"walk", "carry"}) {
-		keepsAPlantedFootStill(clip);
+	int strides = 0;
+	for (const ClipDef& clip : human->figure->clips) {
+		if (clip.stride > 0.0F) {
+			++strides;
+			for (const size_t side : {kLeftSide, kRightSide}) {
+				keepsAPlantedFootStill(clip.name, side);
+			}
+		}
+	}
+	EXPECT_EQ(strides, 6) << "walk, carry, and the walks of the four moods that have one";
+}
+
+// A mood's lean over a clip that walks (a load in the arms) is the trunk's alone: the legs go as the clip has them.
+TEST_F(FigurePoseTest, APosturesLeanLeavesAWalkersFeetWhereTheyWere) {
+	const FigureDef& figure = *human->figure;
+	const ClipDef&	 carry = *figure.clip("carry");
+	const float		 girth = human->body.girth;
+	for (const PostureDef& posture : figure.postures) {
+		for (const float phase : {0.0F, 0.2F, 0.6F}) {
+			const FigureChannels channels = evaluateClip(figure, carry, phase, girth);
+			const FigurePose	 plain = poseFigure(figure, human->body, carry, channels, {}, 0.0F);
+			const FigurePose	 leaning = poseFigure(figure, human->body, carry, layPosture(figure, carry, channels, posture, girth), {}, 0.0F);
+			for (const size_t side : {kLeftSide, kRightSide}) {
+				const size_t toe = limbJoint(kLeg, side, 3);
+				EXPECT_LT(glm::distance(plain.joints[toe], leaning.joints[toe]), 0.008F) << posture.name << " at " << phase;
+			}
+		}
 	}
 }
 
@@ -220,17 +245,17 @@ TEST_F(FigurePoseTest, ArmsHoldingAreDrawnAtTheirTrueReach) {
 	}
 }
 
-void FigurePoseTest::keepsAPlantedFootStill(const char* clipName) {
-	SCOPED_TRACE(clipName);
+void FigurePoseTest::keepsAPlantedFootStill(const std::string& clipName, size_t side) {
+	SCOPED_TRACE(clipName + (side == kLeftSide ? ", left foot" : ", right foot"));
 	const int				frames = 64;
 	std::vector<FigurePose> cycle;
 	for (int frame = 0; frame < frames; ++frame) {
 		cycle.push_back(pose(clipName, static_cast<float>(frame) / static_cast<float>(frames), 0.0F));
 	}
-	const auto contact = [&](int frame, size_t side) {
-		return std::min(cycle[frame].joints[limbJoint(kLeg, side, 2)].z, cycle[frame].joints[limbJoint(kLeg, side, 3)].z);
+	const auto contact = [&](int frame, size_t foot) {
+		return std::min(cycle[frame].joints[limbJoint(kLeg, foot, 2)].z, cycle[frame].joints[limbJoint(kLeg, foot, 3)].z);
 	};
-	const auto		 planted = [&](int frame) { return contact(frame, kLeftSide) <= contact(frame, kRightSide); };
+	const auto		 planted = [&](int frame) { return contact(frame, side) <= contact(frame, 1 - side); };
 	std::vector<int> stance;
 	for (int start = 0; start < frames; ++start) {
 		if (!planted(start) || planted((start + frames - 1) % frames)) {
@@ -247,7 +272,7 @@ void FigurePoseTest::keepsAPlantedFootStill(const char* clipName) {
 	ASSERT_GT(stance.size(), 8U);
 
 	// The least-squares speed of the planted toe, in metres a cycle, toward the figure's back.
-	const auto	toe = [&](int frame) { return cycle[frame].joints[limbJoint(kLeg, kLeftSide, 3)].y; };
+	const auto	toe = [&](int frame) { return cycle[frame].joints[limbJoint(kLeg, side, 3)].y; };
 	const float count = static_cast<float>(stance.size());
 	float		meanToe = 0.0F;
 	for (const int frame : stance) {
@@ -271,7 +296,7 @@ void FigurePoseTest::keepsAPlantedFootStill(const char* clipName) {
 	float shortest = 1.0F;
 	float longest = 0.0F;
 	for (const FigurePose& frame : cycle) {
-		const float shin = glm::distance(frame.joints[limbJoint(kLeg, kLeftSide, 1)], frame.joints[limbJoint(kLeg, kLeftSide, 2)]);
+		const float shin = glm::distance(frame.joints[limbJoint(kLeg, side, 1)], frame.joints[limbJoint(kLeg, side, 2)]);
 		shortest = std::min(shortest, shin);
 		longest = std::max(longest, shin);
 	}
@@ -280,7 +305,8 @@ void FigurePoseTest::keepsAPlantedFootStill(const char* clipName) {
 	EXPECT_NEAR(written, stride, 0.02F * stride)
 		<< "the stride written is " << stride / legLength << " leg lengths of " << legLength << " m as measured, his foot planted "
 		<< 100.0F * count / static_cast<float>(frames) << "% of the cycle";
-	EXPECT_NEAR(2.0F / written, 2.0F, 0.15F) << "the legs cycle about twice a second at the human's 2 m/s";
+	EXPECT_GT(2.0F / written, 1.85F) << "cycles a second at the human's 2 m/s: fewer and he glides";
+	EXPECT_LT(2.0F / written, 2.45F) << "more and he scurries";
 	EXPECT_LT(high - low, 0.03F);
 	// Drawn bones change length under the reach rule; the shin stays within a fifth of its true length.
 	EXPECT_GT(shortest, 0.8F * human->body.value("shin"));
@@ -308,7 +334,7 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 
 	const ClipDef&		 stand = *figure.clip("stand");
 	const FigureChannels standing = evaluateClip(figure, stand, 0.0F, girth);
-	const FigureChannels sulking = layPosture(stand, standing, upset, girth);
+	const FigureChannels sulking = layPosture(figure, stand, standing, upset, girth);
 	EXPECT_FLOAT_EQ(sulking.lean, driven(upset, FigureChannel::Lean));
 	EXPECT_FLOAT_EQ(sulking.headPitch, driven(upset, FigureChannel::HeadPitch));
 	EXPECT_FLOAT_EQ(sulking.shoulderDrop, driven(upset, FigureChannel::ShoulderDrop));
@@ -323,31 +349,37 @@ TEST_F(FigurePoseTest, APostureIsLaidOverAClip) {
 	}
 	// A drive for one side leaves the other side's to the clip.
 	const PostureDef&	 easy = *figure.posture("content");
-	const FigureChannels content = layPosture(stand, standing, easy, girth);
+	const FigureChannels content = layPosture(figure, stand, standing, easy, girth);
 	EXPECT_FLOAT_EQ(content.limbs[kArm][kLeftSide].swing, standing.limbs[kArm][kLeftSide].swing);
 	EXPECT_FLOAT_EQ(content.limbs[kArm][kRightSide].swing, driven(easy, FigureChannel::LimbSwing, kArm, kRightSide));
 	EXPECT_NE(content.limbs[kArm][kRightSide].swing, standing.limbs[kArm][kRightSide].swing);
 	EXPECT_FLOAT_EQ(content.lean, standing.lean);
 
-	const ClipDef&		 walk = *figure.clip("walk");
-	const FigureChannels walking = evaluateClip(figure, walk, 0.3F, girth);
+	// With a load in his arms the limbs stay the clip's, but for the legs taking back the trunk's lean.
+	const ClipDef&		 carry = *figure.clip("carry");
+	const FigureChannels carrying = evaluateClip(figure, carry, 0.3F, girth);
 	const PostureDef&	 tired = *figure.posture("tired");
-	const FigureChannels trudging = layPosture(walk, walking, tired, girth);
-	EXPECT_FLOAT_EQ(trudging.lean, driven(tired, FigureChannel::Lean));
-	EXPECT_FLOAT_EQ(trudging.headRoll, driven(tired, FigureChannel::HeadRoll));
-	EXPECT_FLOAT_EQ(trudging.shoulderForward, driven(tired, FigureChannel::ShoulderForward));
-	EXPECT_NE(trudging.headRoll, walking.headRoll);
+	const FigureChannels laden = layPosture(figure, carry, carrying, tired, girth);
+	EXPECT_FLOAT_EQ(laden.lean, driven(tired, FigureChannel::Lean));
+	EXPECT_FLOAT_EQ(laden.headRoll, driven(tired, FigureChannel::HeadRoll));
+	EXPECT_FLOAT_EQ(laden.shoulderForward, driven(tired, FigureChannel::ShoulderForward));
+	EXPECT_NE(laden.headRoll, carrying.headRoll);
 	for (const size_t limb : {kLeg, kArm}) {
 		for (const size_t side : {kLeftSide, kRightSide}) {
-			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].swing, walking.limbs[limb][side].swing);
-			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].bend, walking.limbs[limb][side].bend);
-			EXPECT_FLOAT_EQ(trudging.limbs[limb][side].out, walking.limbs[limb][side].out);
+			EXPECT_FLOAT_EQ(laden.limbs[limb][side].swing, carrying.limbs[limb][side].swing + (limb == kLeg ? laden.lean - carrying.lean : 0.0F));
+			EXPECT_FLOAT_EQ(laden.limbs[limb][side].bend, carrying.limbs[limb][side].bend);
+			EXPECT_FLOAT_EQ(laden.limbs[limb][side].out, carrying.limbs[limb][side].out);
 		}
 	}
+	// The posture's own walk is played as it is written.
+	const ClipDef&		 trudge = *figure.clip(tired.walk);
+	const FigureChannels trudging = evaluateClip(figure, trudge, 0.3F, girth);
+	EXPECT_FLOAT_EQ(layPosture(figure, trudge, trudging, tired, girth).headRoll, trudging.headRoll);
+	EXPECT_NE(trudging.headRoll, laden.headRoll);
 
 	const ClipDef&		 sleep = *figure.clip("sleep");
 	const FigureChannels sleeping = evaluateClip(figure, sleep, 0.0F, girth);
-	const FigureChannels still = layPosture(sleep, sleeping, upset, girth);
+	const FigureChannels still = layPosture(figure, sleep, sleeping, upset, girth);
 	EXPECT_FLOAT_EQ(still.lean, sleeping.lean);
 	EXPECT_FLOAT_EQ(still.headPitch, sleeping.headPitch);
 }
@@ -359,7 +391,7 @@ TEST_F(FigurePoseTest, EveryPostureKeepsPinnedHandsAndASeat) {
 	for (const PostureDef& posture : figure.postures) {
 		const ClipDef&	 work = *figure.clip("workAtSurface");
 		const FigurePose working = poseFigure(
-			figure, human->body, work, layPosture(work, evaluateClip(figure, work, 0.0F, human->body.girth), posture, human->body.girth),
+			figure, human->body, work, layPosture(figure, work, evaluateClip(figure, work, 0.0F, human->body.girth), posture, human->body.girth),
 			{.handSurface = 0.85F}, 0.0F
 		);
 		for (const size_t side : {kLeftSide, kRightSide}) {
@@ -370,7 +402,7 @@ TEST_F(FigurePoseTest, EveryPostureKeepsPinnedHandsAndASeat) {
 		}
 		const ClipDef&	 sit = *figure.clip("sit");
 		const FigurePose sitting = poseFigure(
-			figure, human->body, sit, layPosture(sit, evaluateClip(figure, sit, 0.0F, human->body.girth), posture, human->body.girth),
+			figure, human->body, sit, layPosture(figure, sit, evaluateClip(figure, sit, 0.0F, human->body.girth), posture, human->body.girth),
 			{.restTop = 0.34F}, 0.0F
 		);
 		EXPECT_NEAR(sitting.honest[kRootJoint].z, 0.34F + human->body.value("thighTop") + 0.03F, 1.0e-4F) << posture.name;

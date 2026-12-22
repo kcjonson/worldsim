@@ -727,20 +727,35 @@ Where the numbers come from: `stand`, `sleep`, `sit`, the leg and trunk rows of 
 
 The walk is this design's, answering open question 1 with bigger steps: the thigh swings 25 degrees each way as a triangle wave, so a planted foot moves back at one speed, and the knee folds only while its foot is in the air. Measured on the base human over 64 frames (`FigurePose.test.cpp`): the planted toe moves back 1.015 m a cycle, which is the clip's stride (1.454 leg lengths of 0.698 m), so at 2 m/s the legs cycle 1.97 times a second; over the frames a foot is the lower one the toe strays 5 mm from that line; the drawn shin runs from 0.303 to 0.368 m (true 0.368 m) under the reach rule. The test holds the written stride within 2% of the measured one, so a change to the walk's angles has to bring its stride along. It has not been judged in motion in the game. The arm swing in `work` and the breath in `sleep` were not in the approved look and are tuned by eye in the stage that adds them.
 
+**The walks of the moods** (`trudge`, `stomp`, `limp`, `bounce`) are clips like any other, named by a posture's `walk` (4.10), and are held to the ground by the same test, each foot in turn. The thigh's triangle is the stride in all of them; a `halfsine` a quarter cycle on is added to the knee, or the thigh, only while the foot is in the air.
+
+| Clip | For | Stride | What it does |
+|---|---|---|---|
+| `trudge` | tired | 1.369 | bent over 13 degrees, the foot lifted half as high as the walk's, the arms hanging and hardly swinging, the head lolling with each step |
+| `stomp` | upset | 1.446 | upright, the knees and feet high, the arms stiff, held out, and swung hard, the chin down |
+| `limp` | hurt | 1.268 | bent over, short steps on a bent left knee, the arms across the middle, the head dipping to one side once a cycle |
+| `bounce` | joyful | 1.501 | leaning back, the knees high, the bent arms swinging wide, the head up |
+
+Walking speed is the sim's and a mood does not change it, so a shorter stride is a quicker step: at 2 m/s the limp is 2.3 cycles a second where the walk is 2. A trudge as short as a weary person's would hurry, so what says tired is the bend, the dragging feet, and the arms, and its stride is only a little under the walk's.
+
 How today's names map:
 
 | Used by | Name | Becomes |
 |---|---|---|
 | harvest, clear, craft, build, deconstruct, wash (`assets/config/actions/carrying.xml:4,9`, `making.xml:4,7,10`, `behaviors/human/washing.xml:19`) | `work` | `work`, or `workAtSurface` when the target item gives a hand surface (4.12) |
 | `sleeping.xml:27`, `oversleep.xml:40,43`, `SleepingSpot.xml:38`, `StrawBed.xml:68` | `sleep` | `sleep` |
-| moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both arms are full (4.11) |
+| moving faster than 0.05 m/s | `walk` | `walk`, or the walk of the posture he holds (4.10), or `carry` when both arms are full (4.11) |
 | nothing | (rest pose, instanced) | `stand` |
 | on his feet and not moving, both arms full | (none) | `hold`, whatever motion his action names |
 | the Wooden Chair (`Chair.xml`) | `sit` | `sit` |
 
 ### 4.10 Moods as postures
 
-A posture is a held stance, in `clips.xml` beside the clips: drives with an `offset` (and `perGirth`) and no `fn`, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel the posture drives takes the posture's value in place of the clip's, not added to it, so a stance reads the same over the stand's own bent elbows as its numbers say; a channel it leaves is the clip's. Over every clip it takes the trunk, head, and shoulder channels (`lean`, `headPitch`, `headRoll`, `headYaw`, `shoulderDrop`, `shoulderForward`). It takes the arm and leg channels only while the clip is the one named `stand` (`kStandClip`), so a walker keeps his stride, a worker his hands on the surface, and a sitter his legs. A lying clip takes none of it. A posture may not drive the root channels, which stay the clip's, and its drives take no wave (`fn`, `amp`, `freq`, `phase`, `power`) and no `side="alternate"`, each refused by name. A posture cannot be named `none` or `mood`: the table says `none` for no posture, and `mood` is the word that gives a forced posture back.
+A posture is a held stance, in `clips.xml` beside the clips: drives with an `offset` (and `perGirth`) and no `fn`, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel the posture drives takes the posture's value in place of the clip's, not added to it, so a stance reads the same over the stand's own bent elbows as its numbers say; a channel it leaves is the clip's. Over every clip it takes the trunk, head, and shoulder channels (`lean`, `headPitch`, `headRoll`, `headYaw`, `shoulderDrop`, `shoulderForward`). It takes the arm and leg channels only while the clip is the one named `stand` (`kStandClip`), so a worker keeps his hands on the surface and a sitter his legs. A lying clip takes none of it.
+
+A posture may name a **walk** of its own (`walk="trudge"`): the clip he moves by in place of `walk`, played whole with nothing of the posture laid over it, so it says all it has to: lean, head, and arms too. It is a clip with a stride, on its feet and its hands free, which the loader holds it to; a posture that names none walks by `walk` with its trunk and head laid over. A mood that changes mid stride goes on from the same point of the cycle. With both arms full he keeps `carry`, and the posture is laid over that. A limb swings against the spine, so a lean laid over a clip with a stride is added to the legs' swing: they hang as they did, and the planted foot stays put. A modder adds a walk for a new posture with a `<clip>` and that one attribute.
+
+A posture may not drive the root channels, which stay the clip's, and its drives take no wave (`fn`, `amp`, `freq`, `phase`, `power`) and no `side="alternate"`, each refused by name. A posture cannot be named `none` or `mood`: the table says `none` for no posture, and `mood` is the word that gives a forced posture back.
 
 ```xml
 <posture name="content" expression="content">
@@ -748,19 +763,19 @@ A posture is a held stance, in `clips.xml` beside the clips: drives with an `off
   <drive channel="arm.bend" side="left" offset="12"/>
   <drive channel="arm.swing" side="right" offset="6"/> <drive channel="arm.bend" side="right" offset="16"/>
 </posture>
-<posture name="tired" expression="tired">
+<posture name="tired" expression="tired" walk="trudge">
   <drive channel="lean" offset="9"/> <drive channel="headPitch" offset="5"/> <drive channel="headRoll" offset="14"/>
   <drive channel="shoulderDrop" offset="0.08"/> <drive channel="shoulderForward" offset="0.10"/>
   <drive channel="leg.swing" offset="6"/> <drive channel="leg.bend" offset="12"/> <drive channel="leg.out" offset="0"/>
   <drive channel="arm.swing" offset="16"/> <drive channel="arm.bend" offset="6"/> <drive channel="arm.out" offset="0" perGirth="6"/>
 </posture>
-<posture name="upset" expression="upset">
+<posture name="upset" expression="upset" walk="stomp">
   <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/> <drive channel="shoulderDrop" offset="-0.025"/>
   <drive channel="leg.out" offset="10"/>
   <drive channel="arm.swing" offset="-15"/> <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
   <drive channel="arm.lowerOut" offset="0"/> <drive channel="arm.inward" offset="1.2"/>
 </posture>
-<posture name="hurt" expression="hurt">
+<posture name="hurt" expression="hurt" walk="limp">
   <drive channel="lean" offset="10"/> <drive channel="headPitch" offset="6"/> <drive channel="headRoll" offset="-15"/>
   <drive channel="shoulderDrop" offset="0.01"/> <drive channel="shoulderForward" offset="0.04"/>
   <drive channel="leg.swing" side="left" offset="14"/> <drive channel="leg.bend" side="left" offset="26"/> <drive channel="leg.out" side="left" offset="2"/>
@@ -769,7 +784,7 @@ A posture is a held stance, in `clips.xml` beside the clips: drives with an `off
   <drive channel="arm.swing" side="right" offset="20"/> <drive channel="arm.bend" side="right" offset="88"/> <drive channel="arm.out" side="right" offset="4"/> <drive channel="arm.inward" side="right" offset="1.4"/>
   <drive channel="arm.lowerOut" offset="0"/>
 </posture>
-<posture name="joyful" expression="joyful">
+<posture name="joyful" expression="joyful" walk="bounce">
   <drive channel="lean" offset="-5"/> <drive channel="headPitch" offset="-8"/> <drive channel="headRoll" offset="-6"/>
   <drive channel="leg.out" offset="9"/>
   <drive channel="arm.swing" offset="168"/> <drive channel="arm.out" offset="62"/> <drive channel="arm.lowerOut" offset="70"/>
@@ -802,7 +817,7 @@ The sim decides the posture and the drawing only reads it. `ecs::PostureSystem` 
 
 The expression drawn is the clip's own when it has one (`sleep`), else the posture's, else `content`.
 
-The approved look showed moods standing only. Over the other clips the stance was judged in the game in stage 6. Walking: the lean and the hung or tilted head carry it, the stride is the walk's, and nothing breaks at any heading; tired and hurt walk hunched, upset walks head down and scowling. Working at a surface: the hands stay on the surface under every posture (the pinned lean of 5.3 is solved after the posture is laid), and the head and face carry the mood. Seated: the posture's lean replaces the sit's own, the hands stay on the thighs, and the feet stay on the ground. `tired` is a deeper slump than the approved numbers: at the default zoom the approved one could not be told from `content`, and it is the stance most colonists in trouble hold. It leans 9 degrees where it had 6, the shoulders drop and come forward twice as far, the arms hang forward of the body and close to it, and the feet are together, so from the front he is shorter and narrower with his hands before his thighs, from the side he stoops with an arm hanging forward, and from behind his shoulders are narrow and his head sunk. Head pitch for `tired` and `upset` is less than the approved numbers (5 and 4 degrees where both had 9): under this view a head pitched 9 degrees forward turns the mouth out of sight and puts the eyes at the head's lower edge, and the scowl and the lidded eyes are what the face reads by.
+The approved look showed moods standing only. Over the other clips the stance was judged in the game in stage 6. Walking, each mood has its own walk (above). Working at a surface: the hands stay on the surface under every posture (the pinned lean of 5.3 is solved after the posture is laid), and the head and face carry the mood. Seated: the posture's lean replaces the sit's own, the hands stay on the thighs, and the feet stay on the ground. `tired` is a deeper slump than the approved numbers: at the default zoom the approved one could not be told from `content`, and it is the stance most colonists in trouble hold. It leans 9 degrees where it had 6, the shoulders drop and come forward twice as far, the arms hang forward of the body and close to it, and the feet are together, so from the front he is shorter and narrower with his hands before his thighs, from the side he stoops with an arm hanging forward, and from behind his shoulders are narrow and his head sunk. Head pitch for `tired` and `upset` is less than the approved numbers (5 and 4 degrees where both had 9): under this view a head pitched 9 degrees forward turns the mouth out of sight and puts the eyes at the head's lower edge, and the scowl and the lidded eyes are what the face reads by.
 
 ### 4.11 Carried items
 
@@ -927,7 +942,7 @@ struct Worn {
 
 Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 
-- **Clip and phase.** `walk` above 0.05 m/s, else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
+- **Clip and phase.** Above 0.05 m/s `walk`, or the walk of his posture (4.10), else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
 - **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
@@ -1461,7 +1476,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
 | From 48 px/m in, a crowd walking every way asks for more meshes than the one a frame builds, so most walkers' legs move in fewer steps than the walk has, for as long as they keep turning (5.14) | not planned; a mesh posed on the GPU from one a body, or built off the frame's thread ahead of the walker |
 | At the default zoom `tired` reads from the front and the side; from straight behind it is the narrow shoulders and sunk head only, the weakest of its views. `upset` reads by its elbows from the front and back and less from the side; `hurt` reads as a crouch | accepted |
-| Over a walk, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom a walker's mood is hard to tell | accepted: the limbs are the clip's |
+| Over a load in the arms, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom the mood of a carrier, a worker, or a sitter is hard to tell | accepted: the limbs are the clip's |
 | With the head pitched forward (`tired`, `hurt`, and anyone leaning over a surface) the mouth is at or past the head's lower edge and is mostly not seen; the brows and eyes carry the face | not planned; it is where the view puts a lowered face |
 | A change of posture is instant, as any pose change | not planned |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |

@@ -532,6 +532,23 @@ TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
 	EXPECT_NEAR(animation().phase - before, 3.0F * normal, 1e-5F);
 }
 
+// A mood walks its own way (4.10), and his feet go on from where they were when it changes mid stride.
+TEST_F(FigureDrawingTest, AMoodWalksItsOwnWay) {
+	walking({0.0F, 1.0F});
+	world.addComponent<ecs::Posture>(colonist, ecs::Posture{});
+	for (int frames = 0; frames < 5; ++frames) {
+		(void)frame();
+	}
+	EXPECT_EQ(animation().clip, "walk");
+	const float phase = animation().phase;
+	for (const auto& [posture, walk] : {std::pair{"tired", "trudge"}, {"upset", "stomp"}, {"hurt", "limp"}, {"joyful", "bounce"}, {"content", "walk"}}) {
+		world.getComponent<ecs::Posture>(colonist)->name = posture;
+		(void)frame(0.0F);
+		EXPECT_EQ(animation().clip, walk);
+		EXPECT_EQ(animation().phase, phase) << walk;
+	}
+}
+
 // Once a walker has been round his cycle at a heading, every step of it is held: the next cycle builds nothing.
 TEST_F(FigureDrawingTest, AWalkersCycleIsBuiltOnce) {
 	walking({0.0F, 1.0F});

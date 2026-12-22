@@ -302,9 +302,12 @@ namespace assets {
 	};
 
 	/// A mood's stance (section 4.10): drives laid over whatever clip plays, each replacing the clip's own value on
-	/// its channel. The trunk, head, and shoulder drives hold over every clip; a limb's only while the figure stands.
+	/// its channel. The trunk, head, and shoulder drives hold over every clip but `walk`; a limb's only while the
+	/// figure stands.
 	struct PostureDef {
 		std::string			   name;
+		std::string			   walk; ///< the clip it walks by in place of `walk`, played whole; empty for `walk`
+
 		std::string			   expression; ///< the face that goes with it; empty for the clip's own or content
 		std::vector<ClipDrive> drives;
 	};

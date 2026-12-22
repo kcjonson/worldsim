@@ -502,13 +502,13 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	expectProblem("<when posture=\"limp\"> is none, or a <posture> of the figure's clips");
 	edit("Human.xml", "posture=\"limp\"", "posture=\"hurt\"");
 	report = {};
-	edit("clips.xml", "<posture name=\"tired\" expression=\"tired\">", "<posture name=\"tired\" expression=\"weary\">");
+	edit("clips.xml", "<posture name=\"tired\" expression=\"tired\"", "<posture name=\"tired\" expression=\"weary\"");
 	expectProblem("'weary' is no expression of the face");
 	edit("clips.xml", "expression=\"weary\"", "expression=\"tired\"");
 	report = {};
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" fn=\"sine\" amp=\"4\"/>");
 	expectProblem("a posture is a held stance, so its drives have no 'fn'");
-	edit("clips.xml", " fn=\"sine\" amp=\"4\"", "");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\" fn=\"sine\" amp=\"4\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
 	expectProblem("a posture leaves the root to the clip it is laid over");
@@ -521,12 +521,19 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" amp=\"4\"/>");
 	expectProblem("a posture is a held stance, so its drives have no 'amp'");
 	EXPECT_EQ(report.issues.size(), 1U) << "and not the clip's own complaint that amp wants an fn";
-	edit("clips.xml", " amp=\"4\"", "");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\" amp=\"4\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	for (const char* taken : {"none", "mood"}) {
 		edit("clips.xml", "<posture name=\"joyful\"", std::string("<posture name=\"") + taken + "\"");
 		expectProblem("none and mood are not names a posture can have");
 		edit("clips.xml", std::string("<posture name=\"") + taken + "\"", "<posture name=\"joyful\"");
+		report = {};
+	}
+	// A posture's walk is a clip that covers ground, on its feet with its hands free.
+	for (const char* wrong : {"amble", "work", "carry"}) {
+		edit("clips.xml", "walk=\"trudge\"", std::string("walk=\"") + wrong + "\"");
+		expectProblem("'walk' is a clip with a stride, on its feet and its hands free (" + std::string(wrong) + ")");
+		edit("clips.xml", std::string("walk=\"") + wrong + "\"", "walk=\"trudge\"");
 		report = {};
 	}
 	// A row no colonist can reach: the same row again, a row after one with no condition, and a narrower row

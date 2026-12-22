@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <span>
 #include <string_view>
 
 namespace assets {
@@ -803,18 +804,26 @@ namespace assets {
 			return clips;
 		}
 
-		std::vector<PostureDef> readPostures(pugi::xml_node root, const SkeletonDef& skeleton, Problems& problems) {
+		std::vector<PostureDef>
+		readPostures(pugi::xml_node root, const SkeletonDef& skeleton, std::span<const ClipDef> clips, Problems& problems) {
 			std::vector<PostureDef> postures;
 			for (const pugi::xml_node node : root.children("posture")) {
 				PostureDef posture;
-				checkAttributes(node, {"name", "expression"}, problems);
+				checkAttributes(node, {"name", "expression", "walk"}, problems);
 				checkChildren(node, {"drive"}, problems);
 				posture.name = text(node, "name", problems);
+				posture.walk = node.attribute("walk").as_string();
 				posture.expression = node.attribute("expression").as_string();
 				const std::string where = describe(node);
 				// A <when> row says none for no posture, and a forced posture is given back by the word mood.
 				if (posture.name == "none" || posture.name == "mood") {
 					problems.add(where + ": none and mood are not names a posture can have (none is a <when> row's no posture, mood gives a forced one back)");
+				}
+				const bool walks = std::ranges::any_of(clips, [&](const ClipDef& clip) {
+					return clip.name == posture.walk && clip.stride > 0.0F && clip.hands == ClipHands::Free && !clip.lying && !clip.seated;
+				});
+				if (node.attribute("walk") && !walks) {
+					problems.add(where + ": 'walk' is a clip with a stride, on its feet and its hands free (" + posture.walk + ")");
 				}
 				for (const pugi::xml_node driveNode : node.children("drive")) {
 					// A posture is held: a wave has nothing to run on, and alternate is a wave's half cycle between the sides.
@@ -1389,7 +1398,7 @@ namespace assets {
 			return nullptr;
 		}
 		figure->clips = readClips(readFile(2), figure->skeleton, problems);
-		figure->postures = readPostures(readFile(2), figure->skeleton, problems);
+		figure->postures = readPostures(readFile(2), figure->skeleton, figure->clips, problems);
 		figure->face = readFace(readFile(3), problems);
 		figure->hair = readHair(readFile(4), problems);
 		problems.file.clear();

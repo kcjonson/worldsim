@@ -1297,7 +1297,7 @@ namespace assets {
 		const float	   girth = args.body.girth;
 		FigureChannels channels = evaluateClip(args.figure, args.clip, args.phase - std::floor(args.phase), girth);
 		if (args.posture != nullptr) {
-			channels = layPosture(args.clip, std::move(channels), *args.posture, girth);
+			channels = layPosture(args.figure, args.clip, std::move(channels), *args.posture, girth);
 		}
 		return poseFigure(args.figure, args.body, args.clip, channels, args.pins, args.turnRadians);
 	}

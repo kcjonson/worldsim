@@ -336,7 +336,11 @@ namespace worldview {
 		if (const auto* velocity = world.getComponent<ecs::Velocity>(entity)) {
 			speed = glm::length(velocity->value);
 		}
-		const assets::ClipDef* clip = speed > kMovingSpeed ? figure.clip("walk") : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
+		// A mood may have a walk of its own.
+		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
+		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() ? figure.posture(stance->name) : nullptr;
+		const std::string_view	  walk = posture != nullptr && !posture->walk.empty() ? std::string_view(posture->walk) : std::string_view("walk");
+		const assets::ClipDef*	  clip = speed > kMovingSpeed ? figure.clip(walk) : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
 		if (clip == nullptr) {
 			clip = figure.clip("stand");
 		}
@@ -378,8 +382,11 @@ namespace worldview {
 		// Lying down, sitting down, or getting up is not a turn on the spot: it takes its turn at once.
 		const bool laidOrRose = before == nullptr || before->lying != clip->lying || before->seated != clip->seated;
 		if (changedClip) {
+			// From one walk to another his feet go on from where they are.
+			if (before == nullptr || !(before->stride > 0.0F && clip->stride > 0.0F)) {
+				animation.phase = 0.0F;
+			}
 			animation.clip = clip->name;
-			animation.phase = 0.0F;
 			animation.timesLain += clip->lying && (before == nullptr || !before->lying) ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
@@ -394,8 +401,9 @@ namespace worldview {
 									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
 
 		// The stance of his mood is laid over a clip that stands, walks, works, or sits; lying down he has none.
-		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
-		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() && !clip->lying ? figure.posture(stance->name) : nullptr;
+		if (clip->lying) {
+			posture = nullptr;
+		}
 
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];

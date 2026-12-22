@@ -442,18 +442,19 @@ The file must have a clip named `stand`, the pose of a figure doing nothing. The
 A stance a mood gives, laid over whatever clip plays. Children: `<drive>`, with `channel`, `offset`, `perGirth`, and a `side` of left, right, or both.
 
 ```xml
-<posture name="upset" expression="upset">
+<posture name="upset" expression="upset" walk="stomp">
   <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/>
   <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
 </posture>
 ```
 
-A channel the posture drives takes the posture's value in place of the clip's; one it leaves is the clip's. `lean`, the head channels, and the shoulder channels are taken over every clip. A limb's channels are taken only over `stand`, so a walker keeps his stride and a worker his hands where they are. A lying clip takes none of it, and a posture may not drive `rootHeight`, `rootForward`, or `rootPitch`. Which posture a figure holds is the def's [postures](#postures) table.
+A channel the posture drives takes the posture's value in place of the clip's; one it leaves is the clip's. `lean`, the head channels, and the shoulder channels are taken over every clip. A limb's channels are taken only over `stand`, so a worker keeps his hands where they are. A posture's own `walk` is played whole, with nothing laid over it. Over another clip with a stride (`carry`), a changed `lean` is added to the legs' swing, so the feet stay where the clip has them. A lying clip takes none of it, and a posture may not drive `rootHeight`, `rootForward`, or `rootPitch`. Which posture a figure holds is the def's [postures](#postures) table.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique among postures; not `none` or `mood` | yes | What a `<when>` row names. |
 | expression | string | - | none | an expression in the face file | no | The face it brings. A clip's own expression comes first. |
+| walk | string | - | `walk` | a clip with a `stride`, not lying or seated, and no `hands` | no | The clip it moves by in place of `walk`. Carrying something in both arms it moves by `carry` all the same. A creature's speed does not change with its posture, so a shorter stride is a quicker step. |
 
 #### drive
 
@@ -706,6 +707,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<Clips> has a clip named stand, the pose of a figure doing nothing` | No `stand`. |
 | `<clip name="%s">: '%s' is no expression of the face` | A clip's expression is not in the face file. |
 | `<posture name="%s">: '%s' is no expression of the face` | A posture's expression is not in the face file. |
+| `<posture name="%s" ...>: 'walk' is a clip with a stride, on its feet and its hands free (%s)` | A posture's `walk` is no clip, or one that is timed, lying, seated, or holding. |
 | `%s: a posture is a held stance, so its drives have no '%s'` | `fn`, `amp`, `freq`, `phase`, or `power` on a posture's drive. |
 | `%s: a posture's drive is for the left, the right, or both, not alternate` | `side="alternate"` on a posture's drive. |
 | `%s: none and mood are not names a posture can have (...)` | A posture named `none` or `mood`. |

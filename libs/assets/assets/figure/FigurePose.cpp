@@ -91,10 +91,11 @@ namespace assets {
 		return channels;
 	}
 
-	FigureChannels layPosture(const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth) {
-		if (clip.lying) {
+	FigureChannels layPosture(const FigureDef& figure, const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth) {
+		if (clip.lying || clip.name == posture.walk) {
 			return channels;
 		}
+		const float leanOfClip = channels.lean;
 		const bool stands = clip.name == kStandClip;
 		const auto laid = [&](const ClipDrive& drive) { return stands || !isLimbChannel(drive.channel); };
 		// Drives on one channel add, so each channel the posture drives is emptied of the clip's value first.
@@ -135,6 +136,14 @@ namespace assets {
 		for (const ClipDrive& drive : posture.drives) {
 			if (laid(drive)) {
 				addDrive(drive, 0.0F, girth, channels);
+			}
+		}
+		// A limb swings against the spine, so the legs of a clip paced by the ground take back what the lean changed.
+		for (size_t limb = 0; limb < channels.limbs.size() && clip.stride > 0.0F; ++limb) {
+			if (figure.skeleton.limbs[limb].mount == figure.skeleton.rootJoint) {
+				for (LimbChannels& leg : channels.limbs[limb]) {
+					leg.swing += channels.lean - leanOfClip;
+				}
 			}
 		}
 		return channels;
