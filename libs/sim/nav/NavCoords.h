@@ -32,6 +32,18 @@ namespace nav {
 		return world::WorldGrid::active().extent(sheet).highX / world::nanometers::kPerMillimeter;
 	}
 
+	// A sheet's rows in mesh millimetres: the outer edges of its lowest and its highest, the join lines of the main
+	// sheet, where the world ends until the caps exist (world-coordinates.md 2.4). A place on either edge is in the
+	// sheet.
+	struct SheetRows {
+		std::int64_t lowMm = 0;
+		std::int64_t highMm = 0;
+	};
+	inline SheetRows sheetRows(world::Sheet sheet) {
+		const world::SheetExtent extent = world::WorldGrid::active().extent(sheet);
+		return {.lowMm = extent.lowY / world::nanometers::kPerMillimeter, .highMm = extent.highY / world::nanometers::kPerMillimeter};
+	}
+
 	// A world point in the mesh's millimetres: the one way a point reaches the mesh
 	// (nav-mesh-variable-resolution.md 4.13). The point's sheet millimetres, which are reduced by the sheet's period. The
 	// mesh and sight read any copy, each lifting what it compares to the copy nearest its own reference.

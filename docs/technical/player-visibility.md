@@ -153,6 +153,8 @@ The tolerance is for walls. A new polygon's side along a wall and the record's e
 | `lastSeenToward(from, to)` | The seen point on the segment nearest `to`; `to` itself when it is seen; none when nothing on it is. The segment is cut where it meets the record's edge (`meshEdgesNear`) and the pending shapes' sides, the last piece whose middle is seen ends the answer, and its end is stepped back a millimetre at a time until it rounds onto seen ground |
 | `epoch()` | Changes when the record does |
 
+**On the polar caps** (not built) there is one record for each sheet. A sight polygon is worked out on the eye's sheet and goes, whole, into the other sheet's record too when it reaches that sheet's ground. Both are drawn into one cover. [World coordinates](./world-coordinates.md) sections 6.2 and 7.1.
+
 ### 3.4 Drawing the cover
 
 Three flat fills: black on unseen ground, a dark tint on seen ground out of sight, nothing on visible ground, their edges faded as [Sight Softening](./sight-softening.md) 7 draws them. The cover is geometry the GPU fills. Nothing is rendered to a texture and nothing is blurred.

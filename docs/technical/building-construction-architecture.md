@@ -32,6 +32,8 @@ UI and previews work in float world meters. Geometry that gets **committed** (a 
 
 1 mm resolution is far below any gameplay constraint (smallest constraint is the 0.3 m opening margin) and invisible at render scale.
 
+A structure's points are all on one sheet of the planet, its home sheet, and it can stand across a polar join line in that sheet's numbers. Two structures with different homes that come together are put on one, each building of the one that gives way moved whole. [World coordinates](./world-coordinates.md) section 2.6 has the rule; it isn't built, and until it is a shape across a join line is refused.
+
 ### D2: No new dependencies — geometry built in-house, concepts borrowed
 
 We roll our own core systems; the renderer's tessellator is a sweep-line tessellator over a half-edge mesh, in-house code with no library. Geometry follows the same approach. The decisive fact: we need a narrow slice of what libraries like Clipper2 offer, and the hard substrate is something we must build anyway.
