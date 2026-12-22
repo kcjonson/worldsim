@@ -12,6 +12,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
@@ -29,6 +30,8 @@ namespace world_sim {
 		constexpr const char* kStorageContainer = "Test_DialogStorageContainer";
 		constexpr const char* kAxe = "Test_DialogAxe";
 		constexpr const char* kToolShelf = "Test_DialogToolShelf";
+		constexpr const char* kWood = "Test_DialogWood";
+		constexpr const char* kTree = "Test_DialogTree";
 
 		class StorageConfigDialogModelTest : public ::testing::Test {
 		  protected:
@@ -57,10 +60,11 @@ namespace world_sim {
 				world.addComponent<ecs::Inventory>(container, std::move(inventory));
 				world.addComponent<ecs::StorageConfiguration>(container, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
 
-				const ecs::EntityID colonist = world.createEntity();
+				colonist = world.createEntity();
 				ecs::Memory			memory;
 				memory.rememberWorldEntity(ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
+				world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
 				ecs::joinColony(world, colonist);
 
 				model.setContainer(container, kStorageContainer);
@@ -82,8 +86,54 @@ namespace world_sim {
 				return ecs::StoragePriority::Low;
 			}
 
+			/// Wood, a tree that yields it to an axe, and the axe; the dialog settled on Wood with the tree remembered or not.
+			void selectWood(bool treeKnown) {
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition wood;
+				wood.defName = kWood;
+				wood.label = "Wood";
+				wood.category = assets::ItemCategory::RawMaterial;
+				wood.capabilities.carryable = assets::CarryableCapability{1};
+				wood.itemProperties = assets::ItemProperties{};
+				registry.registerTestDefinition(std::move(wood));
+				assets::AssetDefinition tree;
+				tree.defName = kTree;
+				tree.capabilities.harvestable = assets::HarvestableCapability{};
+				tree.capabilities.harvestable->yieldDefName = kWood;
+				tree.capabilities.harvestable->requiredToolType = "Axe";
+				registry.registerTestDefinition(std::move(tree));
+				assets::AssetDefinition axe;
+				axe.defName = kAxe;
+				axe.category = assets::ItemCategory::Tool;
+				axe.toolType = "Axe";
+				axe.itemProperties = assets::ItemProperties{};
+				registry.registerTestDefinition(std::move(axe));
+				if (treeKnown) {
+					remember(kTree);
+				}
+				while (refresh() != StorageConfigDialogModel::UpdateType::None) {
+				}
+				model.selectItem(kWood);
+			}
+
+			void remember(const char* defName) {
+				const auto&	   registry = assets::AssetRegistry::Get();
+				const uint32_t id = registry.getDefNameId(defName);
+				world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+					ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}), id, registry.getCapabilityMask(id)
+				);
+			}
+
+			StorageConfigDialogModel::UpdateType refresh() { return model.refresh(world, assets::AssetRegistry::Get()); }
+
+			/// The source line of the selected item's one rule.
+			[[nodiscard]] std::string sourceLine() const {
+				return model.rulesForSelectedItem().size() == 1U ? sourceLineText(model.rulesForSelectedItem().front().source) : std::string{};
+			}
+
 			ecs::World				 world;
 			ecs::EntityID			 container = ecs::kInvalidEntity;
+			ecs::EntityID			 colonist = ecs::kInvalidEntity;
 			StorageConfigDialogModel model;
 		};
 
@@ -105,6 +155,155 @@ namespace world_sim {
 
 			model.addAllCategories(world);
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "every category accepted";
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AddRuleTwiceForOneItemReplacesItsRule) {
+			const auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			model.setMinAmount(200);
+			ASSERT_TRUE(model.addRule(world));
+			model.setPriority(ecs::StoragePriority::High);
+			model.setMinAmount(800);
+			model.setUnlimited(false);
+			model.setMaxAmount(900);
+			ASSERT_TRUE(model.addRule(world));
+
+			ASSERT_EQ(config.getRuleCount(), 1U);
+			EXPECT_EQ(config.getMinAmountFor(kStone, assets::ItemCategory::RawMaterial), 800U) << "the second minimum, not the sum";
+			EXPECT_EQ(config.getMaxAmountFor(kStone, assets::ItemCategory::RawMaterial), 900U);
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High);
+			(void)model.refresh(world, assets::AssetRegistry::Get());
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {
+			const auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			model.setUnlimited(false);
+			model.setMaxAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			EXPECT_EQ(config.getRuleCount(), 2U) << "the item's own rule and one for its category";
+			ASSERT_EQ(model.refresh(world, assets::AssetRegistry::Get()), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_EQ(model.selectedItemData()->requestedCount, 10U) << "its own rule's maximum, not the category's unlimited";
+		}
+
+		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it holds an axe.
+		TEST_F(StorageConfigDialogModelTest, AWoodMinimumWithNoAxeInTheColonyIsBlockedOnTheTool) {
+			selectWood(/*treeKnown=*/false);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+			EXPECT_TRUE(model.newlyUnobtainableItems().front().missingTool.empty());
+
+			remember(kTree);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules) << "an open dialog follows it";
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U) << "another reason, another toast";
+			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Wood: Axe");
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
+
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::None);
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty()) << "one toast for one reason";
+
+			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
+		}
+
+		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
+		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
+			selectWood(/*treeKnown=*/true);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "None to haul yet") << "a known tree and no axe";
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "None to haul yet") << "an axe nobody will swing for it";
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			remember(kWood);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "Source known [OK]") << "a loose pile";
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AMetMinimumWarnsOfNothingUntilItIsShortAgain) {
+			selectWood(/*treeKnown=*/true);
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(stored.addItem(kWood, 3), 3U);
+			model.setMinAmount(3);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "None to haul yet");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			stored.removeItem(kWood, 1);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
+			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
+		}
+
+		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.
+		TEST_F(StorageConfigDialogModelTest, AFullContainerSaysNoRoomAndWarnsOfNothing) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			const uint32_t	slots = stored.maxCapacity;
+			stored.maxCapacity = 1; // the stones' own slot
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			stored.maxCapacity = slots;
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "short of the minimum with room for more";
+			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, ACratedContainerWarnsOfNothing) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			world.addComponent<ecs::Packaged>(container, ecs::Packaged{});
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AMinimumAboveTheMaximumCountsAsTheMaximum) {
+			selectWood(/*treeKnown=*/true);
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(stored.addItem(kWood, 2), 2U);
+			model.setMinAmount(10);
+			model.setUnlimited(false);
+			model.setMaxAmount(3);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(model.rulesForSelectedItem().front().minAmount, 3U);
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "one short of the maximum";
+
+			ASSERT_EQ(stored.addItem(kWood, 1), 1U);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more") << "at the maximum, though the minimum typed is higher";
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, TheItemListCountsEveryStack) {
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(stored.addItem(kStone, 56), 56U);
+			ASSERT_EQ(stored.items.size(), 2U) << "a stack of 50 and one of 10";
+			(void)refresh();
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 60U);
 		}
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the

@@ -6,7 +6,7 @@ namespace ecs::test {
 
 TEST(StorageConfigurationTests, SetRuleReplacesTheRuleForTheSameItem) {
 	StorageConfiguration config;
-	config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 3});
+	config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 3});
 	EXPECT_EQ(config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 200}), 0U);
 	EXPECT_EQ(config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 800}), 1U);
 
@@ -17,14 +17,23 @@ TEST(StorageConfigurationTests, SetRuleReplacesTheRuleForTheSameItem) {
 
 TEST(StorageConfigurationTests, SetRuleReplacesAWildcardOnlyInItsOwnCategory) {
 	StorageConfiguration config;
-	config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial});
-	config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
-	config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::Food});
+	config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
+	config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::Food});
 
-	EXPECT_EQ(config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 9}), 2U);
+	EXPECT_EQ(config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 9}), 1U);
 	ASSERT_EQ(config.getRuleCount(), 2U);
 	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 9U);
 	EXPECT_TRUE(config.acceptsItem("Berry", assets::ItemCategory::Food));
+}
+
+TEST(StorageConfigurationTests, AMinimumAboveTheMaximumCountsAsTheMaximum) {
+	StorageConfiguration config;
+	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10, .maxAmount = 4});
+	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
+	EXPECT_EQ(config.getNamedMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 4U);
+
+	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+	EXPECT_EQ(config.getMinAmountFor("Wood", assets::ItemCategory::RawMaterial), 10U) << "no maximum";
 }
 
 } // namespace ecs::test

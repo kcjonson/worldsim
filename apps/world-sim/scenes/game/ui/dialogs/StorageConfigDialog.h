@@ -29,7 +29,7 @@ namespace world_sim {
 		struct Args {
 			// The player closed it: its close button, cancel or a press on the scrim. Not called by close().
 			std::function<void()> onClose;
-			// Once per (container, item) when a configured specific-item rule has no colony-known source;
+			// Once per (container, item) when a specific-item rule short of its minimum has no colony-known source;
 			// the toast stack's.
 			std::function<void(const std::string& title, const std::string& message)> onNotify;
 		};

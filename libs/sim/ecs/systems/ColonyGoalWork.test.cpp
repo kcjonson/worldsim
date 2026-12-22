@@ -69,7 +69,7 @@ namespace ecs::test {
 			const EntityID container = world.createEntity();
 			world.addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
-			config.addRule(rule);
+			config.setRule(rule);
 			world.addComponent<StorageConfiguration>(container, std::move(config));
 			const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 			GoalTaskRegistry::Get().updateGoal(root, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
