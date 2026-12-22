@@ -67,6 +67,8 @@ add_library(sim
     ecs/components/Thoughts.cpp
     ecs/components/Attributes.cpp
     ecs/components/Traits.cpp
+    ecs/figure/BodyRoll.cpp
+    ecs/figure/WornRoll.cpp
     conditions/ColonistTerms.cpp
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp

@@ -251,16 +251,15 @@ namespace world {
 		};
 	}
 
-	std::vector<WorldCell> WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const {
-		const std::int64_t	   size = cellSize.nanometers();
-		const WorldCell		   center = cell(point, cellSize);
-		std::vector<WorldCell> result;
+	void WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const {
+		out.clear();
+		const std::int64_t size = cellSize.nanometers();
+		const WorldCell	   center = cell(point, cellSize);
 		eachCellStepNear(point, radiusMeters, size, [&](const CellStep& step) {
 			if (const std::optional<WorldCell> stepped = steppedCell(center, step, size)) {
-				result.push_back(*stepped);
+				out.push_back(*stepped);
 			}
 		});
-		return result;
 	}
 
 	std::optional<WorldCell> WorldGrid::steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const {

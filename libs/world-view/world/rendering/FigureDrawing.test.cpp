@@ -14,6 +14,9 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -163,11 +166,11 @@ TEST(FigureSteps, AreFewerAtACoarserLevelAndNeverPastTheDesigns) {
 	EXPECT_EQ(worldview::figurePhaseSteps(4.0F), 8);
 	EXPECT_EQ(worldview::figurePhaseSteps(24.0F), 16);
 	EXPECT_EQ(worldview::figurePhaseSteps(48.0F), 32);
-	EXPECT_EQ(worldview::figurePhaseSteps(96.0F), 64);
+	EXPECT_EQ(worldview::figurePhaseSteps(96.0F), 32);
 	EXPECT_EQ(worldview::figureTurnSteps(4.0F), 16);
 	EXPECT_EQ(worldview::figureTurnSteps(24.0F), 32);
 	EXPECT_EQ(worldview::figureTurnSteps(48.0F), 64);
-	EXPECT_EQ(worldview::figureTurnSteps(96.0F), 128);
+	EXPECT_EQ(worldview::figureTurnSteps(96.0F), 64);
 }
 
 // A colonist standing still builds his mesh once and holds it: every later frame costs no build.
@@ -222,7 +225,7 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
-		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& vertex) {
+		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
@@ -263,6 +266,79 @@ TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
 	EXPECT_EQ(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
 }
 
+// A colonist is drawn as his own body (section 4.13): two bodies at one pose are two meshes, two colonists of one
+// body share theirs, and his crown and the shape a click reads are his own height's.
+TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
+	const assets::BodyRanges& ranges = human->figure->body.ranges;
+	const auto				  bodyOf = [&](float height) {
+		   const assets::BodyParameters& base = human->figure->body.base;
+		   return ecs::Body{.height = height, .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips, .girth = base.girth,
+							.muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0, .hairStyle = 0,
+							.beard = assets::Beard::None};
+	};
+	const ecs::EntityID tall = add({3.0F, 0.0F});
+	const ecs::EntityID alike = add({6.0F, 0.0F});
+	const ecs::EntityID small = add({9.0F, 0.0F});
+	world.addComponent<ecs::Body>(tall, bodyOf(ranges.height.to));
+	world.addComponent<ecs::Body>(alike, bodyOf(ranges.height.to));
+	world.addComponent<ecs::Body>(small, bodyOf(ranges.height.from));
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the base body's, the tall body's, and the small body's";
+	EXPECT_EQ(render.figureCounters().people, 3U);
+	ASSERT_EQ(render.getRenderData().size(), 4U);
+	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one body, one mesh";
+	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
+
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const float				  tallCrown = figures.placed(tall)->crown.y;
+	const float				  smallCrown = figures.placed(small)->crown.y;
+	EXPECT_LT(tallCrown, figures.placed(colonist)->crown.y) << "further up the screen than the base body's";
+	EXPECT_GT(smallCrown, figures.placed(colonist)->crown.y);
+	// A point just under the tall one's crown is on him, and the same point over the small one is air.
+	const glm::vec2 underTallCrown{0.0F, tallCrown + 0.05F};
+	EXPECT_TRUE(figures.covers(tall, kLanding + glm::vec2{3.0F, 0.0F} + underTallCrown));
+	EXPECT_FALSE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + underTallCrown));
+	EXPECT_TRUE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + glm::vec2{0.0F, smallCrown + 0.05F}));
+}
+
+// A colonist is drawn in what he wears (section 4.13): two outfits on one body at one pose are two meshes, two
+// colonists in one outfit and its colours share theirs, and a change of clothes is drawn the frame after it.
+TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
+	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const auto					 drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
+		  const cedar::Color color = *assets::parseRgbHexColor(hex);
+		  return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
+		  });
+	};
+	const ecs::Worn		coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	ecs::Worn			dyed = coat;
+	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
+	const ecs::EntityID first = add({3.0F, 0.0F});
+	const ecs::EntityID alike = add({6.0F, 0.0F});
+	const ecs::EntityID other = add({9.0F, 0.0F});
+	world.addComponent<ecs::Worn>(first, coat);
+	world.addComponent<ecs::Worn>(alike, coat);
+	world.addComponent<ecs::Worn>(other, dyed);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat in another colour";
+	EXPECT_EQ(render.figureCounters().people, 3U);
+	ASSERT_EQ(render.getRenderData().size(), 4U);
+	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit in one set of colours, one mesh";
+	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat's own colour";
+	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
+
+	*world.getComponent<ecs::Worn>(first) = ecs::wornOutfit(*human->figure->outfit("Guard"), registry);
+	world.update(kFrameSeconds);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh);
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
+}
+
 // A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes
 // missing, and each gets its own in a later frame.
 TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsItsMesh) {
@@ -271,7 +347,7 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "a figure with no mesh is built whatever the frame has built";
 	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	std::vector<const cedar::TessellatedMesh*> coarse;
+	std::vector<const assets::PackedFigureMesh*> coarse;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		coarse.push_back(sprite.figureMesh);
 	}
@@ -309,9 +385,9 @@ TEST_F(FigureDrawingTest, AWalkerDoesNotStarveAnotherFiguresBuild) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* coarse = standersMesh();
+	const assets::PackedFigureMesh* coarse = standersMesh();
 	ASSERT_NE(coarse, nullptr);
 	const size_t coarseIndices = coarse->indices.size();
 
@@ -445,10 +521,10 @@ TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* farCoarse = meshOf(true);
-	const cedar::TessellatedMesh* nearCoarse = meshOf(false);
+	const assets::PackedFigureMesh* farCoarse = meshOf(true);
+	const assets::PackedFigureMesh* nearCoarse = meshOf(false);
 
 	// Back to the first, closer: his finer mesh is the frame's build, and the far one neither waits nor is built.
 	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
@@ -487,10 +563,10 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* standing = meshOf(stander);
-	const cedar::TessellatedMesh* lying = meshOf(colonist);
+	const assets::PackedFigureMesh* standing = meshOf(stander);
+	const assets::PackedFigureMesh* lying = meshOf(colonist);
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
 	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
 
@@ -533,7 +609,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	}
 	const cedar::Color blanket = *assets::parseRgbHexColor(strawBed->usePose->cover->params.getString("color"));
 	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
-		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& color) {
+		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& color) {
 			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
 		});
 	};
@@ -562,7 +638,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 		const glm::vec2 corner = alongBed * 1.69F + acrossBed * side - glm::vec2{0.0F, 0.36F * heightRatio};
 		float			nearest = std::numeric_limits<float>::max();
 		for (const auto& vertex : lying.figureMesh->vertices) {
-			nearest = std::min(nearest, glm::distance(glm::vec2{vertex.x, vertex.y}, corner));
+			nearest = std::min(nearest, glm::distance(lying.figureMesh->point(vertex), corner));
 		}
 		EXPECT_LT(nearest, 0.03F) << "a corner of the cloth at the mattress's foot";
 	}

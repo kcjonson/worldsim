@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The human's body (skeleton-figures.md, sections 4.3 and 4.4): how every person is restyled, the base person,
-     and each bone's part as cross-sections. A `lod` is a screen density in pixels a metre, as an SVG's data-lod:
+     what a person is rolled from, and each bone's part as cross-sections. A `lod` is a screen density in pixels a metre, as an SVG's data-lod:
      the key, rim, or lit tone is drawn only at a detail level of at least that density. -->
 <Body>
   <proportions referenceHeight="1.7"
@@ -11,6 +11,21 @@
 
   <base height="1.72" legs="0.515" shoulders="0.205" hips="0.168" girth="0.3" muscle="0.45" chest="0.3" head="1.0"
         skin="#E3AB7C" hairStyle="Bun" hairColor="#6B3D22" beard="none"/>
+
+  <!-- What a colonist's body is rolled from: from + u^power * (to - from) for an even draw u, and for shoulders
+       and hips so much more a unit of the muscle and girth drawn. -->
+  <ranges>
+    <height    from="1.52"  to="1.92"/>
+    <legs      from="0.492" to="0.542"/>
+    <shoulders from="0.172" to="0.234" muscle="0.012"/>
+    <hips      from="0.142" to="0.192" girth="0.022"/>
+    <girth     from="0"     to="1" power="1.25"/>
+    <muscle    from="0"     to="1"/>
+    <chest     from="0"     to="1" power="1.6"/>
+    <head      from="0.92"  to="1.12"/>
+  </ranges>
+  <palette name="skin" colors="#F0C8A4 #E3AB7C #C98F62 #A8703F #7C4F2D #5A3A22"/>
+  <palette name="hair" colors="#2A1F1A #4A2E1C #6B3D22 #96602C #C9A253 #A13D1F #9A9A94 #D9D6CC"/>
 
   <head rimLod="24" toneLod="24"/>
 

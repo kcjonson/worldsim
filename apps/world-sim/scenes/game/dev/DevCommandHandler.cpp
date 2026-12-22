@@ -51,7 +51,11 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/figure/BodyRoll.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
@@ -110,6 +114,7 @@
 #include <cctype>
 #include <cerrno>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <format>
 #include <iomanip>
@@ -209,6 +214,7 @@ namespace world_sim {
 		verb("colonist", &DevCommandHandler::devColonist);
 		verb("need", &DevCommandHandler::devNeed);
 		verb("attribute", &DevCommandHandler::devAttribute);
+		verb("wear", &DevCommandHandler::devWear);
 		verb("time", &DevCommandHandler::devTime);
 		verb("teleport", &DevCommandHandler::devTeleport);
 		verb("select", &DevCommandHandler::devSelect);
@@ -638,15 +644,69 @@ namespace world_sim {
 		const long			   n = nRaw < 1 ? 1 : nRaw;
 		const std::string	   baseName = param(cmd, "name", "Dev");
 
+		// The body he is given in place of what his roll gave: any of a body's numbers, each inside what a roll can
+		// give, and skin and hairColor as indices into the figure's palettes.
+		const assets::AssetDefinition* human = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
+		const assets::BodyDef*		   rules = human != nullptr && human->figure != nullptr ? &human->figure->body : nullptr;
+		std::vector<std::pair<float ecs::Body::*, float>>	  numbers;
+		std::vector<std::pair<uint8_t ecs::Body::*, uint8_t>> picks;
+		for (const ecs::BodyField& field : ecs::kBodyFields) {
+			const std::string name(field.id);
+			if (!hasParam(cmd, name)) {
+				continue;
+			}
+			if (rules == nullptr) {
+				return refuse("colonist: the human is no figure, so it takes no " + name);
+			}
+			const assets::BodyRange& range = rules->ranges.*field.range;
+			char*					 end = nullptr;
+			const std::string		 text = param(cmd, name);
+			const float				 value = std::strtof(text.c_str(), &end);
+			// A range's end as it is written is inside it, whatever the last bit of the float it reads as.
+			constexpr float kEndSlack = 1e-4F;
+			if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || value < range.least() - kEndSlack ||
+				value > range.most() + kEndSlack) {
+				std::ostringstream limits;
+				limits << range.least() << " to " << range.most();
+				return refuse("colonist: " + name + " '" + text + "' is not a number from " + limits.str());
+			}
+			numbers.emplace_back(field.value, std::clamp(value, range.least(), range.most()));
+		}
+		const std::pair<const char*, uint8_t ecs::Body::*> palettes[] = {{"skin", &ecs::Body::skin}, {"hairColor", &ecs::Body::hairColor}};
+		for (const auto& [name, member] : palettes) {
+			if (!hasParam(cmd, name)) {
+				continue;
+			}
+			if (rules == nullptr) {
+				return refuse(std::string("colonist: the human is no figure, so it takes no ") + name);
+			}
+			const size_t			  count = member == &ecs::Body::skin ? rules->skins.size() : rules->hairColors.size();
+			const std::optional<long> index = parseWholeNumber(param(cmd, name));
+			if (!index.has_value() || *index < 0 || static_cast<size_t>(*index) >= count) {
+				return refuse(std::string("colonist: ") + name + " '" + param(cmd, name) + "' is not a whole number from 0 to " + std::to_string(count - 1));
+			}
+			picks.emplace_back(member, static_cast<uint8_t>(*index));
+		}
+
+		std::string entities;
 		for (long i = 0; i < n; ++i) {
 			const cedar::Vec2 off = spreadOffset(i, n, n > 1 ? 1.0F : 0.0F);
 			const std::string	   name = (n == 1) ? baseName : baseName + std::to_string(i + 1);
-			m_ctx.spawnColonist(at + glm::dvec2(off), name);
+			const ecs::EntityID	   spawned = m_ctx.spawnColonist(at + glm::dvec2(off), name);
+			if (auto* body = m_ctx.world->getComponent<ecs::Body>(spawned)) {
+				for (const auto& [member, value] : numbers) {
+					body->*member = value;
+				}
+				for (const auto& [member, value] : picks) {
+					body->*member = value;
+				}
+			}
+			entities += (i > 0 ? "," : "") + std::to_string(static_cast<unsigned long long>(spawned));
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		LOG_INFO(Game, "[DevAPI] colonist: spawned %ld at (%.1f, %.1f)", n, atMeters.x, atMeters.y);
 		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(n) + " colonist(s)", sitka::ToastSeverity::Info);
-		return {.okFields = ",\"point\":" + devPointJson(*point.point)};
+		return {.okFields = ",\"entities\":[" + entities + "],\"point\":" + devPointJson(*point.point)};
 	}
 
 	DevRefusal DevCommandHandler::refuse(const std::string& message) {
@@ -802,6 +862,36 @@ namespace world_sim {
 		attributes->*(field->value) = value;
 		LOG_INFO(Game, "[DevAPI] attribute: %s=%.1f on #%llu", name.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", std::string(field->id) + " set", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devWear(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
+			return refuse("wear: no colonist #" + param(cmd, "colonist"));
+		}
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* human = registry.getDefinition(std::string(ecs::kHumanDefinition));
+		if (human == nullptr || human->figure == nullptr) {
+			return refuse("wear: the human is no figure, so it wears no outfit");
+		}
+		const std::string		 name = param(cmd, "outfit");
+		const assets::OutfitDef* outfit = human->figure->outfit(name);
+		if (outfit == nullptr) {
+			std::string known;
+			for (const assets::OutfitDef& candidate : human->figure->outfits) {
+				known += (known.empty() ? "" : ", ") + candidate.name;
+			}
+			return refuse("wear: no outfit '" + name + "' (" + known + ")");
+		}
+		ecs::Worn worn = ecs::wornOutfit(*outfit, registry);
+		if (auto* wearing = m_ctx.world->getComponent<ecs::Worn>(id)) {
+			*wearing = std::move(worn);
+		} else {
+			m_ctx.world->addComponent<ecs::Worn>(id, std::move(worn));
+		}
+		LOG_INFO(Game, "[DevAPI] wear: %s on #%llu", name.c_str(), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", name + " outfit put on", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -2202,6 +2292,46 @@ namespace world_sim {
 					out << (i > 0 ? "," : "") << "\"" << field.id << "\":" << attributes->*(field.value);
 				}
 				out << "}";
+			}
+			if (const auto* body = m_ctx.world->getComponent<ecs::Body>(entity)) {
+				out << ",\"body\":{";
+				for (const ecs::BodyField& field : ecs::kBodyFields) {
+					out << "\"" << field.id << "\":" << body->*(field.value) << ",";
+				}
+				out << "\"skin\":" << static_cast<int>(body->skin) << ",\"hairColor\":" << static_cast<int>(body->hairColor);
+				const assets::AssetDefinition* human = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
+				if (human != nullptr && human->figure != nullptr) {
+					const assets::BodyParameters person = ecs::bodyParameters(*body, *human->figure);
+					const auto hex = [](const cedar::Color& color) {
+						char text[8];
+						std::snprintf(
+							text, sizeof(text), "#%02X%02X%02X", static_cast<int>(std::lround(color.r * 255.0F)), static_cast<int>(std::lround(color.g * 255.0F)),
+							static_cast<int>(std::lround(color.b * 255.0F))
+						);
+						return std::string(text);
+					};
+					out << ",\"skinHex\":\"" << hex(person.skin) << "\",\"hairColorHex\":\"" << hex(person.hairColor) << "\",\"hairStyle\":\""
+						<< jsonEscape(person.hairStyle) << "\",\"beard\":\""
+						<< (person.beard == assets::Beard::Full ? "full" : person.beard == assets::Beard::Stubble ? "stubble" : "none") << "\"";
+				}
+				out << "}";
+			}
+			if (const auto* worn = m_ctx.world->getComponent<ecs::Worn>(entity)) {
+				out << ",\"worn\":[";
+				for (size_t index = 0; index < worn->garments.size(); ++index) {
+					const ecs::Worn::Garment& garment = worn->garments[index];
+					out << (index > 0 ? "," : "") << "{\"garment\":\"" << jsonEscape(garment.defName) << "\",\"colors\":[";
+					for (size_t color = 0; color < garment.colors.size(); ++color) {
+						char text[8];
+						std::snprintf(
+							text, sizeof(text), "#%02X%02X%02X", static_cast<int>(std::lround(garment.colors[color].r * 255.0F)),
+							static_cast<int>(std::lround(garment.colors[color].g * 255.0F)), static_cast<int>(std::lround(garment.colors[color].b * 255.0F))
+						);
+						out << (color > 0 ? "," : "") << "\"" << text << "\"";
+					}
+					out << "]}";
+				}
+				out << "]";
 			}
 			if (const auto* thoughts = m_ctx.world->getComponent<ecs::Thoughts>(entity)) {
 				serializeThoughts(out, *thoughts);

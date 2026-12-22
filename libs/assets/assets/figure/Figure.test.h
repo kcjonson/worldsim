@@ -1,6 +1,6 @@
 #pragma once
 
-// The shipped human figure and its Settler outfit, read straight from their files, for the figure tests and bench.
+// The shipped human figure and its garments, read straight from their files, for the figure tests and bench.
 
 #include "assets/AssetValidator.h"
 #include "assets/ViewConfig.h"
@@ -9,9 +9,12 @@
 #include "assets/figure/FigureLoft.h"
 
 #include <pugixml.hpp>
+
+#include <cmath>
 #include <test-support/RepoRoot.h>
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,10 +24,27 @@ namespace assets {
 	struct HumanFigure {
 		ValidationReport							   report;
 		std::shared_ptr<const FigureDef>			   figure;
-		std::vector<std::shared_ptr<const GarmentDef>> garments;
-		std::vector<FigureWorn>						   settler;
-		FigureBody									   body;
-		ViewConfig									   view;
+		std::map<std::string, std::shared_ptr<const GarmentDef>> garments; ///< every shipped garment, by def name
+		std::vector<FigureWorn>									 settler;
+		FigureBody												 body;
+		ViewConfig												 view;
+
+		/// One of the figure's outfits as its def writes it.
+		[[nodiscard]] std::vector<FigureWorn> wearing(const std::string& outfit) const {
+			std::vector<FigureWorn> worn;
+			for (const OutfitWearDef& wear : figure->outfit(outfit)->wears) {
+				worn.push_back(wornGarment(*garments.at(wear.garment), wear));
+			}
+			return worn;
+		}
+
+		/// The base body with its girth and muscle at these shares of their ranges.
+		[[nodiscard]] FigureBody built(float girthShare, float muscleShare) const {
+			BodyParameters parameters = figure->body.base;
+			parameters.girth = std::lerp(figure->body.ranges.girth.from, figure->body.ranges.girth.to, girthShare);
+			parameters.muscle = std::lerp(figure->body.ranges.muscle.from, figure->body.ranges.muscle.to, muscleShare);
+			return resolveBody(*figure, parameters);
+		}
 	};
 
 	/// Null members and a report with errors when a file does not load.
@@ -40,16 +60,17 @@ namespace assets {
 		if (human.figure == nullptr) {
 			return human;
 		}
-		const OutfitDef* outfit = human.figure->outfit("Settler");
-		for (const OutfitWearDef& wear : outfit->wears) {
+		for (const std::filesystem::directory_entry& folder : std::filesystem::directory_iterator(world / "garments")) {
+			const std::string  name = folder.path().filename().string();
 			pugi::xml_document garment;
-			garment.load_file((world / "garments" / wear.garment / (wear.garment + ".xml")).string().c_str());
-			human.garments.push_back(loadGarment(garment.child("AssetDefinitions").child("AssetDef"), wear.garment, human.report));
-			if (human.garments.back() == nullptr) {
+			garment.load_file((folder.path() / (name + ".xml")).string().c_str());
+			human.garments[name] = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), name, human.report);
+			if (human.garments[name] == nullptr) {
+				human.figure = nullptr;
 				return human;
 			}
-			human.settler.push_back(wornGarment(*human.garments.back(), wear));
 		}
+		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);
 		if (const ViewConfigRead read = readViewConfig(test_support::repoRoot() / "assets" / "config", kViewConfigFile); read.config.has_value()) {
 			human.view = *read.config;

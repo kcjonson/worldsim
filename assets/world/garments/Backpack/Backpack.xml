@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Backpack - a canvas pack on the back, its two straps over the shoulders. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Backpack</defName>
+    <label>Backpack</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#8A7A4A"/>
+      <color name="trim" value="#5D5231"/>
+      <color name="strap" value="#3F3620"/>
+      <pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
+        <ring at="0.62" width="0.014"/>
+        <backLine from="0.62" to="0.2" width="0.02"/>
+      </pack>
+      <shell bone="torso" from="0.46" to="0.99" standOff="0.004" lod="24">
+        <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
+        <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
+      </shell>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

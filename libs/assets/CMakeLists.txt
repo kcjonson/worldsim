@@ -23,12 +23,14 @@ add_library(assets
     assets/ViewConfig.cpp
     assets/figure/FigureBody.cpp
     assets/figure/FigureCover.cpp
+    assets/figure/FigureGarments.cpp
     assets/figure/FigureHead.cpp
     assets/figure/FigureLoader.cpp
     assets/figure/FigureLoft.cpp
     assets/figure/FigureLook.cpp
     assets/figure/FigureMesh.cpp
     assets/figure/FigureOrder.cpp
+    assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp

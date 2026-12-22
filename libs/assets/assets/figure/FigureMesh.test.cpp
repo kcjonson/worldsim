@@ -2,6 +2,7 @@
 // and the outline and crown the game reads from it.
 
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/FigurePackedMesh.h"
 
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
@@ -542,4 +543,28 @@ TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
 		ASSERT_LT(firstMouth, mesh.indices.size()) << "a mouth at turn " << turn * 15;
 		EXPECT_LT(lastSkin, firstMouth) << "the neck over the face at turn " << turn * 15;
 	}
+}
+
+// What is kept and drawn is the mesh that was built: every vertex within a step of its place and in its own colour,
+// in under half the bytes. A mesh that reaches past the steps is not kept at all.
+TEST_F(FigureMeshTest, APackedMeshIsTheMeshInUnderHalfTheBytes) {
+	FigureMesh								built = build("walk", 0.25F, 65.0F, 96.0F);
+	const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
+	ASSERT_TRUE(packed.has_value());
+	ASSERT_EQ(packed->vertices.size(), built.mesh.vertices.size());
+	EXPECT_EQ(packed->indices, built.mesh.indices);
+	for (size_t index = 0; index < packed->vertices.size(); ++index) {
+		const glm::vec2 point = packed->point(packed->vertices[index]);
+		ASSERT_NEAR(point.x, built.mesh.vertices[index].x, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
+		ASSERT_NEAR(point.y, built.mesh.vertices[index].y, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
+		const cedar::Color& kept = packed->palette[packed->vertices[index].color];
+		const cedar::Color& drawn = built.mesh.colors[index];
+		ASSERT_TRUE(kept.r == drawn.r && kept.g == drawn.g && kept.b == drawn.b && kept.a == drawn.a);
+	}
+	EXPECT_EQ(packed->crown, built.crown);
+	const size_t whole = built.mesh.vertices.size() * (sizeof(cedar::Vec2) + sizeof(cedar::Color)) + built.mesh.indices.size() * sizeof(uint16_t);
+	EXPECT_LT(packed->bytes() * 2, whole);
+
+	built.mesh.vertices.front().x = 7.0F;
+	EXPECT_FALSE(packFigureMesh(built).has_value());
 }

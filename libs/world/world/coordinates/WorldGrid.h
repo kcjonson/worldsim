@@ -94,7 +94,8 @@ namespace world {
 		// The larger of the column and row steps between two chunks, the columns counted the short way round on a
 		// sheet that wraps. Chunks on different sheets are as far apart as an int32 holds.
 		std::int32_t chebyshevDistance(ChunkCoordinate from, ChunkCoordinate to) const;
-		std::vector<WorldCell>		   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const;
+		// The cells of `cellSize` a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
+		void						   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const;
 
 		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and north,
 		// at most a frame's reach on an axis. Cells come column by column from the low corner's, each column's

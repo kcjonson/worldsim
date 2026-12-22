@@ -83,6 +83,7 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Location.h>
+#include <ecs/figure/BodyRoll.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/WildAnimals.h>
@@ -93,6 +94,9 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
 #include <ecs/components/DecisionTrace.h>
@@ -764,6 +768,7 @@ namespace {
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
+												",\"people\":" + std::to_string(figures.people) +
 												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
 												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
 												",\"coverRunsDeferred\":" + std::to_string(figures.coverRunsDeferred) +
@@ -2040,12 +2045,17 @@ namespace {
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 
-			// Roll attributes and traits from one generator seeded per entity, so colonists vary
-			// deterministically.
+			// Roll attributes, traits, the body, and what he wears from one generator seeded per entity, so colonists
+			// vary deterministically. Each is rolled after the ones before it, so it changes none of them.
 			std::mt19937		  colonistRng(static_cast<uint32_t>(entity));
 			const ecs::Attributes attributes = ecs::rollAttributes(*colonistRules.attributes, colonistRng);
 			ecsWorld->addComponent<ecs::Attributes>(entity, attributes);
 			ecsWorld->addComponent<ecs::Traits>(entity, ecs::rollTraits(*colonistRules.traits, colonistRng));
+			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
+				figure != nullptr && figure->figure != nullptr) {
+				ecsWorld->addComponent<ecs::Body>(entity, ecs::rollBody(*figure->figure, colonistRng));
+				ecsWorld->addComponent<ecs::Worn>(entity, ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng));
+			}
 
 			// Carry weight scales with Strength (an average colonist lands at the prior 35kg).
 			auto inventory = ecs::Inventory::createForColonist();
