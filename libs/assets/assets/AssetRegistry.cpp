@@ -3286,23 +3286,15 @@ namespace assets {
 		m_harvestablesByYieldId.clear();
 		m_harvestYieldIds.clear();
 
-		// Reserve ID 0 as "invalid"
-		m_idToDefName.push_back("");
-		m_idToDefinition.push_back(nullptr);
-		m_capabilityMasks.push_back(0);
-
 		// Build ID mapping for all definitions
-		uint32_t nextId = 1;
 		for (const auto& [defName, def] : definitions) {
-			m_defNameToId[defName] = nextId;
-			m_idToDefName.push_back(defName);
-			m_idToDefinition.push_back(&def);
-			m_capabilityMasks.push_back(computeCapabilityMask(def));
+			const uint32_t id = internName(defName);
+			m_idToDefinition[id] = &def;
+			m_capabilityMasks[id] = computeCapabilityMask(def);
 			if (def.isEdible()) {
 				m_edibleItemNames.push_back(defName);
-				m_edibleItemIds.push_back(nextId);
+				m_edibleItemIds.push_back(id);
 			}
-			nextId++;
 		}
 		std::sort(m_edibleItemNames.begin(), m_edibleItemNames.end());
 		std::sort(m_edibleItemIds.begin(), m_edibleItemIds.end());
@@ -3311,7 +3303,7 @@ namespace assets {
 			indexHarvestYield(def, m_defNameToId[defName]);
 		}
 
-		LOG_DEBUG(Engine, "Built defName index: %zu entries", m_idToDefName.size() - 1);
+		LOG_DEBUG(Engine, "Built defName index: %zu definitions", definitions.size());
 	}
 
 	void AssetRegistry::indexHarvestYield(const AssetDefinition& def, uint32_t id) {
@@ -3339,6 +3331,12 @@ namespace assets {
 	uint32_t AssetRegistry::internName(const std::string& defName) {
 		if (const auto it = m_defNameToId.find(defName); it != m_defNameToId.end()) {
 			return it->second;
+		}
+		if (m_idToDefName.empty()) {
+			// The first name into an empty table: seat the reserved invalid id 0 before it.
+			m_idToDefName.push_back("");
+			m_idToDefinition.push_back(nullptr);
+			m_capabilityMasks.push_back(0);
 		}
 		const auto id = static_cast<uint32_t>(m_idToDefName.size());
 		m_defNameToId[defName] = id;
@@ -3432,12 +3430,8 @@ namespace assets {
 			return it->second;
 		}
 
-		// Assign new ID
-		auto newId = static_cast<uint32_t>(m_idToDefName.size());
-		m_defNameToId[defName] = newId;
-		m_idToDefName.push_back(defName);
-		m_idToDefinition.push_back(nullptr);
-		m_capabilityMasks.push_back(capabilityMask);
+		const uint32_t newId = internName(defName);
+		m_capabilityMasks[newId] = capabilityMask;
 
 		LOG_DEBUG(Engine, "Registered synthetic definition '%s' with ID %u, capabilities 0x%04X", defName.c_str(), newId, capabilityMask);
 
@@ -3475,26 +3469,11 @@ namespace assets {
 		// rehashes -- making a defNameId captured between two registrations silently come to name a
 		// different definition (it stayed put on MSVC, reordered on libstdc++, surfacing as a CI-only
 		// AIDecisionSystem failure). Appending keeps already-issued ids stable across registrations.
-		if (m_idToDefName.empty()) {
-			// First registration: seat the reserved invalid id 0 (mirrors buildDefNameIndex).
-			m_idToDefName.push_back("");
-			m_idToDefinition.push_back(nullptr);
-			m_capabilityMasks.push_back(0);
-		}
 		const AssetDefinition& stored = definitions[defName];
-		auto				   existing = m_defNameToId.find(defName);
-		if (existing != m_defNameToId.end()) {
-			// Re-registration of the same name updates its mask in place; id is unchanged.
-			m_capabilityMasks[existing->second] = mask;
-			m_idToDefinition[existing->second] = &stored;
-		} else {
-			const auto newId = static_cast<uint32_t>(m_idToDefName.size());
-			m_defNameToId[defName] = newId;
-			m_idToDefName.push_back(defName);
-			m_idToDefinition.push_back(&stored);
-			m_capabilityMasks.push_back(mask);
-		}
-		const uint32_t id = m_defNameToId[defName];
+		// Re-registering a name keeps its id.
+		const uint32_t id = internName(defName);
+		m_capabilityMasks[id] = mask;
+		m_idToDefinition[id] = &stored;
 		indexHarvestYield(stored, id);
 		const auto edibleIdAt = std::lower_bound(m_edibleItemIds.begin(), m_edibleItemIds.end(), id);
 		const bool idListed = edibleIdAt != m_edibleItemIds.end() && *edibleIdAt == id;
