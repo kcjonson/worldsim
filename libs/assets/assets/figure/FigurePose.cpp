@@ -313,11 +313,9 @@ namespace assets {
 				 }
 				 return true;
 			};
-			if (reaches(channels.lean) || channels.lean >= kMostPinnedLean) {
+			// A target no lean brings within reach (too high, or not a number) is not leaned to: he stands as the clip has him.
+			if (reaches(channels.lean) || channels.lean >= kMostPinnedLean || !reaches(kMostPinnedLean)) {
 				return channels.lean;
-			}
-			if (!reaches(kMostPinnedLean)) {
-				return kMostPinnedLean;
 			}
 			float tooUpright = channels.lean;
 			float enough = kMostPinnedLean;

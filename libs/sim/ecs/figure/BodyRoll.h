@@ -33,8 +33,9 @@ namespace ecs {
 		{"head", &Body::head, &assets::BodyRanges::head},
 	}};
 
-	/// A body from `rng`: one draw a number in kBodyFields order, then the skin and the hair colour. The hair style is
-	/// the base body's and there is no beard: `rng` is drawn ten times whatever comes out.
+	/// A body from `rng`: one draw a number in kBodyFields order, each in 4096 steps of its range, then the skin and
+	/// the hair colour, which are ecs::drawIndex's and so draw again on a rejected value: ten draws at least, and
+	/// rarely more. The hair style is the base body's and there is no beard.
 	[[nodiscard]] Body rollBody(const assets::FigureDef& figure, std::mt19937& rng);
 
 	/// What the figure is built from for `body`. An index past a palette or the styles takes its last entry.

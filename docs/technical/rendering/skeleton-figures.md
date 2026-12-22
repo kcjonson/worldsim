@@ -195,7 +195,7 @@ Eleven numbers and a beard describe a person. The ranges are what the generator 
 | `hairColor` | one of the hair palette | even | |
 | `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
 
-`u` is an even draw from 0 to 1. Girth and muscle are drawn first, since the shoulders and hips take a term of them; the roll (`ecs::rollBody`) draws ten times whatever comes out: the eight numbers, the skin, the hair colour. Hair style and beard are not rolled until stage 5: everyone has the base body's style and no beard. The base human, used wherever a figure has no rolled body (an entity with no `ecs::Body`, the asset manager's previews):
+`u` is an even draw from 0 to 1. Girth and muscle are drawn first, since the shoulders and hips take a term of them; the roll (`ecs::rollBody`) draws the eight numbers, the skin, and the hair colour, ten draws but for a palette draw `drawIndex` rejects and takes again. `u^power` is cut down to a step of 1/4096 before it scales the range: `std::pow` is not rounded the same by every C library, and a step that coarse is the same from all of them where a last bit is not, and is under a fifth of a millimetre of height. Hair style and beard are not rolled until stage 5: everyone has the base body's style and no beard. The base human, used wherever a figure has no rolled body (an entity with no `ecs::Body`, the asset manager's previews):
 
 `height 1.72, legs 0.515, shoulders 0.205, hips 0.168, girth 0.3, muscle 0.45, chest 0.3, head 1.0, skin #E3AB7C, hairStyle Bun, hairColor #6B3D22, beard none`.
 

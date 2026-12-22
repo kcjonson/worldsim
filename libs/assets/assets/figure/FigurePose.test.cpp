@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -147,6 +148,11 @@ TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {
 	EXPECT_LT(mostLean, 40.0F) << "no body in the ranges is left short at the most a figure leans";
 	const FigurePose atAHighTop = pose("workAtSurface", 0.0F, 0.0F, {.handSurface = 1.1F});
 	EXPECT_NEAR(glm::degrees(std::atan2(atAHighTop.up.y, atAHighTop.up.z)), 5.0F, 1.0e-3F) << "arms that reach leave the clip's lean";
+	// A surface no lean brings within reach is not leaned to.
+	for (const float surface : {3.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+		const FigurePose outOfReach = pose("workAtSurface", 0.0F, 0.0F, {.handSurface = surface});
+		EXPECT_NEAR(glm::degrees(std::atan2(outOfReach.up.y, outOfReach.up.z)), 5.0F, 1.0e-3F) << "surface " << surface;
+	}
 }
 
 TEST_F(FigurePoseTest, PinnedHandsRestOnTheSurface) {

@@ -14,6 +14,9 @@ namespace ecs {
 			return entries[std::min<size_t>(index, entries.size() - 1)];
 		}
 
+		/// The steps a range is drawn in. A power of two, so a share is exact, and under a step is nothing seen.
+		constexpr double kShareSteps = 4096.0;
+
 	} // namespace
 
 	Body rollBody(const assets::FigureDef& figure, std::mt19937& rng) {
@@ -21,7 +24,9 @@ namespace ecs {
 		Body				   body{};
 		for (const BodyField& field : kBodyFields) {
 			const assets::BodyRange& range = rules.ranges.*field.range;
-			const double			 share = std::pow(drawUnit(rng), static_cast<double>(range.power));
+			// std::pow is not rounded the same by every C library, so the share is cut to a step far coarser than
+			// they differ by: a seed gives the same body everywhere.
+			const double share = std::floor(std::pow(drawUnit(rng), static_cast<double>(range.power)) * kShareSteps) / kShareSteps;
 			body.*field.value = static_cast<float>(
 				static_cast<double>(range.from) + share * static_cast<double>(range.to - range.from) +
 				static_cast<double>(range.girth * body.girth + range.muscle * body.muscle)

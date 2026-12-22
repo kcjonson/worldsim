@@ -47,7 +47,7 @@ namespace ecs {
 		const Body	 body = rollBody(*figure, first);
 		EXPECT_EQ(body, rollBody(*figure, again));
 		EXPECT_NE(body, rollBody(*figure, other));
-		// Ten draws whatever came out, so what is rolled after a body does not depend on the body.
+		// Ten draws, this seed's palette draws not being rejected ones.
 		std::mt19937 counted(7);
 		counted.discard(10);
 		EXPECT_EQ(first(), counted());

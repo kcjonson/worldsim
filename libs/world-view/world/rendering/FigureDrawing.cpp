@@ -296,10 +296,12 @@ namespace worldview {
 		if (!packed.has_value()) {
 			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
 			failed.insert(failureOf(key));
-			if (std::ranges::find(refused, key.figure) == refused.end()) {
-				refused.push_back(key.figure);
+			const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.body};
+			if (std::ranges::find(refused, whose) == refused.end()) {
+				refused.push_back(whose);
 				LOG_ERROR(
-					Engine, "A figure's mesh was not built: %s", whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
+					Engine, "A figure's mesh was not built (body %u, clip %s): %s", key.body, key.clip->name.c_str(),
+					whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
 				);
 			}
 			return nullptr;
