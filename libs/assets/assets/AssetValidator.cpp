@@ -12,6 +12,7 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -308,7 +309,83 @@ namespace assets {
 			return false;
 		}
 
+		bool isSlash(char character) {
+			return character == '/' || character == '\\';
+		}
+
+		// Every "<root>/" in `text` becomes `shown`, whichever slashes either is written with. True when there was one.
+		bool replaceRoot(std::string& text, const fs::path& root, std::string_view shown) {
+			std::string folder = root.string();
+			while (!folder.empty() && isSlash(folder.back())) {
+				folder.pop_back();
+			}
+			if (folder.empty()) {
+				return false;
+			}
+			const auto sameCharacter = [](char left, char right) { return left == right || (isSlash(left) && isSlash(right)); };
+			bool	   replaced = false;
+			auto	   from = text.begin();
+			while (true) {
+				const auto found = std::search(from, text.end(), folder.begin(), folder.end(), sameCharacter);
+				if (found == text.end()) {
+					return replaced;
+				}
+				const auto at = static_cast<size_t>(found - text.begin());
+				const auto after = at + folder.size();
+				if (after < text.size() && isSlash(text[after])) {
+					text.replace(at, folder.size() + 1, shown);
+					from = text.begin() + static_cast<std::ptrdiff_t>(at + shown.size());
+					replaced = true;
+				} else {
+					from = text.begin() + static_cast<std::ptrdiff_t>(at + 1);
+				}
+			}
+		}
+
+		std::string shownFromRoots(std::string text, const IssueRoots& roots) {
+			const bool fromDefinitions = replaceRoot(text, roots.definitions, "");
+			const bool fromShared = replaceRoot(text, roots.sharedScripts, "@shared/");
+			if (fromDefinitions || fromShared) {
+				std::ranges::replace(text, '\\', '/');
+			}
+			return text;
+		}
+
 	} // namespace
+
+	bool messageNames(std::string_view message, std::string_view context) {
+		if (context.empty()) {
+			return true;
+		}
+		const auto isLetterOrDigit = [&message](size_t index) {
+			return index < message.size() && std::isalnum(static_cast<unsigned char>(message[index])) != 0;
+		};
+		// Whether the character there runs on into a word or a path beside it. A dot does only between two
+		// letters or digits ("2.5", "tree.xml"), so one that ends a sentence does not.
+		const auto joins = [&message, &isLetterOrDigit](size_t index) {
+			const char character = message[index];
+			if (character == '.') {
+				return index > 0 && isLetterOrDigit(index - 1) && isLetterOrDigit(index + 1);
+			}
+			return isLetterOrDigit(index) || character == '_' || character == '-' || isSlash(character);
+		};
+		for (size_t at = message.find(context); at != std::string_view::npos; at = message.find(context, at + 1)) {
+			const size_t end = at + context.size();
+			if ((at == 0 || !joins(at - 1)) && (end == message.size() || !joins(end))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::string describeIssue(const ValidationIssue& issue, const IssueRoots& roots) {
+		const std::string message = shownFromRoots(issue.message, roots);
+		const std::string context = shownFromRoots(issue.context, roots);
+		if (issue.defName.empty()) {
+			return messageNames(message, context) ? message : context + ": " + message;
+		}
+		return issue.defName + ": " + message + (messageNames(message, context) ? "" : " (" + context + ")");
+	}
 
 	ValidationReport AssetValidator::validate(const fs::path& assetsRoot, const fs::path& sharedScriptsPath) {
 		ValidationReport report;

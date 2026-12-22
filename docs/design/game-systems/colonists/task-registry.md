@@ -133,9 +133,10 @@ The "Tasks (N)" panel lists Layer 1 goals that have something to do
 PlacePackaged goals, each with a description ("Cut for Wood", "Haul Wood", "Haul Materials", "Build
 structure", "Craft", "Place Item", with "(for crafting)" on a craft's children), the destination's
 position, and its distance from the camera center. A storage goal with nothing to do (a storage container with no
-room for anything it accepts, a stocking cut whose minimum is met) is left out while the goal stays.
-The colonist view's task tab shows the same rows measured from the colonist; it is not filtered to
-what that colonist knows.
+room for anything it accepts, a stocking cut whose minimum is met) is left out while the goal stays; a stocking cut
+that waits on a tool is listed, to say so.
+The colonist view's task tab shows the same rows measured from the colonist, and only those the
+colonist works or was offered work toward at the last decision.
 
 ### Status Indicators
 
@@ -149,11 +150,12 @@ what that colonist knows.
   shows in place of every other status, and nothing is offered for the row until room returns.
 - **Blocked**: a Craft waiting for its materials, with "landed/required materials".
 - **Waiting (no source found)**: the goal is `NoSource`.
+- **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
+  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool.
 - **Available (far)**: nobody works it and it is more than 50 m away.
 - **Unassigned**: nobody works it.
 
-Planned, not built: a "Known by" line, per-item "N available (M in progress)" counts, a per-colonist
-filter, and distinct blocked reasons such as "all known sources claimed" ([Task
+Planned, not built: per-item "N available (M in progress)" counts ([Task
 Claims](../../../technical/task-claims.md#player-facing-output)).
 
 ---

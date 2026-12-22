@@ -231,9 +231,9 @@ Only apply if a mod is NOT loaded (for compatibility patches):
 <Patch>
   <requiresNotMod>conflicting.mod</requiresNotMod>
   <operation>replace</operation>
-  <xpath>AssetDef[defName="OakTree"]/generator/script</xpath>
+  <xpath>AssetDef[defName="OakTree"]/generator/scriptPath</xpath>
   <value>
-    <script>generate.lua</script>
+    <scriptPath>generate.lua</scriptPath>
   </value>
 </Patch>
 ```

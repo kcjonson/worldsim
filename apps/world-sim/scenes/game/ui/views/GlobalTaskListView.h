@@ -32,13 +32,15 @@ namespace world_sim {
 		// The header's count, which can run ahead of the rows the model last sent.
 		void setTaskCount(std::size_t count);
 
+		[[nodiscard]] bool isExpanded() const { return expanded; }
+		void			   toggle();
+
 		[[nodiscard]] const char* typeName() const override { return "GlobalTaskListView"; }
 
 	  protected:
 		void onMount() override;
 
 	  private:
-		void toggle();
 		void show();
 
 		bool				   expanded = false;

@@ -473,8 +473,7 @@ has `workDone > 0`:
 ```
 
 The overlay is an ordinary simple asset (one SVG), drawn at the station's position and sorted just
-in front of it, the way the packaging crate's front layer is drawn over a packaged item
-(`PackagedLayout`). It is on or off: it does not change with the recipe or the amount of work done,
+in front of it. It is on or off: it does not change with the recipe or the amount of work done,
 and it shows whether or not the crafter is there. `CraftingArea` gets one in this epic. A station
 def without the element shows nothing.
 

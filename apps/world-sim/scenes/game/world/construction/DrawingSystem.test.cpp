@@ -4802,6 +4802,25 @@ TEST_F(DrawingOpeningSnapshotTest, OffAnyWallThereIsNoSnapAndTheStripsReason) {
 	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty()) << "nothing to refuse, so nothing beside the pointer";
 }
 
+// A wall in a graph with no bands takes no door, and the strip and the toast say why.
+TEST_F(DrawingOpeningSnapshotTest, OnAWallThatCannotBeJoinedTheStripsReasonSaysSo) {
+	construction::ConstructionWorld& built = drawing->world();
+	const auto						 leaning = [&](cedar::Vec2 from, cedar::Vec2 to) {
+		return built.commitSegment(construction::test::at(geometry::quantize(from)), construction::test::at(geometry::quantize(to)), "Wood", "Standard", host, built.version()).ok();
+	};
+	ASSERT_TRUE(leaning({7.0F, -26.0F}, {6.85F, -25.85F}));
+	hover({4.0F, -26.0F});
+	const world_sim::DrawingSnapshot shot = drawing->snapshot();
+	ASSERT_TRUE(shot.openingSnap.has_value());
+	EXPECT_EQ(shot.openingSnap->segment, wall);
+	EXPECT_FALSE(shot.verdict.valid);
+	EXPECT_EQ(shot.verdict.reason, "a joined wall is too short");
+	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
+	click({4.0F, -26.0F});
+	EXPECT_TRUE(drawing->world().openings().empty());
+	EXPECT_NE(lastToast().find("a joined wall is too short"), std::string::npos) << lastToast();
+}
+
 // The pointer moved a little along the wall from the door it just placed, still over it.
 TEST_F(DrawingOpeningSnapshotTest, OnASpotAnOpeningOccupiesTheVerdictIsRefusedWithTheStripsReason) {
 	click({4.0F, -26.0F});

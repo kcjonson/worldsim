@@ -2,22 +2,23 @@
 // Initializes sol2 Lua state and registers asset generation API bindings.
 
 #include "assets/lua/LuaEngine.h"
+#include "assets/lua/ScriptState.h"
 
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
 #include <random/HashNoise.h>
 #include <cedar/utils/Log.h>
 
-#define SOL_ALL_SAFETIES_ON 1
-#include <sol/sol.hpp>
-
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 namespace assets {
 
@@ -74,6 +75,27 @@ namespace assets {
 		// How far a periodicNoise2 period may sit off a whole number: P / F in floating point lands a hair
 		// off one (2.1 / 0.7 is 3.0000000000000004).
 		constexpr double kPeriodTolerance = 1e-6;
+
+		// The farthest from the origin a script may draw or collide, in metres. The tessellator's arithmetic overflows on
+		// corners near a float's largest, and it has no guard against one that isn't finite.
+		constexpr float kFarthestMeters = 1.0e6F;
+
+		void checkMeters(const char* call, std::initializer_list<float> values) {
+			for (const float value : values) {
+				if (!(std::abs(value) <= kFarthestMeters)) { // a NaN too
+					throw std::invalid_argument(std::string(call) + ": a number must be finite and within 1,000,000 m of 0");
+				}
+			}
+		}
+
+		// Lua runs no finalizer in the collection it makes when memory runs out, so an object with one outlives it. These have
+		// nothing to destroy: without sol's destructor they are freed like a table. Before the first is made, since Lua looks
+		// for the finalizer then.
+		template <typename Value>
+		void dropFinalizer(sol::state& lua) {
+			static_assert(std::is_trivially_destructible_v<Value>);
+			lua.registry().get<sol::table>(sol::usertype_traits<Value>::metatable()).raw_set("__gc", sol::lua_nil);
+		}
 
 	} // namespace
 
@@ -137,12 +159,8 @@ namespace assets {
 		m_preludeDir = std::move(preludeDir);
 
 		try {
-			m_lua = std::make_unique<sol::state>();
-			m_lua->open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
-
+			m_script = std::make_unique<ScriptState>();
 			registerBindings();
-			sandbox(*m_lua);
-			LOG_DEBUG(Engine, "Lua sandbox configured");
 
 			m_initialized = true;
 			LOG_INFO(Engine, "Lua scripting engine initialized");
@@ -157,13 +175,24 @@ namespace assets {
 
 	void LuaEngine::registerBindings() {
 		using namespace cedar;
+		sol::state&		   lua = m_script->lua();
+		ScriptState* const script = m_script.get(); // the bindings that hold it live in its own state
+
+		// What an object answers for a key it has no binding for. sol's own answer is the field of its metatable, and
+		// __gc there is the C++ destructor, for a script to call a second time.
+		const lua_CFunction nothing = [](lua_State* state) {
+			lua_pushnil(state);
+			return 1;
+		};
 
 		// Register Vec2 type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
-		m_lua->new_usertype<Vec2>(
+		lua.new_usertype<Vec2>(
 			"Vec2",
 			sol::constructors<Vec2(), Vec2(float, float)>(),
+			sol::meta_function::index,
+			nothing,
 			"x",
 			sol::property([](Vec2& v) { return v.x; }, [](Vec2& v, float val) { v.x = val; }),
 			"y",
@@ -193,9 +222,11 @@ namespace assets {
 		);
 
 		// Register Color type
-		m_lua->new_usertype<Color>(
+		lua.new_usertype<Color>(
 			"Color",
 			sol::constructors<Color(), Color(float, float, float, float)>(),
+			sol::meta_function::index,
+			nothing,
 			"r",
 			sol::property([](Color& c) { return c.r; }, [](Color& c, float val) { c.r = val; }),
 			"g",
@@ -216,30 +247,24 @@ namespace assets {
 			}
 		);
 
+		dropFinalizer<Vec2>(lua);
+		dropFinalizer<Color>(lua);
+
 		// Register GeneratedPath type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers
 		// for cross-platform compatibility (clang on Linux has issues with direct binding)
-		m_lua->new_usertype<GeneratedPath>(
+		lua.new_usertype<GeneratedPath>(
 			"Path",
 			sol::constructors<GeneratedPath()>(),
-			"vertices",
-			sol::property(
-				[](GeneratedPath& p) -> std::vector<Vec2>& { return p.vertices; },
-				[](GeneratedPath& p, const std::vector<Vec2>& v) { p.vertices = v; }
-			),
-			"fillColor",
-			sol::property(
-				[](GeneratedPath& p) -> Color& { return p.fillColor; }, [](GeneratedPath& p, const Color& c) { p.fillColor = c; }
-			),
+			sol::meta_function::index,
+			nothing,
 			"isClosed",
 			sol::property([](GeneratedPath& p) { return p.isClosed; }, [](GeneratedPath& p, bool v) { p.isClosed = v; }),
 			// Convenience methods
 			"addVertex",
-			// A NaN or infinite coordinate is a Lua error: the tessellator has no guard, and one would spoil the mesh
-			[](GeneratedPath& path, float x, float y) {
-				if (!std::isfinite(x) || !std::isfinite(y)) {
-					throw std::invalid_argument("addVertex: vertex coordinates must be finite numbers");
-				}
+			[script](GeneratedPath& path, float x, float y) {
+				checkMeters("addVertex", {x, y});
+				script->spendVertices(1);
 				path.vertices.push_back(Vec2{x, y});
 			},
 			"setColor",
@@ -262,30 +287,31 @@ namespace assets {
 		);
 
 		// Register GeneratedAsset type
-		m_lua->new_usertype<GeneratedAsset>(
+		lua.new_usertype<GeneratedAsset>(
 			"Asset",
-			sol::constructors<GeneratedAsset()>(),
-			"paths",
-			sol::property(
-				[](GeneratedAsset& a) -> std::vector<GeneratedPath>& { return a.paths; },
-				[](GeneratedAsset& a, const std::vector<GeneratedPath>& p) { a.paths = p; }
-			),
+			sol::no_constructor,
+			sol::meta_function::index,
+			nothing,
 			// Convenience methods
 			"addPath",
-			[](GeneratedAsset& asset, const GeneratedPath& path) { asset.addPath(path); },
+			[script](GeneratedAsset& asset, const GeneratedPath& path) {
+				script->spendVertices(path.vertices.size() + 1); // the one is the path itself, which an empty one holds too
+				asset.addPath(path);
+			},
 			"clear",
 			[](GeneratedAsset& asset) { asset.clear(); },
-			"createPath",
-			[](GeneratedAsset& asset) -> GeneratedPath& {
-				asset.paths.emplace_back();
-				return asset.paths.back();
-			},
 			// Declare a rectangular collision footprint (local meters). Center
 			// defaults to the asset origin. Captured per age class at load so nav sees it.
 			"setCollisionRect",
-			[](GeneratedAsset& asset, float halfWidthMeters, float halfHeightMeters, float centerXMeters, float centerYMeters) {
+			[script, warnedRun = uint32_t{0}](
+				GeneratedAsset& asset, float halfWidthMeters, float halfHeightMeters, float centerXMeters, float centerYMeters
+			) mutable {
+				checkMeters("setCollisionRect", {halfWidthMeters, halfHeightMeters, centerXMeters, centerYMeters});
 				if (halfWidthMeters <= 0.0F || halfHeightMeters <= 0.0F) {
-					LOG_WARNING(Engine, "setCollisionRect ignored: non-positive half-extents (%.3f, %.3f)", halfWidthMeters, halfHeightMeters);
+					if (warnedRun != script->runNumber()) {
+						warnedRun = script->runNumber();
+						LOG_WARNING(Engine, "setCollisionRect ignored: non-positive half-extents (%.3f, %.3f)", halfWidthMeters, halfHeightMeters);
+					}
 					return;
 				}
 				CollisionShape shape;
@@ -297,7 +323,6 @@ namespace assets {
 		);
 
 		// Register utility math functions
-		auto& lua = *m_lua;
 		lua["lerp"] = [](float a, float b, float t) {
 			return a + (b - a) * t;
 		};
@@ -337,53 +362,55 @@ namespace assets {
 			return GeneratedPath{};
 		};
 
+		// A script gets a table of a type's functions in place of sol's, which is the type itself: through that one a script
+		// could put a finalizer on every object of the type. A script is handed its asset, so it has no table to make one.
+		const auto onlyFunctions = [&lua](const char* type, std::initializer_list<const char*> names) {
+			const sol::table bound = lua[type];
+			sol::table		 functions = lua.create_table();
+			for (const char* name : names) {
+				functions[name] = bound.get<sol::object>(name);
+			}
+			lua[type] = functions;
+		};
+		onlyFunctions("Vec2", {"new"});
+		onlyFunctions("Color", {"new", "rgb", "rgba", "lerp"});
+		lua["Asset"] = sol::lua_nil;
+
+		// sol keeps what the bindings point into in a global a type, which a script could clear. The registry holds them.
+		std::vector<std::string> storages;
+		for (const auto& [key, value] : lua.globals()) {
+			if (const std::string name = key.as<std::string>(); name.starts_with("sol.")) {
+				storages.push_back(name);
+			}
+		}
+		for (const std::string& name : storages) {
+			lua.registry()[name] = lua[name];
+			lua[name] = sol::lua_nil;
+		}
+
 		LOG_DEBUG(Engine, "Lua API bindings registered");
 	}
 
-	void LuaEngine::seedRandom(sol::state& lua, uint32_t seed) {
-		// sol2's call, not a built string, so nothing is injected.
-		lua["math"]["randomseed"](seed);
-	}
-
-	void LuaEngine::sandbox(sol::state& lua) {
-		// Sandbox Lua environment for safe asset generation scripts.
-		// Scripts can only use math, string manipulation, and our registered APIs.
-		// Removed capabilities:
-		// - os/io: Filesystem access could read/write arbitrary files
-		// - loadfile/dofile: Could execute untrusted code from disk
-		// - debug: Allows introspection/modification of Lua internals
-		// - package/require: Could load external modules with arbitrary code
-		lua["os"] = sol::lua_nil;
-		lua["io"] = sol::lua_nil;
-		lua["loadfile"] = sol::lua_nil;
-		lua["dofile"] = sol::lua_nil;
-		lua["debug"] = sol::lua_nil;
-		lua["package"] = sol::lua_nil;
-		lua["require"] = sol::lua_nil;
+	bool LuaEngine::fail(std::string error) {
+		m_lastError = std::move(error);
+		LOG_ERROR(Engine, "%s", m_lastError.c_str());
+		return false;
 	}
 
 	bool LuaEngine::runPrelude() {
 		const PreludeFiles prelude = preludeFiles(m_preludeDir);
 		if (!prelude.error.empty()) {
-			m_lastError = prelude.error;
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail(prelude.error);
 		}
 		for (const std::filesystem::path& file : prelude.files) {
 			std::ifstream in(file, std::ios::binary);
 			if (!in.is_open()) {
-				m_lastError = "Failed to open prelude file: " + file.string();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+				return fail("Failed to open prelude file: " + file.string());
 			}
 			std::stringstream buffer;
 			buffer << in.rdbuf();
-			auto result = m_lua->script(buffer.str(), [](lua_State*, sol::protected_function_result pfr) { return pfr; }, "@" + file.string());
-			if (!result.valid()) {
-				sol::error err = result;
-				m_lastError = "Prelude file " + file.string() + " failed: " + err.what();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+			if (const std::optional<std::string> failure = m_script->run(buffer.str(), file.string())) {
+				return fail("Prelude file " + file.string() + " failed: " + *failure);
 			}
 		}
 		return true;
@@ -422,6 +449,7 @@ namespace assets {
 			lua["asset"] = &outAsset;
 		});
 		if (!ran) {
+			outAsset.clear(); // what it drew before it failed is not the asset
 			return false;
 		}
 		// Not necessarily an error: a script might intentionally produce nothing.
@@ -434,17 +462,18 @@ namespace assets {
 	}
 
 	void LuaEngine::bindParams(const GeneratorParams& params) {
+		sol::state& lua = m_script->lua();
 		// These capture by reference: a script runs inside the call that bound them, or its owner keeps the params.
-		(*m_lua)["getFloat"] = [&params](const std::string& key, float defaultVal) {
+		lua["getFloat"] = [&params](const std::string& key, float defaultVal) {
 			return params.getFloat(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
+		lua["getString"] = [&params](const std::string& key, const std::string& defaultVal) {
 			return params.getString(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
+		lua["getInt"] = [&params](const std::string& key, int32_t defaultVal) {
 			return params.getInt(key.c_str(), defaultVal);
 		};
-		(*m_lua)["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
+		lua["getFloatRange"] = [&params](const std::string& key, float defaultMin, float defaultMax) {
 			float min = 0;
 			float max = 0;
 			params.getFloatRange(key.c_str(), min, max, defaultMin, defaultMax);
@@ -456,55 +485,38 @@ namespace assets {
 		const std::string& scriptPath, uint32_t seed, const GeneratorParams& params, const std::function<void(sol::state&)>& bind
 	) {
 		if (!m_initialized) {
-			m_lastError = "Lua engine not initialized";
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail("Lua engine not initialized");
 		}
 
 		try {
 			// Read the script file
 			std::ifstream file(scriptPath);
 			if (!file.is_open()) {
-				m_lastError = "Failed to open script: " + scriptPath;
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+				return fail("Failed to open script: " + scriptPath);
 			}
 
 			std::stringstream buffer;
 			buffer << file.rdbuf();
-			std::string script = buffer.str();
 
-			(*m_lua)["seed"] = seed;
-			seedRandom(*m_lua, seed);
+			const ScriptState::Run run(*m_script);
+			sol::state&			   lua = m_script->lua();
+			lua["seed"] = seed;
+			m_script->seedRandom(seed);
 
 			bindParams(params);
 
-			bind(*m_lua);
+			bind(lua);
 
 			if (!runPrelude()) {
 				return false;
 			}
-
-			// Execute the script
-			auto result = m_lua->script(script, [](lua_State*, sol::protected_function_result pfr) { return pfr; }, "@" + scriptPath);
-
-			if (!result.valid()) {
-				sol::error err = result;
-				m_lastError = std::string("Script execution failed: ") + err.what();
-				LOG_ERROR(Engine, "%s", m_lastError.c_str());
-				return false;
+			if (const std::optional<std::string> failure = m_script->run(buffer.str(), scriptPath)) {
+				return fail("Script " + scriptPath + " failed: " + *failure);
 			}
-
 			return true;
 
-		} catch (const sol::error& e) {
-			m_lastError = std::string("Lua error: ") + e.what();
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
 		} catch (const std::exception& e) {
-			m_lastError = std::string("Exception: ") + e.what();
-			LOG_ERROR(Engine, "%s", m_lastError.c_str());
-			return false;
+			return fail("Script " + scriptPath + " failed: " + e.what());
 		}
 	}
 

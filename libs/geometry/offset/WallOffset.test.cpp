@@ -554,6 +554,7 @@ TEST(Junction, ShortMiddleSegmentBetweenSharpCornersRejectsOverrun) {
 	};
 	WallBands wb = resolveWallBands(segs, kDefaultMiterLimit);
 	EXPECT_EQ(wb.status, OffsetStatus::TrimOverrunsSegment) << "status=" << static_cast<int>(wb.status);
+	EXPECT_EQ(wb.segmentsWithoutBand, (std::vector<std::size_t>{1}));
 }
 
 TEST(Junction, FourWayCrossExactNoOverlap) {

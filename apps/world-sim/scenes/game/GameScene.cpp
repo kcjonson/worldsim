@@ -13,6 +13,7 @@
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
+#include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
@@ -25,6 +26,7 @@
 #include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/terrain/TerrainPolygonOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
@@ -243,9 +245,7 @@ namespace {
 					[this](ecs::EntityID entityId) {
 						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 						if (m_controlledColonist == entityId) {
-							ai.releaseControl(entityId);
-							m_controlledColonist = 0;
-							m_moveMarkerTtl = 0.0F;
+							releaseControlledColonist();
 						} else {
 							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
 							// controls stays his.
@@ -530,8 +530,13 @@ namespace {
 					// deferred-destroy queue (this fires inside a live system iteration).
 					const auto* built = m_drawingSystem->world().get(structure->graphId);
 					if (built != nullptr && built->mergeTarget != construction::kInvalidFoundation) {
+						const construction::FoundationId mergeTarget = built->mergeTarget; // the merge erases the record
 						const ecs::EntityID extensionEntity = m_drawingSystem->mergeExtension(structure->graphId);
 						if (extensionEntity != ecs::kInvalidEntity) {
+							if (const auto* selected = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
+								selected != nullptr && selected->id == structure->graphId) {
+								m_selectionSystem->setSelection(world_sim::FoundationSelection{.id = mergeTarget});
+							}
 							m_pendingEntityRemoval.push_back(extensionEntity);
 							gameUI->pushNotification("Construction complete", "Foundation extended", sitka::ToastSeverity::Info);
 							return;
@@ -669,9 +674,7 @@ namespace {
 					}
 					const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&sel);
 					if (colonistSel == nullptr || colonistSel->entityId != m_controlledColonist) {
-						ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
-						m_controlledColonist = 0;
-						m_moveMarkerTtl = 0.0F;
+						releaseControlledColonist();
 					}
 				}}
 			});
@@ -938,23 +941,7 @@ namespace {
 			}
 			if (event.type == Type::KeyDown && !event.repeat) {
 				if (event.key == sitka::Key::Escape) {
-					// The ui closes a dialog its focus is in; the dossier, opened from the world, has none. So
-					// the top menu, dialog or panel closes first, then the drawing tool or placement cancels,
-					// and with nothing left to close the pause menu opens.
-					if (dismissTopOverlay()) {
-						return true;
-					}
-					if (orderTool.active()) {
-						// Like the drawing tool's: the first Esc drops a drag under way, the next leaves the tool.
-						orderTool.escape();
-					} else if (m_drawingSystem->isActive()) {
-						wallDoubleClick.forget();
-						m_drawingSystem->cancel();
-					} else if (m_placementSystem->isActive()) {
-						m_placementSystem->cancel();
-					} else {
-						openPauseMenu();
-					}
+					handleEscape();
 					return true;
 				}
 				// Typing in a dialog's field sends its keys here too, so a modal dialog holds them off the world.
@@ -1269,35 +1256,16 @@ namespace {
 			}
 			ecsWorld->update(dt);
 
-			// A selected pile drains away as colonists haul from it; when it's gone, the
-			// selection goes with it.
-			if (const auto* pileSel = std::get_if<world_sim::ResourcePileSelection>(&m_selectionSystem->current());
-				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			if (const auto* groundSel = std::get_if<world_sim::GroundThingSelection>(&m_selectionSystem->current());
-				groundSel != nullptr && !ecsWorld->isAlive(groundSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			// A colonist who leaves the colony is no longer one the player selects, or controls.
-			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
-				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			// A removal that finishes, or that a demolition of its foundation cancels, takes its selection with it.
-			if (const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
-				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
-			}
-			// A wall another wall joins is split into two pieces with new ids, and a demolished wall or opening is
-			// gone; a selection of one that no longer exists goes with it. An opening keeps its id across a split.
-			if (const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
-				wallSel != nullptr && m_drawingSystem->world().getSegment(wallSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
-			}
-			if (const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
-				openingSel != nullptr && m_drawingSystem->world().getOpening(openingSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
+			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
+			if (world_sim::Selection live = world_sim::liveSelection(
+					m_selectionSystem->current(),
+					{.entities = *ecsWorld,
+					 .placement = *m_placementExecutor,
+					 .construction = m_drawingSystem->world(),
+					 .rooms = ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms()}
+				);
+				live != m_selectionSystem->current()) {
+				m_selectionSystem->setSelection(live);
 			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
@@ -1630,7 +1598,7 @@ namespace {
 					setTerrainPolygonOverlayActive(!m_terrainPolygonOverlay->isActive());
 					return true;
 				case sitka::Key::T: // the per-colonist decision inspector
-					gameUI->toggleDecisionInspector();
+					gameUI->toggleTaskList();
 					return true;
 				case sitka::Key::Space:
 					timeSystem.togglePause();
@@ -1674,8 +1642,63 @@ namespace {
 			gameUI->showPauseMenu();
 		}
 
-		// The topmost menu, dialog or panel, closed as the stack closes it: false when there is none.
-		bool dismissTopOverlay() {
+		void handleEscape() {
+			// The ui closes a dialog its focus is in; the dossier, opened from the world, has none, so it is closed here.
+			sitka::Component* const overlay = topOverlay();
+			switch (world_sim::escapeAction({
+				.overlayOpen = overlay != nullptr,
+				.orderToolActive = orderTool.active(),
+				.drawingToolActive = m_drawingSystem->isActive(),
+				.placementActive = m_placementSystem->isActive(),
+				.taskListOpen = gameUI->isTaskListOpen(),
+				.colonistControlled = m_controlledColonist != 0,
+				.somethingSelected = m_selectionSystem->hasSelection(),
+				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
+				.storagePanelOpen = gameUI->isStoragePanelOpen(),
+			})) {
+				case world_sim::EscapeAction::CloseOverlay:
+					ui().dismissOverlay(overlay->self());
+					break;
+				case world_sim::EscapeAction::OrderTool:
+					orderTool.escape();
+					break;
+				case world_sim::EscapeAction::DrawingTool:
+					wallDoubleClick.forget();
+					m_drawingSystem->cancel();
+					break;
+				case world_sim::EscapeAction::Placement:
+					m_placementSystem->cancel();
+					break;
+				case world_sim::EscapeAction::CloseTaskList:
+					gameUI->toggleTaskList();
+					break;
+				case world_sim::EscapeAction::ReleaseControl:
+					releaseControlledColonist();
+					break;
+				case world_sim::EscapeAction::ClearSelection:
+					m_selectionSystem->clearSelection();
+					break;
+				case world_sim::EscapeAction::CloseTasksPanel:
+					gameUI->toggleTasksPanel();
+					break;
+				case world_sim::EscapeAction::CloseStoragePanel:
+					gameUI->toggleStoragePanel();
+					break;
+				case world_sim::EscapeAction::OpenPauseMenu:
+					openPauseMenu();
+					break;
+			}
+		}
+
+		/// Hands the controlled colonist back to his own decisions; his pending move order goes with it.
+		void releaseControlledColonist() {
+			ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
+			m_controlledColonist = 0;
+			m_moveMarkerTtl = 0.0F;
+		}
+
+		// The topmost menu, dialog or panel; null when there is none.
+		sitka::Component* topOverlay() {
 			const std::vector<sitka::ComponentId> open = ui().overlays();
 			for (auto it = open.rbegin(); it != open.rend(); ++it) {
 				sitka::Component* entry = ui().find(*it);
@@ -1683,10 +1706,9 @@ namespace {
 					entry->getOverlayKind() == sitka::OverlayKind::Tooltip) {
 					continue;
 				}
-				ui().dismissOverlay(entry->self());
-				return true;
+				return entry;
 			}
-			return false;
+			return nullptr;
 		}
 
 		/// Initialize ECS world with systems and spawn initial entities.

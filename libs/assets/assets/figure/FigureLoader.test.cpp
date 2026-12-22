@@ -4,6 +4,7 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/MoodConfig.h"
 #include "assets/WorkConfig.h"
 #include "assets/figure/Figure.test.h"
@@ -91,6 +92,10 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_TRUE(figure.clip("sit")->seated);
 	EXPECT_FALSE(figure.clip("sit")->lying);
 	EXPECT_EQ(figure.clip("workAtSurface")->hands, ClipHands::Pinned);
+	for (const char* clip : {"carry", "hold"}) {
+		ASSERT_NE(figure.clip(clip), nullptr) << clip;
+		EXPECT_EQ(figure.clip(clip)->hands, ClipHands::Holding) << clip;
+	}
 	EXPECT_NE(figure.face.expression("asleep"), nullptr);
 	EXPECT_FLOAT_EQ(figure.face.featureLod[static_cast<size_t>(FaceFeature::Iris)], 24.0F);
 	ASSERT_NE(figure.hair.style("Bun"), nullptr);
@@ -349,16 +354,13 @@ TEST_F(FigureLoaderTest, OnlyAFigureDefCarriesAFigure) {
 	std::filesystem::copy(test_support::repoRoot() / "assets" / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clear();
+	ASSERT_TRUE(loadShippedViewConfig());
 	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	EXPECT_TRUE(loadedClean(registry));
 	const AssetDefinition* human = registry.getDefinition("Human");
 	ASSERT_NE(human, nullptr);
 	EXPECT_EQ(human->assetType, AssetType::Figure);
 	EXPECT_NE(human->figure, nullptr);
-	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
-		if (issue.severity == Severity::Error) {
-			ADD_FAILURE() << issue.defName << " " << issue.field << ": " << issue.message;
-		}
-	}
 	EXPECT_EQ(registry.getDefinition("Human_down"), nullptr) << "no facing defs";
 
 	edit("Human.xml", "<assetType>figure</assetType>", "<assetType>procedural</assetType>");
@@ -433,6 +435,14 @@ TEST_F(FigureLoaderTest, ASpineKeysOrderIsWhereTheBodyPutsIt) {
 TEST_F(FigureLoaderTest, ALyingClipNeedsTheBodysBackDepth) {
 	edit("body.xml", "<depth name=\"backDepth\"", "<depth name=\"spineDepth\"");
 	expectProblem("the body names a value 'backDepth'");
+}
+
+// A figure carries in both of its holding clips or in neither (section 4.11).
+TEST_F(FigureLoaderTest, CarryAndHoldComeTogetherWithHandsHolding) {
+	edit("clips.xml", "<clip name=\"hold\" period=\"4\" hands=\"holding\">", "<clip name=\"hold\" period=\"4\">");
+	expectProblem("the clip 'hold' has hands=\"holding\"");
+	edit("clips.xml", "<clip name=\"hold\" period=\"4\">", "<clip name=\"holdNot\" period=\"4\">");
+	expectProblem("the clips 'carry' and 'hold' come together");
 }
 
 // The shipped postures and the table that says who holds which (section 4.10), and what a posture may not be.

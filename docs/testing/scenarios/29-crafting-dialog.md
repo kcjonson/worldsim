@@ -1,13 +1,14 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-03
+**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, and 12 to 16; the rest 2026-12-03)
 
-The crafting dialog shows a recipe's work time in game time, and a material known only through
-sources that need a tool nobody is carrying reads as blocked with the tool's name: on the material's
-line, over the job in the dialog's queue, and on the station's panel. A tool on the ground or in a
-storage container is not fetched, so it unblocks nothing; one a colonist carries does, and an open
-dialog shows the change without being touched. Spec:
+The crafting dialog shows a recipe's work time in game time. A material known only through sources
+whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
+and in the storage dialog: on the material's line, over the job in the dialog's queue, and on the
+station's panel.
+A tool on the ground or in a storage container is not fetched, so it unblocks nothing; one a colonist
+carries does, and an open dialog shows the change without being touched. Spec:
 [crafting-provisioning-architecture.md](../../technical/crafting-provisioning-architecture.md#5-provisioning-model-goal-driven-availability-resolved).
 
 ---
@@ -35,14 +36,18 @@ the window.
 2. Click Storage Box: its work time reads "30 min".
 3. Click Workbench: its work time reads "4 hours", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
 4. Click Add to Queue: the Queue column reads "Blocked: needs a tool" over "Workbench", with no progress bar under it.
-5. Press Esc: the panel reads "Crafting: Workbench (0/1)" and "Blocked: needs a tool", with "Wood: Axe" listed under "Needs a tool nobody is carrying:".
+5. Press Esc: the panel reads "Crafting: Workbench (0/1)" and "Blocked: needs a tool", with "Wood: Axe" listed under "Needs a tool:".
 6. `give?material=AxePrimitive&n=1&where=loose&at=<CX-1.5>,<CY-1.5>`, then `time?speed=3` for a minute: Bob brings the Stick and Plant Fiber to the patch and leaves the axe on the ground; the panel still reads "Blocked: needs a tool".
 7. Click Open Crafting Menu, then Workbench: the row is dim and Wood still reads "6x Wood [no Axe]".
 8. With the dialog left open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the Workbench row is no longer dim, Wood reads "6x Wood [OK]" in green, and the Queue column reads "In Progress:" over "Workbench" with a progress bar.
 9. Press Esc: the panel has no Blocked line.
 10. Wait: Bob cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch.
 11. `ui/lint` reads `"count":0`.
-12. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+12. Relaunch, so Bob has no axe, `reveal?on=1`, `spawn?def=StorageBox&at=<CX+4>,<CY>&n=1&scatter=0`, and fill it: `give?material=SmallStone&n=2000&where=storage&at=<CX+4>,<CY>` adds 500. Click it, then Configure, then Wood: Small Stone reads "500/~" in the list. Type 10 in Min and click Add Rule: the rule reads a grey "No room for more" and no toast comes. Press Esc.
+13. `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click Tasks, then this box, then Configure, then Wood. (Open Tasks first: a click on it while the dialog is open only closes the dialog. Its rows show, dimmed, beside the dialog.) Click Add Rule with Min left at 0: the rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes.
+14. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", a toast reads "Needs a tool" over "Wood: Axe", and in Tasks one "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
+15. With the dialog open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked". Type 0 in Min and click Add Rule: the rule reads "None to haul yet" again, axe or not.
+16. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 
@@ -50,7 +55,8 @@ the window.
 
 **Pass:** each recipe's work time is its work amount over 100 in game minutes, a minute at least;
 with no axe carried the Workbench reads blocked on Wood for want of an Axe on its material line,
-in the queue, and on the panel; a loose axe changes none of them; an axe in Bob's pack clears all
+in the queue, and on the panel, and a Wood minimum on a storage container reads blocked for the
+same reason in its dialog and in the Tasks panel; a full storage container asks for nothing; a loose axe changes none of them; an axe in Bob's pack clears all
 three in the open dialog and on the panel, and he crafts the Workbench.
 
 **Fail:** a work time in seconds or under a minute; the Workbench shown as craftable while no

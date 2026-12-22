@@ -5,12 +5,13 @@
 #include "scenes/game/world/PlayerSight.h"
 
 #include <ecs/SpawnedThings.h>
-#include <ecs/components/ResourceStack.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/WallStandPoint.h>
+
+#include <algorithm>
 
 namespace world_sim {
 
@@ -165,113 +166,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	const construction::ConstructionWorld* constructionWorld,
 	const ecs::RoomDetectionSystem*				   roomDetection
 ) {
-	// Detect selection types
-	bool		  isColonist = std::holds_alternative<ColonistSelection>(selection);
-	bool		  isStation = std::holds_alternative<CraftingStationSelection>(selection);
-	bool		  isFurniture = std::holds_alternative<FurnitureSelection>(selection);
-	bool		  isPile = std::holds_alternative<ResourcePileSelection>(selection);
-	bool		  isGroundThing = std::holds_alternative<GroundThingSelection>(selection);
-	bool		  isAnimal = std::holds_alternative<AnimalSelection>(selection);
-	bool		  isWallSegment = std::holds_alternative<WallSegmentSelection>(selection);
-	bool		  isOpening = std::holds_alternative<OpeningSelection>(selection);
-	bool		  isFoundation = std::holds_alternative<FoundationSelection>(selection);
-	bool		  isRemoval = std::holds_alternative<FloorRemovalSelection>(selection);
-	bool		  isRoom = std::holds_alternative<RoomSelection>(selection);
-	ecs::EntityID colonistId{0};
-	ecs::EntityID stationId{0};
-	std::string   stationDefName;
-
-	// Resolve the room record up front so the existence guard and the content arm
-	// share one lookup. A room whose id vanished (wall demolished out from under it)
-	// resolves to null and is treated as not-a-room, so the panel clears rather than
-	// showing a stale record (mirrors the foundation existence guard).
-	const ecs::RoomDetectionSystem::RoomRecord* roomRecord = nullptr;
-
-	if (isColonist) {
-		colonistId = std::get<ColonistSelection>(selection).entityId;
-		if (!world.isAlive(colonistId)) {
-			isColonist = false;
-		}
-	}
-	if (isStation) {
-		const auto& stationSel = std::get<CraftingStationSelection>(selection);
-		stationId = stationSel.entityId;
-		stationDefName = stationSel.defName;
-		if (!world.isAlive(stationId)) {
-			isStation = false;
-		}
-	}
-	if (isFurniture) {
-		const auto& furnitureSel = std::get<FurnitureSelection>(selection);
-		if (!world.isAlive(furnitureSel.entityId)) {
-			isFurniture = false;
-		}
-	}
-	if (isPile) {
-		const auto& pileSel = std::get<ResourcePileSelection>(selection);
-		if (!world.hasComponent<ecs::ResourceStack>(pileSel.entityId)) {
-			isPile = false;
-		}
-	}
-	if (isGroundThing && !world.isAlive(std::get<GroundThingSelection>(selection).entityId)) {
-		isGroundThing = false;
-	}
-	if (isAnimal && !world.isAlive(std::get<AnimalSelection>(selection).entityId)) {
-		isAnimal = false;
-	}
-	if (isWallSegment) {
-		const auto& wallSel = std::get<WallSegmentSelection>(selection);
-		if (constructionWorld == nullptr || constructionWorld->getSegment(wallSel.id) == nullptr) {
-			isWallSegment = false;
-		}
-	}
-	if (isOpening) {
-		const auto& openingSel = std::get<OpeningSelection>(selection);
-		if (constructionWorld == nullptr || constructionWorld->getOpening(openingSel.id) == nullptr) {
-			isOpening = false;
-		}
-	}
-	if (isFoundation) {
-		const auto& foundationSel = std::get<FoundationSelection>(selection);
-		if (constructionWorld == nullptr || constructionWorld->get(foundationSel.id) == nullptr) {
-			isFoundation = false;
-		}
-	}
-	if (isRemoval &&
-		(constructionWorld == nullptr || constructionWorld->getRemoval(std::get<FloorRemovalSelection>(selection).id) == nullptr)) {
-		isRemoval = false;
-	}
-	if (isRoom) {
-		const auto& roomSel = std::get<RoomSelection>(selection);
-		if (roomDetection != nullptr) {
-			for (const auto& record : roomDetection->rooms()) {
-				if (record.roomId == roomSel.roomId) {
-					roomRecord = &record;
-					break;
-				}
-			}
-		}
-		if (roomRecord == nullptr) {
-			isRoom = false; // id vanished (wall demolished); fall through to the hide path
-		}
-	}
-
-	// Handle NoSelection -> hide panel. A colonist, station, or furniture destroyed, a pile hauled down
-	// to nothing, a wall, opening, or foundation removed by a demolish, a cancel, or a cut, and a room
-	// whose wall went resolve to none of the content arms below; treat them like NoSelection so the
-	// panel clears rather than showing the stale one. A world entity (flora, a rock) is not checked here.
-	const bool vanished = (std::holds_alternative<ColonistSelection>(selection) && !isColonist) ||
-						  (std::holds_alternative<CraftingStationSelection>(selection) && !isStation) ||
-						  (std::holds_alternative<FurnitureSelection>(selection) && !isFurniture) ||
-						  (std::holds_alternative<ResourcePileSelection>(selection) && !isPile) ||
-						  (std::holds_alternative<GroundThingSelection>(selection) && !isGroundThing) ||
-						  (std::holds_alternative<AnimalSelection>(selection) && !isAnimal) ||
-						  (std::holds_alternative<WallSegmentSelection>(selection) && !isWallSegment) ||
-						  (std::holds_alternative<OpeningSelection>(selection) && !isOpening) ||
-						  (std::holds_alternative<FoundationSelection>(selection) && !isFoundation) ||
-						  (std::holds_alternative<FloorRemovalSelection>(selection) && !isRemoval) ||
-						  (std::holds_alternative<RoomSelection>(selection) && !isRoom);
-	if (std::holds_alternative<NoSelection>(selection) || vanished) {
+	if (std::holds_alternative<NoSelection>(selection)) {
 		if (visible) {
 			visible = false;
 			cachedSelection.update(selection);
@@ -280,13 +175,15 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		return UpdateType::None;
 	}
 
+	const auto* const colonistSel = std::get_if<ColonistSelection>(&selection);
+
 	// Determine if panel needs to show
 	bool wasVisible = visible;
 	visible = true;
 
 	// Track layout mode change
 	bool wasColonist = isColonistFlag;
-	isColonistFlag = isColonist;
+	isColonistFlag = colonistSel != nullptr;
 
 	// Check if selection identity changed
 	bool selectionChanged = !cachedSelection.matches(selection);
@@ -324,67 +221,66 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	};
 
 	// Generate content
-	if (isColonist) {
-		contentData = adaptColonistStatus(world, colonistId);
-	} else if (isStation) {
-		contentData = getCraftingStationContent(world, stationId, stationDefName, callbacks.onOpenCraftingDialog);
-		prependUseNote(world, stationId, contentData);
-	} else if (isFurniture) {
-		const auto& furnitureSel = std::get<FurnitureSelection>(selection);
+	if (colonistSel != nullptr) {
+		contentData = adaptColonistStatus(world, colonistSel->entityId);
+	} else if (const auto* stationSel = std::get_if<CraftingStationSelection>(&selection)) {
+		contentData = getCraftingStationContent(world, stationSel->entityId, stationSel->defName, callbacks.onOpenCraftingDialog);
+		prependUseNote(world, stationSel->entityId, contentData);
+	} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 		// Create onConfigure callback that captures entity info for storage config dialog
 		std::function<void()> onConfigure;
 		if (callbacks.onOpenStorageConfig) {
-			auto entityId = furnitureSel.entityId;
-			auto defName = furnitureSel.defName;
+			auto entityId = furnitureSel->entityId;
+			auto defName = furnitureSel->defName;
 			onConfigure = [cb = callbacks.onOpenStorageConfig, entityId, defName]() {
 				cb(entityId, defName);
 			};
 		}
-		contentData = adaptFurniture(assetRegistry, furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure);
-		prependUseNote(world, furnitureSel.entityId, contentData);
-	} else if (isPile) {
-		contentData = adaptResourcePile(world, assetRegistry, std::get<ResourcePileSelection>(selection));
-	} else if (isGroundThing) {
+		contentData = adaptFurniture(assetRegistry, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure);
+		prependUseNote(world, furnitureSel->entityId, contentData);
+	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
+		contentData = adaptResourcePile(world, assetRegistry, *pileSel);
+	} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
 		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
 		// it down: the same panel, its order button included.
-		const auto& groundSel = std::get<GroundThingSelection>(selection);
-		if (ecs::isSpawnedHarvestable(world, groundSel.entityId, assetRegistry)) {
-			contentData = worldThingContent(WorldEntitySelection{.defName = groundSel.defName, .point = groundSel.point});
+		if (ecs::isSpawnedHarvestable(world, groundSel->entityId, assetRegistry)) {
+			contentData = worldThingContent(WorldEntitySelection{.defName = groundSel->defName, .point = groundSel->point});
 		} else {
-			contentData = adaptGroundThing(assetRegistry, groundSel);
+			contentData = adaptGroundThing(assetRegistry, *groundSel);
 		}
-	} else if (isAnimal) {
-		const auto& animal = std::get<AnimalSelection>(selection);
+	} else if (const auto* animalSel = std::get_if<AnimalSelection>(&selection)) {
 		orderOf(selection);
 		contentData = adaptAnimal(
-			world, assetRegistry, animal, PlayerSight::of(world).seesCreature(world, animal.entityId), markButton, onMarkButton
+			world, assetRegistry, *animalSel, PlayerSight::of(world).seesCreature(world, animalSel->entityId), markButton, onMarkButton
 		);
-	} else if (isWallSegment && constructionWorld != nullptr) {
-		const auto& wallSel = std::get<WallSegmentSelection>(selection);
-		const auto* segment = constructionWorld->getSegment(wallSel.id);
+	} else if (const auto* wallSel = std::get_if<WallSegmentSelection>(&selection); wallSel != nullptr && constructionWorld != nullptr) {
+		const auto* segment = constructionWorld->getSegment(wallSel->id);
 		contentData = adaptWallSegment(
-			world, *constructionWorld, wallSel, callbacks.onDemolishWallSegment,
+			world, *constructionWorld, *wallSel, callbacks.onDemolishWallSegment,
 			segment != nullptr && wallHasNoGround(world, *constructionWorld, segment->entity)
 		);
-	} else if (isOpening && constructionWorld != nullptr) {
-		const auto& openingSel = std::get<OpeningSelection>(selection);
-		contentData = adaptOpening(world, *constructionWorld, openingSel, callbacks.onDemolishOpening);
-	} else if (isFoundation && constructionWorld != nullptr) {
-		const auto& foundationSel = std::get<FoundationSelection>(selection);
+	} else if (const auto* openingSel = std::get_if<OpeningSelection>(&selection); openingSel != nullptr && constructionWorld != nullptr) {
+		contentData = adaptOpening(world, *constructionWorld, *openingSel, callbacks.onDemolishOpening);
+	} else if (const auto* foundationSel = std::get_if<FoundationSelection>(&selection);
+			   foundationSel != nullptr && constructionWorld != nullptr) {
 		contentData = adaptFoundation(
 			world,
 			*constructionWorld,
-			foundationSel,
+			*foundationSel,
 			{.onDemolish = callbacks.onDemolishFoundation,
 			 .onDemolishBuilding = callbacks.onDemolishBuilding,
 			 .onModify = callbacks.onModifyFoundation},
 			roomDetection != nullptr ? std::span<const ecs::RoomDetectionSystem::RoomRecord>(roomDetection->rooms())
 									 : std::span<const ecs::RoomDetectionSystem::RoomRecord>{}
 		);
-	} else if (isRemoval && constructionWorld != nullptr) {
-		contentData = adaptFloorRemoval(world, *constructionWorld, std::get<FloorRemovalSelection>(selection), callbacks.onCancelRemoval);
-	} else if (isRoom && roomRecord != nullptr && constructionWorld != nullptr) {
-		contentData = adaptRoom(world, *constructionWorld, *roomRecord);
+	} else if (const auto* removalSel = std::get_if<FloorRemovalSelection>(&selection); removalSel != nullptr && constructionWorld != nullptr) {
+		contentData = adaptFloorRemoval(world, *constructionWorld, *removalSel, callbacks.onCancelRemoval);
+	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
+			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {
+		const auto& rooms = roomDetection->rooms();
+		if (const auto record = std::ranges::find(rooms, roomSel->roomId, &ecs::RoomDetectionSystem::RoomRecord::roomId); record != rooms.end()) {
+			contentData = adaptRoom(world, *constructionWorld, *record);
+		}
 	} else if (const auto* worldSel = std::get_if<WorldEntitySelection>(&selection)) {
 		contentData = worldThingContent(*worldSel);
 	}

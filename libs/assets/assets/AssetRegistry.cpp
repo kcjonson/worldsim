@@ -892,6 +892,18 @@ namespace assets {
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
 	}
 
+	namespace {
+
+		PartsLoadConfig partsLoadConfig(const ViewConfig& view) {
+			return {
+				.aspectToleranceRelative = view.aspectToleranceRelative,
+				.curveToleranceMeters = view.curveToleranceMeters,
+				.overflowMeters = view.overflowMeters,
+			};
+		}
+
+	} // namespace
+
 	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks) {
 		for (const char* refused : kElementsPartsRefuses) {
 			if (defNode.child(refused)) {
@@ -913,16 +925,13 @@ namespace assets {
 			const std::filesystem::path back = script.lexically_relative(folder.lexically_normal());
 			if (back.empty() || *back.begin() == "..") {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", "the parts script is outside the item's folder", script.string());
-			} else if (const std::string failure = runPartsScript(script, authored); !failure.empty()) {
-				m_validationReport.add(Severity::Error, def.defName, "partsScript", failure, script.string());
+			} else if (const std::optional<std::string> failure = runPartsScript(script, authored)) {
+				m_validationReport.add(Severity::Error, def.defName, "partsScript", *failure, script.string());
+				return;
 			}
 		}
-		const PartsLoadConfig loadConfig{
-			.aspectToleranceRelative = view.config().aspectToleranceRelative,
-			.curveToleranceMeters = view.config().curveToleranceMeters,
-			.overflowMeters = view.config().overflowMeters,
-		};
-		ResolvedParts resolved = resolveParts(authored, folder, def.defName, loadConfig, m_validationReport);
+		ResolvedParts resolved = resolveParts(authored, folder, def.defName, partsLoadConfig(view.config()), m_validationReport);
+		partsSources.insert_or_assign(def.defName, PartsSource{.authored = std::move(authored), .folder = folder});
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
 		def.usePose = std::move(resolved.usePose);
@@ -1619,8 +1628,12 @@ namespace assets {
 				continue;
 			}
 			GeneratedAsset tmp;
-			if (!generateAsset(name, 0, tmp)) {
-				LOG_WARNING(Engine, "Eager collision capture: generateAsset failed for '%s'; leaving collision None", name.c_str());
+			std::string	   scriptError;
+			if (!generateAsset(name, 0, tmp, {}, &scriptError)) {
+				if (scriptMissing(def)) {
+					continue; // AssetValidator reports it
+				}
+				m_validationReport.add(Severity::Error, name, "generator", "its generator failed: " + scriptError, def.scriptPath);
 				continue;
 			}
 			if (tmp.emittedCollision.has_value()) {
@@ -2145,6 +2158,78 @@ namespace assets {
 		return insertTemplate(*def, *key, drawnMark, std::move(built));
 	}
 
+	uint32_t AssetRegistry::scaledPartsTemplate(const std::string& defName, uint32_t scalePermille) {
+		if (scalePermille == 1000) {
+			return templateId(defName, {});
+		}
+		// With no view config there is nothing to resolve under yet: not a failure of the def, so it is not kept.
+		if (!GameViewConfig::Get().loaded()) {
+			return 0;
+		}
+		const std::string name = defName + "@" + std::to_string(scalePermille);
+		auto			  found = scaledPartsDefs.find(name);
+		if (found == scaledPartsDefs.end()) {
+			std::unique_ptr<AssetDefinition> scaled;
+			const AssetDefinition*			 def = getDefinition(defName);
+			const auto						 source = partsSources.find(defName);
+			if (def == nullptr || def->parts == nullptr || source == partsSources.end() || scalePermille == 0) {
+				LOG_ERROR(Engine, "%s has no template: %s", name.c_str(), scalePermille == 0 ? "no size" : "it is not a parts def");
+			} else {
+				const float	  scale = static_cast<float>(scalePermille) / 1000.0F;
+				PartsAuthored authored = source->second.authored;
+				for (AuthoredPart& part : authored.parts) {
+					AuthoredFootprint& footprint = part.footprint;
+					for (float* length : {&footprint.minX, &footprint.minY, &footprint.maxX, &footprint.maxY, &footprint.x, &footprint.y, &footprint.radius,
+										  &part.bottom, &part.top}) {
+						*length *= scale;
+					}
+				}
+				for (AuthoredPlacement& placement : authored.placements) {
+					placement.x *= scale;
+					placement.y *= scale;
+				}
+				authored.useAreas.reset();
+				authored.drawnOnly = true;
+				authored.clearance.reset();
+				authored.usePose.reset();
+				ValidationReport report;
+				ResolvedParts	 resolved = resolveParts(authored, source->second.folder, name, partsLoadConfig(GameViewConfig::Get().config()), report);
+				if (report.hasErrors()) {
+					const auto first = std::ranges::find(report.issues, Severity::Error, &ValidationIssue::severity);
+					LOG_ERROR(Engine, "%s does not resolve: %s", name.c_str(), first->message.c_str());
+				} else {
+					// Wound as the nav mesh's admission leaves a def's own.
+					for (CollisionShape& ring : resolved.colliders) {
+						if (geometry::windingOrder(collisionPolygonMm(ring, 1.0F)) == geometry::Winding::Clockwise) {
+							std::reverse(ring.pointsMeters.begin(), ring.pointsMeters.end());
+						}
+					}
+					scaled = std::make_unique<AssetDefinition>(*def);
+					scaled->defName = name;
+					scaled->parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
+					scaled->partsColliders = std::move(resolved.colliders);
+					scaled->usePose.reset();
+				}
+			}
+			found = scaledPartsDefs.emplace(name, std::move(scaled)).first;
+		}
+		if (found->second == nullptr) {
+			return 0;
+		}
+		const AssetDefinition& scaled = *found->second;
+		{
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			if (const auto kept = m_templateIds.find(TemplateKey{name, TreeTraits{}, std::string()}); kept != m_templateIds.end()) {
+				return kept->second;
+			}
+		}
+		BuiltTemplate built = buildTemplate(scaled, TreeTraits{}, referenceDetailLevel(scaled.detailLevels), {});
+		if (!built.mesh.has_value() && !built.error.empty()) {
+			LOG_ERROR(Engine, "%s", built.error.c_str());
+		}
+		return insertTemplate(scaled, TreeTraits{}, {}, std::move(built));
+	}
+
 	std::string AssetRegistry::templateMark(uint32_t templateId) const {
 		std::lock_guard<std::mutex> lock(templateCacheMutex);
 		if (templateId == 0 || templateId > m_templates.size()) {
@@ -2213,6 +2298,32 @@ namespace assets {
 		uint64_t layoutKey(uint32_t templateId, uint32_t turnQuanta) {
 			return (static_cast<uint64_t>(templateId) << 32U) | turnQuanta;
 		}
+
+		/// Fills each job's `built` from `build`, in parallel. A def's jobs after its first failing one are left unbuilt: a
+		/// script that runs away would in every one. One before it is always built, so which job is first doesn't follow the
+		/// threads. The first failing job of each def, by its jobs' defIndex; jobs.size() for a def with none.
+		template <typename Job, typename Build>
+		std::vector<size_t> buildToFirstFailure(foundation::TaskPool& pool, std::vector<Job>& jobs, size_t defCount, const Build& build) {
+			std::vector<std::atomic<size_t>> firstFailing(defCount);
+			for (std::atomic<size_t>& failing : firstFailing) {
+				failing.store(jobs.size());
+			}
+			pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
+				for (size_t i = first; i < last; ++i) {
+					std::atomic<size_t>& failing = firstFailing[jobs[i].defIndex];
+					if (i > failing.load()) {
+						continue;
+					}
+					jobs[i].built = build(jobs[i]);
+					if (!jobs[i].built.error.empty()) {
+						size_t earliest = failing.load();
+						while (i < earliest && !failing.compare_exchange_weak(earliest, i)) {
+						}
+					}
+				}
+			});
+			return {firstFailing.begin(), firstFailing.end()};
+		}
 	} // namespace
 
 	AssetRegistry::KeptLayout* AssetRegistry::keptLayout(uint32_t templateId, uint32_t turnQuanta) {
@@ -2246,6 +2357,7 @@ namespace assets {
 			.asked = true,
 		});
 		layoutIds.emplace(key, id);
+		++layoutsMade;
 		return layouts[id].get();
 	}
 
@@ -2396,6 +2508,7 @@ namespace assets {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
 			bool			 mature = false;
+			size_t			 defIndex = 0; // among the defs with jobs
 			BuiltTemplate	 built;
 		};
 		// A name parsed twice (two files defining one def) is prewarmed once.
@@ -2404,6 +2517,7 @@ namespace assets {
 		names.erase(std::unique(names.begin(), names.end()), names.end());
 
 		std::vector<Job> jobs;
+		size_t			 defCount = 0;
 		for (const std::string& name : names) {
 			const auto found = definitions.find(name);
 			if (found == definitions.end()) {
@@ -2413,11 +2527,12 @@ namespace assets {
 			if (def.ageClasses.empty() || def.assetType != AssetType::Procedural) {
 				continue;
 			}
+			const size_t defIndex = defCount++;
 			const TreeTraits mature = matureTraits(def);
 			for (size_t a = 0; a < def.ageClasses.size(); ++a) {
 				for (uint16_t v = 0; v < def.ageClasses[a].variants; ++v) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
-					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature});
+					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature, .defIndex = defIndex});
 				}
 			}
 		}
@@ -2439,13 +2554,16 @@ namespace assets {
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
-		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
-			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
-			}
+		const std::vector<size_t> firstFailing = buildToFirstFailure(pool, jobs, defCount, [this](const Job& job) {
+			return buildTemplate(*job.def, job.traits, referenceDetailLevel(job.def->detailLevels), {});
 		});
-		for (Job& job : jobs) {
-			if (!job.built.error.empty()) {
+		for (size_t i = 0; i < jobs.size(); ++i) {
+			Job&		 job = jobs[i];
+			const size_t failing = firstFailing[job.defIndex];
+			if (i > failing) {
+				continue; // some are built and some not, as the threads had it, so none is filed
+			}
+			if (i == failing && !scriptMissing(*job.def)) { // AssetValidator reports a missing one
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
 			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
@@ -2709,7 +2827,7 @@ namespace assets {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
 					GeneratedAsset	 asset;
 					if (!generateAsset(def->defName, generationSeed(*def, traits), asset, traits)) {
-						break; // the load already reported the failed generation
+						break; // no rect to compare; a failed generation is the load's or checkDetailLevels' to report
 					}
 					if (v == 0) {
 						first = std::move(asset.emittedCollision);
@@ -2735,6 +2853,7 @@ namespace assets {
 		struct Job {
 			uint32_t	  templateId = 0;
 			uint8_t		  level = 0;
+			size_t		  defIndex = 0; // in names
 			BuiltTemplate built;
 		};
 		std::vector<std::string> names;
@@ -2748,7 +2867,8 @@ namespace assets {
 
 		std::vector<Job>			 jobs;
 		std::unordered_set<uint32_t> queued;
-		for (const std::string& name : names) {
+		for (size_t defIndex = 0; defIndex < names.size(); ++defIndex) {
+			const std::string&	   name = names[defIndex];
 			const AssetDefinition& def = definitions.at(name);
 			if (std::find(def.detailLevels.begin(), def.detailLevels.end(), kReferencePixelsPerMeter) == def.detailLevels.end()) {
 				report.add(
@@ -2762,38 +2882,41 @@ namespace assets {
 			}
 			// A def without <ageClasses> is one implicit class 0 of variantCount variants.
 			const size_t classCount = def.ageClasses.empty() ? 1 : def.ageClasses.size();
-			for (size_t a = 0; a < classCount; ++a) {
+			bool		 drawn = true; // a template with no mesh fails again below, at its reference level, and is its def's last
+			for (size_t a = 0; drawn && a < classCount; ++a) {
 				const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[a].variants;
-				for (uint16_t v = 0; v < variants; ++v) {
+				for (uint16_t v = 0; drawn && v < variants; ++v) {
 					const uint32_t id = templateId(name, {.ageClass = static_cast<uint8_t>(a), .variant = v});
+					drawn = getTemplate(id) != nullptr;
 					if (!queued.insert(id).second) {
 						continue; // traits the def maps onto a template already queued
 					}
 					for (size_t level = 0; id != 0 && level < def.detailLevels.size(); ++level) {
-						jobs.push_back({.templateId = id, .level = static_cast<uint8_t>(level)});
+						jobs.push_back({.templateId = id, .level = static_cast<uint8_t>(level), .defIndex = defIndex});
 					}
 				}
 			}
 		}
-		foundation::TaskPool pool;
-		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
-			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplateLevel(jobs[i].templateId, jobs[i].level);
-			}
-		});
+		foundation::TaskPool	  pool;
+		const std::vector<size_t> firstFailing =
+			buildToFirstFailure(pool, jobs, names.size(), [this](const Job& job) { return buildTemplateLevel(job.templateId, job.level); });
 
 		// Each template's levels are consecutive jobs, so its reference level is found among them.
 		for (size_t i = 0; i < jobs.size();) {
 			const size_t		   end = i + detailLevels(jobs[i].templateId).size();
 			const AssetDefinition& def = *m_templates[jobs[i].templateId - 1]->def;
 			const TreeTraits	   traits = m_templates[jobs[i].templateId - 1]->traits;
-			const Job&			   reference = jobs[i + referenceDetailLevel(def.detailLevels)];
-			for (; i < end; ++i) {
-				if (!jobs[i].built.error.empty()) {
-					report.add(Severity::Error, def.defName, "detailLevels", jobs[i].built.error, "");
-					continue;
+			const size_t		   defIndex = jobs[i].defIndex;
+			if (const size_t failing = firstFailing[defIndex]; failing < end) {
+				report.add(Severity::Error, def.defName, "detailLevels", jobs[failing].built.error, "");
+				while (i < jobs.size() && jobs[i].defIndex == defIndex) {
+					++i;
 				}
-				if (reference.built.error.empty() && reference.built.mesh.has_value() && jobs[i].built.mesh.has_value()) {
+				continue;
+			}
+			const Job& reference = jobs[i + referenceDetailLevel(def.detailLevels)];
+			for (; i < end; ++i) {
+				if (reference.built.mesh.has_value() && jobs[i].built.mesh.has_value()) {
 					const float levelReach = meshReach(*jobs[i].built.mesh);
 					const float referenceReach = meshReach(*reference.built.mesh);
 					if (levelReach > referenceReach * kLevelReachMargin) {
@@ -2807,7 +2930,7 @@ namespace assets {
 						);
 					}
 				}
-				if (reference.built.error.empty() && jobs[i].built.collision != reference.built.collision) {
+				if (jobs[i].built.collision != reference.built.collision) {
 					report.add(
 						Severity::Error,
 						def.defName,
@@ -3013,6 +3136,11 @@ namespace assets {
 		return resolveScript(def.scriptPath, def.baseFolder);
 	}
 
+	bool AssetRegistry::scriptMissing(const AssetDefinition& def) const {
+		std::error_code ignored;
+		return def.isLuaGenerator() && !std::filesystem::exists(resolveScriptPath(def), ignored);
+	}
+
 	std::filesystem::path AssetRegistry::resolveScript(const std::string& written, const std::filesystem::path& folder) const {
 		const std::string kSharedPrefix = "@shared/";
 		if (written.compare(0, kSharedPrefix.size(), kSharedPrefix) != 0) {
@@ -3039,19 +3167,23 @@ namespace assets {
 		std::optional<uint8_t> level,
 		std::string_view	   mark
 	) {
+		const auto refuse = [&defName, error](std::string reason) {
+			LOG_ERROR(Engine, "Can't generate %s: %s", defName.c_str(), reason.c_str());
+			if (error != nullptr) {
+				*error = std::move(reason);
+			}
+			return false;
+		};
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
-			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
-			return false;
+			return refuse("no def has the name");
 		}
 
 		if (def->assetType != AssetType::Procedural) {
-			LOG_ERROR(Engine, "Asset %s is not procedural", defName.c_str());
-			return false;
+			return refuse("it is not procedural");
 		}
 		if (!def->ageClasses.empty() && traits.ageClass >= def->ageClasses.size()) {
-			LOG_ERROR(Engine, "Asset %s has no age class %u", defName.c_str(), static_cast<unsigned>(traits.ageClass));
-			return false;
+			return refuse("it has no age class " + std::to_string(traits.ageClass));
 		}
 
 		// Set up generation context
@@ -3067,8 +3199,7 @@ namespace assets {
 		if (!def->detailLevels.empty()) {
 			const uint8_t built = level.value_or(referenceDetailLevel(def->detailLevels));
 			if (built >= def->detailLevels.size()) {
-				LOG_ERROR(Engine, "Asset %s has no detail level %u", defName.c_str(), static_cast<unsigned>(built));
-				return false;
+				return refuse("it has no detail level " + std::to_string(built));
 			}
 			ctx.detailPxPerMeter = def->detailLevels[built];
 		}
@@ -3082,7 +3213,7 @@ namespace assets {
 			try {
 				const std::string resolvedScriptPath = resolveScriptPath(*def).string();
 				if (resolvedScriptPath.empty()) {
-					return false;
+					return refuse(def->scriptPath + " is a shared script, and no shared scripts folder is set");
 				}
 				LOG_DEBUG(Engine, "Resolved script: %s -> %s", def->scriptPath.c_str(), resolvedScriptPath.c_str());
 
@@ -3093,22 +3224,20 @@ namespace assets {
 				}
 				return generated;
 			} catch (const std::exception& e) {
-				LOG_ERROR(Engine, "LuaGenerator error for '%s': %s", def->scriptPath.c_str(), e.what());
-				if (error != nullptr) {
-					*error = e.what();
-				}
-				return false;
+				return refuse(e.what());
 			}
 		}
 
+		if (def->generatorName.empty()) {
+			return refuse("it has no <generator> with a <scriptPath> or a <name>");
+		}
 		// Create C++ generator from registry
 		auto generator = GeneratorRegistry::Get().create(def->generatorName.c_str());
 		if (!generator) {
-			LOG_ERROR(Engine, "Generator not found: %s", def->generatorName.c_str());
-			return false;
+			return refuse("no generator is named '" + def->generatorName + "'");
 		}
 
-		return generator->generate(ctx, def->params, outAsset);
+		return generator->generate(ctx, def->params, outAsset) || refuse("the generator '" + def->generatorName + "' failed");
 	}
 
 	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark) {
@@ -3204,6 +3333,8 @@ namespace assets {
 		}
 		stopSilhouettePrewarm();
 		definitions.clear();
+		partsSources.clear();
+		scaledPartsDefs.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
 		largestCollidingScale.store(0.0F, std::memory_order_relaxed);
@@ -3517,6 +3648,8 @@ namespace assets {
 	void AssetRegistry::clearDefinitions() {
 		stopSilhouettePrewarm();
 		definitions.clear();
+		partsSources.clear();
+		scaledPartsDefs.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
 		largestCollidingScale.store(0.0F, std::memory_order_relaxed);

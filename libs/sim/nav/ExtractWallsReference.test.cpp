@@ -594,6 +594,32 @@ namespace {
 		}
 	}
 
+	// A door on a graph the offsetter rejects is cut from its wall's raw band, which the reference keeps whole: one span
+	// of the door's, and solid wall either side that makes up the rest of that band. All else is the reference's.
+	void expectDoorCutFromRawBand(const Layout& layout) {
+		ConstructionWorld world;
+		layout.build(world);
+		const WallOutput		  expected		= outputOf(world, reference::extractWalls);
+		const WallOutput		  actual		= outputOf(world, navExtractWalls);
+		const std::set<SegmentId> doors			= doorSegments(world);
+		const SplitOutput		  actualSplit	= splitDoorSegmentRings(actual, doors);
+		const SplitOutput		  expectedSplit = splitDoorSegmentRings(expected, doors);
+		EXPECT_EQ(actualSplit.rest, expectedSplit.rest);
+		EXPECT_EQ(actual.junctions, expected.junctions);
+		EXPECT_EQ(actual.portals, expected.portals);
+
+		ASSERT_EQ(expectedSplit.doorSegmentRings.size(), 1u);
+		ASSERT_EQ(actualSplit.doorSegmentRings.size(), 3u);
+		geometry::Int128 areaDoubled(0);
+		int				 doorSpans = 0;
+		for (const PolygonKey& ring : actualSplit.doorSegmentRings) {
+			areaDoubled = areaDoubled + geometry::signedAreaDoubled(ringOf(ring));
+			doorSpans += openingOf(ring) == static_cast<std::int64_t>(world.openings().front().id) ? 1 : 0;
+		}
+		EXPECT_EQ(doorSpans, 1);
+		EXPECT_TRUE(areaDoubled == geometry::signedAreaDoubled(ringOf(expectedSplit.doorSegmentRings.front())));
+	}
+
 	// Each wall graph comes out as the reference draws that graph with no other wall built, so the
 	// graph the offsetter rejects takes nothing from the healthy one.
 	void expectEachGraphAsDrawnAlone(const Layout& layout) {
@@ -733,8 +759,9 @@ namespace {
 				 buildRejectedGraph(world);
 			 },
 			 Expectation::Changed, expectEachGraphAsDrawnAlone},
-			// A rejected graph keeps its raw bands, a door's wall too, whole.
-			{"DoorOnRejectedGraph", [](ConstructionWorld& world) { buildOpening(world, buildRejectedGraph(world), 0.5F, "Door"); }},
+			{"DoorOnRejectedGraph",
+			 [](ConstructionWorld& world) { buildOpening(world, buildRejectedGraph(world), 0.5F, "Door"); },
+			 Expectation::Changed, expectDoorCutFromRawBand},
 		};
 	}
 
@@ -797,9 +824,8 @@ namespace {
 				EXPECT_GT(sliver, 0) << "the door's jamb lies past the corner trim";
 				EXPECT_LT(static_cast<double>(sliver), kMinPieceFeatureMm) << "by less than the shortest run of wall kept";
 			}
-			// A door on an accepted graph comes out as a polygon carrying its opening. A rejected graph
-			// keeps its walls' raw bands whole, so its door has none.
-			if (layout.name.find("Door") != std::string::npos && layout.name.find("Rejected") == std::string::npos) {
+			// A door comes out as a polygon carrying its opening, on a rejected graph as on an accepted one.
+			if (layout.name.find("Door") != std::string::npos) {
 				const WallOutput extracted = outputOf(world, navExtractWalls);
 				for (const construction::Opening& opening : world.openings()) {
 					if (!ConstructionRegistry::Get().getOpeningType(opening.type)->pathable) {

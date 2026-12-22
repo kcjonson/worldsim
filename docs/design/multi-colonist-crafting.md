@@ -1,6 +1,6 @@
 # Multi-colonist crafting (follow-up spec)
 
-**Status:** Partly answered. Section 1 is answered and built by [Task Claims](../technical/task-claims.md); section 2 is specified in [Interruptable Crafts](../technical/interruptable-crafts.md) and not built; its edge cases are answered there. Related: [known-issues-and-followups.md](../known-issues-and-followups.md).
+**Status:** Partly answered. Section 1 is answered and built by [Task Claims](../technical/task-claims.md); section 2 is specified in [Interruptable Crafts](../technical/interruptable-crafts.md) and not built; its edge cases are answered there.
 
 ## Context
 Single-colonist crafting (one colonist provisions a bill of materials into a station, then crafts) was made reliable first (PR #240). Two or more colonists sharing work orders and stations raises coordination questions this spec must answer before implementation. The decisions below are the owner's; the open questions need a planning round.

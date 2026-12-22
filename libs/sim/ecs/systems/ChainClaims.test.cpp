@@ -203,7 +203,7 @@ namespace ecs::test {
 			}
 			world->addComponent<Inventory>(container, std::move(inventory));
 			StorageConfiguration config;
-			config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = priority});
+			config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = priority});
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			return container;
 		}
@@ -1282,7 +1282,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium, .maxAmount = 10});
+		config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium, .maxAmount = 10});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
@@ -1360,7 +1360,7 @@ namespace ecs::test {
 		makeLoosePile(*world, wood, woodId, kLanding + drops.front().at, drops.front().quantity);
 		const EntityID other = createColonist({0.0F, 1.0F});
 		remember(other, drops.front().at, "Wood", assets::CapabilityType::Carryable);
-		world->getComponent<StorageConfiguration>(container)->addRule(
+		world->getComponent<StorageConfiguration>(container)->setRule(
 			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
 		);
 		GoalTaskRegistry::Get().updateGoal(GoalTaskRegistry::Get().getGoalByDestination(container)->id, [&](GoalTask& goal) {
@@ -1379,7 +1379,7 @@ namespace ecs::test {
 		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; });
 		const glm::vec2 containerPos{0.0F, 10.0F};
 		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
-		world->getComponent<StorageConfiguration>(container)->addRule(
+		world->getComponent<StorageConfiguration>(container)->setRule(
 			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
 		);
 		const uint64_t umbrella = storageGoal(container, containerPos);
@@ -1412,7 +1412,7 @@ namespace ecs::test {
 		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; });
 		const glm::vec2 containerPos{0.0F, 10.0F};
 		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
-		world->getComponent<StorageConfiguration>(container)->addRule(
+		world->getComponent<StorageConfiguration>(container)->setRule(
 			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
 		);
 		const uint64_t umbrella = storageGoal(container, containerPos);
@@ -1588,7 +1588,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, container, kLanding + containerPos);
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial});
+		config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
@@ -1628,7 +1628,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, container, kLanding + position);
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
-			config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
+			config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			auto&	 goals = GoalTaskRegistry::Get();
 			GoalTask umbrella;
@@ -1807,7 +1807,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, container, kLanding + kContainerPos);
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
-			config.addRule(StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .minAmount = 1});
+			config.setRule(StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .minAmount = 1});
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			GoalTask umbrella;
 			umbrella.type = GoalType::Haul;
@@ -2352,7 +2352,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed());
 		Task&		   task = *getTask(colonist);
 		const uint32_t hammerId = registerTool("Hammer", 1);
-		world->getComponent<StorageConfiguration>(container)->addRule(StorageRule{.defName = "Hammer", .category = assets::ItemCategory::Tool});
+		world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{.defName = "Hammer", .category = assets::ItemCategory::Tool});
 		ASSERT_EQ(world->getComponent<Inventory>(colonist)->addItem("Hammer", 1), 1U);
 		ASSERT_NO_FATAL_FAILURE(carriesForTheContainer(hammerId, 1));
 		task.state = TaskState::Moving;
@@ -2417,7 +2417,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, container, kLanding + containerPos);
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
@@ -2687,7 +2687,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4, .maxAmount = 7});
+		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4, .maxAmount = 7});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
@@ -3463,7 +3463,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 9, .maxAmount = 9});
+		config.setRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 9, .maxAmount = 9});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{2.0F, 0.0F}, {4.0F, 0.0F}, {6.0F, 0.0F}, {8.0F, 0.0F}});
@@ -3498,6 +3498,36 @@ namespace ecs::test {
 		EXPECT_EQ(carriedFibre(colonist) + onTheGround(fibreId), 3U * static_cast<uint32_t>(cut.size())) << "nothing cut is lost";
 	}
 
+	// A minimum of twelve over a maximum of six: he cuts the six the container takes and no more, and the cut is retired.
+	TEST_F(ChainWalkTest, AMinimumAboveTheMaximumIsCutForOnlyUpToTheMaximum) {
+		world->registerSystem<StorageGoalSystem>();
+		const EntityID container = world->createEntity();
+		ecs::setPosition(*world, container, kLanding + glm::vec2{0.0F, 12.0F});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		StorageConfiguration config;
+		config.setRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 12, .maxAmount = 6});
+		world->addComponent<StorageConfiguration>(container, std::move(config));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		rememberReeds(colonist, {{2.0F, 0.0F}, {4.0F, 0.0F}, {6.0F, 0.0F}, {8.0F, 0.0F}});
+
+		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Fibre"); };
+		for (int frame = 0; frame < 3000 && stored() < 6U; ++frame) {
+			world->update(0.1F);
+			landDrops();
+		}
+		ASSERT_EQ(stored(), 6U);
+		for (int frame = 0; frame < 600; ++frame) {
+			world->update(0.1F);
+			landDrops();
+		}
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Harvest), 0U) << "the cut is retired at the maximum";
+		EXPECT_FALSE(cutting(colonist));
+		EXPECT_EQ(cut.size(), 2U) << "two reeds of three and none beyond";
+		EXPECT_EQ(carriedFibre(colonist) + onTheGround(fibreId), 0U);
+		EXPECT_EQ(stored(), 6U);
+	}
+
 	// A storage container one unit short of full asks for many more by its minimum: a reed gives three, so a cut for the
 	// storage container would leave two carried about. It is not taken, and the trace says why.
 	TEST_F(ChainWalkTest, NoCutForAStorageContainerWithRoomForLessThanItLands) {
@@ -3510,7 +3540,7 @@ namespace ecs::test {
 		store.addItem("Fibre", 39);
 		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
+		config.setRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
@@ -3677,7 +3707,7 @@ namespace ecs::test {
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
+		config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, containerPos, "StorageContainer", assets::CapabilityType::Storage);
@@ -3885,7 +3915,7 @@ namespace ecs::test {
 		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
 		for (const char* item : {"Stone", "Stick", "Clay"}) {
-			config.addRule(StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial});
+			config.setRule(StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial});
 		}
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask goal;
@@ -4958,7 +4988,7 @@ namespace ecs::test {
 			}
 			world->addComponent<Inventory>(container, std::move(inventory));
 			StorageConfiguration config;
-			config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
+			config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			for (EntityID colonist : knownBy) {
 				remember(colonist, position, "StorageContainer", assets::CapabilityType::Storage);
@@ -5318,7 +5348,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, store, kLanding + storePos);
 		world->addComponent<Inventory>(store, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
+		config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
 		world->addComponent<StorageConfiguration>(store, std::move(config));
 		GoalTask goal;
 		goal.type = GoalType::Haul;
@@ -5752,7 +5782,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, store, kLanding + storePos);
 		world->addComponent<Inventory>(store, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
+		config.setRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
 		world->addComponent<StorageConfiguration>(store, std::move(config));
 		GoalTask goal;
 		goal.type = GoalType::Haul;

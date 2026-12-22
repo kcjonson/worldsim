@@ -3,6 +3,7 @@
 #include "world/generation/GroveField.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/CanopyCover.h"
 
@@ -11,7 +12,6 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
-#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <bit>
@@ -580,17 +580,10 @@ TEST(PlacementExecutorTests, SpacedRespectsMinDistance) {
 // The shipped oak and maple keep each other's crowns apart by <crownSpacing>, a thicket core
 // tightening it at most to (1 - kThicketTighten), so no two trunks ever overlap.
 TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
-	namespace fs = std::filesystem;
-	const fs::path root = test_support::repoRoot();
-	const fs::path flora = root / "assets" / "world" / "flora";
-	if (!fs::exists(flora / "OakTree" / "OakTree.xml")) {
-		GTEST_SKIP() << "assets/world not found";
-	}
 	auto& registry = AssetRegistry::Get();
 	registry.clear();
-	registry.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
-	registry.loadDefinitions((flora / "OakTree" / "OakTree.xml").string(), assets::AssetChecks::Game);
-	registry.loadDefinitions((flora / "MapleTree" / "MapleTree.xml").string(), assets::AssetChecks::Game);
+	ASSERT_TRUE(loadShipped(registry, "flora/OakTree"));
+	ASSERT_TRUE(loadShipped(registry, "flora/MapleTree"));
 	PlacementExecutor executor(registry);
 	executor.initialize();
 	const auto result = executor.processChunk(createTestContext({world::Sheet::Main, 0, 0}, 424242, world::Biome::TemperateDeciduousForest));
