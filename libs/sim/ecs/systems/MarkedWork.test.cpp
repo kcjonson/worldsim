@@ -1460,6 +1460,7 @@ namespace ecs::test {
 		for (int index = 0; index < 50; ++index) {
 			trees.emplace_back(4.0437F + static_cast<float>(index), 0.0371F);
 		}
+		ASSERT_EQ((kLanding + trees.front()).chunk(), (kLanding + trees.back()).chunk()) << "the marks share one chunk";
 		plantTrees(trees, kSignTree);
 		for (std::size_t index = 1; index < trees.size(); ++index) {
 			markTree(trees[index], "chop", kSignTree);

@@ -375,6 +375,57 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	EXPECT_FALSE(executor.regrowthReadyAt(bush, defId(registry, "BerryBush"), 60.0).has_value());
 }
 
+// Two readers follow the removals, each by its own cursor: a fast reader's reads never cost the slow one an entry, a
+// cursor let go holds nothing back, and one that starts following part-way through reads only what comes after.
+TEST(PlacementExecutorTests, EachRemovalReaderReadsEveryRemovalOnce) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	std::vector<world::WorldPoint> bushes;
+	for (int index = 0; index < 6; ++index) {
+		bushes.push_back(at(10.0F + static_cast<float>(index) * 5.0F, 20.0F));
+	}
+	const world::ChunkCoordinate chunk = bushes.front().chunk();
+	AsyncChunkPlacementResult	 result{.grid = world::WorldGrid::active()};
+	result.coord = chunk;
+	for (const world::WorldPoint point : bushes) {
+		result.spatialIndex.insert(placedAt("BerryBush", point));
+	}
+	executor.storeChunkResult(std::move(result));
+	const auto readAll = [&](const RemovalCursor& cursor) {
+		std::vector<world::WorldPoint> points;
+		executor.readRemovals(cursor, [&](const PlacementExecutor::RemovedEntity& removed) { points.push_back(removed.point); });
+		return points;
+	};
+
+	RemovalCursor		slow = executor.followRemovals();
+	const RemovalCursor fast = executor.followRemovals();
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[0], "BerryBush"));
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[1], "BerryBush"));
+	EXPECT_EQ(readAll(fast), (std::vector{bushes[0], bushes[1]}));
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[2], "BerryBush"));
+	EXPECT_EQ(readAll(fast), std::vector{bushes[2]});
+	EXPECT_EQ(executor.removalsHeld(), 3U) << "the slow reader has read none";
+
+	const RemovalCursor late = executor.followRemovals();
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[3], "BerryBush"));
+	EXPECT_EQ(readAll(late), std::vector{bushes[3]}) << "followed part-way through: nothing older";
+	EXPECT_EQ(readAll(slow), (std::vector{bushes[0], bushes[1], bushes[2], bushes[3]}));
+	EXPECT_EQ(readAll(fast), std::vector{bushes[3]});
+	EXPECT_EQ(executor.removalsHeld(), 0U) << "every reader has read them all";
+
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[4], "BerryBush"));
+	ASSERT_TRUE(executor.removeEntity(chunk, bushes[5], "BerryBush"));
+	EXPECT_EQ(readAll(fast), (std::vector{bushes[4], bushes[5]}));
+	EXPECT_EQ(readAll(late), (std::vector{bushes[4], bushes[5]}));
+	EXPECT_EQ(executor.removalsHeld(), 2U) << "held for the slow reader";
+	slow = RemovalCursor{};
+	EXPECT_EQ(readAll(fast), std::vector<world::WorldPoint>{});
+	EXPECT_EQ(executor.removalsHeld(), 0U) << "a cursor let go releases what it had yet to read";
+}
+
 // A chunk's records are what play changed in it: each removal adds its key to the chunk's table of removed entities, a
 // regrowth its entry. They outlive the unloading, and the chunk stays among the recorded ones.
 TEST(PlacementExecutorTests, ChunkRecordsGrowWithRemovalsAndRegrowth) {

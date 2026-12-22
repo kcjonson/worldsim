@@ -9,6 +9,7 @@
 
 #include "../EntityID.h"
 #include "../PlaceKey.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"

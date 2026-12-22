@@ -13,10 +13,11 @@
 #include "../MarkRegistry.h"
 #include "../SpawnedThings.h"
 
+#include <assets/placement/RemovalCursor.h>
+
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <cstdint>
-#include <memory>
 #include <ranges>
 #include <set>
 #include <string>
@@ -146,7 +147,7 @@ namespace ecs {
 		/// index membership version, the spawned list, and the Location pool (an entity destroyed takes its Location with
 		/// it).
 		const assets::PlacementExecutor*					 indexCheckedWith = nullptr;
-		std::shared_ptr<uint64_t>							 removalCursor; // PlacementExecutor::RemovalCursor
+		assets::RemovalCursor								 removalCursor;
 		uint64_t											 indexRevisionSeen = 0;
 		std::unordered_map<world::ChunkCoordinate, uint64_t> chunkVersions;
 		uint64_t											 spawnedVersionSeen = 0;

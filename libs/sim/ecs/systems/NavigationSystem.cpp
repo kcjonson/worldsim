@@ -981,7 +981,7 @@ namespace ecs {
 
 	void NavigationSystem::setPlacementData(assets::PlacementExecutor* executor) {
 		placement = executor;
-		removalCursor = executor != nullptr ? executor->followRemovals() : nullptr;
+		removalCursor = executor != nullptr ? executor->followRemovals() : assets::RemovalCursor{};
 	}
 
 	void NavigationSystem::setConstructionWorld(const construction::ConstructionWorld* world) {

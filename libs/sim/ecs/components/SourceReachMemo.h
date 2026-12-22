@@ -3,6 +3,7 @@
 // Per-colonist AI state: the targets a route found no known way to, and how far a need's rounds are widened.
 
 #include "../PlaceKey.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../TargetIdentity.h"
 
 #include <world/coordinates/WorldPoint.h>

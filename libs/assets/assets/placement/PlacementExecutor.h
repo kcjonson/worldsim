@@ -55,6 +55,7 @@
 
 #include "DependencyGraph.h"
 #include "PlacementTypes.h"
+#include "RemovalCursor.h"
 #include "SpatialIndex.h"
 #include "SubChunkGrid.h"
 
@@ -68,6 +69,7 @@
 #include <glm/vec2.hpp>
 
 #include <array>
+#include <cassert>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -304,10 +306,6 @@ namespace assets {
 			uint64_t			   indexAfter = 0;
 		};
 
-		/// A reader's place in the removals: the version of the log it has read up to. The executor keeps what a reader
-		/// still holding its cursor has yet to read, and forgets the rest.
-		using RemovalCursor = std::shared_ptr<uint64_t>;
-
 		/// Start reading the removals from now on (a destructive harvest felling a tree, a depleted resource node, a
 		/// site or the landing cleared). The nav mesh holds a ring per blocking entity and takes out just the removed
 		/// ones, and the mark system drops the marks on them; chunk membership alone doesn't show an in-chunk removal.
@@ -315,12 +313,20 @@ namespace assets {
 
 		/// Visit each removal since `cursor` last read, oldest first, and move it on. Nothing a reader follows is
 		/// dropped before it reads it.
+		/// `visit` must not remove an entity: the log is read in place.
 		template <typename Visit>
 		void readRemovals(const RemovalCursor& cursor, Visit&& visit) {
-			m_removals.forEachChangeSince(*cursor, visit);
-			*cursor = m_removals.version();
+			assert(cursor && "a cursor followRemovals gave");
+			readingRemovals = true;
+			[[maybe_unused]] const bool reached = m_removals.forEachChangeSince(*cursor.read, visit);
+			readingRemovals = false;
+			assert(reached && "a followed cursor's removals are kept until it reads them");
+			*cursor.read = m_removals.version();
 			forgetReadRemovals();
 		}
+
+		/// How many removals the executor holds for readers yet to read them.
+		[[nodiscard]] std::size_t removalsHeld() const { return m_removals.held(); }
 
 		using SubRegionCounts = std::array<uint32_t, kSubChunkCount>;
 
@@ -374,6 +380,7 @@ namespace assets {
 
 		world::ChangeLog<RemovedEntity, world::kChangeLogUnbounded> m_removals;
 		std::vector<std::weak_ptr<uint64_t>>						m_removalReaders;
+		bool														readingRemovals = false;
 		void														forgetReadRemovals();
 
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;

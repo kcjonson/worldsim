@@ -77,6 +77,7 @@
 #include "../ISystem.h"
 #include "StandPoints.h"
 
+#include <assets/placement/RemovalCursor.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -736,7 +737,7 @@ class NavigationSystem : public ISystem {
 	world::ChunkManager*							  chunkManager		= nullptr;
 	std::shared_ptr<world::ChunkChanges>			  chunkChanges;
 	assets::PlacementExecutor*						  placement			= nullptr;
-	std::shared_ptr<uint64_t>						  removalCursor; // PlacementExecutor::RemovalCursor: what queueRemovedDetail has read
+	assets::RemovalCursor							  removalCursor; // what queueRemovedDetail has read
 	const construction::ConstructionWorld*			  constructionWorld = nullptr;
 
 	geometry::nav::PatchableMesh detailMesh;

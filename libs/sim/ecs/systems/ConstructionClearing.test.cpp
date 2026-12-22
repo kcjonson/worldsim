@@ -534,8 +534,9 @@ namespace ecs::test {
 			std::ranges::find_if(marks->registry().all(), [](const auto& entry) { return entry.second.owner() == MarkOwner::Region; });
 		ASSERT_NE(marked, marks->registry().all().end());
 
-		const assets::PlacementExecutor::RemovalCursor cursor = executor.followRemovals();
-		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree));
+		const assets::RemovalCursor cursor = executor.followRemovals();
+		// Taken 0.9 mm off where it stands, inside removeEntity's 1 mm match: the log names the point it was stored at.
+		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + (tree + glm::vec2(0.0009F, 0.0F)), kTree));
 		std::vector<MarkTarget> removed;
 		executor.readRemovals(cursor, [&](const assets::PlacementExecutor::RemovedEntity& entry) {
 			removed.emplace_back(placeKey(entry.point, assets::AssetRegistry::Get().getDefNameId(entry.defName)));

@@ -4,7 +4,6 @@
 // (docs/technical/world-coordinates.md section 5). It is the point's 0.1 m cell on its sheet and the thing's
 // definition themselves, so two keys are equal exactly when the cell and the definition are.
 
-#include <world/ChangeLog.h>
 #include <world/coordinates/Sheet.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
@@ -51,9 +50,6 @@ namespace ecs {
 			key.sheet, {key.column * kCellMillimeters + kCellMillimeters / 2, key.row * kCellMillimeters + kCellMillimeters / 2}
 		);
 	}
-
-	/// The changes to a set of place keys, the last 1024 named once kept: a colonist's memory and route verdicts.
-	using PlaceKeyChangeLog = world::ChangeLog<PlaceKey, 1024>;
 
 } // namespace ecs
 

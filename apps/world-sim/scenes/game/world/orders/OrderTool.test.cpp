@@ -391,14 +391,16 @@ namespace world_sim {
 	}
 
 	// A placed thing's mark is placed at the point the box gives it, the one the index stored, and its removal names that
-	// point: the mark system finds the mark by the removal's place key wherever in its 0.1 m cell the thing stands.
+	// point, however near it the remover asked: the mark system finds the mark by the removal's place key wherever in its 0.1 m cell the
+	// thing stands.
 	TEST_F(OrderToolWorldTest, APlacedThingsMarkAndItsRemovalShareAPlaceKey) {
-		const assets::PlacementExecutor::RemovalCursor cursor = executor.followRemovals();
+		const assets::RemovalCursor					   cursor = executor.followRemovals();
 		const std::vector<OrderThing>				   things =
 			placedOrderThings(from(), {.low = ecs::test::pointFromLanding({5.0F, 0.0F}), .size = glm::dvec2(2.0, 2.0)});
 		ASSERT_EQ(things.size(), 1U);
 		const OrderThing& oak = things.front();
-		ASSERT_TRUE(executor.removeEntity(oak.point.chunk(), oak.point, kOak));
+		// Taken 0.9 mm off where it stands, inside removeEntity's 1 mm match: the log names the point it was stored at.
+		ASSERT_TRUE(executor.removeEntity(oak.point.chunk(), oak.point + glm::vec2(0.0009F, 0.0F), kOak));
 
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		std::vector<ecs::MarkTarget> removed;

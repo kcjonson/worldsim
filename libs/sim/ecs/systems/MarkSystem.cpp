@@ -24,7 +24,7 @@ namespace ecs {
 
 	void MarkSystem::setPlacementData(assets::PlacementExecutor* placement) {
 		placementExecutor = placement;
-		removalCursor = placement != nullptr ? placement->followRemovals() : nullptr;
+		removalCursor = placement != nullptr ? placement->followRemovals() : assets::RemovalCursor{};
 	}
 
 	void MarkSystem::drawMarks() {

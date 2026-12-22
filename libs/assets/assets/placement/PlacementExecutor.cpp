@@ -1112,10 +1112,10 @@ namespace assets {
 		};
 	}
 
-	PlacementExecutor::RemovalCursor PlacementExecutor::followRemovals() {
+	RemovalCursor PlacementExecutor::followRemovals() {
 		m_removals.keep();
-		RemovalCursor cursor = std::make_shared<uint64_t>(m_removals.version());
-		m_removalReaders.push_back(cursor);
+		RemovalCursor cursor(m_removals.version());
+		m_removalReaders.push_back(cursor.read);
 		return cursor;
 	}
 
@@ -1129,6 +1129,7 @@ namespace assets {
 	}
 
 	bool PlacementExecutor::removeEntity(world::ChunkCoordinate coord, world::WorldPoint point, const std::string& defName) {
+		assert(!readingRemovals && "a removal reader's visit removed an entity");
 		auto it = m_chunkIndices.find(coord);
 		if (it == m_chunkIndices.end()) {
 			LOG_WARNING(Engine, "PlacementExecutor::removeEntity: Chunk (%d, %d) not found", coord.column(), coord.row());
