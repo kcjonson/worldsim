@@ -69,7 +69,7 @@ Lua generator settings for a procedural asset.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | - | - | Child element `<name>`: generator name. |
-| scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. A run of it stops with a script error past 500,000,000 Lua instructions or 64 MiB of memory, about ten times the instructions the game's heaviest takes. |
+| scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. A run of it stops with a script error past 500,000,000 Lua instructions, 64 MiB of memory held or 1 GiB allocated in all, 1 MiB in one string, or 5,000,000 vertices. The game's heaviest take about a tenth of the instructions and of the vertices. |
 | params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script. |
 
 ### svgPath
@@ -336,7 +336,7 @@ Read only when assetType is parts. A parts def builds a placed item (a station, 
 | useAreas | element | - | - | - | no | Where a colonist stands to use the item. |
 | clearance | element | - | - | - | no | Ground kept free around the item. |
 | usePose | element | - | - | - | no | How a creature using the item is drawn. |
-| partsScript | path | - | - | - | no | Lua script, inside the item's folder, that adds to the parts. It has a generator's limits. |
+| partsScript | path | - | - | - | no | Lua script, inside the item's folder, that adds to the parts. It has a generator's limits, and may write 10,000 parts, placements, areas, shapes, and faces in all. |
 
 #### part
 
@@ -419,7 +419,7 @@ The game's script is `@shared/blanket.lua`. It reads:
 
 Points are `{x=, y=, z=}`; colours come from `Color.rgba(r, g, b, a)`; `lod` is pixels a metre. A script error, or a key a call does not take, is a load error against the item, and its sleepers then lie uncovered.
 
-A run is on its own: a global the script sets is gone before the next run, the libraries cannot be written to, and `setmetatable` refuses a metatable with `__gc` or `__close`. A run also has a budget of 20,000,000 Lua instructions and 64 MiB of memory, about fifty times what the game's blanket uses. A script that runs past either (a loop that never ends) stops with a script error, reported like any other.
+A run is on its own: a global the script sets is gone before the next run, the libraries cannot be written to, and `setmetatable` refuses a metatable with `__gc` or `__close`. A run also has a budget of 20,000,000 Lua instructions, about fifty times what the game's blanket uses, and the memory limits of a generator. A script that runs past any of them (a loop that never ends) stops with a script error, reported like any other.
 
 A whole cover, a flat sheet over the lower half of the part in the `<cover>`'s colour:
 

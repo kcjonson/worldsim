@@ -28,11 +28,31 @@ The list is in `ScriptState.cpp`, with the reason for each thing left out. A new
 
 ## The limit
 
-A run may take 500,000,000 instructions of the Lua machine (20,000,000 for a cover, which runs inside a frame of the game) and 64 MiB of memory. Past either it ends in a script error, and catching that in a `pcall` doesn't help. The heaviest script the game ships, `ground_bare.lua` for Rock, takes about 49,000,000; the blanket takes about 415,000. The prelude counts toward the run.
+A run ends in a script error past any of these, and catching the error in a `pcall` doesn't help:
 
-A script that fails, by running past its budget or any other way, is an error naming the asset, the script, and the line, and nothing it wrote is kept. The load reports it in the validation report, except a ground script's, which runs only when its tile is baked and is logged then.
+| Limit | A run's | The most a shipped script takes |
+|-------|---------|---------------------------------|
+| Instructions of the Lua machine | 500,000,000 | 48,970,700 (`ground_bare.lua` for Rock) |
+| The same, for a cover, which runs inside a frame of the game | 20,000,000 | about 415,000 (`blanket.lua`) |
+| Memory held | 64 MiB | 20.5 MB (`deciduous.lua`) |
+| Memory allocated in all, freed or not | 1 GiB | 56.6 MB (`ground_bare.lua` for Sand) |
+| One string | 1 MiB | 151 characters |
+| Vertices, counted when they are added to a path and again when the path is added to the asset | 5,000,000 | 505,051 (`ground_grass.lua` for Ground_Grass) |
+| Points of a cover's cloth | 8,192 | |
+| Parts, placements, areas, shapes, and faces a parts script writes | 10,000 | |
 
-What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. Two ways are still open: a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and a `table` function given a table whose metatable claims a huge length or answers for every index. Vertices are C++ memory, so the 64 MiB doesn't count them either.
+A generator's or a ground script's prelude counts toward its run. A cover's runs once, when its script is read, under a generator's budget of its own.
+
+A script that fails, by running past a limit or any other way, is an error naming the asset and the script, and nothing it wrote is kept. The error has the line too, except one about memory or a string, and one a script raised without a message (`error()`, or `error` of a table), which says what it raised.
+
+The load reports the error in the validation report, and the game stops there. For a def with age classes that is the first variant to fail. A script the load doesn't run fails later, and is logged then:
+
+- a ground script, which runs when its tile is baked
+- a generator without age classes whose def has a `<collision>` of its own, since the load runs one only for its collider
+- the other variants of a def without age classes, and any def's other detail levels and marks (`asset-cli validate --render-smoke` runs the levels)
+- a cover no figure lies under in the item's `motion`
+
+What the count can't see is time inside one call to a C function. `string.rep` and `table.move`, which loop as long as their arguments say, are left out for that. So the `table` functions refuse a table with a metatable, which could claim any length, and so does every call that reads a table (`asset` in a parts script, `cloth` in a cover). Still open is a pattern built to backtrack (`string.find`, `match`, `gmatch`, `gsub`), and short of that a loop of calls that are each slow for one instruction: sorting a table of a million entries, or comparing two strings of a mebibyte.
 
 ## Prelude
 
@@ -87,6 +107,7 @@ For every kind but a parts script, which has only Lua's own and its `asset`:
 | `noise2(x, y, seed)` | Gradient noise, about -1 to 1, the same on every platform. Scale x and y by one over the feature size. |
 | `periodicNoise2(x, y, period, seed)` | The same, repeating every `period` cells (a whole number, 1 or more) along x and y |
 | `Color.rgb(r, g, b)`, `Color.rgba(r, g, b, a)`, `Color.lerp(from, to, t)` | A colour, channels 0 to 1, read and set as `.r`, `.g`, `.b`, `.a` |
+| `Color.new(r, g, b, a)` | The same as `Color.rgba`; `Color.new()` is opaque black |
 | `Vec2.new(x, y)` | A vector: `.x`, `.y`, `+`, `-`, `*` by a number, `:length()`, `:normalize()`, `:dot(other)` |
 | `Path()` | An empty path |
 
@@ -98,16 +119,18 @@ A path is one filled polygon. It has no curves, strokes, or transforms.
 |------|------|
 | `path:addVertex(x, y)` | Adds a corner, in metres. A coordinate that is not finite is an error. |
 | `path:setColor(r, g, b, a)` | Its fill, channels 0 to 1 |
-| `path:close()` | Closes it. Every filled path needs this. |
+| `path:close()` | Closes it, if `path.isClosed` was set to false |
 | `path:setLod(pixelsPerMeter)` | Draws it only at that density or more (ground tiles) |
 | `path:setHeight(height)` | Its height in the ground bake, 0 to 1 (ground tiles) |
-| `path:clear()` | Empties it |
+| `path:clear()` | Empties it, and sets its colour, `setLod`, and `setHeight` back |
+| `path.isClosed` | Whether it is closed, true from the start; it can be set |
 | `asset:addPath(path)` | Adds a copy to the asset. Paths are painted in the order they are added. |
-| `asset:setCollisionRect(halfWidth, halfHeight, centerX, centerY)` | The rect collider, in metres. All four are needed; a half-extent of 0 or less is ignored. |
+| `asset:setCollisionRect(halfWidth, halfHeight, centerX, centerY)` | The rect collider, in metres. All four are needed; a half-extent of 0 or less is ignored, with one warning a run. |
+| `asset:clear()` | Takes out every path and the collider |
 
 The collider is per age class: the loader keeps the rect from each class's variant 0, so a script may read `ageClass` to size it (a sapling's trunk is thinner than a veteran's). It must not depend on `variantIndex` or the seed; `asset-cli validate --render-smoke` fails a def whose rect differs between two variants of one class.
 
-There are also `asset:createPath()`, `asset.paths`, and `path.vertices`, `path.fillColor`, and `path.isClosed`. All but `isClosed` answer with the asset's own storage, which moves when the asset or the path grows, so what they gave is not safe to use after adding another. Build with `Path()` and `addPath`.
+A path's vertices and colour, and the asset's paths, are written and never read back. Keep them in tables of the script's own to use them twice.
 
 ## Generator
 
