@@ -342,7 +342,8 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
 299. In a fresh game, make a foundation and a corner of two walls on it: `/api/dev/foundation?pts=38,3;44,3;44,9;38,9&material=Wood&built=1`, note its id, CORNER_ID, then `/api/dev/walls?pts=39,6;42,6;42,8&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Wall at zoom 12, click (41.75, 6), 0.25 m from the corner, and move to (42.811, 4.939), 45 degrees off the wall on the side away from the other: `verdict.valid` is false with the reason "too close to another join". Press Esc once.
 300. Click (41.25, 6), 0.75 m from the corner, and move to (42.311, 4.939): `verdict.valid` is true. Press Esc until `tool` is `none`.
-301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is false with the reason "a joined wall is too short". Press Esc until `tool` is `none`.
+301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is true. All the walls stand solid, none a bare line. Press Esc until `tool` is `none`.
+302. Plan a wall at that corner, `/api/dev/walls?pts=42,6;43.5,6&material=Wood&thickness=Standard&host=<CORNER_ID>&built=0&close=0`, click it at (43, 6) and pick Cancel: it goes, and the walls left stand solid, none a bare line.
 
 ---
 

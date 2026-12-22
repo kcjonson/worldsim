@@ -2,7 +2,7 @@
 
 // Geometry and state-derived styling for committed construction drawn flat in the committed pass:
 // unbuilt foundations with the lines of the step they will have when built (walls-with-height 17.9), parts pending
-// removal, and the centrelines of wall graphs the band offsetter rejects or whose wall view cannot be built, with the
+// removal, and the centrelines of the walls whose wall view could not be built, with the
 // openings on them (walls-with-height 7.6). Built foundations are drawn by the floor views, and every other wall and
 // opening, built or blueprint, by the wall views. Cached against ConstructionWorld::version() and the rendering
 // config's revision, so refresh() tessellates only when either moves; the step lines follow their own inputs as well.
@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstdint>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -85,8 +84,8 @@ namespace world_sim {
 	/// segments, and the step inputs are unchanged.
 	class CommittedGeometryCache {
 	  public:
-		/// `undrawable` (ascending): every segment of a graph whose wall view could not be built; such a graph draws as a
-		/// rejected one. The step lines alone are found again when `step` moves, so a zoom that crosses from one detail
+		/// `undrawable` (ascending): every segment of a graph whose wall view could not be built; such a graph draws as
+		/// bare lines. The step lines alone are found again when `step` moves, so a zoom that crosses from one detail
 		/// level to another rebuilds them once and a zoom within a level rebuilds nothing.
 		void refresh(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable, const FoundationStepInputs& step);
 
@@ -97,8 +96,7 @@ namespace world_sim {
 		[[nodiscard]] const std::vector<RemovalGeom>&	 removals() const { return removals_; }
 		[[nodiscard]] const std::vector<OpeningGeom>&	 openings() const { return openings_; }
 
-		/// Centerlines of the wall graphs resolveWallBands rejected or whose wall view could not be built; the renderer
-		/// draws these instead (reject-don't-repair, no garbage bands).
+		/// Centerlines of the walls whose wall view could not be built, drawn in its place.
 		[[nodiscard]] const std::vector<CenterlineGeom>& fallbackCenterlines() const {
 			return fallbackCenterlines_;
 		}
@@ -111,9 +109,6 @@ namespace world_sim {
 		std::vector<RemovalGeom>					 removals_;
 		std::vector<OpeningGeom>					 openings_;
 		std::vector<CenterlineGeom>					 fallbackCenterlines_;
-		// Each rejected graph (its segment ids, endpoints, and half thicknesses)
-		// as of the last rebuild, so its warning logs once until it changes.
-		std::set<std::vector<std::int64_t>> loggedRejectedGraphs_;
 		// Never matches a real version (they start at 0), so the first refresh builds.
 		std::uint64_t builtVersion_ = ~0ULL;
 		std::uint64_t builtRenderingRevision_ = ~0ULL;

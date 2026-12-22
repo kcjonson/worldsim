@@ -405,10 +405,7 @@ namespace construction {
 		// openingRange (OpeningGeometry.h), the range the validator accepts: the end
 		// margins from openingMargin config, measured from each end of the wall's
 		// band as its corners trim it. A wall too short to fit the opening is skipped,
-		// and a farther wall may win. So is one with no range (its wall graph cannot be
-		// resolved), but when no wall fits, the nearest of those is the snap, for
-		// validateOpening to refuse with its reason. Returns valid=false if no wall in
-		// range is left.
+		// and a farther wall may win. Returns valid=false if no wall in range is left.
 		// Reads segments() in stable order; ties keep the lowest-id segment.
 		[[nodiscard]] OpeningSnap snapOpening(::cedar::Vec2 cursor, float openingWidthMeters) const;
 

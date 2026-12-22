@@ -457,9 +457,9 @@ TEST(Junction, NonIntegerPerpendicularAnglesRobust) {
 	EXPECT_EQ(wb.junctions.size(), 2u);
 }
 
-// --- rejection (reject-don't-repair) -----------------------------------------
+// --- segments and corners with no room ---------------------------------------
 
-TEST(Validation, ZeroLengthSegmentRejected) {
+TEST(Validation, ZeroLengthSegmentHasItsStatus) {
 	std::vector<WallSegment> segs = {{{0, 0}, {0, 0}, 100}};
 	WallBands				 wb	  = resolveWallBands(segs, kDefaultMiterLimit);
 	EXPECT_EQ(wb.status, OffsetStatus::ZeroLengthSegment);
@@ -542,11 +542,10 @@ TEST(Junction, ClosedTriangleRoomTilesWithoutOverlap) {
 	expectExactPairwiseDisjoint(wb);
 }
 
-TEST(Junction, ShortMiddleSegmentBetweenSharpCornersRejectsOverrun) {
+TEST(Junction, ShortMiddleSegmentBetweenSharpCornersHasNoBand) {
 	// A short middle segment whose two endpoints are sharp corners. The miter trims
-	// demanded at each end exceed the segment length, so the band would invert:
-	// resolveWallBands must reject with TrimOverrunsSegment, never emit overlapping
-	// or inverted rings.
+	// demanded at each end exceed the segment length, so its band would invert:
+	// the status and the segment say so, for the validator to refuse such a wall.
 	std::vector<WallSegment> segs = {
 		{{-2000, 1000}, {0, 0}, 300}, // arrives at left corner steeply
 		{{0, 0}, {100, 0}, 300},	  // SHORT middle segment, length 100
@@ -643,11 +642,9 @@ namespace {
 						  const std::vector<std::vector<WallGap>>& gaps = {}) {
 		Resolved resolved;
 		static_cast<WallBands&>(resolved) = resolveWallBands(segments, miterLimit);
-		if (resolved.status == OffsetStatus::Ok) {
-			WallPiecesAndOutline shape = wallPiecesAndOutline(segments, gaps, resolved);
-			resolved.pieces			   = std::move(shape.pieces);
-			resolved.outline		   = std::move(shape.outline);
-		}
+		WallPiecesAndOutline shape = wallPiecesAndOutline(segments, gaps, resolved);
+		resolved.pieces			   = std::move(shape.pieces);
+		resolved.outline		   = std::move(shape.outline);
 		return resolved;
 	}
 
@@ -884,20 +881,6 @@ TEST(Gaps, OverlappingAndOverhangingGapsMerge) {
 	EXPECT_NEAR(totalAreaDoubled(wb.pieces[0]), 2.0 * 1100.0 * 200.0, 1.0);
 	// The band itself stays whole for callers that ignore gaps.
 	EXPECT_NEAR(totalAreaDoubled(wb.bands), 2.0 * 2000.0 * 200.0, 1.0);
-}
-
-TEST(Gaps, UnresolvedBandsGiveNoSpans) {
-	// The graph of ShortMixedChainReturns, rejected: every segment gets an empty list, never a read of
-	// trims that are not there.
-	const std::vector<WallSegment> segments = {
-		{{0, 0}, {110, 207}, 75}, {{110, 207}, {474, 182}, 100}, {{474, 182}, {487, 371}, 75}, {{487, 371}, {400, 406}, 150}};
-	const WallBands bands = resolveWallBands(segments, kDefaultMiterLimit);
-	ASSERT_NE(bands.status, OffsetStatus::Ok);
-	const std::vector<std::vector<WallSpan>> spans = wallSpans(segments, {{}, {{100, 250}}, {}, {}}, bands);
-	ASSERT_EQ(spans.size(), segments.size());
-	for (const std::vector<WallSpan>& segmentSpans : spans) {
-		EXPECT_TRUE(segmentSpans.empty());
-	}
 }
 
 TEST(Junction, NearParallelLargeCoordinateDenominatorExact) {
@@ -1520,6 +1503,8 @@ namespace {
 		return flipped;
 	}
 
+	const std::string kOtherStatus = "reordered input resolves with another status";
+
 	// (e): reversing every segment and listing them in another order gives the
 	// same geometry, exactly.
 	std::string checkInvariance(const std::vector<WallSegment>& segments, const Gaps& gaps, const Resolved& wb,
@@ -1543,12 +1528,56 @@ namespace {
 		}
 		const Resolved other = resolveDrawn(shuffled, kDefaultMiterLimit, shuffledGaps);
 		if (other.status != wb.status) {
-			return "reordered input resolves with another status";
+			return kOtherStatus;
 		}
 		if (!(canonical(other, original) == canonical(wb, identity))) {
 			return "reordered input resolves differently";
 		}
 		return "";
+	}
+
+	// A graph some corner of has no room, drawn plainly there: every ring valid, the outline closed, each
+	// wall's centreline inside the shape all along, a wall's spans there exactly where it has a band, and the
+	// same whatever the segments' order and direction, but where a corner leaves a band under 2 mm long or
+	// just none, as its cuts from either end round to different millimetres.
+	std::string checkPlain(const std::vector<WallSegment>& segments, std::mt19937& rng) {
+		const Resolved wb = resolveDrawn(segments, kDefaultMiterLimit);
+		if (wb.status == OffsetStatus::Ok) {
+			return "every corner has room";
+		}
+		const std::vector<Ring> shape = wallShape(wb);
+		for (const Ring& ring : shape) {
+			if (ring.size() < 3 || windingOrder(ring) != Winding::CounterClockwise || !isSimple(ring).pass) {
+				return "invalid ring";
+			}
+		}
+		std::string problem;
+		splitLoops(wb.outline, problem);
+		if (!problem.empty()) {
+			return problem;
+		}
+		const std::vector<std::vector<WallSpan>> spans = wallSpans(segments, {}, wb);
+		bool									 sliver = false;
+		for (std::size_t i = 0; i < segments.size(); ++i) {
+			if (spans[i].empty() != wb.bands[i].empty()) {
+				return "segment " + std::to_string(i) + " has spans without a band, or a band without spans";
+			}
+			const Vec2i64& a = segments[i].a;
+			const Vec2i64& b = segments[i].b;
+			const double   left = distanceBetween(a, b) - static_cast<double>(wb.trimAtA[i] + wb.trimAtB[i]);
+			sliver				= sliver || (!wb.bands[i].empty() && left < 2.0);
+			for (int step = 0; step <= 16; ++step) {
+				const Vec2i64 p{a.x + (b.x - a.x) * step / 16, a.y + (b.y - a.y) * step / 16};
+				const bool	  covered = std::any_of(shape.begin(), shape.end(), [&](const Ring& ring) {
+					   return pointInPolygon(p, ring) != PointInPolygon::Outside || distanceToRing(p, ring) <= 2.0;
+				});
+				if (!covered) {
+					return "segment " + std::to_string(i) + " is not drawn at " + pointText(p);
+				}
+			}
+		}
+		problem = sliver ? "" : checkInvariance(segments, {}, wb, rng);
+		return problem == kOtherStatus ? "" : problem;
 	}
 
 	struct Sweep {
@@ -2982,7 +3011,7 @@ namespace {
 TEST(WallProperties, ShortMixedChainReturns) {
 	// WOR-878: retrying the third wall's failed band steps the nearly square corner at (474,182), whose
 	// thinner band then runs along the thicker one's rounded cap and never clears it; it walked forever.
-	// Stepped or mitered, that band outruns its wall, so the graph is rejected as it was before the retry.
+	// Stepped or mitered, that band outruns its wall, so the corner has no room, as before the retry.
 	const std::vector<WallSegment> segments = {
 		{{0, 0}, {110, 207}, 75}, {{110, 207}, {474, 182}, 100}, {{474, 182}, {487, 371}, 75}, {{487, 371}, {400, 406}, 150}};
 	EXPECT_EQ(resolveWallBands(segments, kDefaultMiterLimit).status, OffsetStatus::TrimOverrunsSegment);
@@ -3129,13 +3158,14 @@ TEST(WallGraphs, DirectionDoesNotMatter) {
 	}
 }
 
-TEST(WallProperties, ShortMixedChainsRejectOrTile) {
+TEST(WallProperties, ShortMixedChainsTileOrDrawPlainly) {
 	// Chains of walls far shorter than the shortest legal one, where retrying failed bands reached corners
 	// it was never meant for (WOR-878): 13 of these never returned, and 5 later draws (the first is draw
 	// 9,436) resolved corners about 100 degrees apart past the miter bound. Every chain must return; every
-	// one that does not fold back onto itself must be rejected, or resolve to rings that pass checkTiles
-	// and checkPieces. A folded chain is only required to return.
+	// one that does not fold back onto itself must resolve to rings that pass checkTiles and checkPieces,
+	// or be drawn plainly where a corner has no room.
 	std::mt19937 rng(878);
+	std::mt19937 shuffles(1544);
 	Sweep		 sweep;
 	int			 resolved = 0;
 	for (int i = 0; i < 40000; ++i) {
@@ -3151,11 +3181,94 @@ TEST(WallProperties, ShortMixedChainsRejectOrTile) {
 			if (problem.empty()) {
 				problem = checkPieces(segments, {}, wb);
 			}
+		} else {
+			problem = checkPlain(segments, shuffles);
 		}
 		sweep.check(segments, {}, problem);
 	}
 	EXPECT_EQ(sweep.failed, 0) << sweep.report();
 	EXPECT_GT(resolved, sweep.inputs / 4) << resolved << " of " << sweep.inputs << " inputs resolved";
+}
+
+TEST(WallProperties, WhatARemovalLeavesIsDrawnPlainlyAtItsJoinAlone) {
+	// WOR-1544: walls left behind when one that joined them was removed. A piece of a few millimetres up to
+	// a few hundred is shorter than the corners at its ends, which had room while the removed wall stood.
+	const std::vector<std::vector<WallSegment>> leftBehind = {
+		{{{-107, 810}, {-61, 105}, 100}, {{-61, 105}, {-56, 20}, 100}, {{-61, 105}, {-794, 1036}, 150}},
+		{{{2962, 1942}, {2969, 1938}, 150}, {{2969, 1938}, {3227, 975}, 75}},
+		{{{2425, -140}, {3096, -386}, 100},
+		 {{1797, -205}, {1563, -229}, 150},
+		 {{1797, -205}, {1618, -870}, 150},
+		 {{1618, -870}, {1556, -1103}, 150},
+		 {{2425, -140}, {2339, -149}, 150},
+		 {{1618, -870}, {2339, -149}, 75}},
+	};
+	std::mt19937 rng(1544);
+	for (const std::vector<WallSegment>& segments : leftBehind) {
+		EXPECT_EQ(checkPlain(segments, rng), "") << describe(segments, {});
+
+		// Joined to a building with room at every corner, they leave the building as it is drawn without them.
+		const Vec2i64					end = segments.back().b;
+		const Vec2i64					corner = end + Vec2i64{6000, 5000};
+		const std::vector<WallSegment> building = {
+			{corner, end, 100},
+			{corner, corner + Vec2i64{4000, 0}, 100},
+			{corner + Vec2i64{4000, 0}, corner + Vec2i64{4000, 3000}, 100},
+			{corner + Vec2i64{4000, 3000}, corner + Vec2i64{0, 3000}, 100},
+			{corner + Vec2i64{0, 3000}, corner, 100},
+		};
+		std::vector<WallSegment> joined = building;
+		joined.insert(joined.end(), segments.begin(), segments.end());
+		EXPECT_EQ(checkPlain(joined, rng), "") << describe(joined, {});
+		const WallBands alone	 = resolveWallBands(building, kDefaultMiterLimit);
+		const WallBands together = resolveWallBands(joined, kDefaultMiterLimit);
+		ASSERT_EQ(alone.status, OffsetStatus::Ok);
+		EXPECT_EQ(together.trimAtA[0], alone.trimAtA[0]);
+		for (std::size_t wall = 1; wall < building.size(); ++wall) {
+			EXPECT_EQ(together.bands[wall], alone.bands[wall]) << "wall " << wall;
+		}
+		for (const Ring& junction : alone.junctions) {
+			EXPECT_NE(std::find(together.junctions.begin(), together.junctions.end(), junction), together.junctions.end());
+		}
+	}
+}
+
+TEST(WallProperties, ACornerKeepsOutOfAnOpening) {
+	// WOR-1544: two walls of different thickness a few degrees off straight, with a door near the join. Mitered,
+	// the corner cuts the door's wall back past the door's jamb (by 72, 62 and 50 mm); it is a step instead.
+	struct Join {
+		std::vector<WallSegment> segments;
+		Gaps					 gaps;
+	};
+	const std::vector<Join> joins = {
+		{{{{439, 2588}, {-1570, 1784}, 75}, {{439, 2588}, {1862, 3409}, 150}}, {{{964, 1864}}, {{443, 1343}}}},
+		{{{{-2922, -3062}, {-6119, -2205}, 75}, {{-2922, -3062}, {-1302, -3756}, 150}}, {{{475, 1375}}, {}}},
+		{{{{2086, -1089}, {2460, -4901}, 100}, {{2086, -1089}, {2086, 2867}, 150}}, {{}, {{450, 1350}}}},
+	};
+	const auto reachesAnOpening = [](const WallBands& bands, const Gaps& gaps) {
+		for (std::size_t wall = 0; wall < gaps.size(); ++wall) {
+			for (const WallGap& gap : gaps[wall]) {
+				if (bands.trimAtA[wall] > gap.fromMm) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	for (const std::int64_t side : {1, -1}) {
+		for (Join join : joins) {
+			for (WallSegment& segment : join.segments) {
+				segment.a.y *= side;
+				segment.b.y *= side;
+			}
+			const WallBands mitered = resolveWallBands(join.segments, kDefaultMiterLimit);
+			ASSERT_EQ(mitered.status, OffsetStatus::Ok);
+			EXPECT_TRUE(reachesAnOpening(mitered, join.gaps)) << describe(join.segments, join.gaps);
+			const WallBands clear = resolveWallBands(join.segments, kDefaultMiterLimit, join.gaps);
+			EXPECT_FALSE(reachesAnOpening(clear, join.gaps)) << describe(join.segments, join.gaps);
+			EXPECT_EQ(checkTiles(join.segments, clear, kDefaultMiterLimit), "") << describe(join.segments, join.gaps);
+		}
+	}
 }
 
 // A loop of the outline is left out only with a fill's edge in it. Four walls

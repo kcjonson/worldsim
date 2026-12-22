@@ -50,18 +50,6 @@ namespace construction {
 		geometry::Vec2i64 reachTo;
 	};
 
-	/// The walls connected through shared vertices, as resolveWallBands took them.
-	struct WallGraph {
-		std::vector<SegmentId>			   segments;		 // ascending
-		std::vector<geometry::WallSegment> geometrySegments; // in step with segments
-		geometry::WallBands				   bands;
-	};
-
-	/// Every set of walls connected through shared vertices, by smallest segment id, with no seam closure read. The
-	/// shapes are built from these. A segment with a missing vertex, no length, or an unknown thickness preset is left
-	/// out.
-	[[nodiscard]] std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const StructureGroup& structure);
-
 	/// What one call's seam closures cost, for tests: the rings each closure's ground was cut from (section 5.7).
 	struct WallShapeWork {
 		std::size_t closures = 0;		  // closures whose ground was worked out
@@ -89,9 +77,10 @@ namespace construction {
 	};
 
 	/// Every wall graph of `structure`, in a stable order (by smallest segment id): the walls connected through shared
-	/// vertices (wallGraphs), and through the seam closures between graphs, among built walls (seamClosures with
+	/// vertices, and through the seam closures between graphs, among built walls (seamClosures with
 	/// SeamWalls::Built) and then among every wall (SeamWalls::Every), so walls on two foundations that close a seam are
-	/// one shape with the closure's ground in it. Its bands are each graph's own.
+	/// one shape with the closure's ground in it. Its bands are each graph's own. A segment with a missing vertex, no
+	/// length, or an unknown thickness preset is left out.
 	[[nodiscard]] std::vector<WallGraphShape>
 	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work = nullptr);
 

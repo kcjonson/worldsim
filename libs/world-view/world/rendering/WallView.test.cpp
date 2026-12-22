@@ -2248,7 +2248,7 @@ namespace {
 	// The chunk limit is the 16-bit index limit.
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 
-	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
+	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as bare lines, its
 	// problem named. A staircase under no budget holds its vertices in one chunk: with the limit at exactly that many
 	// it builds, and with the limit one under them it has no view.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
@@ -2269,7 +2269,7 @@ namespace {
 		const std::uint32_t limit = whole.vertexCount - 1;
 		const worldview::WallView wallView = view(-1.0F, kUncut, limit);
 		EXPECT_TRUE(wallView.chunks.empty());
-		EXPECT_NE(wallView.error.find("drawn as a rejected graph"), std::string::npos) << wallView.error;
+		EXPECT_NE(wallView.error.find("drawn as bare lines"), std::string::npos) << wallView.error;
 		EXPECT_NE(wallView.error.find("past the " + std::to_string(limit) + " limit"), std::string::npos) << wallView.error;
 	}
 

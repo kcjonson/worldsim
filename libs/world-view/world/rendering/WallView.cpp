@@ -1006,8 +1006,8 @@ namespace worldview {
 				return faceColorAlong(member, toDouble(shape.geometrySegments[member].b) - toDouble(shape.geometrySegments[member].a));
 			};
 
-			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: wallGraphs leaves
-			// one out.
+			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends:
+			// wallGraphShapes leaves one out.
 			const auto awayFrom = [&](std::size_t member, Vec2i64 point) {
 				const geometry::WallSegment& wall = shape.geometrySegments[member];
 				assert(!(wall.a == wall.b));
@@ -1426,7 +1426,7 @@ namespace worldview {
 			const double faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / static_cast<double>(build.pixelsPerMeter);
 			const bool	 faces = build.look == WallLook::FullHeight && liftMeters > 0.0;
 			const auto	 isLine = [&](std::size_t wall) { return forms.line[wall] != 0 && run.runOf[wall] == run.run; };
-			// A wall's unit direction away from the end of it at `point`; an accepted shape holds no wall of equal ends.
+			// A wall's unit direction away from the end of it at `point`; a shape holds no wall of equal ends.
 			const auto awayFrom = [&](std::size_t wall, Vec2i64 point) {
 				const geometry::WallSegment& segment = shape.geometrySegments[wall];
 				assert(!(segment.a == segment.b));
@@ -3813,7 +3813,7 @@ namespace worldview {
 		});
 
 		// Sections 5.3 and 7.7: a graph with any region that cannot be drawn is not drawn with height at all; the
-		// committed pass draws it as a rejected graph. Every region's problem is named.
+		// committed pass draws it as bare lines. Every region's problem is named.
 		const std::string graphName = "Wall graph from segment " + std::to_string(shape.segments.front());
 		std::vector<std::string>			 problems;
 		std::vector<construction::OpeningId> flushed;
@@ -4022,7 +4022,7 @@ namespace worldview {
 			view.chunks.clear();
 			view.strips.clear();
 			view.vertexCount = 0;
-			view.error = graphName + " is drawn as a rejected graph:";
+			view.error = graphName + " is drawn as bare lines:";
 			for (std::size_t index = 0; index < problems.size(); ++index) {
 				view.error += (index == 0 ? " " : "; ") + problems[index];
 			}

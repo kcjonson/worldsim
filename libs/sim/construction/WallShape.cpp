@@ -139,6 +139,46 @@ namespace construction {
 			std::size_t index = 0;
 		};
 
+		/// The walls connected through shared vertices, with their bands.
+		struct WallGraph {
+			std::vector<SegmentId>			   segments;		 // ascending
+			std::vector<geometry::WallSegment> geometrySegments; // in step with segments
+			geometry::WallBands				   bands;
+		};
+
+		/// Every set of walls connected through shared vertices, by smallest segment id, with no seam closure read.
+		std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const StructureGroup& structure) {
+			const world::Frame&				   frame = structure.frame;
+			const std::vector<WallSegment>&	   records = world.segments(); // ascending id
+			std::vector<std::size_t>		   usable;
+			std::vector<geometry::WallSegment> usableSegments;
+			for (std::size_t index = 0; index < records.size(); ++index) {
+				const WallSegment& record = records[index];
+				const Vertex*	   start = world.getVertex(record.v0);
+				const Vertex*	   end = world.getVertex(record.v1);
+				const std::int64_t half = halfThicknessMm(record);
+				if (start != nullptr && end != nullptr && half > 0 && structure.holdsWall(record.id)) {
+					const geometry::WallSegment wall{frame.millimeters(start->point), frame.millimeters(end->point), half};
+					if (wall.a != wall.b) {
+						usable.push_back(index);
+						usableSegments.push_back(wall);
+					}
+				}
+			}
+			const std::unordered_map<SegmentId, OpeningGaps> openings = openingGapsBySegment(world, {});
+			std::vector<WallGraph> graphs;
+			for (const std::vector<std::size_t>& members : geometry::connectedWallGraphs(usableSegments)) {
+				WallGraph graph;
+				for (const std::size_t member : members) {
+					graph.segments.push_back(records[usable[member]].id);
+					graph.geometrySegments.push_back(usableSegments[member]);
+				}
+				graph.bands = wallBandsClearOfOpenings(graph.geometrySegments, graph.segments, openings);
+				graphs.push_back(std::move(graph));
+			}
+			return graphs;
+		}
+
 		/// The bands of graphs that share no vertex, as resolveWallBands gives them resolved together: each graph's
 		/// own, a segment at its place in the shape, and the junctions in the order of their vertices.
 		geometry::WallBands bandsTogether(
@@ -181,38 +221,6 @@ namespace construction {
 		}
 
 	} // namespace
-
-	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const StructureGroup& structure) {
-		const world::Frame&				   frame = structure.frame;
-		const std::vector<WallSegment>&	   records = world.segments(); // ascending id
-		std::vector<std::size_t>		   usable;
-		std::vector<geometry::WallSegment> usableSegments;
-		for (std::size_t index = 0; index < records.size(); ++index) {
-			const WallSegment& record = records[index];
-			const Vertex*	   start = world.getVertex(record.v0);
-			const Vertex*	   end = world.getVertex(record.v1);
-			const std::int64_t half = halfThicknessMm(record);
-			if (start != nullptr && end != nullptr && half > 0 && structure.holdsWall(record.id)) {
-				const geometry::WallSegment wall{frame.millimeters(start->point), frame.millimeters(end->point), half};
-				if (wall.a != wall.b) {
-					usable.push_back(index);
-					usableSegments.push_back(wall);
-				}
-			}
-		}
-		const std::unordered_map<SegmentId, OpeningGaps> openings = openingGapsBySegment(world, {});
-		std::vector<WallGraph> graphs;
-		for (const std::vector<std::size_t>& members : geometry::connectedWallGraphs(usableSegments)) {
-			WallGraph graph;
-			for (const std::size_t member : members) {
-				graph.segments.push_back(records[usable[member]].id);
-				graph.geometrySegments.push_back(usableSegments[member]);
-			}
-			graph.bands = wallBandsClearOfOpenings(graph.geometrySegments, graph.segments, openings);
-			graphs.push_back(std::move(graph));
-		}
-		return graphs;
-	}
 
 	std::vector<WallGraphShape>
 	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work) {
