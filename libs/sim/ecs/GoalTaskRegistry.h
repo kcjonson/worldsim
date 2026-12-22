@@ -207,8 +207,12 @@ namespace ecs {
 		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on.
 		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent);
 
-		/// Remove a goal (e.g., storage destroyed)
+		/// Remove a goal (e.g., storage destroyed). Never a mark's: that goes with its mark, through removeMarkGoal.
 		void removeGoal(uint64_t goalId);
+
+		/// Remove a mark's goal (GoalOwner::MarkRegistry): only MarkRegistry calls it, so a mark's goal goes without its mark
+		/// only under a removed root (removeGoalWithChildren) or a clear, which MarkRegistry::forgetOrphans looks for.
+		void removeMarkGoal(uint64_t goalId);
 
 		/// Remove goal by destination entity (convenience for entity destruction)
 		void removeGoalByDestination(EntityID destinationEntity);
@@ -323,7 +327,8 @@ namespace ecs {
 		/// not subtracted here (ClaimIndex::inFlight is). 0 for anything else.
 		[[nodiscard]] uint32_t remainingNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) const;
 
-		/// Remove a goal and all its children (cascade delete)
+		/// Remove a goal and all its children (cascade delete), a region's marks' goals under its root included. The goal
+		/// itself is never a mark's.
 		void removeGoalWithChildren(uint64_t goalId);
 
 	  private:
@@ -374,6 +379,7 @@ namespace ecs {
 		uint64_t clearCount = 0;
 
 		// Internal helpers
+		void eraseGoal(std::unordered_map<uint64_t, GoalTask>::iterator found);
 		void addToIndices(const GoalTask& goal);
 		void removeFromIndices(const GoalTask& goal);
 	};

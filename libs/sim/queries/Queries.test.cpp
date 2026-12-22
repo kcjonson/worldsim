@@ -1878,7 +1878,7 @@ namespace queries::test {
 		for (const float x : {9.0F, 12.0F, 15.0F, 18.0F}) {
 			other.rememberWorldEntity(kLanding + glm::vec2{x, 0.0F}, berry, bitOf(assets::CapabilityType::Carryable));
 		}
-		ASSERT_EQ(other.worldEntityVersion, memory.worldEntityVersion);
+		ASSERT_EQ(other.worldEntityChanges.version(), memory.worldEntityChanges.version());
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run("piles")).identity), keyOf({-5.0F, 0.0F}, berry));
 		QueryRequest otherCreature = request("piles");
 		otherCreature.creature = kSelf + 1;

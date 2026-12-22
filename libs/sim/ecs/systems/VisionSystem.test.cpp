@@ -1229,7 +1229,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 
 // Piles and storage containers live only in the ECS, never in the placement index. Seen by pass 2 each tick, they
 // stay remembered without a memory write: the set of remembered entities doesn't change, so
-// worldEntityVersion holds. One destroyed while in view is forgotten on the next tick.
+// worldEntityChanges holds. One destroyed while in view is forgotten on the next tick.
 TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
@@ -1253,12 +1253,12 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	ASSERT_TRUE(remembers(world, observer, pilePos));
 	ASSERT_TRUE(remembers(world, observer, containerPos));
 	ASSERT_TRUE(remembers(world, observer, placedPos));
-	const std::uint64_t version = mem->worldEntityVersion;
+	const std::uint64_t version = mem->worldEntityChanges.version();
 
 	for (int i = 0; i < 4; ++i) {
 		tick(sys);
 	}
-	EXPECT_EQ(mem->worldEntityVersion, version) << "an unchanged pile and storage container in view write nothing to memory";
+	EXPECT_EQ(mem->worldEntityChanges.version(), version) << "an unchanged pile and storage container in view write nothing to memory";
 	EXPECT_TRUE(remembers(world, observer, pilePos));
 	EXPECT_TRUE(remembers(world, observer, containerPos));
 

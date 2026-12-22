@@ -3,6 +3,7 @@
 // Per-colonist AI state: the targets a route found no known way to, and how far a need's rounds are widened.
 
 #include "../PlaceKey.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../TargetIdentity.h"
 
 #include <world/coordinates/WorldPoint.h>
@@ -50,10 +51,7 @@ namespace ecs {
 		/// many times it moves meanwhile.
 		void keep(const Key& now, std::uint64_t tick) {
 			if (!key.has_value() || key->beliefVersion != now.beliefVersion) {
-				if (!verdicts.empty()) {
-					verdicts.clear();
-					++verdictGeneration;
-				}
+				forgetAll();
 				key			 = now;
 				staleBefore	 = 0;
 				sweepPending = false;
@@ -68,19 +66,17 @@ namespace ecs {
 				return;
 			}
 			sweepPending = false;
-			const std::size_t forgotten = std::erase_if(verdicts, [&](const Verdict& verdict) {
+			std::erase_if(verdicts, [&](const Verdict& verdict) {
 				if (verdict.tick >= staleBefore) {
 					return false;
 				}
 				if (tick - verdict.tick >= kVerdictMinTicks) {
+					changes.record(verdict.target);
 					return true;
 				}
 				sweepPending = true;
 				return false;
 			});
-			if (forgotten > 0) {
-				++verdictGeneration;
-			}
 		}
 
 		/// No known way to `target`, found under his current belief: held from AI update `tick`, under the
@@ -97,22 +93,24 @@ namespace ecs {
 		/// puts kCreatureMovedMeters or more from where the verdict was found.
 		template <typename WhereNow>
 		void forgetMovedCreatures(WhereNow&& whereNow) {
-			const std::size_t forgotten = std::erase_if(verdicts, [&](const Verdict& verdict) {
+			std::erase_if(verdicts, [&](const Verdict& verdict) {
 				const EntityID creature = creatureOfVerdictKey(verdict.target);
 				if (creature == kInvalidEntity) {
 					return false;
 				}
 				const std::optional<world::WorldPoint> now = whereNow(creature);
-				return !now.has_value() || world::distanceMeters(*now, verdict.at) >= kCreatureMovedMeters;
+				const bool moved = !now.has_value() || world::distanceMeters(*now, verdict.at) >= kCreatureMovedMeters;
+				if (moved) {
+					changes.record(verdict.target);
+				}
+				return moved;
 			});
-			if (forgotten > 0) {
-				++verdictGeneration;
-			}
 		}
 
-		/// Moves whenever the set of verdicts changes, so a query's recorded wait can tell one forgotten or
-		/// found by one compare.
-		[[nodiscard]] std::uint64_t verdictsChanged() const { return verdictGeneration; }
+		/// The changes to the set of verdicts: its version moves whenever one is found or forgotten, so a query's
+		/// recorded wait can tell by one compare, and a reader that keeps its log (MarkSystem) is told which.
+		[[nodiscard]] const PlaceKeyChangeLog& verdictChanges() const { return changes; }
+		void								   keepVerdictChanges() { changes.keep(); }
 
 		/// A route found no known way to `target`, and the verdict still holds as of the last keep.
 		[[nodiscard]] bool hasVerdict(PlaceKey target) const {
@@ -144,10 +142,17 @@ namespace ecs {
 		}
 
 	  private:
+		void forgetAll() {
+			for (const Verdict& verdict : verdicts) {
+				changes.record(verdict.target);
+			}
+			verdicts.clear();
+		}
+
 		void record(PlaceKey target, const Key& now, std::uint64_t tick, world::WorldPoint at) {
 			keep(now, tick);
 			if (verdicts.size() >= kMaxVerdicts) {
-				verdicts.clear();
+				forgetAll();
 			}
 			const auto found =
 				std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
@@ -156,7 +161,7 @@ namespace ecs {
 				found->at = at;
 			} else {
 				verdicts.insert(found, Verdict{.target = target, .tick = tick, .at = at});
-				++verdictGeneration;
+				changes.record(target);
 			}
 		}
 
@@ -167,7 +172,7 @@ namespace ecs {
 		};
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
-		std::uint64_t		 verdictGeneration = 0;
+		PlaceKeyChangeLog	 changes;
 		std::uint64_t		 staleBefore  = 0;	   // the AI update the epoch last moved in
 		bool				 sweepPending = false; // a verdict from before that move is still held
 	};

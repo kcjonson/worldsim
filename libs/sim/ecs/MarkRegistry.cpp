@@ -63,7 +63,7 @@ namespace ecs {
 			}
 			return;
 		}
-		goals.removeGoal(mark.goalId);
+		goals.removeMarkGoal(mark.goalId);
 		GoalTask goal;
 		goal.type = GoalType::Marked;
 		goal.owner = GoalOwner::MarkRegistry;
@@ -111,9 +111,11 @@ namespace ecs {
 		}
 		++byDefinition[defNameId];
 		// Only a placed thing draws its mark; a creature's is not drawn on it.
-		if (std::holds_alternative<PlaceKey>(target)) {
+		if (const auto* thing = std::get_if<PlaceKey>(&target)) {
 			drawChanges.push_back({.position = position, .defNameId = defNameId, .kind = kind});
+			byChunk[position.chunk()].insert(*thing);
 		}
+		touch(target);
 		Mark& placed = marks[target] =
 			Mark{.target = target, .position = position, .defNameId = defNameId, .kind = kind, .placedAt = now, .byPlayer = true};
 		placeGoal(placed);
@@ -122,7 +124,7 @@ namespace ecs {
 
 	void MarkRegistry::erase(std::map<MarkTarget, Mark>::iterator found, bool withGoal) {
 		if (withGoal) {
-			GoalTaskRegistry::Get().removeGoal(found->second.goalId);
+			GoalTaskRegistry::Get().removeMarkGoal(found->second.goalId);
 		}
 		if (const auto* thing = std::get_if<PlaceKey>(&found->first)) {
 			for (const EntityID owner : found->second.regions) {
@@ -134,8 +136,14 @@ namespace ecs {
 		if (const auto count = byDefinition.find(found->second.defNameId); count != byDefinition.end() && --count->second == 0) {
 			byDefinition.erase(count);
 		}
-		if (std::holds_alternative<PlaceKey>(found->first)) {
+		if (const auto* thing = std::get_if<PlaceKey>(&found->first)) {
 			drawChanges.push_back({.position = found->second.position, .defNameId = found->second.defNameId, .kind = {}});
+			if (const auto chunk = byChunk.find(found->second.position.chunk()); chunk != byChunk.end()) {
+				chunk->second.erase(*thing);
+				if (chunk->second.empty()) {
+					byChunk.erase(chunk);
+				}
+			}
 		}
 		marks.erase(found);
 		++changes;
@@ -188,7 +196,7 @@ namespace ecs {
 			return;
 		}
 		// Its wait is read again for the owners it has left.
-		mark.waitRead = false;
+		touch(target);
 		++changes;
 		placeGoal(mark);
 	}
@@ -213,6 +221,7 @@ namespace ecs {
 			if (found == marks.end()) {
 				++byDefinition[thing.defNameId];
 				drawChanges.push_back({.position = thing.position, .defNameId = thing.defNameId, .kind = thing.kind});
+				byChunk[thing.position.chunk()].insert(target);
 				found = marks
 							.emplace(
 								target,
@@ -231,7 +240,7 @@ namespace ecs {
 				// A thing the player marked keeps his kind: the region's cut clears it all the same.
 				mark.regions.insert(std::ranges::upper_bound(mark.regions, region.owner), region.owner);
 				// Its wait is read again for its new owners (a player's NotRipe does not hold a region's).
-				mark.waitRead = false;
+				touch(target);
 				++changes;
 				joined.push_back(target);
 			}
@@ -265,7 +274,7 @@ namespace ecs {
 					erase(mark, true);
 					continue;
 				}
-				mark->second.waitRead = false;
+				touch(target);
 				++changes;
 				if (led) {
 					placeGoal(mark->second);
@@ -289,7 +298,6 @@ namespace ecs {
 		if (found == marks.end()) {
 			return;
 		}
-		found->second.waitRead = true;
 		if (found->second.wait == wait) {
 			return;
 		}
@@ -302,6 +310,43 @@ namespace ecs {
 			erase(marks.begin(), true);
 		}
 		regions.clear();
+		unread.clear();
+	}
+
+	void MarkRegistry::forgetOrphans() {
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		if (goals.removals() == goalRemovalsSeen) {
+			return;
+		}
+		goalRemovalsSeen = goals.removals();
+		const bool cleared = goals.clears() != goalClearsSeen;
+		goalClearsSeen = goals.clears();
+		const auto orphaned = [&](const MarkTarget& target, const Mark& mark) {
+			const GoalTask* goal = goals.getGoal(mark.goalId);
+			return goal == nullptr || !goal->marked.has_value() || goal->marked->key != target;
+		};
+		std::vector<MarkTarget> orphans;
+		if (cleared) {
+			for (const auto& [target, mark] : marks) {
+				if (orphaned(target, mark)) {
+					orphans.push_back(target);
+				}
+			}
+		} else {
+			for (const auto& [owner, region] : regions) {
+				if (goals.getGoal(region.region.rootGoalId) != nullptr) {
+					continue;
+				}
+				for (const PlaceKey& thing : region.things) {
+					if (const auto found = marks.find(thing); found != marks.end() && orphaned(found->first, found->second)) {
+						orphans.push_back(thing);
+					}
+				}
+			}
+		}
+		for (const MarkTarget& target : orphans) {
+			forget(target);
+		}
 	}
 
 	void MarkRegistry::forget(const MarkTarget& target) {
