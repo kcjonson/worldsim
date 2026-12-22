@@ -110,7 +110,8 @@ one child per way of getting it, re-resolved on every poll:
 the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again every refresh, so an
 open dialog follows it. An input is obtainable when it is
 
-- in any inventory, the station's own store included,
+- in stock: what a colony member carries, and what the colony's storage containers and stations hold,
+  the station's own store included,
 - a loose pile a colony member remembers, or
 - the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
   hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
@@ -118,8 +119,6 @@ open dialog follows it. An input is obtainable when it is
   colonist knows and an axe another carries are no source, and neither is a harvestable a human
   outside the colony remembers or a tool such a human holds. Colonists never fetch a tool, so one in
   a storage container or on the ground unblocks nothing.
-
-Stock is counted in every inventory, a human outside the colony's included.
 
 The reading does not ask what changes from one decision to the next: whether the yield fits what the
 colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed.

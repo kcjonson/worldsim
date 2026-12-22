@@ -16,6 +16,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
@@ -126,6 +127,15 @@ namespace world_sim {
 				const auto&	   registry = assets::AssetRegistry::Get();
 				const uint32_t id = registry.getDefNameId(defName);
 				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(ecs::test::pointFromLanding(position), id, registry.getCapabilityMask(id));
+			}
+
+			/// A storage container of the colony holding `quantity` of `defName`.
+			void store(const char* defName, uint32_t quantity) {
+				const ecs::EntityID container = world.createEntity();
+				ecs::Inventory		stored = ecs::Inventory::createForStorage();
+				stored.addItem(defName, quantity);
+				world.addComponent<ecs::Inventory>(container, std::move(stored));
+				world.addComponent<ecs::StorageConfiguration>(container);
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
@@ -294,10 +304,7 @@ namespace world_sim {
 		TEST_F(CraftingDialogModelTest, AnAxeInAStorageContainerCutsNothing) {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
-			const ecs::EntityID container = world.createEntity();
-			ecs::Inventory		stored = ecs::Inventory::createForStorage();
-			stored.addItem(kAxe, 1);
-			world.addComponent<ecs::Inventory>(container, std::move(stored));
+			store(kAxe, 1);
 			ASSERT_FALSE(offeredACut(colonist));
 
 			const SelectedRecipeDetails& recipe = details();
@@ -335,12 +342,31 @@ namespace world_sim {
 			world.getComponent<ecs::Memory>(colonist)->clear();
 			remember(colonist, kTree, kTreeAt);
 			ASSERT_FALSE(details().canCraft);
-			const ecs::EntityID container = world.createEntity();
-			ecs::Inventory		stored = ecs::Inventory::createForStorage();
-			stored.addItem(kWood, kWoodNeeded);
-			world.addComponent<ecs::Inventory>(container, std::move(stored));
+			store(kWood, kWoodNeeded);
 			EXPECT_TRUE(details().canCraft) << "Wood in a storage container";
 			EXPECT_TRUE(panelBlocked().empty());
+		}
+
+		// Stock is what the colony's members carry and what its storage containers and stations hold.
+		TEST_F(CraftingDialogModelTest, WoodCarriedOutsideTheColonyIsNoStock) {
+			queueWoodRecipe(90.0F);
+			const ecs::EntityID stranger = addHuman();
+			world.getComponent<ecs::Inventory>(stranger)->addItem(kWood, kWoodNeeded);
+			const ecs::EntityID animal = world.createEntity();
+			world.addComponent<ecs::Inventory>(animal, ecs::Inventory{}).addItem(kWood, 1);
+			EXPECT_FALSE(details().canCraft);
+			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [X]");
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			ecs::joinColony(world, stranger);
+			EXPECT_TRUE(details().canCraft) << "a member's pack";
+			ecs::leaveColony(world, stranger);
+			EXPECT_FALSE(details().canCraft) << "he took it with him";
+
+			ecs::Inventory stationStore = ecs::Inventory::createForStorage();
+			stationStore.addItem(kWood, kWoodNeeded);
+			world.addComponent<ecs::Inventory>(station, std::move(stationStore));
+			EXPECT_TRUE(details().canCraft) << "the station's own store";
 		}
 
 		TEST_F(CraftingDialogModelTest, WoodNobodyHasSeenASourceOfNamesNoTool) {

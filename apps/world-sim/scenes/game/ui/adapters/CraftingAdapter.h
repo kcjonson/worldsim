@@ -44,15 +44,16 @@ struct ObtainableMaterials {
 [[nodiscard]] ObtainableMaterials collectMemorySources(ecs::World& world);
 
 /// Items held in any inventory (storage or colonist backpack, plus non-packaged hands), by
-/// defNameId, restricted to inventories for which `accept(entity, inventory)` is true. The
-/// always-true predicate yields the unconditional stock scan crafting depends on; storage passes a
-/// predicate that admits only strictly-lower-priority KNOWN storage containers (the engine pull's source set).
+/// defNameId, restricted to inventories for which `accept(entity, inventory)` is true. Crafting
+/// admits the colony's stock; storage admits only strictly-lower-priority KNOWN storage containers
+/// (the engine pull's source set).
 [[nodiscard]] std::unordered_set<uint32_t> collectInventorySources(
 	ecs::World& world, const std::function<bool(ecs::EntityID, const ecs::Inventory&)>& accept
 );
 
-/// Collect every material the colony can currently source, collectMemorySources and stock in any
-/// inventory, and for those it can't, the tool it lacks. Build this ONCE per UI refresh (one pass
+/// Collect every material the colony can currently source, collectMemorySources and stock (what its
+/// members carry and its storage containers and stations hold; not a wild animal's, nor a human's
+/// outside the colony), and for those it can't, the tool it lacks. Build this ONCE per UI refresh (one pass
 /// over the inventories and each member's per-capability definitions) and reuse it for every
 /// availability check, rather than re-scanning the world per recipe input.
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world);

@@ -2,6 +2,7 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -19,6 +20,11 @@ namespace {
 	void addSources(ObtainableMaterials& materials, const std::unordered_set<uint32_t>& sources) {
 		materials.obtainable.insert(sources.begin(), sources.end());
 		std::erase_if(materials.missingTool, [&](const auto& entry) { return materials.obtainable.contains(entry.first); });
+	}
+
+	bool holdsColonyStock(const ecs::World& world, ecs::EntityID holder) {
+		return ecs::isColonyMember(world, holder) || world.hasComponent<ecs::StorageConfiguration>(holder) ||
+			   world.hasComponent<ecs::WorkQueue>(holder);
 	}
 
 } // namespace
@@ -43,8 +49,7 @@ std::unordered_set<uint32_t> collectInventorySources(
 
 	// Already-held stock: items in any inventory (storage or colonist backpack), plus items
 	// actively held in hand (unless the hands carry a packaged entity, which is furniture in
-	// transit, not a raw material). An inventory only contributes when `accept` admits it; the
-	// always-true predicate reproduces the unconditional scan crafting relies on.
+	// transit, not a raw material). An inventory only contributes when `accept` admits it.
 	for (auto [entity, inventory] : world.view<ecs::Inventory>()) {
 		if (!accept(entity, inventory)) {
 			continue;
@@ -75,7 +80,7 @@ std::unordered_set<uint32_t> collectInventorySources(
 
 ObtainableMaterials collectObtainableMaterials(ecs::World& world) {
 	ObtainableMaterials materials = collectMemorySources(world);
-	addSources(materials, collectInventorySources(world, [](ecs::EntityID, const ecs::Inventory&) { return true; }));
+	addSources(materials, collectInventorySources(world, [&](ecs::EntityID holder, const ecs::Inventory&) { return holdsColonyStock(world, holder); }));
 	return materials;
 }
 
