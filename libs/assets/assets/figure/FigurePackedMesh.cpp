@@ -11,12 +11,13 @@ namespace assets {
 
 	size_t PackedFigureMesh::bytes() const {
 		return sizeof(PackedFigureMesh) + vertices.capacity() * sizeof(Vertex) + indices.capacity() * sizeof(uint16_t) +
-			   palette.capacity() * sizeof(cedar::Color);
+			   palette.capacity() * sizeof(cedar::Color) + slices.capacity() * sizeof(FigureSlice);
 	}
 
 	std::optional<PackedFigureMesh> packFigureMesh(const FigureMesh& mesh) {
 		PackedFigureMesh packed{
 			.indices = mesh.mesh.indices,
+			.slices = mesh.slices,
 			.paintsPastOutline = mesh.paintsPastOutline,
 			.crown = mesh.crown,
 			.frontGroundY = mesh.frontGroundY,

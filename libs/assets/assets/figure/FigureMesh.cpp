@@ -276,6 +276,8 @@ namespace assets {
 
 			TriangleWork	  work;
 			std::vector<Ring> hulls;
+			/// What each part drew, in painting order, for a figure cut into slices.
+			std::vector<SlicePiece> pieces;
 			glm::vec2		  crown{0.0F, std::numeric_limits<float>::max()};
 			float			  frontGroundY = std::numeric_limits<float>::lowest();
 			int				  loops = 0;
@@ -857,7 +859,7 @@ namespace assets {
 			const float			 phase = args.phase - std::floor(args.phase);
 			const FigureChannels channels = evaluateClip(figure, args.clip, phase, body.girth);
 			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
-			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying);
+			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
@@ -960,7 +962,7 @@ namespace assets {
 				.pose = pose,
 				.spans = spans,
 				.pixelsPerMeter = pixelsPerMeter,
-				.lying = args.clip.lying,
+				.resting = args.clip.lying || args.clip.seated,
 			});
 			for (size_t cap = 0; cap < garments.caps.size(); ++cap) {
 				parts[garments.caps[cap].part].caps.push_back(cap);
@@ -1083,19 +1085,31 @@ namespace assets {
 			}
 			const PartOrder sorted = orderParts(sorting, view);
 			loops = sorted.loops;
+			const auto drawn = [&](const std::vector<OrderProxy>& proxies, const auto& draw) {
+				const size_t firstIndex = work.indices.size();
+				const size_t firstHull = hulls.size();
+				draw();
+				pieces.push_back({
+					.proxies = proxies,
+					.firstIndex = firstIndex,
+					.indexCount = work.indices.size() - firstIndex,
+					.firstHull = firstHull,
+					.hullCount = hulls.size() - firstHull,
+				});
+			};
 			for (const size_t entry : sorted.order) {
 				const size_t index = entries[entry];
 				if (index == headIndex) {
-					drawHead(pose);
+					drawn(sorting[entry].proxies, [&] { drawHead(pose); });
 				} else if (index == coverIndex) {
-					drawCover();
+					drawn(sorting[entry].proxies, [&] { drawCover(); });
 				} else if (!parts[index].hidden) {
 					for (const size_t under : parts[index].covers) {
 						if (!parts[under].hidden) {
-							drawPart(under);
+							drawn(order[under].proxies, [&] { drawPart(under); });
 						}
 					}
-					drawPart(index);
+					drawn(sorting[entry].proxies, [&] { drawPart(index); });
 				}
 			}
 		}
@@ -1110,6 +1124,15 @@ namespace assets {
 		}
 		Builder builder(args, args.level);
 		builder.build();
+		// A figure seated in an item is cut among its strips, his outline with him.
+		const bool sliced = args.clip.seated && args.seat != nullptr && !args.seat->strips.empty();
+		if (sliced) {
+			SlicedFigure cut = sliceFigure(builder.work, builder.hulls, builder.pieces, *args.seat, args.view);
+			builder.work = std::move(cut.work);
+			builder.hulls = std::move(cut.hulls);
+			result.slices = std::move(cut.slices);
+			result.hullSlices = std::move(cut.hullSlices);
+		}
 		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
@@ -1136,6 +1159,16 @@ namespace assets {
 				Builder outline(args, reference);
 				outline.build();
 				result.outlineHulls = std::move(outline.hulls);
+				if (sliced) {
+					// The reference level's hulls, each in the slice of this level's mesh that is keyed as its own is.
+					SlicedFigure cut = sliceFigure(outline.work, result.outlineHulls, outline.pieces, *args.seat, args.view);
+					result.outlineHulls = std::move(cut.hulls);
+					result.hullSlices.clear();
+					for (const uint32_t slice : cut.hullSlices) {
+						const auto same = std::ranges::find_if(result.slices, [&](const FigureSlice& mine) { return mine.sameKey(cut.slices[slice]); });
+						result.hullSlices.push_back(static_cast<uint32_t>(same != result.slices.end() ? same - result.slices.begin() : 0));
+					}
+				}
 			}
 		}
 		return result;

@@ -9,6 +9,9 @@
 // none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
 // 5.11 and 5.12.
 //
+// A figure seated in an item is a record a slice of its mesh, each keyed among the item's depth strips (section 5.9),
+// and its mesh is built the frame it sits down, never put off.
+//
 // A cover's cloth (section 5.16) is its script's answer for one figure lying down once, kept here: a mesh at another
 // detail level, and his shape for a click, are cut from the kept cloth and never run the script. A frame runs one
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
@@ -69,6 +72,12 @@ namespace worldview {
 		/// The cover of that item spread over it, and the seed its cloth is spread by; null and 0 for none.
 		const assets::UseCover* cover = nullptr;
 		uint32_t				coverSeed = 0;
+		/// Seated in an item: the item's def, its turn, and its pivot from the figure's origin on the ground. Its mesh
+		/// is cut among that item's depth strips, and `restTurnRadians` is its own turn as it is.
+		const assets::AssetDefinition* seat = nullptr;
+		uint32_t					   seatTurnQuanta = 0;
+		int32_t						   seatAcrossMillimeters = 0;
+		int32_t						   seatAlongMillimeters = 0;
 		uint8_t					 level = 0;
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
@@ -112,25 +121,29 @@ namespace worldview {
 			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};
 		};
 
-		/// A figure's record of this frame: `record` is its place in the frame's records.
+		/// A figure's records of this frame: `record` is the place of its first in the frame's records, and `count`
+		/// how many it has, one a slice for a figure seated in an item.
 		struct Drawn {
 			ecs::EntityID entity = 0;
 			size_t		  record = 0;
+			size_t		  count = 1;
 		};
 
 		/// Starts a frame: the counters reset, everything is dropped when the asset registry was cleared, and every mesh
 		/// and shape when another view config started running (GameViewConfig::revision).
 		void beginFrame(const Frame& frame);
 
-		/// The stream record of `entity`, a creature whose def is the figure def `def`, doing what `pose` says: its
+		/// Appends the stream records of `entity` to `records` and answers how many: one, or one a slice for a figure
+		/// seated in an item. It is a creature whose def is the figure def `def`, doing what `pose` says: its
 		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
 		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
 		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
 		/// figure out of view (its origin further from the visible ground than its own height and a half) is built
 		/// nothing: it keeps the mesh it holds. None for a figure with no mesh: out of view and never built, or one
 		/// whose mesh cannot be built (logged once a def, and not tried again until the table is cleared).
-		[[nodiscard]] std::optional<assets::EntitySprite>
-		record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
+		[[nodiscard]] size_t record(
+			ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose, std::vector<assets::EntitySprite>& records
+		);
 
 		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures in view wait for,
 		/// less what record built, the longest wait first, so no figure is left behind by the others.
@@ -140,7 +153,8 @@ namespace worldview {
 		/// what `placed` answers for it. A standing figure is keyed after the low solids it stands beside
 		/// (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an item
 		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
-		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south.
+		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
+		/// seated figure's records take their slices' keys, and nobody standing by shares one.
 		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
@@ -152,7 +166,7 @@ namespace worldview {
 		struct Placed {
 			world::WorldPoint origin;	  ///< its mesh's origin on the ground
 			glm::vec2		  position{0.0F}; ///< the same in metres from the frame's origin, as its record has it
-			float			  anchorY = 0.0F; ///< its record's depth key
+			float			  anchorY = 0.0F; ///< its record's depth key; seated in an item, its front-most slice's
 			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
 			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)
 		};
@@ -165,6 +179,15 @@ namespace worldview {
 		/// when first asked for at a key and kept while it is asked for.
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
+
+		/// The outline of a figure seated in an item, a piece a slice: the open lines of outlineOf that lie on the
+		/// slice's own parts, in view metres from its origin, and the slice's depth key, ascending. Empty for a figure
+		/// drawn as one record, whose outline is outlineOf's rings.
+		struct OutlinePiece {
+			float								anchorY = 0.0F;
+			std::vector<std::vector<glm::vec2>> lines;
+		};
+		[[nodiscard]] std::vector<OutlinePiece> slicedOutlineOf(ecs::EntityID entity);
 
 		/// The most the held meshes may take before the least lately drawn are let go: the whole walk at the default
 		/// zoom of some twenty bodies (section 5.14).
@@ -220,6 +243,11 @@ namespace worldview {
 			glm::vec2								  position{0.0F};
 			float									  anchorY = 0.0F;
 			bool									  standing = false; ///< keyed at its origin: not lying, resting on nothing
+			/// The item it sat in last, for its slices' keys: the item's strip layout, the registry generation that
+			/// was asked under, and the item's y in the frame's metres.
+			const assets::ItemLayout* seatLayout = nullptr;
+			uint64_t				  seatGeneration = 0;
+			float					  seatY = 0.0F;
 			bool									  inView = false;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
@@ -247,6 +275,11 @@ namespace worldview {
 		struct Shape {
 			std::vector<std::vector<glm::vec2>>	   hulls;
 			std::optional<assets::AssetSilhouette> outline; ///< the hulls' union, once asked for
+			/// A figure seated in an item: its slices, the slice each hull is of, and the outline cut among them, once
+			/// asked for.
+			std::vector<assets::FigureSlice>								slices;
+			std::vector<uint32_t>											hullSlices;
+			std::optional<std::vector<std::vector<std::vector<glm::vec2>>>> sliceLines;
 			uint64_t							   usedFrame = 0;
 		};
 
@@ -264,6 +297,8 @@ namespace worldview {
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
+		/// The depth key of a slice of the figure `mine` is: just before or just after its strip of the item.
+		[[nodiscard]] float sliceKey(const Held& mine, const assets::FigureSlice& slice) const;
 
 		Frame														 frame;
 		uint64_t													 frameIndex = 0;

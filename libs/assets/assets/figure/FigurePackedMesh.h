@@ -5,6 +5,8 @@
 // in whole steps of a fifth of a millimetre, and its colour as a place in the mesh's own short list. With the
 // indices, which are as they were, a mesh is under half the bytes.
 
+#include "assets/figure/FigureSlices.h"
+
 #include <cedar/graphics/Color.h>
 
 #include <glm/vec2.hpp>
@@ -32,6 +34,8 @@ namespace assets {
 		std::vector<Vertex>		  vertices;
 		std::vector<uint16_t>	  indices;
 		std::vector<cedar::Color> palette;
+		/// FigureMesh::slices: empty for a figure drawn as one record.
+		std::vector<FigureSlice> slices;
 		/// As FigureMesh's.
 		bool	  paintsPastOutline = false;
 		glm::vec2 crown{0.0F};

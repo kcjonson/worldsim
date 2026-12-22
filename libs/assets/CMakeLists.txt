@@ -32,6 +32,7 @@ add_library(assets
     assets/figure/FigureOrder.cpp
     assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
+    assets/figure/FigureSlices.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp

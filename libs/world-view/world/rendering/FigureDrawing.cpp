@@ -4,6 +4,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/TurnQuanta.h>
+#include <assets/figure/FigureSlices.h>
 #include <assets/ViewConfig.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/PlaceKey.h>
@@ -79,8 +81,25 @@ namespace worldview {
 			return std::ranges::all_of(clip.drives, [](const assets::ClipDrive& drive) { return drive.amp == 0.0F; });
 		}
 
-		/// What a key's mesh is built from, at the key's own steps.
-		assets::FigureMeshArgs meshArgs(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
+		/// The item a key's figure sits in, as the figure's own frame has it; none for a key that sits in nothing.
+		std::optional<assets::FigureSeat> seatOf(const FigureKey& key) {
+			if (key.seat == nullptr || key.seat->parts == nullptr) {
+				return std::nullopt;
+			}
+			assets::AssetRegistry&	  registry = assets::AssetRegistry::Get();
+			const assets::ItemLayout* layout = registry.stripLayout(registry.templateId(key.seat->defName, {}), key.seatTurnQuanta);
+			if (layout == nullptr) {
+				return std::nullopt;
+			}
+			return assets::figureSeat(
+				*key.seat->parts, layout->layout, assets::turnRadiansFromQuanta(key.seatTurnQuanta),
+				glm::vec2{static_cast<float>(key.seatAcrossMillimeters), static_cast<float>(key.seatAlongMillimeters)} / 1000.0F
+			);
+		}
+
+		/// What a key's mesh is built from, at the key's own steps. `seat` is seatOf's for the key.
+		assets::FigureMeshArgs
+		meshArgs(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth, const std::optional<assets::FigureSeat>& seat) {
 			const float density = key.figure->detailLevels[key.level];
 			return {
 				.figure = *key.figure,
@@ -98,6 +117,7 @@ namespace worldview {
 						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
 					},
 				.cloth = cloth,
+				.seat = seat.has_value() ? &*seat : nullptr,
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
@@ -156,6 +176,9 @@ namespace worldview {
 		mix(std::hash<float>{}(key.restTurnRadians.value_or(-1.0F)));
 		mix(std::hash<const void*>{}(key.cover));
 		mix(key.coverSeed);
+		mix(std::hash<const void*>{}(key.seat));
+		mix((static_cast<size_t>(key.seatTurnQuanta) << 32) ^ (static_cast<size_t>(static_cast<uint32_t>(key.seatAcrossMillimeters)) << 16) ^
+			static_cast<size_t>(static_cast<uint32_t>(key.seatAlongMillimeters)));
 		return hash;
 	}
 
@@ -321,8 +344,9 @@ namespace worldview {
 
 	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
 		const assets::CoverCloth*			   cloth = clothOf(key);
+		const std::optional<assets::FigureSeat> seat = seatOf(key);
 		const auto							   began = std::chrono::steady_clock::now();
-		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth));
+		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth, seat));
 		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
@@ -349,12 +373,13 @@ namespace worldview {
 		return mesh;
 	}
 
-	std::optional<assets::EntitySprite>
-	FigureDrawing::record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
+	size_t FigureDrawing::record(
+		ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose, std::vector<assets::EntitySprite>& records
+	) {
 		const auto* location = world.getComponent<ecs::Location>(entity);
 		const Look* look = def.figure != nullptr ? lookOf(entity, def, world.getComponent<ecs::Body>(entity), world.getComponent<ecs::Worn>(entity)) : nullptr;
 		if (look == nullptr || location == nullptr) {
-			return std::nullopt;
+			return 0;
 		}
 		const assets::FigureDef& figure = *look->drawn.figure;
 
@@ -374,12 +399,12 @@ namespace worldview {
 		ecs::AnimationState& animation = kept != nullptr ? *kept : unkept;
 		const bool			 changedClip = animation.clip != clip->name;
 		const assets::ClipDef* before = changedClip ? figure.clip(animation.clip) : clip;
-		// Lying down or getting up is not a turn on the spot: it takes its turn at once.
-		const bool laidOrRose = before == nullptr || before->lying != clip->lying;
+		// Lying down, sitting down, or getting up is not a turn on the spot: it takes its turn at once.
+		const bool laidOrRose = before == nullptr || before->lying != clip->lying || before->seated != clip->seated;
 		if (changedClip) {
 			animation.clip = clip->name;
 			animation.phase = 0.0F;
-			animation.timesLain += clip->lying && laidOrRose ? 1 : 0;
+			animation.timesLain += clip->lying && (before == nullptr || !before->lying) ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
 						   : look->legLength > 0.0F ? speed * frame.seconds / (clip->stride * look->legLength)
@@ -396,7 +421,13 @@ namespace worldview {
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
 		const bool	  resting = clip->lying && pose.restsOn.has_value();
-		const int32_t restTopMillimeters = resting ? millimeters(pose.restsOn->topMeters) : 0;
+		// Seated in an item, he is drawn among its strips, at exactly its turn as it is.
+		const assets::AssetDefinition* seat = clip->seated && pose.restsOn.has_value() ? assets::AssetRegistry::Get().getDefinitionById(pose.restsOn->defNameId) : nullptr;
+		if (seat != nullptr && seat->parts == nullptr) {
+			seat = nullptr;
+		}
+		const glm::vec2 seatFromFigure = seat != nullptr ? world::offset(pose.point.value_or(location->point), pose.restsOn->position) : glm::vec2{0.0F};
+		const int32_t	restTopMillimeters = resting || seat != nullptr ? millimeters(pose.restsOn->topMeters) : 0;
 		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
 		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
 		// cloth is spread again, and not the next sleeper's or his own the next night.
@@ -420,13 +451,17 @@ namespace worldview {
 			.person = look->person,
 			.clip = clip,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
-			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
+			.turnStep = resting || seat != nullptr ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
 			.restTopMillimeters = restTopMillimeters,
 			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
-			.restTurnRadians = resting ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
+			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
 			.cover = cover,
 			.coverSeed = coverSeed,
+			.seat = seat,
+			.seatTurnQuanta = seat != nullptr ? assets::turnQuantaFromRadians(pose.restsOn->turnRadians) : 0,
+			.seatAcrossMillimeters = millimeters(seatFromFigure.x),
+			.seatAlongMillimeters = millimeters(seatFromFigure.y),
 			.level = level,
 		};
 
@@ -436,6 +471,12 @@ namespace worldview {
 		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
 		mine.atPosePoint = pose.point.has_value();
 		mine.restingKey = restingDrawKey(pose, frame.origin);
+		if (seat != nullptr) {
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			mine.seatGeneration = registry.generation();
+			mine.seatLayout = registry.stripLayout(registry.templateId(seat->defName, {}), key.seatTurnQuanta);
+			mine.seatY = world::offset(frame.origin, pose.restsOn->position).y;
+		}
 		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
 					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
 		// A mesh a figure out of view draws is not marked used, so the table can let it go.
@@ -454,8 +495,9 @@ namespace worldview {
 			// Out of view, or holding its own mesh though the table let it go, or wanting one that cannot be built:
 			// it keeps what it holds.
 			mine.waitingSince = 0;
-		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying) {
-			// Nothing to draw meanwhile, or a mesh that stands where this one lies: built whatever the frame has built.
+		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying || mine.key.seat != nullptr || key.seat != nullptr) {
+			// Nothing to draw meanwhile, or a mesh that stands where this one lies, or one cut among the strips of a
+			// seat he is not in as this one is: built whatever the frame has built.
 			mine.mesh = built(key, *look);
 			mine.key = key;
 			mine.meshLook = look;
@@ -478,14 +520,28 @@ namespace worldview {
 			}
 		}
 		if (mine.mesh == nullptr) {
-			return std::nullopt;
+			return 0;
 		}
 		place(mine);
-		assets::EntitySprite placed;
-		placed.position = mine.position;
-		placed.anchorY = mine.anchorY;
-		placed.figureMesh = mine.mesh.get();
-		return placed;
+		// The records are finished once every figure is in (finish): a seated figure has one a slice.
+		const size_t count = std::max<size_t>(1, mine.mesh->slices.size());
+		for (size_t slice = 0; slice < count; ++slice) {
+			assets::EntitySprite& placed = records.emplace_back();
+			placed.position = mine.position;
+			placed.anchorY = mine.anchorY;
+			placed.figureMesh = mine.mesh.get();
+		}
+		return count;
+	}
+
+	float FigureDrawing::sliceKey(const Held& mine, const assets::FigureSlice& slice) const {
+		// A layout is read only under the registry generation it was asked for, as a strip's record is.
+		if (mine.seatLayout == nullptr || mine.seatGeneration != assets::AssetRegistry::Get().generation() ||
+			slice.layoutStrip >= mine.seatLayout->layout.strips.size()) {
+			return mine.anchorY;
+		}
+		const float strip = assets::computeAnchorY(mine.seatY, mine.seatLayout->layout.strips[slice.layoutStrip].anchorLocalY, 1.0F);
+		return std::nextafter(strip, slice.before ? -std::numeric_limits<float>::infinity() : std::numeric_limits<float>::infinity());
 	}
 
 	void FigureDrawing::place(Held& mine) const {
@@ -548,6 +604,7 @@ namespace worldview {
 			ecs::EntityID entity = 0;
 		};
 		std::vector<AfterAnItem> afterItems;
+		std::vector<float>		 sliceKeys; ///< every key a seated figure's slice draws at
 		for (const Drawn& drawn : figures) {
 			const auto found = held.find(drawn.entity);
 			if (found == held.end() || found->second.mesh == nullptr) {
@@ -555,6 +612,12 @@ namespace worldview {
 			}
 			Held& mine = found->second;
 			frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
+			if (!mine.mesh->slices.empty()) {
+				for (const assets::FigureSlice& slice : mine.mesh->slices) {
+					sliceKeys.push_back(sliceKey(mine, slice));
+				}
+				continue;
+			}
 			if (mine.standing) {
 				mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
 			}
@@ -578,10 +641,15 @@ namespace worldview {
 			}
 			return first.entity < second.entity;
 		});
+		std::ranges::sort(sliceKeys);
 		float last = std::numeric_limits<float>::lowest();
 		for (const AfterAnItem& after : afterItems) {
 			if (after.figure->anchorY <= last) {
 				after.figure->anchorY = std::nextafter(last, std::numeric_limits<float>::infinity());
+			}
+			// Whoever stands by a chair is after the slice of its sitter keyed where he would be.
+			while (std::ranges::binary_search(sliceKeys, after.figure->anchorY)) {
+				after.figure->anchorY = std::nextafter(after.figure->anchorY, std::numeric_limits<float>::infinity());
 			}
 			last = after.figure->anchorY;
 		}
@@ -590,10 +658,19 @@ namespace worldview {
 			if (found == held.end() || found->second.mesh == nullptr) {
 				continue;
 			}
-			assets::EntitySprite& record = records[drawn.record];
-			record.position = found->second.position;
-			record.anchorY = found->second.anchorY;
-			record.figureMesh = found->second.mesh.get();
+			const Held& mine = found->second;
+			for (size_t slice = 0; slice < drawn.count; ++slice) {
+				assets::EntitySprite& record = records[drawn.record + slice];
+				record.position = mine.position;
+				record.figureMesh = mine.mesh.get();
+				if (slice < mine.mesh->slices.size()) {
+					record.anchorY = sliceKey(mine, mine.mesh->slices[slice]);
+					record.figureSlice = static_cast<uint32_t>(slice);
+				} else {
+					record.anchorY = mine.anchorY;
+					record.figureSlice = assets::EntitySprite::kWholeFigure;
+				}
+			}
 		}
 	}
 
@@ -603,10 +680,14 @@ namespace worldview {
 			return std::nullopt;
 		}
 		const Held& mine = found->second;
+		float		anchorY = mine.mesh->slices.empty() ? mine.anchorY : std::numeric_limits<float>::lowest();
+		for (const assets::FigureSlice& slice : mine.mesh->slices) {
+			anchorY = std::max(anchorY, sliceKey(mine, slice));
+		}
 		return Placed{
 			.origin = frame.origin + mine.position,
 			.position = mine.position,
-			.anchorY = mine.anchorY,
+			.anchorY = anchorY,
 			.crown = mine.mesh->crown,
 			.paintsPastOutline = mine.mesh->paintsPastOutline,
 		};
@@ -621,10 +702,14 @@ namespace worldview {
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key));
+			const std::optional<assets::FigureSeat> seat = seatOf(key);
+			assets::FigureMeshArgs					args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key), seat);
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
-			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
+			assets::FigureMesh built = assets::buildFigureMesh(args);
+			found = shapes
+						.emplace(key, Shape{.hulls = std::move(built.outlineHulls), .slices = std::move(built.slices), .hullSlices = std::move(built.hullSlices)})
+						.first;
 		}
 		found->second.usedFrame = frameIndex;
 		return &found->second;
@@ -668,6 +753,36 @@ namespace worldview {
 			shape->outline = assets::silhouetteOfShapes(std::move(rings));
 		}
 		return &*shape->outline;
+	}
+
+	std::vector<FigureDrawing::OutlinePiece> FigureDrawing::slicedOutlineOf(ecs::EntityID entity) {
+		std::vector<OutlinePiece>	   pieces;
+		const assets::AssetSilhouette* whole = outlineOf(entity);
+		Shape*						   shape = whole != nullptr ? shapeOf(entity) : nullptr;
+		if (shape == nullptr || shape->slices.empty()) {
+			return pieces;
+		}
+		if (!shape->sliceLines.has_value()) {
+			std::vector<std::vector<glm::vec2>> rings;
+			rings.reserve(whole->rings.size());
+			for (const geometry::Ring& ring : whole->rings) {
+				std::vector<glm::vec2>& points = rings.emplace_back();
+				points.reserve(ring.size());
+				for (const geometry::Vec2i64& millimetres : ring) {
+					const cedar::Vec2 point = geometry::dequantize(millimetres);
+					points.emplace_back(point.x, point.y);
+				}
+			}
+			shape->sliceLines = assets::sliceOutline(rings, shape->hulls, shape->hullSlices, shape->slices.size());
+		}
+		const Held& mine = held.find(entity)->second;
+		for (size_t slice = 0; slice < shape->slices.size(); ++slice) {
+			if (!(*shape->sliceLines)[slice].empty()) {
+				pieces.push_back({.anchorY = sliceKey(mine, shape->slices[slice]), .lines = (*shape->sliceLines)[slice]});
+			}
+		}
+		std::ranges::stable_sort(pieces, {}, &OutlinePiece::anchorY);
+		return pieces;
 	}
 
 	void FigureDrawing::endFrame() {

@@ -40,4 +40,8 @@ namespace assets {
 
 	[[nodiscard]] PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view);
 
+	/// 1 when the part `first` stands for is nearer the viewer than `second`'s, -1 when further, 0 when the pair is
+	/// not ordered: they are apart on the screen, or too near in depth to tell.
+	[[nodiscard]] int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view);
+
 } // namespace assets

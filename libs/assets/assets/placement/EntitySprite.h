@@ -50,6 +50,10 @@ namespace assets {
 		// no template, rotation, scale, or tint. Owned by the producer (worldview::FigureDrawing) until its next frame.
 		// Null for everything else.
 		const PackedFigureMesh* figureMesh = nullptr;
+		// Which slice of that mesh this record draws, for a figure seated in an item, cut among its strips
+		// (PackedFigureMesh::slices); kWholeFigure draws all of it.
+		static constexpr uint32_t kWholeFigure = 0xFFFFFFFFU;
+		uint32_t				  figureSlice = kWholeFigure;
 
 		// Age class and mesh variant.
 		TreeTraits traits{};

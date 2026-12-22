@@ -71,6 +71,10 @@ namespace assets {
 
 	} // namespace
 
+	int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view) {
+		return nearer(first, second, extentOf(first, view), extentOf(second, view), view);
+	}
+
 	PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view) {
 		const size_t		count = parts.size();
 		std::vector<Extent> extents;
