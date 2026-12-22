@@ -211,7 +211,8 @@ TEST_F(SmallSheetTest, CellWrapsWithTheSheet) {
 
 TEST_F(SmallSheetTest, CellsNearWrapAcrossTheSeam) {
 	const CellSize				 sixteenMeters = *CellSize::fromMillimeters(16'000);
-	const std::vector<WorldCell> cells = WorldGrid::active().cellsNear(at(-1.0, 8.0), 2.0F, sixteenMeters);
+	std::vector<WorldCell>		 cells;
+	WorldGrid::active().cellsNear(at(-1.0, 8.0), 2.0F, sixteenMeters, cells);
 	const std::int64_t			 cellsAround = static_cast<std::int64_t>(kSmallWidthMeters / 16.0);
 	ASSERT_EQ(cells.size(), 2U);
 	EXPECT_TRUE(std::find(cells.begin(), cells.end(), WorldCell{Sheet::Main, cellsAround - 1, 0}) != cells.end());
