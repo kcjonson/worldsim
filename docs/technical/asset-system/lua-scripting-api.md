@@ -41,6 +41,8 @@ A run ends in a script error past any of these, and catching the error in a `pca
 | Points of a cover's cloth | 8,192 | |
 | Parts, placements, areas, shapes, and faces a parts script writes | 10,000 | |
 
+The last two are errors of the call that passed them, so a `pcall` can catch one, and so is a `table.concat` or `gsub` with no memory left to build its result in; what the call was writing isn't taken.
+
 A generator's or a ground script's prelude counts toward its run. A cover's runs once, when its script is read, under a generator's budget of its own.
 
 A script that fails, by running past a limit or any other way, is an error naming the asset and the script, and nothing it wrote is kept. The error has the line too, except one about memory or a string, and one a script raised without a message (`error()`, or `error` of a table), which says what it raised.
