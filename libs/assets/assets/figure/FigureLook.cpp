@@ -5,6 +5,19 @@
 
 namespace assets {
 
+	void wearGarment(FigureLook& look, const AssetRegistry& registry, std::string_view garment, std::span<const cedar::Color> colors) {
+		const AssetDefinition* def = registry.getDefinition(std::string(garment));
+		if (def == nullptr || def->garment == nullptr) {
+			return;
+		}
+		FigureWorn worn = wornGarment(*def->garment, {.garment = std::string(garment), .colors = {}});
+		if (colors.size() == worn.colors.size()) {
+			worn.colors.assign(colors.begin(), colors.end());
+		}
+		look.garments.push_back(def->garment);
+		look.outfit.push_back(std::move(worn));
+	}
+
 	std::optional<FigureLook> figureLook(const AssetDefinition& def, const AssetRegistry& registry) {
 		FigureLook look;
 		const auto wear = [&](const OutfitWearDef& worn) {

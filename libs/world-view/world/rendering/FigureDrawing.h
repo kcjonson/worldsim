@@ -27,6 +27,7 @@
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -51,12 +52,12 @@ namespace worldview {
 	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
 	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
 
-	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The outfit is the figure
-	/// def's own until colonists have theirs, so the def stands for it.
+	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh.
 	struct FigureKey {
 		const assets::FigureDef* figure = nullptr;
-		/// Whose body: FigureDrawing numbers each distinct ecs::Body it draws, and 0 is the def's base body.
-		uint32_t body = 0;
+		/// Who: FigureDrawing numbers each distinct body in each distinct outfit it draws (an ecs::Body with an
+		/// ecs::Worn), and 0 is the def's base body in its first outfit.
+		uint32_t person = 0;
 		const assets::ClipDef*	 clip = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;
@@ -91,7 +92,7 @@ namespace worldview {
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
 			size_t	 cachedBytes = 0;
-			uint32_t bodies = 0;			///< distinct bodies the frame's figures have
+			uint32_t people = 0;			///< distinct people (a body in an outfit) the frame's figures are
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
 			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
 			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
@@ -178,10 +179,12 @@ namespace worldview {
 		static constexpr uint32_t kCoverRunsPerFrame = 1;
 
 	  private:
-		/// One person of a figure def: none for the def's base body, which a figure with no ecs::Body is drawn as.
+		/// One person of a figure def: no body is the def's base body, which a figure with no ecs::Body is drawn as,
+		/// and no worn is the def's first outfit, which a figure with no ecs::Worn wears.
 		struct Person {
 			const assets::FigureDef* figure = nullptr;
 			std::optional<ecs::Body> body;
+			std::optional<ecs::Worn> worn;
 			bool					 operator==(const Person&) const = default;
 		};
 		struct PersonHash {
@@ -190,8 +193,9 @@ namespace worldview {
 		/// A person's body and outfit, resolved once.
 		struct Look {
 			assets::FigureLook drawn;
-			uint32_t		   body = 0;	  ///< FigureKey::body
-			uint64_t		   usedFrame = 0; ///< the last frame a figure was recorded with it
+			const Person*	   who = nullptr; ///< its key in the looks
+			uint32_t		   person = 0;	  ///< FigureKey::person
+			mutable uint64_t   usedFrame = 0; ///< the last frame a figure was recorded with it
 			float			   legLength = 0.0F;
 			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
@@ -208,6 +212,8 @@ namespace worldview {
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
 			const Look*								  look = nullptr;
+			/// The look its mesh was built from: not `look` while it waits in the clothes it had for the ones it has.
+			const Look* meshLook = nullptr;
 			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
 			bool									  atPosePoint = false;
 			std::optional<float>					  restingKey;
@@ -220,7 +226,7 @@ namespace worldview {
 		struct ClothKey {
 			const assets::UseCover*	 cover = nullptr;
 			const assets::FigureDef* figure = nullptr;
-			uint32_t				 body = 0;
+			uint32_t				 person = 0;
 			const assets::ClipDef*	 clip = nullptr;
 			int32_t					 restTopMillimeters = 0;
 			uint32_t				 seed = 0;
@@ -244,8 +250,9 @@ namespace worldview {
 			uint64_t							   usedFrame = 0;
 		};
 
-		/// The look of a figure of `def` with `body`, or with the def's base body for none.
-		[[nodiscard]] const Look* lookOf(const assets::AssetDefinition& def, const ecs::Body* body);
+		/// The look of `entity`, a figure of `def` with `body` in `worn`: the def's base body for no body, its first
+		/// outfit for no worn.
+		[[nodiscard]] const Look* lookOf(ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn);
 		/// Null, and remembered so, when the mesh cannot be built.
 		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
@@ -266,7 +273,7 @@ namespace worldview {
 		uint64_t													 meshBuilds = 0;
 		uint64_t													 coverScriptRuns = 0;
 		std::unordered_map<Person, Look, PersonHash>				 looks;
-		uint32_t													 bodiesNumbered = 0; ///< never reused, so no kept mesh is another person's
+		uint32_t													 peopleNumbered = 0; ///< never reused, so no kept mesh is another person's
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
 		std::unordered_set<FigureKey, FigureKeyHash> failed;
@@ -276,7 +283,7 @@ namespace worldview {
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
-		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 refused; ///< each def's bodies whose mesh failed, each logged once
+		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 refused; ///< each def's people whose mesh failed, each logged once
 		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
 	};
 

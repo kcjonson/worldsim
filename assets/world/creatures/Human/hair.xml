@@ -13,6 +13,16 @@
     <at bearing="180" low="-26"/>
   </edge>
 
+  <!-- A helmet's edge (the Helmet garment's <cover>), lower than any hair's. -->
+  <edge name="helmet">
+    <at bearing="0" low="36"/>
+    <at bearing="30" low="34"/>
+    <at bearing="48" low="10"/>
+    <at bearing="60" low="-30"/>
+    <at bearing="100" low="-40"/>
+    <at bearing="180" low="-44"/>
+  </edge>
+
   <style name="Bun" label="Hair in a Bun" ears="true">
     <cover edge="back"/>
     <shadow lod="48"/>

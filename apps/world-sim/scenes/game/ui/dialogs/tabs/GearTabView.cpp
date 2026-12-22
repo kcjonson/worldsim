@@ -404,14 +404,19 @@ namespace world_sim {
 				});
 		const sitka::Style captionStyle = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint});
 
-		// The paperdoll: worn stubs, the figure, back and belt and the hands.
+		// The paperdoll: what is worn, the figure, back and belt and the hands.
 		sitka::Ref<sitka::Component> paperdoll = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = sectionGap}});
 		sitka::Ref<sitka::Component> worn = column(*paperdoll.get(), slotGap, 1.0F);
-		// No apparel system yet, so the worn slots are empty stubs. ASCII separators: the font atlas has no
-		// middot.
-		for (const char* slot : {"Head", "Face", "Body - Over", "Body - Under", "Legs", "Feet"}) {
-			worn.addChild<GearSlotBox>({.label = slot});
+		// A garment has no slot yet (worn equipment is not a system), so what is worn is a plain list.
+		worn.addChild<GearTextRow>({.left = "Worn", .leftStyle = headingStyle});
+		const sitka::Style wornStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
+		for (sitka::Ref<GearTextRow>& row : wornRows) {
+			row = worn.addChild<GearTextRow>({.id = "gear_worn_row", .visible = false, .leftStyle = wornStyle});
 		}
+		wornMoreRow = worn.addChild<GearTextRow>({.visible = false, .leftStyle = captionStyle});
+		wornEmptyRow = worn.addChild<GearTextRow>(
+			{.left = "Nothing worn", .leftStyle = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint})}
+		);
 		sitka::Ref<sitka::Component> figure = paperdoll.addChild<sitka::Component>({
 			.size = {kFigureWidth, sitka::kAuto},
 			.layout = {
@@ -463,6 +468,20 @@ namespace world_sim {
 		if (totalMeter.get() == nullptr) {
 			return;
 		}
+
+		for (size_t i = 0; i < kWornRowPool; ++i) {
+			GearTextRow& row = *wornRows[i].get();
+			row.setVisible(i < gear.worn.size());
+			if (i < gear.worn.size()) {
+				row.setLeft(gear.worn[i]);
+			}
+		}
+		const bool moreWorn = gear.worn.size() > kWornRowPool;
+		wornMoreRow.get()->setVisible(moreWorn);
+		if (moreWorn) {
+			wornMoreRow.get()->setLeft("+" + std::to_string(gear.worn.size() - kWornRowPool) + " more");
+		}
+		wornEmptyRow.get()->setVisible(gear.worn.empty());
 
 		// One spanning box for a two-hand armful, otherwise a box per hand.
 		bothHandsBox.get()->setVisible(gear.bothHands);

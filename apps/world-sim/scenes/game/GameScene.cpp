@@ -95,6 +95,8 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
 #include <ecs/components/DecisionTrace.h>
@@ -766,7 +768,7 @@ namespace {
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
-												",\"bodies\":" + std::to_string(figures.bodies) +
+												",\"people\":" + std::to_string(figures.people) +
 												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
 												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
 												",\"coverRunsDeferred\":" + std::to_string(figures.coverRunsDeferred) +
@@ -2043,8 +2045,8 @@ namespace {
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 
-			// Roll attributes, traits, and the body from one generator seeded per entity, so colonists vary
-			// deterministically. The body is rolled last, so it changes neither of the others.
+			// Roll attributes, traits, the body, and what he wears from one generator seeded per entity, so colonists
+			// vary deterministically. Each is rolled after the ones before it, so it changes none of them.
 			std::mt19937		  colonistRng(static_cast<uint32_t>(entity));
 			const ecs::Attributes attributes = ecs::rollAttributes(*colonistRules.attributes, colonistRng);
 			ecsWorld->addComponent<ecs::Attributes>(entity, attributes);
@@ -2052,6 +2054,7 @@ namespace {
 			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 				figure != nullptr && figure->figure != nullptr) {
 				ecsWorld->addComponent<ecs::Body>(entity, ecs::rollBody(*figure->figure, colonistRng));
+				ecsWorld->addComponent<ecs::Worn>(entity, ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng));
 			}
 
 			// Carry weight scales with Strength (an average colonist lands at the prior 35kg).

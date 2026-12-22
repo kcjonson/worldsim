@@ -148,6 +148,8 @@ namespace world_sim {
 		void devNeed(const app::DevRequest& cmd);
 		/// Sets one attribute (its condition name, e.g. kindness or social_need) on one colonist, 0 to 20.
 		DevRefusal devAttribute(const app::DevRequest& cmd);
+		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
+		DevRefusal devWear(const app::DevRequest& cmd);
 		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
 		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
 		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).

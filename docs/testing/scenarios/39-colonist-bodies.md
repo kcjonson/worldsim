@@ -1,11 +1,11 @@
 # Scenario 39: Colonist bodies
 
 **Status:** ready  
-**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14
+**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14; what they wear (steps 16 to 24): the roll, the Gear tab, the six outfits on a lean and a heavy body at four turns, the coats walking, zoom 3, the beds, and the bench pass. The relaunch was not run again with `worn`
 
 Every colonist is his own person: a body rolled when he is made, from the ranges and palettes in the Human's
 `body.xml`, and drawn as that body whatever he does. Spec:
-[skeleton-figures.md](../../technical/rendering/skeleton-figures.md), sections 4.3 and 4.13 (WOR-1487, Skeleton colonists).
+[skeleton-figures.md](../../technical/rendering/skeleton-figures.md), sections 4.3, 4.7, 4.8, and 4.13 (WOR-1487, Skeleton colonists).
 
 ---
 
@@ -17,7 +17,7 @@ has a clearing from (-27, -72) to (-16, -63), 35 m north of the landing; the ste
 
 `/api/state?what=colonists` lists each colonist's `body`: `height` (metres), `legs`, `shoulders`, `hips`,
 `girth`, `muscle`, `chest`, `head`, and `skin` and `hairColor` as places in their palettes, with `skinHex`
-and `hairColorHex` the colours. `/api/dev/time?speed=0` holds everyone still for a screenshot, and `speed=1`
+and `hairColorHex` the colours, and `worn`: the garments he has on, innermost first, each with its `colors`. `/api/dev/time?speed=0` holds everyone still for a screenshot, and `speed=1`
 lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/api/ui/screenshot`.
 
 ---
@@ -28,7 +28,7 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 
 1. `/api/dev/time?speed=0`, then spawn six colonists a metre apart: `/api/dev/colonist?at=<x>,-67&name=C<i>` for `x` from -24.5 to -19.5. Each answers `entities` with one id.
 2. Read `what=colonists`: each of the six has a `body`, no two alike. Every `height` is from 1.52 to 1.92, `girth`, `muscle`, and `chest` from 0 to 1, `skin` from 0 to 5, `hairColor` from 0 to 7, `hairStyle` is `Bun`, and `beard` is `none`. Note the six bodies.
-3. Camera on them at zoom 15: six people who differ. The taller ones stand taller, in the order their `height`s say; a high `girth` is wider through the waist and a high `muscle` broader in the shoulders and arms; their skins and hair are the colours `skinHex` and `hairColorHex` name. Everyone has a bun, a shirt, trousers, and shoes, and no part of anyone is missing, apart from the body, or poking through his clothes.
+3. Camera on them at zoom 15: six people who differ. The taller ones stand taller, in the order their `height`s say; a high `girth` is wider through the waist and a high `muscle` broader in the shoulders and arms; their skins and hair are the colours `skinHex` and `hairColorHex` name. Everyone has a bun and is dressed (step 16 says in what), and no part of anyone is missing, apart from the body, or poking through his clothes.
 4. Zoom 3 (the default): they still read as different people by height, skin, and hair.
 
 ### Against a wall
@@ -51,8 +51,20 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 14. Spawn Straw Beds 3 m apart at `turn=0`, and a colonist at each end of the range a metre in front of each (`height=1.92&girth=1&muscle=1&chest=1`, `height=1.92&girth=0&muscle=0`, `height=1.52&girth=1&muscle=1&chest=1`, `height=1.52&girth=0&muscle=0`), and a few seconds later give each Energy 3 (`/api/dev/need?colonist=<id>&need=Energy&value=3`). The wait matters: a bed is one he has seen, sight is taken every fifth frame, and a colonist made to sleep in the frames before his first look knows no bed and lies down where he stands, whatever his body. Each lies along his mattress under the blanket, head on the pillow. The blanket's mound is longer under a tall sleeper and higher over a heavy one; nobody's feet, arms, or belly poke through it, and the tallest one's feet do not stick out past the foot of the cloth.
 15. Click the blanket over a sleeper's legs: he is selected and the line runs round his head, shoulders, and the raised cloth.
 
+### What they wear
+
+16. `what=colonists`: each of the six has `worn`, the garments of one of four outfits in order: Settler (Shirt, Trousers, Shoes), Coat (Shirt, Trousers, Boots, LongCoat), Jacket (Shirt, Trousers, Boots, PaddedJacket), or Traveller (Trousers, Shirt, Boots, Backpack). Nobody lands in the Guard outfit or in Underclothes. A Settler's, Coat's, or Jacket's shirt is one of eight colours with a darker trim and the trousers one of four; a Traveller's are always `#B9B08F` and `#6F6048`. Each is drawn in what `worn` says.
+17. Open a colonist's details (the eye button) and its Gear tab: under WORN it lists his garments by label, outermost first (Long Coat, Boots, Trousers, Shirt for a Coat).
+18. `speed=0`. Spawn two rows of six, 1.3 m apart, the rows 3 m apart: a lean row (`height=1.78&girth=0&muscle=0&chest=0`) and a heavy row (`height=1.78&girth=1&muscle=1&chest=1`). Dress the six of each row with `/api/dev/wear?colonist=<id>&outfit=<name>` in Underclothes, Settler, Coat, Jacket, Guard, and Traveller. `what=colonists` reads each outfit back, and `outfit=Cape` is a 400 that lists the six names.
+19. Order each to a point 1.5 m south so he stands facing you (a colonist spawned with the clock stopped is held mid-stride), `speed=1` until they stand, `speed=0`, camera on them at zoom 15, and read `what=uprights` until `figures.meshesDeferred` is 0 and `figures.meshBuildsTotal` has stopped rising: until his mesh is built a figure is drawn from a coarser one, with a heavy outline and no face marks. Then: twelve people each in his outfit, each with both legs, brows, and a mouth. Underclothes is a chest band and shorts on bare skin. The Coat's skirt comes below the knee with a belt at the waist. The Jacket is quilted and thicker than a shirt. The Guard has a steel helmet with a ridge and a bar down the nose, a breastplate, a round pauldron on each shoulder, bracers, and greaves over his boots. The Traveller has two straps down his chest. On the heavy row nothing of the body or of a garment underneath shows through what is over it, and no garment is cut off short of the body it is on.
+20. Order each to a point 2 m north (`/api/dev/order?colonist=<id>&order=relieve_here&at=<x>,<y>`), `speed=1`, and `speed=0` once they stand: from behind, the Traveller's pack is on his back from his shoulders to his waist with a band round it, the helmet covers the Guard's hair, and the Coat's skirt hangs unbroken across the back of both legs. Do the same to the east and to the south-east: the pack stands out behind him at each turn, and each pauldron sits on its own shoulder.
+21. Order the two in Coats 6 m off and stop the clock twice mid-stride: both thighs are inside the skirt at every step, with no knee or thigh through the cloth; a shin and boot show below the hem.
+22. Zoom 3: each outfit still reads by its colour and shape, the Guard grey and the coats long.
+23. Put a Traveller, a Guard, and a Coat to bed as step 14 does: the Traveller sleeps with no pack and no straps, under the blanket or out of it, and nothing lumps the cloth under his back. The Guard keeps his helmet and pauldrons on; the Coat's collar shows above the blanket and its skirt does not show through it. Set a Traveller's Energy to 3 the moment he is spawned, with no bed he has seen: he lies on the ground with no pack and no straps, and has both again when he gets up (`need=Energy&value=100`).
+24. Let a Traveller, a Guard, and a Coat each take the craft at the Workbench as step 13 does: the pack stays on his back as he leans over the top, and the skirt hangs from his hips behind him.
+
 ### The same six again
 
-16. `what=uprights`: `figures.bodies` is the number of colonists, and `figures.cachedBytes` is well under 268435456 (256 MiB). Let them all walk about for a few minutes at zoom 3 and read it a few times: it grows by about 22 KiB a mesh, `figures.meshBuildsTotal` rises more slowly at each read, and `figures.meshesDeferred` falls to 0 or 1; it stays under the bound. At zoom 12 with a dozen or more walking it is different, and is meant to be for now: the table reaches the bound, falls back to about three quarters of it, and climbs again, `meshBuildsTotal` rises by one a frame, and most walkers are `meshesDeferred` at any read. Nobody blinks or goes missing; a walker's legs move in fewer steps than his walk has.
-17. Exit (`/api/control?action=exit`), launch again, and repeat step 1 with the same six spawns and nothing spawned before them: `what=colonists` reads the same six bodies as step 2, number for number, and Bob's is the same as before too.
-18. Exit the game.
+25. `what=uprights`: `figures.people` is the number of colonists in view (a person is a body in an outfit; two colonists alike in both count once), and `figures.cachedBytes` is well under 268435456 (256 MiB). Let them all walk about for a few minutes at zoom 3 and read it a few times: it grows by about 22 KiB a mesh, `figures.meshBuildsTotal` rises more slowly at each read, and `figures.meshesDeferred` falls to 0 or 1; it stays under the bound. At zoom 12 with a dozen or more walking it is different, and is meant to be for now: the table reaches the bound, falls back to about three quarters of it, and climbs again, `meshBuildsTotal` rises by one a frame, and most walkers are `meshesDeferred` at any read. Nobody blinks or goes missing; a walker's legs move in fewer steps than his walk has.
+26. Exit (`/api/control?action=exit`), launch again, and repeat step 1 with the same six spawns and nothing spawned before them: `what=colonists` reads the same six bodies as step 2, number for number, and the same `worn` as step 16, garment for garment and colour for colour, and Bob's are the same as before too.
+27. Exit the game.

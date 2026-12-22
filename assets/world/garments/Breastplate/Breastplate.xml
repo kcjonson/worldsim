@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Breastplate - a steel breastplate over a leather skirt, with pauldrons, bracers, and greaves. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Breastplate</defName>
+    <label>Breastplate</label>
+    <assetType>garment</assetType>
+    <garment fits="Human">
+      <color name="main" value="#9AA4AC"/>
+      <color name="trim" value="#6A737B"/>
+      <color name="strap" value="#4A3424"/>
+      <piece bone="torso" from="0.46" to="0.97" standOff="0.03">
+        <line color="trim" width="0.012" points="0.95,0 0.8,0 0.65,0 0.5,0" lod="48"/>
+        <ring color="trim" width="0.012" at="0.93" lod="48"/>
+      </piece>
+      <piece bone="torso" from="0.36" to="0.48" standOff="0.05 0.034" color="trim" over="-1" lod="24"/>
+      <cap bone="upperArm" radii="0.082 0.082 0.06" shift="0.012 0 0.022" lod="24"/>
+      <piece bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
+      <piece bone="shin" from="0.1" to="0.6" standOff="0.015"/>
+    </garment>
+  </AssetDef>
+</AssetDefinitions>

@@ -91,13 +91,42 @@ Required on a figure def. One to eight densities above 0, strictly ascending, co
 
 #### outfit
 
-A starting set of garments. Repeatable. Until colonists get outfits of their own, every figure wears its def's first outfit.
+A set of garments. Repeatable. A figure with no [wardrobe](#wardrobe) starts in the first.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the def | yes | The outfit's name. |
 
 Children: `<wear>`, innermost first. See [Garments](garments.md#outfits) for `<wear>` and what the order means.
+
+#### wardrobe
+
+What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<dye>`, any number of each.
+
+```xml
+<wardrobe>
+  <start outfit="Settler" weight="5"/>
+  <start outfit="Coat" weight="2"/>
+  <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62" values="#C8623F #5F8291 #B9A04A"/>
+</wardrobe>
+```
+
+A `<start>` is an outfit a new figure may start in. One is picked by weight; an outfit with no `<start>` is never picked.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| outfit | string | - | - | one of the def's outfits | yes | The outfit. |
+| weight | number | - | 1 | above 0 | no | Its share among the starts. |
+
+A `<dye>` gives one colour of one garment a list to be drawn from, whichever outfit the garment is in. A colour the outfit's own `<wear>` sets is left as the outfit has it.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| garment | string | - | - | a garment def | yes | The garment dyed. |
+| color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. |
+| values | colour list | - | - | one or more `#RRGGBB`, space separated | yes | The colours to draw from. |
+| shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
+| shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
 
 ### Skeleton file
 
@@ -605,3 +634,15 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
+| `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
+| `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
+| `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
+| `<figure> has one <wardrobe> at most` | Two wardrobes. |
+| `<dye garment="%s">: 'shadeFactor' is from 0 to 1` | A factor that could take a colour out of range. |
+| `<dye garment="%s">: 'shade' is another colour than 'color'` | The shade names the dyed colour itself. |
+| `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |
+| `<start outfit="%s">: 'weight' is above 0` | A weight of 0 or less. |
+| `<dye garment="%s">: '%s' is not #RRGGBB` | A value that is no colour. |
+| `<dye garment="%s"> has 'values', one colour or more` | A dye with nothing to draw from. |
+| `<dye garment="%s">: it is no garment def` | The dye's garment is not a garment. |
+| `<dye garment="%s">: %s has no colour named '%s'` | Its `color` or `shade` is not one of the garment's colours. |

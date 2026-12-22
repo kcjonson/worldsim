@@ -17,6 +17,8 @@ namespace assets {
 
 		// An edge at or above this elevation is a bald one: no cover.
 		constexpr float kBaldEdge = 89.5F;
+		// A helmet's ridge comes over the crown and down the back of the head in steps of this many degrees.
+		constexpr float kRidgeStep = 15.0F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -94,7 +96,8 @@ namespace assets {
 		const auto			  draws = [&](float lod) { return drawnAt(lod, args.pixelsPerMeter); };
 
 		FigureHead head;
-		head.radii = args.body.headRadii;
+		const HeadHelmet* helmet = args.helmet;
+		head.radii = args.body.headRadii * (helmet != nullptr ? helmet->scale : 1.0F);
 		head.skin = skin;
 
 		// Where a face or edge point is painted: slid up the head while he faces the viewer (the lift).
@@ -132,7 +135,9 @@ namespace assets {
 		// The fringe: an edge across the forehead is raised clear of the brows while he faces the viewer, and lowered
 		// from behind, where a ball-shaped head would show forehead over the crown.
 		const auto edgeAt = [&](float bearing) {
-			const float low = style != nullptr && style->edge.has_value() ? edgeLow(args.figure.hair.edges[*style->edge], bearing) : 90.0F;
+			const float low = helmet != nullptr										? edgeLow(*helmet->edge, bearing)
+							  : style != nullptr && style->edge.has_value() ? edgeLow(args.figure.hair.edges[*style->edge], bearing)
+																			: 90.0F;
 			if (low >= kBaldEdge) {
 				return low;
 			}
@@ -215,8 +220,9 @@ namespace assets {
 			}
 		}
 
-		if (style != nullptr && style->edge.has_value() && draws(style->coverLod)) {
-			if (style->shadow && draws(style->shadowLod)) {
+		const bool hairCover = helmet == nullptr && style != nullptr && style->edge.has_value() && draws(style->coverLod);
+		if (helmet != nullptr || hairCover) {
+			if (hairCover && style->shadow && draws(style->shadowLod)) {
 				std::vector<glm::vec3> shadow;
 				for (float bearing = -84.0F; bearing <= 84.0F; bearing += 6.0F) {
 					if (edgeAt(bearing) < 89.0F) {
@@ -241,7 +247,7 @@ namespace assets {
 			}
 			HeadPaint cover;
 			cover.kind = HeadPaintKind::Quads;
-			cover.color = hair;
+			cover.color = helmet != nullptr ? helmet->color : hair;
 			const auto toward = [&](glm::vec3 bottom, int row) {
 				return glm::normalize(glm::mix(bottom, pole, static_cast<float>(row) / static_cast<float>(args.coverRows)));
 			};
@@ -258,8 +264,34 @@ namespace assets {
 			}
 			head.paint.push_back(std::move(cover));
 
+			if (helmet != nullptr) {
+				// A helmet's lines (section 4.7), sized by its garment: the ridge over its crown to the nape, the rim
+				// along its edge with a trim line on it, and the bar down over the nose.
+				const GarmentCoverDef& marks = *helmet->marks;
+				const glm::vec3		   brow = at(0.0F, edgeAt(0.0F));
+				if (helmet->ridge) {
+					std::vector<glm::vec3> ridge;
+					for (int step = 0; step <= 4; ++step) {
+						ridge.push_back(glm::normalize(glm::mix(brow, pole, static_cast<float>(step) / 4.0F)));
+					}
+					for (float elevation = 90.0F - kRidgeStep; elevation > marks.ridgeTo; elevation -= kRidgeStep) {
+						ridge.push_back(headDirection(180.0F, elevation));
+					}
+					ridge.push_back(headDirection(180.0F, marks.ridgeTo));
+					line(std::move(ridge), shaded(helmet->color, marks.ridgeTone), marks.ridgeWidth);
+				}
+				if (helmet->edgeLine) {
+					line(bottoms, rim, marks.edgeLineWidth);
+					line(bottoms, helmet->trim, marks.edgeLineTrimWidth);
+				}
+				if (helmet->nasal) {
+					const std::vector<glm::vec3> bar = {brow, at(0.0F, edgeAt(0.0F) - marks.nasalDrop / 2.0F), at(0.0F, edgeAt(0.0F) - marks.nasalDrop)};
+					line(bar, rim, marks.nasalWidth);
+					line(bar, helmet->trim, marks.nasalTrimWidth);
+				}
+			}
 			const cedar::Color hairDark = shaded(hair, 0.6F);
-			if (style->edgeLine && draws(style->edgeLineLod)) {
+			if (hairCover && style->edgeLine && draws(style->edgeLineLod)) {
 				std::vector<glm::vec3> edge;
 				for (size_t column = 0; column < bottoms.size(); ++column) {
 					if (covered[column]) {
@@ -268,7 +300,7 @@ namespace assets {
 				}
 				line(std::move(edge), hairDark, 0.007F);
 			}
-			if (style->marks == HairMarks::Radial && draws(style->marksLod)) {
+			if (hairCover && style->marks == HairMarks::Radial && draws(style->marksLod)) {
 				const glm::vec3 centre = headDirection(180.0F, 70.0F);
 				for (float bearing = -150.0F; bearing <= 180.0F; bearing += 30.0F) {
 					const glm::vec3		   from = at(bearing, edgeAt(bearing));
@@ -279,7 +311,7 @@ namespace assets {
 					line(std::move(strand), hairDark, 0.006F);
 				}
 			}
-			if (style->shine && draws(style->shineLod)) {
+			if (hairCover && style->shine && draws(style->shineLod)) {
 				// The shine stays under the light as the head turns: the light's direction in the head's own frame.
 				const glm::vec3 light = glm::normalize(glm::vec3{-0.3F, -0.22F, 0.93F});
 				const glm::vec3 local =
@@ -295,7 +327,7 @@ namespace assets {
 			}
 		}
 
-		if (style != nullptr && style->ears && face.draws(FaceFeature::Ears, args.pixelsPerMeter)) {
+		if (helmet == nullptr && style != nullptr && style->ears && face.draws(FaceFeature::Ears, args.pixelsPerMeter)) {
 			for (const float bearing : {90.0F, -90.0F}) {
 				head.lumps.push_back({
 					.direction = headDirection(bearing, -4.0F) * 0.97F,
@@ -319,7 +351,8 @@ namespace assets {
 		}
 		if (style != nullptr) {
 			for (const HairMassDef& mass : style->masses) {
-				if (draws(mass.lod)) {
+				// A mass above a helmet's edge is under it.
+				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = mass.radii * headScale,

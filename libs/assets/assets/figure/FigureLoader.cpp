@@ -1054,6 +1054,19 @@ namespace assets {
 			return decal;
 		}
 
+		/// The decals written inside `parent`, each tagged the larger of its own lod and `parentLod`.
+		std::vector<GarmentDecalDef> readDecals(pugi::xml_node parent, const GarmentDef& garment, float parentLod, Problems& problems) {
+			std::vector<GarmentDecalDef> decals;
+			for (const pugi::xml_node node : parent.children()) {
+				const std::string_view element = node.name();
+				if (element == "line" || element == "patch" || element == "ring") {
+					decals.push_back(readDecal(node, garment, problems));
+					decals.back().lod = std::max(decals.back().lod, parentLod);
+				}
+			}
+			return decals;
+		}
+
 		std::vector<GarmentColorDef> readColors(pugi::xml_node parent, Problems& problems) {
 			std::vector<GarmentColorDef> colors;
 			for (const pugi::xml_node node : parent.children("color")) {
@@ -1203,12 +1216,63 @@ namespace assets {
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);
-				outfit.wears.push_back({.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, problems)});
+				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, problems)};
+				if (std::ranges::any_of(outfit.wears, [&](const OutfitWearDef& earlier) { return earlier.garment == wear.garment; })) {
+					problems.add(describe(outfitNode) + " wears " + wear.garment + " twice");
+				}
+				outfit.wears.push_back(std::move(wear));
 			}
 			if (figure->outfit(outfit.name) != nullptr) {
 				problems.add(describe(outfitNode) + " is named twice");
 			}
 			figure->outfits.push_back(std::move(outfit));
+		}
+		problems.field = "wardrobe";
+		const auto wardrobes = defNode.children("wardrobe");
+		if (std::distance(wardrobes.begin(), wardrobes.end()) > 1) {
+			problems.add("<figure> has one <wardrobe> at most");
+		}
+		if (const pugi::xml_node wardrobe = defNode.child("wardrobe")) {
+			checkAttributes(wardrobe, {}, problems);
+			checkChildren(wardrobe, {"start", "dye"}, problems);
+			for (const pugi::xml_node node : wardrobe.children("start")) {
+				checkAttributes(node, {"outfit", "weight"}, problems);
+				WardrobeStartDef start{.outfit = text(node, "outfit", problems), .weight = number(node, "weight", 1.0F, problems)};
+				if (figure->outfit(start.outfit) == nullptr) {
+					problems.add("<start outfit=\"" + start.outfit + "\"> is none of the figure's outfits");
+				}
+				if (!(start.weight > 0.0F)) {
+					problems.add("<start outfit=\"" + start.outfit + "\">: 'weight' is above 0");
+				}
+				figure->wardrobe.starts.push_back(std::move(start));
+			}
+			for (const pugi::xml_node node : wardrobe.children("dye")) {
+				checkAttributes(node, {"garment", "color", "shade", "shadeFactor", "values"}, problems);
+				WardrobeDyeDef dye{
+					.garment = text(node, "garment", problems),
+					.color = text(node, "color", problems),
+					.shade = node.attribute("shade").as_string(),
+					.shadeFactor = number(node, "shadeFactor", 1.0F, problems),
+					.values = {},
+				};
+				for (const std::string& value : splitNames(node.attribute("values").as_string())) {
+					const std::optional<cedar::Color> parsed = parseRgbHexColor(value);
+					if (!parsed.has_value()) {
+						problems.add("<dye garment=\"" + dye.garment + "\">: '" + value + "' is not #RRGGBB");
+					}
+					dye.values.push_back(parsed.value_or(cedar::Color{}));
+				}
+				if (dye.shadeFactor < 0.0F || dye.shadeFactor > 1.0F) {
+					problems.add("<dye garment=\"" + dye.garment + "\">: 'shadeFactor' is from 0 to 1");
+				}
+				if (!dye.shade.empty() && dye.shade == dye.color) {
+					problems.add("<dye garment=\"" + dye.garment + "\">: 'shade' is another colour than 'color'");
+				}
+				if (dye.values.empty()) {
+					problems.add("<dye garment=\"" + dye.garment + "\"> has 'values', one colour or more");
+				}
+				figure->wardrobe.dyes.push_back(std::move(dye));
+			}
 		}
 		return problems.count == 0 ? figure : nullptr;
 	}
@@ -1222,7 +1286,7 @@ namespace assets {
 		}
 		auto garment = std::make_shared<GarmentDef>();
 		checkAttributes(garmentNode, {"fits"}, problems);
-		checkChildren(garmentNode, {"color", "piece"}, problems);
+		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		garment->colors = readColors(garmentNode, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
@@ -1260,17 +1324,175 @@ namespace assets {
 				problems.add(where + ": 'over' is -1, 0, or 1");
 			}
 			piece.over = over.value_or(0);
-			for (const pugi::xml_node decalNode : pieceNode.children()) {
-				const std::string_view element = decalNode.name();
-				if (element == "line" || element == "patch" || element == "ring") {
-					piece.decals.push_back(readDecal(decalNode, *garment, problems));
-					piece.decals.back().lod = std::max(piece.decals.back().lod, piece.lod);
-				}
-			}
+			piece.decals = readDecals(pieceNode, *garment, piece.lod, problems);
 			garment->pieces.push_back(std::move(piece));
 		}
-		if (garment->pieces.empty()) {
-			problems.add("<garment> has at least one <piece>");
+		// A colour an element names, or the garment's `fallback` colour when it names none, or main without that.
+		const auto colorNamed = [&](pugi::xml_node node, const char* attribute, const char* fallback) -> size_t {
+			const pugi::xml_attribute written = node.attribute(attribute);
+			if (!written) {
+				return garment->colorIndex(fallback).value_or(0);
+			}
+			const std::optional<size_t> index = garment->colorIndex(written.value());
+			if (!index.has_value()) {
+				problems.add(describe(node) + ": '" + written.value() + "' is none of the garment's colours");
+			}
+			return index.value_or(0);
+		};
+		const auto stretch = [&](pugi::xml_node node, float& from, float& to) {
+			from = number(node, "from", std::nullopt, problems);
+			to = number(node, "to", std::nullopt, problems);
+			if (from < 0.0F || to > 1.0F || from >= to) {
+				problems.add(describe(node) + " runs from a fraction to a larger one, both 0 to 1");
+			}
+		};
+		for (const pugi::xml_node node : garmentNode.children("hang")) {
+			GarmentHangDef hang;
+			checkAttributes(node, {"from", "hem", "standOff", "flare", "color", "lod"}, problems);
+			checkChildren(node, {"line", "patch", "ring"}, problems);
+			hang.from = text(node, "from", problems);
+			hang.hem = number(node, "hem", std::nullopt, problems);
+			hang.standOff = number(node, "standOff", std::nullopt, problems);
+			hang.flare = number(node, "flare", 1.0F, problems);
+			if (!(hang.hem > 0.0F) || hang.hem > 2.0F || hang.standOff < 0.0F || hang.flare < 1.0F) {
+				problems.add("<hang> has a hem above 0 and no more than 2, a standOff of 0 or more, and a flare of 1 or more");
+			}
+			hang.color = colorNamed(node, "color", "main");
+			hang.lod = lodTag(node, "lod", problems);
+			hang.decals = readDecals(node, *garment, hang.lod, problems);
+			garment->hangs.push_back(std::move(hang));
+		}
+		for (const pugi::xml_node node : garmentNode.children("cap")) {
+			GarmentCapDef cap;
+			checkAttributes(node, {"bone", "radii", "shift", "color", "lod"}, problems);
+			checkChildren(node, {}, problems);
+			cap.bone = text(node, "bone", problems);
+			const std::vector<float> radii = numbers(node, "radii", 3, problems);
+			cap.radii = {radii[0], radii[1], radii[2]};
+			if (node.attribute("shift")) {
+				const std::vector<float> shift = numbers(node, "shift", 3, problems);
+				cap.shift = {shift[0], shift[1], shift[2]};
+			}
+			if (!(cap.radii.x > 0.0F && cap.radii.y > 0.0F && cap.radii.z > 0.0F)) {
+				problems.add("<cap bone=\"" + cap.bone + "\">: 'radii' are above 0");
+			}
+			cap.color = colorNamed(node, "color", "main");
+			cap.lod = lodTag(node, "lod", problems);
+			garment->caps.push_back(std::move(cap));
+		}
+		for (const pugi::xml_node node : garmentNode.children("pack")) {
+			GarmentPackDef pack;
+			checkAttributes(node, {"bone", "from", "to", "halfWidth", "halfDepth", "squareness", "capTone", "color", "trim", "lod", "trimLod"}, problems);
+			checkChildren(node, {"ring", "backLine"}, problems);
+			pack.bone = text(node, "bone", problems);
+			stretch(node, pack.from, pack.to);
+			pack.halfWidth = number(node, "halfWidth", std::nullopt, problems);
+			pack.halfDepth = number(node, "halfDepth", std::nullopt, problems);
+			if (!(pack.halfWidth > 0.0F && pack.halfDepth > 0.0F)) {
+				problems.add("<pack bone=\"" + pack.bone + "\">: 'halfWidth' and 'halfDepth' are above 0");
+			}
+			pack.color = colorNamed(node, "color", "main");
+			pack.trim = colorNamed(node, "trim", "trim");
+			pack.lod = lodTag(node, "lod", problems);
+			pack.trimLod = std::max(pack.lod, lodTag(node, "trimLod", problems));
+			pack.squareness = number(node, "squareness", std::nullopt, problems);
+			pack.capTone = number(node, "capTone", std::nullopt, problems);
+			if (pack.squareness < 2.0F || pack.squareness > 8.0F || !(pack.capTone > 0.0F) || pack.capTone > 2.0F) {
+				problems.add("<pack bone=\"" + pack.bone + "\">: 'squareness' is from 2 to 8 and 'capTone' above 0 and at most 2");
+			}
+			if (const pugi::xml_node ring = node.child("ring")) {
+				checkAttributes(ring, {"at", "width"}, problems);
+				pack.ring = true;
+				pack.ringAt = number(ring, "at", std::nullopt, problems);
+				pack.ringWidth = number(ring, "width", std::nullopt, problems);
+				if (pack.ringAt < 0.0F || pack.ringAt > 1.0F || !(pack.ringWidth > 0.0F)) {
+					problems.add("<pack bone=\"" + pack.bone + "\">: <ring> has 'at' from 0 to 1 and a 'width' above 0");
+				}
+			}
+			if (const pugi::xml_node backLine = node.child("backLine")) {
+				checkAttributes(backLine, {"from", "to", "width"}, problems);
+				pack.backLine = true;
+				pack.backLineFrom = number(backLine, "from", std::nullopt, problems);
+				pack.backLineTo = number(backLine, "to", std::nullopt, problems);
+				pack.backLineWidth = number(backLine, "width", std::nullopt, problems);
+				if (pack.backLineFrom < 0.0F || pack.backLineFrom > 1.0F || pack.backLineTo < 0.0F || pack.backLineTo > 1.0F || !(pack.backLineWidth > 0.0F)) {
+					problems.add("<pack bone=\"" + pack.bone + "\">: <backLine> has 'from' and 'to' from 0 to 1 and a 'width' above 0");
+				}
+			}
+			garment->packs.push_back(std::move(pack));
+		}
+		for (const pugi::xml_node node : garmentNode.children("shell")) {
+			GarmentShellDef shell;
+			checkAttributes(node, {"bone", "from", "to", "standOff", "lod"}, problems);
+			checkChildren(node, {"line", "patch", "ring"}, problems);
+			shell.bone = text(node, "bone", problems);
+			stretch(node, shell.from, shell.to);
+			shell.standOff = number(node, "standOff", std::nullopt, problems);
+			if (shell.standOff < 0.0F) {
+				problems.add("<shell bone=\"" + shell.bone + "\">: 'standOff' is 0 or more");
+			}
+			shell.lod = lodTag(node, "lod", problems);
+			shell.decals = readDecals(node, *garment, shell.lod, problems);
+			garment->shells.push_back(std::move(shell));
+		}
+		for (const pugi::xml_node node : garmentNode.children("cover")) {
+			if (garment->cover.has_value()) {
+				problems.add("<garment> has one <cover> at most");
+				break;
+			}
+			GarmentCoverDef cover;
+			checkAttributes(node, {"edge", "scale", "color", "trim", "lod"}, problems);
+			checkChildren(node, {"edgeLine", "ridge", "nasal"}, problems);
+			cover.edge = text(node, "edge", problems);
+			cover.scale = number(node, "scale", 1.0F, problems);
+			if (cover.scale < 1.0F || cover.scale > 1.5F) {
+				problems.add("<cover>: 'scale' is from 1 to 1.5");
+			}
+			cover.color = colorNamed(node, "color", "main");
+			cover.trim = colorNamed(node, "trim", "trim");
+			cover.lod = lodTag(node, "lod", problems);
+			// A mark's widths are above 0; every number of a mark that is written is required.
+			const auto width = [&](pugi::xml_node written, const char* attribute) {
+				const float value = number(written, attribute, std::nullopt, problems);
+				if (!(value > 0.0F)) {
+					problems.add("<cover>: <" + std::string(written.name()) + "> has a '" + attribute + "' above 0");
+				}
+				return value;
+			};
+			if (const pugi::xml_node written = node.child("edgeLine")) {
+				checkAttributes(written, {"lod", "width", "trimWidth"}, problems);
+				cover.edgeLine = true;
+				cover.edgeLineLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.edgeLineWidth = width(written, "width");
+				cover.edgeLineTrimWidth = width(written, "trimWidth");
+			}
+			if (const pugi::xml_node written = node.child("ridge")) {
+				checkAttributes(written, {"lod", "width", "tone", "to"}, problems);
+				cover.ridge = true;
+				cover.ridgeLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.ridgeWidth = width(written, "width");
+				cover.ridgeTone = number(written, "tone", std::nullopt, problems);
+				cover.ridgeTo = number(written, "to", std::nullopt, problems);
+				if (!(cover.ridgeTone > 0.0F) || cover.ridgeTone > 2.0F || cover.ridgeTo < -90.0F || cover.ridgeTo > 75.0F) {
+					problems.add("<cover>: <ridge> has a 'tone' above 0 and at most 2 and a 'to' from -90 to 75");
+				}
+			}
+			if (const pugi::xml_node written = node.child("nasal")) {
+				checkAttributes(written, {"lod", "drop", "width", "trimWidth"}, problems);
+				cover.nasal = true;
+				cover.nasalLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.nasalDrop = number(written, "drop", std::nullopt, problems);
+				cover.nasalWidth = width(written, "width");
+				cover.nasalTrimWidth = width(written, "trimWidth");
+				if (!(cover.nasalDrop > 0.0F) || cover.nasalDrop > 90.0F) {
+					problems.add("<cover>: <nasal> has a 'drop' above 0 and at most 90");
+				}
+			}
+			garment->cover = std::move(cover);
+		}
+		if (garment->pieces.empty() && garment->hangs.empty() && garment->caps.empty() && garment->packs.empty() && garment->shells.empty() &&
+			!garment->cover.has_value()) {
+			problems.add("<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>");
 		}
 		return problems.count == 0 ? garment : nullptr;
 	}
@@ -1294,10 +1516,37 @@ namespace assets {
 				report.add(Severity::Error, def->defName, "garment", "it fits '" + def->garment->fits + "', which is no figure def");
 				continue;
 			}
-			for (const GarmentPieceDef& piece : def->garment->pieces) {
-				if (!wearer->second.figure->skeleton.boneIndex(piece.bone).has_value()) {
-					report.add(Severity::Error, def->defName, "garment", "<piece bone=\"" + piece.bone + "\">: " + def->garment->fits + "'s skeleton has no such bone");
+			const FigureDef&   figure = *wearer->second.figure;
+			const SkeletonDef& skeleton = figure.skeleton;
+			const auto		   problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "garment", message); };
+			const auto		   bone = [&](const char* element, const std::string& name) {
+				if (!skeleton.boneIndex(name).has_value()) {
+					problem(std::string("<") + element + " bone=\"" + name + "\">: " + def->garment->fits + "'s skeleton has no such bone");
 				}
+			};
+			for (const GarmentPieceDef& piece : def->garment->pieces) {
+				bone("piece", piece.bone);
+			}
+			for (const GarmentShellDef& shell : def->garment->shells) {
+				bone("shell", shell.bone);
+			}
+			for (const GarmentCapDef& cap : def->garment->caps) {
+				bone("cap", cap.bone);
+			}
+			for (const GarmentPackDef& pack : def->garment->packs) {
+				if (pack.bone != skeleton.spineBone) {
+					problem("<pack bone=\"" + pack.bone + "\">: a pack is worn on " + def->garment->fits + "'s spine bone, " + skeleton.spineBone);
+				}
+			}
+			for (const GarmentHangDef& hang : def->garment->hangs) {
+				const bool mounted = std::ranges::any_of(skeleton.limbs, [&](const SkeletonLimbDef& limb) { return limb.mount == skeleton.rootJoint; });
+				if (hang.from != skeleton.rootJoint || !mounted) {
+					problem("<hang from=\"" + hang.from + "\">: a hang is from " + def->garment->fits + "'s root joint, " + skeleton.rootJoint + ", over the limbs mounted there");
+				}
+			}
+			if (def->garment->cover.has_value() &&
+				std::ranges::none_of(figure.hair.edges, [&](const HairEdgeDef& edge) { return edge.name == def->garment->cover->edge; })) {
+				problem("<cover edge=\"" + def->garment->cover->edge + "\">: " + def->garment->fits + "'s hair has no such edge");
 			}
 		}
 		for (const AssetDefinition* def : ordered) {
@@ -1305,8 +1554,23 @@ namespace assets {
 				continue;
 			}
 			for (const OutfitDef& outfit : def->figure->outfits) {
+				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
+				// One hang and one pack an outfit: two would be sized alike from the same body and tie in the part order.
+				size_t hangs = 0;
+				size_t packs = 0;
 				for (const OutfitWearDef& wear : outfit.wears) {
-					const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
+					if (const auto worn = definitions.find(wear.garment); worn != definitions.end() && worn->second.garment != nullptr) {
+						hangs += worn->second.garment->hangs.size();
+						packs += worn->second.garment->packs.size();
+					}
+				}
+				if (hangs > 1) {
+					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <hang>");
+				}
+				if (packs > 1) {
+					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <pack>");
+				}
+				for (const OutfitWearDef& wear : outfit.wears) {
 					const auto		  worn = definitions.find(wear.garment);
 					if (worn == definitions.end() || worn->second.garment == nullptr) {
 						report.add(Severity::Error, def->defName, "outfit", where + "'" + wear.garment + "' is no garment def");
@@ -1319,6 +1583,19 @@ namespace assets {
 						if (!worn->second.garment->colorIndex(override.name).has_value()) {
 							report.add(Severity::Error, def->defName, "outfit", where + wear.garment + " has no colour named '" + override.name + "'");
 						}
+					}
+				}
+			}
+			for (const WardrobeDyeDef& dye : def->figure->wardrobe.dyes) {
+				const std::string where = "<dye garment=\"" + dye.garment + "\">: ";
+				const auto		  dyed = definitions.find(dye.garment);
+				if (dyed == definitions.end() || dyed->second.garment == nullptr) {
+					report.add(Severity::Error, def->defName, "wardrobe", where + "it is no garment def");
+					continue;
+				}
+				for (const std::string& name : {dye.color, dye.shade}) {
+					if (!name.empty() && !dyed->second.garment->colorIndex(name).has_value()) {
+						report.add(Severity::Error, def->defName, "wardrobe", where + dye.garment + " has no colour named '" + name + "'");
 					}
 				}
 			}

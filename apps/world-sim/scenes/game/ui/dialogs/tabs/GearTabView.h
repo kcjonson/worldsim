@@ -1,7 +1,7 @@
 #pragma once
 
-// GearTabView - the dossier's Gear tab, after the prototype's Gear panel: a three-column paperdoll (worn
-// slots, the body silhouette, back, belt and hand slots), the Field Pack (a cargo meter over its stacks),
+// GearTabView - the dossier's Gear tab, after the prototype's Gear panel: a three-column paperdoll (what is
+// worn, the body silhouette, back, belt and hand slots), the Field Pack (a cargo meter over its stacks),
 // the Tool Belt's two quick-draw slots, and the total carry load. Built once on mount; update() sets the
 // kept children.
 
@@ -30,6 +30,9 @@ namespace world_sim {
 	};
 
 	struct GearData {
+		// What is worn, by each garment's label, outermost first.
+		std::vector<std::string> worn;
+
 		// Hands. A two-hand item mirrors across both hands in the Inventory; the model collapses that
 		// mirror into bothHands and leftHand, counted once.
 		std::optional<GearItem> leftHand;
@@ -68,6 +71,11 @@ namespace world_sim {
 
 	  private:
 		static constexpr size_t kPackRowPool = 7; // stack rows shown before "+N more"
+		static constexpr size_t kWornRowPool = 8; // garments shown before "+N more"
+
+		std::array<sitka::Ref<GearTextRow>, kWornRowPool> wornRows;
+		sitka::Ref<GearTextRow>							  wornMoreRow;
+		sitka::Ref<GearTextRow>							  wornEmptyRow;
 
 		sitka::Ref<GearSlotBox> bothHandsBox;
 		sitka::Ref<GearSlotBox> leftHandBox;
