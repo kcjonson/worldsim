@@ -96,7 +96,6 @@ TEST(PlanetClock, LandingSnapsToTheNearestSunrise) {
     EXPECT_NEAR(sun.elevationRadians, diskTopThreshold(orbit, sun), 1e-6);
     const PlanetTime later{start.planetTimeOrigin.startOrbitFraction, 60.0};
     EXPECT_GT(sunAt(orbit, later, landing).elevationRadians, sun.elevationRadians);
-    EXPECT_EQ(start.timeZoneLongitudeDegrees, -73.0);
 
     // The sunrise nextSunEvent finds nearest the slider's instant is where the clock starts.
     const double day = orbit.solarDaySeconds;
@@ -107,7 +106,7 @@ TEST(PlanetClock, LandingSnapsToTheNearestSunrise) {
     const double nearest = std::fabs(precedingOffset) < std::fabs(*following) ? precedingOffset : *following;
     EXPECT_NEAR(movedSeconds, nearest, 1e-3);
 
-    // The clock is the zone's mean time: midway between sunrise and sunset it reads noon, give or take
+    // The clock is the site's mean time: midway between sunrise and sunset it reads noon, give or take
     // the equation of time.
     const std::optional<double> sunset = nextSunEvent(orbit, start.planetTimeOrigin, day, landing, SunEventKind::Sunset);
     ASSERT_TRUE(sunset);
