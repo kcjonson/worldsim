@@ -1622,6 +1622,9 @@ namespace assets {
 			GeneratedAsset tmp;
 			std::string	   scriptError;
 			if (!generateAsset(name, 0, tmp, {}, &scriptError)) {
+				if (scriptMissing(def)) {
+					continue; // AssetValidator reports it
+				}
 				m_validationReport.add(Severity::Error, name, "generator", "its generator failed: " + scriptError, def.scriptPath);
 				continue;
 			}
@@ -2398,6 +2401,7 @@ namespace assets {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
 			bool			 mature = false;
+			size_t			 defIndex = 0; // among the defs with jobs
 			BuiltTemplate	 built;
 		};
 		// A name parsed twice (two files defining one def) is prewarmed once.
@@ -2406,6 +2410,7 @@ namespace assets {
 		names.erase(std::unique(names.begin(), names.end()), names.end());
 
 		std::vector<Job> jobs;
+		size_t			 defCount = 0;
 		for (const std::string& name : names) {
 			const auto found = definitions.find(name);
 			if (found == definitions.end()) {
@@ -2415,11 +2420,12 @@ namespace assets {
 			if (def.ageClasses.empty() || def.assetType != AssetType::Procedural) {
 				continue;
 			}
+			const size_t defIndex = defCount++;
 			const TreeTraits mature = matureTraits(def);
 			for (size_t a = 0; a < def.ageClasses.size(); ++a) {
 				for (uint16_t v = 0; v < def.ageClasses[a].variants; ++v) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
-					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature});
+					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature, .defIndex = defIndex});
 				}
 			}
 		}
@@ -2441,13 +2447,29 @@ namespace assets {
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
+		// A def's first failing job is the one reported, and the jobs after it are left unbuilt: a script that runs away would
+		// in every variant. One before it is always built, so which job is first doesn't follow the threads.
+		std::vector<std::atomic<size_t>> firstFailing(defCount);
+		for (std::atomic<size_t>& failing : firstFailing) {
+			failing.store(jobs.size());
+		}
 		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 			for (size_t i = first; i < last; ++i) {
+				std::atomic<size_t>& failing = firstFailing[jobs[i].defIndex];
+				if (i > failing.load()) {
+					continue;
+				}
 				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
+				if (!jobs[i].built.error.empty()) {
+					size_t earliest = failing.load();
+					while (i < earliest && !failing.compare_exchange_weak(earliest, i)) {
+					}
+				}
 			}
 		});
-		for (Job& job : jobs) {
-			if (!job.built.error.empty()) {
+		for (size_t i = 0; i < jobs.size(); ++i) {
+			Job& job = jobs[i];
+			if (i == firstFailing[job.defIndex].load() && !scriptMissing(*job.def)) { // AssetValidator reports a missing one
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
 			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
@@ -3015,6 +3037,11 @@ namespace assets {
 		return resolveScript(def.scriptPath, def.baseFolder);
 	}
 
+	bool AssetRegistry::scriptMissing(const AssetDefinition& def) const {
+		std::error_code ignored;
+		return def.isLuaGenerator() && !std::filesystem::exists(resolveScriptPath(def), ignored);
+	}
+
 	std::filesystem::path AssetRegistry::resolveScript(const std::string& written, const std::filesystem::path& folder) const {
 		const std::string kSharedPrefix = "@shared/";
 		if (written.compare(0, kSharedPrefix.size(), kSharedPrefix) != 0) {
@@ -3041,19 +3068,23 @@ namespace assets {
 		std::optional<uint8_t> level,
 		std::string_view	   mark
 	) {
+		const auto refuse = [&defName, error](std::string reason) {
+			LOG_ERROR(Engine, "Can't generate %s: %s", defName.c_str(), reason.c_str());
+			if (error != nullptr) {
+				*error = std::move(reason);
+			}
+			return false;
+		};
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {
-			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
-			return false;
+			return refuse("no def has the name");
 		}
 
 		if (def->assetType != AssetType::Procedural) {
-			LOG_ERROR(Engine, "Asset %s is not procedural", defName.c_str());
-			return false;
+			return refuse("it is not procedural");
 		}
 		if (!def->ageClasses.empty() && traits.ageClass >= def->ageClasses.size()) {
-			LOG_ERROR(Engine, "Asset %s has no age class %u", defName.c_str(), static_cast<unsigned>(traits.ageClass));
-			return false;
+			return refuse("it has no age class " + std::to_string(traits.ageClass));
 		}
 
 		// Set up generation context
@@ -3069,8 +3100,7 @@ namespace assets {
 		if (!def->detailLevels.empty()) {
 			const uint8_t built = level.value_or(referenceDetailLevel(def->detailLevels));
 			if (built >= def->detailLevels.size()) {
-				LOG_ERROR(Engine, "Asset %s has no detail level %u", defName.c_str(), static_cast<unsigned>(built));
-				return false;
+				return refuse("it has no detail level " + std::to_string(built));
 			}
 			ctx.detailPxPerMeter = def->detailLevels[built];
 		}
@@ -3084,7 +3114,7 @@ namespace assets {
 			try {
 				const std::string resolvedScriptPath = resolveScriptPath(*def).string();
 				if (resolvedScriptPath.empty()) {
-					return false;
+					return refuse(def->scriptPath + " is a shared script, and no shared scripts folder is set");
 				}
 				LOG_DEBUG(Engine, "Resolved script: %s -> %s", def->scriptPath.c_str(), resolvedScriptPath.c_str());
 
@@ -3095,22 +3125,20 @@ namespace assets {
 				}
 				return generated;
 			} catch (const std::exception& e) {
-				LOG_ERROR(Engine, "LuaGenerator error for '%s': %s", def->scriptPath.c_str(), e.what());
-				if (error != nullptr) {
-					*error = e.what();
-				}
-				return false;
+				return refuse(e.what());
 			}
 		}
 
+		if (def->generatorName.empty()) {
+			return refuse("it has no <generator> with a <scriptPath> or a <name>");
+		}
 		// Create C++ generator from registry
 		auto generator = GeneratorRegistry::Get().create(def->generatorName.c_str());
 		if (!generator) {
-			LOG_ERROR(Engine, "Generator not found: %s", def->generatorName.c_str());
-			return false;
+			return refuse("no generator is named '" + def->generatorName + "'");
 		}
 
-		return generator->generate(ctx, def->params, outAsset);
+		return generator->generate(ctx, def->params, outAsset) || refuse("the generator '" + def->generatorName + "' failed");
 	}
 
 	bool AssetRegistry::buildPaths(const std::string& defName, uint32_t seed, TessellatedPaths& outPaths, float maxPixelsPerMeter, std::string_view mark) {

@@ -247,7 +247,7 @@ namespace assets {
 		/// @param traits The variant being generated: Lua sees variantIndex and the age class
 		///        name as ageClass (nil for a def without age classes)
 		/// @return true if generation succeeded
-		/// @param error When given, receives the script error of a failed Lua generation
+		/// @param error When given, receives why a failed generation failed
 		/// @param level The def's detail level to cut for (Lua sees its density as detailPxPerMeter, nil
 		///        for a def without levels); the reference level when left out
 		/// @param mark The kind of mark it is drawn with (Lua sees it as mark, nil when empty)
@@ -333,6 +333,9 @@ namespace assets {
 		/// the shared scripts folder. Empty when the def names no script, or a @shared/ one with no
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
+
+		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder.
+		[[nodiscard]] bool scriptMissing(const AssetDefinition& def) const;
 
 		/// The same for a script path as a def of `folder` writes it.
 		[[nodiscard]] std::filesystem::path resolveScript(const std::string& written, const std::filesystem::path& folder) const;
