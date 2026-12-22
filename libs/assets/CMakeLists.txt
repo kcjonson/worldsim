@@ -1,3 +1,11 @@
+# Lua is C and raises an error with longjmp, which on Windows unwinds the C++ frames it crosses. CMake's /EHsc promises
+# that no extern "C" call unwinds, so at one the compiler may record the wrong objects to destroy: one is leaked, or one
+# never made is destroyed. /EHs makes no such promise. It replaces the flag, since adding /EHs leaves c on and /EHc- warns,
+# and for the whole directory, since the tests compile sol2's inline functions too and the linker keeps one copy of each.
+if(MSVC)
+    string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 add_library(assets
     assets/AttributeConfig.cpp
     assets/AssetBootstrap.cpp
