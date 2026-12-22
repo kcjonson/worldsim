@@ -45,7 +45,7 @@ namespace ecs {
 			orbit->solarDaysPerOrbit == 0.0 ? worldgen::kMorningClockSeconds : 0.25 * orbit->solarDaySeconds;
 		return {
 			.orbit = std::move(orbit),
-			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = clockSecondsAtStart, .timeZoneLongitudeDegrees = 0.0},
+			.clockStart = {.planetTimeOrigin = {}, .clockSecondsAtStart = clockSecondsAtStart},
 			.locator = testPlanetLocator(),
 		};
 	}

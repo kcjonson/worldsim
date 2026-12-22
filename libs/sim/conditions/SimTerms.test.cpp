@@ -68,11 +68,10 @@ namespace {
 		return ecs::testing::repoHuman() / "memory.xml";
 	}
 
-	/// The mover definitions these tests see, each with a non-zero id (id 0 is the registry's "none").
+	/// The mover definitions these tests see.
 	void registerMoverDefinitions() {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.registerSyntheticDefinition("Test_SimTerms_IdZeroReservation", 0);
 		registry.registerSyntheticDefinition("Human", 0);
 		registry.registerSyntheticDefinition("Deer", 0);
 	}
@@ -406,23 +405,51 @@ TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
 	EXPECT_EQ(evaluate("asleep"), Truth::False) << "awake once it ends";
 }
 
-// The test planet lands at 06:00 on the equator at an equinox, so the sun at the colonist's place is up from about 06:00
-// to 18:00.
-TEST_F(SimTermsTest, HourAndNightReadTheSunAtTheColonistsPlace) {
+// The test planet lands at 06:00 on the equator at an equinox, so the sun at the landing is up from about 06:00 to 18:00.
+TEST_F(SimTermsTest, HourReadsThePlanetClockAndNightReadsTheSunAtTheColonistsPlace) {
 	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	const ecs::EntityID nowhere = world.createEntity();
-	EXPECT_EQ(evaluate("hour >= 0", nowhere), Truth::Unknown) << "no position";
+	EXPECT_EQ(evaluate("hour > 5.9 and hour < 6.1", nowhere), Truth::True) << "the clock needs no position";
 	EXPECT_EQ(evaluate("is_night", nowhere), Truth::Unknown);
 
-	EXPECT_EQ(evaluate("hour > 5.9 and hour < 6.1"), Truth::True);
+	const ecs::EntityID farSide = world.createEntity();
+	ecs::setPosition(
+		world, farSide, world::pointAt(world::WorldGrid::active(), ecs::kTestPlanetRadiusMeters, {.latDeg = 0.0, .lonDeg = 170.0})
+	);
+
 	ASSERT_TRUE(time.advanceToClock(12.0 * ecs::kSimulationSecondsPerGameHour));
+	EXPECT_EQ(evaluate("hour > 11.9 and hour < 12.1"), Truth::True);
+	EXPECT_EQ(evaluate("hour > 11.9 and hour < 12.1", farSide), Truth::True);
 	EXPECT_EQ(evaluate("is_night"), Truth::False);
+	EXPECT_EQ(evaluate("is_night", farSide), Truth::True);
 	ASSERT_TRUE(time.advanceToClock(22.5 * ecs::kSimulationSecondsPerGameHour));
 	EXPECT_EQ(evaluate("hour > 22 and hour < 23"), Truth::True);
+	EXPECT_EQ(evaluate("hour > 22 and hour < 23", farSide), Truth::True);
 	EXPECT_EQ(evaluate("is_night"), Truth::True);
+	EXPECT_EQ(evaluate("is_night", farSide), Truth::False);
 	ASSERT_TRUE(time.advanceToClock(3.0 * ecs::kSimulationSecondsPerGameHour));
 	EXPECT_EQ(evaluate("hour > 2.9 and hour < 3.1"), Truth::True) << "the next day";
 	EXPECT_EQ(evaluate("is_night"), Truth::True);
+
+	// A reading a rounding error short of a minute is that minute, to the condition as to the top bar.
+	ASSERT_TRUE(time.advanceToClock(12.0 * ecs::kSimulationSecondsPerGameHour));
+	time.skipTime((10.0 * ecs::kSimulationSecondsPerGameHour) - 1e-7);
+	EXPECT_EQ(time.clockTime().minuteOfDay, 22 * 60);
+	EXPECT_EQ(evaluate("hour >= 22"), Truth::True);
+
+	// A 40-hour day, landed at 10:00, counts past 24.
+	ecs::TimeSystem& longDay =
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(ecs::testPlanetOrbit(40.0 * ecs::kSimulationSecondsPerGameHour)));
+	longDay.skipTime(26.0 * ecs::kSimulationSecondsPerGameHour);
+	EXPECT_EQ(evaluate("hour > 35.9 and hour < 36.1"), Truth::True);
+
+	// Where the sun stands still the hours count up from 06:00 without end.
+	worldgen::PlanetOrbit settled = *ecs::testPlanetOrbit(ecs::kSimulationSecondsPerGameDay);
+	worldgen::applyActualSpin(settled, 1.0, 0.0);
+	ecs::TimeSystem& still =
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(std::make_shared<const worldgen::PlanetOrbit>(settled)));
+	still.skipTime(100.0 * ecs::kSimulationSecondsPerGameHour);
+	EXPECT_EQ(evaluate("hour > 105.9 and hour < 106.1"), Truth::True);
 }
 
 TEST_F(SimTermsTest, NearCountsRememberedThingsWithinTheRadius) {
