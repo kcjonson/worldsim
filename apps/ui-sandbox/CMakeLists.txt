@@ -6,7 +6,6 @@ add_executable(ui-sandbox
     scenes/HandleScene.cpp
     scenes/VectorPerfScene.cpp
     scenes/GrassScene.cpp
-    scenes/TreeScene.cpp
     scenes/SvgScene.cpp
     scenes/PlanetScene.cpp
     scenes/GalleryScene.cpp

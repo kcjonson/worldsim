@@ -20,7 +20,6 @@ namespace ui_sandbox {
 	X(Grass)         \
 	X(VectorPerf)    \
 	X(Svg)           \
-	X(Tree)          \
 	X(Planet)        \
 	X(Gallery)       \
 	X(GalleryDialog) \

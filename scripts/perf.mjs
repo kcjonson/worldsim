@@ -542,33 +542,46 @@ function benchTargets(text) {
 	return targets;
 }
 
+// A benchmark that errored fails the command, after everything else it measured has been written and reported
+function failOnBenchErrors(errors) {
+	if (errors.length === 0) return;
+	progress(`benchmarks errored: ${[...new Set(errors.map((entry) => entry.name))].join(', ')}`);
+	process.exitCode = 1;
+}
+
 // A session's own --exe run repeats as the nightly does, by the target its file name carries
 const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')] ?? { repetitions: 1 };
 
 async function bench(options) {
-	// A session's own run: one executable it built, timed where it stands
 	if (options.filter === true) fail('--filter needs a benchmark filter, such as BM_RealChunksGround');
 	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
-	if (typeof options.exe === 'string') {
-		const exe = path.resolve(options.exe);
-		const target = benchTargetOf(options.exe);
-		// A target timed for changes under assets/ is one whose benchmarks read them
-		const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
-		if (refusal !== null) fail(refusal);
-		const filter = typeof options.filter === 'string' ? options.filter : target.filter;
-		const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
-		const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
-		const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
-		fs.mkdirSync(path.dirname(out), { recursive: true });
-		fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
-		if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
-		return { file: out, void: result.void, voidReasons: result.voidReasons };
-	}
+	const result = typeof options.exe === 'string' ? await benchExe(options) : await benchRefs(options);
+	failOnBenchErrors(result.errors);
+	return result;
+}
 
+// A session's own run: one executable it built, timed where it stands
+async function benchExe(options) {
+	const exe = path.resolve(options.exe);
+	const target = benchTargetOf(options.exe);
+	// A target timed for changes under assets/ is one whose benchmarks read them
+	const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
+	if (refusal !== null) fail(refusal);
+	const filter = typeof options.filter === 'string' ? options.filter : target.filter;
+	const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
+	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
+	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
+	fs.mkdirSync(path.dirname(out), { recursive: true });
+	fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
+	if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
+	return { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors };
+}
+
+async function benchRefs(options) {
 	const run = nightRun(options, 'bench');
 	if (typeof options.targets !== 'string') fail('bench needs --targets <target>[,<target>...] or --exe <path>');
 	const targets = benchTargets(options.targets);
-	const result = { night: run.night, targets, runs: run.runs, refs: {}, taken: [], buildFailed: [], stopped: null };
+	const result = { night: run.night, targets, runs: run.runs, refs: {}, taken: [], buildFailed: [], stopped: null, errors: [] };
 
 	// Only a target that reads a planet can make a SHA bake one; the others are handed the shared one, unread
 	const readsPlanet = targets.some((target) => kBenchTargets[target].readsPlanet);
@@ -581,6 +594,7 @@ async function bench(options) {
 		built, items: targets, key: 'target', folder: 'bench',
 		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
+	result.errors = result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : []));
 	return result;
 }
 
@@ -661,12 +675,13 @@ function compare(options) {
 			result.verdict = 'inconclusive';
 			result.incomplete = incomplete;
 		}
-		const summary = { verdict: result.verdict, found: result.found, baseVoid: result.baseVoid, tipVoid: result.tipVoid, incomplete };
+		const summary = { verdict: result.verdict, found: result.found, reason: result.reason, baseVoid: result.baseVoid, tipVoid: result.tipVoid, incomplete };
 		if (kind === 'bench') {
 			markdown.push(benchToMarkdown(name, result));
 			into[name] = {
 				...summary,
 				skipped: result.skipped,
+				errors: result.errors,
 				moved: result.cells
 					.filter((cell) => cell.regressed || cell.improved)
 					.map((cell) => ({ benchmark: cell.benchmark, baseMs: cell.base, tipMs: cell.tip, share: cell.share, noiseMs: cell.noise, major: cell.major, improved: cell.improved })),
@@ -686,6 +701,7 @@ function compare(options) {
 	if (mdPath) fs.writeFileSync(mdPath, `${markdown.join('\n\n')}\n`);
 	else console.error(markdown.join('\n\n'));
 	const verdict = worstVerdict([...Object.values(views), ...Object.values(benchmarks)].map((entry) => entry.verdict));
+	failOnBenchErrors(Object.values(benchmarks).flatMap((entry) => entry.errors ?? []));
 	return { verdict, markdown: mdPath, views, benchmarks };
 }
 

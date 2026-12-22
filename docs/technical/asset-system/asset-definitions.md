@@ -106,7 +106,7 @@ assets/world/flora/OakTree/
 
   <generator>
     <!-- Path relative to asset folder -->
-    <script>generate.lua</script>
+    <scriptPath>generate.lua</scriptPath>
     <params>
       <trunkHeightRange>1.2,1.5</trunkHeightRange>
       <trunkWidthRange>0.15,0.2</trunkWidthRange>

@@ -157,7 +157,7 @@ Each asset folder MUST contain exactly one XML file matching the folder name. Th
 
   <!-- Paths are RELATIVE to this asset folder -->
   <generator>
-    <script>generate.lua</script>           <!-- ./generate.lua -->
+    <scriptPath>generate.lua</scriptPath>           <!-- ./generate.lua -->
     <params>
       <trunkHeight>1.2</trunkHeight>
       <canopyRadius>0.6</canopyRadius>
@@ -223,7 +223,7 @@ flora/MapleTree/
   <assetType>procedural</assetType>
 
   <generator>
-    <script>generate.lua</script>
+    <scriptPath>generate.lua</scriptPath>
     <params>
       <trunkHeight>1.2</trunkHeight>
       <canopyRadius>0.6</canopyRadius>
@@ -255,7 +255,7 @@ local asset = Asset.new()
 return asset
 ```
 
-> **Note:** The original proposal showed Lua using `require("branch_utils")` to load shared modules. In the implemented system, script selection happens at the XML level with `@shared/` prefix—the Lua script itself doesn't need to know about shared vs local paths.
+> **Note:** Scripts have no `require`. A shared generator is picked in XML with the `@shared/` prefix, and the modules in `assets/shared/scripts/lib/` are already loaded as `lib.<name>` when a script runs.
 
 ### Type 3: Hybrid Assets (SVG + Lua Variation)
 
@@ -278,7 +278,7 @@ flora/BerryBush/
   <baseSvg>bush_base.svg</baseSvg>
 
   <generator>
-    <script>vary.lua</script>
+    <scriptPath>vary.lua</scriptPath>
     <params>
       <berryCount>5,15</berryCount>
       <berrySvg>berry.svg</berrySvg>
@@ -340,16 +340,7 @@ assets/shared/
 
 Shared scripts are referenced using the **`@shared/` prefix** in XML definitions. The C++ AssetRegistry resolves these paths at load time.
 
-> **Implementation Note:** The original proposal called for a "Module Registry" where Lua's `require()` would be extended to resolve shared modules by name (e.g., `require("branch_utils")` finding `shared/scripts/branch_utils.lua`). We implemented a simpler approach instead:
->
-> - **Proposed**: Lua-level module registry with custom `require()` resolver
-> - **Implemented**: XML-level `@shared/` prefix resolved by C++ before Lua execution
->
-> The `@shared/` prefix approach is simpler because:
-> 1. No Lua environment customization needed
-> 2. Path resolution happens in one place (AssetRegistry)
-> 3. XML definitions are explicit about where scripts come from
-> 4. Easier to debug—paths are visible in the definition files
+> Scripts have no `require`; the sandbox removes it. What runs is named in XML, and `@shared/` is resolved in C++ before the script starts. Code that several scripts share lives in `assets/shared/scripts/lib/`, whose files run before each script and fill the `lib` table (`lib.bark`, `lib.color`).
 
 **How it works:**
 1. XML uses `<scriptPath>@shared/deciduous.lua</scriptPath>`
@@ -444,7 +435,6 @@ The original proposal included Lua-level path resolution. This is **not implemen
 
 ```lua
 -- PLANNED (not yet implemented):
-local branch = require("branch_utils")       -- Would find shared module
 local template = loadComponent("leaf_shapes") -- Would find shared SVG
 local oakMesh = getAssetMesh("OakTree")      -- Would get another asset's mesh
 ```
@@ -479,7 +469,7 @@ flora/Tree/
   <AssetDef parent="TreeBase">
     <defName>Flora_TreeMaple</defName>
     <generator>
-      <script>deciduous.lua</script>
+      <scriptPath>deciduous.lua</scriptPath>
       <params>...</params>
     </generator>
   </AssetDef>
@@ -487,7 +477,7 @@ flora/Tree/
   <AssetDef parent="TreeBase">
     <defName>Flora_TreePine</defName>
     <generator>
-      <script>conifer.lua</script>
+      <scriptPath>conifer.lua</scriptPath>
       <params>...</params>
     </generator>
   </AssetDef>
@@ -651,7 +641,7 @@ mods/BiggerTrees/assets/flora/MapleTree/
 3. ⏳ Implement `@` reference resolution for cross-asset references (planned)
 4. ⏳ Add `loadComponent()` API for shared SVG components (planned)
 
-> **Note:** We implemented `@shared/` prefix resolution in C++/XML instead of the originally planned Lua-level `require()` module registry. See the "Implementation Note" in the Shared Resources section for rationale.
+> **Note:** Scripts load nothing themselves: `@shared/` is resolved in C++, and `shared/scripts/lib/` is loaded before each script.
 
 **Phase 3: Validation** ✅ COMPLETE
 1. ✅ All existing assets load correctly
