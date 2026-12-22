@@ -1330,21 +1330,20 @@ namespace world_sim {
 			// The first placement on the screen that keeps off the refusal label; when none does, as in a
 			// screen corner, directly above its plate or below it.
 			cedar::Vec2 firstOffRefusalLabel(std::span<const Placement> placements, cedar::Vec2 judgedSize) const {
-				const auto clear = [&](const FeedbackBox& plate) { return !input.keepClear || !overlaps(plate, *input.keepClear); };
+				if (!input.keepClear) {
+					return firstOnScreen(placements, judgedSize);
+				}
+				const FeedbackBox& refusal = *input.keepClear;
+				const auto		   clear = [&](const FeedbackBox& plate) { return !overlaps(plate, refusal); };
 				if (const std::optional<cedar::Vec2> beside = firstClear(placements, judgedSize, clear)) {
 					return *beside;
 				}
-				if (input.keepClear) {
-					const float			  padding = look.labelPlatePaddingPx;
-					const float			  left = input.keepClear->left + padding;
-					const cedar::Vec2 above{left, input.keepClear->top - judgedSize.y - 2.0F * padding};
-					const cedar::Vec2 below{left, input.keepClear->bottom + 2.0F * padding};
-					const std::array<Placement, 2> stacked{{{above, above}, {below, below}}};
-					if (const std::optional<cedar::Vec2> clearOfIt = firstClear(stacked, judgedSize, clear)) {
-						return *clearOfIt;
-					}
-				}
-				return firstOnScreen(placements, judgedSize);
+				const float		  padding = look.labelPlatePaddingPx;
+				const float		  left = refusal.left + padding;
+				const cedar::Vec2 above{left, refusal.top - judgedSize.y - 2.0F * padding};
+				const cedar::Vec2 below{left, refusal.bottom + 2.0F * padding};
+				const std::array<Placement, 2> stacked{{{above, above}, {below, below}}};
+				return firstClear(stacked, judgedSize, clear).value_or(firstOnScreen(placements, judgedSize));
 			}
 
 			// The segment label: at the segment's middle when a placement there is clear,
@@ -1406,7 +1405,8 @@ namespace world_sim {
 			// pointer sits, as the segment label's end placements are: up right, else up left, else
 			// down left, the first whose plate fits the screen and keeps off the refusal label, else
 			// stacked on that label's plate; never beside the corner down right, where the pointer hangs,
-			// unless only a move inside fits it. Nothing while the two corners span no rectangle.
+			// unless only a move inside fits it or, in the screen's top-left corner, it is stacked below
+			// the reason. Nothing while the two corners span no rectangle.
 			void planSizeLabel() {
 				if (input.sizeLabel.empty() || !isFinite(snappedPoint)) {
 					return;
