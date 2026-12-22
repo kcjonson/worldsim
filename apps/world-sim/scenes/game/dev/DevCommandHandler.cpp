@@ -722,17 +722,18 @@ namespace world_sim {
 			if (rules == nullptr) {
 				return refuse("colonist: the human is no figure, so it takes no " + name);
 			}
-			const assets::BodyRange& range = rules->ranges.*field.range;
-			const std::string		 text = param(cmd, name);
-			const float				 value = std::strtof(text.c_str(), nullptr);
+			const float		  least = rules->ranges.least(rules->ranges.*field.range);
+			const float		  most = rules->ranges.most(rules->ranges.*field.range);
+			const std::string text = param(cmd, name);
+			const float		  value = std::strtof(text.c_str(), nullptr);
 			// A range's end as it is written is inside it, whatever the last bit of the float it reads as.
 			constexpr float kEndSlack = 1e-4F;
-			if (value < range.least() - kEndSlack || value > range.most() + kEndSlack) {
+			if (value < least - kEndSlack || value > most + kEndSlack) {
 				std::ostringstream limits;
-				limits << range.least() << " to " << range.most();
+				limits << least << " to " << most;
 				return refuse("colonist: " + name + " '" + text + "' is not a number from " + limits.str());
 			}
-			numbers.emplace_back(field.value, std::clamp(value, range.least(), range.most()));
+			numbers.emplace_back(field.value, std::clamp(value, least, most));
 		}
 		const std::pair<const char*, uint8_t ecs::Body::*> palettes[] = {{"skin", &ecs::Body::skin}, {"hairColor", &ecs::Body::hairColor}};
 		for (const auto& [name, member] : palettes) {

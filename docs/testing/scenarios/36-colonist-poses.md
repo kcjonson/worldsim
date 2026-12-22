@@ -1,7 +1,7 @@
 # Scenario 36: Colonist poses
 
 **Status:** ready  
-**Last verified:** 2026-12-20, steps 1 to 11, 13 to 25, 28 to 31, 33 to 35, and 37 to 40 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 32 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 27 again on 2026-12-21 for the scripted blanket, with eleven sleepers at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15, and steps 25 to 27's counters and live edit once more that day after a cover's script came to be kept between runs and run one a frame
+**Last verified:** 2026-12-20, steps 1 to 11, 13 to 25, 28 to 31, 33 to 35, and 37 to 40 on RelWithDebInfo by dev verbs and injected input, the look read from screenshots, after Quick Start moved to the planet's main sheet and outlines took a one pixel least width; steps 12 and 32 not judged (frames a tenth of a second apart are too few to follow one foot or catch a flicker). Steps 21 to 27 again on 2026-12-21 for the scripted blanket, with eleven sleepers at bed turns 0, 90, 135, 180, and 270 and zooms 3, 6, and 15, and steps 25 to 27's counters and live edit once more that day after a cover's script came to be kept between runs and run one a frame. Steps 1 to 4 again on 2026-12-22 (Debug), when the asset manager got its figure preview: pass
 
 A colonist is one skeleton figure, drawn doing what he is doing at any turn: he stands, walks any heading,
 works at a bush and at a bench, and sleeps on the ground and in a bed. Spec:
@@ -35,8 +35,8 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 ### Asset manager
 
 1. Search `Human`: one row, `Human`, drawn as a dressed person. There is no `Human_down`, `Human_up`, `Human_left`, or `Human_right`.
-2. Click it: a `FIGURE` badge, a row of his clips, named as `clips.xml` names them (`stand`, `walk`, `work`, `workAtSurface`, `sleep`, `sit`), with `stand` lit, and the preview shows him standing, facing you, in a shirt, trousers, and shoes. The summary counts no error for him.
-3. Click `walk`: he walks on the spot, facing you, legs and arms swinging, and stays inside the preview. Click `sleep`: he lies on his back.
+2. Click it: a `FIGURE` badge, a clip picker on `stand` that lists his clips as `clips.xml` names them (`stand`, `walk`, `work`, `workAtSurface`, `sleep`, `sit`, `carry`, `hold`), and he stands facing you in a shirt, trousers, and shoes. The summary counts no error for him.
+3. Pick `walk`: he walks on the spot, facing you, legs and arms swinging, and stays inside the preview. Pick `sleep`: he lies on his back.
 4. Search `Shirt`: one row under Garments, its thumbnail a person. Click it: a `GARMENT` badge, and the preview shows the figure wearing the shirt and nothing else.
 
 ### Standing and walking

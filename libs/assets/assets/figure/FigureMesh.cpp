@@ -882,14 +882,23 @@ namespace assets {
 					}
 					case HeadPaintKind::Quads:
 						for (size_t quad = 0; quad + 3 < paint.directions.size(); quad += 4) {
-							const std::span<const glm::vec3> corners(&paint.directions[quad], 4);
-							// By the quad's middle: a coarse quad with a corner or two round the back would be slid across the
-							// whole head.
-							if (glm::dot(corners[0] + corners[1] + corners[2] + corners[3], normal) < 0.0F) {
-								continue;
+							// Cut where the head turns away: slid to the edge, a coarse quad's far corner would cross the whole head.
+							Ring shape;
+							for (size_t corner = 0; corner < 4; ++corner) {
+								const glm::vec3 from = paint.directions[quad + corner];
+								const glm::vec3 to = paint.directions[quad + (corner + 1) % 4];
+								const float		fromSeen = glm::dot(from, normal);
+								const float		toSeen = glm::dot(to, normal);
+								if (fromSeen >= 0.0F) {
+									shape.push_back(place(from));
+								}
+								if ((fromSeen >= 0.0F) != (toSeen >= 0.0F)) {
+									shape.push_back(place(glm::normalize(glm::mix(from, to, fromSeen / (fromSeen - toSeen)))));
+								}
 							}
-							const std::array<glm::vec2, 4> shape = {place(corners[0]), place(corners[1]), place(corners[2]), place(corners[3])};
-							appendConvexFill(shape, paint.color, work);
+							if (shape.size() >= 3) {
+								appendConvexFill(shape, paint.color, work);
+							}
 						}
 						break;
 					case HeadPaintKind::Line: {
@@ -939,12 +948,7 @@ namespace assets {
 			};
 			rimWidth = lineWidth(view.outlineHalfWidthMeters());
 
-			const float			 phase = args.phase - std::floor(args.phase);
-			FigureChannels		 channels = evaluateClip(figure, args.clip, phase, body.girth);
-			if (args.posture != nullptr) {
-				channels = layPosture(args.clip, std::move(channels), *args.posture, body.girth);
-			}
-			const FigurePose	 pose = poseFigure(figure, body, args.clip, channels, args.pins, args.turnRadians);
+			const FigurePose	 pose = poseOf(args);
 			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);
 			for (const glm::vec3 joint : pose.joints) {
@@ -1289,6 +1293,15 @@ namespace assets {
 		}
 
 	} // namespace
+
+	FigurePose poseOf(const FigureMeshArgs& args) {
+		const float	   girth = args.body.girth;
+		FigureChannels channels = evaluateClip(args.figure, args.clip, args.phase - std::floor(args.phase), girth);
+		if (args.posture != nullptr) {
+			channels = layPosture(args.clip, std::move(channels), *args.posture, girth);
+		}
+		return poseFigure(args.figure, args.body, args.clip, channels, args.pins, args.turnRadians);
+	}
 
 	FigureMesh buildFigureMesh(const FigureMeshArgs& args) {
 		FigureMesh result;

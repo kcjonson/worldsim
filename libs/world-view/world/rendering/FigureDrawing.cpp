@@ -28,7 +28,6 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -43,17 +42,6 @@ namespace worldview {
 		constexpr float kMovingSpeed = 0.05F; // m/s; slower is standing
 		constexpr float kTurnRadiansPerSecond = 540.0F * std::numbers::pi_v<float> / 180.0F;
 		constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
-		// Steps a pixel a metre of the level's density. A foot's swing moves two pixels a step at the level's own
-		// density and a shoulder's arc under one; a turn is eased nine degrees a frame, so a finer turn step is never
-		// seen in one. Few enough that a level's whole walk (every phase at every turn) is kept at the default zoom.
-		// A walk's cycle is 44 frames at 60 a second, so more than 32 phase steps are poses no frame shows; 64 turn
-		// steps leave a walker's facing under three degrees off his heading.
-		constexpr float	   kPhaseStepsPerDensity = 2.0F / 3.0F;
-		constexpr float	   kTurnStepsPerDensity = 4.0F / 3.0F;
-		constexpr uint32_t kLeastPhaseSteps = 8;
-		constexpr uint32_t kMostPhaseSteps = 32;
-		constexpr uint32_t kLeastTurnSteps = 16;
-		constexpr uint32_t kMostTurnSteps = 64;
 		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
 		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
@@ -69,82 +57,6 @@ namespace worldview {
 		// Looks kept before those no figure of the frame has are let go. A look is a resolved body, a few kilobytes,
 		// so this is far above a colony's people and only stops the table growing without end as they come and go.
 		constexpr size_t kLooksKept = 256;
-
-		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
-			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
-			return static_cast<uint16_t>(std::clamp(std::bit_ceil(wanted), least, most));
-		}
-
-		/// The nearest of `count` steps round a cycle to `share` of it.
-		uint16_t stepOf(float share, uint16_t count) {
-			const float wrapped = share - std::floor(share);
-			return static_cast<uint16_t>(static_cast<uint32_t>(std::lround(wrapped * static_cast<float>(count))) % count);
-		}
-
-		int32_t millimeters(float meters) {
-			return static_cast<int32_t>(std::lround(meters * 1000.0F));
-		}
-
-		bool holdsOnePose(const assets::ClipDef& clip) {
-			return std::ranges::all_of(clip.drives, [](const assets::ClipDrive& drive) { return drive.amp == 0.0F; });
-		}
-
-		/// The item a key's figure sits in, as the figure's own frame has it; none for a key that sits in nothing.
-		std::optional<assets::FigureSeat> seatOf(const FigureKey& key) {
-			if (key.seat == nullptr) {
-				return std::nullopt;
-			}
-			assets::AssetRegistry&	  registry = assets::AssetRegistry::Get();
-			// The registry builds a parts def's layout on first ask, and a seat is a parts def's.
-			const assets::ItemLayout* layout = registry.stripLayout(registry.templateId(key.seat->defName, {}), key.seatTurnQuanta);
-			return assets::figureSeat(
-				*key.seat->parts, layout->layout, assets::turnRadiansFromQuanta(key.seatTurnQuanta),
-				glm::vec2{static_cast<float>(key.seatAcrossMillimeters), static_cast<float>(key.seatAlongMillimeters)} / 1000.0F
-			);
-		}
-
-		/// What a key's figure carries; none for a key that carries nothing.
-		std::optional<assets::FigureCarried> carriedOf(const FigureKey& key) {
-			if (key.carriedHalfWidthMillimeters == 0) {
-				return std::nullopt;
-			}
-			return assets::FigureCarried{
-				.halfWidth = static_cast<float>(key.carriedHalfWidthMillimeters) / 1000.0F,
-				.halfDepth = static_cast<float>(key.carriedHalfDepthMillimeters) / 1000.0F,
-				.halfHeight = static_cast<float>(key.carriedHalfHeightMillimeters) / 1000.0F,
-			};
-		}
-
-		/// What a key's mesh is built from, at the key's own steps. `seat` is seatOf's for the key and `carried`
-		/// carriedOf's.
-		assets::FigureMeshArgs meshArgs(
-			const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth, const std::optional<assets::FigureSeat>& seat,
-			const std::optional<assets::FigureCarried>& carried
-		) {
-			const float density = key.figure->detailLevels[key.level];
-			return {
-				.figure = *key.figure,
-				.body = look.body,
-				.outfit = look.outfit,
-				.clip = *key.clip,
-				.phase = static_cast<float>(key.phaseStep) / static_cast<float>(figurePhaseSteps(density)),
-				.turnRadians = figureTurn(key),
-				.pins =
-					{
-						.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F,
-						.handSurface = key.handSurfaceMillimeters == FigureKey::kNoHandSurface
-										   ? std::nullopt
-										   : std::optional<float>(static_cast<float>(key.handSurfaceMillimeters) / 1000.0F),
-						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
-					},
-				.cloth = cloth,
-				.seat = seat.has_value() ? &*seat : nullptr,
-				.carried = carried.has_value() ? &*carried : nullptr,
-				.posture = key.posture,
-				.level = key.level,
-				.view = assets::GameViewConfig::Get().config(),
-			};
-		}
 
 		/// Whether two keys' meshes are cut among the strips of one seat alike: neither seated in an item, or both in
 		/// the same one at the same turn and place.
@@ -226,42 +138,6 @@ namespace worldview {
 		}
 
 	} // namespace
-
-	uint16_t figurePhaseSteps(float levelPixelsPerMeter) {
-		return steps(kPhaseStepsPerDensity, levelPixelsPerMeter, kLeastPhaseSteps, kMostPhaseSteps);
-	}
-
-	uint16_t figureTurnSteps(float levelPixelsPerMeter) {
-		return steps(kTurnStepsPerDensity, levelPixelsPerMeter, kLeastTurnSteps, kMostTurnSteps);
-	}
-
-	float figureTurn(const FigureKey& key) {
-		return key.restTurnRadians.value_or(
-			static_cast<float>(key.turnStep) * kFullTurn / static_cast<float>(figureTurnSteps(key.figure->detailLevels[key.level]))
-		);
-	}
-
-	size_t FigureKeyHash::operator()(const FigureKey& key) const {
-		size_t	   hash = std::hash<const void*>{}(key.figure);
-		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
-		mix(key.person);
-		mix(std::hash<const void*>{}(key.clip));
-		mix(std::hash<const void*>{}(key.posture));
-		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
-		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
-		mix(static_cast<size_t>(static_cast<uint32_t>(key.handSurfaceMillimeters)));
-		mix(static_cast<size_t>(static_cast<uint32_t>(key.handForwardMillimeters)));
-		mix(std::hash<float>{}(key.restTurnRadians.value_or(-1.0F)));
-		mix(std::hash<const void*>{}(key.cover));
-		mix(key.coverSeed);
-		mix(std::hash<const void*>{}(key.seat));
-		mix((static_cast<size_t>(key.seatTurnQuanta) << 32) ^ (static_cast<size_t>(static_cast<uint32_t>(key.seatAcrossMillimeters)) << 16) ^
-			static_cast<size_t>(static_cast<uint32_t>(key.seatAlongMillimeters)));
-		mix((static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfWidthMillimeters)) << 32) ^
-			(static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfDepthMillimeters)) << 16) ^
-			(static_cast<size_t>(static_cast<uint32_t>(key.carriedHalfHeightMillimeters)) << 1));
-		return hash;
-	}
 
 	size_t FigureDrawing::ClothKeyHash::operator()(const ClothKey& key) const {
 		size_t	   hash = std::hash<const void*>{}(key.cover);
@@ -347,26 +223,12 @@ namespace worldview {
 			found->second.usedFrame = frameIndex;
 			return &found->second;
 		}
-		const assets::FigureDef& figure = *def.figure;
-		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get()), .usedFrame = frameIndex};
-		if (body != nullptr) {
-			look.drawn.body = assets::resolveBody(figure, ecs::bodyParameters(*body, figure));
-			// Once a person, when his look is made: a style a reload or a mod took out of the hair file.
-			if (figure.hair.style(body->hairStyle) == nullptr) {
-				LOG_WARNING(Engine, "A colonist's hair style '%s' is not in %s's hair file: drawn with no hair", body->hairStyle.c_str(), def.defName.c_str());
-			}
-		}
-		if (worn != nullptr) {
-			look.drawn.garments.clear();
-			look.drawn.outfit.clear();
-			for (const ecs::Worn::Garment& garment : worn->garments) {
-				assets::wearGarment(look.drawn, assets::AssetRegistry::Get(), garment.defName, garment.colors);
-			}
-		}
+		// Once a person, when his look is made, so a hair style the data no longer has is logged once.
+		Look look{.drawn = personLook(def, body, worn), .usedFrame = frameIndex};
 		if (body != nullptr || worn != nullptr) {
 			look.person = ++peopleNumbered;
 		}
-		if (!figure.skeleton.limbs.empty()) {
+		if (!def.figure->skeleton.limbs.empty()) {
 			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
 		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
@@ -431,10 +293,8 @@ namespace worldview {
 
 	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
 		const assets::CoverCloth*			   cloth = clothOf(key);
-		const std::optional<assets::FigureSeat> seat = seatOf(key);
-		const std::optional<assets::FigureCarried> carried = carriedOf(key);
 		const auto							   began = std::chrono::steady_clock::now();
-		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth, seat, carried));
+		const assets::FigureMesh			   whole = buildFigureMesh(key, look.drawn, cloth);
 		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
@@ -544,7 +404,7 @@ namespace worldview {
 		// Seated in an item, he is drawn among its strips, at exactly its turn as it is.
 		const assets::AssetDefinition* seat = clip->seated && pose.restsOn.has_value() ? assets::AssetRegistry::Get().getDefinitionById(pose.restsOn->defNameId) : nullptr;
 		const glm::vec2 seatFromFigure = seat != nullptr ? world::offset(pose.point.value_or(location->point), pose.restsOn->position) : glm::vec2{0.0F};
-		const int32_t	restTopMillimeters = resting || seat != nullptr ? millimeters(pose.restsOn->topMeters) : 0;
+		const int32_t	restTopMillimeters = resting || seat != nullptr ? keyMillimeters(pose.restsOn->topMeters) : 0;
 		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
 		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
 		// cloth is spread again, and not the next sleeper's or his own the next night.
@@ -568,22 +428,22 @@ namespace worldview {
 			.person = look->person,
 			.clip = clip,
 			.posture = posture,
-			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
-			.turnStep = resting || seat != nullptr ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
+			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : figureStep(animation.phase, figurePhaseSteps(density)),
+			.turnStep = resting || seat != nullptr ? uint16_t{0} : figureStep(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
 			.restTopMillimeters = restTopMillimeters,
-			.handSurfaceMillimeters = pinned ? millimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
-			.handForwardMillimeters = pinned ? millimeters(pose.handForwardMeters) : 0,
+			.handSurfaceMillimeters = pinned ? keyMillimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
+			.handForwardMillimeters = pinned ? keyMillimeters(pose.handForwardMeters) : 0,
 			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
 			.cover = cover,
 			.coverSeed = coverSeed,
 			.seat = seat,
 			.seatTurnQuanta = seat != nullptr ? assets::turnQuantaFromRadians(pose.restsOn->turnRadians) : 0,
-			.seatAcrossMillimeters = millimeters(seatFromFigure.x),
-			.seatAlongMillimeters = millimeters(seatFromFigure.y),
+			.seatAcrossMillimeters = keyMillimeters(seatFromFigure.x),
+			.seatAlongMillimeters = keyMillimeters(seatFromFigure.y),
 			.level = level,
-			.carriedHalfWidthMillimeters = carried != nullptr ? std::max(1, millimeters(carried->box.halfWidth)) : 0,
-			.carriedHalfDepthMillimeters = carried != nullptr ? millimeters(carried->box.halfDepth) : 0,
-			.carriedHalfHeightMillimeters = carried != nullptr ? millimeters(carried->box.halfHeight) : 0,
+			.carriedHalfWidthMillimeters = carried != nullptr ? std::max(1, keyMillimeters(carried->box.halfWidth)) : 0,
+			.carriedHalfDepthMillimeters = carried != nullptr ? keyMillimeters(carried->box.halfDepth) : 0,
+			.carriedHalfHeightMillimeters = carried != nullptr ? keyMillimeters(carried->box.halfHeight) : 0,
 		};
 
 		mine.frame = frameIndex;
@@ -669,13 +529,7 @@ namespace worldview {
 	}
 
 	float FigureDrawing::sliceKey(const Held& mine, const assets::FigureSlice& slice) {
-		const float strip = assets::computeAnchorY(mine.seatY, slice.anchorLocalY, 1.0F);
-		const float stands = mine.position.y + slice.frontY;
-		if (slice.before) {
-			return std::min(std::nextafter(strip, -std::numeric_limits<float>::infinity()), stands);
-		}
-		const float after = std::nextafter(strip, std::numeric_limits<float>::infinity());
-		return slice.afterItem ? std::max(after, stands) : after;
+		return figureSliceKey(slice, mine.seatY, mine.position.y);
 	}
 
 	float FigureDrawing::drawnKey(const Held& mine, const assets::FigureSlice& slice) {
@@ -730,11 +584,9 @@ namespace worldview {
 		}
 		const auto [found, added] = carriedLooks.try_emplace((uint64_t{1} << 63) | crated.itemTemplate);
 		if (added) {
-			// Its box is the crate's ground and the taller of the crate and the item on it, so his head and arms are
-			// ordered about what stands in them.
 			auto look = std::make_shared<CarriedLook>();
 			look->crate = crated;
-			look->box = {.halfWidth = crated.halfExtent.x, .halfDepth = crated.halfExtent.y, .halfHeight = crated.heightMeters / 2.0F};
+			look->box = crateBox(crated);
 			found->second = std::move(look);
 		}
 		return found->second;
@@ -789,8 +641,7 @@ namespace worldview {
 	glm::vec2 FigureDrawing::carriedGround(const Held& mine) {
 		const assets::FigureCarried& box = mine.carried->box;
 		if (mine.carriedInArms) {
-			// The mesh gives the thing's middle on the screen; the ground under it is that far down the screen.
-			return mine.position + mine.mesh->carry->point + glm::vec2{0.0F, box.halfHeight * assets::GameViewConfig::Get().config().heightRatio};
+			return mine.position + carriedGroundFromFigure(*mine.mesh->carry, box);
 		}
 		const glm::vec2 ahead{-std::sin(mine.turn), std::cos(mine.turn)};
 		if (mine.mesh != nullptr && mine.key.clip->lying) {
@@ -1059,12 +910,7 @@ namespace worldview {
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			const std::optional<assets::FigureSeat>	   seat = seatOf(key);
-			const std::optional<assets::FigureCarried> carried = carriedOf(key);
-			assets::FigureMeshArgs					   args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key), seat, carried);
-			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
-			args.outlineHulls = true;
-			assets::FigureMesh built = assets::buildFigureMesh(args);
+			assets::FigureMesh built = buildFigureOutline(key, mine->second.meshLook->drawn, clothOf(key));
 			found = shapes
 						.emplace(key, Shape{.hulls = std::move(built.outlineHulls), .slices = std::move(built.slices), .hullSlices = std::move(built.hullSlices)})
 						.first;
