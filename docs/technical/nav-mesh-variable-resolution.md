@@ -1047,8 +1047,9 @@ period.
 ### 4.14 The polar caps
 
 Not built. The planet's two caps are sheets of their own, each with its own mesh at a period of zero.
-A mesh covers its sheet and 64 m past the join line, and a route too long for that is a chain of
-searches through crossings on the line. [World coordinates](./world-coordinates.md) section 6.1 has the
+A mesh covers its sheet and 64 m past the join line. A route that has to leave it, or that could be
+cheaper leaving it, is a chain of searches through crossings on the line. A shape astride the line is
+judged part by part, each on its own side's mesh. [World coordinates](./world-coordinates.md) section 6.1 has the
 rules, and step 19 in its section 13 the order they're built in: 19b, 19j, 19k, and 19l are this document's.
 
 ## 5. What gets deleted
