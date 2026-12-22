@@ -62,4 +62,15 @@
     <drive channel="arm.bend" offset="8"/>
     <drive channel="arm.out" offset="16" perGirth="6"/>
   </clip>
+
+  <!-- Seated: the hips rest on the seat, and each leg is solved so its foot is on the ground. -->
+  <clip name="sit" period="5" seated="true">
+    <drive channel="lean" offset="-6"/>
+    <drive channel="headPitch" offset="4"/>
+    <drive channel="leg.swing" offset="84"/>
+    <drive channel="leg.out" offset="20"/>
+    <drive channel="arm.swing" offset="18"/>
+    <drive channel="arm.bend" offset="52"/>
+    <drive channel="arm.out" offset="6" perGirth="8"/>
+  </clip>
 </Clips>

@@ -190,7 +190,7 @@ namespace assets {
 		FigureGarments	   garments;
 		for (const FigureWorn& worn : args.outfit) {
 			const GarmentDef& garment = *worn.garment;
-			if (args.lying && !garment.wornLying()) {
+			if (args.resting && !garment.wornResting()) {
 				continue;
 			}
 			for (const GarmentHangDef& def : garment.hangs) {

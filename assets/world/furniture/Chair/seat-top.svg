@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 36">
-  <rect x="0" y="0" width="14" height="36" fill="#8b5a2b"/>
-  <rect x="14" y="0" width="14" height="36" fill="#966233"/>
-  <rect x="28" y="0" width="14" height="36" fill="#85552a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 30">
+  <rect x="0" y="0" width="14" height="30" fill="#8b5a2b"/>
+  <rect x="14" y="0" width="14" height="30" fill="#966233"/>
+  <rect x="28" y="0" width="14" height="30" fill="#85552a"/>
   <g data-lod="24">
-    <path fill="none" d="M14 1 L13.7 13 L14.3 25 L14 35" stroke="#5e3b1e" stroke-width="1.2"/>
-    <path fill="none" d="M28 1 L28.3 11 L27.7 23 L28 35" stroke="#5e3b1e" stroke-width="1.2"/>
+    <path fill="none" d="M14 1 L13.7 11 L14.3 22 L14 29" stroke="#5e3b1e" stroke-width="1.2"/>
+    <path fill="none" d="M28 1 L28.3 10 L27.7 21 L28 29" stroke="#5e3b1e" stroke-width="1.2"/>
   </g>
   <g data-lod="60">
-    <path fill="none" d="M5 5 L5.4 14 M9 18 L8.6 29 M19 7 L19.4 17 M23 21 L22.6 31 M33 4 L33.4 13 M37 19 L36.6 30" stroke="#6e4522" stroke-width="0.8"/>
-    <path d="M6 31 L8 31 L8 33 L6 33 Z M20 31 L22 31 L22 33 L20 33 Z M34 31 L36 31 L36 33 L34 33 Z" fill="#5e3b1e"/>
+    <path fill="none" d="M5 4 L5.4 12 M9 16 L8.6 25 M19 6 L19.4 15 M23 18 L22.6 25 M33 4 L33.4 12 M37 17 L36.6 25" stroke="#6e4522" stroke-width="0.8"/>
+    <path d="M6 25 L8 25 L8 27 L6 27 Z M20 25 L22 25 L22 27 L20 27 Z M34 25 L36 25 L36 27 L34 27 Z" fill="#5e3b1e"/>
   </g>
 </svg>
