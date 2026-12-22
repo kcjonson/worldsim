@@ -891,6 +891,30 @@ TEST(CollisionShapeTest, LevelDependentRectFailsSmokeCheck) {
 	}
 }
 
+// A def whose script fails is reported once by the render smoke, at its first failing level, whether the reference level
+// drew or not; the def after it is still checked.
+TEST(CollisionShapeTest, AFailingLevelIsOneSmokeErrorADef) {
+	auto&			  reg = AssetRegistry::Get();
+	TempAssets		  t;
+	const std::string levels = "<detailLevels>4, 24</detailLevels>";
+	writeAgedTree(t, "Coarse", "if detailPxPerMeter < 20 then error('too coarse') end", levels);
+	writeAgedTree(t, "Every", "error('at every level')", levels);
+	writeAgedTree(t, "Later", "asset:setCollisionRect(0.1 + detailPxPerMeter / 1000, 0.2, 0, 0)", levels);
+
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	ValidationReport report;
+	reg.checkDetailLevels(report);
+
+	ASSERT_EQ(report.errorCount(), 6);
+	EXPECT_NE(report.issues[0].message.find("Coarse age class 'sapling' variant 0 at 4 px/m"), std::string::npos) << report.issues[0].message;
+	EXPECT_NE(report.issues[0].message.find("too coarse"), std::string::npos) << report.issues[0].message;
+	EXPECT_EQ(report.issues[1].defName, "Every");
+	for (size_t i = 2; i < 6; ++i) {
+		EXPECT_EQ(report.issues[i].defName, "Later");
+	}
+}
+
 // The render smoke fails a def with no level at the reference density, and covers defs without
 // <ageClasses>: every variant of the implicit class is built at every level.
 TEST(CollisionShapeTest, ReferenceDensityAndImplicitClassFailSmokeCheck) {

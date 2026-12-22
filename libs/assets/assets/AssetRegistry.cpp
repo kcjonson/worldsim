@@ -2218,6 +2218,32 @@ namespace assets {
 		uint64_t layoutKey(uint32_t templateId, uint32_t turnQuanta) {
 			return (static_cast<uint64_t>(templateId) << 32U) | turnQuanta;
 		}
+
+		/// Fills each job's `built` from `build`, in parallel. A def's jobs after its first failing one are left unbuilt: a
+		/// script that runs away would in every one. One before it is always built, so which job is first doesn't follow the
+		/// threads. The first failing job of each def, by its jobs' defIndex; jobs.size() for a def with none.
+		template <typename Job, typename Build>
+		std::vector<size_t> buildToFirstFailure(foundation::TaskPool& pool, std::vector<Job>& jobs, size_t defCount, const Build& build) {
+			std::vector<std::atomic<size_t>> firstFailing(defCount);
+			for (std::atomic<size_t>& failing : firstFailing) {
+				failing.store(jobs.size());
+			}
+			pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
+				for (size_t i = first; i < last; ++i) {
+					std::atomic<size_t>& failing = firstFailing[jobs[i].defIndex];
+					if (i > failing.load()) {
+						continue;
+					}
+					jobs[i].built = build(jobs[i]);
+					if (!jobs[i].built.error.empty()) {
+						size_t earliest = failing.load();
+						while (i < earliest && !failing.compare_exchange_weak(earliest, i)) {
+						}
+					}
+				}
+			});
+			return {firstFailing.begin(), firstFailing.end()};
+		}
 	} // namespace
 
 	AssetRegistry::KeptLayout* AssetRegistry::keptLayout(uint32_t templateId, uint32_t turnQuanta) {
@@ -2447,29 +2473,16 @@ namespace assets {
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
-		// A def's first failing job is the one reported, and the jobs after it are left unbuilt: a script that runs away would
-		// in every variant. One before it is always built, so which job is first doesn't follow the threads.
-		std::vector<std::atomic<size_t>> firstFailing(defCount);
-		for (std::atomic<size_t>& failing : firstFailing) {
-			failing.store(jobs.size());
-		}
-		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
-			for (size_t i = first; i < last; ++i) {
-				std::atomic<size_t>& failing = firstFailing[jobs[i].defIndex];
-				if (i > failing.load()) {
-					continue;
-				}
-				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels), {});
-				if (!jobs[i].built.error.empty()) {
-					size_t earliest = failing.load();
-					while (i < earliest && !failing.compare_exchange_weak(earliest, i)) {
-					}
-				}
-			}
+		const std::vector<size_t> firstFailing = buildToFirstFailure(pool, jobs, defCount, [this](const Job& job) {
+			return buildTemplate(*job.def, job.traits, referenceDetailLevel(job.def->detailLevels), {});
 		});
 		for (size_t i = 0; i < jobs.size(); ++i) {
-			Job& job = jobs[i];
-			if (i == firstFailing[job.defIndex].load() && !scriptMissing(*job.def)) { // AssetValidator reports a missing one
+			Job&		 job = jobs[i];
+			const size_t failing = firstFailing[job.defIndex];
+			if (i > failing) {
+				continue; // some are built and some not, as the threads had it, so none is filed
+			}
+			if (i == failing && !scriptMissing(*job.def)) { // AssetValidator reports a missing one
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
 			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
@@ -2733,7 +2746,7 @@ namespace assets {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
 					GeneratedAsset	 asset;
 					if (!generateAsset(def->defName, generationSeed(*def, traits), asset, traits)) {
-						break; // the load already reported the failed generation
+						break; // no rect to compare; a failed generation is the load's or checkDetailLevels' to report
 					}
 					if (v == 0) {
 						first = std::move(asset.emittedCollision);
@@ -2759,6 +2772,7 @@ namespace assets {
 		struct Job {
 			uint32_t	  templateId = 0;
 			uint8_t		  level = 0;
+			size_t		  defIndex = 0; // in names
 			BuiltTemplate built;
 		};
 		std::vector<std::string> names;
@@ -2772,7 +2786,8 @@ namespace assets {
 
 		std::vector<Job>			 jobs;
 		std::unordered_set<uint32_t> queued;
-		for (const std::string& name : names) {
+		for (size_t defIndex = 0; defIndex < names.size(); ++defIndex) {
+			const std::string&	   name = names[defIndex];
 			const AssetDefinition& def = definitions.at(name);
 			if (std::find(def.detailLevels.begin(), def.detailLevels.end(), kReferencePixelsPerMeter) == def.detailLevels.end()) {
 				report.add(
@@ -2786,38 +2801,41 @@ namespace assets {
 			}
 			// A def without <ageClasses> is one implicit class 0 of variantCount variants.
 			const size_t classCount = def.ageClasses.empty() ? 1 : def.ageClasses.size();
-			for (size_t a = 0; a < classCount; ++a) {
+			bool		 drawn = true; // a template with no mesh fails again below, at its reference level, and is its def's last
+			for (size_t a = 0; drawn && a < classCount; ++a) {
 				const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[a].variants;
-				for (uint16_t v = 0; v < variants; ++v) {
+				for (uint16_t v = 0; drawn && v < variants; ++v) {
 					const uint32_t id = templateId(name, {.ageClass = static_cast<uint8_t>(a), .variant = v});
+					drawn = getTemplate(id) != nullptr;
 					if (!queued.insert(id).second) {
 						continue; // traits the def maps onto a template already queued
 					}
 					for (size_t level = 0; id != 0 && level < def.detailLevels.size(); ++level) {
-						jobs.push_back({.templateId = id, .level = static_cast<uint8_t>(level)});
+						jobs.push_back({.templateId = id, .level = static_cast<uint8_t>(level), .defIndex = defIndex});
 					}
 				}
 			}
 		}
-		foundation::TaskPool pool;
-		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
-			for (size_t i = first; i < last; ++i) {
-				jobs[i].built = buildTemplateLevel(jobs[i].templateId, jobs[i].level);
-			}
-		});
+		foundation::TaskPool	  pool;
+		const std::vector<size_t> firstFailing =
+			buildToFirstFailure(pool, jobs, names.size(), [this](const Job& job) { return buildTemplateLevel(job.templateId, job.level); });
 
 		// Each template's levels are consecutive jobs, so its reference level is found among them.
 		for (size_t i = 0; i < jobs.size();) {
 			const size_t		   end = i + detailLevels(jobs[i].templateId).size();
 			const AssetDefinition& def = *m_templates[jobs[i].templateId - 1]->def;
 			const TreeTraits	   traits = m_templates[jobs[i].templateId - 1]->traits;
-			const Job&			   reference = jobs[i + referenceDetailLevel(def.detailLevels)];
-			for (; i < end; ++i) {
-				if (!jobs[i].built.error.empty()) {
-					report.add(Severity::Error, def.defName, "detailLevels", jobs[i].built.error, "");
-					continue;
+			const size_t		   defIndex = jobs[i].defIndex;
+			if (const size_t failing = firstFailing[defIndex]; failing < end) {
+				report.add(Severity::Error, def.defName, "detailLevels", jobs[failing].built.error, "");
+				while (i < jobs.size() && jobs[i].defIndex == defIndex) {
+					++i;
 				}
-				if (reference.built.error.empty() && reference.built.mesh.has_value() && jobs[i].built.mesh.has_value()) {
+				continue;
+			}
+			const Job& reference = jobs[i + referenceDetailLevel(def.detailLevels)];
+			for (; i < end; ++i) {
+				if (reference.built.mesh.has_value() && jobs[i].built.mesh.has_value()) {
 					const float levelReach = meshReach(*jobs[i].built.mesh);
 					const float referenceReach = meshReach(*reference.built.mesh);
 					if (levelReach > referenceReach * kLevelReachMargin) {
@@ -2831,7 +2849,7 @@ namespace assets {
 						);
 					}
 				}
-				if (reference.built.error.empty() && jobs[i].built.collision != reference.built.collision) {
+				if (jobs[i].built.collision != reference.built.collision) {
 					report.add(
 						Severity::Error,
 						def.defName,

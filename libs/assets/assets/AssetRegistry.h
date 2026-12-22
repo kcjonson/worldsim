@@ -57,7 +57,8 @@ namespace assets {
 		/// Load asset definitions from an XML file
 		/// @param xmlPath Path to the XML definitions file
 		/// @param checks Which checks the load runs
-		/// @return true if loading succeeded
+		/// @return true if loading succeeded. A generator script that is missing is only logged: AssetValidator is what
+		///         reports one, and only loadDefinitionsFromFolder runs it.
 		bool loadDefinitions(const std::string& xmlPath, AssetChecks checks);
 
 		/// Load all asset definitions from a folder recursively
@@ -317,10 +318,10 @@ namespace assets {
 
 		/// Builds every template (each age class and variant) of each def with <detailLevels> at every
 		/// level, in parallel, and adds an error to `report` for a def with no level at
-		/// kReferencePixelsPerMeter, and for a level whose generator fails (an oversize mesh
-		/// included), whose collision rect differs from the reference level's, or whose reach is past
-		/// kLevelReachMargin times the reference level's. For the render
-		/// smoke, not for load.
+		/// kReferencePixelsPerMeter, for a def's first level whose generator fails (an oversize mesh
+		/// included), after which the def is checked no further, and for a level whose collision rect
+		/// differs from the reference level's, or whose reach is past kLevelReachMargin times the
+		/// reference level's. For the render smoke, not for load.
 		void checkDetailLevels(ValidationReport& report);
 
 		/// Writes `params` over a def's generator params, as if its XML said so, and drops every built
@@ -548,7 +549,8 @@ namespace assets {
 
 		/// Builds every variant of each named def with age classes at its reference detail level (the
 		/// default view's; the renderer requests the others as the camera needs them), in parallel,
-		/// before the first chunk asks for one. A variant over kMaxMeshVertices is an error in the validation report.
+		/// before the first chunk asks for one. A def's first variant to fail (one over kMaxMeshVertices does) is an
+		/// error in the validation report, and those after it get no template here.
 		/// Each class's collision rect is taken from its variant 0 (unless the def authors one).
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);

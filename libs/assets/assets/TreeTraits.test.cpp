@@ -350,7 +350,7 @@ asset:addPath(p)
 
 	// A variant whose generator fails, or draws nothing, is a load error naming the def, age
 	// class, and variant, with the script's own error text when there is one. A def's first is
-	// the only one reported.
+	// the only one reported, and the last filed: whether a later one was built follows the threads.
 	TEST(TreeTraits, AVariantWithNoMeshIsALoadErrorNamingIt) {
 		const TempAssetFolder folder;
 		writeFailingTrees(folder);
@@ -369,6 +369,7 @@ asset:addPath(p)
 		EXPECT_NE(failed->message.find("generator exploded"), std::string::npos) << failed->message;
 		EXPECT_NE(errorFor("Flora_BlankTree age class 'sapling' variant 0"), report.issues.end());
 		EXPECT_EQ(report.issues.size(), 2U);
+		EXPECT_EQ(registry.templateCount(), 5U) << "each tree's mature 0 and sapling 0, and FailTree's mature 1";
 		registry.clear();
 	}
 
