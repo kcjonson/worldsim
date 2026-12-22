@@ -11,14 +11,15 @@
 namespace ecs {
 
 // Dynamic spatial hash for moving agents, keyed by the active grid's cells (WorldGrid::cell), so its cells and
-// their neighbours wrap with the sheet. Rebuilt each frame: clear() drops every cell, then every agent is
-// re-inserted at its new position, so the map only ever holds cells occupied this frame (it cannot accumulate
-// empty cells as agents roam the world).
+// their neighbours wrap with the sheet. Rebuilt each frame: clear() empties every cell, then every agent is
+// re-inserted at its new position. A cell keeps its storage while agents stand in it and goes at the first clear
+// after a rebuild left it empty, so the map holds only cells occupied in the last two rebuilds (it cannot
+// accumulate empty cells as agents roam the world).
 class AgentSpatialHash {
   public:
     explicit AgentSpatialHash(world::CellSize cellSize);
 
-    // Drop all cells (bounded: only currently-occupied cells survive a rebuild).
+    // Empty every cell, and drop those the last rebuild left empty.
     void clear();
 
     // Insert agent at position into the hash.
@@ -32,6 +33,8 @@ class AgentSpatialHash {
   private:
     world::CellSize cellSize;
     std::unordered_map<world::WorldCell, std::vector<EntityID>> cells;
+    // queryNeighbors' cells, kept so each query reuses their storage.
+    mutable std::vector<world::WorldCell> nearCells;
 };
 
 } // namespace ecs

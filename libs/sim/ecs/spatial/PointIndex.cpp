@@ -43,7 +43,12 @@ namespace ecs {
 	}
 
 	void PointIndex::clear() {
-		cells.clear();
+		// A cell left empty since the last clear goes; the rest keep their storage for the points that come next, so a
+		// caller refilling the index each pass allocates nothing for cells still in use.
+		std::erase_if(cells, [](const auto& cell) { return cell.second.empty(); });
+		for (auto& [cell, entries] : cells) {
+			entries.clear();
+		}
 		count = 0;
 	}
 
@@ -58,10 +63,11 @@ namespace ecs {
 				}
 			}
 		};
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		std::vector<world::WorldCell> ring;
+		const world::WorldGrid&		   grid = world::WorldGrid::active();
+		std::vector<world::WorldCell>& ring = ringCells;
+		ring.clear();
 		if (static_cast<double>(meters) <= static_cast<double>(grid.frameReachNanometers()) * 1e-9) {
-			ring = grid.cellsNear(from, meters, cellSize);
+			grid.cellsNear(from, meters, cellSize, ring);
 		}
 		if (ring.empty() || ring.size() >= cells.size()) {
 			for (const auto& [cell, entries] : cells) {
@@ -95,9 +101,10 @@ namespace ecs {
 		};
 		float radius = cellMeters;
 		while (true) {
-			std::vector<world::WorldCell> ring;
+			std::vector<world::WorldCell>& ring = ringCells;
+			ring.clear();
 			if (static_cast<double>(radius) <= reachMeters) {
-				ring = grid.cellsNear(from, radius, cellSize);
+				grid.cellsNear(from, radius, cellSize, ring);
 			}
 			const bool allRead = ring.empty() || ring.size() >= cells.size();
 			if (allRead) {

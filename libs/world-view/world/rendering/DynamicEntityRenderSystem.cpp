@@ -162,7 +162,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // The mesh is about the def's pivot, which the entity's position is: drawn at it, as
         // the outline and hit-test place it.
         const auto*            mesh   = templateRecord.mesh;
-        const cedar::Rect bounds = worldview::templateBounds(mesh);
+        const cedar::Rect bounds = spriteBoxes.bounds(assetRegistry, placed.templateId);
 
         // Loose ground pile: a heap of sprites sized by its count, laid out by the shared pile
         // layout so the hit-test and outline match what's drawn.
@@ -189,7 +189,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.position = position;
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
+        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, bounds, placed.traits.ageClass, placed.position.y, placed.scale);
         // A thing with no footprint that does not move (a bush) stands in ground a colonist can stand in too, as a
         // pile does: its sprite is keyed at its lower edge, and its lower half is the ground a figure beside it is in.
         if (templateRecord.def != nullptr && templateRecord.def->collisionFor(placed.traits.ageClass).type == assets::CollisionShapeType::None &&

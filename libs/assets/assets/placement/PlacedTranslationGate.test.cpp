@@ -113,7 +113,9 @@ namespace assets {
 			for (const world::WorldCell& cell : grid.cellsCovering(at(-9.0, -9.0), glm::dvec2(17.5, 18.0), kPlacedCellSize)) {
 				trace.cells.push_back(cellSteps(originCell, cell, cellsAround));
 			}
-			for (const world::WorldCell& cell : grid.cellsNear(at(-0.5, 0.5), 6.0F, kPlacedCellSize)) {
+			std::vector<world::WorldCell> nearCells;
+			grid.cellsNear(at(-0.5, 0.5), 6.0F, kPlacedCellSize, nearCells);
+			for (const world::WorldCell& cell : nearCells) {
 				trace.cells.push_back(cellSteps(originCell, cell, cellsAround));
 			}
 
