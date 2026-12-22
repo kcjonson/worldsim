@@ -1,3 +1,10 @@
+# Lua raises an error with longjmp, which on Windows unwinds the C++ frames it crosses. CMake's /EHsc promises that no
+# extern "C" call does that, so an optimized build may destroy an object never made. /EHs makes no such promise; it has to
+# replace /EHsc (added after it, c stays on), and in the tests too, since the linker keeps one copy of sol2's inline code.
+if(MSVC)
+    string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 add_library(assets
     assets/AttributeConfig.cpp
     assets/AssetBootstrap.cpp
