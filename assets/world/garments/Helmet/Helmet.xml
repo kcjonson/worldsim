@@ -10,9 +10,9 @@
       <color name="trim" value="#6A737B"/>
       <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->
       <cover edge="helmet" scale="1.07">
-        <edgeLine lod="24"/>
-        <ridge lod="48"/>
-        <nasal lod="24"/>
+        <edgeLine lod="24" width="0.024" trimWidth="0.013"/>
+        <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
+        <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
       </cover>
     </garment>
   </AssetDef>

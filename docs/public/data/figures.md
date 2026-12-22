@@ -101,7 +101,7 @@ Children: `<wear>`, innermost first. See [Garments](garments.md#outfits) for `<w
 
 #### wardrobe
 
-What a new figure of this def is dressed in. Optional, one a def. Children: `<start>` and `<dye>`, any number of each.
+What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<dye>`, any number of each.
 
 ```xml
 <wardrobe>
@@ -125,8 +125,8 @@ A `<dye>` gives one colour of one garment a list to be drawn from, whichever out
 | garment | string | - | - | a garment def | yes | The garment dyed. |
 | color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. |
 | values | colour list | - | - | one or more `#RRGGBB`, space separated | yes | The colours to draw from. |
-| shade | string | - | none | one of the garment's colour names | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
-| shadeFactor | number | - | 1 | - | no | How much darker or lighter the shade is. |
+| shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
+| shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
 
 ### Skeleton file
 
@@ -634,6 +634,12 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
+| `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
+| `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
+| `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
+| `<figure> has one <wardrobe> at most` | Two wardrobes. |
+| `<dye garment="%s">: 'shadeFactor' is from 0 to 1` | A factor that could take a colour out of range. |
+| `<dye garment="%s">: 'shade' is another colour than 'color'` | The shade names the dyed colour itself. |
 | `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |
 | `<start outfit="%s">: 'weight' is above 0` | A weight of 0 or less. |
 | `<dye garment="%s">: '%s' is not #RRGGBB` | A value that is no colour. |

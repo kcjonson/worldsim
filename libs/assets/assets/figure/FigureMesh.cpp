@@ -52,8 +52,6 @@ namespace assets {
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
 		// a sharp end does not grow a spike.
 		constexpr float kRoundCornerCosine = 0.5F;
-		// A pack's cross-section is this squarer than a body part's.
-		constexpr float kPackExponent = 3.6F;
 		// A cover's shape with a facing is seen when that has more than this along the view ray.
 		constexpr float kFacingSeen = 0.02F;
 
@@ -986,7 +984,7 @@ namespace assets {
 				return parts.size() - 1;
 			};
 			for (const FigurePack& pack : garments.packs) {
-				const size_t index = addGarmentPart(parts[kTorsoPart].spec, pack.keys, kPackExponent, pack.color, nullptr, &pack.trim, pack.from, pack.to, pack.proxies);
+				const size_t index = addGarmentPart(parts[kTorsoPart].spec, pack.keys, pack.squareness, pack.color, nullptr, &pack.trim, pack.from, pack.to, pack.proxies);
 				parts[index].pack = &pack;
 				// Of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both.
 				order[index].group = trunkGroup;

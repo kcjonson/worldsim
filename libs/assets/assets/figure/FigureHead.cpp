@@ -17,16 +17,8 @@ namespace assets {
 
 		// An edge at or above this elevation is a bald one: no cover.
 		constexpr float kBaldEdge = 89.5F;
-		// A helmet's lines (section 4.7): the rim along its edge with a trim line on it, the ridge over its crown to the
-		// nape, and the bar down over the nose.
-		constexpr float kHelmetEdgeWidth = 0.024F;
-		constexpr float kHelmetEdgeTrimWidth = 0.013F;
-		constexpr float kHelmetRidgeWidth = 0.024F;
-		constexpr float kHelmetRidgeTone = 1.25F;
-		constexpr float kHelmetNapeElevation = -30.0F;
-		constexpr float kHelmetNasalDrop = 32.0F;
-		constexpr float kHelmetNasalWidth = 0.036F;
-		constexpr float kHelmetNasalTrimWidth = 0.024F;
+		// A helmet's ridge comes over the crown and down the back of the head in steps of this many degrees.
+		constexpr float kRidgeStep = 15.0F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -273,25 +265,29 @@ namespace assets {
 			head.paint.push_back(std::move(cover));
 
 			if (helmet != nullptr) {
-				const glm::vec3 brow = at(0.0F, edgeAt(0.0F));
+				// A helmet's lines (section 4.7), sized by its garment: the ridge over its crown to the nape, the rim
+				// along its edge with a trim line on it, and the bar down over the nose.
+				const GarmentCoverDef& marks = *helmet->marks;
+				const glm::vec3		   brow = at(0.0F, edgeAt(0.0F));
 				if (helmet->ridge) {
 					std::vector<glm::vec3> ridge;
 					for (int step = 0; step <= 4; ++step) {
 						ridge.push_back(glm::normalize(glm::mix(brow, pole, static_cast<float>(step) / 4.0F)));
 					}
-					for (float elevation = 75.0F; elevation >= kHelmetNapeElevation; elevation -= 15.0F) {
+					for (float elevation = 90.0F - kRidgeStep; elevation > marks.ridgeTo; elevation -= kRidgeStep) {
 						ridge.push_back(headDirection(180.0F, elevation));
 					}
-					line(std::move(ridge), shaded(helmet->color, kHelmetRidgeTone), kHelmetRidgeWidth);
+					ridge.push_back(headDirection(180.0F, marks.ridgeTo));
+					line(std::move(ridge), shaded(helmet->color, marks.ridgeTone), marks.ridgeWidth);
 				}
 				if (helmet->edgeLine) {
-					line(bottoms, rim, kHelmetEdgeWidth);
-					line(bottoms, helmet->trim, kHelmetEdgeTrimWidth);
+					line(bottoms, rim, marks.edgeLineWidth);
+					line(bottoms, helmet->trim, marks.edgeLineTrimWidth);
 				}
 				if (helmet->nasal) {
-					const std::vector<glm::vec3> bar = {brow, at(0.0F, edgeAt(0.0F) - kHelmetNasalDrop / 2.0F), at(0.0F, edgeAt(0.0F) - kHelmetNasalDrop)};
-					line(bar, rim, kHelmetNasalWidth);
-					line(bar, helmet->trim, kHelmetNasalTrimWidth);
+					const std::vector<glm::vec3> bar = {brow, at(0.0F, edgeAt(0.0F) - marks.nasalDrop / 2.0F), at(0.0F, edgeAt(0.0F) - marks.nasalDrop)};
+					line(bar, rim, marks.nasalWidth);
+					line(bar, helmet->trim, marks.nasalTrimWidth);
 				}
 			}
 			const cedar::Color hairDark = shaded(hair, 0.6F);

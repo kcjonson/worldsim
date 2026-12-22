@@ -53,6 +53,7 @@ namespace assets {
 		std::vector<SectionKey> keys;
 		cedar::Color			color;
 		cedar::Color			capColor;			///< its far end
+		float					squareness = 2.0F;	///< GarmentPackDef's
 		std::vector<GarmentDecalDef> trim;			///< the ring round it and the line down its back
 		std::vector<OrderProxy> proxies;
 	};

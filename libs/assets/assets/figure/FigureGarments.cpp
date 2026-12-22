@@ -26,12 +26,6 @@ namespace assets {
 		constexpr float kCapClearance = 0.012F;
 		// A pack sinks this far into what the back wears, so it sits against it.
 		constexpr float kPackSink = 0.012F;
-		// A pack's far end is its trim colour times this; its ring and the line down its back, by shares of its length.
-		constexpr float kPackCapTone = 1.25F;
-		constexpr float kPackRingAt = 0.62F;
-		constexpr float kPackLineTo = 0.2F;
-		constexpr float kPackRingWidth = 0.014F;
-		constexpr float kPackLineWidth = 0.02F;
 		// A mark sits this far off its layer, is seen where its normal has more than this along the view ray, and may
 		// run this far past its stretch's ends.
 		constexpr float kDecalLift = 0.002F;
@@ -161,7 +155,8 @@ namespace assets {
 			pack.to = def.to;
 			pack.color = worn.colors[def.color];
 			const cedar::Color trim = worn.colors[def.trim];
-			pack.capColor = shaded(trim, kPackCapTone);
+			pack.capColor = shaded(trim, def.capTone);
+			pack.squareness = def.squareness;
 			for (const float share : {0.0F, 0.5F, 1.0F}) {
 				const float		  at = std::lerp(def.from, def.to, share);
 				const LoftSection back = sectionAt(trunk, at);
@@ -172,14 +167,16 @@ namespace assets {
 					pack.proxies.push_back({centre + spec.across * (side * def.halfWidth), def.halfDepth});
 				}
 			}
-			if (drawnAt(def.trimLod, args.pixelsPerMeter)) {
-				const float ringAt = std::lerp(def.from, def.to, kPackRingAt);
+			const auto along = [&](float share) { return std::lerp(def.from, def.to, share); };
+			if (def.ring && drawnAt(def.trimLod, args.pixelsPerMeter)) {
 				pack.trim.push_back({
-					.kind = DecalKind::Ring, .colorSource = DecalColorSource::Fixed, .fixedColor = trim, .width = kPackRingWidth, .ringAt = ringAt, .lod = def.trimLod
+					.kind = DecalKind::Ring, .colorSource = DecalColorSource::Fixed, .fixedColor = trim, .width = def.ringWidth, .ringAt = along(def.ringAt), .lod = def.trimLod
 				});
-				GarmentDecalDef line{.kind = DecalKind::Line, .colorSource = DecalColorSource::Fixed, .fixedColor = trim, .width = kPackLineWidth, .lod = def.trimLod};
+			}
+			if (def.backLine && drawnAt(def.trimLod, args.pixelsPerMeter)) {
+				GarmentDecalDef line{.kind = DecalKind::Line, .colorSource = DecalColorSource::Fixed, .fixedColor = trim, .width = def.backLineWidth, .lod = def.trimLod};
 				for (int step = 0; step <= 3; ++step) {
-					line.points.emplace_back(std::lerp(ringAt, std::lerp(def.from, def.to, kPackLineTo), static_cast<float>(step) / 3.0F), 180.0F);
+					line.points.emplace_back(std::lerp(along(def.backLineFrom), along(def.backLineTo), static_cast<float>(step) / 3.0F), 180.0F);
 				}
 				pack.trim.push_back(std::move(line));
 			}
@@ -253,6 +250,7 @@ namespace assets {
 				.scale = cover.scale,
 				.color = worn.colors[cover.color],
 				.trim = worn.colors[cover.trim],
+				.marks = &cover,
 				.edgeLine = cover.edgeLine && drawnAt(cover.edgeLineLod, pixelsPerMeter),
 				.ridge = cover.ridge && drawnAt(cover.ridgeLod, pixelsPerMeter),
 				.nasal = cover.nasal && drawnAt(cover.nasalLod, pixelsPerMeter),

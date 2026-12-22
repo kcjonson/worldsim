@@ -75,6 +75,7 @@ namespace assets {
 		float			   scale = 1.0F; ///< the head's ellipsoid under it, times this
 		cedar::Color	   color;
 		cedar::Color	   trim;
+		const GarmentCoverDef* marks = nullptr; ///< the sizes of the lines below
 		bool			   edgeLine = false;
 		bool			   ridge = false;
 		bool			   nasal = false;

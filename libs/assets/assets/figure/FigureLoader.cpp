@@ -1216,7 +1216,11 @@ namespace assets {
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);
-				outfit.wears.push_back({.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, problems)});
+				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, problems)};
+				if (std::ranges::any_of(outfit.wears, [&](const OutfitWearDef& earlier) { return earlier.garment == wear.garment; })) {
+					problems.add(describe(outfitNode) + " wears " + wear.garment + " twice");
+				}
+				outfit.wears.push_back(std::move(wear));
 			}
 			if (figure->outfit(outfit.name) != nullptr) {
 				problems.add(describe(outfitNode) + " is named twice");
@@ -1224,6 +1228,10 @@ namespace assets {
 			figure->outfits.push_back(std::move(outfit));
 		}
 		problems.field = "wardrobe";
+		const auto wardrobes = defNode.children("wardrobe");
+		if (std::distance(wardrobes.begin(), wardrobes.end()) > 1) {
+			problems.add("<figure> has one <wardrobe> at most");
+		}
 		if (const pugi::xml_node wardrobe = defNode.child("wardrobe")) {
 			checkAttributes(wardrobe, {}, problems);
 			checkChildren(wardrobe, {"start", "dye"}, problems);
@@ -1253,6 +1261,12 @@ namespace assets {
 						problems.add("<dye garment=\"" + dye.garment + "\">: '" + value + "' is not #RRGGBB");
 					}
 					dye.values.push_back(parsed.value_or(cedar::Color{}));
+				}
+				if (dye.shadeFactor < 0.0F || dye.shadeFactor > 1.0F) {
+					problems.add("<dye garment=\"" + dye.garment + "\">: 'shadeFactor' is from 0 to 1");
+				}
+				if (!dye.shade.empty() && dye.shade == dye.color) {
+					problems.add("<dye garment=\"" + dye.garment + "\">: 'shade' is another colour than 'color'");
 				}
 				if (dye.values.empty()) {
 					problems.add("<dye garment=\"" + dye.garment + "\"> has 'values', one colour or more");
@@ -1368,8 +1382,8 @@ namespace assets {
 		}
 		for (const pugi::xml_node node : garmentNode.children("pack")) {
 			GarmentPackDef pack;
-			checkAttributes(node, {"bone", "from", "to", "halfWidth", "halfDepth", "color", "trim", "lod", "trimLod"}, problems);
-			checkChildren(node, {}, problems);
+			checkAttributes(node, {"bone", "from", "to", "halfWidth", "halfDepth", "squareness", "capTone", "color", "trim", "lod", "trimLod"}, problems);
+			checkChildren(node, {"ring", "backLine"}, problems);
 			pack.bone = text(node, "bone", problems);
 			stretch(node, pack.from, pack.to);
 			pack.halfWidth = number(node, "halfWidth", std::nullopt, problems);
@@ -1381,6 +1395,30 @@ namespace assets {
 			pack.trim = colorNamed(node, "trim", "trim");
 			pack.lod = lodTag(node, "lod", problems);
 			pack.trimLod = std::max(pack.lod, lodTag(node, "trimLod", problems));
+			pack.squareness = number(node, "squareness", std::nullopt, problems);
+			pack.capTone = number(node, "capTone", std::nullopt, problems);
+			if (pack.squareness < 2.0F || pack.squareness > 8.0F || !(pack.capTone > 0.0F) || pack.capTone > 2.0F) {
+				problems.add("<pack bone=\"" + pack.bone + "\">: 'squareness' is from 2 to 8 and 'capTone' above 0 and at most 2");
+			}
+			if (const pugi::xml_node ring = node.child("ring")) {
+				checkAttributes(ring, {"at", "width"}, problems);
+				pack.ring = true;
+				pack.ringAt = number(ring, "at", std::nullopt, problems);
+				pack.ringWidth = number(ring, "width", std::nullopt, problems);
+				if (pack.ringAt < 0.0F || pack.ringAt > 1.0F || !(pack.ringWidth > 0.0F)) {
+					problems.add("<pack bone=\"" + pack.bone + "\">: <ring> has 'at' from 0 to 1 and a 'width' above 0");
+				}
+			}
+			if (const pugi::xml_node backLine = node.child("backLine")) {
+				checkAttributes(backLine, {"from", "to", "width"}, problems);
+				pack.backLine = true;
+				pack.backLineFrom = number(backLine, "from", std::nullopt, problems);
+				pack.backLineTo = number(backLine, "to", std::nullopt, problems);
+				pack.backLineWidth = number(backLine, "width", std::nullopt, problems);
+				if (pack.backLineFrom < 0.0F || pack.backLineFrom > 1.0F || pack.backLineTo < 0.0F || pack.backLineTo > 1.0F || !(pack.backLineWidth > 0.0F)) {
+					problems.add("<pack bone=\"" + pack.bone + "\">: <backLine> has 'from' and 'to' from 0 to 1 and a 'width' above 0");
+				}
+			}
 			garment->packs.push_back(std::move(pack));
 		}
 		for (const pugi::xml_node node : garmentNode.children("shell")) {
@@ -1413,18 +1451,43 @@ namespace assets {
 			cover.color = colorNamed(node, "color", "main");
 			cover.trim = colorNamed(node, "trim", "trim");
 			cover.lod = lodTag(node, "lod", problems);
-			const auto line = [&](const char* element, bool& drawn, float& lod) {
-				const pugi::xml_node written = node.child(element);
-				if (!written) {
-					return;
+			// A mark's widths are above 0; every number of a mark that is written is required.
+			const auto width = [&](pugi::xml_node written, const char* attribute) {
+				const float value = number(written, attribute, std::nullopt, problems);
+				if (!(value > 0.0F)) {
+					problems.add("<cover>: <" + std::string(written.name()) + "> has a '" + attribute + "' above 0");
 				}
-				checkAttributes(written, {"lod"}, problems);
-				drawn = true;
-				lod = std::max(cover.lod, lodTag(written, "lod", problems));
+				return value;
 			};
-			line("edgeLine", cover.edgeLine, cover.edgeLineLod);
-			line("ridge", cover.ridge, cover.ridgeLod);
-			line("nasal", cover.nasal, cover.nasalLod);
+			if (const pugi::xml_node written = node.child("edgeLine")) {
+				checkAttributes(written, {"lod", "width", "trimWidth"}, problems);
+				cover.edgeLine = true;
+				cover.edgeLineLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.edgeLineWidth = width(written, "width");
+				cover.edgeLineTrimWidth = width(written, "trimWidth");
+			}
+			if (const pugi::xml_node written = node.child("ridge")) {
+				checkAttributes(written, {"lod", "width", "tone", "to"}, problems);
+				cover.ridge = true;
+				cover.ridgeLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.ridgeWidth = width(written, "width");
+				cover.ridgeTone = number(written, "tone", std::nullopt, problems);
+				cover.ridgeTo = number(written, "to", std::nullopt, problems);
+				if (!(cover.ridgeTone > 0.0F) || cover.ridgeTone > 2.0F || cover.ridgeTo < -90.0F || cover.ridgeTo > 75.0F) {
+					problems.add("<cover>: <ridge> has a 'tone' above 0 and at most 2 and a 'to' from -90 to 75");
+				}
+			}
+			if (const pugi::xml_node written = node.child("nasal")) {
+				checkAttributes(written, {"lod", "drop", "width", "trimWidth"}, problems);
+				cover.nasal = true;
+				cover.nasalLod = std::max(cover.lod, lodTag(written, "lod", problems));
+				cover.nasalDrop = number(written, "drop", std::nullopt, problems);
+				cover.nasalWidth = width(written, "width");
+				cover.nasalTrimWidth = width(written, "trimWidth");
+				if (!(cover.nasalDrop > 0.0F) || cover.nasalDrop > 90.0F) {
+					problems.add("<cover>: <nasal> has a 'drop' above 0 and at most 90");
+				}
+			}
 			garment->cover = std::move(cover);
 		}
 		if (garment->pieces.empty() && garment->hangs.empty() && garment->caps.empty() && garment->packs.empty() && garment->shells.empty() &&
@@ -1491,8 +1554,23 @@ namespace assets {
 				continue;
 			}
 			for (const OutfitDef& outfit : def->figure->outfits) {
+				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
+				// One hang and one pack an outfit: two would be sized alike from the same body and tie in the part order.
+				size_t hangs = 0;
+				size_t packs = 0;
 				for (const OutfitWearDef& wear : outfit.wears) {
-					const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
+					if (const auto worn = definitions.find(wear.garment); worn != definitions.end() && worn->second.garment != nullptr) {
+						hangs += worn->second.garment->hangs.size();
+						packs += worn->second.garment->packs.size();
+					}
+				}
+				if (hangs > 1) {
+					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <hang>");
+				}
+				if (packs > 1) {
+					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <pack>");
+				}
+				for (const OutfitWearDef& wear : outfit.wears) {
 					const auto		  worn = definitions.find(wear.garment);
 					if (worn == definitions.end() || worn->second.garment == nullptr) {
 						report.add(Severity::Error, def->defName, "outfit", where + "'" + wear.garment + "' is no garment def");

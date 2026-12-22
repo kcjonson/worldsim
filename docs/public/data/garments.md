@@ -91,8 +91,22 @@ A box-like shape on the back, sat against whatever is worn under it. A garment w
 | halfDepth | number | metres | - | above 0 | yes | Half its depth out from the back. |
 | color | string | - | main | one of the garment's colour names | no | Its colour. |
 | trim | string | - | trim | one of the garment's colour names | no | The colour of its top, the ring round it, and the line down its back. |
+| squareness | number | - | - | 2 to 8 | yes | How square its cross-section is: 2 is an ellipse, 8 nearly a box. The Backpack's is 3.6. |
+| capTone | number | - | - | above 0, at most 2 | yes | Its top is the trim colour times this: above 1 lighter, below 1 darker. |
 | lod | number | pixels per metre | 0 | 0 or more | no | The density it is first worn at. |
 | trimLod | number | pixels per metre | 0 | 0 or more | no | The density its ring and back line are first drawn at. |
+
+Children, each optional and drawn when it is there, in the trim colour:
+
+- `<ring at width>`: a band round the pack. `at` is where along the pack, 0 its start and 1 its end; `width` is in metres, above 0. Both required.
+- `<backLine from to width>`: a line down the middle of its back between two places along the pack, each 0 to 1; `width` in metres, above 0. All three required.
+
+```xml
+<pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
+  <ring at="0.62" width="0.014"/>
+  <backLine from="0.62" to="0.2" width="0.02"/>
+</pack>
+```
 
 ### shell
 
@@ -120,7 +134,19 @@ A helmet: it replaces the hair's cover on the head with the garment's colour, do
 | trim | string | - | trim | one of the garment's colour names | no | The colour of its marks. |
 | lod | number | pixels per metre | 0 | 0 or more | no | The density it is first worn at. |
 
-Children, each optional, each with one optional `lod` attribute: `<edgeLine>` (a line along the edge), `<ridge>` (a ridge from the brow over the crown to the nape), `<nasal>` (a bar down the nose). A mark is drawn when its element is there.
+Children, each optional and drawn when it is there. Each takes an optional `lod`; every other attribute is required, and widths are in metres, above 0.
+
+- `<edgeLine width trimWidth>`: a dark rim along the edge, `width` wide, with a line of the trim colour `trimWidth` wide on it.
+- `<ridge width tone to>`: a ridge from the brow over the crown and down the back of the head to the elevation `to` (degrees, -90 to 75; -30 is the nape), in the cover's colour times `tone` (above 0, at most 2).
+- `<nasal drop width trimWidth>`: a bar from the edge at the brow down over the nose by `drop` degrees (above 0, at most 90), a dark bar `width` wide under a trim one `trimWidth` wide.
+
+```xml
+<cover edge="helmet" scale="1.07">
+  <edgeLine lod="24" width="0.024" trimWidth="0.013"/>
+  <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
+  <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
+</cover>
+```
 
 ### Decals
 
@@ -188,9 +214,9 @@ Children: any number of `<color name value>`, each replacing one of the garment'
 #### What the order means
 
 - Along one bone only the outermost layer shows. A later garment in the outfit is outside an earlier one wherever they overlap on a bone; within one garment, `over` decides. Where no piece covers a bone, the skin shows.
-- A layer that overlaps an earlier one is pushed out until it clears it by 0.005 m, whatever its own `standOff` says. So any order of garments works on any body, and `standOff` only has to be right for the garment worn alone.
+- A layer that overlaps an earlier one is pushed out until it clears it by 0.005 m, whatever its own `standOff` says. So pieces fit in any order on any body, and `standOff` only has to be right for the garment worn alone.
 - The Settler outfit lists the shirt before the trousers, so the trousers' waist is outside the shirt's hem: the shirt is tucked in.
-- A hang, a cap, a pack, and a shell are each sized from what is worn under them, so they too fit in any order.
+- A hang, a cap, a pack, and a shell are each sized from what is worn under them, so each fits wherever in the order its garment is. An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other.
 
 Which outfit a new figure starts in, and in what colours, is the figure def's [wardrobe](figures.md#wardrobe).
 
@@ -236,6 +262,12 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<pack bone="%s">: 'halfWidth' and 'halfDepth' are above 0` | A pack with no size. |
 | `<shell bone="%s">: 'standOff' is 0 or more` | A negative stand-off. |
 | `<garment> has one <cover> at most` | Two covers. |
+| `<pack bone="%s">: 'squareness' is from 2 to 8 and 'capTone' above 0 and at most 2` | One of the two is missing or out of range. |
+| `<pack bone="%s">: <ring> has 'at' from 0 to 1 and a 'width' above 0` | A ring off the pack or with no width. |
+| `<pack bone="%s">: <backLine> has 'from' and 'to' from 0 to 1 and a 'width' above 0` | A back line off the pack or with no width. |
+| `<cover>: <%s> has a '%s' above 0` | A mark's width is missing or 0. |
+| `<cover>: <ridge> has a 'tone' above 0 and at most 2 and a 'to' from -90 to 75` | A ridge's tone or end is out of range. |
+| `<cover>: <nasal> has a 'drop' above 0 and at most 90` | A nose bar that goes nowhere or too far. |
 | `<cover>: 'scale' is from 1 to 1.5` | Another scale. |
 | `<pack bone="%s">: a pack is worn on %s's spine bone, %s` | A pack on another bone. |
 | `<hang from="%s">: a hang is from %s's root joint, %s, over the limbs mounted there` | A hang from another joint, or a figure with no limb at its root. |

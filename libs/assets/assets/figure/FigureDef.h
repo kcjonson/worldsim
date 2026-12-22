@@ -444,8 +444,17 @@ namespace assets {
 		float		halfDepth = 0.0F;
 		size_t		color = 0;
 		size_t		trim = 0;		///< its end cap, ring, and the line down its back
+		float		squareness = 0.0F; ///< its cross-section's exponent: 2 an ellipse, more a squarer box
+		float		capTone = 0.0F;	   ///< its far end is its trim colour times this
 		float		lod = 0.0F;
 		float		trimLod = 0.0F; ///< the ring and the line
+		bool		ring = false;	///< <ring>: a band round it
+		float		ringAt = 0.0F;	///< where along it, 0 its start and 1 its end
+		float		ringWidth = 0.0F;
+		bool		backLine = false; ///< <backLine>: a line down its back
+		float		backLineFrom = 0.0F; ///< along it, as the ring's
+		float		backLineTo = 0.0F;
+		float		backLineWidth = 0.0F;
 	};
 
 	/// Marks drawn over whatever a bone's part shows: a pack's straps over a shirt.
@@ -467,10 +476,18 @@ namespace assets {
 		float		lod = 0.0F;
 		bool		edgeLine = false; ///< <edgeLine>: the rim along its edge, with a trim line on it
 		float		edgeLineLod = 0.0F;
+		float		edgeLineWidth = 0.0F;
+		float		edgeLineTrimWidth = 0.0F;
 		bool		ridge = false; ///< <ridge>: from the brow over the crown to the nape
 		float		ridgeLod = 0.0F;
+		float		ridgeWidth = 0.0F;
+		float		ridgeTone = 0.0F; ///< the cover's colour times this
+		float		ridgeTo = 0.0F;	  ///< the elevation at the back of the head it runs down to, degrees
 		bool		nasal = false; ///< <nasal>: a bar down from the edge over the nose
 		float		nasalLod = 0.0F;
+		float		nasalDrop = 0.0F; ///< how far below the edge it ends, degrees
+		float		nasalWidth = 0.0F;
+		float		nasalTrimWidth = 0.0F;
 	};
 
 	struct GarmentColorDef {
