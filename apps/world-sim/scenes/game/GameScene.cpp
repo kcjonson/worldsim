@@ -63,6 +63,7 @@
 #include <world/rendering/NightShade.h>
 #include <world/rendering/PackagedLayout.h> // crate footprint (drop spacing)
 #include <world/rendering/PileLayout.h>	   // pile footprint (drop spacing)
+#include <world/rendering/RoomFillCache.h>
 #include <world/rendering/TemplateBounds.h>
 #include <world/rendering/VisibilityCoverRenderer.h>
 
@@ -853,6 +854,7 @@ namespace {
 			m_roomOverlay = std::make_unique<world_sim::RoomOverlay>(world_sim::RoomOverlay::Args{
 				.camera = m_camera.get(),
 				.roomDetection = &ecsWorld->getSystem<ecs::RoomDetectionSystem>(),
+				.fills = &roomFills,
 			});
 
 			// Nav debug overlay: draws the cached navmesh wireframe and live agent
@@ -1350,6 +1352,7 @@ namespace {
 			const assets::RenderFrame renderFrame(*m_camera, w, h, kPixelsPerMeter);
 			// Everything outside the seen area is under the cover's opaque fill, so the world culls to it as to the view.
 			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
+			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
 			// Time tile rendering
 			auto tileStart = Clock::now();
@@ -2845,6 +2848,8 @@ namespace {
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
 		worldview::NightShade								nightShade;
+		// The rooms' areas as triangles, for the rooms overlay and the enclosed shade.
+		worldview::RoomFillCache							roomFills;
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
