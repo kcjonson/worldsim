@@ -150,6 +150,11 @@ namespace world_sim {
 		DevRefusal devAttribute(const app::DevRequest& cmd);
 		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
 		DevRefusal devWear(const app::DevRequest& cmd);
+		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.
+		DevRefusal devMood(const app::DevRequest& cmd);
+		/// posture?colonist=&posture=: holds one colonist in one of the human's postures whatever his mood, until
+		/// posture=mood gives it back to his mood.
+		DevRefusal devPosture(const app::DevRequest& cmd);
 		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
 		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
 		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).
