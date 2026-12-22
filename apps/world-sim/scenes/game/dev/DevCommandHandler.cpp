@@ -6,6 +6,8 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
+#include "scenes/game/dev/DevParams.h"
+#include "scenes/game/dev/DevWorldRefusal.h"
 #include "scenes/game/dev/DrawingStateJson.h"
 #include "scenes/game/dev/FoundationModifyCommand.h"
 #include "scenes/game/dev/GiveShortfall.h"
@@ -124,7 +126,6 @@
 #include <numbers>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <unordered_map>
 
 namespace world_sim {
@@ -188,26 +189,32 @@ namespace world_sim {
 
 	std::vector<app::DevServer::Registration> DevCommandHandler::registerWith(app::DevServer& server) {
 		std::vector<app::DevServer::Registration> registrations;
-		// A verb that returns a DevRefusal answers its message as a 400.
-		const auto verb = [&](const char* name, auto run, std::size_t leastPoints = 0) {
-			registrations.push_back(server.route(name, [this, run, leastPoints](const app::DevRequest& cmd) {
-				const DevPoints points = pointsParam(cmd, "pts");
-				std::string		refusal = !points.error.empty() ? cmd.name + ": " + points.error : pointCountRefusal(cmd.name, leastPoints, points.points.size());
-				std::string okFields;
-				if (!refusal.empty()) {
-					LOG_WARNING(Game, "[DevAPI] %s", refusal.c_str());
-				} else if constexpr (std::is_same_v<std::invoke_result_t<decltype(run), DevCommandHandler*, const app::DevRequest&>, DevRefusal>) {
-					DevRefusal outcome = (this->*run)(cmd);
-					refusal = std::move(outcome.message);
-					okFields = std::move(outcome.okFields);
-				} else {
-					(this->*run)(cmd);
+		// Every verb's parameters are checked against its table before it runs (DevParams.h).
+		const auto route = [&](const char* name, auto run) {
+			registrations.push_back(server.route(name, [this, run](const app::DevRequest& cmd) {
+				if (const std::string refusal = devParamRefusal(cmd.name, cmd.params); !refusal.empty()) {
+					return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse(refusal).message) + "\"}"};
 				}
-				if (!refusal.empty()) {
-					return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refusal) + "\"}"};
-				}
-				return app::DevResponse{.body = "{\"status\":\"ok\",\"verb\":\"" + jsonEscape(cmd.name) + "\"" + okFields + "}"};
+				return run(cmd);
 			}));
+		};
+		// A verb that returns a DevRefusal answers its message as a 400.
+		const auto verb = [&](const char* name, DevRefusal (DevCommandHandler::*run)(const app::DevRequest&), std::size_t leastPoints = 0) {
+			route(name, [this, run, leastPoints](const app::DevRequest& cmd) {
+				const DevPoints points = pointsParam(cmd, "pts");
+				DevRefusal		outcome{
+					!points.error.empty() ? cmd.name + ": " + points.error : pointCountRefusal(cmd.name, leastPoints, points.points.size())
+				};
+				if (!outcome.message.empty()) {
+					LOG_WARNING(Game, "[DevAPI] %s", outcome.message.c_str());
+				} else {
+					outcome = (this->*run)(cmd);
+				}
+				if (!outcome.message.empty()) {
+					return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(outcome.message) + "\"}"};
+				}
+				return app::DevResponse{.body = "{\"status\":\"ok\",\"verb\":\"" + jsonEscape(cmd.name) + "\"" + outcome.okFields + "}"};
+			});
 		};
 		verb("freebuild", &DevCommandHandler::devFreeBuild);
 		verb("construction", &DevCommandHandler::devFreeBuild);
@@ -238,16 +245,19 @@ namespace world_sim {
 		verb("opening", &DevCommandHandler::devOpening);
 		verb("craft", &DevCommandHandler::devCraft);
 		verb("tunable", &DevCommandHandler::devTunable);
-		registrations.push_back(server.route("foundation-modify", [this](const app::DevRequest& cmd) { return devFoundationModify(cmd); }));
-		registrations.push_back(server.route("give", [this](const app::DevRequest& cmd) { return devGive(cmd); }));
-		registrations.push_back(server.route("spawn", [this](const app::DevRequest& cmd) { return devSpawn(cmd); }));
-		registrations.push_back(server.route("flora", [this](const app::DevRequest& cmd) { return devFlora(cmd); }));
-		registrations.push_back(server.route("ground", [this](const app::DevRequest& cmd) { return devGround(cmd); }));
-		registrations.push_back(server.route("storage", [this](const app::DevRequest& cmd) { return devStorage(cmd); }));
-		registrations.push_back(server.route("thought", [this](const app::DevRequest& cmd) { return devThought(cmd); }));
-		registrations.push_back(server.route("visibility", [this](const app::DevRequest& cmd) {
+		route("foundation-modify", [this](const app::DevRequest& cmd) { return devFoundationModify(cmd); });
+		route("give", [this](const app::DevRequest& cmd) { return devGive(cmd); });
+		route("spawn", [this](const app::DevRequest& cmd) { return devSpawn(cmd); });
+		route("flora", [this](const app::DevRequest& cmd) { return devFlora(cmd); });
+		route("ground", [this](const app::DevRequest& cmd) { return devGround(cmd); });
+		route("storage", [this](const app::DevRequest& cmd) { return devStorage(cmd); });
+		route("thought", [this](const app::DevRequest& cmd) { return devThought(cmd); });
+		route("visibility", [this](const app::DevRequest& cmd) {
+			if (hasParam(cmd, "x") != hasParam(cmd, "y")) {
+				return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse("visibility: x= and y= go together").message) + "\"}"};
+			}
 			return app::DevResponse{.body = visibilityJson(cmd)};
-		}));
+		});
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
 			registrations.push_back(server.stateProvider(what, [this, serialize] {
@@ -297,7 +307,7 @@ namespace world_sim {
 		registrations.push_back(server.stateProvider("sightTunables", [this] {
 			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
 		}));
-		registrations.push_back(server.route("sight", [this](const app::DevRequest& cmd) { return devSight(cmd); }));
+		route("sight", [this](const app::DevRequest& cmd) { return devSight(cmd); });
 		registrations.push_back(server.stateProvider("tunables", [] { return cedar::Tunables::instance().toJson(); }));
 		return registrations;
 	}
@@ -311,29 +321,34 @@ namespace world_sim {
 		return cmd.params.contains(key);
 	}
 
-	void DevCommandHandler::devTunable(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devTunable(const app::DevRequest& cmd) {
 		// tunable?name=terrain/shore/drySandW&value=1.6 (a color is value=r,g,b), or
 		// tunable?reset=terrain/shore/* (a trailing '*' resets the whole group).
 		cedar::Tunables& tunables = cedar::Tunables::instance();
 		if (hasParam(cmd, "reset")) {
 			const std::string name = param(cmd, "reset");
 			const size_t	  count = tunables.reset(name);
+			if (count == 0) {
+				return refuse("tunable: reset='" + name + "' names no tunable");
+			}
 			LOG_INFO(Game, "[DevAPI] tunable reset '%s': %zu value(s)", name.c_str(), count);
-			return;
+			return {};
 		}
 
+		if (!hasParam(cmd, "name") || !hasParam(cmd, "value")) {
+			return refuse("tunable: give name= and value=, or reset=");
+		}
 		const std::string  name = param(cmd, "name");
 		const std::string  spec = param(cmd, "value");
 		std::vector<float> values;
 		if (!cedar::Tunables::parseValues(spec, values)) {
-			LOG_WARNING(Game, "[DevAPI] tunable '%s' rejected value '%s' (malformed or non-finite)", name.c_str(), spec.c_str());
-			return;
+			return refuse("tunable: value='" + spec + "' of '" + name + "' is not a number, or numbers split by commas");
 		}
 		if (!tunables.set(name, values)) {
-			LOG_WARNING(Game, "[DevAPI] tunable '%s' rejected value '%s' (unknown name or wrong component count)", name.c_str(), spec.c_str());
-			return;
+			return refuse("tunable: no tunable '" + name + "' takes value='" + spec + "' (unknown name or wrong number of values)");
 		}
 		LOG_INFO(Game, "[DevAPI] tunable '%s' = %s", name.c_str(), spec.c_str());
+		return {};
 	}
 
 	app::DevResponse DevCommandHandler::devSight(const app::DevRequest& cmd) {
@@ -341,7 +356,7 @@ namespace world_sim {
 		// answer is every tunable as the setter clamped it.
 		ecs::VisionSystem&	  vision   = m_ctx.world->getSystem<ecs::VisionSystem>();
 		vision::SightTunables tunables = vision.sightTunables();
-		if (hasParam(cmd, "reset")) {
+		if (devFlag(param(cmd, "reset"))) {
 			tunables = {};
 		} else {
 			const std::string name	= param(cmd, "name");
@@ -388,21 +403,22 @@ namespace world_sim {
 		return sightBodiesJson(colonists);
 	}
 
-	void DevCommandHandler::devFreeBuild(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devFreeBuild(const app::DevRequest& cmd) {
 		// Accept on= (freebuild verb) or freebuild= (construction verb); truthy on 1/on/true/yes.
 		std::string value = hasParam(cmd, "on") ? param(cmd, "on") : param(cmd, "freebuild", "1");
-		const bool	on = (value == "1" || value == "on" || value == "true" || value == "yes");
+		const bool	on = devFlag(value);
 		m_ctx.world->getSystem<ecs::ConstructionSystem>().setFreeBuild(on);
 		LOG_INFO(Game, "[DevAPI] free-build %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Free-build ON" : "Free-build OFF", sitka::ToastSeverity::Info);
+		return {};
 	}
 
-	void DevCommandHandler::devReveal(const app::DevRequest& cmd) {
-		const std::string value = param(cmd, "on", "1");
-		const bool		  on = (value == "1" || value == "on" || value == "true" || value == "yes");
+	DevRefusal DevCommandHandler::devReveal(const app::DevRequest& cmd) {
+		const bool on = devFlag(param(cmd, "on", "1"));
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
 		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
+		return {};
 	}
 
 	app::DevResponse DevCommandHandler::devGive(const app::DevRequest& cmd) {
@@ -421,6 +437,12 @@ namespace world_sim {
 		}
 		const auto		  n = static_cast<uint32_t>(nRaw);
 		const std::string where = param(cmd, "where", "site");
+		if (hasParam(cmd, "slot") && where != "colonist") {
+			return reject("slot= is for where=colonist");
+		}
+		if (const std::string slot = param(cmd, "slot", "pack"); slot != "pack" && slot != "hands" && slot != "belt") {
+			return reject("unknown slot=" + slot + " (pack|hands|belt)");
+		}
 
 		// A give that added nothing is a refusal naming what was in the way; one that added fewer than
 		// asked answers ok with the count it added and the same reason.
@@ -873,26 +895,26 @@ namespace world_sim {
 		return std::nullopt;
 	}
 
-	void DevCommandHandler::devNeed(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devNeed(const app::DevRequest& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		auto*				needs = m_ctx.world->getComponent<ecs::NeedsComponent>(id);
 		if (needs == nullptr) {
-			LOG_WARNING(Game, "[DevAPI] need: no colonist #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "No such colonist", sitka::ToastSeverity::Warning);
-			return;
+			return refuse("need: no colonist #" + param(cmd, "colonist"));
 		}
 		const std::optional<std::size_t> slot = parseNeed(*needs, param(cmd, "need"));
 		if (!slot) {
-			LOG_WARNING(Game, "[DevAPI] need: unknown need '%s'", param(cmd, "need").c_str());
-			m_ctx.ui->pushNotification("Dev", "Unknown need", sitka::ToastSeverity::Warning);
-			return;
+			std::string known;
+			for (std::size_t each = 0; each < needs->all().size(); ++each) {
+				known += (known.empty() ? "" : ", ") + needs->nameOf(each);
+			}
+			return refuse("need: #" + param(cmd, "colonist") + " has no need '" + param(cmd, "need") + "' (" + known + ")");
 		}
-		float value = std::strtof(param(cmd, "value", "100").c_str(), nullptr);
-		value = value < 0.0F ? 0.0F : (value > 100.0F ? 100.0F : value);
+		const float value = std::strtof(param(cmd, "value", "100").c_str(), nullptr);
 		needs->at(*slot).value = value;
 		const std::string& label = needs->labelOf(*slot);
 		LOG_INFO(Game, "[DevAPI] need: %s=%.1f on #%llu", label.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", label + " set", sitka::ToastSeverity::Info);
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devAttribute(const app::DevRequest& cmd) {
@@ -1076,36 +1098,50 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devSelect(const app::DevRequest& cmd) {
+		if (int{hasParam(cmd, "colonist")} + int{hasParam(cmd, "at")} + int{hasParam(cmd, "entity")} != 1) {
+			return refuse("select: give one of colonist=<id>, at=x,y, or entity=<id>");
+		}
+		if (hasParam(cmd, "entity")) {
+			const ecs::EntityID					 entity = parseEntity(param(cmd, "entity"));
+			if (!m_ctx.world->isAlive(entity)) {
+				return refuse("select: no entity #" + param(cmd, "entity"));
+			}
+			const std::optional<world_sim::Selection> selection = entitySelection(*m_ctx.world, entity);
+			if (!selection) {
+				return refuse("select: #" + param(cmd, "entity") + " is no entity with a panel (a construction record is clicked)");
+			}
+			m_ctx.selection->setSelection(*selection);
+			LOG_INFO(Game, "[DevAPI] select: entity #%llu", static_cast<unsigned long long>(entity));
+			return {.okFields = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(entity))};
+		}
 		ecs::EntityID id = ecs::kInvalidEntity;
 		if (hasParam(cmd, "colonist")) {
 			id = parseEntity(param(cmd, "colonist"));
-		} else if (hasParam(cmd, "at")) {
+		} else {
 			const DevPoint point = pointParam(cmd, "at");
 			if (!point.point) {
 				return refuse("select: " + point.error);
 			}
 			id = nearestColonist(*point.point);
-		} else {
-			LOG_WARNING(Game, "[DevAPI] select: needs colonist=<id> or at=x,y");
-			return {};
 		}
 		if (id == ecs::kInvalidEntity || !m_ctx.world->isAlive(id)) {
-			LOG_WARNING(Game, "[DevAPI] select: no colonist to select");
-			m_ctx.ui->pushNotification("Dev", "No colonist to select", sitka::ToastSeverity::Warning);
-			return {};
+			return refuse("select: no colonist to select");
 		}
 		if (!ecs::isColonyMember(*m_ctx.world, id)) {
-			return refuse("select: #" + param(cmd, "colonist") + " is no colony member");
+			return refuse("select: #" + std::to_string(static_cast<unsigned long long>(id)) + " is no colony member");
 		}
 		m_ctx.selection->selectColonist(id);
 		LOG_INFO(Game, "[DevAPI] select: colonist #%llu", static_cast<unsigned long long>(id));
-		return {};
+		return {.okFields = ",\"colonist\":" + std::to_string(static_cast<unsigned long long>(id))};
 	}
 
 	DevRefusal DevCommandHandler::devPlace(const app::DevRequest& cmd) {
 		const std::string def = param(cmd, "def");
 		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
 			return refuse("place: unknown asset '" + def + "'");
+		}
+		if (!PlacementSystem::isPartsDef(def)) {
+			return refuse("place: '" + def + "' is not a parts def, so it can't be placed");
 		}
 		// One tool owns world input, as when the build menu picks an item.
 		if (m_ctx.drawing != nullptr) {
@@ -1246,18 +1282,15 @@ namespace world_sim {
 		out << "]}";
 	}
 
-	void DevCommandHandler::devKill(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devKill(const app::DevRequest& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
-		if (!m_ctx.world->isAlive(id)) {
-			LOG_WARNING(Game, "[DevAPI] kill: no entity #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "No such entity", sitka::ToastSeverity::Warning);
-			return;
+		if (const std::string refusal = killRefusal(*m_ctx.world, id); !refusal.empty()) {
+			return refuse("kill: " + refusal);
 		}
 		const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_ctx.selection->current());
 		if (colonistSel != nullptr && colonistSel->entityId == id) {
 			m_ctx.selection->clearSelection();
 		}
-		// Foundations, wall segments, openings, and rooms are entities with neither component.
 		std::string removed = "Entity";
 		if (const auto* colonist = m_ctx.world->getComponent<ecs::Colonist>(id)) {
 			removed = colonist->name;
@@ -1267,6 +1300,7 @@ namespace world_sim {
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", removed + " removed", sitka::ToastSeverity::Info);
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
@@ -1362,7 +1396,7 @@ namespace world_sim {
 		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr) {
 			return refuse("mark: no mark system");
 		}
-		const bool									 clearing = param(cmd, "clear") == "1";
+		const bool									 clearing = devFlag(param(cmd, "clear"));
 		const std::string							 kindName = param(cmd, "kind");
 		const assets::EntryHandle<assets::MarkEntry> kind = m_ctx.entries->findMark(kindName);
 		if (!kind.valid() && !(clearing && kindName.empty())) {
@@ -1422,15 +1456,14 @@ namespace world_sim {
 		return {.okFields = ",\"count\":" + std::to_string(count)};
 	}
 
-	void DevCommandHandler::devComplete(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devComplete(const app::DevRequest& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "id"));
-		if (m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(id)) {
-			LOG_INFO(Game, "[DevAPI] complete: built blueprint #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "Blueprint built", sitka::ToastSeverity::Info);
-		} else {
-			LOG_WARNING(Game, "[DevAPI] complete: #%llu is not a buildable blueprint", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "Not a blueprint", sitka::ToastSeverity::Warning);
+		if (!m_ctx.world->isAlive(id) || !m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(id)) {
+			return refuse("complete: #" + param(cmd, "id") + " is no foundation, wall, door, or window waiting to be built");
 		}
+		LOG_INFO(Game, "[DevAPI] complete: built blueprint #%llu", static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Blueprint built", sitka::ToastSeverity::Info);
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devWork(const app::DevRequest& cmd) {
@@ -1472,6 +1505,14 @@ namespace world_sim {
 			return refuse("foundation: " + refusal);
 		}
 
+		const bool built = devFlag(param(cmd, "built", "0"));
+		// Free build completes a blueprint before anything is cleared for it, as built=1 does.
+		const bool skipsClearing = built || m_ctx.world->getSystem<ecs::ConstructionSystem>().freeBuild();
+		if (const std::string refusal = standingThingRefusal(*m_ctx.world, assets::AssetRegistry::Get(), pts, skipsClearing);
+			!refusal.empty()) {
+			return refuse("foundation: " + refusal);
+		}
+
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
 		// The corners are read in a frame at the first, rounded to the millimetre lattice construction stores.
@@ -1496,8 +1537,6 @@ namespace world_sim {
 			return refuse("foundation: spawn failed for #" + std::to_string(commit.id));
 		}
 
-		const std::string builtStr = param(cmd, "built", "0");
-		const bool		  built = (builtStr == "1" || builtStr == "on" || builtStr == "true" || builtStr == "yes");
 		if (built) {
 			// Route through the SAME instant-completion path free-build uses.
 			m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(entity);
@@ -1782,12 +1821,13 @@ namespace world_sim {
 		const std::string thickness = param(cmd, "thickness", "Standard");
 		// strtoull, not strtoul: FoundationId is 64-bit, and unsigned long is only 32-bit on Windows.
 		const auto host = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "host", "0").c_str(), nullptr, 10));
+		const assets::ThicknessPreset* preset = assets::ConstructionRegistry::Get().getThicknessPreset(material, thickness);
+		if (preset == nullptr) {
+			return refuse("walls: material '" + material + "' has no wall thickness '" + thickness + "'");
+		}
 
-		const std::string builtStr = param(cmd, "built", "1");
-		const bool		  built = (builtStr == "1" || builtStr == "on" || builtStr == "true" || builtStr == "yes");
-		const std::string closeStr = param(cmd, "close", "1");
-		const bool		  close = (closeStr == "1" || closeStr == "on" || closeStr == "true" || closeStr == "yes");
-		if (close && pts.size() >= 3) {
+		const bool built = devFlag(param(cmd, "built", "1"));
+		if (devFlag(param(cmd, "close", "1")) && pts.size() >= 3) {
 			pts.push_back(pts.front()); // close the loop so the chain encloses
 		}
 
@@ -1797,6 +1837,16 @@ namespace world_sim {
 		// validated too.
 		if (DevRefusal refusal = refuse(wallChainGroundRefusal(m_ctx.navigation, pts)); !refusal.message.empty()) {
 			return refusal;
+		}
+
+		if (const std::string refusal = wallHostRefusal(m_ctx.drawing->world(), pts, *preset, host); !refusal.empty()) {
+			return refuse("walls: " + refusal);
+		}
+		const bool skipsClearing = built || m_ctx.world->getSystem<ecs::ConstructionSystem>().freeBuild();
+		if (const std::string refusal =
+				standingOnWallsRefusal(*m_ctx.world, assets::AssetRegistry::Get(), pts, preset->halfThicknessMm, skipsClearing);
+			!refusal.empty()) {
+			return refuse("walls: " + refusal);
 		}
 
 		const DrawingSystem::DevWallCommit outcome = m_ctx.drawing->devCommitWalls(pts, material, thickness, host, built);
@@ -1953,8 +2003,7 @@ namespace world_sim {
 			);
 		}
 
-		const std::string builtStr = param(cmd, "built", "1");
-		const bool		  built = (builtStr == "1" || builtStr == "on" || builtStr == "true" || builtStr == "yes");
+		const bool built = devFlag(param(cmd, "built", "1"));
 
 		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, thickness, built);
 		if (id == construction::kInvalidOpening) {
@@ -2071,6 +2120,9 @@ namespace world_sim {
 		const std::string	 priorityStr = param(cmd, "priority", "Medium");
 		if (equalsIgnoreCase(priorityStr, "Low")) {
 			priority = ecs::StoragePriority::Low;
+		} else if (!equalsIgnoreCase(priorityStr, "Medium") && !equalsIgnoreCase(priorityStr, "High") &&
+				   !equalsIgnoreCase(priorityStr, "Critical")) {
+			return reject("unknown priority '" + priorityStr + "' (Low, Medium, High, Critical)");
 		} else if (equalsIgnoreCase(priorityStr, "High")) {
 			priority = ecs::StoragePriority::High;
 		} else if (equalsIgnoreCase(priorityStr, "Critical")) {

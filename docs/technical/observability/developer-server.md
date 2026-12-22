@@ -20,6 +20,8 @@ The game scene registers everything in `GameScene::onEnter` and holds the regist
 
 The ui tree and lint come from the top scene's ui and need no registration; `what=scene` is answered by the server itself.
 
+Every world-sim `/api/dev/<verb>` answers 400 `{"error":"..."}` when it did not do what it was asked, and for a parameter it does not take, a missing required one, or a value of the wrong kind; each verb declares its parameters in `dev/DevParams.cpp`, and a new verb is refused until it does. The [testing README](../../testing/README.md#write-verbs--get-apidevverbparams) has each verb.
+
 A route runs on the main thread before the scene's update, so its changes are in that frame's update; a view runs after render, so it reads the state that frame drew. [Main Loop Timing](../main-loop-timing.md) has both points in the frame.
 
 To tune the look of walls, floors, openings, or items while a game runs:

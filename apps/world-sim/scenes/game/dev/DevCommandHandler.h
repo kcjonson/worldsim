@@ -116,18 +116,18 @@ namespace world_sim {
 		explicit DevCommandHandler(DevCommandContext context) : m_ctx(std::move(context)) {}
 
 		/// Registers every verb as a route and every view as a state provider, for as long as the
-		/// returned registrations live. Most verbs answer {"status":"ok","verb":...}; spawn, colonist,
-		/// teleport, give, foundation, walls, test-base and opening answer a 400 with {"error":...} when they create
-		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
-		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
+		/// returned registrations live. Every verb answers a 400 with {"error":...} for a parameter it does not take, a
+		/// required one left out, or a value of the wrong kind (DevParams.h), and when it did not do what it was asked.
+		/// Most answer {"status":"ok","verb":...} otherwise; verbs with an outcome to report (foundation-modify) answer
+		/// with it, and flora answers with its measurement. The views are camera, colonists, construction,
 		/// drawing, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
 		// --- write verbs ---
-		void devFreeBuild(const app::DevRequest& cmd);
+		DevRefusal devFreeBuild(const app::DevRequest& cmd);
 		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
-		void devReveal(const app::DevRequest& cmd);
+		DevRefusal devReveal(const app::DevRequest& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt: answers ok with
 		// added and asked, and with shortfall (what was in the way) when it added fewer than asked. A give
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give.
@@ -145,7 +145,7 @@ namespace world_sim {
 		static constexpr long kMostAnimalsSpawned = 500;
 		// colonist?at=x,y&n=&name=: refused on water or a placed obstacle (moverGroundRefusal).
 		DevRefusal devColonist(const app::DevRequest& cmd);
-		void devNeed(const app::DevRequest& cmd);
+		DevRefusal devNeed(const app::DevRequest& cmd);
 		/// Sets one attribute (its condition name, e.g. kindness or social_need) on one colonist, 0 to 20.
 		DevRefusal devAttribute(const app::DevRequest& cmd);
 		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
@@ -162,7 +162,9 @@ namespace world_sim {
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
 		// obstacle (moverGroundRefusal); ground no mover has meshed takes him.
 		DevRefusal devTeleport(const app::DevRequest& cmd);
-		// select?colonist=<id> or at=x,y: a colonist who is no colony member is a 400.
+		// select?colonist=<id>, at=x,y (the colony member nearest), or entity=<id> (anything with a panel that is an entity:
+		// a colonist, animal, station, piece of furniture, crate, pile, or loose thing): one of the three, else a 400, as is
+		// a colonist who is no colony member. Answers the colonist or the entity it selected.
 		DevRefusal devSelect(const app::DevRequest& cmd);
 		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
@@ -181,7 +183,8 @@ namespace world_sim {
 		// wall-view?view=short|full: sets the wall view (walls-with-height 10.3), as the GameplayBar's button does. Any
 		// other view is a 400.
 		DevRefusal devWallView(const app::DevRequest& cmd);
-		void devKill(const app::DevRequest& cmd);
+		// kill?colonist=<entity id>: removes it. A 400 for no such entity, and for one with a construction record.
+		DevRefusal devKill(const app::DevRequest& cmd);
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
 		// for an entity that is no colony member.
 		DevRefusal devLeaveColony(const app::DevRequest& cmd);
@@ -198,7 +201,7 @@ namespace world_sim {
 		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
 		// optional), or every mark with neither at nor box.
 		DevRefusal devMark(const app::DevRequest& cmd);
-		void devComplete(const app::DevRequest& cmd);
+		DevRefusal devComplete(const app::DevRequest& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
 		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is
 		// ordered demolished as its info panel orders it, and its teardown marked begun. With down=1 a blueprint is
@@ -248,7 +251,7 @@ namespace world_sim {
 		// the type's feelings applies) with the thought's id, feeling and line. An unknown colonist, type or
 		// subject is a 400.
 		app::DevResponse devThought(const app::DevRequest& cmd);
-		void		devTunable(const app::DevRequest& cmd);
+		DevRefusal	devTunable(const app::DevRequest& cmd);
 		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
 		// their start values) through VisionSystem's clamping setter and answers every tunable with its
 		// range. An unknown name or a value that is not a whole number is a 400.

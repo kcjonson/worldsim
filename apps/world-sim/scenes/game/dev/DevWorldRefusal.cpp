@@ -1,0 +1,171 @@
+#include "scenes/game/dev/DevWorldRefusal.h"
+
+#include "scenes/game/world/placement/PlacementSystem.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionValidator.h>
+#include <construction/ConstructionWorld.h>
+#include <ecs/ColliderEntityIndex.h>
+#include <ecs/GoalTaskRegistry.h>
+#include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
+#include <ecs/WorkingStation.h>
+#include <ecs/ColonyMembership.h>
+#include <ecs/components/AgentRadius.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
+#include <ecs/components/Structure.h>
+#include <ecs/components/WildAnimal.h>
+#include <offset/WallOffset.h>
+#include <world/coordinates/Frame.h>
+
+#include <algorithm>
+
+namespace world_sim {
+
+	namespace {
+
+		const char* structureName(ecs::StructureKind kind) {
+			switch (kind) {
+				case ecs::StructureKind::Foundation:
+					return "a foundation";
+				case ecs::StructureKind::Wall:
+					return "a wall";
+				case ecs::StructureKind::Opening:
+					return "a door or window";
+				case ecs::StructureKind::FloorRemoval:
+					return "a floor removal";
+				case ecs::StructureKind::Room:
+					return "a room";
+			}
+			return "a structure";
+		}
+
+	} // namespace
+
+	std::string killRefusal(const ecs::World& world, ecs::EntityID entity) {
+		const std::string id = "#" + std::to_string(static_cast<unsigned long long>(entity));
+		if (!world.isAlive(entity)) {
+			return "no entity " + id;
+		}
+		if (const auto* structure = world.getComponent<ecs::Structure>(entity)) {
+			return id + " is " + structureName(structure->kind) +
+				   ", whose construction record would stay behind; take it down as the game does, from its panel "
+				   "(Cancel or Demolish), or order a wall down with the work verb";
+		}
+		return {};
+	}
+
+	std::string
+	standingThingRefusal(const ecs::World& world, const assets::AssetRegistry& registry, const world::PointRing& footprint, bool built) {
+		const ecs::FootprintBounds bounds(footprint);
+		std::string				   refusal;
+		ecs::forEachSpawnedThing(world, [&](ecs::EntityID entity, world::WorldPoint point, const ecs::Appearance& appearance) {
+			const assets::AssetDefinition* def = registry.getDefinition(appearance.defName);
+			if (def == nullptr || def->isPlacedItem() || def->parts != nullptr) {
+				return true;
+			}
+			const bool harvestable = def->capabilities.harvestable.has_value();
+			const bool solid = std::ranges::any_of(def->collisions, [](const auto& shape) { return shape.blocks(); });
+			if (!(harvestable ? built : solid) ||
+				!bounds.overlappedBy(registry, point, ecs::spawnedPlacement(world, entity, point, appearance))) {
+				return true;
+			}
+			refusal = registry.labelOf(appearance.defName) + " #" + std::to_string(static_cast<unsigned long long>(entity)) +
+					  " is in the way, and building would leave it standing (kill?colonist=<id> removes it)";
+			return false;
+		});
+		return refusal;
+	}
+
+	std::string standingOnWallsRefusal(
+		const ecs::World&					  world,
+		const assets::AssetRegistry&		  registry,
+		const std::vector<world::WorldPoint>& chain,
+		std::int64_t						  halfThicknessMm,
+		bool								  built
+	) {
+		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+			const world::Frame		frame = world::Frame::at(chain[i]);
+			const geometry::Vec2i64 start = frame.millimeters(chain[i]);
+			const geometry::Vec2i64 end = frame.millimeters(chain[i + 1]);
+			if (start == end) {
+				continue;
+			}
+			world::PointRing footprint;
+			for (const geometry::Vec2i64& corner : geometry::band(start, end, halfThicknessMm)) {
+				footprint.push_back(frame.point(corner));
+			}
+			if (std::string refusal = standingThingRefusal(world, registry, footprint, built); !refusal.empty()) {
+				return refusal;
+			}
+		}
+		return {};
+	}
+
+	std::optional<Selection> entitySelection(const ecs::World& world, ecs::EntityID entity) {
+		if (!world.isAlive(entity) || world.hasComponent<ecs::Structure>(entity)) {
+			return std::nullopt;
+		}
+		if (ecs::isColonyMember(world, entity)) {
+			return ColonistSelection{entity};
+		}
+		if (world.hasComponent<ecs::WildAnimal>(entity)) {
+			return AnimalSelection{entity};
+		}
+		const auto* location = world.getComponent<ecs::Location>(entity);
+		const auto* appearance = world.getComponent<ecs::Appearance>(entity);
+		if (location == nullptr || appearance == nullptr || world.hasComponent<ecs::AgentRadius>(entity)) {
+			return std::nullopt;
+		}
+		if (world.hasComponent<ecs::ResourceStack>(entity)) {
+			return ResourcePileSelection{entity, appearance->defName, location->point};
+		}
+		if (PlacementSystem::isPartsDef(appearance->defName)) {
+			if (ecs::isWorkingStation(world, entity)) {
+				return CraftingStationSelection{entity, appearance->defName, location->point};
+			}
+			return FurnitureSelection{entity, appearance->defName, location->point, world.hasComponent<ecs::Packaged>(entity)};
+		}
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(appearance->defName);
+		if (def == nullptr || !def->capabilities.hasAny()) {
+			return std::nullopt;
+		}
+		return GroundThingSelection{entity, appearance->defName, location->point};
+	}
+
+	std::string wallHostRefusal(
+		const construction::ConstructionWorld& constructionWorld,
+		const std::vector<world::WorldPoint>&  chain,
+		const assets::ThicknessPreset&		   thickness,
+		construction::FoundationId			   host
+	) {
+		if (host == construction::kInvalidFoundation) {
+			return {};
+		}
+		if (constructionWorld.get(host) == nullptr) {
+			return "no foundation #" + std::to_string(host) + " (host=0 is a freestanding wall)";
+		}
+		const auto&	 registry = assets::ConstructionRegistry::Get();
+		if (chain.empty()) {
+			return {};
+		}
+		const world::Frame						  frame = world::Frame::at(chain.front());
+		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld, frame);
+		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+			const construction::ValidationResult span =
+				validator.validateWallSpan(frame.millimeters(chain[i]), frame.millimeters(chain[i + 1]), thickness, host);
+			// The rest of what the validator finds (a wall already there, an opening) the commit counts as skipped.
+			if (span.code == construction::ValidationCode::NotContainedInHostFoundation ||
+				span.code == construction::ValidationCode::SegmentTooShort) {
+				return construction::validationReason(span.code) + " (segment " + std::to_string(i + 1) + " of the chain, host #" +
+					   std::to_string(host) + ")";
+			}
+		}
+		return {};
+	}
+
+} // namespace world_sim
