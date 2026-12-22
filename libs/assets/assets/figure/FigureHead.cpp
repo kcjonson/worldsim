@@ -19,6 +19,11 @@ namespace assets {
 		constexpr float kBaldEdge = 89.5F;
 		// A helmet's ridge comes over the crown and down the back of the head in steps of this many degrees.
 		constexpr float kRidgeStep = 15.0F;
+		// How much of the way to the face's eyeLevelFringe a higher edge comes down at eye level, so styles still differ.
+		constexpr float kFringeDrop = 0.75F;
+		// An ear's reach at eye level, where it stands out from the side of the head and is not seen over it.
+		constexpr float kEarReach = 0.97F;
+		constexpr float kEyeLevelEarReach = 1.09F;
 		// A beard is painted in this many columns round the jaw, each this many quads from its upper edge to its lower.
 		constexpr int kBeardColumns = 20;
 		constexpr int kBeardRows = 4;
@@ -69,7 +74,7 @@ namespace assets {
 
 	} // namespace
 
-	glm::vec3 seenNormal(const Ellipsoid& volume, const ViewConfig& view) {
+	glm::vec3 seenNormal(const Ellipsoid& volume, const ViewProjection& view) {
 		const glm::vec3 ray = viewRay(view);
 		return glm::normalize(glm::vec3{
 			glm::dot(ray, volume.axes[0]) / volume.radii.x, glm::dot(ray, volume.axes[1]) / volume.radii.y, glm::dot(ray, volume.axes[2]) / volume.radii.z
@@ -81,7 +86,7 @@ namespace assets {
 			   volume.axes[2] * (direction.z * volume.radii.z);
 	}
 
-	std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewConfig& view) {
+	std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewProjection& view) {
 		const glm::vec3 normal = seenNormal(volume, view);
 		const glm::vec3 helper = std::abs(normal.x) < 0.9F ? glm::vec3{1.0F, 0.0F, 0.0F} : glm::vec3{0.0F, 1.0F, 0.0F};
 		const glm::vec3 first = glm::normalize(glm::cross(normal, helper));
@@ -169,6 +174,11 @@ namespace assets {
 				low -= style->partDrop * std::sin(glm::radians(std::clamp(side, -90.0F, 90.0F))) * (1.0F - smoothStep(60.0F, 100.0F, std::abs(side)));
 			}
 			const float front = 1.0F - smoothStep(35.0F, 80.0F, foldBearing(bearing));
+			if (helmet == nullptr) {
+				// At eye level a high edge comes down to show some hair, and one over the brows goes up clear of them.
+				const float fringeShare = low > face.eyeLevelFringe ? kFringeDrop * front : 1.0F - smoothStep(30.0F, 60.0F, foldBearing(bearing));
+				low = std::lerp(low, face.eyeLevelFringe, fringeShare * (1.0F - args.steepCheats));
+			}
 			return std::lerp(std::lerp(low, std::max(low, face.fringe), args.strength * front), std::min(low, 26.0F), args.away * front);
 		};
 
@@ -191,13 +201,14 @@ namespace assets {
 			HeadPaint& band = head.paint.emplace_back();
 			band.kind = HeadPaintKind::Quads;
 			band.color = beardColor;
+			const float			   dip = beard->dip + beard->eyeLevelDip * (1.0F - args.steepCheats);
 			std::vector<glm::vec2> upper;
 			std::vector<glm::vec2> lower;
 			for (int column = 0; column <= kBeardColumns; ++column) {
 				const float angle = std::numbers::pi_v<float> * (1.0F + static_cast<float>(column) / static_cast<float>(kBeardColumns));
 				const float bearing = beard->halfWidth * std::cos(angle) * (1.0F + beard->taper * std::sin(angle));
 				const float across = bearing / beard->halfWidth;
-				upper.emplace_back(bearing, beard->top - beard->dip * (1.0F - across * across));
+				upper.emplace_back(bearing, beard->top - dip * (1.0F - across * across));
 				lower.emplace_back(bearing, std::min(upper.back().y, beard->top + beard->drop * std::sin(angle)));
 			}
 			const auto cell = [&](int column, int row) {
@@ -481,7 +492,7 @@ namespace assets {
 			}
 			if (hairCover && style->shine && draws(style->shineLod)) {
 				// The shine stays under the light as the head turns: the light's direction in the head's own frame.
-				const glm::vec3 light = glm::normalize(glm::vec3{-0.3F, -0.22F, 0.93F});
+				const glm::vec3 light = glm::normalize(args.light);
 				const glm::vec3 local =
 					glm::normalize(glm::vec3{glm::dot(light, args.headAxes[0]), glm::dot(light, args.headAxes[1]), glm::dot(light, args.headAxes[2])});
 				const glm::vec3		   first = glm::normalize(glm::cross(local, glm::vec3{0.0F, 1.0F, 0.0F}));
@@ -498,7 +509,7 @@ namespace assets {
 		if (helmet == nullptr && style != nullptr && style->ears && face.draws(FaceFeature::Ears, args.pixelsPerMeter)) {
 			for (const float bearing : {90.0F, -90.0F}) {
 				head.lumps.push_back({
-					.direction = headDirection(bearing, -4.0F) * 0.97F,
+					.direction = headDirection(bearing, -4.0F) * std::lerp(kEyeLevelEarReach, kEarReach, args.steepCheats),
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
 					.showFrom = 0.3F,

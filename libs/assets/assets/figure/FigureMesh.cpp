@@ -35,6 +35,8 @@ namespace assets {
 		// the box's half-size.
 		constexpr float		kLitShrink = 0.8F;
 		constexpr glm::vec2 kLitShift{0.17F, 0.16F};
+		// At eye level it reaches the lit side's edge: a sliver of shade there would draw every joint's outline.
+		constexpr glm::vec2 kEyeLevelLitShift{1.0F - kLitShrink};
 		// A lump's lit tone and the head's shadow crescent, as shares of the outline's smaller dimension.
 		constexpr float		kLumpLitShift = 0.14F;
 		constexpr float		kCrescentShift = 0.17F;
@@ -52,10 +54,18 @@ namespace assets {
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
 		// a sharp end does not grow a spike.
 		constexpr float kRoundCornerCosine = 0.5F;
+		// At eye level a figure edge on to the viewer, or lying, counts as facing the viewer: only a back turned to the
+		// viewer by more than this is one.
+		constexpr float kEdgeOn = 0.02F;
 		// A cover's shape with a facing is seen when that has more than this along the view ray.
 		constexpr float kFacingSeen = 0.02F;
 		// A hair fall rests on the back over this last stretch of the spine's part.
 		constexpr float kFallRestsFrom = 0.8F;
+		// Seen from above a cover's rows run toward the viewer; at eye level they run along the head's edge, which
+		// their straight sides would cut short, so there are this many times as many.
+		constexpr float kEyeLevelCoverRows = 4.0F;
+		// At eye level a mount's joint is further from the trunk's end on the screen by this much.
+		constexpr float kEyeLevelSeam = 1.2F;
 		// Something carried (section 4.11): held at this share of the torso, its middle this share of its half-depth
 		// out from the chest, and this far over the arms it rests on.
 		constexpr float kCarriedAtChest = 0.62F;
@@ -287,9 +297,10 @@ namespace assets {
 			Builder(const FigureMeshArgs& newArgs, uint8_t newLevel)
 				: args(newArgs),
 				  view(newArgs.view),
+				  projection(viewProjection(newArgs.viewpoint, newArgs.view)),
 				  pixelsPerMeter(newArgs.figure.detailLevels[newLevel]),
 				  level(newLevel),
-				  ray(viewRay(newArgs.view)) {}
+				  ray(viewRay(projection)) {}
 
 			void build();
 
@@ -306,7 +317,7 @@ namespace assets {
 		  private:
 			[[nodiscard]] bool	draws(float lod) const { return drawnAt(lod, pixelsPerMeter); }
 			[[nodiscard]] float lineWidth(float width) const { return view.lineWidthMeters(width, pixelsPerMeter); }
-			[[nodiscard]] glm::vec2 project(glm::vec3 point) const { return projectToView(point, view); }
+			[[nodiscard]] glm::vec2 project(glm::vec3 point) const { return projectToView(point, projection); }
 
 			void stroke(std::span<const glm::vec2> points, cedar::Color color, float width, bool closed) {
 				cedar::TessellatedMesh band;
@@ -337,6 +348,7 @@ namespace assets {
 
 			const FigureMeshArgs& args;
 			const ViewConfig&	  view;
+			ViewProjection		  projection;
 			float				  pixelsPerMeter;
 			uint8_t				  level;
 			glm::vec3			  ray;
@@ -368,6 +380,7 @@ namespace assets {
 			std::vector<Ring> lit;
 			rings.reserve(geometry.rings.size());
 			lit.reserve(geometry.rings.size());
+			const glm::vec2 litShift = glm::mix(kEyeLevelLitShift, kLitShift, projection.steepCheats);
 			for (const std::vector<glm::vec3>& ring : geometry.rings) {
 				Ring& screen = rings.emplace_back();
 				screen.reserve(ring.size());
@@ -380,7 +393,7 @@ namespace assets {
 				Ring&			pulled = lit.emplace_back();
 				pulled.reserve(screen.size());
 				for (const glm::vec2 point : screen) {
-					pulled.push_back(centre + (point - centre) * kLitShrink - kLitShift * half);
+					pulled.push_back(centre + (point - centre) * kLitShrink - litShift * half);
 				}
 			}
 			const auto hullOfBoth = [](const Ring& first, const Ring& second) {
@@ -595,7 +608,7 @@ namespace assets {
 				.from = from,
 				.to = to,
 				.pixelsPerMeter = pixelsPerMeter,
-				.view = view,
+				.view = projection,
 			});
 			for (const DecalShape& shape : shapes) {
 				if (!shape.fill) {
@@ -725,7 +738,7 @@ namespace assets {
 				}
 			}
 			for (const size_t cap : part.caps) {
-				const Ring outline = outlineOf(garments.caps[cap].volume, args.figure.tessellation.lumpPoints[level], view);
+				const Ring outline = outlineOf(garments.caps[cap].volume, args.figure.tessellation.lumpPoints[level], projection);
 				drawLump(outline, garments.caps[cap].color, false, 1.0F, true, part.def->toneLod, part.def->rimLod);
 				hulls.push_back(grown(outline, rimWidth));
 			}
@@ -801,16 +814,20 @@ namespace assets {
 				.expression = *expression,
 				.strength = pose.strength,
 				.away = pose.away,
+				.steepCheats = projection.steepCheats,
 				.headAxes = pose.headAxes,
+				.light = projection.light,
 				.outlineColor = view.outlineColor,
 				.pixelsPerMeter = pixelsPerMeter,
 				.coverColumns = figure.tessellation.coverColumns[level],
-				.coverRows = figure.tessellation.coverRows[level],
+				.coverRows = static_cast<int>(
+					std::lround(static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats))
+				),
 				.helmet = helmet.has_value() ? &*helmet : nullptr,
 			});
 			const int		lumpPoints = figure.tessellation.lumpPoints[level];
 			const Ellipsoid volume{.centre = pose.joints[kHeadJoint], .radii = head.radii, .axes = pose.headAxes};
-			const glm::vec3 normal = seenNormal(volume, view);
+			const glm::vec3 normal = seenNormal(volume, projection);
 
 			struct PlacedLump {
 				const HeadLump* lump = nullptr;
@@ -822,7 +839,7 @@ namespace assets {
 				const Ellipsoid lumpVolume{.centre = surfacePoint(volume, lump.direction), .radii = lump.radii, .axes = pose.headAxes};
 				lumps.push_back({
 					.lump = &lump,
-					.outline = outlineOf(lumpVolume, lumpPoints, view),
+					.outline = outlineOf(lumpVolume, lumpPoints, projection),
 					.show = smoothStep(lump.showFrom, lump.showFrom + 0.2F, glm::dot(glm::normalize(lump.direction), normal)),
 				});
 				noteOutline(lumps.back().outline);
@@ -855,7 +872,7 @@ namespace assets {
 			}
 			joinHair(behind);
 
-			const Ring outline = outlineOf(volume, lumpPoints, view);
+			const Ring outline = outlineOf(volume, lumpPoints, projection);
 			noteOutline(outline);
 			hulls.push_back(grown(outline, rimWidth));
 			appendConvexFill(outline, head.skin, work);
@@ -1001,6 +1018,7 @@ namespace assets {
 			for (size_t index = 0; index < spans.size(); ++index) {
 				const FigurePartSpan& span = spans[index];
 				OrderPart&			  proxies = addPart(span.bone, span.start, span.end, span.trunk);
+				proxies.spine = index == kTorsoPart || index == kNeckPart;
 				if (index == kTorsoPart) {
 					proxies.group = trunkGroup;
 					proxies.torso = true;
@@ -1033,7 +1051,7 @@ namespace assets {
 						.first = span.limbBone == 0 ? kTorsoPart : index - 1,
 						.second = index,
 						.point = span.start,
-						.radius = body.seamRadii[span.bone],
+						.radius = body.seamRadii[span.bone] * (span.limbBone == 0 ? std::lerp(kEyeLevelSeam, 1.0F, projection.steepCheats) : 1.0F),
 						.masked = span.limbBone == 0,
 					});
 				}
@@ -1054,6 +1072,7 @@ namespace assets {
 				.pixelsPerMeter = pixelsPerMeter,
 				.resting = args.clip.lying || args.clip.seated,
 				.seated = args.clip.seated,
+				.steepCheats = projection.steepCheats,
 			});
 			for (size_t cap = 0; cap < garments.caps.size(); ++cap) {
 				parts[garments.caps[cap].part].caps.push_back(cap);
@@ -1108,7 +1127,7 @@ namespace assets {
 						.first = kTorsoPart,
 						.second = index,
 						.point = hang.start,
-						.radius = hang.keys.front().width * kHangSeamReach,
+						.radius = hang.keys.front().width * kHangSeamReach + glm::distance(hang.start, hips) * (1.0F - projection.steepCheats),
 						.masked = true,
 					});
 				}
@@ -1136,7 +1155,7 @@ namespace assets {
 					makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false), fall->keys, 2.0F, fall->color, nullptr, nullptr, 0.0F, 1.0F, proxies, &hairPart,
 					true
 				);
-				orderHairFall(order, *fallPart, kNeckPart, hangParts, packParts, glm::dot(pose.front, ray) < 0.0F);
+				orderHairFall(order, *fallPart, kNeckPart, hangParts, packParts, glm::dot(pose.front, ray) < -kEdgeOn * (1.0F - projection.steepCheats));
 			}
 
 			const size_t headIndex = order.size();
@@ -1254,7 +1273,7 @@ namespace assets {
 				}
 				entry.after = std::move(after);
 			}
-			const PartOrder sorted = orderParts(sorting, view);
+			const PartOrder sorted = orderParts(sorting, projection);
 			loops = sorted.loops;
 			const auto drawn = [&](const std::vector<OrderProxy>& proxies, const auto& draw) {
 				const size_t firstIndex = work.indices.size();
@@ -1300,7 +1319,7 @@ namespace assets {
 		if (args.posture != nullptr) {
 			channels = layPosture(args.clip, std::move(channels), *args.posture, girth);
 		}
-		return poseFigure(args.figure, args.body, args.clip, channels, args.pins, args.turnRadians);
+		return poseFigure(args.figure, args.body, args.clip, channels, args.pins, args.turnRadians, viewProjection(args.viewpoint, args.view).steepCheats);
 	}
 
 	FigureMesh buildFigureMesh(const FigureMeshArgs& args) {
@@ -1314,7 +1333,7 @@ namespace assets {
 		// A figure seated in an item is cut among its strips, his outline with him.
 		const bool sliced = args.clip.seated && args.seat != nullptr && !args.seat->strips.empty();
 		if (sliced) {
-			SlicedFigure cut = sliceFigure(builder.work, builder.hulls, builder.pieces, *args.seat, args.view);
+			SlicedFigure cut = sliceFigure(builder.work, builder.hulls, builder.pieces, *args.seat, viewProjection(args.viewpoint, args.view));
 			builder.work = std::move(cut.work);
 			builder.hulls = std::move(cut.hulls);
 			result.slices = std::move(cut.slices);
@@ -1356,7 +1375,7 @@ namespace assets {
 					// The reference level's hulls, each in the slice of this level's mesh that is keyed as its own is. A
 					// part this level leaves out may be alone at its place: its hull goes with the last slice this
 					// level draws no later than there, or with the first.
-					SlicedFigure cut = sliceFigure(outline.work, result.outlineHulls, outline.pieces, *args.seat, args.view);
+					SlicedFigure cut = sliceFigure(outline.work, result.outlineHulls, outline.pieces, *args.seat, viewProjection(args.viewpoint, args.view));
 					result.outlineHulls = std::move(cut.hulls);
 					result.hullSlices.clear();
 					for (const uint32_t slice : cut.hullSlices) {

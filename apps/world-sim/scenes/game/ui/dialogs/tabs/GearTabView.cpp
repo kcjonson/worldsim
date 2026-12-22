@@ -30,8 +30,8 @@ namespace world_sim {
 		constexpr float kPlusIcon = 12.0F;
 		constexpr float kQtyColumn = 44.0F;
 		constexpr float kKgColumn = 64.0F;
-		constexpr float kFigureWidth = 150.0F;
-		constexpr float kFigureHeight = 190.0F;
+		constexpr float kFigureWidth = 130.0F;
+		constexpr float kFigureHeight = 250.0F;
 		constexpr float kEmptyWash = 0.4F; // an empty slot's inset fill
 		constexpr float kLoadWarn = 0.85F; // past this share of capacity, a meter turns to warning
 
@@ -60,7 +60,7 @@ namespace world_sim {
 
 	} // namespace
 
-	// A paperdoll slot: a mono kicker over the item's name, or "+ Empty". A filled hand slot takes an
+	// A paperdoll slot: a mono kicker over the item's name, or "+ Empty". A filled slot takes an
 	// accent border, and a two-hand item a "2H" chip.
 	class GearSlotBox : public sitka::Rectangle {
 	  public:
@@ -352,7 +352,7 @@ namespace world_sim {
 				return;
 			}
 			if (generation != registry.generation() || boxDef != person.defName) {
-				box = worldview::stageBox(*def, std::string(assets::kStandClip), std::string(), 1);
+				box = worldview::stageBox(*def, std::string(assets::kStandClip), std::string(), assets::Viewpoint::Front, 1);
 				boxDef = person.defName;
 				generation = registry.generation();
 			}
@@ -409,7 +409,7 @@ namespace world_sim {
 		// The paperdoll: what is worn, the figure, back and belt and the hands.
 		sitka::Ref<sitka::Component> paperdoll = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = sectionGap}});
 		sitka::Ref<sitka::Component> worn = column(*paperdoll.get(), slotGap, 1.0F);
-		// A garment has no slot yet (worn equipment is not a system), so what is worn is a plain list.
+		// Only a pack has a slot, on the back, so the rest of what is worn is a plain list.
 		worn.addChild<GearTextRow>({.left = "Worn", .leftStyle = headingStyle});
 		const sitka::Style wornStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
 		for (sitka::Ref<GearTextRow>& row : wornRows) {
@@ -430,7 +430,7 @@ namespace world_sim {
 		});
 		figure = figureColumn.addChild<GearFigure>({.id = "gear_figure"});
 		sitka::Ref<sitka::Component> carried = column(*paperdoll.get(), slotGap, 1.0F);
-		carried.addChild<GearSlotBox>({.label = "Back"});
+		backBox = carried.addChild<GearSlotBox>({.id = "gear_back", .label = "Back"});
 		carried.addChild<GearSlotBox>({.label = "Belt"});
 		bothHandsBox = carried.addChild<GearSlotBox>({.visible = false, .label = "Both Hands"});
 		leftHandBox = carried.addChild<GearSlotBox>({.label = "Left Hand"});
@@ -486,6 +486,12 @@ namespace world_sim {
 			wornMoreRow.get()->setLeft("+" + std::to_string(gear.worn.size() - kWornRowPool) + " more");
 		}
 		wornEmptyRow.get()->setVisible(gear.worn.empty());
+
+		if (gear.back.has_value()) {
+			backBox.get()->setItem(*gear.back, "");
+		} else {
+			backBox.get()->setEmpty();
+		}
 
 		// One spanning box for a two-hand armful, otherwise a box per hand.
 		bothHandsBox.get()->setVisible(gear.bothHands);

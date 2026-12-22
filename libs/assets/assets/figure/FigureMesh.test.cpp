@@ -159,6 +159,51 @@ TEST_F(FigureMeshTest, EveryLevelFitsOneMeshAndGrowsWithItsDensity) {
 	}).error.empty());
 }
 
+// Section 3: from the front his height is drawn as it is, his feet on the ground, and his face on the front of his head.
+TEST_F(FigureMeshTest, TheFrontViewDrawsHisHeightUnscaledAndHisFaceBeforeHim) {
+	const auto front = [&](float turnDegrees) {
+		return buildFigureMesh({
+			.figure = *human->figure,
+			.body = human->body,
+			.outfit = human->settler,
+			.clip = *human->figure->clip("stand"),
+			.turnRadians = turnDegrees * std::numbers::pi_v<float> / 180.0F,
+			.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+			.viewpoint = Viewpoint::Front,
+			.view = human->view,
+		});
+	};
+	const FigureMesh facing = front(0.0F);
+	float			 top = 0.0F;
+	float			 bottom = -10.0F;
+	for (const auto& vertex : facing.mesh.vertices) {
+		top = std::min(top, vertex.y);
+		bottom = std::max(bottom, vertex.y);
+	}
+	EXPECT_NEAR(-top, human->body.parameters.height, 0.12F) << "hair and the outline aside";
+	EXPECT_NEAR(bottom, 0.0F, 0.04F);
+
+	const cedar::Color mouth = human->figure->face.mouthColor;
+	const FigurePose   pose = poseFigure(
+		*human->figure, human->body, *human->figure->clip("stand"), evaluateClip(*human->figure, *human->figure->clip("stand"), 0.0F, human->body.girth), {}, 0.0F, 0.0F
+	);
+	const glm::vec2 head = projectToView(pose.joints[kHeadJoint], viewProjection(Viewpoint::Front, human->view));
+	glm::vec2		middle{0.0F};
+	int				count = 0;
+	for (size_t index = 0; index < facing.mesh.vertices.size(); ++index) {
+		if (facing.mesh.colors[index].r == mouth.r && facing.mesh.colors[index].g == mouth.g) {
+			middle += glm::vec2{facing.mesh.vertices[index].x, facing.mesh.vertices[index].y};
+			++count;
+		}
+	}
+	ASSERT_GT(count, 0);
+	middle /= static_cast<float>(count);
+	EXPECT_NEAR(middle.x, head.x, 0.01F);
+	EXPECT_GT(middle.y, head.y) << "the mouth is on the lower half of the head";
+	EXPECT_LT(middle.y, head.y + 0.1F);
+	EXPECT_FALSE(hasColor(front(180.0F), mouth));
+}
+
 // A node is drawn from the level its lod names: absent at the level below, present at it.
 TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	// The iris (lod 24), the shirt's button line in its trim colour (48), and the belt's buckle (48).
@@ -526,7 +571,7 @@ TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
 	for (int turn = 0; turn < 24; ++turn) {
 		const float		 turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F;
 		const FigurePose pose = poseFigure(*human->figure, human->body, sleep, evaluateClip(*human->figure, sleep, 0.0F, human->body.girth), {}, turnRadians);
-		const glm::vec2	 underChin = projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), human->view);
+		const glm::vec2	 underChin = projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), gameProjection(human->view));
 		const FigureMesh sleeper = buildFigureMesh({
 			.figure = *human->figure,
 			.body = human->body,

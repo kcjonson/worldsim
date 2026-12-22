@@ -25,7 +25,7 @@ namespace assets {
 			float	  key = 0.0F;
 		};
 
-		Extent extentOf(std::span<const OrderProxy> proxies, const ViewConfig& view) {
+		Extent extentOf(std::span<const OrderProxy> proxies, const ViewProjection& view) {
 			Extent extent;
 			float  key = 0.0F;
 			for (const OrderProxy& proxy : proxies) {
@@ -40,7 +40,7 @@ namespace assets {
 		}
 
 		/// 1 when `first` is nearer the viewer than `second`, -1 when further, 0 when the pair is not ordered.
-		int nearer(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const Extent& firstExtent, const Extent& secondExtent, const ViewConfig& view) {
+		int nearer(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const Extent& firstExtent, const Extent& secondExtent, const ViewProjection& view) {
 			if (firstExtent.high.x < secondExtent.low.x || secondExtent.high.x < firstExtent.low.x || firstExtent.high.y < secondExtent.low.y ||
 				secondExtent.high.y < firstExtent.low.y) {
 				return 0;
@@ -71,7 +71,7 @@ namespace assets {
 
 	} // namespace
 
-	int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view) {
+	int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewProjection& view) {
 		return nearer(first, second, extentOf(first, view), extentOf(second, view), view);
 	}
 
@@ -160,7 +160,7 @@ namespace assets {
 		}
 	}
 
-	PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view) {
+	PartOrder orderParts(std::span<const OrderPart> parts, const ViewProjection& view) {
 		const size_t		count = parts.size();
 		std::vector<Extent> extents;
 		for (const OrderPart& part : parts) {
@@ -184,6 +184,7 @@ namespace assets {
 
 		// after[i][j]: part i is drawn after part j.
 		std::vector<std::vector<bool>> after(count, std::vector<bool>(count, false));
+		std::vector<std::vector<bool>> ruled = after;
 		for (size_t first = 0; first < count; ++first) {
 			for (size_t second = first + 1; second < count; ++second) {
 				const OrderPart& one = parts[first];
@@ -191,8 +192,10 @@ namespace assets {
 				int				 side = 0;
 				if (std::ranges::find(one.after, second) != one.after.end()) {
 					side = 1;
+					ruled[first][second] = true;
 				} else if (std::ranges::find(other.after, first) != other.after.end()) {
 					side = -1;
+					ruled[second][first] = true;
 				} else if (one.trunk && other.arm && armSide.contains(other.group)) {
 					side = -armSide[other.group];
 				} else if (other.trunk && one.arm && armSide.contains(one.group)) {
@@ -204,6 +207,20 @@ namespace assets {
 					after[first][second] = true;
 				} else if (side < 0) {
 					after[second][first] = true;
+				}
+			}
+		}
+
+		for (size_t spine = 0; spine < count; ++spine) {
+			if (!parts[spine].spine) {
+				continue;
+			}
+			for (size_t over = 0; over < count; ++over) {
+				for (size_t under = 0; under < count; ++under) {
+					if (after[over][spine] && after[spine][under] && after[under][over] && !ruled[under][over]) {
+						after[under][over] = false;
+						after[over][under] = true;
+					}
 				}
 			}
 		}

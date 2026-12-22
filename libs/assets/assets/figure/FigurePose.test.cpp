@@ -107,6 +107,21 @@ TEST_F(FigurePoseTest, FaceCheatsAreFullFacingAndGoneFromBehind) {
 	EXPECT_GT(behind.away, 0.99F);
 }
 
+// Section 5.17: seen at eye level he stands as his joints are, with none of what is done to read from above.
+TEST_F(FigurePoseTest, AtEyeLevelTheJointsAreTrueAndTheFaceIsWhereTheHeadPutsIt) {
+	const ClipDef& clip = *human->figure->clip("walk");
+	const auto	   seen = [&](float steepCheats) {
+		return poseFigure(*human->figure, human->body, clip, evaluateClip(*human->figure, clip, 0.25F, human->body.girth), {}, 0.0F, steepCheats);
+	};
+	const FigurePose level = seen(0.0F);
+	for (size_t joint = 0; joint < level.joints.size(); ++joint) {
+		EXPECT_NEAR(glm::distance(level.joints[joint], level.honest[joint]), 0.0F, 1.0e-5F) << joint;
+	}
+	EXPECT_EQ(level.strength, 0.0F);
+	EXPECT_EQ(level.away, 0.0F);
+	EXPECT_GT(seen(1.0F).strength, 0.9F);
+}
+
 // Whatever the body, the hands are on the surface: a body whose shoulders stand too far over it for its arms leans
 // from the hips until they reach, his legs left as they stood, and one that reaches already stands as the clip has him.
 TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {

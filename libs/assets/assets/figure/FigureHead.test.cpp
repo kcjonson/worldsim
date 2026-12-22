@@ -16,6 +16,8 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <string>
+#include <string_view>
 
 using namespace assets;
 
@@ -340,6 +342,52 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 						}
 					}
 					EXPECT_EQ(loops, 0) << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << posed.clip;
+				}
+			}
+		}
+	}
+}
+
+// Section 5.17: seen at eye level no part is over another by its height, so the order leans on the rules more. A style
+// changes the order only by its fall, so those with none but the first are built standing alone.
+TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitAndStyleAtAnyTurn) {
+	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
+	bool walked = false;
+	for (const HairStyleDef& style : human->figure->hair.styles) {
+		const bool standingOnly = !style.fall.has_value() && walked;
+		walked = true;
+		for (const OutfitDef& outfit : human->figure->outfits) {
+			const std::vector<FigureWorn> worn = human->wearing(outfit.name);
+			for (const auto& [girth, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{0.0F, 1.0F}, std::pair{1.0F, 1.0F}}) {
+				BodyParameters parameters = human->built(girth, muscle).parameters;
+				parameters.hairStyle = style.name;
+				const FigureBody body = resolveBody(*human->figure, parameters);
+				for (const auto& [clip, frames] : {std::pair{"stand", 1}, std::pair{"walk", 4}, std::pair{"work", 1}, std::pair{"sit", 1}, std::pair{"sleep", 1}, std::pair{"carry", 1}, std::pair{"hold", 1}}) {
+					if (standingOnly && std::string_view(clip) != "stand") {
+						continue;
+					}
+					std::string looped;
+					for (int turn = 0; turn < 360; turn += 15) {
+						for (int frame = 0; frame < frames; ++frame) {
+							const FigureMesh built = buildFigureMesh({
+								.figure = *human->figure,
+								.body = body,
+								.outfit = worn,
+								.clip = *human->figure->clip(clip),
+								.phase = static_cast<float>(frame) / static_cast<float>(frames),
+								.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
+								.pins = {.restTop = 0.34F},
+								.level = level,
+								.viewpoint = Viewpoint::Front,
+								.view = human->view,
+							});
+							ASSERT_TRUE(built.error.empty()) << built.error;
+							if (built.orderLoops > 0) {
+								looped += " " + std::to_string(turn);
+							}
+						}
+					}
+					EXPECT_EQ(looped, "") << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << clip;
 				}
 			}
 		}

@@ -50,11 +50,12 @@ namespace worldview {
 		std::string outfit;
 		ecs::Body	body{};
 		float		turnRadians = 0.0F;
+		assets::Viewpoint	   viewpoint = assets::Viewpoint::Front;
 		std::optional<uint8_t> level; ///< unset: the finest
 		bool		operator==(const FigurePicks&) const = default;
 	};
 
-	/// The def's base body standing in its first outfit, facing the viewer. A base skin or hair colour that is not in the
+	/// The def's base body standing in its first outfit, facing the viewer and seen from the front. A base skin or hair colour that is not in the
 	/// def's palette is the palette's nearest.
 	[[nodiscard]] FigurePicks openingPicks(const assets::FigureDef& figure);
 
@@ -91,6 +92,9 @@ namespace worldview {
 		std::optional<StageItem> item;
 		glm::vec2				 itemFromFigure{0.0F}; ///< a seat's or a surface's pivot from the figure's origin
 		uint32_t				 itemTurnQuanta = 0;
+
+		/// Items are drawn by the game's view only: seen from the front he holds the pose the item gives him without it.
+		[[nodiscard]] bool drawsItem() const { return item.has_value() && key.viewpoint == assets::Viewpoint::Game; }
 	};
 
 	/// The staging of `picks`, settled for `figure`, at `phase` of the clip.
@@ -101,7 +105,7 @@ namespace worldview {
 		/// The figure and its item in painting order, in view metres from the middle of the stage: the point that stays
 		/// where it is as he turns.
 		std::vector<cedar::TessellatedMesh> pieces;
-		glm::vec2							figureOrigin{0.0F}; ///< his origin from there
+		glm::vec2							figureOrigin{0.0F}; ///< his origin from there, on the screen
 		glm::vec2							low{0.0F}; ///< the box of the pieces
 		glm::vec2							high{0.0F};
 		assets::FigurePose					pose;
@@ -149,14 +153,16 @@ namespace worldview {
 	/// Turns enough for a StageBox that holds a figure at any turn.
 	inline constexpr int kEveryTurn = 8;
 
-	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, from the middle of
-	/// the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in the first outfit and
+	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, seen from `viewpoint`,
+	/// from the middle of the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in the first outfit and
 	/// the base body's hair, with a margin for the others.
 	struct StageBox {
 		glm::vec2 low{0.0F};
 		glm::vec2 high{0.0F};
 	};
-	[[nodiscard]] StageBox stageBox(const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, int turns = kEveryTurn);
+	[[nodiscard]] StageBox stageBox(
+		const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, assets::Viewpoint viewpoint, int turns = kEveryTurn
+	);
 
 	/// The skeleton's lines: pairs of joints of a FigurePose, the limbs' mount points joined to the spine.
 	[[nodiscard]] std::vector<std::pair<size_t, size_t>> skeletonLines(const assets::SkeletonDef& skeleton);
