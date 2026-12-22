@@ -17,7 +17,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/MotionEval.h"
 #include "assets/placement/WorldDepthSort.h"		// computeAnchorY (canonical ground-contact rule)
-#include "world/rendering/PackagedLayout.h"			// shared crate+item placement (no drift)
+#include "world/rendering/PackagedLayout.h"			// the crate a packaged entity is drawn as
 #include "world/rendering/PileLayout.h"				// shared loose-pile placement (no drift)
 #include "world/rendering/TemplateBounds.h"
 
@@ -119,16 +119,12 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                 continue;
             }
 
-            // Packaged furniture (not being carried): the item inside a two-layer crate via the
-            // shared layout, so the packaged hit-test/outline match the drawn sprites. Pushed back,
-            // item, front: equal anchorY + the stable depth sort keep that order.
-            const worldview::PackagedLayout pl = worldview::packagedLayout(
-                position, appearance.defName, appearance.scale, appearance.colorTint,
-                worldview::templateBounds(assetRegistry.getTemplate(packagedTemplate))
+            // Packaged furniture on the ground: its crate, a parts item, as the strips of its layout, which the
+            // packaged hit-test and outline read too.
+            pushItemStrips(
+                worldview::packagedCrateTemplate(), ecs::Appearance{worldview::kCrateDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}},
+                worldview::packagedFootprintCenter(position), worldview::kGroundCrateTurnQuanta
             );
-            renderData.push_back(pl.crateBack);
-            renderData.push_back(pl.item);
-            renderData.push_back(pl.crateFront);
             continue;
         }
 

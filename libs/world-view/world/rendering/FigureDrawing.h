@@ -93,7 +93,8 @@ namespace worldview {
 		int32_t carriedHalfWidthMillimeters = 0;
 		int32_t carriedHalfDepthMillimeters = 0;
 		int32_t carriedHalfHeightMillimeters = 0;
-		bool	carriedTurns = false;
+
+		[[nodiscard]] bool carries() const { return carriedHalfWidthMillimeters != 0; }
 
 		static constexpr int32_t kNoHandSurface = INT32_MIN;
 		bool					 operator==(const FigureKey&) const = default;
@@ -170,8 +171,9 @@ namespace worldview {
 		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
 		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
 		/// seated figure's records take their slices' keys, each a key no other slice of any figure has, and nobody
-		/// standing by shares one.
-		void finish(std::span<const Drawn> figures, std::span<assets::EntitySprite> records, std::span<const assets::GroundSpan> spans);
+		/// standing by shares one. What a figure has and does not hold in his arms is added to `records` as a thing
+		/// standing on the ground by him.
+		void finish(std::span<const Drawn> figures, std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans);
 
 		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
 		void endFrame();
@@ -245,9 +247,24 @@ namespace worldview {
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
-		struct CarriedSprite {
-			assets::EntitySprite sprite;
-			cedar::Rect			 bounds;
+		/// One sprite of a pile he carries: where it lies from the pile's middle before his turn, its ground key from
+		/// there, and its template's box.
+		struct CarriedPiece {
+			uint32_t	templateId = 0;
+			glm::vec2	offset{0.0F};
+			float		scale = 1.0F;
+			glm::vec4	colorTint{1.0F};
+			float		keyOffset = 0.0F;
+			cedar::Rect bounds;
+		};
+		/// What one kind of carried thing is drawn from (skeleton-figures 4.11), kept across frames until the registry
+		/// reloads: its box, and a pile's sprites or, for a crate, its parts template, whose strips at his turn are
+		/// its records, and where the middle of its box is from its pivot.
+		struct CarriedLook {
+			assets::FigureCarried	  box;
+			uint32_t				  crateTemplate = 0;
+			glm::vec2				  middle{0.0F};
+			std::vector<CarriedPiece> pieces;
 		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
@@ -269,12 +286,21 @@ namespace worldview {
 			float			   seatY = 0.0F;
 			std::vector<float> sliceKeys;
 			bool									  inView = false;
-			/// What he carries this frame: its sprites about its own middle, as they lie before his turn, each with its
-			/// template's box, and whether they turn with him. `carriedDrawn` of them are in his records: between the two
-		/// runs of his mesh, or before it when he lies down with them set down.
-			std::vector<CarriedSprite> carried;
-			bool					   carriedTurns = false;
-			size_t					   carriedDrawn = 0;
+			/// The turn his pose asks for this frame, in radians.
+			float turn = 0.0F;
+			/// What he has in both arms, null with nothing, and what of his inventory it was looked up from, so the
+			/// registry is asked again only when that changes.
+			std::shared_ptr<const CarriedLook> carried;
+			bool							   carriedRead = false;
+			uint64_t						   carriedPackage = 0; ///< the packaged entity's id and one, 0 for an armful
+			std::string						   carriedDef;
+			uint32_t						   carriedQuantity = 0;
+			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
+			/// him. The turn it has: his while he holds it, and the last he held it at once it is down. How many
+			/// records it has this frame.
+			bool   carriedInArms = false;
+			float  carriedTurn = 0.0F;
+			size_t carriedRecords = 0;
 		};
 		/// What one cloth is spread from: a cover, the figure under it and how it lies, and the seed.
 		struct ClothKey {
@@ -321,9 +347,18 @@ namespace worldview {
 		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
-		/// The sprite of something `mine` carries where his mesh puts it: about the thing's middle, turned with him
-		/// when it turns. A figure lying down has it set down beside him.
-		[[nodiscard]] static assets::EntitySprite carriedSprite(const Held& mine, const CarriedSprite& carried);
+		/// Reads what `entity` has in both arms into `mine` (4.11), from what the sim already holds: a packaged thing
+		/// he has lifted is a crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on
+		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
+		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
+		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook();
+		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const std::string& defName, uint32_t quantity);
+		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's layout there.
+		[[nodiscard]] static size_t carriedPieces(const CarriedLook& carried, float turn);
+		/// The ground under the middle of what `mine` has: under his arms, or where it stands set down by him.
+		[[nodiscard]] static glm::vec2 carriedGround(const Held& mine);
+		/// Writes the records of what `mine` has: at his key in his arms, at its own where it stands.
+		void writeCarried(const Held& mine, std::span<assets::EntitySprite> into) const;
 		/// Where the mesh `mine` draws goes and its depth key, from the key that mesh was built at.
 		void place(Held& mine) const;
 		/// The depth key of a slice of the figure `mine` is: just after its strip of the item, or for a slice before
@@ -348,6 +383,10 @@ namespace worldview {
 		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
+		/// The carried things looked up since the registry loaded: a crate by its template, a pile by its template
+		/// and count. Null for one that cannot be drawn.
+		std::unordered_map<uint64_t, std::shared_ptr<const CarriedLook>> carriedLooks;
+		bool															 carriedUnheldLogged = false;
 		std::unordered_map<ClothKey, Spread, ClothKeyHash>			 cloths;
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run

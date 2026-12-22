@@ -36,7 +36,7 @@
 #include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
-#include <world/rendering/PackagedLayout.h> // shared crate+item placement (no drift)
+#include <world/rendering/PackagedLayout.h> // the crate a packaged entity is drawn as
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
 #include <world/rendering/PosedSprite.h>
 #include <world/rendering/TemplateBounds.h>
@@ -228,24 +228,14 @@ namespace {
 		return front.has_value() ? *front : assets::computeAnchorY(position.y, layout->layout.strips[nearest].anchorLocalY, 1.0F);
 	}
 
-	// The sprites packaged furniture draws (back crate, item, front crate), laid out exactly as
-	// DynamicEntityRenderSystem lays them (shared packagedLayout).
-	worldview::PackagedLayout packagedLayoutFor(const ecs::Appearance& appearance, glm::vec2 entityPos) {
-		auto& registry = assets::AssetRegistry::Get();
-		return worldview::packagedLayout(
-			entityPos,
-			appearance.defName,
-			appearance.scale,
-			appearance.colorTint,
-			worldview::templateBounds(registry.getTemplate(appearance.defName, {}))
-		);
-	}
-
-	// True if the click is under any sprite of a packaged item: the crate layers or the item.
-	bool packagedUnderClick(const ecs::Appearance& appearance, glm::vec2 entityPos, glm::vec2 worldPos, float fallbackRadius) {
-		const worldview::PackagedLayout pl = packagedLayoutFor(appearance, entityPos);
-		return spriteUnderClick(pl.crateBack, worldPos, fallbackRadius) || spriteUnderClick(pl.item, worldPos, fallbackRadius)
-			   || spriteUnderClick(pl.crateFront, worldPos, fallbackRadius);
+	// True if the click is on the crate of a packaged item: the crate's view where DynamicEntityRenderSystem draws it.
+	bool packagedUnderClick(glm::vec2 entityPos, glm::vec2 worldPos) {
+		const assets::ItemSilhouette* crate =
+			assets::AssetRegistry::Get().itemSilhouette(worldview::packagedCrateTemplate(), worldview::kGroundCrateTurnQuanta);
+		if (crate == nullptr || !crate->silhouette.valid) {
+			return false;
+		}
+		return silhouetteRingsContain(crate->silhouette, assets::InstanceTransform(worldview::packagedFootprintCenter(entityPos), 0.0F, 1.0F), worldPos);
 	}
 
 	// The sprites a loose pile draws, laid out exactly as DynamicEntityRenderSystem lays them
@@ -556,7 +546,9 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	const auto pickOf = [&](ecs::EntityID entity, const ecs::Appearance& appearance, glm::vec2 position, float distance, bool packaged) {
 		SelectionPick pick{.entity = entity, .distance = distance};
 		if (packaged) {
-			pick.anchorY = packagedLayoutFor(appearance, position).crateFront.anchorY;
+			const uint32_t	crate = worldview::packagedCrateTemplate();
+			const glm::vec2 stands = worldview::packagedFootprintCenter(position);
+			pick.anchorY = isPartsTemplate(crate) ? frontAnchorAt(crate, worldview::kGroundCrateTurnQuanta, stands, worldPos) : stands.y;
 			return pick;
 		}
 		const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entity, appearance);
@@ -655,7 +647,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 		const bool packaged = packaging != nullptr;
 		const bool under = packaged
-							 ? packagedUnderClick(appearance, meters, worldPos, kSelectionRadius)
+							 ? packagedUnderClick(meters, worldPos)
 							 : dynamicUnderClick(ecsWorld, entity, appearance, meters, worldPos);
 		if (!under) {
 			continue;
@@ -1122,22 +1114,15 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 
-		// Any packaged entity, furniture or station: crate layers + item at their layout transforms (drawn as
-		// instances, matching the render path), unioned into one outline. With the item inside the crate that is the
-		// crate's silhouette.
-		if (ecsWorld->getComponent<ecs::Packaged>(entityId) != nullptr) {
-			const worldview::PackagedLayout pl = packagedLayoutFor(*appearance, *position);
-			for (const assets::EntitySprite* sub : {&pl.crateBack, &pl.item, &pl.crateFront}) {
-				const auto* sil = assetRegistry.getSilhouette(sub->templateId);
-				if (sil != nullptr && sil->valid) {
-					appendWorldRingsMm(sil->rings, assets::InstanceTransform(sub->position, sub->rotation, sub->scale), compositeMm);
-				}
-			}
-			anchorY = pl.crateFront.anchorY;
-		} else if (const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entityId, *appearance); isPartsTemplate(templateId)) {
+		// A packaged entity, furniture or station, is outlined as its crate, which is a parts item standing on the
+		// middle of its ground.
+		const bool	   packaged = ecsWorld->getComponent<ecs::Packaged>(entityId) != nullptr;
+		const uint32_t templateId = packaged ? worldview::packagedCrateTemplate() : dynamicRenderTemplate(ecsWorld, entityId, *appearance);
+		if (isPartsTemplate(templateId)) {
+			const glm::vec2 itemPosition = packaged ? worldview::packagedFootprintCenter(*position) : *position;
 			// A parts item: its view's outline at its turn, a piece a depth strip, each drawn at its strip's anchor, so
 			// something sorting among the strips draws over the outline where it is in front (rotatable-placed-items 15).
-			const uint32_t				  turn = turnOf(ecsWorld, entityId);
+			const uint32_t				  turn = packaged ? worldview::kGroundCrateTurnQuanta : turnOf(ecsWorld, entityId);
 			const assets::ItemSilhouette* item = assetRegistry.itemSilhouette(templateId, turn);
 			const assets::ItemLayout*	  layout = assetRegistry.stripLayout(templateId, turn);
 			if (item == nullptr || layout == nullptr || !item->silhouette.valid) {
@@ -1149,17 +1134,17 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				}
 				worldview::SelectionOutline::Piece& piece = outline.pieces.emplace_back();
 				piece.closed = false;
-				piece.anchorY = assets::computeAnchorY(position->y, layout->layout.strips[strip].anchorLocalY, 1.0F);
+				piece.anchorY = assets::computeAnchorY(itemPosition.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
 				for (const std::vector<glm::vec2>& line : item->stripLines[strip]) {
 					std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
 					worldLine.reserve(line.size());
 					for (const glm::vec2& point : line) {
-						worldLine.push_back(cedar::Vec2{position->x + point.x, position->y + point.y});
+						worldLine.push_back(cedar::Vec2{itemPosition.x + point.x, itemPosition.y + point.y});
 					}
 				}
 			}
 			outline.itemLayout = layout;
-			outline.itemPosition = *position;
+			outline.itemPosition = itemPosition;
 			outline.valid = !outline.pieces.empty();
 			outline.rgba = {1.0F, 0.85F, 0.0F, 0.9F};
 			outline.widthPx = kOutlineWidthPx;

@@ -4,6 +4,7 @@
 #include "FigureDrawing.h"
 
 #include "DynamicEntityRenderSystem.h"
+#include "PackagedLayout.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ItemView.h>
@@ -62,6 +63,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
 			std::filesystem::copy(repo / "world" / "misc" / "Wood", temporary.path() / "Wood");
+			std::filesystem::copy(repo / "world" / "ui" / "PackagingCrate", temporary.path() / "PackagingCrate");
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
@@ -1084,8 +1086,8 @@ TEST_F(FigureDrawingTest, ASeatWithNoPartToSitOnIsRefused) {
 }
 
 // An armful (4.11) is drawn by its carrier: the under run of his mesh, the pile's sprites, the over run, at one depth
-// key in that order. The mesh is cut for it the frame he picks it up and whole again the frame he puts it down, a
-// click on the pile is a click on him, and lying down with it still his it is on the ground under him.
+// key in that order. The mesh is cut for it the frame he picks it up and whole again the frame he puts it down, and a
+// click on the pile is a click on him.
 TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	frame();
 	ASSERT_EQ(render.getRenderData().size(), 1U);
@@ -1102,7 +1104,7 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	ASSERT_EQ(carrying.size(), 3U);
 	EXPECT_EQ(carrying[0].figureSlice, assets::EntitySprite::kUnderCarried);
 	EXPECT_EQ(carrying[1].figureMesh, nullptr);
-	EXPECT_EQ(carrying[1].defName, "Wood");
+	EXPECT_EQ(carrying[1].templateId, assets::AssetRegistry::Get().templateId("Wood", {}));
 	EXPECT_EQ(carrying[2].figureSlice, assets::EntitySprite::kOverCarried);
 	EXPECT_EQ(carrying[0].figureMesh, carrying[2].figureMesh);
 	EXPECT_EQ(carrying[1].anchorY, carrying[0].anchorY);
@@ -1123,11 +1125,144 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	EXPECT_EQ(render.getRenderData()[0].figureMesh, cut) << "the mesh cut for that box was kept";
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
 
-	asleepWhereHeStands();
+	// Out of view nothing of it is read or drawn.
+	render.setVisibleGround({500.0F, 500.0F}, {520.0F, 520.0F});
 	world.update(kFrameSeconds);
-	const auto& asleep = render.getRenderData();
-	ASSERT_EQ(asleep.size(), 2U);
-	EXPECT_EQ(asleep[0].defName, "Wood") << "set down, under him";
-	EXPECT_EQ(asleep[1].figureSlice, assets::EntitySprite::kWholeFigure);
-	EXPECT_EQ(asleep[0].anchorY, asleep[1].anchorY);
+	for (const assets::EntitySprite& record : render.getRenderData()) {
+		EXPECT_NE(record.figureMesh, nullptr);
+	}
+}
+
+// A crate (4.11) is the one crate drawing, a parts item, at its carrier's own turn step: its strips between the two
+// runs of his mesh at his key, each with a layout asked for that frame. A click on the turned box is a click on him,
+// and a mesh cut for another thing is not what a new thing is drawn through.
+TEST_F(FigureDrawingTest, ACrateTurnsWithItsCarrierBetweenTheTwoRunsOfHisMesh) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const uint32_t		   crate = worldview::packagedCrateTemplate();
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	auto* inventory = world.getComponent<ecs::Inventory>(colonist);
+	inventory->leftHand = ecs::ItemStack{"Wood", 1};
+	inventory->rightHand = ecs::ItemStack{"Wood", 1};
+	frame();
+	ASSERT_EQ(render.getRenderData().size(), 3U);
+	const assets::PackedFigureMesh* forWood = render.getRenderData()[0].figureMesh;
+
+	inventory->leftHand.reset();
+	inventory->rightHand.reset();
+	inventory->carryingPackagedEntity = 77;
+	const auto facing = [&](float turnRadians) {
+		world.getComponent<ecs::Rotation>(colonist)->radians = turnRadians + kPi / 2.0F;
+		animation().turnRadians = turnRadians;
+		world.update(kFrameSeconds);
+	};
+	facing(0.0F);
+	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	{
+		const auto& records = render.getRenderData();
+		ASSERT_GE(records.size(), 3U);
+		EXPECT_NE(records.front().figureMesh, forWood) << "a mesh cut for the wood has no place for a crate";
+		EXPECT_EQ(records.front().figureSlice, assets::EntitySprite::kUnderCarried);
+		EXPECT_EQ(records.back().figureSlice, assets::EntitySprite::kOverCarried);
+		const assets::ItemLayout* layout = registry.stripLayout(crate, 0);
+		ASSERT_NE(layout, nullptr);
+		ASSERT_EQ(records.size(), 2 + layout->layout.strips.size());
+		for (size_t strip = 0; strip + 2 < records.size(); ++strip) {
+			const assets::EntitySprite& record = records[strip + 1];
+			EXPECT_EQ(record.templateId, crate);
+			EXPECT_EQ(record.itemLayout, layout);
+			EXPECT_EQ(record.strip, strip);
+			EXPECT_EQ(record.layoutGeneration, registry.generation());
+			EXPECT_EQ(record.anchorY, records.front().anchorY);
+		}
+		const glm::vec2 stands = records[1].position;
+		EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + stands + glm::vec2{0.0F, -0.1F})) << "the crate is him to a click";
+		EXPECT_FALSE(render.figureDrawing().covers(colonist, kLanding + stands + glm::vec2{1.5F, -0.1F}));
+	}
+
+	// At 8 headings it is the layout at that heading, from the frame after his mesh at that heading is built.
+	for (int heading = 0; heading < 8; ++heading) {
+		const float turn = static_cast<float>(heading) * kPi / 4.0F;
+		facing(turn);
+		facing(turn);
+		const auto& records = render.getRenderData();
+		ASSERT_GE(records.size(), 3U) << heading;
+		EXPECT_EQ(records[1].itemLayout, registry.stripLayout(crate, assets::turnQuantaFromRadians(turn))) << heading;
+	}
+	// Through a whole turn it turns only when he does: its turns are his mesh's, and no finer.
+	const assets::PackedFigureMesh* mesh = nullptr;
+	const assets::ItemLayout*		layout = nullptr;
+	int								turns = 0;
+	for (int degree = 0; degree < 360; ++degree) {
+		facing(static_cast<float>(degree) * kPi / 180.0F);
+		const auto& records = render.getRenderData();
+		ASSERT_GE(records.size(), 3U) << degree;
+		if (records[0].figureMesh == mesh) {
+			EXPECT_EQ(records[1].itemLayout, layout) << degree;
+		} else {
+			++turns;
+		}
+		mesh = records[0].figureMesh;
+		layout = records[1].itemLayout;
+	}
+	EXPECT_GE(turns, 8);
+	EXPECT_LE(turns, 64);
+}
+
+// Lying down with a thing still his, it stands on the ground beside him as a thing of its own: clear of his body
+// whichever way he lies, on the side away from the viewer, and keyed where it stands and not where he rests.
+TEST_F(FigureDrawingTest, WhatALyingCarrierHasStandsBesideHimAtEveryHeading) {
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	for (const bool crated : {false, true}) {
+		auto* inventory = world.getComponent<ecs::Inventory>(colonist);
+		*inventory = ecs::Inventory{};
+		if (crated) {
+			inventory->carryingPackagedEntity = 77;
+		} else {
+			inventory->leftHand = ecs::ItemStack{"Wood", 1};
+			inventory->rightHand = ecs::ItemStack{"Wood", 1};
+		}
+		for (int heading = 0; heading < 8; ++heading) {
+			SCOPED_TRACE(testing::Message() << (crated ? "crate" : "wood") << " at heading " << heading);
+			const float turn = static_cast<float>(heading) * kPi / 4.0F;
+			if (world.getComponent<ecs::Action>(colonist) != nullptr) {
+				world.removeComponent<ecs::Action>(colonist);
+				world.removeComponent<ecs::Task>(colonist);
+			}
+			world.getComponent<ecs::Rotation>(colonist)->radians = turn + kPi / 2.0F;
+			animation().turnRadians = turn;
+			world.update(kFrameSeconds);
+			ASSERT_GE(render.getRenderData().size(), 3U) << "in his arms";
+			asleepWhereHeStands();
+			world.update(kFrameSeconds);
+			const auto&					records = render.getRenderData();
+			const assets::EntitySprite* lying = nullptr;
+			glm::vec2					low{std::numeric_limits<float>::max()};
+			glm::vec2					high{std::numeric_limits<float>::lowest()};
+			size_t						things = 0;
+			for (const assets::EntitySprite& record : records) {
+				if (record.figureMesh != nullptr) {
+					EXPECT_EQ(record.figureSlice, assets::EntitySprite::kWholeFigure);
+					lying = &record;
+					continue;
+				}
+				++things;
+				low = glm::min(low, record.position);
+				high = glm::max(high, record.position);
+				EXPECT_NEAR(record.anchorY, record.position.y, 0.6F) << "keyed where it stands";
+			}
+			ASSERT_NE(lying, nullptr);
+			ASSERT_GE(things, 1U);
+			// His body runs from his head the way he faces: the thing's middle is off that line by more than half
+			// his width and its own least half extent, and not on the viewer's side of it.
+			const glm::vec2 stands = (low + high) / 2.0F;
+			const glm::vec2 ahead{-std::sin(turn), std::cos(turn)};
+			const glm::vec2 fromHead = stands - lying->position;
+			const float		along = glm::dot(fromHead, ahead);
+			const glm::vec2 off = fromHead - ahead * along;
+			EXPECT_GT(along, 0.2F);
+			EXPECT_LT(along, 1.6F);
+			EXPECT_GT(glm::length(off), 0.3F + (crated ? 0.3F : 0.05F) - 0.01F);
+			EXPECT_LE(off.y, 1.0e-3F);
+		}
+	}
 }
