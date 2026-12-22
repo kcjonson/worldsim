@@ -1,0 +1,30 @@
+#pragma once
+
+// What a selection has become since it was made: the one place that knows its thing is gone (felled, eaten, hauled off,
+// demolished, killed, unloaded), whatever took it. GameScene asks it each frame, after the systems have run.
+
+#include "SelectionTypes.h"
+
+#include <assets/placement/PlacementExecutor.h>
+#include <construction/ConstructionWorld.h>
+#include <ecs/World.h>
+#include <ecs/systems/RoomDetectionSystem.h>
+
+#include <span>
+
+namespace world_sim {
+
+	/// Everything that can be selected, where it is kept.
+	struct SelectableWorld {
+		const ecs::World&									  entities;
+		const assets::PlacementExecutor&					  placement;
+		const construction::ConstructionWorld&				  construction;
+		std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms;
+	};
+
+	/// `selection` as it stands now: NoSelection once its thing is gone, and for a thing that is still there but reads
+	/// otherwise, what it is now (a crate installed is its furniture or its station, furniture packed up is a crate). A
+	/// wall another wall split and an extension that merged into its foundation are gone: their ids are.
+	[[nodiscard]] Selection liveSelection(const Selection& selection, const SelectableWorld& world);
+
+} // namespace world_sim

@@ -95,7 +95,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 7. Read `what=marks`: no marks.
 8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
    (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
-9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls the panel shows no Chop button.
+9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls its panel closes.
 
 ---
 

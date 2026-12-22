@@ -534,8 +534,7 @@ namespace world_sim {
 		EXPECT_TRUE(buttonsOf(panel).empty());
 	}
 
-	// The model shows the removal's panel for its selection and hides it once the removal is gone.
-	TEST_F(SelectionAdapterTest, TheModelShowsARemovalAndHidesItOnceItIsGone) {
+	TEST_F(SelectionAdapterTest, TheModelShowsARemoval) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
 			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
@@ -547,20 +546,11 @@ namespace world_sim {
 		);
 		ASSERT_TRUE(removal.ok());
 		EntityInfoModel model;
-		bool			cancelled = false;
-		const EntityInfoModel::Callbacks callbacks{.onCancelRemoval = [&cancelled] { cancelled = true; }};
-		const Selection					 selection = FloorRemovalSelection{removal.id};
 		EXPECT_EQ(
-			model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), callbacks, &topology),
+			model.refresh(FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {}, &topology),
 			EntityInfoModel::UpdateType::Show
 		);
 		EXPECT_EQ(model.content().title, "Wood Floor Removal");
-		ASSERT_TRUE(topology.removeRemoval(removal.id));
-		EXPECT_EQ(
-			model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), callbacks, &topology),
-			EntityInfoModel::UpdateType::Hide
-		);
-		EXPECT_FALSE(cancelled);
 	}
 
 

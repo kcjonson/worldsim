@@ -61,7 +61,7 @@ corner at (-46, -16). Every coordinate below is written as an offset from it, `F
      [the camera view](../README.md#the-camera-view).
    - Click it (`/api/input?ev=click,<px>,<py>`). In `/api/ui/tree` find the `Text` node whose content is
      `Demolish` and click the middle of the `Button` that holds it, its `screenBounds` times `layoutScale`
-     from `/api/state?what=uiscale`. Don't send Escape with no tool active: it opens the pause menu.
+     from `/api/state?what=uiscale`. Don't send Escape with no tool active and nothing selected: it opens the pause menu.
    - Set `time?speed=3`: within about 50 s `<DOOR_OPEN>` is gone from `what=construction`.
 5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`) and then the `Button` holding
    `Demolish segment`: within about 1.5 minutes (10 m of Standard wall is 10 game hours)
