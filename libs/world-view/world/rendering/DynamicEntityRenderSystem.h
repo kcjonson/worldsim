@@ -2,6 +2,7 @@
 
 #include "assets/placement/EntitySprite.h"
 #include "world/rendering/FigureDrawing.h"
+#include "world/rendering/TemplateBounds.h"
 #include <assets/DetailLevels.h>
 #include <ecs/ISystem.h>
 #include <ecs/components/Appearance.h>
@@ -61,6 +62,7 @@ private:
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};
     FigureDrawing                     figures;
+    TemplateBoundsCache               spriteBoxes; // a still or cutout sprite's template bounds, read for each of its records
 
     std::vector<FigureDrawing::Drawn> figureRecords; // the figures' records, to key once every item is in
     std::vector<assets::GroundSpan> groundSpans; // this frame's item strips, pile sprites, and still sprites with no footprint

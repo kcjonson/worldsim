@@ -61,6 +61,8 @@ namespace ecs {
 		// A walk's own, kept so each walk reuses their storage.
 		mutable std::unordered_set<world::WorldCell> readCells;
 		mutable std::vector<Found>					 heap;
+		// within's cells, kept so each call reuses their storage.
+		mutable std::vector<world::WorldCell> withinRing;
 	};
 
 } // namespace ecs

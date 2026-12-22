@@ -301,6 +301,7 @@ namespace ecs {
 		std::vector<std::size_t>				   wallScratch;
 		std::vector<geometry::ForestBody>		   forestScratch;
 
+		gatherSeeables();
 		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
 			// Get optional Knowledge component for permanent discovery tracking
 			auto* knowledge = world->getComponent<Knowledge>(entity);
@@ -538,8 +539,18 @@ namespace ecs {
 		}
 		ensureTerrainDefinitionsRegistered();
 		m_sightingTime.reset();
+		gatherSeeables();
 		lookOver(observer, center, radiusMeters, nullptr, *memory, world->getComponent<Knowledge>(observer));
 		m_learnedScratch.clear();
+	}
+
+	void VisionSystem::gatherSeeables() {
+		m_seeables.clear();
+		m_seeableIndex.clear();
+		for (auto [entity, location, appearance] : world->view<Location, Appearance>()) {
+			m_seeableIndex.insert(m_seeables.size(), location.point);
+			m_seeables.push_back({.entity = entity, .point = location.point, .appearance = &appearance});
+		}
 	}
 
 	void VisionSystem::rememberStructures(
@@ -801,13 +812,19 @@ namespace ecs {
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
 		// These are runtime-spawned entities, as opposed to those placed during world generation, movers
 		// (other colonists) among them.
-		for (auto [otherEntity, otherLocation, appearance] : world->view<Location, Appearance>()) {
+		// The index finds a candidate by float distance; the margin keeps every one inRadius takes.
+		constexpr float kSeeableMarginMeters = 1.0F;
+		m_nearSeeables.clear();
+		m_seeableIndex.within(center, radiusMeters + kSeeableMarginMeters, m_nearSeeables);
+		std::ranges::sort(m_nearSeeables);
+		for (const uint64_t seeableIndex : m_nearSeeables) {
+			const auto& [otherEntity, otherAt, appearancePointer] = m_seeables[seeableIndex];
+			const Appearance& appearance = *appearancePointer;
 			// Don't "see" yourself
 			if (otherEntity == observer) {
 				continue;
 			}
 
-			const world::WorldPoint otherAt = otherLocation.point;
 			if (!inRadius(otherAt)) {
 				continue;
 			}
@@ -867,8 +884,16 @@ namespace ecs {
 					continue;
 				}
 
-				const world::Frame chunkFrame(coord);
+				// A shore point a box round him in the chunk's frame leaves out is past his sight; the metre of margin covers
+				// the float inRadius measures in.
+				const world::Frame		chunkFrame(coord);
+				const geometry::Vec2i64 centerMillimeters = chunkFrame.millimeters(center);
+				const std::int64_t		reachMillimeters  = std::llround(static_cast<double>(radiusMeters) * 1000.0) + 1000;
 				for (const geometry::Vec2i64& shoreMillimeters : chunk->terrainPolygons().shorePoints) {
+					if (std::abs(shoreMillimeters.x - centerMillimeters.x) > reachMillimeters ||
+						std::abs(shoreMillimeters.y - centerMillimeters.y) > reachMillimeters) {
+						continue;
+					}
 					const world::WorldPoint shoreAt = chunkFrame.point(shoreMillimeters);
 					if (!inRadius(shoreAt)) {
 						continue;

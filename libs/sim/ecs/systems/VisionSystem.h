@@ -8,6 +8,7 @@
 #include "../ISystem.h"
 #include "../PlaceKey.h"
 #include "../EntityID.h"
+#include "../spatial/PointIndex.h"
 
 #include <vision/GeometryIndex.h>
 #include <vision/PlacedOccluderIndex.h>
@@ -39,6 +40,7 @@ namespace world {
 
 namespace ecs {
 
+struct Appearance;
 struct Knowledge;
 struct Memory;
 
@@ -313,6 +315,19 @@ class VisionSystem : public ISystem {
 		bool	  seen = false;
 	};
 	std::vector<StaleCandidate> m_staleScratch;
+
+	// The ECS entities with an Appearance, in the view's order, and where they stand, taken once before a pass's looks
+	// (nothing a look does moves or adds one), with an index of them by place, so a look's pass 2 reads only those near
+	// it rather than every one in the world.
+	struct Seeable {
+		EntityID		  entity = 0;
+		world::WorldPoint point;
+		const Appearance* appearance = nullptr;
+	};
+	void				  gatherSeeables();
+	std::vector<Seeable>  m_seeables;
+	PointIndex			  m_seeableIndex{*world::CellSize::fromMillimeters(32'000)};
+	std::vector<uint64_t> m_nearSeeables;
 	// The chunks within a look's sight, reused across looks.
 	std::vector<world::ChunkCoordinate> chunksInSightScratch;
 
