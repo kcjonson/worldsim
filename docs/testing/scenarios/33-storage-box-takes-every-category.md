@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified
+**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22
 
 A Storage Box starts with one rule for raw materials and one for food, and loose goods of both are hauled to it with
 no rule added. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).

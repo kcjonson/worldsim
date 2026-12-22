@@ -70,7 +70,7 @@ namespace ecs {
 	}
 
 	bool ColonyGoalWork::hasWork(const GoalTask& goal) const {
-		return goal.owner != GoalOwner::StorageGoalSystem || !goal.missingTool.empty() || !offeredTo(goal.id).empty() || !workersOf(goal).empty();
+		return goal.owner != GoalOwner::StorageGoalSystem || !offeredTo(goal.id).empty() || !workersOf(goal).empty();
 	}
 
 	std::optional<GoalItemCount> ColonyGoalWork::itemCount(World& world, const GoalTask& goal) const {
@@ -91,6 +91,14 @@ namespace ecs {
 		const NeedBasis basis = goal.type == GoalType::Harvest ? harvestBasis(*root) : NeedBasis::Stock;
 		const uint32_t	need = registry.remainingNeed(world, root->id, item, basis);
 		return GoalItemCount{.needed = need - std::min(need, onTheWay), .onTheWay = onTheWay};
+	}
+
+	bool ColonyGoalWork::waitsOnTool(World& world, const GoalTask& goal) const {
+		if (goal.missingTool.empty()) {
+			return false;
+		}
+		const auto count = itemCount(world, goal);
+		return !count.has_value() || count->needed > 0;
 	}
 
 } // namespace ecs

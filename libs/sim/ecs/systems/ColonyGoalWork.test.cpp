@@ -217,16 +217,21 @@ namespace ecs::test {
 		EXPECT_TRUE(ColonyGoalWork(world, claims).hasWork(*GoalTaskRegistry::Get().getGoal(root)));
 	}
 
-	TEST_F(ColonyGoalWorkTest, AStockingCutThatWaitsOnAToolHasWorkWithoutAnOffer) {
+	TEST_F(ColonyGoalWorkTest, ACutWaitsOnItsToolWhileItsNeedIsNotAllOnItsWay) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const uint64_t root =
 			stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
 		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
-		EXPECT_FALSE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(cut)));
+		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
+		EXPECT_FALSE(ColonyGoalWork(world, claims).waitsOnTool(world, *registry.getGoal(cut)));
 
 		registry.updateGoal(cut, [](GoalTask& goal) { goal.missingTool = "Axe"; });
-		EXPECT_TRUE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(cut)));
-		EXPECT_FALSE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(root))) << "nothing to haul";
+		EXPECT_TRUE(ColonyGoalWork(world, claims).waitsOnTool(world, *registry.getGoal(cut)));
+
+		colonist(hauling(root, stone, 4), {});
+		EXPECT_TRUE(ColonyGoalWork(world, claims).waitsOnTool(world, *registry.getGoal(cut))) << "6 more to cut";
+		colonist(hauling(root, stone, 6), {});
+		EXPECT_FALSE(ColonyGoalWork(world, claims).waitsOnTool(world, *registry.getGoal(cut))) << "the rest is on its way";
 	}
 
 	// A storage container's room is no shortfall: a storage container with no maximum would read "needs 1987".

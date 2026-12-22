@@ -1219,7 +1219,8 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   percent. A site demolished before any build work was done is removed at once and never shows one.
 - The panel lists only goals with something to do (`ColonyGoalWork::hasWork`): a storage umbrella or
   stocking cut shows only while some colonist was offered work toward it or is working it, and a
-  stocking cut also while it waits on a tool ("Blocked: needs a tool", after "Working"). A full storage container, a storage container that wants
+  stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
+  after "Working"). A full storage container, a storage container that wants
   an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
   stocking cut whose minimum is met all drop out while their goals stay.
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the

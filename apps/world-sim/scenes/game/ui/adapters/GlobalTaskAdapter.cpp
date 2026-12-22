@@ -206,7 +206,7 @@ namespace world_sim::adapters {
 				.noSource = goal.status == ecs::GoalStatus::NoSource,
 				.nowhereToStand = goal.status == ecs::GoalStatus::NowhereToStand,
 				.allSourcesClaimed = work.allSourcesClaimed(goal.id),
-				.missingTool = goal.missingTool,
+				.missingTool = work.waitsOnTool(world, goal) ? goal.missingTool : std::string{},
 				.distance = data.distanceValue,
 				.workers = colonistNames(world, work.workersOf(goal)),
 			};
@@ -246,8 +246,8 @@ namespace world_sim::adapters {
 		/// shows its build step, not just its material children; a structure being torn down shows its
 		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
 		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool.
-		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is never a row: a decision offers only the
-		/// marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
+		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is
+		/// never a row: a decision offers only the marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>
 		goalsForDisplay(ecs::World& world, ecs::ClaimIndex& claims, world::WorldPoint referencePosition, std::optional<ecs::EntityID> knownTo) {
 			auto&							   registry = ecs::GoalTaskRegistry::Get();
@@ -270,7 +270,7 @@ namespace world_sim::adapters {
 					}
 					const auto workers = work.workersOf(*goal);
 					const bool works = knownTo.has_value() && std::ranges::find(workers, *knownTo) != workers.end();
-					if (!work.hasWork(*goal)) {
+					if (!work.hasWork(*goal) && !work.waitsOnTool(world, *goal)) {
 						continue;
 					}
 					const auto offered = work.offeredTo(goal->id);
