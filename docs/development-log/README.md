@@ -65,6 +65,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-21 - Skeleton colonists, stage 3: garments and outfits](./entries/2026-12-21-colonist-garments.md)
+- [2026-12-22 - Skeleton colonists, stage 4: sitting on chairs](./entries/2026-12-22-colonists-sit.md)
 - [2026-12-21 - Skeleton colonists, stage 2: every colonist his own body](./entries/2026-12-21-colonist-bodies.md)
 - [2026-12-21 - World coordinates migration, steps 1 to 18: world points, the planet's main sheet, and holds](./entries/2026-12-21-world-coordinates-migration.md)
 - [2026-12-19 - Skeleton colonists, stage 1: a colonist drawn from a skeleton, and the old art removed](./entries/2026-12-19-skeleton-colonists.md)
