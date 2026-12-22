@@ -24,5 +24,5 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 11. Click a colonist and press Draft on his panel. Press Escape: Draft is offered again (he is his own again) and he is still selected. Press it again: his panel closes.
 12. Click a tree, then pick Build and Wall. Press Escape: `tool` in `/api/state?what=drawing` is `none`, with the tree still selected. Press it again: the tree's panel closes.
 13. Click a colonist and press T: his task list opens over his panel. Press Escape: the list closes and he is still selected. Press it again: his panel closes.
-14. Click the Tasks header, then the Storage header, under the minimap: both open. Press Escape: Tasks closes. Press it again: Storage closes. No menu has opened.
+14. Click the Tasks header, then the Storage header, under the minimap: both open. Click a tree, then pick Build and Wall. Press Escape: the tool ends, with both panels open and the tree selected. Again: the tree's panel closes. Again: Tasks folds. Again: Storage folds. No menu has opened.
 15. Escape, then click Quit Game: the window closes and the process exits.

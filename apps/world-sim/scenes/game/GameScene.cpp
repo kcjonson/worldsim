@@ -1647,26 +1647,17 @@ namespace {
 			sitka::Component* const overlay = topOverlay();
 			switch (world_sim::escapeAction({
 				.overlayOpen = overlay != nullptr,
-				.taskListOpen = gameUI->isTaskListOpen(),
-				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
-				.storagePanelOpen = gameUI->isStoragePanelOpen(),
 				.orderToolActive = orderTool.active(),
 				.drawingToolActive = m_drawingSystem->isActive(),
 				.placementActive = m_placementSystem->isActive(),
+				.taskListOpen = gameUI->isTaskListOpen(),
 				.colonistControlled = m_controlledColonist != 0,
 				.somethingSelected = m_selectionSystem->hasSelection(),
+				.tasksPanelOpen = gameUI->isTasksPanelOpen(),
+				.storagePanelOpen = gameUI->isStoragePanelOpen(),
 			})) {
 				case world_sim::EscapeAction::CloseOverlay:
 					ui().dismissOverlay(overlay->self());
-					break;
-				case world_sim::EscapeAction::CloseTaskList:
-					gameUI->toggleTaskList();
-					break;
-				case world_sim::EscapeAction::CloseTasksPanel:
-					gameUI->toggleTasksPanel();
-					break;
-				case world_sim::EscapeAction::CloseStoragePanel:
-					gameUI->toggleStoragePanel();
 					break;
 				case world_sim::EscapeAction::OrderTool:
 					orderTool.escape();
@@ -1678,11 +1669,20 @@ namespace {
 				case world_sim::EscapeAction::Placement:
 					m_placementSystem->cancel();
 					break;
+				case world_sim::EscapeAction::CloseTaskList:
+					gameUI->toggleTaskList();
+					break;
 				case world_sim::EscapeAction::ReleaseControl:
 					releaseControlledColonist();
 					break;
 				case world_sim::EscapeAction::ClearSelection:
 					m_selectionSystem->clearSelection();
+					break;
+				case world_sim::EscapeAction::CloseTasksPanel:
+					gameUI->toggleTasksPanel();
+					break;
+				case world_sim::EscapeAction::CloseStoragePanel:
+					gameUI->toggleStoragePanel();
 					break;
 				case world_sim::EscapeAction::OpenPauseMenu:
 					openPauseMenu();

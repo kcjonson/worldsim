@@ -1107,11 +1107,16 @@ Components need to handle:
 
 Each press of Escape does the first of these that applies:
 
-1. Close the topmost menu, dialog, or panel. The colonist's task list, the Tasks panel, and the Storage panel are the last of these, one a press in that order.
+1. Close the menu, dialog, or dossier on top.
 2. End what the tool in hand is doing, or with nothing in progress leave the tool ([Drawing system, Key guide](./game-systems/world/drawing-system.md#key-guide)).
-3. Release the colonist under direct control. They stay selected.
-4. Clear the selection, which hides the Inspect Panel.
-5. Open the pause menu.
+3. Close the selected colonist's task list.
+4. Release the colonist under direct control. They stay selected.
+5. Clear the selection, which hides the Inspect Panel.
+6. Fold the Tasks panel, then on the next press the Storage panel.
+7. Open the pause menu.
+
+Tasks and Storage come last because a player leaves them open while playing: an Escape meant for the
+tool in hand or the selection must not fold one away.
 
 The HUD takes no keyboard focus: a click on a HUD button acts and leaves nothing focused, so these
 keys always reach the world, the way RimWorld and Factorio behave. Dialogs and full-screen menus keep
