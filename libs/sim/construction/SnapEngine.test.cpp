@@ -2850,6 +2850,33 @@ TEST_F(OpeningSnapAtCorners, SnapStopsWhereTheValidatorStopsAtATJunction) {
 	expectSnapMatchesValidator(world, through, 8.0F, 4.0F, 4.0F, "T-junction");
 }
 
+// A wall whose graph has no bands (a short piece at a sharp corner, placed without the validator) has no range for a
+// door. Alone in range it is still the snap, for the validator to refuse with its reason; a farther wall that takes the
+// door wins over it.
+TEST_F(OpeningSnapAtCorners, AWallWithNoBandsIsTheSnapOnlyWhereNoWallFits) {
+	ConstructionWorld  world;
+	const FoundationId f = host(world);
+	const auto		   unresolved = world.commitSegment(construction::test::at(mm(4.0F, 4.0F)), construction::test::at(mm(8.0F, 4.0F)), "Wood", "Heavy", f, world.version());
+	ASSERT_TRUE(unresolved.ok());
+	ASSERT_TRUE(world.commitSegment(construction::test::at(mm(8.0F, 4.0F)), construction::test::at(mm(7.8F, 4.2F)), "Wood", "Heavy", f, world.version()).ok());
+	const auto&					cfg = ConstructionRegistry::Get();
+	const SnapEngine			engine(cfg.snapping(), world, snap_test::landingFrame());
+	const ConstructionValidator validator(cfg.constraints(), world, construction::test::landingFrame());
+
+	const OpeningSnap alone = engine.snapOpening({5.0F, 3.95F}, 0.9F);
+	ASSERT_TRUE(alone.valid);
+	EXPECT_EQ(alone.segment, unresolved.id);
+	EXPECT_NEAR(alone.t, 0.25F, 1e-3F);
+	EXPECT_EQ(validator.validateOpening(alone.segment, alone.t, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallUnresolved);
+
+	const auto farther = world.commitSegment(construction::test::at(mm(4.0F, 3.8F)), construction::test::at(mm(8.0F, 3.8F)), "Wood", "Light", f, world.version());
+	ASSERT_TRUE(farther.ok());
+	const OpeningSnap beside = engine.snapOpening({5.0F, 3.95F}, 0.9F);
+	ASSERT_TRUE(beside.valid);
+	EXPECT_EQ(beside.segment, farther.id);
+	EXPECT_TRUE(validator.validateOpening(beside.segment, beside.t, "Door", "Wood", "Regular").ok());
+}
+
 TEST(SnapEngine, FoundationSnapUnaffectedByWalls) {
 	// A committed wall must not change foundation snap(): snap() ignores walls.
 	SnappingConfig	  cfg = defaults();
