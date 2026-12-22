@@ -1300,6 +1300,35 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 	EXPECT_FALSE(remembers(world, observer, itemPos)) << "re-crated where it stood, it is forgotten";
 }
 
+// Beside a join line sight reaches over it, where no chunk is placed yet: what stands on his own side is seen as ever.
+TEST_F(VisionSystemTest, SightBesideAJoinLineSeesItsOwnSide) {
+	const ChunkCoordinate	lastRow(world::Sheet::Main, 5, -world::WorldGrid::active().rowsEachWay());
+	const world::WorldPoint eye(lastRow, {100.0, 1.0});
+	const world::WorldPoint target(lastRow, {103.0, 2.0});
+	world::ChunkManager		chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
+	chunks.setLoadRadius(0);
+	chunks.update(eye);
+	chunks.finishPendingGeneration();
+	ecs::testing::placeEveryChunk(chunks);
+	ASSERT_TRUE(chunks.placed(lastRow));
+
+	PlacementExecutor				  executor(AssetRegistry::Get());
+	assets::AsyncChunkPlacementResult placed{.coord = lastRow, .grid = world::WorldGrid::active()};
+	placed.spatialIndex.insert({.defName = kTargetDefName, .offset = assets::ChunkOffset::of(target)});
+	executor.storeChunkResult(std::move(placed));
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setChunkManager(&chunks);
+	sys.setPlacementData(&executor);
+	const EntityID observer = world.createEntity();
+	ecs::setPosition(world, observer, eye);
+	world.addComponent<Memory>(observer, Memory{});
+	tick(sys);
+	EXPECT_TRUE(world.getComponent<Memory>(observer)->knowsWorldEntity(target, AssetRegistry::Get().getDefNameId(kTargetDefName)));
+}
+
 // Pass 3 (terrain polygons D11): every shore point of a loaded chunk within sight
 // is remembered as the drinkable Terrain_Shore, and none beyond it; each stands
 // on land at the water's edge.

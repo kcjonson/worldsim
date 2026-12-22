@@ -375,6 +375,27 @@ TEST(PlacementExecutorTests, RegrowthOutlivesAChunkUnload) {
 	EXPECT_FALSE(executor.regrowthReadyAt(bush, defId(registry, "BerryBush"), 60.0).has_value());
 }
 
+// A search that reaches over a join line asks about chunks of the cap, which hold nothing yet, and answers with its own
+// sheet's.
+TEST(PlacementExecutorTests, PlacedNearAJoinLineAnswersFromItsOwnSide) {
+	PlacementExecutor					executor(AssetRegistry::Get());
+	const std::int32_t					rows = world::WorldGrid::active().rowsEachWay();
+	const world::ChunkCoordinate		lastRow(world::Sheet::Main, 5, -rows);
+	const world::WorldPoint				bush(lastRow, {100.0, 2.0});
+	const world::WorldPoint				center(lastRow, {101.0, 1.0});
+	AsyncChunkPlacementResult			chunk{.coord = lastRow, .grid = world::WorldGrid::active()};
+	std::vector<world::ChunkCoordinate> asked;
+	chunk.spatialIndex.insert(placedAt("BerryBush", bush));
+	executor.storeChunkResult(std::move(chunk));
+
+	world::WorldGrid::active().chunksNear(center, 10.0F, asked);
+	ASSERT_TRUE(std::ranges::any_of(asked, [](world::ChunkCoordinate near) { return near.sheet() == world::Sheet::North; }));
+	const std::vector<PlacementExecutor::PlacedHit> hits = executor.placedNear(center, 10.0F);
+	ASSERT_EQ(hits.size(), 1U);
+	EXPECT_EQ(hits.front().chunk, lastRow);
+	EXPECT_EQ(hits.front().point, bush);
+}
+
 // Two readers follow the removals, each by its own cursor: a fast reader's reads never cost the slow one an entry, a
 // cursor let go holds nothing back, and one that starts following part-way through reads only what comes after.
 TEST(PlacementExecutorTests, EachRemovalReaderReadsEveryRemovalOnce) {

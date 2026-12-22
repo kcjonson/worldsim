@@ -224,8 +224,8 @@ void RiverNetwork2D::collectRiverTiles(double minX, double minY, double maxX, do
     // into it; include the worst-case lateral excursion in the reach.
     // The tile step is a globe length added to sheet lengths, so it alone takes the local scale.
     double tileReach = grid.tileWidthMeters(seed, world->derived.planetRadiusMeters) * kReachTileFactor;
-	tileReach *= mapping.localScale(cx, cy);
-	const double reach = tileReach + kMeanderAmpCap + kFeederLenMax + static_cast<double>(kMaxWidth);
+    tileReach *= mapping.localScale(cx, cy);
+    const double reach = tileReach + kMeanderAmpCap + kFeederLenMax + static_cast<double>(kMaxWidth);
     const double exMinX = minX - reach;
     const double exMinY = minY - reach;
     const double exMaxX = maxX + reach;
