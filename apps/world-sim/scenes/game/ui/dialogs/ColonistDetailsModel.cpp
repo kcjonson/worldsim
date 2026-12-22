@@ -17,6 +17,7 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
+#include <ecs/components/Worn.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -299,13 +301,18 @@ namespace world_sim {
 
 	void ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
 		gearData = GearData{};
+		const auto& registry = assets::AssetRegistry::Get();
+		if (const auto* worn = world.getComponent<ecs::Worn>(colonistId)) {
+			for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
+				gearData.worn.push_back(registry.labelOf(garment.defName));
+			}
+		}
 
 		const auto* inventory = world.getComponent<ecs::Inventory>(colonistId);
 		if (inventory == nullptr) {
 			return;
 		}
 
-		const auto& registry = assets::AssetRegistry::Get();
 		auto		toItem = [&](const ecs::ItemStack& stack) {
 			   std::string name = registry.labelOf(stack.defName);
 			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);

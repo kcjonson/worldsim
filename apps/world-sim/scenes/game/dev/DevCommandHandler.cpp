@@ -52,6 +52,8 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/components/Inventory.h>
@@ -212,6 +214,7 @@ namespace world_sim {
 		verb("colonist", &DevCommandHandler::devColonist);
 		verb("need", &DevCommandHandler::devNeed);
 		verb("attribute", &DevCommandHandler::devAttribute);
+		verb("wear", &DevCommandHandler::devWear);
 		verb("time", &DevCommandHandler::devTime);
 		verb("teleport", &DevCommandHandler::devTeleport);
 		verb("select", &DevCommandHandler::devSelect);
@@ -859,6 +862,36 @@ namespace world_sim {
 		attributes->*(field->value) = value;
 		LOG_INFO(Game, "[DevAPI] attribute: %s=%.1f on #%llu", name.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", std::string(field->id) + " set", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devWear(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
+			return refuse("wear: no colonist #" + param(cmd, "colonist"));
+		}
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* human = registry.getDefinition(std::string(ecs::kHumanDefinition));
+		if (human == nullptr || human->figure == nullptr) {
+			return refuse("wear: the human is no figure, so it wears no outfit");
+		}
+		const std::string		 name = param(cmd, "outfit");
+		const assets::OutfitDef* outfit = human->figure->outfit(name);
+		if (outfit == nullptr) {
+			std::string known;
+			for (const assets::OutfitDef& candidate : human->figure->outfits) {
+				known += (known.empty() ? "" : ", ") + candidate.name;
+			}
+			return refuse("wear: no outfit '" + name + "' (" + known + ")");
+		}
+		ecs::Worn worn = ecs::wornOutfit(*outfit, registry);
+		if (auto* wearing = m_ctx.world->getComponent<ecs::Worn>(id)) {
+			*wearing = std::move(worn);
+		} else {
+			m_ctx.world->addComponent<ecs::Worn>(id, std::move(worn));
+		}
+		LOG_INFO(Game, "[DevAPI] wear: %s on #%llu", name.c_str(), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", name + " outfit put on", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -2282,6 +2315,23 @@ namespace world_sim {
 						<< (person.beard == assets::Beard::Full ? "full" : person.beard == assets::Beard::Stubble ? "stubble" : "none") << "\"";
 				}
 				out << "}";
+			}
+			if (const auto* worn = m_ctx.world->getComponent<ecs::Worn>(entity)) {
+				out << ",\"worn\":[";
+				for (size_t index = 0; index < worn->garments.size(); ++index) {
+					const ecs::Worn::Garment& garment = worn->garments[index];
+					out << (index > 0 ? "," : "") << "{\"garment\":\"" << jsonEscape(garment.defName) << "\",\"colors\":[";
+					for (size_t color = 0; color < garment.colors.size(); ++color) {
+						char text[8];
+						std::snprintf(
+							text, sizeof(text), "#%02X%02X%02X", static_cast<int>(std::lround(garment.colors[color].r * 255.0F)),
+							static_cast<int>(std::lround(garment.colors[color].g * 255.0F)), static_cast<int>(std::lround(garment.colors[color].b * 255.0F))
+						);
+						out << (color > 0 ? "," : "") << "\"" << text << "\"";
+					}
+					out << "]}";
+				}
+				out << "]";
 			}
 			if (const auto* thoughts = m_ctx.world->getComponent<ecs::Thoughts>(entity)) {
 				serializeThoughts(out, *thoughts);

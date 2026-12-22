@@ -15,6 +15,8 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Worn.h>
+#include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -298,6 +300,43 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	EXPECT_TRUE(figures.covers(tall, kLanding + glm::vec2{3.0F, 0.0F} + underTallCrown));
 	EXPECT_FALSE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + underTallCrown));
 	EXPECT_TRUE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + glm::vec2{0.0F, smallCrown + 0.05F}));
+}
+
+// A colonist is drawn in what he wears (section 4.13): two outfits on one body at one pose are two meshes, two
+// colonists in one outfit and its colours share theirs, and a change of clothes is drawn the frame after it.
+TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
+	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const auto					 drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
+		  const cedar::Color color = *assets::parseRgbHexColor(hex);
+		  return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
+		  });
+	};
+	const ecs::Worn		coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	ecs::Worn			dyed = coat;
+	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
+	const ecs::EntityID first = add({3.0F, 0.0F});
+	const ecs::EntityID alike = add({6.0F, 0.0F});
+	const ecs::EntityID other = add({9.0F, 0.0F});
+	world.addComponent<ecs::Worn>(first, coat);
+	world.addComponent<ecs::Worn>(alike, coat);
+	world.addComponent<ecs::Worn>(other, dyed);
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat in another colour";
+	EXPECT_EQ(render.figureCounters().bodies, 3U);
+	ASSERT_EQ(render.getRenderData().size(), 4U);
+	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit in one set of colours, one mesh";
+	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat's own colour";
+	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
+
+	*world.getComponent<ecs::Worn>(first) = ecs::wornOutfit(*human->figure->outfit("Guard"), registry);
+	world.update(kFrameSeconds);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh);
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
 }
 
 // A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes
