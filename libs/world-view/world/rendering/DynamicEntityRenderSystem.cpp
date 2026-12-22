@@ -17,7 +17,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/MotionEval.h"
 #include "assets/placement/WorldDepthSort.h"		// computeAnchorY (canonical ground-contact rule)
-#include "world/rendering/PackagedLayout.h"			// shared crate+item placement (no drift)
+#include "world/rendering/PackagedLayout.h"			// a packaged entity's item on its crate
 #include "world/rendering/PileLayout.h"				// shared loose-pile placement (no drift)
 #include "world/rendering/TemplateBounds.h"
 
@@ -104,7 +104,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         if (packaged != nullptr) {
             const bool pending = packaged->targetPosition.has_value();
-            // Skip entities that are being carried by a colonist
+            // One a colonist carries is drawn by its carrier, in his arms (FigureDrawing, skeleton-figures 4.11): the
+            // sim lifts it and gives it to him in one step, so it is never both here and there, nor neither.
             if (packaged->beingCarried && !pending) {
                 continue;
             }
@@ -118,16 +119,12 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                 continue;
             }
 
-            // Packaged furniture (not being carried): the item inside a two-layer crate via the
-            // shared layout, so the packaged hit-test/outline match the drawn sprites. Pushed back,
-            // item, front: equal anchorY + the stable depth sort keep that order.
-            const worldview::PackagedLayout pl = worldview::packagedLayout(
-                position, appearance.defName, appearance.scale, appearance.colorTint,
-                worldview::templateBounds(assetRegistry.getTemplate(packagedTemplate))
+            // Packaged furniture on the ground: the item on its crate, as the strips of their layouts, which the
+            // packaged hit-test and outline read too.
+            worldview::cratedRecords(
+                worldview::cratedItem(appearance.defName), worldview::packagedFootprintCenter(position), worldview::kGroundCrateTurnQuanta, renderData,
+                &groundSpans
             );
-            renderData.push_back(pl.crateBack);
-            renderData.push_back(pl.item);
-            renderData.push_back(pl.crateFront);
             continue;
         }
 

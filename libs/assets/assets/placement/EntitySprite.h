@@ -52,7 +52,11 @@ namespace assets {
 		const PackedFigureMesh* figureMesh = nullptr;
 		// Which slice of that mesh this record draws, for a figure seated in an item, cut among its strips
 		// (PackedFigureMesh::slices); kWholeFigure draws all of it.
+		// A figure carrying something is two records about the thing's own (PackedFigureMesh::carry): what of him is
+		// painted before it, and what after.
 		static constexpr uint32_t kWholeFigure = 0xFFFFFFFFU;
+		static constexpr uint32_t kUnderCarried = 0xFFFFFFFEU;
+		static constexpr uint32_t kOverCarried = 0xFFFFFFFDU;
 		uint32_t				  figureSlice = kWholeFigure;
 
 		// Age class and mesh variant.

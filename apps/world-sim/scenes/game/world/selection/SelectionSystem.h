@@ -166,7 +166,7 @@ class SelectionSystem {
 	/// not handleClick so the next same-spot click starts fresh.
 	void resetCycleState();
 
-	// A composite outline (packaged crate + item, a pile's sprites) unions its parts' world rings
+	// A composite outline (a pile's sprites) unions its parts' world rings
 	// into one. buildEntityOutline runs every frame, so the last input and result are kept and the
 	// boolean only reruns when the parts change.
 	mutable std::vector<geometry::Ring> compositeOutlineInput;
