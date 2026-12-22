@@ -393,6 +393,32 @@ namespace world_sim {
 		});
 	}
 
+	std::function<bool(world::WorldPoint)> PlacementSystem::acrossBuiltWalls(world::WorldPoint atPoint) const {
+		const world::Frame frame = world::Frame::at(atPoint);
+		const glm::vec2	   at = frame.meters(atPoint);
+
+		const glm::vec2				 standHalf{kWallLineHalfWidth, kWallLineHalfWidth};
+		const std::vector<glm::vec2> standing{
+			at - standHalf, {at.x + standHalf.x, at.y - standHalf.y}, at + standHalf, {at.x - standHalf.x, at.y + standHalf.y}
+		};
+		std::vector<std::vector<glm::vec2>> blocking;
+		if (constructionWorld != nullptr) {
+			blocking = construction::wallOutlines(*constructionWorld, frame, construction::WallsOf::Built);
+			std::erase_if(blocking, [&standing](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(standing, wall); });
+		}
+		return [frame, at, blocking = std::move(blocking)](world::WorldPoint point) {
+			const glm::vec2 end = frame.meters(point);
+			const glm::vec2 along = end - at;
+			const float		length = glm::length(along);
+			if (length < 1.0e-4F) {
+				return false;
+			}
+			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
+			const std::vector<glm::vec2> line{at + side, end + side, end - side, at - side};
+			return std::ranges::any_of(blocking, [&line](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(line, wall); });
+		};
+	}
+
 	world::WorldPoint PlacementSystem::crateSetDownSpot(world::WorldPoint atPoint, const std::vector<ecs::GroundOccupant>& occupants) const {
 		// Worked in a frame at the colonist's feet.
 		const world::Frame						   frame = world::Frame::at(atPoint);
@@ -442,36 +468,11 @@ namespace world_sim {
 		};
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
 		// from him that crosses no built wall. The mesh's components read every wall open, so the line is what keeps a crate
-		// in the room he stands in. A wall he stands in (a doorway, whose band runs whole across the opening) is no wall to
-		// him. The crate keeps off planned walls as well as built ones (`kept`), but only a built one stops him reaching across.
-		const std::vector<std::vector<glm::vec2>> builtWalls =
-			constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, frame, construction::WallsOf::Built)
-										 : std::vector<std::vector<glm::vec2>>{};
-
-		const glm::vec2				 standHalf{kWallLineHalfWidth, kWallLineHalfWidth};
-		const std::vector<glm::vec2> standing{
-			at - standHalf, {at.x + standHalf.x, at.y - standHalf.y}, at + standHalf, {at.x - standHalf.x, at.y + standHalf.y}
-		};
-		std::vector<std::vector<glm::vec2>> blocking;
-		for (const std::vector<glm::vec2>& wall : builtWalls) {
-			if (!construction::ringsMeet(standing, wall)) {
-				blocking.push_back(wall);
-			}
-		}
-		const auto acrossAWall = [&](glm::vec2 center) {
-			const glm::vec2 along = center - at;
-			const float		length = glm::length(along);
-			if (length < 1.0e-4F) {
-				return false;
-			}
-			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
-			const std::vector<glm::vec2> line{at + side, center + side, center - side, at - side};
-			return std::ranges::any_of(blocking, [&line](const std::vector<glm::vec2>& wall) {
-				return construction::ringsMeet(line, wall);
-			});
-		};
+		// in the room he stands in. The crate keeps off planned walls as well as built ones (`kept`), but only a built one stops
+		// him reaching across.
+		const auto acrossAWall = acrossBuiltWalls(atPoint);
 		const auto reachable = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->connected(atPoint, frame.point(center)) && !acrossAWall(center);
+			return navigation != nullptr && navigation->connected(atPoint, frame.point(center)) && !acrossAWall(frame.point(center));
 		};
 		const auto clearGround = [&](glm::vec2 center) {
 			return navigation != nullptr && navigation->isValidPosition(frame.point(center));

@@ -55,6 +55,7 @@ add_library(sim
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
+    ecs/SetDown.cpp
     ecs/StorageChanges.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp

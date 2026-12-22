@@ -86,6 +86,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/CreaturePose.h>
 #include <ecs/components/Location.h>
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -1839,6 +1840,7 @@ namespace {
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
+			actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
 			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
@@ -2343,8 +2345,11 @@ namespace {
 			LOG_INFO(Game, "Canceled job '%s' at station '%s'", recipeDefName.c_str(), stationSel->defName.c_str());
 		}
 
-		/// What a ground drop keeps off and spaces around: every construction site, and every pile and
-		/// set-down crate (footprints from the shared layouts, so spacing matches what's drawn). Only
+		/// From the hips to the head or the feet of the tallest colonist, lying down.
+		static constexpr float kSleeperRadius = 0.95F;
+
+		/// What a ground drop keeps off and spaces around: every construction site, every pile and
+		/// set-down crate (footprints from the shared layouts, so spacing matches what's drawn), and every sleeper. Only
 		/// a pile of `dropDef` off the sites can take a top-up; an empty `dropDef` tops up nothing.
 		struct GroundSurvey {
 			std::vector<ecs::FootprintBounds> sites;
@@ -2399,6 +2404,12 @@ namespace {
 				survey.occupants.push_back(
 					{frame.point(worldview::packagedFootprintCenter(frame.meters(location.point))), worldview::kPackagedFootprintRadius, 0, false}
 				);
+			}
+			// A creature asleep on open ground lies across it, his hips where he stood. One in a bed is drawn there.
+			for (auto [entity, location, action] : ecsWorld->view<ecs::Location, ecs::Action>()) {
+				if (action.asleep() && !ecs::creaturePose(*ecsWorld, entity).point.has_value()) {
+					survey.occupants.push_back({location.point, kSleeperRadius, 0, false});
+				}
 			}
 			if (!dropDef.empty()) {
 				survey.dropRadius = pileRadius(dropDef, 1.0F);
@@ -2455,7 +2466,10 @@ namespace {
 			const GroundSurvey survey = surveyGround(defName);
 			const auto		   onSite = [&survey](world::WorldPoint p) { return survey.onSite(p); };
 			const auto&		   nav = ecsWorld->getSystem<ecs::NavigationSystem>();
-			const auto		   isGround = [&nav](world::WorldPoint p) { return nav.isValidPosition(p); };
+			// In the room the goods are dropped in, or came from.
+			const auto		   acrossFromSpot = m_placementSystem->acrossBuiltWalls(at);
+			const auto		   acrossFromSource = m_placementSystem->acrossBuiltWalls(fallback);
+			const auto		   isGround = [&](world::WorldPoint p) { return nav.isValidPosition(p) && (!acrossFromSpot(p) || !acrossFromSource(p)); };
 			const auto plan = ecs::resourcePileDrops(cap, quantity, at, survey.dropRadius, survey.occupants, isGround, onSite, fallback);
 			for (const auto& [index, added] : plan.topUps) {
 				survey.stacks[index]->quantity += added;

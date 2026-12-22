@@ -159,7 +159,9 @@ His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordin
 3. After the need, the colonist's carry-in option, or a further cut for the same goal and item,
    adopts the record and keeps its claims
 4. While the colonist sleeps the record holds nothing for anyone else, so another colonist may fetch
-   or cut what those goods would have covered; it holds again once the colonist wakes
+   or cut what those goods would have covered; it holds again once the colonist wakes. This is for
+   what one hand, the belt, or the pack holds: a two-hand armful or packaged furniture he puts down
+   as his sleep starts (below)
 5. Choosing any other work discards the suspended record
 
 ### Item Dropped
@@ -168,6 +170,13 @@ His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordin
    colonist's position as a loose pile
 2. Original colonist's chain progress and claims for it end
 3. The pile is an ordinary source with no claims (anyone can haul it)
+
+### Falling Asleep with Full Arms
+
+1. As the sleep starts, in a bed or on the ground, exhaustion included, he puts down what fills both arms
+2. An armful goes as an item dropped, above; the record of its delivery is discarded
+3. Packaged furniture is set down as it is on the nearest clear ground on his side of any wall, and its placement
+   is offered again: he goes on with it once awake, or another colonist does meanwhile
 4. No ownership: first colonist to select it starts new chain
 
 ---

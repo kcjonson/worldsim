@@ -212,6 +212,10 @@ class PlacementSystem {
 		float turnRadians, ecs::EntityID ignore, const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
+	/// Whether a point is past a built wall from `at`: the straight line to it crosses one. A wall `at` stands in (a
+	/// doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
+	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at) const;
+
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
