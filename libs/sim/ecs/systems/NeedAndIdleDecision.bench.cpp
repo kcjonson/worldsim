@@ -494,12 +494,15 @@ namespace {
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
+	std::string readFile(const std::filesystem::path& path) {
+		std::ifstream in(path);
+		return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+	}
+
 	// The text of `path`, with `from` replaced by `to`; false when `from` is not in it.
 	bool replaceInFile(const std::filesystem::path& path, const std::string& from, const std::string& to) {
-		std::ifstream in(path);
-		std::string	  text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		in.close();
-		const std::size_t at = text.find(from);
+		std::string		  text = readFile(path);
+		const std::size_t at   = text.find(from);
 		if (at == std::string::npos) {
 			return false;
 		}
@@ -508,9 +511,27 @@ namespace {
 		return true;
 	}
 
+	// `inside` written just inside the first `<creature` element of `path`, whatever its attributes; false when it has none.
+	bool addInsideCreature(const std::filesystem::path& path, const std::string& inside) {
+		std::string		  text	= readFile(path);
+		const std::size_t open	= text.find("<creature ");
+		const std::size_t close = open == std::string::npos ? std::string::npos : text.find('>', open);
+		if (close == std::string::npos) {
+			return false;
+		}
+		text.insert(close + 1, inside);
+		std::ofstream(path) << text;
+		return true;
+	}
+
+	struct EpisodeLibrary {
+		std::optional<assets::EntryLibrary> library;
+		std::string							error;
+	};
+
 	// The shipped library with BM_EpisodeRoll's two low-mood behaviors added to the human, under `root`, and the episode
-	// tuning that hits at every look loaded; none when it does not load.
-	std::optional<assets::EntryLibrary> episodeLibrary(const std::filesystem::path& root) {
+	// tuning that hits at every look loaded; without a library, `error` says what failed.
+	EpisodeLibrary episodeLibrary(const std::filesystem::path& root) {
 		const std::filesystem::path repo = test_support::repoRoot() / "assets";
 		std::filesystem::copy(repo / "config", root / "config", std::filesystem::copy_options::recursive);
 		std::filesystem::copy(repo / "world" / "creatures" / "Human", root / "Human", std::filesystem::copy_options::recursive);
@@ -524,10 +545,14 @@ namespace {
   <chain id="walk_away"><go to="target"/></chain>
   <query id="away" pick="weighted"><from place="around" minRadius="4" radius="12" count="8"/><exclude fact="distance" above="12"/></query>
 </behavior>)";
-		if (!replaceInFile(root / "Human" / "Human.xml", R"(<creature mood="true">)", R"(<creature mood="true"><behavior id="bench/brood"/><behavior id="bench/walk_off"/>)") ||
-			!replaceInFile(root / "Human" / "mood.xml", R"(maxChance="0.3")", R"(maxChance="1")") ||
-			!assets::MoodConfig::Get().loadFromFile(root / "Human", "mood.xml")) {
-			return std::nullopt;
+		if (!addInsideCreature(root / "Human" / "Human.xml", R"(<behavior id="bench/brood"/><behavior id="bench/walk_off"/>)")) {
+			return {.error = "Human.xml has no <creature> element"};
+		}
+		if (!replaceInFile(root / "Human" / "mood.xml", R"(maxChance="0.3")", R"(maxChance="1")")) {
+			return {.error = "mood.xml has no maxChance=\"0.3\" to raise"};
+		}
+		if (!assets::MoodConfig::Get().loadFromFile(root / "Human", "mood.xml")) {
+			return {.error = "mood.xml did not load"};
 		}
 		assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources(assets::PriorityConfig::Get().rungs());
 		shipped.sources.configRoot = root / "config";
@@ -538,9 +563,9 @@ namespace {
 		}
 		assets::EntryLoad load = assets::loadEntries(shipped.sources);
 		if (!load.errors.empty()) {
-			return std::nullopt;
+			return {.error = load.errors.front()};
 		}
-		return std::move(load.library);
+		return {.library = std::move(load.library)};
 	}
 
 	void BM_EpisodeRoll(benchmark::State& state) {
@@ -553,11 +578,12 @@ namespace {
 			return;
 		}
 		const test_support::TempFolder		 temporary("bench-episode-roll");
-		const std::optional<assets::EntryLibrary> library = episodeLibrary(temporary.path());
-		if (!library.has_value()) {
-			state.SkipWithError("the bench's episode library did not load");
+		const EpisodeLibrary				 episodes = episodeLibrary(temporary.path());
+		if (!episodes.library.has_value()) {
+			state.SkipWithError("the bench's episode library did not load: " + episodes.error);
 			return;
 		}
+		const std::optional<assets::EntryLibrary>& library = episodes.library;
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(*library);
 		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		if (!actions.errors.empty() || !wired.errors.empty()) {
