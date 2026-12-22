@@ -1,30 +1,22 @@
 #pragma once
 
 // RoomOverlay - scene-owned world-space overlay that makes detected rooms
-// visible. Rooms are derived by RoomDetectionSystem from the built-wall graph
-// (they spawn ECS entities but render nothing on their own). When toggled on,
-// this draws a translucent tint, an edge outline, and the room name for every
-// record the system currently holds. A room is its outer ring minus its holes, so
-// the tint skips the rooms inside it and every floor is tinted once; the outline
-// traces the holes too.
+// visible. When toggled on, it draws a translucent tint, an edge outline, and
+// the room name for every record RoomDetectionSystem holds. A room is its outer
+// ring minus its holes, so the tint skips the rooms inside it and every floor is
+// tinted once; the outline traces the holes too.
 //
-// Each room's fill is tessellated once in world space when its geometry changes
-// and only projected to the screen each frame.
+// The tint's triangles come from the scene's RoomFillCache, which the enclosed
+// shade draws from too; the overlay reads it and never syncs it.
 //
-// Mirrors SelectionSystem/DrawingSystem: a plain class holding the WorldCamera*
-// and the source system, calling cedar::Primitives directly and projecting
-// world->screen via camera->worldToScreen at kPixelsPerMeter. Off by default;
-// GameScene flips it with a hotkey.
-//
-// Z sits above foundation fills (~50-52) and below wall bands (~60-64): tint 56,
-// outline 57, label 58.
+// Drawn with the overlays after the world, over everything in it, the enclosed
+// shade and the player visibility cover included. Off by default; GameScene flips
+// it with a hotkey.
 
-#include <core/Vec2i64.h>
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <cedar/math/Types.h>
-#include <polygon/Polygon.h>
-#include <cedar/vector/Types.h>
 #include <world/camera/WorldCamera.h>
+#include <world/rendering/RoomFillCache.h>
 
 #include <cstdint>
 #include <optional>
@@ -35,8 +27,9 @@ namespace world_sim {
 	class RoomOverlay {
 	  public:
 		struct Args {
-			world::WorldCamera*			camera;
-			ecs::RoomDetectionSystem*	roomDetection;
+			world::WorldCamera*				 camera;
+			ecs::RoomDetectionSystem*		 roomDetection;
+			const worldview::RoomFillCache* fills;
 		};
 
 		RoomOverlay() = default;
@@ -61,28 +54,14 @@ namespace world_sim {
 		void render(int viewportW, int viewportH, float uiScale);
 
 	  private:
-		// A room's fill as last tessellated, with the geometry it came from so a
-		// change is noticed. Mesh vertices are meters relative to `origin`.
-		struct RoomFill {
-			std::uint64_t				roomId = 0;
-			geometry::Ring				ring;
-			std::vector<geometry::Ring> holes;
-			geometry::Vec2i64			origin;
-			cedar::TessellatedMesh	mesh;
-		};
-
-		// Bring `fills` in line with the room records, re-tessellating only rooms
-		// whose geometry changed.
-		void syncFills();
-
-		world::WorldCamera*			camera = nullptr;
-		ecs::RoomDetectionSystem*	roomDetection = nullptr;
+		world::WorldCamera*				camera = nullptr;
+		ecs::RoomDetectionSystem*		roomDetection = nullptr;
+		const worldview::RoomFillCache* fills = nullptr;
 
 		bool		  active = false;
 		std::uint64_t selectedRoomId = 0; // 0 = none; roomIds are monotonic from 1
 
-		std::vector<RoomFill>		  fills; // parallel to roomDetection->rooms()
-		std::vector<cedar::Vec2> screenPoints;
+		std::vector<cedar::Vec2> screenPoints; // reused each frame
 
 		static constexpr float kPixelsPerMeter = 8.0F;
 	};

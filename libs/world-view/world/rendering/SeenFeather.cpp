@@ -649,24 +649,20 @@ namespace worldview {
 				continue;
 			}
 			// A cluster is known by which shapes it holds, as the record holds them, so a leg that moves keeps its
-			// cluster and its cut is redone only where its shapes changed (7.2).
-			std::ranges::sort(indices, {}, [this](std::size_t index) { return pendingNearAsGiven[index]; });
-			hashes.clear();
+			// cluster and its cut is redone only where its shapes changed (7.2). The shapes stay in the order the record
+			// gives them; where they lie in memory only finds the last cut.
+			std::uint64_t key = 1469598103934665603ULL;
 			Vec2i64 low = lows[indices.front()];
 			Vec2i64 high = highs[indices.front()];
 			for (const std::size_t index : indices) {
-				hashes.push_back(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pendingNearAsGiven[index])));
+				key ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pendingNearAsGiven[index]));
+				key *= 1099511628211ULL;
 				low = {std::min(low.x, lows[index].x), std::min(low.y, lows[index].y)};
 				high = {std::max(high.x, highs[index].x), std::max(high.y, highs[index].y)};
 			}
 			shapes.clear();
 			for (const std::size_t index : indices) {
 				shapes.push_back(pendingNear[index]);
-			}
-			std::uint64_t key = 1469598103934665603ULL;
-			for (const std::uint64_t hash : hashes) {
-				key ^= hash;
-				key *= 1099511628211ULL;
 			}
 			++frameCounts.clusters;
 			Cluster& cluster = clusters[key];
@@ -708,6 +704,8 @@ namespace worldview {
 				cutSeenBoundary(
 					shapes, edges, [&seen](const Vec2i64& point) { return seen.inRecord(point); }, region, cluster.boundary, frameCounts.cut
 				);
+				// In one order whether the cut was made whole or redone in part, which a reused address can decide.
+				std::ranges::sort(cluster.boundary);
 				cluster.grown.clear();
 				cluster.cut.resize(shapes.size());
 				cluster.cutShifts.clear();

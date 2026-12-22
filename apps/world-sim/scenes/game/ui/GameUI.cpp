@@ -323,8 +323,20 @@ namespace world_sim {
 		taskListPanel.get()->setVisible(taskListExpanded);
 	}
 
-	void GameUI::toggleDecisionInspector() {
-		toggleTaskList();
+	bool GameUI::isTasksPanelOpen() const {
+		return globalTaskList.get()->isExpanded();
+	}
+
+	void GameUI::toggleTasksPanel() {
+		globalTaskList.get()->toggle();
+	}
+
+	bool GameUI::isStoragePanelOpen() const {
+		return resourcesPanel.get()->isExpanded();
+	}
+
+	void GameUI::toggleStoragePanel() {
+		resourcesPanel.get()->toggle();
 	}
 
 	void GameUI::showBuildMenu(const std::vector<BuildMenuItem>& items) {

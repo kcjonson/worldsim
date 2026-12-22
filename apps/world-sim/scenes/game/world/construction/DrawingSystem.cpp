@@ -129,12 +129,6 @@ namespace world_sim {
 		// A closed foundation needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
-		// A refused Modify commit's reason: its text scale, its top-left off the snapped point,
-		// and its shadow's offset. The box the labels keep off covers the shadow too.
-		constexpr float			   kModifyReasonScale = 0.8F;
-		constexpr cedar::Vec2 kModifyReasonOffset{14.0F, -22.0F};
-		constexpr float			   kModifyReasonShadowPx = 1.0F;
-
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
 
@@ -327,7 +321,6 @@ namespace world_sim {
 			if (!(at == frame_)) {
 				frame_ = at;
 				snapMemoValid_ = false;
-				lastPlacement_.reset();
 			}
 		} else if (!frame_.reaches(pointer)) {
 			return std::nullopt;
@@ -894,13 +887,17 @@ namespace world_sim {
 	}
 
 	DrawingFeedbackInput DrawingSystem::feedbackInput(
-		const assets::PreviewStyle& style, int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure
+		const assets::PreviewStyle&		   style,
+		int								   viewportWidth,
+		int								   viewportHeight,
+		float							   uiScale,
+		const MeasureTextSize&			   measure,
+		const std::optional<FeedbackLabel>& refusal
 	) const {
 		const PreviewVerdict verdict = previewVerdict();
-		// Labels keep off a refused Modify commit's reason.
 		std::optional<FeedbackBox> keepClear;
-		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measure)) {
-			keepClear = reason->box;
+		if (refusal) {
+			keepClear = refusal->plate;
 		}
 		const bool modifying = activeTool_ == ToolKind::FoundationModify;
 		return DrawingFeedbackInput{
@@ -1055,7 +1052,9 @@ namespace world_sim {
 		// other refusal shows as it would anywhere.
 		const construction::ValidationCode restRefusal =
 			activeTool_ == ToolKind::Wall ? construction::ValidationCode::SegmentTooShort : construction::ValidationCode::VerticesTooClose;
-		if (restsOnLastPlacement() && lastValidation_.code == restRefusal) {
+		// The same for the extension a Modify click just placed, which holds off the next change.
+		if (restsOnLastPlacement() &&
+			(lastValidation_.code == restRefusal || lastValidation_.code == construction::ValidationCode::ExtensionPending)) {
 			return {.proposed = false};
 		}
 		if (!lastValidation_.ok()) {
@@ -1083,32 +1082,33 @@ namespace world_sim {
 	}
 
 	bool DrawingSystem::pointerLeftLastPlacement() const {
-		if (!lastPlacement_) {
+		if (!lastPlacement_ || !frame_.reaches(lastPlacement_->pointer)) {
 			return true;
 		}
-		const float distanceMeters = glm::distance(pointerWorld_, lastPlacement_->pointer);
+		const float distanceMeters = glm::distance(pointerWorld_, frame_.meters(lastPlacement_->pointer));
 		return distanceMeters * pixelsPerWorldMeter() > kRestTolerancePixels;
 	}
 
 	void DrawingSystem::recordPlacement(ec::OpeningId opening) {
-		lastPlacement_ = Placement{.tool = activeTool_, .pointer = pointerWorld_, .pointCount = points_.size(), .opening = opening};
+		lastPlacement_ = Placement{.tool = activeTool_, .pointer = frame_.point(pointerWorld_), .pointCount = points_.size(), .opening = opening};
 	}
 
 	DrawingSystem::PreviewVerdict DrawingSystem::previewVerdict() const {
 		const ClickVerdict click = clickVerdict();
 		PreviewVerdict	   verdict{.valid = click.valid};
+		// The opening tool with no wall in reach has nothing to refuse: the strip asks for a wall.
+		if (!click.valid && (activeTool_ != ToolKind::Opening || openingSnap_.valid)) {
+			verdict.refusalReason = click.reason;
+		}
 		if (willClose_) {
 			// Modify's trial outline can be valid and its commit still refused, for the ground
-			// it would build on: the outline and the reason take the close's verdict. A
+			// it would build on: the outline takes the close's verdict. A
 			// rectangle does not close onto a first point, and Modify ends on the outline, so
 			// neither draws a halo.
 			const bool closesOnFirstPoint = activeTool_ != ToolKind::FoundationRectangle && activeTool_ != ToolKind::FoundationModify;
 			verdict.closeHalo = pendingClose_.accepted && closesOnFirstPoint;
 			verdict.markerInvalid = !pendingClose_.accepted;
 			verdict.trialOutlineValid = pendingClose_.accepted;
-			if (activeTool_ == ToolKind::FoundationModify && !pendingClose_.accepted) {
-				verdict.modifyReason = pendingClose_.reason;
-			}
 			return verdict;
 		}
 		verdict.markerInvalid = cursorOffBuildableGround;
@@ -1878,6 +1878,9 @@ namespace world_sim {
 		willClose_ = false;
 		pendingClose_ = {};
 		modifyPreview_ = {};
+		if (outcome.extension != ec::kInvalidFoundation) {
+			recordPlacement();
+		}
 	}
 
 	// =========================================================================
@@ -1976,7 +1979,7 @@ namespace world_sim {
 		const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
 		check.validation = validator.validateWallPoint(ec::nearestMillimeters(chain), ec::nearestMillimeter(check.snap.point), *preset, host);
 		// The chain with the point added goes through the chain's own commit, on a copy of the world, so a point drawn
-		// green is one that leaves every segment the chain builds without it still built, and builds its own.
+		// valid is one that leaves every segment the chain builds without it still built, and builds its own.
 		if (check.validation.ok() && !chain.empty()) {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
@@ -3362,14 +3365,16 @@ namespace world_sim {
 		constexpr float			 kCullMarginMeters = 2.0F;
 		const world::VisibleArea visible = camera_->visibleArea(viewportW, viewportH, kPixelsPerMeter);
 
-		const auto& fs = ConstructionRegistry::Get().rendering().foundation;
+		const auto&				fs = ConstructionRegistry::Get().rendering().foundation;
+		const auto&				blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
+		const cedar::Color blueprintLine = toColor(blueprintStyle.lineColor, blueprintStyle.lineAlpha);
 
 		// --- Unbuilt foundations: the wireframe of the slab, with a fill (D8) ----------
 		// Each renders in three layers over its floor: a faint translucent "blueprint"
 		// base fill always, then a fill in the floor's colour whose alpha ramps with
 		// build progress (workDone/workTotal from the blueprint entity), then its outline
-		// and the lines of the step it will have when built, which firm up as it
-		// approaches Built. A built foundation is drawn by the floor views.
+		// and the lines of the step it will have when built, in the line every blueprint
+		// wears. A built foundation is drawn by the floor views.
 		std::vector<cedar::Vec2> screen;
 		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
@@ -3418,15 +3423,13 @@ namespace world_sim {
 				});
 			}
 
-			// Layer 3: the cool outline, and the step's lines in the same line, firming up
-			// toward Built. The fills cover the floor and never the step's face.
-			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const cedar::Color outline = toColor(fs.outlineColor, outlineAlpha);
+			// Layer 3: the outline and the step's lines. The fills cover the floor and never
+			// the step's face.
 			for (std::size_t i = 0; i < screen.size(); ++i) {
 				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % screen.size()],
-					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.style = {.color = blueprintLine, .width = blueprintStyle.lineWidth},
 					.id = "committed_foundation_edge",
 					.key = 52,
 				});
@@ -3435,7 +3438,7 @@ namespace world_sim {
 				cedar::Primitives::drawLine({
 					.start = toScreen(line[0]),
 					.end = toScreen(line[1]),
-					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.style = {.color = blueprintLine, .width = blueprintStyle.lineWidth},
 					.id = "committed_foundation_step",
 					.key = 52,
 				});
@@ -3489,40 +3492,47 @@ namespace world_sim {
 			return;
 		}
 
+		const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText);
+		switch (activeTool_) {
+			case ToolKind::Foundation:
+			case ToolKind::FoundationModify:
+				renderPolygonPreview(viewportWidth, viewportHeight, uiScale, refusal);
+				break;
+			case ToolKind::FoundationRectangle:
+				renderRectanglePreview(viewportWidth, viewportHeight, uiScale, refusal);
+				break;
+			case ToolKind::Wall:
+				renderWallChainPreview(viewportWidth, viewportHeight, uiScale, refusal);
+				break;
+			case ToolKind::Opening:
+				renderOpeningGhost(viewportWidth, viewportHeight);
+				break;
+		}
+
+		if (refusal) {
+			drawRefusalLabel(activeTool_, *refusal);
+		}
+	}
+
+	void DrawingSystem::renderPolygonPreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
 		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
-		// Wall chain preview is a centerline + thickness band, not a closed polygon.
-		if (activeTool_ == ToolKind::Wall) {
-			renderWallChainPreview(viewportWidth, viewportHeight, uiScale);
-			return;
-		}
-
-		// Opening tool: a validity-colorized ghost at the snapped position.
-		if (activeTool_ == ToolKind::Opening) {
-			renderOpeningGhost(viewportWidth, viewportHeight);
-			return;
-		}
-
-		if (activeTool_ == ToolKind::FoundationRectangle) {
-			renderRectanglePreview(viewportWidth, viewportHeight, uiScale);
-			return;
-		}
-
 		// Modify: the target and the outline the commit would leave, under the chain.
 		const bool modifying = activeTool_ == ToolKind::FoundationModify;
 		if (modifying) {
-			renderModifyPreview(viewportWidth, viewportHeight, uiScale);
+			renderModifyPreview(viewportWidth, viewportHeight);
 		}
 
 		// The band and fill read what the click would do: while it closes, whether the close
 		// commits (the halo draws only then); otherwise whether the point may be placed. A cut
 		// draws in the subtract colour.
 		const bool				valid = previewVerdict().valid;
-		const cedar::Color okColor = validColor_;	  // green
 		const cedar::Color badColor = invalidColor_; // red
 		const cedar::Color drawnColor =
 			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
@@ -3536,8 +3546,7 @@ namespace world_sim {
 
 		// Faint fill once >= 3 points (the implied closed polygon). Modify's chain is open.
 		if (!modifying && points_.size() >= 3) {
-			const cedar::Color fillColor = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.fillPreviewAlpha}
-													  : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.fillPreviewAlpha};
+			const cedar::Color fillColor{lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
 		}
 
@@ -3564,14 +3573,14 @@ namespace world_sim {
 				.key = 902,
 			});
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 
 		// Vertex dots.
 		for (const auto& vertex : screen) {
 			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = okColor},
+				.style = {.fill = drawnColor},
 				.id = "drawing_vertex",
 				.key = 903,
 			});
@@ -3596,7 +3605,9 @@ namespace world_sim {
 		}
 	}
 
-	void DrawingSystem::renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderRectanglePreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 		const auto	toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			 return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
@@ -3606,17 +3617,18 @@ namespace world_sim {
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
 		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
+		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
 		if (!points_.empty()) {
 			cedar::Primitives::drawCircle({
 				.center = toScreen(points_.front()),
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = validColor_},
+				.style = {.fill = drawnColor},
 				.id = "drawing_vertex",
 				.key = rectangleKey,
 			});
 		}
 		// The fill and outline read what the release would do, as the freeform band does.
-		const cedar::Color lineColor = previewVerdict().valid ? validColor_ : invalidColor_;
+		const cedar::Color lineColor = previewVerdict().valid ? drawnColor : invalidColor_;
 		if (!rectangleCorners_.empty()) {
 			std::vector<cedar::Vec2> screen;
 			screen.reserve(rectangleCorners_.size());
@@ -3634,13 +3646,15 @@ namespace world_sim {
 				});
 			}
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 	}
 
-	void DrawingSystem::drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale) const {
+	void DrawingSystem::drawPointerFeedback(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) const {
 		if (pointerPreview().snapFeedback) {
 			const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
-			drawSnapFeedback(feedbackInput(previewStyle, viewportWidth, viewportHeight, uiScale, measureFeedbackText));
+			drawSnapFeedback(feedbackInput(previewStyle, viewportWidth, viewportHeight, uiScale, measureFeedbackText, refusal));
 		}
 	}
 
@@ -3677,6 +3691,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedWalls(int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
+		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 
 		// Reject-don't-repair: resolveWallBands refused these graphs at rebuild time;
 		// bare centerlines still show the walls exist, never garbage bands.
@@ -3684,7 +3699,7 @@ namespace world_sim {
 			cedar::Primitives::drawLine({
 				.start = camera_->worldToScreen(line.frame.point(line.start), viewportW, viewportH, kPixelsPerMeter),
 				.end = camera_->worldToScreen(line.frame.point(line.end), viewportW, viewportH, kPixelsPerMeter),
-				.style = {.color = toColor(ws.outlineColor, 0.8F), .width = ws.outlineWidthBuilt},
+				.style = {.color = toColor(blueprintStyle.lineColor, 0.8F), .width = ws.outlineWidthBuilt},
 				.id = "committed_wall_fallback",
 				.key = 60,
 			});
@@ -3720,7 +3735,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
-		const auto& ws = ConstructionRegistry::Get().rendering().wall;
+		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 
 		const float pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter);
 
@@ -3737,7 +3752,7 @@ namespace world_sim {
 					cedar::Primitives::drawLine({
 						.start = toScreen(g.footprint[corner]),
 						.end = toScreen(g.footprint[(corner + 1) % g.footprint.size()]),
-						.style = {.color = toColor(ws.outlineColor, ws.outlineAlpha), .width = ws.outlineWidthBlueprint},
+						.style = {.color = toColor(blueprintStyle.lineColor, blueprintStyle.lineAlpha), .width = blueprintStyle.lineWidth},
 						.id = "committed_opening_blueprint",
 						.key = 63,
 					});
@@ -3804,28 +3819,30 @@ namespace world_sim {
 		);
 	}
 
-	std::optional<DrawingSystem::ModifyReason>
-	DrawingSystem::modifyReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
+	std::optional<FeedbackLabel>
+	DrawingSystem::refusalLabel(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
 		if (camera_ == nullptr) {
 			return std::nullopt;
 		}
-		std::string text = previewVerdict().modifyReason;
-		if (text.empty()) {
+		std::string reason = previewVerdict().refusalReason;
+		if (reason.empty()) {
 			return std::nullopt;
 		}
-		const cedar::Vec2 position = camera_->worldToScreen(frame_.point(cursor_), viewportWidth, viewportHeight, kPixelsPerMeter) +
-										  cedar::Vec2{kModifyReasonOffset.x * uiScale, kModifyReasonOffset.y * uiScale};
-		const float			   textScale = kModifyReasonScale * uiScale;
-		const cedar::Vec2 size = measure(text, textScale * kRendererFontBaseSizePx, FeedbackTextWeight::Regular);
-		return ModifyReason{
-			.text = std::move(text),
-			.position = position,
-			.textScale = textScale,
-			.box = {position.x, position.y, position.x + size.x + kModifyReasonShadowPx, position.y + size.y + kModifyReasonShadowPx},
-		};
+		return planRefusalLabel(
+			{
+				.reason = std::move(reason),
+				.point = camera_->worldToScreen(frame_.point(cursor_), viewportWidth, viewportHeight, kPixelsPerMeter),
+				.color = invalidColor_,
+				.style = ConstructionRegistry::Get().rendering().preview,
+				.viewportWidth = viewportWidth,
+				.viewportHeight = viewportHeight,
+				.uiScale = uiScale,
+			},
+			measure
+		);
 	}
 
-	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 		auto		toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			   return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
@@ -3870,24 +3887,11 @@ namespace world_sim {
 			fillPolygon(piece, {color.r, color.g, color.b, previewStyle.fillPreviewAlpha}, "drawing_modify_piece", 896);
 			drawRing(modifyPreview_.outline, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
 		}
-
-		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
-			cedar::Primitives::drawText({
-				.text = reason->text,
-				.position = reason->position,
-				.scale = reason->textScale,
-				.color = invalidColor_,
-				.shadow =
-					cedar::BoxShadow{
-						.color = {0.0F, 0.0F, 0.0F, 0.8F}, .blur = 0.0F, .offset = {kModifyReasonShadowPx, kModifyReasonShadowPx}
-					},
-				.id = "drawing_modify_reason",
-				.key = 906,
-			});
-		}
 	}
 
-	void DrawingSystem::renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderWallChainPreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
 		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
@@ -3898,9 +3902,8 @@ namespace world_sim {
 		// whether the close commits (the halo draws only then); otherwise whether the point
 		// may be placed (off buildable ground reads red like a geometry violation).
 		const bool				valid = previewVerdict().valid;
-		const cedar::Color okColor = validColor_;	  // green
-		const cedar::Color badColor = invalidColor_; // red
 		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
+		const cedar::Color lineColor = valid ? drawnColor : invalidColor_;
 
 		std::vector<cedar::Vec2> screen;
 		screen.reserve(points_.size());
@@ -3914,7 +3917,8 @@ namespace world_sim {
 		if (preset != nullptr) {
 			const std::int64_t halfThick = preset->halfThicknessMm;
 
-			auto drawBand = [&](cedar::Vec2 start, cedar::Vec2 end, cedar::Color color) {
+			auto drawBand = [&](cedar::Vec2 start, cedar::Vec2 end, cedar::Color line) {
+				const cedar::Color color{line.r, line.g, line.b, previewStyle.bandPreviewAlpha};
 				const geometry::Ring band = geometry::band(ec::nearestMillimeter(start), ec::nearestMillimeter(end), halfThick);
 				if (band.size() < 3) {
 					return;
@@ -3927,14 +3931,11 @@ namespace world_sim {
 				fillRing(bandScreen, color, {color.r, color.g, color.b, 0.0F}, 0.0F, "wall_preview_band", "", 906, 906);
 			};
 
-			const cedar::Color bandColor{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha};
 			for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
-				drawBand(points_[i], points_[i + 1], bandColor);
+				drawBand(points_[i], points_[i + 1], drawnColor);
 			}
 			if (!points_.empty() && pointerPreview().snapFeedback) {
-				const cedar::Color rubberBand = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha}
-												   : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.bandPreviewAlpha};
-				drawBand(points_.back(), cursor_, rubberBand);
+				drawBand(points_.back(), cursor_, lineColor);
 			}
 		}
 
@@ -3956,12 +3957,12 @@ namespace world_sim {
 			cedar::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
-				.style = {.color = valid ? drawnColor : badColor, .width = previewStyle.lineWidth},
+				.style = {.color = lineColor, .width = previewStyle.lineWidth},
 				.id = "wall_rubberband",
 				.key = 908,
 			});
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 
 		// Vertex dots. The snap-target ring (endpoint / T-junction / foundation-vertex snaps)
 		// is drawSnapFeedback's, over the snapped-point marker.
@@ -3969,7 +3970,7 @@ namespace world_sim {
 			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = okColor},
+				.style = {.fill = drawnColor},
 				.id = "wall_vertex",
 				.key = 909,
 			});

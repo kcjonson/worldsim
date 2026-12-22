@@ -1,7 +1,12 @@
 // node --test scripts/perf/compare.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { baseUnjudged, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, worstVerdict } from './compare.mjs';
+import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, worstVerdict } from './compare.mjs';
 
 function run(gpuMs, { isVoid = false, spikes33 = 0 } = {}) {
 	const sample = { frameTimeMs: 8.33, p99Ms: 8.4, gpuMs, tileGpuMs: 0.5, spikes33, drawCalls: 60, triangles: 1000 };
@@ -114,11 +119,66 @@ test('a benchmark skipped in any run is named and not judged', () => {
 	assert.equal(compareBenchRuns([bench(10.0), bench(10.1)], [bench(10.0), bench(10.1)]).skipped.length, 0);
 });
 
-test('a benchmark with an errored repetition is not judged, though its median row exists', () => {
-	const partial = (ms) => ({ ...bench(ms), skipped: [{ name: 'BM_Build', message: 'repetition 2 failed' }] });
-	const result = compareBenchRuns([partial(10.0), bench(10.1)], [bench(13.0), bench(13.1)]);
+test('a benchmark with an errored repetition is an error with its side, not judged though its median row exists', () => {
+	const errored = (ms) => ({ ...bench(ms), errors: [{ name: 'BM_Build', message: 'repetition 2 failed' }] });
+	const result = compareBenchRuns([bench(10.0), bench(10.1)], [errored(13.0), errored(13.1)]);
 	assert.deepEqual(result.cells.map((cell) => cell.benchmark), ['BM_Lookup']);
-	assert.deepEqual(result.skipped, ['BM_Build']);
+	assert.deepEqual(result.skipped, []);
+	assert.deepEqual(result.errors, [{ name: 'BM_Build', message: 'repetition 2 failed', side: 'tip' }]);
+	assert.match(benchToMarkdown('nav', result), /- BM_Build \(tip\): repetition 2 failed/);
+});
+
+test('a target whose every benchmark errored on the tip is inconclusive, never clean', () => {
+	const broken = { benchmarks: [], errors: [{ name: 'BM_Build', message: 'mesh does not validate' }] };
+	const result = compareBenchRuns([bench(10.0), bench(10.1)], [broken, broken]);
+	assert.equal(result.verdict, 'inconclusive');
+	assert.equal(result.found, null);
+	assert.equal(result.errors.length, 1);
+	assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: inconclusive \(no benchmark could be judged, and the tip errored or skipped some\)\n/);
+});
+
+test('a target whose every benchmark was skipped is inconclusive too', () => {
+	const skipped = { benchmarks: [], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	const result = compareBenchRuns([skipped, skipped], [skipped, skipped]);
+	assert.equal(result.verdict, 'inconclusive');
+	assert.equal(result.found, null);
+	assert.deepEqual(result.skipped, ['BM_Real']);
+});
+
+test('a target that could be judged nowhere only because of the base is unjudged, and keeps nothing back', () => {
+	const tip = [bench(10.0), bench(10.1)];
+	const broken = { benchmarks: [], errors: [{ name: 'BM_Build', message: 'mesh does not validate' }] };
+	const skipping = { benchmarks: [], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	const renamed = { benchmarks: [{ name: 'BM_Old', realTimeMs: 1 }], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	for (const base of [broken, skipping, renamed]) {
+		const result = compareBenchRuns([base, base], tip);
+		assert.equal(result.verdict, 'unjudged');
+		assert.equal(result.found, null);
+		assert.equal(worstVerdict([result.verdict]), 'clean');
+		assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: unjudged \(no benchmark could be judged, and the tip errored or skipped none; no verdict, no revert\)\n/);
+	}
+});
+
+test('compare exits 1 and names an errored benchmark, and 0 without one', () => {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-errors-'));
+	try {
+		const write = (name, run) => {
+			const file = path.join(folder, name);
+			fs.writeFileSync(file, JSON.stringify(run));
+			return file;
+		};
+		const base = write('base.json', bench(10));
+		const tip = write('tip.json', { ...bench(10), errors: [{ name: 'BM_Seam', message: 'route differs' }] });
+		const script = fileURLToPath(new URL('../perf.mjs', import.meta.url));
+		const compare = (tipFile) => spawnSync(process.execPath, [script, 'compare', '--base', base, '--tip', tipFile], { encoding: 'utf8' });
+		const failed = compare(tip);
+		assert.equal(failed.status, 1, failed.stderr);
+		assert.match(failed.stderr, /benchmarks errored: BM_Seam/);
+		assert.deepEqual(JSON.parse(failed.stdout).benchmarks.run.errors, [{ name: 'BM_Seam', message: 'route differs', side: 'tip' }]);
+		assert.equal(compare(base).status, 0);
+	} finally {
+		fs.rmSync(folder, { recursive: true, force: true });
+	}
 });
 
 test('runs of different filters or repetitions are refused, naming both', () => {

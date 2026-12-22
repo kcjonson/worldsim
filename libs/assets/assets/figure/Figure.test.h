@@ -72,9 +72,15 @@ namespace assets {
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);
-		if (const ViewConfigRead read = readViewConfig(test_support::repoRoot() / "assets" / "config", kViewConfigFile); read.config.has_value()) {
-			human.view = *read.config;
+		const ViewConfigRead read = readViewConfig(test_support::repoRoot() / "assets" / "config", kViewConfigFile);
+		if (!read.config.has_value()) {
+			for (const std::string& problem : read.problems) {
+				human.report.add(Severity::Error, "", "view", problem, kViewConfigFile);
+			}
+			human.figure = nullptr;
+			return human;
 		}
+		human.view = *read.config;
 		return human;
 	}
 

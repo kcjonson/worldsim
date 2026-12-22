@@ -10,6 +10,8 @@
 //
 // Supports per-frame refresh with change detection for live updates.
 
+#include "scenes/game/ui/adapters/CraftingAdapter.h"
+
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <ecs/EntityID.h>
@@ -19,7 +21,6 @@
 
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace world_sim {
@@ -38,8 +39,26 @@ struct AvailableItem {
 	std::string					 label;		// Display name
 	assets::ItemCategory category;
 	uint32_t					 currentCount;	  // Items in this container
-	uint32_t					 requestedCount;  // Sum of max amounts from rules (0 = unlimited)
+	uint32_t					 requestedCount;  // The most its governing rule lets in (0 = unlimited)
 	bool						 hasRules;		  // True if any rules exist for this item
+};
+
+/// Where a rule's item can come from, for a container that takes more of it. Colonists cut for a rule only while
+/// its minimum is unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing is
+/// wanting.
+enum class SourceState : uint8_t {
+	Known,		// Some to haul in, or, short of the minimum, to cut
+	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
+	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they don't carry
+	Unknown,	// Short of the minimum, and nobody knows of any it can come from
+	NoRoom,		// The container takes no more: it is full, holds the rule's maximum, or is packaged
+};
+
+struct ItemSource {
+	SourceState state = SourceState::Known;
+	std::string missingTool; // NeedsTool's tool type
+
+	bool operator==(const ItemSource&) const = default;
 };
 
 /// A storage rule for display in the right column
@@ -48,14 +67,18 @@ struct DisplayRule {
 	std::string					   defName;	   // Item defName or "*"
 	std::string					   label;	   // Display label
 	ecs::StoragePriority		   priority;
-	uint32_t					   minAmount;
+	uint32_t					   minAmount;  // StorageRule::keptMinimum
 	uint32_t					   maxAmount;  // 0 = unlimited
 	bool						   isWildcard; // defName == "*"
 	assets::ItemCategory category;
-	// Whether the colony knows a source to fill this storage container with this item (engine pull's source set).
-	// Only meaningful for specific-item rules; wildcards name no single item to source, so left true.
-	bool						   knownSource{true};
+	ItemSource source; // A wildcard names no single item to source, so its is left known
+
+	bool operator==(const DisplayRule&) const = default;
 };
+
+/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source [X]", or
+/// "No room for more".
+[[nodiscard]] std::string sourceLineText(const ItemSource& source);
 
 /// ViewModel for StorageConfigDialog
 class StorageConfigDialogModel {
@@ -104,12 +127,13 @@ class StorageConfigDialogModel {
 	/// Set unlimited flag for new rule
 	void setUnlimited(bool unlimited) { pendingUnlimited = unlimited; }
 
-	/// Add rule for currently selected item with pending settings
-	/// @return true if rule was added
+	/// Set the currently selected item's rule from the pending settings, in place of any it has and of
+	/// its category's wildcard
+	/// @return true if the rule was set
 	bool addRule(ecs::World& world);
 
-	/// Add wildcard rule for currently selected category
-	/// @return true if rule was added
+	/// Set the currently selected category's wildcard rule, in place of any it has
+	/// @return true if the rule was set
 	bool addCategoryWildcard(ecs::World& world);
 
 	/// Remove a rule by index
@@ -117,7 +141,7 @@ class StorageConfigDialogModel {
 
 	// --- Bulk actions ---
 
-	/// Add wildcard rules for all categories (Select All)
+	/// Set every accepted category's wildcard rule (Select All)
 	void addAllCategories(ecs::World& world);
 
 	/// Remove all rules (Select None)
@@ -140,11 +164,12 @@ class StorageConfigDialogModel {
 		return selectedItemRules;
 	}
 
-	/// DefNames of configured specific-item rules that newly lost their known source on the last
-	/// refresh() and have not yet been toasted. The view drains this to fire one warning toast per
-	/// (container, item); an item that recovers a source is erased so a future loss re-toasts once.
-	[[nodiscard]] const std::vector<std::string>& newlyUnknownSourceItems() const {
-		return newlyUnknownItems;
+	/// The items of specific-item rules short of their minimum that the last refresh() found without a
+	/// source, or waiting on another tool than before, and that have not yet been toasted. The view drains this to
+	/// fire one warning toast per (container, item, reason); an item that recovers a source, meets its
+	/// minimum, or has no room left is erased so a future loss re-toasts once, and setContainer forgets them all.
+	[[nodiscard]] const std::vector<UnobtainableItem>& newlyUnobtainableItems() const {
+		return newlyUnobtainable;
 	}
 
 	// Pending rule settings (for center column form)
@@ -165,8 +190,7 @@ class StorageConfigDialogModel {
 	/// Update inventory counts from container
 	void updateInventoryCounts(const ecs::World& world);
 
-	/// Compute, per configured specific-item rule, whether the colony knows a source the engine pull
-	/// would use to fill this storage container with that item; drive the unknown-source toast de-dup from it.
+	/// Compute each configured specific-item rule's ItemSource; drive the toast de-dup from it.
 	void updateKnownSources(ecs::World& world);
 
 	/// Update rules for selected item
@@ -189,15 +213,15 @@ class StorageConfigDialogModel {
 	std::string				 selectedItem;
 	std::vector<DisplayRule> selectedItemRules;
 
-	// Unknown-source toast de-dup. Items whose configured rule currently has no known source (so a
-	// toast already fired and shouldn't repeat). `newlyUnknownItems` is the subset that crossed into
-	// "unknown" on the last refresh; the view drains it. Both reset on container change.
-	std::unordered_set<std::string> toastedUnknownSourceItems;
-	std::vector<std::string>		newlyUnknownItems;
+	// Toast de-dup. Items whose configured rule is short and has no source, with the tool each waits on (so
+	// a toast already fired and shouldn't repeat). `newlyUnobtainable` is the subset that lost its source,
+	// or changed reason, on the last refresh; the view drains it. Both reset on container change.
+	std::unordered_map<std::string, std::string> toastedMissingTools;
+	std::vector<UnobtainableItem>				 newlyUnobtainable;
 
-	// Per-refresh cache of defName -> hasKnownSource for every configured specific-item rule, so the
+	// Per-refresh cache of defName -> source for every configured specific-item rule, so the
 	// right-column DisplayRule build reuses the world scan refresh() already paid for.
-	std::unordered_map<std::string, bool> knownSourceByDefName;
+	std::unordered_map<std::string, ItemSource> sourceByDefName;
 
 	// Which storage containers the colony knows, shared by every item updateKnownSources asks about in one refresh.
 	ecs::ColonyStorageKnowledge storageKnowledge;

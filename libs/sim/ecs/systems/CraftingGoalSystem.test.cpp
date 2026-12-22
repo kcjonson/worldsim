@@ -4,6 +4,7 @@
 // This test creates a crafting station with a job, runs the system multiple
 // times, and checks if goal count stays stable.
 
+#include "ColonyHarvest.h"
 #include "CraftingGoalSystem.h"
 #include "GoalSystemHelpers.h"
 #include "StorageGoalSystem.h"
@@ -248,7 +249,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 		world->addComponent<Inventory>(entity);
 		auto& config = world->addComponent<StorageConfiguration>(entity);
 		// Accept all raw materials
-		config.addRule(StorageRule{
+		config.setRule(StorageRule{
 		    .defName = "*",
 		    .category = assets::ItemCategory::RawMaterial,
 		    .priority = StoragePriority::Medium,
@@ -829,7 +830,7 @@ namespace {
 		ecs::setPosition(world, entity, kLanding + pos);
 		world.addComponent<Inventory>(entity, Inventory::createForStorage());
 		auto& config = world.addComponent<StorageConfiguration>(entity);
-		config.addRule(StorageRule{
+		config.setRule(StorageRule{
 		    .defName = defName,
 		    .category = category,
 		    .priority = StoragePriority::Medium,
@@ -893,7 +894,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	ecs::setPosition(*world, storage, fromLanding(0.0F, 0.0F));
 	world->addComponent<Inventory>(storage, Inventory::createForStorage());
 	auto& config = world->addComponent<StorageConfiguration>(storage);
-	config.addRule(StorageRule{
+	config.setRule(StorageRule{
 	    .defName = "*",
 	    .category = assets::ItemCategory::RawMaterial,
 	    .priority = StoragePriority::Medium,
@@ -959,7 +960,7 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	store.maxCapacity = 1;
 	world->addComponent<Inventory>(container, std::move(store));
 	StorageConfiguration config;
-	config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+	config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 	world->addComponent<StorageConfiguration>(container, std::move(config));
 
 	runUpdates(60);
@@ -1002,8 +1003,6 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 
 	// The only colony source for Wood disappears (tree felled / forgotten).
 	world->getComponent<Memory>(colonist)->clear();
-	ASSERT_FALSE(colonyKnowsHarvestableSource(world.get(), assetReg, assetReg.getDefNameId("Wood")))
-	    << "no colony-known Wood source remains";
 
 	runUpdates(60); // reconcile pass sees the vanished source
 
@@ -1012,6 +1011,62 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 
 	runUpdates(120);
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
+}
+
+// A cut nobody who knows a source holds the tool for stays open and Available, so a colonist who takes the tool up is
+// offered it at his next decision; what it waits on is the colony's harvest's to say.
+TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
+	registerWoodAndTree();
+	auto&					assetReg = assets::AssetRegistry::Get();
+	assets::AssetDefinition axeTree;
+	axeTree.defName = "TestAxeTree";
+	axeTree.capabilities.harvestable = assets::HarvestableCapability{};
+	axeTree.capabilities.harvestable->yieldDefName = "Wood";
+	axeTree.capabilities.harvestable->requiredToolType = "Axe";
+	assetReg.registerTestDefinition(std::move(axeTree));
+	assets::AssetDefinition axe;
+	axe.defName = "TestAxe";
+	axe.toolType = "Axe";
+	axe.category = assets::ItemCategory::Tool;
+	axe.itemProperties = assets::ItemProperties{};
+	assetReg.registerTestDefinition(std::move(axe));
+	assets::RecipeDef woodRecipe;
+	woodRecipe.defName = "WoodRecipe";
+	woodRecipe.workAmount = 100.0F;
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
+
+	const auto member = [&] {
+		const auto human = world->createEntity();
+		joinColony(*world, human);
+		world->addComponent<Memory>(human);
+		world->addComponent<Inventory>(human, Inventory::createForColonist());
+		return human;
+	};
+	const auto	   knowsTree = member();
+	const auto	   holdsAxe = member();
+	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
+	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
+	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
+
+	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
+	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
+	const auto expectBothCutsWaitOn = [&](const std::string& tool, const char* why) {
+		runUpdates(60);
+		EXPECT_EQ(collectColonyHarvest(*world, assetReg).missingToolFor(assetReg.getDefNameId("Wood")), tool) << why;
+		const auto cuts = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest);
+		EXPECT_EQ(cuts.size(), 2U) << "the storage container's and the station's: " << why;
+		for (const GoalTask* cut : cuts) {
+			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
+		}
+	};
+	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
+
+	world->getComponent<Inventory>(knowsTree)->addItem("TestAxe", 1);
+	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
+
+	world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1);
+	expectBothCutsWaitOn("Axe", "he put it down");
 }
 
 // =============================================================================

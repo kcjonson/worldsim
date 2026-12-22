@@ -62,7 +62,7 @@ Day 15 | 14:32
 ```
 
 - **Day number** — Days since landing, a day being one rotation of the planet against its sun
-- **Time of day** — Hours since midnight in the planet's one time zone, set by the first landing site (a 40-hour day reads 00:00 to 39:59), with a day dial showing where the sun is at the centre of the view ([Game clock](./features/game-clock.md#the-clock-face))
+- **Time of day** — Hours since midnight on the planet's one clock, set by the first landing (a 40-hour day reads 00:00 to 39:59), with a day dial showing where the sun is at the centre of the view ([Game clock](./features/game-clock.md#the-clock-face))
 - Clicking opens detailed calendar view (future: events, scheduled tasks)
 
 ### 1.2 Game Speed Controls (Center)
@@ -1102,8 +1102,21 @@ Components need to handle:
 |-----|--------|
 | Space | Pause/Unpause |
 | 1/2/3 | Game speed |
-| Escape | Cancel action / Close panel; with nothing to close, the pause menu |
+| Escape | Take one thing back, in the order below; with nothing left, the pause menu |
 | ` | Toggle dev console |
+
+Each press of Escape does the first of these that applies:
+
+1. Close the menu, dialog, or dossier on top.
+2. End what the tool in hand is doing, or with nothing in progress leave the tool ([Drawing system, Key guide](./game-systems/world/drawing-system.md#key-guide)).
+3. Close the selected colonist's task list.
+4. Release the colonist under direct control. They stay selected.
+5. Clear the selection, which hides the Inspect Panel.
+6. Fold the Tasks panel, then on the next press the Storage panel.
+7. Open the pause menu.
+
+Tasks and Storage come last because a player leaves them open while playing: an Escape meant for the
+tool in hand or the selection must not fold one away.
 
 The HUD takes no keyboard focus: a click on a HUD button acts and leaves nothing focused, so these
 keys always reach the world, the way RimWorld and Factorio behave. Dialogs and full-screen menus keep

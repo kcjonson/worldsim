@@ -127,11 +127,14 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 	for (const run of runs) {
 		if (setup(run) !== setup(runs[0])) throw new Error(`the runs differ in what they ran: ${setup(runs[0])} against ${setup(run)}`);
 	}
-	// A benchmark skipped or failed in any run, even one repetition of it (a median still comes from the others), is judged in none
+	// A benchmark skipped or errored in any run, even one repetition of it (a median still comes from the others), is judged in none
+	const errorsOf = (runs, side) => runs.flatMap((run) => (run.errors ?? []).map((entry) => ({ name: entry.name, message: entry.message, side })));
+	const errors = [...new Map([...errorsOf(baseRuns, 'base'), ...errorsOf(tipRuns, 'tip')].map((entry) => [`${entry.side} ${entry.name}`, entry])).values()];
 	const skipped = [...new Set(runs.flatMap((run) => (run.skipped ?? []).map((entry) => entry.name)))];
+	const unjudged = [...skipped, ...errors.map((entry) => entry.name)];
 	const names = baseRuns[0].benchmarks.map((entry) => entry.name)
-		.filter((name) => !skipped.includes(name) && runs.every((run) => run.benchmarks.some((entry) => entry.name === name)));
-	if (names.length === 0) throw new Error('the base and tip runs share no benchmark, so there is nothing to compare');
+		.filter((name) => !unjudged.includes(name) && runs.every((run) => run.benchmarks.some((entry) => entry.name === name)));
+	if (names.length === 0 && unjudged.length === 0) throw new Error('the base and tip runs share no benchmark, so there is nothing to compare');
 	const entriesOf = (runs, name) => runs.map((run) => ({ value: run.benchmarks.find((entry) => entry.name === name).realTimeMs, void: Boolean(run.void) }));
 
 	const cells = names.map((name) => {
@@ -149,7 +152,18 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 	});
 
 	const found = cells.some((cell) => cell.major) ? 'major' : cells.some((cell) => cell.regressed) ? 'regressed' : 'clean';
-	return { ...settle(found, baseRuns, tipRuns), cells, skipped };
+	const settled = settle(found, baseRuns, tipRuns);
+	// With no benchmark judged, nothing was found, clean included. A tip at fault is retried the next night; a fault
+	// only the base has would be there every night, so it is unjudged and the night goes on.
+	if (cells.length === 0) {
+		const tipAtFault = tipRuns.some((run) => run.errors?.length > 0 || run.skipped?.length > 0);
+		Object.assign(settled, {
+			verdict: tipAtFault ? 'inconclusive' : 'unjudged',
+			found: null,
+			reason: `no benchmark could be judged, and the tip errored or skipped ${tipAtFault ? 'some' : 'none'}`,
+		});
+	}
+	return { ...settled, cells, skipped, errors };
 }
 
 // A cover capture of a base with no cover against a tip with one (or the reverse) differs in what
@@ -180,8 +194,10 @@ export const worstVerdict = (verdicts) => verdicts.reduce((worst, verdict) => (k
 export const unjudgedToMarkdown = (name, reason) => `### ${name}: unjudged (${reason}; no verdict, no revert)`;
 
 function heading(name, result) {
-	const why = result.incomplete ?? `${result.tipVoid ? 'tip' : 'base'} run was loaded`;
-	return `### ${name}: ${result.verdict}${result.verdict === 'inconclusive' ? ` (found ${result.found}; ${why})` : ''}`;
+	if (result.verdict === 'unjudged') return unjudgedToMarkdown(name, result.reason);
+	if (result.verdict !== 'inconclusive') return `### ${name}: ${result.verdict}`;
+	const why = result.incomplete ?? result.reason ?? `${result.tipVoid ? 'tip' : 'base'} run was loaded`;
+	return `### ${name}: inconclusive (${result.found === null ? '' : `found ${result.found}; `}${why})`;
 }
 
 // One row a benchmark
@@ -199,6 +215,7 @@ export function benchToMarkdown(target, result) {
 		const flag = cell.major ? ' `!!`' : cell.regressed ? ' `!`' : cell.improved ? ' `+`' : '';
 		lines.push(`| ${cell.benchmark} | ${time(cell.base)} | ${time(cell.tip)} | ${(100 * cell.share).toFixed(1)}%${flag} | ${time(cell.noise)} |`);
 	}
+	if (result.errors.length > 0) lines.push('', 'Errored, a failure of the benchmark or of what it checks:', '', ...result.errors.map((entry) => `- ${entry.name} (${entry.side}): ${entry.message}`));
 	if (result.skipped.length > 0) lines.push('', `Skipped, so not judged: ${result.skipped.join(', ')}.`);
 	return lines.join('\n');
 }

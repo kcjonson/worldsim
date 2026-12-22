@@ -509,6 +509,29 @@ TEST(ConstructionValidator, PerimeterWallsOnAcuteCornerFoundationContained) {
 	}
 }
 
+// A shape with a point past a join line is refused (world-coordinates.md 2.4), at the sheet's lowest row and its
+// highest alike, and one a millimetre inside the line is not.
+TEST(ConstructionValidator, AShapeAcrossAJoinLineIsRefused) {
+	ConstraintConfig   cfg = defaults();
+	ConstructionWorld  world;
+	const std::int32_t rowsEachWay = world::WorldGrid::active().rowsEachWay();
+	for (const bool low : {true, false}) {
+		SCOPED_TRACE(low ? "the lowest row" : "the highest row");
+		const world::ChunkCoordinate edgeRow{world::Sheet::Main, 7000, low ? -rowsEachWay : rowsEachWay - 1};
+		ConstructionValidator		 validator(cfg, world, world::Frame::at(world::WorldPoint(edgeRow, glm::dvec2(0.0))));
+		// A 5 m square whose side by the line is `inward` millimetres in from it, in the row's own frame.
+		const auto square = [&](std::int64_t inward) {
+			const std::int64_t bottom = low ? inward : world::kChunkMillimeters - inward - 5000;
+			return geometry::Ring{{0, bottom}, {5000, bottom}, {5000, bottom + 5000}, {0, bottom + 5000}};
+		};
+		EXPECT_TRUE(validator.validateRing(square(1)).ok());
+		EXPECT_EQ(validator.validateRing(square(-1)).code, ValidationCode::CrossesJoinLine);
+		const geometry::Ring inside{{0, square(1000).front().y}};
+		const std::int64_t	 pastTheLine = low ? -1 : world::kChunkMillimeters + 1;
+		EXPECT_EQ(validator.validatePoint(inside, {5000, pastTheLine}).code, ValidationCode::CrossesJoinLine);
+	}
+}
+
 // Overlap / clearance / crossing all compare against existing committed walls, so
 // they need the registry loaded to resolve the existing wall's thickness.
 class WallVsExisting : public ::testing::Test {
@@ -2585,7 +2608,7 @@ TEST_F(FoundationModifyValidation, AChainAlongTheOutlineAddsOrRemovesNothing) {
 TEST_F(FoundationModifyValidation, TheSideTheChainRunsOnMustMatchTheMode) {
 	EXPECT_EQ(modify(kCornerCut, false).validation.code, ValidationCode::ModifyAddFromInside);
 	EXPECT_EQ(modify(kRightBump, true).validation.code, ValidationCode::ModifyCutFromOutside);
-	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "must attach to the foundation from outside");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "hold Ctrl to cut");
 	EXPECT_EQ(validationReason(ValidationCode::ModifyCutFromOutside), "must attach to the foundation from inside");
 }
 

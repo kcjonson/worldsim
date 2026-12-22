@@ -1,13 +1,12 @@
 #include "NavInputBuilder.h"
 
-#include "NavCoords.h"
-
 #include "construction/OpeningGeometry.h"
 #include "construction/SeamClosure.h"
 #include "construction/StructureFrame.h"
 
 #include <assets/placement/InstanceTransform.h>
 #include <cedar/utils/Log.h>
+#include <contour/ClipRing.h>
 #include <core/Vec2i64.h>
 #include <nav/LimitPolygon.h>
 #include <offset/WallOffset.h>
@@ -70,6 +69,16 @@ namespace nav {
 
 	gnav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm) {
 		return {gnav::limitPolygon(centreMm, rangeMm), false, kProvenanceBorder};
+	}
+
+	geometry::Ring limitOnSheet(const geometry::Ring& outline, const SheetRows& rows) {
+		const auto [west, east] = std::minmax_element(
+			outline.begin(), outline.end(), [](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return a.x < b.x; }
+		);
+		// Only the rows cut: the box is a millimetre wider than the outline east and west.
+		std::vector<geometry::Ring> pieces = geometry::clipRingToRect(outline, {{west->x - 1, rows.lowMm}, {east->x + 1, rows.highMm}});
+		assert(pieces.size() == 1 && "a convex outline round a place on the sheet is cut to one piece");
+		return std::move(pieces.front());
 	}
 
 	void appendChunkWater(

@@ -74,7 +74,7 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
     she stays Content, and her panel shows no "Mood cause" line.
 20. Give Mara `bottled_up` 30 times and skip 10 game hours: she is below Content, and her panel reads "Mood cause: Bottled up".
 21. `/api/ui/lint` with a panel open: `"count":0`.
-22. Escape, Settings, Interface size 120%, Back, Escape; select Bob: the cause line fits, and `/api/ui/lint` is `"count":0`.
+22. Top bar's Menu, Settings, Interface size 120%, Back, Escape; select Bob: the cause line fits, and `/api/ui/lint` is `"count":0`.
 
 ### The quiet episodes
 
@@ -96,7 +96,7 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 36. Press Draft on his panel (it takes direct control): a toast, "Bob" over "Needs a moment before taking orders"; he is not taken over.
 37. `/api/dev/order?colonist=ID&order=relieve_here`: a 400, `order: #ID is in an episode`.
 38. `/api/ui/lint` with his card showing the badge: `"count":0`.
-39. Escape, Settings, Interface size 120%, Back, Escape; `/api/ui/lint`: `"count":0`; then back to 100% the same way.
+39. Top bar's Menu, Settings, Interface size 120%, Back, Escape; `/api/ui/lint`: `"count":0`; then back to 100% the same way.
 40. Give him `ate_good_meal`, `talked_with_friend`, and `slept_in_bed` (step 15): his target reads about 52, over his roll line.
 41. `/api/dev/time?skip=30m` at a time: his mood climbs about 2.6 a skip, and the episode ends as it passes his roll line (45 at Sanity 10), the badge and the marker gone.
 42. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off alone" with the badge; he walks 15 to 30 m off, the marker over him, and stands there.
@@ -128,7 +128,7 @@ Wait out any episode Bob is in. `RIN` is Rin's id (step 50). Lower Bob's mood (P
 63. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as the first remark begins; ten quick remarks within 10 game minutes leave Rin's Log one "Sniped at by Bob x10. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
 64. Move Clementine's pin 3 m from Bob and Rin's 35 m from Bob, out of his range, so the argument has only Clementine to go to; then unpin Clementine.
 65. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not pinned, so she may wander off; Bob follows her between bursts while she stays within 30 m, and the episode is over if she walks past it. Her Log gets one "Argued at by Bob" growing with each burst she heard (to -4, Annoyed; to -6, Furious, at Civility 6 or less), and Bob's "Said my piece. Smug." up to +3 mood, 6 hours, by the bursts he got out.
-66. While his card reads "Arguing" (step 65): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 65, the same; back to 100%.
+66. While his card reads "Arguing" (step 65): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (top bar's Menu, Settings, 120%, Back, Escape) and a fresh step 65, the same; back to 100%.
 67. Move Rin's pin 4 m from Bob and pin Clementine 6 m from Rin: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping" as the first spell begins; he walks over to either of them, mopes there 5 game minutes, then walks to either again, likelier the one he has moped beside less, six times within the hour, ending with no relief.
 68. Rin's and Clementine's Logs: each has one "Sat near a raincloud. Uneasy." growing with the spells he saw (x3 is -1, x6 is -2), its line changing with each.
 69. Unpin Rin and `/api/dev/need?colonist=RIN&need=energy&value=5`: he lies down to sleep. Then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
@@ -207,7 +207,7 @@ Close it before each dev call and open it again to read it, or leave it open: it
 120. `/api/dev/episode?colonist=TESS&behavior=human/dawdle`, then wait until her `"episode"` is null (content, she stops within a game minute or two). Repeat until she has dawdled 7 times.
 121. Her Bio lists "Bottles things up", then "Drags their feet", each with "7 times in the last 15 days": both affinities read 2.05 in `what=colonists`, and the Bio orders rows by affinity, highest first, keeping the behavior list's order on a tie.
 122. `/api/ui/lint` with her Bio showing: `"count":0`.
-123. Interface size 120% (Escape, Settings, 120%, Back, Escape), and her dossier again: each row shows its whole name and count, and `/api/ui/lint` reads `"count":0`. Back to 100%.
+123. Close her dossier. Interface size 120% (top bar's Menu, Settings, 120%, Back, Escape), and her dossier again: each row shows its whole name and count, and `/api/ui/lint` reads `"count":0`. Back to 100%.
 124. `/api/dev/time?skip=360h` (15 days), then a few real seconds at speed 1: her Bio lists "Drags their feet" alone, with nothing at its right; dawdle, her last pick, holds its affinity, and "Bottles things up" has drifted under 2.0 and is gone.
 125. One more dawdle (step 120 once): "Drags their feet" reads "once in the last 15 days".
 

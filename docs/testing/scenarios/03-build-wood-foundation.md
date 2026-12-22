@@ -145,9 +145,9 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits where the pointer is (`snap.kind` `None`, `snap.point` (40.4, 10.3)). Move it to (40, 10).
 
-14. Click: a dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
+14. Click: a light blue dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
 
-15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint fill and outline follow it, its sides rounded to 0.5 m at this zoom, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
+15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint light blue fill and outline, not green, follow it, its sides rounded to 0.5 m at this zoom, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
 
 16. Click: `?what=construction` lists another foundation with `"area":12`.
 
@@ -155,11 +155,11 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 18. Move the pointer to (44.1, 9.9), a corner of the 4 m x 3 m blueprint: an amber ring sits round the marker's dot (`snap.kind` `Vertex`). Move to (42, 10.1), along one of its edges: the ring is cyan (`Edge`).
 
-19. Click (38, 14), then move the pointer to (46, 8) so the rectangle overlaps the 4 m x 3 m blueprint: the fill, the outline, and the marker's dot turn red, and the strip names the reason (`verdict.valid` false, `status.message` "overlaps another foundation").
+19. Click (38, 14), then move the pointer to (46, 8) so the rectangle overlaps the 4 m x 3 m blueprint: the fill, the outline, and the marker's dot turn red, and "overlaps another foundation" shows beside the pointer and in the strip (`verdict.valid` false, `status.message` the same).
 
 20. Click there: nothing is added (`?what=construction` is unchanged), a toast says why, and the first corner keeps waiting (`rectangle.firstCorner` (38, 14)).
 
-21. Move the pointer to (39, 13) to make a 1 m by 1 m rectangle: it previews red with a reason (`status.message` "area too small").
+21. Move the pointer to (39, 13) to make a 1 m by 1 m rectangle: it previews red with "area too small" beside the pointer (`status.message` the same).
 
 22. Press Esc: the first corner goes (`rectangle.firstCorner` null), and the tool stays on (`tool` `foundationRectangle`).
 
@@ -171,7 +171,7 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 26. Pick Freeform in the strip's picker and click a first point at (50, 14): the strip shows no too-close refusal while the pointer has not moved since the click (`status.valid` true, `status.message` empty).
 
-27. Click (55, 14), (55, 19) and (50, 19), then move to (50.2, 14.1) (`snap.kind` `Origin`, `snap.closesShape` true) and click the first point again: it closes into another foundation with `"area":25`.
+27. Click (55, 14), then move to (51, 15), back along the edge: the rubber band turns red and "corner too tight" shows beside the pointer and in the strip. Click (55, 19) and (50, 19), then move to (50.2, 14.1) (`snap.kind` `Origin`, `snap.closesShape` true) and click the first point again: it closes into another foundation with `"area":25`.
 
 28. Press Esc to leave the tool and pick Foundation in the Build menu: Freeform opens (`tool` `foundationFreeform`, `settings.foundationTool` `Freeform`), picked in the strip.
 

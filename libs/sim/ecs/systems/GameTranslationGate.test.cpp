@@ -1,7 +1,7 @@
 // The translation gate for the whole game (docs/technical/world-coordinates.md section 10, section 13 steps 16 and
 // 17): one scenario on flat synthetic ground, with no generated placement, run at an interior place on the Earth-sized
 // main sheet and again just over 10,000 km east, astride the seam meridian, astride the half-width line, against the
-// last row, and astride the small wrapping sheet's seam and half-width line, gives bit-identical observables measured
+// highest and lowest rows, and astride the small wrapping sheet's seam and half-width line, gives bit-identical observables measured
 // from its own origin. Two colonists run
 // the shipped behaviors through every sim system at once. One stands by a station that wants berries, sees a berry
 // tree he does not know of past a boulder, remembers it, claims the harvest the station wants, walks round the
@@ -516,12 +516,20 @@ namespace ecs {
 		);
 	}
 
-	// Against the last row, its northern edge the join line, where the chunks the scenario loads and meshes round it
-	// stop: the harvest in the last row, the build in the row below.
-	TEST_F(GameTranslationGateTest, AgainstTheLastRowPlaysTheSame) {
+	// Against the highest row, its outer edge the join line, where the chunks the scenario loads round it stop: the
+	// harvest in that row, the build in the row below.
+	TEST_F(GameTranslationGateTest, AgainstTheHighestRowPlaysTheSame) {
 		expectSameAsInterior(
-			"Earth-sized main sheet, against the last row",
+			"Earth-sized main sheet, against the highest row",
 			{world::Sheet::Main, 7000, world::test::earthSheet().rowsEachWay() - 1}
+		);
+	}
+
+	// Against the lowest row, the sheet's other join line: the build in that row, the harvest in the row above.
+	TEST_F(GameTranslationGateTest, AgainstTheLowestRowPlaysTheSame) {
+		expectSameAsInterior(
+			"Earth-sized main sheet, against the lowest row",
+			{world::Sheet::Main, 7000, -world::test::earthSheet().rowsEachWay() + 1}
 		);
 	}
 

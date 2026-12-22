@@ -52,7 +52,7 @@ namespace {
 // A configured max below the physical room is what the storage container takes; a category it doesn't accept is 0.
 TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	StorageConfiguration config;
-	config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .maxAmount = 10});
+	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .maxAmount = 10});
 	Inventory store;
 	store.maxCapacity = 2;
 	store.addItem("Wood", 3);
