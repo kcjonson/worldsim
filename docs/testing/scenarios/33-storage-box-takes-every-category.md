@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified
+**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22
 
 A Storage Box starts with one rule for raw materials and one for food, and loose goods of both are hauled to it with
 no rule added. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
@@ -27,13 +27,17 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 6. `/api/dev/give?material=Berry&n=5&where=loose&at=<BX+3>,<BY+3>`: the call answers `"added":5` and berries lie on the ground there.
 7. Open the Tasks panel: within a few seconds the Storage Box's row reads "Haul Raw Materials, Food".
 8. Read `what=storage` after about 30 s: the Storage Box holds `Wood` 3, `SmallStone` 5 or more (Bob may know other loose stones near him), and `Berry` (5 unless Bob ate some), with no rule added.
-9. Exit the game (`/api/control?action=exit`).
+9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
+10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
+11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
+12. Exit the game (`/api/control?action=exit`).
 
 ---
 
 ## Pass / fail
 
-**Pass:** wood, stone, and berries all go into the Storage Box with no rule added.
+**Pass:** wood, stone, and berries all go into the Storage Box with no rule added, and a second Add Rule or Add All
+replaces the first.
 
 **Fail:** Bob wanders with loose wood, stone, or berries in sight and the Storage Box without them; a row names a raw id
-or only one category.
+or only one category; one item or category has two rules.

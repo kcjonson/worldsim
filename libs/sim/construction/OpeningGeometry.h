@@ -11,6 +11,7 @@
 // open along its wall (openingGaps), which the wall render, nav, and sight all cut at.
 
 #include "construction/ConstructionWorld.h"
+#include "construction/WallJoin.h"
 
 #include <world/coordinates/Frame.h>
 
@@ -60,12 +61,32 @@ namespace construction {
 	/// graph, so a blueprint can shrink a built wall's drawn trim below nav's. An unbuilt
 	/// segment counts as built in nav's graph, the graph nav will cut its doors from once
 	/// it is. When every other wall in the graph is built the two are one graph, resolved
-	/// once. A segment with no thickness preset has no band and no trims. Empty when the
-	/// segment or one of its vertices is missing, it has zero length, or the offsetter
-	/// rejects either graph: the renderer draws a rejected graph as bare centerlines and
-	/// nav keeps every band in it whole, so a door there would not open.
+	/// once. Where the offsetter rejects nav's graph alone, nav cuts the door from the
+	/// untrimmed band, so the drawn trims are the range's. A segment with no thickness preset
+	/// has no band and no trims. Empty when the segment or one of its vertices is missing, it
+	/// has zero length, or the offsetter rejects the drawn graph: the renderer draws that as
+	/// bare centerlines, so there is no corner to measure from.
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
+
+	/// Whether a new wall leaves room for the joins it makes, and if not, what ran out.
+	enum class JoinRoom {
+		Enough,
+		WallTooShort,	 // a whole wall, as drawn: the new one or one joined to it
+		JoinsTooClose,	 // a piece of a longer wall, between two joins
+		WallEndTooClose, // a piece of a longer wall, between the new join and a free end
+	};
+
+	/// Whether the offsetter resolves every wall joined to a new one once it is committed, worked without committing it:
+	/// `newPieces` is the new wall, split where it joins others on its way, and `contacts` its meetings with every wall
+	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. Enough where a
+	/// graph the wall joins is rejected as it stands: that is not the new wall's doing.
+	[[nodiscard]] JoinRoom roomForJoins(
+		const ConstructionWorld&				  world,
+		const world::Frame&						  frame,
+		const std::vector<geometry::WallSegment>& newPieces,
+		const std::vector<WallContact>&			  contacts
+	);
 
 	/// The oriented footprint of an opening in `frame`'s millimetres (CCW, 4 verts; empty where the frame does not reach its wall):
 	/// the wall-thickness rectangle centered on the opening, sized to its clear

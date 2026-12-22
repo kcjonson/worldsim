@@ -102,9 +102,9 @@ Each biome can specify a distribution pattern:
 |----------|-------------|----------|--------|
 | `uniform` | Random placement within tile | Grass, small debris | ✅ Implemented |
 | `clumped` | Groups together in patches | Flower patches, mushroom rings | ✅ Implemented |
-| `spaced`  | Maintains minimum distance | Trees, large bushes | 🚧 Planned |
+| `spaced`  | Maintains minimum distance | Trees, large bushes | ✅ Implemented |
 
-> **Note:** `uniform` and `clumped` distributions are implemented. `spaced` distribution (Poisson disk sampling) is planned for a future phase.
+> **Note:** `spaced` keeps its minimum distance within a chunk; it is not enforced across chunk borders yet (WOR-309).
 
 ```
 UNIFORM                    CLUMPED                    SPACED

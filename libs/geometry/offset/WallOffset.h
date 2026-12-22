@@ -141,6 +141,9 @@ namespace geometry {
 		// Per segment, how far its band is cut back from `a` and from `b`.
 		std::vector<std::int64_t> trimAtA;
 		std::vector<std::int64_t> trimAtB;
+		// On a rejected graph, the segments its corners and junctions leave no band
+		// of, ascending. Empty where a junction's own polygon is what failed.
+		std::vector<std::size_t> segmentsWithoutBand;
 	};
 
 	// Orchestrate band + junction resolution over a list of segments that share

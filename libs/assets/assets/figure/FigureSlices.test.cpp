@@ -35,8 +35,7 @@ namespace {
 			ASSERT_NE(human->figure, nullptr);
 			AssetRegistry& registry = AssetRegistry::Get();
 			registry.clearDefinitions();
-			ASSERT_TRUE(loadShippedViewConfig());
-			registry.loadDefinitions((test_support::repoRoot() / "assets" / "world" / "furniture" / "Chair" / "Chair.xml").string(), AssetChecks::Game);
+			ASSERT_TRUE(loadShipped(registry, "furniture/Chair"));
 			chair = registry.getDefinition("Chair");
 			ASSERT_NE(chair, nullptr);
 			ASSERT_NE(chair->parts, nullptr);

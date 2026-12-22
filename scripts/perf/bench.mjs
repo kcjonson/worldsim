@@ -95,15 +95,17 @@ export function stageSnapshotRoot(assets, root) {
 	fs.writeFileSync(path.join(root, kRepoRootMarker), '');
 }
 
-// The timed benchmarks and the skipped ones of a Google Benchmark JSON report. With repetitions
+// The timed, skipped and errored benchmarks of a Google Benchmark JSON report. With repetitions
 // above 1 the time is the median aggregate; with 1 it is the run itself. A benchmark that skipped
-// itself (no planet to read) or failed is listed in skipped, with its message, and never enters
-// benchmarks as a time.
+// itself (SkipWithMessage, such as no planet to read) is listed in skipped and one that failed
+// (SkipWithError, such as a validation check) in errors, each with its message; neither one's own
+// row is a time. A benchmark with only some repetitions errored keeps its median, for compare to drop.
 export function readReport(json, repetitions) {
 	const aggregated = repetitions > 1;
 	const nameOf = (entry) => entry.run_name ?? entry.name;
-	const skipped = [...new Map(json.benchmarks.filter((entry) => entry.skipped || entry.error_occurred)
-		.map((entry) => [nameOf(entry), { name: nameOf(entry), message: entry.skip_message ?? entry.error_message ?? '' }])).values()];
+	const named = (rows, message) => [...new Map(rows.map((entry) => [nameOf(entry), { name: nameOf(entry), message: entry[message] ?? '' }])).values()];
+	const errors = named(json.benchmarks.filter((entry) => entry.error_occurred), 'error_message');
+	const skipped = named(json.benchmarks.filter((entry) => entry.skipped), 'skip_message');
 	const benchmarks = json.benchmarks
 		.filter((entry) => !entry.skipped && !entry.error_occurred
 			&& (aggregated ? entry.run_type === 'aggregate' && entry.aggregate_name === 'median' : entry.run_type !== 'aggregate'))
@@ -113,10 +115,10 @@ export function readReport(json, repetitions) {
 			cpuTimeMs: entry.cpu_time * kToMs[entry.time_unit],
 			iterations: entry.iterations,
 		}));
-	return { benchmarks, skipped };
+	return { benchmarks, skipped, errors };
 }
 
-// Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, samples }.
+// Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, errors, samples }.
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
 // An exe in a snapshot folder is launched only when the root above it is the snapshot's own (snapshotRefusal), whichever
 // command asked; any other exe reads the checkout it stands in.
@@ -162,10 +164,11 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stop
 
 	const json = JSON.parse(fs.readFileSync(report, 'utf8'));
 	fs.rmSync(report, { force: true });
-	const { benchmarks, skipped } = readReport(json, repetitions);
+	const { benchmarks, skipped, errors } = readReport(json, repetitions);
+	for (const entry of errors) log(`${entry.name.padEnd(48)} ERROR: ${entry.message}`);
 	for (const entry of skipped) log(`${entry.name.padEnd(48)} skipped: ${entry.message}`);
 	for (const entry of benchmarks) log(`${entry.name.padEnd(48)} ${entry.realTimeMs.toPrecision(4)} ms`);
 
 	const reasons = voidReasons([{ samples, ...processWatch.take() }], { gpu: false });
-	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, filter: filter ?? null, repetitions, benchmarks, skipped, samples };
+	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, filter: filter ?? null, repetitions, benchmarks, skipped, errors, samples };
 }

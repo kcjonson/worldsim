@@ -159,10 +159,10 @@ leaves for the need, so another
 colonist may take the station meanwhile. The crafter's hold that would keep it is specified in
 [Interruptable Crafts](./interruptable-crafts.md).
 
-Planned change (owner's ruling, 2026-11-13): ordinary needs split in two. A need past a new urgent
-threshold ("very hungry") interrupts active work; a need only past its seek threshold ("slightly
-hungry") still waits for it, as locked above. [Interruptable Crafts](./interruptable-crafts.md#the-ladder)
-has the ladder that results. The decision ranks options on the rungs in the table above.
+Ordinary needs are split in two (owner's ruling, 2026-11-13). A need past its urgent threshold
+("very hungry") interrupts active work; a need only past its seek threshold ("slightly hungry")
+waits for it, as locked above. [Interruptable Crafts](./interruptable-crafts.md#the-ladder) has
+the ladder. The decision ranks options on the rungs in the table above.
 
 This resolves the apparent tension with `ai-behavior.md`'s "Actionable Needs above Gather Food"
 ordering: that document's "Gather Food / work" slot is what this spec calls

@@ -1,6 +1,8 @@
 #include "NavInputBuilder.h"
 #include <construction/ConstructionPoints.test.h>
 
+#include "construction/OpeningGeometry.h"
+
 #include "NavCoords.h"
 
 #include <assets/AssetRegistry.h>
@@ -1067,6 +1069,35 @@ TEST_F(NavEndToEndTest, BuildsNonEmptyMeshAndDoorPathSucceeds) {
 	const Vec2i64 inside{2000, 1500};
 	geometry::nav::PathResult path = geometry::nav::pathThrough(mesh, outside, inside, 300);
 	EXPECT_TRUE(path.reachable);
+}
+
+// A wall leaning off the north wall 0.25 m from the room's corner leaves a piece the offsetter cannot trim, so it
+// rejects the whole graph. The door in the south wall still opens, and the walls still stand.
+TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
+	for (const bool withDoor : {true, false}) {
+		ConstructionWorld cw;
+		const SegmentId	  south = buildWall(cw, {0, 0}, {4000, 0});
+		buildWall(cw, {4000, 0}, {4000, 3000});
+		buildWall(cw, {4000, 3000}, {0, 3000});
+		buildWall(cw, {0, 3000}, {0, 0});
+		buildWall(cw, {3750, 3000}, {4811, 4061});
+		ASSERT_FALSE(construction::openingRange(cw, south, 0.9, 0.3).has_value());
+		OpeningId door = construction::kInvalidOpening;
+		if (withDoor) {
+			door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
+			ASSERT_NE(door, construction::kInvalidOpening);
+			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+		}
+		NavMeshInput input;
+		input.polygons.push_back(borderRing({-2000, -2000}, {6000, 5000}));
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), input.polygons, input.doors);
+		const auto spans = std::ranges::count_if(input.polygons, [door](const NavInputPolygon& polygon) {
+			return polygon.openingId == static_cast<std::int64_t>(door);
+		});
+		EXPECT_EQ(spans, withDoor ? 1 : 0);
+		const NavMesh mesh = geometry::nav::buildNavMesh(input);
+		EXPECT_EQ(geometry::nav::pathThrough(mesh, {2000, -1000}, {2000, 1500}, 300).reachable, withDoor);
+	}
 }
 
 TEST_F(NavEndToEndTest, WindowBlocksPath) {

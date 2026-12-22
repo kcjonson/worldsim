@@ -29,22 +29,6 @@ namespace ecs {
 
 	namespace {
 
-		uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, const std::string& item, NeedBasis basis) {
-			const auto* config = world.getComponent<StorageConfiguration>(container);
-			const auto* inventory = world.getComponent<Inventory>(container);
-			const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
-			// A packaged storage container is being moved: it takes nothing until it is placed again.
-			if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container)) {
-				return 0;
-			}
-			if (basis == NeedBasis::Stock) {
-				return storageRoomFor(*config, *inventory, item, def->category);
-			}
-			const uint32_t minimum = config->getNamedMinAmountFor(item, def->category);
-			const uint32_t held = inventory->getQuantity(item);
-			return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
-		}
-
 		uint64_t needHash(uint64_t root, uint32_t item, NeedBasis basis) {
 			const uint64_t hash = (root * 0x9E3779B97F4A7C15ULL) ^ (uint64_t{item} << 1) ^ static_cast<uint64_t>(basis);
 			return hash ^ (hash >> 29);
@@ -67,6 +51,23 @@ namespace ecs {
 			}
 		}
 		return 0;
+	}
+
+	uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis) {
+		const auto* config = world.getComponent<StorageConfiguration>(container);
+		const auto* inventory = world.getComponent<Inventory>(container);
+		const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
+		// A packaged storage container is being moved: it takes nothing until it is placed again.
+		if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container)) {
+			return 0;
+		}
+		const std::string& item = def->defName;
+		if (basis == NeedBasis::Stock) {
+			return storageRoomFor(*config, *inventory, item, def->category);
+		}
+		const uint32_t minimum = config->getNamedMinAmountFor(item, def->category);
+		const uint32_t held = inventory->getQuantity(item);
+		return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
 	}
 
 	FootprintBounds::FootprintBounds(const world::PointRing& footprintRing) {
@@ -394,7 +395,7 @@ namespace ecs {
 				return blueprint->remaining(item);
 			}
 			case GoalOwner::StorageGoalSystem:
-				return storageNeed(world, root.destinationEntity, itemDefNameId, item, basis);
+				return storageNeed(world, root.destinationEntity, itemDefNameId, basis);
 			case GoalOwner::BuildGoalSystem:
 				return 0;
 		}

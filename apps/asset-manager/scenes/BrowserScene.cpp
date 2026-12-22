@@ -309,8 +309,7 @@ namespace {
 				if (!issue.defName.empty()) {
 					continue;
 				}
-				const bool		  named = issue.context.empty() || issue.message.find(issue.context) != std::string::npos;
-				const std::string where = named ? "" : " (" + issue.context + ")";
+				const std::string where = assets::messageNames(issue.message, issue.context) ? "" : " (" + issue.context + ")";
 				text += std::string(text.empty() ? "" : "\n") + (issue.severity == assets::Severity::Error ? "[error] " : "[warning] ") + issue.message + where;
 			}
 			if (text.empty()) {

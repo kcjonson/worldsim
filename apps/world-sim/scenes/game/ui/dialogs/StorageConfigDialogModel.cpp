@@ -1,17 +1,43 @@
 #include "StorageConfigDialogModel.h"
 
-#include "scenes/game/ui/adapters/CraftingAdapter.h"
-
 #include <assets/AssetRegistry.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/systems/ColonyHarvest.h>
 
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace world_sim {
+
+namespace {
+
+	// The rule Add All sets for a category: every item in it, at Medium priority, unlimited.
+	ecs::StorageRule acceptAll(assets::ItemCategory category) {
+		return {.defName = "*", .category = category};
+	}
+
+} // namespace
+
+std::string sourceLineText(const ItemSource& source) {
+	switch (source.state) {
+		case SourceState::Known:
+			return "Source known [OK]";
+		case SourceState::NoneToHaul:
+			return "None to haul yet";
+		case SourceState::NeedsTool:
+			return "Needs a tool [no " + source.missingTool + "]";
+		case SourceState::NoRoom:
+			return "No room for more";
+		case SourceState::Unknown:
+			break;
+	}
+	return "No known source [X]";
+}
 
 void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 											const std::string& containerDefName) {
@@ -36,9 +62,9 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	containerCategories.clear();
 
 	// Reset known-source / toast de-dup state for the new container
-	toastedUnknownSourceItems.clear();
-	newlyUnknownItems.clear();
-	knownSourceByDefName.clear();
+	toastedMissingTools.clear();
+	newlyUnobtainable.clear();
+	sourceByDefName.clear();
 
 	// Reset change detection
 	prevRuleCount = 0;
@@ -55,9 +81,9 @@ void StorageConfigDialogModel::clear() {
 	groups.clear();
 	items.clear();
 	containerCategories.clear();
-	toastedUnknownSourceItems.clear();
-	newlyUnknownItems.clear();
-	knownSourceByDefName.clear();
+	toastedMissingTools.clear();
+	newlyUnobtainable.clear();
+	sourceByDefName.clear();
 }
 
 StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
@@ -80,6 +106,7 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 	extractAvailableItems(registry);
 	updateInventoryCounts(world);
 	updateKnownSources(world);
+	const std::vector<DisplayRule> previousRules = selectedItemRules;
 	updateSelectedItemRules(world);
 
 	// If we just became valid, it's a full update
@@ -94,6 +121,12 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 			prevRuleCount = config->getRuleCount();
 			return UpdateType::Rules;
 		}
+	}
+
+	// What the colony can source moves while the dialog is open (a tool picked up, a tree seen), and the
+	// selected item's rules say so.
+	if (selectedItemRules != previousRules) {
+		return UpdateType::Rules;
 	}
 
 	// Check for inventory changes
@@ -155,15 +188,8 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		return false;
 	}
 
-	// Auto-remove category wildcards when adding a specific item rule
-	// This provides better UX: adding "Stone: max 10" removes "All Raw Materials: unlimited"
-	// Iterate backwards to safely remove multiple wildcards if they exist
-	for (size_t i = config->rules.size(); i > 0; --i) {
-		const auto& existingRule = config->rules[i - 1];
-		if (existingRule.isWildcard() && existingRule.category == itemData->category) {
-			config->removeRule(i - 1);
-		}
-	}
+	// Adding "Stone: max 10" removes "All Raw Materials: unlimited", so the container takes only what is named.
+	std::erase_if(config->rules, [&](const ecs::StorageRule& rule) { return rule.isWildcard() && rule.category == itemData->category; });
 
 	ecs::StorageRule rule{
 		.defName = selectedItem,
@@ -173,7 +199,7 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		.maxAmount = pendingUnlimited ? 0 : pendingMaxAmount,
 	};
 
-	config->addRule(rule);
+	config->setRule(rule);
 	ecs::storageChanged(world);
 	return true;
 }
@@ -189,15 +215,7 @@ bool StorageConfigDialogModel::addCategoryWildcard(ecs::World& world) {
 		return false;
 	}
 
-	ecs::StorageRule rule{
-		.defName = "*",
-		.category = itemData->category,
-		.priority = ecs::StoragePriority::Medium,
-		.minAmount = 0,
-		.maxAmount = 0, // Unlimited
-	};
-
-	config->addRule(rule);
+	config->setRule(acceptAll(itemData->category));
 	ecs::storageChanged(world);
 	return true;
 }
@@ -217,25 +235,8 @@ void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
 		return;
 	}
 
-	// Add wildcard rules for all accepted categories
-	for (auto category : containerCategories) {
-		// Check if wildcard already exists for this category
-		bool exists = false;
-		for (const auto& rule : config->rules) {
-			if (rule.isWildcard() && rule.category == category) {
-				exists = true;
-				break;
-			}
-		}
-		if (!exists) {
-			config->addRule(ecs::StorageRule{
-				.defName = "*",
-				.category = category,
-				.priority = ecs::StoragePriority::Medium,
-				.minAmount = 0,
-				.maxAmount = 0,
-			});
-		}
+	for (const auto category : containerCategories) {
+		config->setRule(acceptAll(category));
 	}
 	ecs::storageChanged(world);
 }
@@ -320,13 +321,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	// Update current counts from Inventory
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
-		for (const auto& stack : inventory->items) {
-			for (auto& item : items) {
-				if (item.defName == stack.defName) {
-					item.currentCount = stack.quantity;
-					break;
-				}
-			}
+		for (auto& item : items) {
+			item.currentCount = inventory->getQuantity(item.defName);
 		}
 	}
 
@@ -334,33 +330,20 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
 	if (config != nullptr) {
 		for (auto& item : items) {
-			auto matchingRules = config->getRulesFor(item.defName, item.category);
-			if (!matchingRules.empty()) {
-				item.hasRules = true;
-				// Sum up max amounts (0 means unlimited, so any unlimited = unlimited)
-				uint32_t total = 0;
-				bool	 hasUnlimited = false;
-				for (const auto* rule : matchingRules) {
-					if (rule->maxAmount == 0) {
-						hasUnlimited = true;
-					} else {
-						total += rule->maxAmount;
-					}
-				}
-				item.requestedCount = hasUnlimited ? 0 : total;
-			}
+			item.hasRules = config->acceptsItem(item.defName, item.category);
+			item.requestedCount = config->getMaxAmountFor(item.defName, item.category);
 		}
 	}
 }
 
 void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
-	knownSourceByDefName.clear();
-	newlyUnknownItems.clear();
+	sourceByDefName.clear();
+	newlyUnobtainable.clear();
 
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
 	if (config == nullptr) {
 		// No rules => nothing configured can be unknown; drop any stale toast state.
-		toastedUnknownSourceItems.clear();
+		toastedMissingTools.clear();
 		return;
 	}
 
@@ -368,43 +351,57 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk and one storage container memo serve every item this refresh asks about.
-	std::optional<std::unordered_set<uint32_t>> memorySources;
+	// One memory walk for loose piles, one for cuts, and one storage container memo serve every item this refresh asks about.
+	std::optional<std::unordered_set<uint32_t>> looseSources;
+	std::optional<ecs::ColonyHarvest>			harvest;
 	storageKnowledge.invalidate();
+	const auto& registry = assets::AssetRegistry::Get();
+
+	const auto sourceOf = [&](const ecs::StorageRule& rule) -> ItemSource {
+		const uint32_t item = registry.getDefNameId(rule.defName);
+		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Stock) == 0) {
+			return {.state = SourceState::NoRoom};
+		}
+		if (!looseSources.has_value()) {
+			looseSources = collectLooseSources(world);
+		}
+		if (isHaulSourceKnown(world, *looseSources, storageKnowledge, currentContainerId, rule.defName)) {
+			return {.state = SourceState::Known};
+		}
+		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {
+			return {.state = SourceState::NoneToHaul};
+		}
+		if (!harvest.has_value()) {
+			harvest = ecs::collectColonyHarvest(world, registry);
+		}
+		if (harvest->cuttable.contains(item)) {
+			return {.state = SourceState::Known};
+		}
+		const std::string& tool = harvest->missingToolFor(item);
+		return {.state = tool.empty() ? SourceState::Unknown : SourceState::NeedsTool, .missingTool = tool};
+	};
 
 	for (const auto& rule : config->rules) {
 		if (rule.isWildcard()) {
 			continue; // a wildcard names no single item to source
 		}
 		configuredSpecificItems.insert(rule.defName);
-		if (knownSourceByDefName.find(rule.defName) != knownSourceByDefName.end()) {
-			continue; // already evaluated this item this frame
-		}
+		const ItemSource source = sourceOf(rule);
+		sourceByDefName.emplace(rule.defName, source);
 
-		if (!memorySources.has_value()) {
-			memorySources = collectMemorySources(world);
-		}
-		const bool known = isStorageSourceKnown(world, *memorySources, storageKnowledge, currentContainerId, rule.defName);
-		knownSourceByDefName[rule.defName] = known;
-
-		if (known) {
-			// Recovered (or already had) a source: erasing lets a future loss re-toast once.
-			toastedUnknownSourceItems.erase(rule.defName);
-		} else if (toastedUnknownSourceItems.find(rule.defName) == toastedUnknownSourceItems.end()) {
-			// Newly unknown: flag for the view to toast, and remember we've toasted it.
-			newlyUnknownItems.push_back(rule.defName);
-			toastedUnknownSourceItems.insert(rule.defName);
+		if (source.state != SourceState::NeedsTool && source.state != SourceState::Unknown) {
+			// Nothing to warn of: erasing lets a future loss toast once.
+			toastedMissingTools.erase(rule.defName);
+		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
+				   toasted == toastedMissingTools.end() || toasted->second != source.missingTool) {
+			// Newly without a source, or for another reason: flag for the view to toast, and remember it.
+			newlyUnobtainable.push_back({.defName = rule.defName, .missingTool = source.missingTool});
+			toastedMissingTools.insert_or_assign(rule.defName, source.missingTool);
 		}
 	}
 
 	// Forget toast state for items no longer configured here.
-	for (auto it = toastedUnknownSourceItems.begin(); it != toastedUnknownSourceItems.end();) {
-		if (configuredSpecificItems.find(*it) == configuredSpecificItems.end()) {
-			it = toastedUnknownSourceItems.erase(it);
-		} else {
-			++it;
-		}
-	}
+	std::erase_if(toastedMissingTools, [&](const auto& toasted) { return !configuredSpecificItems.contains(toasted.first); });
 }
 
 void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) {
@@ -442,15 +439,14 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		display.ruleIndex = i;
 		display.defName = rule.defName;
 		display.priority = rule.priority;
-		display.minAmount = rule.minAmount;
+		display.minAmount = rule.keptMinimum();
 		display.maxAmount = rule.maxAmount;
 		display.isWildcard = rule.isWildcard();
 		display.category = rule.category;
-		// Specific-item rules carry the known-source flag computed in updateKnownSources(); wildcards
-		// name no single item to source, so they keep the default (true) and render no affordance.
-		if (!display.isWildcard) {
-			auto it = knownSourceByDefName.find(rule.defName);
-			display.knownSource = (it == knownSourceByDefName.end()) || it->second;
+		// Specific-item rules carry the source computed in updateKnownSources(); wildcards name no
+		// single item to source, so they keep the default (known) and render no affordance.
+		if (const auto source = sourceByDefName.find(rule.defName); source != sourceByDefName.end()) {
+			display.source = source->second;
 		}
 
 		// Create display label

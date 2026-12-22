@@ -57,7 +57,8 @@ namespace assets {
 		/// Load asset definitions from an XML file
 		/// @param xmlPath Path to the XML definitions file
 		/// @param checks Which checks the load runs
-		/// @return true if loading succeeded
+		/// @return true if loading succeeded. A generator script that is missing is only logged: AssetValidator is what
+		///         reports one, and only loadDefinitionsFromFolder runs it.
 		bool loadDefinitions(const std::string& xmlPath, AssetChecks checks);
 
 		/// Load all asset definitions from a folder recursively
@@ -265,7 +266,7 @@ namespace assets {
 		/// @param traits The variant being generated: Lua sees variantIndex and the age class
 		///        name as ageClass (nil for a def without age classes)
 		/// @return true if generation succeeded
-		/// @param error When given, receives the script error of a failed Lua generation
+		/// @param error When given, receives why a failed generation failed
 		/// @param level The def's detail level to cut for (Lua sees its density as detailPxPerMeter, nil
 		///        for a def without levels); the reference level when left out
 		/// @param mark The kind of mark it is drawn with (Lua sees it as mark, nil when empty)
@@ -335,10 +336,10 @@ namespace assets {
 
 		/// Builds every template (each age class and variant) of each def with <detailLevels> at every
 		/// level, in parallel, and adds an error to `report` for a def with no level at
-		/// kReferencePixelsPerMeter, and for a level whose generator fails (an oversize mesh
-		/// included), whose collision rect differs from the reference level's, or whose reach is past
-		/// kLevelReachMargin times the reference level's. For the render
-		/// smoke, not for load.
+		/// kReferencePixelsPerMeter, for a def's first level whose generator fails (an oversize mesh
+		/// included), after which the def is checked no further, and for a level whose collision rect
+		/// differs from the reference level's, or whose reach is past kLevelReachMargin times the
+		/// reference level's. For the render smoke, not for load.
 		void checkDetailLevels(ValidationReport& report);
 
 		/// Writes `params` over a def's generator params, as if its XML said so, and drops every built
@@ -351,6 +352,9 @@ namespace assets {
 		/// the shared scripts folder. Empty when the def names no script, or a @shared/ one with no
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
+
+		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder.
+		[[nodiscard]] bool scriptMissing(const AssetDefinition& def) const;
 
 		/// The same for a script path as a def of `folder` writes it.
 		[[nodiscard]] std::filesystem::path resolveScript(const std::string& written, const std::filesystem::path& folder) const;
@@ -486,7 +490,8 @@ namespace assets {
 		/// These don't have XML definitions but need to participate in the capability system.
 		/// @param defName The definition name (e.g., "Terrain_Water")
 		/// @param capabilityMask Bitmask of capabilities
-		/// @return The assigned defNameId, or 0 if registration failed
+		/// @return The name's defNameId, never 0: a new one, or the one it already has. A definition loaded under the
+		/// name keeps its own capabilities.
 		uint32_t registerSyntheticDefinition(const std::string& defName, uint16_t capabilityMask);
 
 		/// Get the total number of capability types (Edible..Huntable)
@@ -563,7 +568,8 @@ namespace assets {
 
 		/// Builds every variant of each named def with age classes at its reference detail level (the
 		/// default view's; the renderer requests the others as the camera needs them), in parallel,
-		/// before the first chunk asks for one. A variant over kMaxMeshVertices is an error in the validation report.
+		/// before the first chunk asks for one. A def's first variant to fail (one over kMaxMeshVertices does) is an
+		/// error in the validation report, and those after it get no template here.
 		/// Each class's collision rect is taken from its variant 0 (unless the def authors one).
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);

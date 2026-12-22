@@ -69,37 +69,54 @@ namespace construction {
 			return geometry::WallSegment{frame.millimeters(v0->point), frame.millimeters(v1->point), half};
 		}
 
-		struct WallGraph {
-			std::vector<geometry::WallSegment> walls; // `wall` first
-			bool							   othersBuilt = true;
+		// A stored wall with its place in the frame it is worked in.
+		struct DrawnWall {
+			const WallSegment*	  wall = nullptr;
+			geometry::WallSegment drawn;
 		};
 
-		// The connected wall graph holding `wall` (which has a band), its walls chained
-		// through shared vertices: every drawn wall, or with `builtOnly` the built ones and
-		// `wall` itself. Vertices are merged by exact position, so this is the group
+		// Every drawn wall chained through shared vertices to the ones `walls` starts with, added to it: every drawn
+		// wall, or with `builtOnly` the built ones. Vertices are merged by exact position, so this is the group
 		// geometry::connectedWallGraphs gives the renderer and nav.
-		WallGraph wallGraph(const WallIndex& index, const world::Frame& frame, const WallSegment& wall, geometry::WallSegment own, bool builtOnly) {
-			WallGraph						graph{{own}};
-			std::vector<const WallSegment*> members{&wall};
-			std::unordered_set<SegmentId>	reached{wall.id};
-			for (std::size_t next = 0; next < members.size(); ++next) {
-				for (const VertexId end : {members[next]->v0, members[next]->v1}) {
+		void addConnectedWalls(const WallIndex& index, const world::Frame& frame, bool builtOnly, std::vector<DrawnWall>& walls) {
+			std::unordered_set<SegmentId> reached;
+			for (const DrawnWall& start : walls) {
+				reached.insert(start.wall->id);
+			}
+			for (std::size_t next = 0; next < walls.size(); ++next) {
+				const WallSegment& from = *walls[next].wall;
+				for (const VertexId end : {from.v0, from.v1}) {
 					for (const SegmentId id : index.vertex(end)->segments) {
-						if (reached.contains(id)) {
+						if (!reached.insert(id).second) {
 							continue;
 						}
-						reached.insert(id);
 						const WallSegment* other = index.segment(id);
 						if (other == nullptr || (builtOnly && !isBuilt(*other))) {
 							continue;
 						}
 						if (const std::optional<geometry::WallSegment> drawn = drawnWall(index, frame, *other)) {
-							graph.walls.push_back(*drawn);
-							graph.othersBuilt = graph.othersBuilt && isBuilt(*other);
-							members.push_back(other);
+							walls.push_back({other, *drawn});
 						}
 					}
 				}
+			}
+		}
+
+		struct WallGraph {
+			std::vector<geometry::WallSegment> walls; // `wall` first
+			bool							   othersBuilt = true;
+		};
+
+		// The connected wall graph holding `wall` (which has a band): every drawn wall, or with `builtOnly` the
+		// built ones and `wall` itself.
+		WallGraph wallGraph(const WallIndex& index, const world::Frame& frame, const WallSegment& wall, geometry::WallSegment own, bool builtOnly) {
+			std::vector<DrawnWall> members{{&wall, own}};
+			addConnectedWalls(index, frame, builtOnly, members);
+			WallGraph graph;
+			graph.walls.reserve(members.size());
+			for (const DrawnWall& member : members) {
+				graph.walls.push_back(member.drawn);
+				graph.othersBuilt = graph.othersBuilt && (member.wall == &wall || isBuilt(*member.wall));
 			}
 			return graph;
 		}
@@ -114,7 +131,8 @@ namespace construction {
 		}
 
 		// The trims of `wall`'s band at its v0 and v1 ends that openingRange measures from
-		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in the frame at its v0.
+		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, or the drawn graph's alone where
+		// nav's is rejected, worked in the frame at its v0.
 		std::optional<Trims> openingTrims(const WallIndex& index, const WallSegment& wall) {
 			const Vertex* v0 = index.vertex(wall.v0);
 			if (v0 == nullptr) {
@@ -132,7 +150,7 @@ namespace construction {
 			}
 			const std::optional<Trims> builtTrims = firstWallTrims(wallGraph(index, frame, wall, *own, true).walls);
 			if (!builtTrims) {
-				return std::nullopt;
+				return drawnTrims;
 			}
 			return Trims{std::max(drawnTrims->first, builtTrims->first), std::max(drawnTrims->second, builtTrims->second)};
 		}
@@ -172,6 +190,84 @@ namespace construction {
 		range.minT = static_cast<float>((range.trimAtV0Meters + marginMeters + halfWidth) / range.lengthMeters);
 		range.maxT = static_cast<float>((range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth) / range.lengthMeters);
 		return range;
+	}
+
+	JoinRoom roomForJoins(
+		const ConstructionWorld&				world,
+		const world::Frame&						frame,
+		const std::vector<geometry::WallSegment>& newPieces,
+		const std::vector<WallContact>&			contacts
+	) {
+		const WallIndex		   index(world);
+		std::vector<DrawnWall> standing;
+		for (const WallContact& contact : contacts) {
+			if (contact.meeting != WallMeeting::Joined) {
+				continue;
+			}
+			const WallSegment* wall = index.segment(contact.wall);
+			if (const std::optional<geometry::WallSegment> drawn = drawnWall(index, frame, *wall)) {
+				standing.push_back({wall, *drawn});
+			}
+		}
+		addConnectedWalls(index, frame, false, standing);
+
+		enum class Piece { WholeWall, OfALongerWall, CutHere };
+		std::vector<geometry::WallSegment> walls = newPieces;
+		std::vector<Piece>				   pieces(newPieces.size(), newPieces.size() > 1 ? Piece::CutHere : Piece::WholeWall);
+		for (const DrawnWall& member : standing) {
+			// Contacts are in segments() order, which is ascending id.
+			const auto			  contact = std::ranges::lower_bound(contacts, member.wall->id, {}, &WallContact::wall);
+			const geometry::Vec2i64 joint = contact->meetingPoint;
+			if (contact->meeting == WallMeeting::Joined && joint != member.drawn.a && joint != member.drawn.b) {
+				walls.push_back({member.drawn.a, joint, member.drawn.halfThicknessMm});
+				walls.push_back({joint, member.drawn.b, member.drawn.halfThicknessMm});
+				pieces.insert(pieces.end(), 2, Piece::CutHere);
+				continue;
+			}
+			const auto endsAt = [&index, &wall = *member.wall](const world::WorldPoint& lineEnd) {
+				return index.vertex(wall.v0)->point == lineEnd || index.vertex(wall.v1)->point == lineEnd;
+			};
+			walls.push_back(member.drawn);
+			pieces.push_back(endsAt(member.wall->lineStart) && endsAt(member.wall->lineEnd) ? Piece::WholeWall : Piece::OfALongerWall);
+		}
+
+		const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
+		if (geometry::bandsAccepted(bands)) {
+			return JoinRoom::Enough;
+		}
+		std::vector<geometry::WallSegment> before;
+		before.reserve(standing.size());
+		for (const DrawnWall& member : standing) {
+			before.push_back(member.drawn);
+		}
+		if (!geometry::bandsAccepted(geometry::resolveWallBands(before, geometry::kDefaultMiterLimit))) {
+			return JoinRoom::Enough;
+		}
+
+		const auto joined = [&walls](std::size_t piece, const geometry::Vec2i64& end, std::size_t firstOther = 0) {
+			for (std::size_t other = firstOther; other < walls.size(); ++other) {
+				if (other != piece && (walls[other].a == end || walls[other].b == end)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		JoinRoom room = JoinRoom::WallTooShort;
+		for (const std::size_t piece : bands.segmentsWithoutBand) {
+			const bool betweenJoins = joined(piece, walls[piece].a) && joined(piece, walls[piece].b);
+			// The rest of its wall can be gone: with no standing wall on it, what is left is a whole wall.
+			const bool leftAlone = pieces[piece] == Piece::OfALongerWall && !joined(piece, walls[piece].a, newPieces.size()) &&
+								   !joined(piece, walls[piece].b, newPieces.size());
+			if (pieces[piece] == Piece::WholeWall || leftAlone) {
+				return JoinRoom::WallTooShort;
+			}
+			if (betweenJoins) {
+				room = JoinRoom::JoinsTooClose;
+			} else if (room != JoinRoom::JoinsTooClose) {
+				room = JoinRoom::WallEndTooClose;
+			}
+		}
+		return room;
 	}
 
 	geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm) {
