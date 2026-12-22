@@ -69,7 +69,7 @@ Lua generator settings for a procedural asset.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | - | - | Child element `<name>`: generator name. |
-| scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. |
+| scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. A run of it stops with a script error past 500,000,000 Lua instructions or 64 MiB of memory, about ten times the instructions the game's heaviest takes. |
 | params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script. |
 
 ### svgPath
@@ -336,7 +336,7 @@ Read only when assetType is parts. A parts def builds a placed item (a station, 
 | useAreas | element | - | - | - | no | Where a colonist stands to use the item. |
 | clearance | element | - | - | - | no | Ground kept free around the item. |
 | usePose | element | - | - | - | no | How a creature using the item is drawn. |
-| partsScript | path | - | - | - | no | Lua script, inside the item's folder, that adds to the parts. |
+| partsScript | path | - | - | - | no | Lua script, inside the item's folder, that adds to the parts. It has a generator's limits. |
 
 #### part
 

@@ -842,7 +842,6 @@ Not taken: storing the arrays as plain RGBA8 to drop the encode (about 0.01, but
 - A per-chunk ground-params texture (planet `temperatureMean` and `precipitation` tint, coherent moisture to replace today's per-tile white noise, lusher near water from the distance field), and groundcover tufts tinted by a C++ twin of the macro field.
 - Flora adopting `data-lod`.
 - A salal ticket to drop `TileAtlasBuilder`, `TilePatternBaker` and `setTileAtlas` if nothing else uses them.
-- Doc drift: `lua-scripting-api.md` documents functions that don't exist, and `variantIndex` is always 0.
 - The entity pass, which owns the frame from zoom 0.75 out (section 6 of the terrain spec), is not touched here; findings from profiling go in as their own items.
 
 ## Related documentation
