@@ -76,7 +76,7 @@ Run `measure` only when `relevant` is not empty and `bench` only when `benchTarg
 | `inconclusive` | a capture was loaded twice over, or the night stopped or failed short of its captures (the view's `incomplete` says which are missing) | report it; leave `lastTested` alone so the range is retried |
 | `major` | a major regression | step 4 |
 
-`measure` and `bench` list a take that couldn't run with an `error`. "The game exited before its scene was ready" on every capture of one SHA usually means that SHA can't load the shared planet (a worldgen format change): report it, don't bake a planet, and leave `lastTested` alone.
+`measure` and `bench` list a take that couldn't run with an `error`. A take whose error is "the gameloading scene failed: ..." quotes the game's own reason; on every capture of one SHA it usually means that SHA can't load its planet (a worldgen format change): report it, don't bake a planet by hand, and leave `lastTested` alone. A SHA whose `kMaxGridSubdivision` is below the shared planet's n gets its own bake from `measure` and `bench` themselves, under `perf-results/nightly/planets/` (nightly-perf-batch.md, R4); its first night spends the bake, and later nights reuse it. "Not ready after 180 s", "the take was still running" and "stalled" are timeouts: the game was closed and the night went on.
 
 A build failure of the tip is not a perf result: report it and leave `lastTested` alone. A build failure of the base: use the newest earlier SHA from `git log --first-parent` that builds, and say so.
 
