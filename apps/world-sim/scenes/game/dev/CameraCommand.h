@@ -2,7 +2,7 @@
 
 // /api/control?action=camera, the control GameScene registers, which it applies in its next update.
 // Only what the request names applies: a centre, zoom (factor), and panx, pany (-1..1, a direction held
-// like the movement keys until set back to 0). The centre is x and y together, metres east and south of
+// like the movement keys until set back to 0). The centre is x and y together, metres east and north of
 // an anchor (DevCoordinate.h), the landing unless anchor= names another; anchor= alone centres on it.
 
 #include "scenes/game/dev/DevCoordinate.h"

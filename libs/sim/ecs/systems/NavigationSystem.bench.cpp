@@ -1,7 +1,7 @@
 // NavigationSystem through its public API on a synthetic field of placed obstacles
 // (nav-mesh-variable-resolution.md section 6): 3x3 loaded chunks (1.5 km square), a meandering 8 m
 // river across the middle, and a colony 12 m from a chunk side where the river runs about 30 m
-// south. The obstacles stand at the game's density: one every ~3.5 m (about 80 per 1,000 m2, 1,300
+// north. The obstacles stand at the game's density: one every ~3.5 m (about 80 per 1,000 m2, 1,300
 // per 128 m square), each sapling, mature or veteran by the oak's weights (0.15, 0.6, 0.25) with
 // that class's collision rect (half extents 0.125, 0.225, 0.36 m). WORLDSIM_BENCH_FOREST=sparse
 // runs a sparser field: one every ~5.2 m (about 600 per 128 m square), all with a 0.3 m half
@@ -146,7 +146,7 @@ namespace {
 	constexpr float	 kWorldMinM	   = 0.0F;
 	constexpr float	 kWorldMaxM	   = 1536.0F; // chunks 0..2 on each axis
 	constexpr float	 kAgentRadius  = 0.3F;
-	const glm::vec2	 kColony{500.0F, 555.0F};		// 12 m from the x = 512 chunk side; the river is ~30 m south
+	const glm::vec2	 kColony{500.0F, 555.0F};		// 12 m from the x = 512 chunk side; the river is ~30 m north
 	const char*		kObstacleDef = "Bench_NavObstacle";
 
 	float riverY(double x) { return static_cast<float>(600.0 + 22.0 * std::sin(x / 90.0)); }
@@ -1643,7 +1643,7 @@ namespace {
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {
 							for (int i = 0; i < 256; ++i) {
-								// The stored rings are in the chunk's frame: millimetres from its north-west corner.
+								// The stored rings are in the chunk's frame: millimetres from its south-west corner.
 								if (water.isInsideWater(geometry::quantize(glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
 									++waterSamples;
 								}

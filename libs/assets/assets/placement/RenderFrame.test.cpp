@@ -29,7 +29,7 @@ namespace assets {
 			std::int32_t rows = 0;
 		};
 
-		// Near the sheet's zero, a few chunks over, 10,000 km east, 5,600 km north (near the last row of an Earth-sized
+		// Near the sheet's zero, a few chunks over, 10,000 km east, 5,600 km south (near the last row of an Earth-sized
 		// sheet), and both together.
 		constexpr std::array<Shift, 5> kShifts{{{0, 0}, {3, -2}, {19532, 0}, {0, -11000}, {-15000, 11000}}};
 

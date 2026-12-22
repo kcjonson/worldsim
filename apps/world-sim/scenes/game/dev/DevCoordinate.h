@@ -1,10 +1,10 @@
 #pragma once
 
-// A dev coordinate: an anchor plus an offset in metres east and south of it (world-coordinates.md section 10).
+// A dev coordinate: an anchor plus an offset in metres east and north of it (world-coordinates.md section 10).
 //
-//     12,8                       12 m east and 8 m south of the landing
-//     12,8@chunk:main,3,-2       from the north-west corner of chunk (3,-2) on the main sheet
-//     0,5@entity:42              5 m south of entity 42
+//     12,8                       12 m east and 8 m north of the landing
+//     12,8@chunk:main,3,-2       from the south-west corner of chunk (3,-2) on the main sheet
+//     0,5@entity:42              5 m north of entity 42
 //     entity:42                  the entity itself; an anchor alone has no offset
 //     landing                    the landing point
 //     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
@@ -107,13 +107,13 @@ namespace world_sim {
 		world::WorldPoint landing;
 		const DevLanding* previous;
 	};
-	/// The point that many metres east and south of the landing, and a point's metres from the landing: how the dev
+	/// The point that many metres east and north of the landing, and a point's metres from the landing: how the dev
 	/// API reads and prints its landing offsets (x,y fields and plain at=x,y).
-	world::WorldPoint devPointFromLanding(glm::dvec2 eastSouthMeters);
+	world::WorldPoint devPointFromLanding(glm::dvec2 eastNorthMeters);
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
 	/// A point for a state view: {"sheet","chunk":[column,row], the chunk the point lies in (point.chunk()),
-	/// "inChunk":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
+	/// "inChunk":[east,north] to the millimetre, "fromLanding":[east,north] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 
 	/// Empty when `got` reaches `least`; otherwise the message naming the verb and how many points it needs.

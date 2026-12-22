@@ -830,7 +830,7 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 namespace {
 
 	// Furniture is never set up where a foundation is still to be built: an L-shaped unbuilt site on the
-	// north bank of the creek, its notch cut from the south-east corner.
+	// south bank of the creek, its notch cut from the north-east corner.
 	class PlacementUnbuiltSiteTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {

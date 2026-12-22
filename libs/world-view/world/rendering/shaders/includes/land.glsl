@@ -57,7 +57,7 @@ uniform sampler2D u_groundMacro;
 // The field (SurfaceFieldParams): per surface id where indexed.
 uniform float u_landWarpFine[10];
 uniform float u_landWarpLow[10];
-uniform vec4  u_landWarpCellMeters;	   // fine (xy), low (zw): a lattice cell's meters east and south
+uniform vec4  u_landWarpCellMeters;	   // fine (xy), low (zw): a lattice cell's meters east and north
 uniform ivec4 u_landWarpCellWhole;	   // the same, rounded to whole meters
 uniform vec4  u_landWarpCellExcess;	   // and what the cell has over those
 uniform vec4  u_landWarpInverse;	   // their inverses, as the CPU computes them (landWarpInverse)

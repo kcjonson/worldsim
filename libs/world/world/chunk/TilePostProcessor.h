@@ -30,7 +30,7 @@ class TilePostProcessor {
 		/// `terrain` reads: the owning chunk, or a neighbor reading it into its apron.
 		ChunkCoordinate chunk;
 		/// The tile in that chunk's frame: it covers [tileX, tileX + 1) m x
-		/// [tileY, tileY + 1) m from the chunk's north-west corner.
+		/// [tileY, tileY + 1) m from the chunk's south-west corner.
 		int64_t tileX = 0;
 		int64_t tileY = 0;
 		const TerrainPolygonQuery* terrain = nullptr;

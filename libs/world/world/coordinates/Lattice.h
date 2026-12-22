@@ -33,7 +33,7 @@ namespace world {
 		// Cells around the main sheet.
 		std::int64_t cellsAround() const { return around; }
 		double		 cellMetersEast() const;
-		double		 cellMetersSouth() const;
+		double		 cellMetersNorth() const;
 
 		// A column brought into 0 up to cellsAround().
 		std::int64_t wrapColumn(std::int64_t column) const;
@@ -43,11 +43,11 @@ namespace world {
 		LatticeAxis column(std::int64_t xNanometers) const;
 		LatticeAxis row(std::int64_t yNanometers) const;
 
-		// A place given as a chunk and nanometres from its north-west corner; the offset may
+		// A place given as a chunk and nanometres from its south-west corner; the offset may
 		// reach past the chunk.
 		LatticePlace at(ChunkCoordinate chunk, std::int64_t insideXNanometers, std::int64_t insideYNanometers) const;
 
-		// Where a chunk's north-west corner falls on the lattice: the cell origin and remainder a
+		// Where a chunk's south-west corner falls on the lattice: the cell origin and remainder a
 		// caller that steps inside the chunk (a shader, a per-chunk grid) starts from.
 		LatticePlace chunkOrigin(ChunkCoordinate chunk) const;
 

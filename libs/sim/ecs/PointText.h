@@ -1,6 +1,6 @@
 #pragma once
 
-// A world point as log text: its chunk, then the metres east and south of the chunk's north-west corner.
+// A world point as log text: its chunk, then the metres east and north of the chunk's south-west corner.
 
 #include <world/coordinates/WorldPoint.h>
 

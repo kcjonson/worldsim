@@ -4828,8 +4828,8 @@ namespace ecs::test {
 
 		// Open land cut by two straight rivers, 6 m wide, along y = +20 and y = -20, running past both
 		// ends of everything the nav meshes (the shared region is chunks -2..2, x from -1024 to 1536 m):
-		// three land components, the band between them (where the colonist stands), the south bank and
-		// the north bank.
+		// three land components, the band between them (where the colonist stands), the north bank and
+		// the south bank.
 		constexpr float kRiverY = 20.0F;
 		constexpr float kRiverHalfWidth = 3.0F;
 
@@ -7006,14 +7006,14 @@ namespace ecs::test {
 			satisfyAllNeeds(*getNeeds(colonist));
 			nav->finishPendingBuilds();
 			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
-			EXPECT_FALSE(nav->connected(kLanding + kStart, kLanding + southBank(0.0F))) << "the south bank must be unreachable";
 			EXPECT_FALSE(nav->connected(kLanding + kStart, kLanding + northBank(0.0F))) << "the north bank must be unreachable";
+			EXPECT_FALSE(nav->connected(kLanding + kStart, kLanding + southBank(0.0F))) << "the south bank must be unreachable";
 			EXPECT_TRUE(routesTo(*nav, kStart, kReachable));
 			return colonist;
 		}
 
-		[[nodiscard]] static glm::vec2 southBank(float x) { return {x, kRiverY + 4.0F}; } // 24 m out
-		[[nodiscard]] static glm::vec2 northBank(float x) { return {x, -kRiverY - 4.0F}; }
+		[[nodiscard]] static glm::vec2 northBank(float x) { return {x, kRiverY + 4.0F}; } // 24 m out
+		[[nodiscard]] static glm::vec2 southBank(float x) { return {x, -kRiverY - 4.0F}; }
 
 		[[nodiscard]] static const EvaluatedOption* gatherFoodOption(const DecisionTrace& trace) {
 			return findOption(trace, isGatherFoodOption);
@@ -7057,17 +7057,17 @@ namespace ecs::test {
 		static constexpr glm::vec2 kReachable{40.0F, 0.0F}; // between the rivers, farther than either bank
 	};
 
-	// Berry patches across both rivers: the six nearest known bushes are unreachable, four on the south
-	// bank and two on the north, so the filter passes over several sources on each of two components.
+	// Berry patches across both rivers: the six nearest known bushes are unreachable, four on the north
+	// bank and two on the south, so the filter passes over several sources on each of two components.
 	TEST_F(AIDecisionRiverTest, FoodSkipsEveryUnreachableNearerSource) {
 		const uint32_t berryBushId = registerBerryBush(assets::AssetRegistry::Get());
 		const auto	   colonist = makeColonistBetweenRivers();
 		setNeedValue(colonist, "hunger", 40.0F);
 		for (const float x : {0.0F, 2.0F, -2.0F, 4.0F}) {
-			addKnownEntity(colonist, southBank(x), berryBushId, assets::CapabilityType::Harvestable);
+			addKnownEntity(colonist, northBank(x), berryBushId, assets::CapabilityType::Harvestable);
 		}
 		for (const float x : {0.0F, 3.0F}) {
-			addKnownEntity(colonist, northBank(x), berryBushId, assets::CapabilityType::Harvestable);
+			addKnownEntity(colonist, southBank(x), berryBushId, assets::CapabilityType::Harvestable);
 		}
 		addKnownEntity(colonist, kReachable, berryBushId, assets::CapabilityType::Harvestable);
 
@@ -7080,7 +7080,7 @@ namespace ecs::test {
 		makeHuman(colonist);
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
 		setNeedValue(colonist, "thirst", 40.0F);
-		addKnownEntity(colonist, southBank(0.0F), kWaterDefId, assets::CapabilityType::Drinkable);
+		addKnownEntity(colonist, northBank(0.0F), kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, kReachable, kWaterDefId, assets::CapabilityType::Drinkable);
 
 		world->update(kTick);
@@ -7143,8 +7143,8 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, "energy", 20.0F);
 		setNeedValue(colonist, "bladder", 20.0F);
-		addKnownEntity(colonist, southBank(0.0F), kBedDefId, assets::CapabilityType::Sleepable);
-		addKnownEntity(colonist, northBank(0.0F), kToiletDefId, assets::CapabilityType::Toilet);
+		addKnownEntity(colonist, northBank(0.0F), kBedDefId, assets::CapabilityType::Sleepable);
+		addKnownEntity(colonist, southBank(0.0F), kToiletDefId, assets::CapabilityType::Toilet);
 
 		world->update(kTick);
 
@@ -7288,7 +7288,7 @@ namespace ecs::test {
 		EXPECT_EQ(spotFrom({600.0F, 0.0F}, 1), std::nullopt);
 	}
 
-	// The north bank of the south river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
+	// The south bank of the north river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
 	// either side of the 1.5 m line, where many of the points drawn round him fall on the shore or in the river: every
 	// spot kept is more than 1.5 m from water.
 	TEST_F(RelievingSpotTest, KeepsMoreThanOneAndAHalfMetersOffWater) {
@@ -7490,7 +7490,7 @@ namespace ecs::test {
 		Memory taken;
 		taken.rememberWorldEntity(kLanding + kReachable, kWaterDefId, drinkable);
 		Memory across;
-		across.rememberWorldEntity(kLanding + southBank(0.0F), kWaterDefId, drinkable);
+		across.rememberWorldEntity(kLanding + northBank(0.0F), kWaterDefId, drinkable);
 		const queries::QueryWorld on{.navigation = nav, .chunks = twoRiverChunks(), .claims = &claims};
 		queries::QueryRequest	  forTaken{
 				.query = library.findQuery("test/water"),
@@ -7525,7 +7525,7 @@ namespace ecs::test {
 		EXPECT_FALSE(evaluator.evaluate(forAcross, on).fromWait) << "it passed over water it could not reach";
 
 		ASSERT_TRUE(evaluator.evaluate(forAcross, on).fromWait);
-		forAcross.position = kLanding + southBank(2.0F);
+		forAcross.position = kLanding + northBank(2.0F);
 		const queries::QueryResult onTheBank = evaluator.evaluate(forAcross, on);
 		EXPECT_FALSE(onTheBank.fromWait);
 		EXPECT_EQ(onTheBank.outcome, queries::QueryOutcome::Found);
@@ -7545,8 +7545,8 @@ namespace ecs::test {
 		const uint32_t berryBushId = registerBerryBush(assets::AssetRegistry::Get());
 		const auto	   colonist = makeColonistBetweenRivers();
 		setNeedValue(colonist, "hunger", 40.0F);
-		addKnownEntity(colonist, southBank(0.0F), berryBushId, assets::CapabilityType::Harvestable);
 		addKnownEntity(colonist, northBank(0.0F), berryBushId, assets::CapabilityType::Harvestable);
+		addKnownEntity(colonist, southBank(0.0F), berryBushId, assets::CapabilityType::Harvestable);
 
 		world->update(kTick);
 
@@ -7571,7 +7571,7 @@ namespace ecs::test {
 		// Both storage containers where he stands, so each trip is twice the tree's distance: 48, 50, and 56 m.
 		const uint64_t	woodGoal = makeStockingHarvest(kStart, "RiverWood");
 		const uint64_t	stickGoal = makeStockingHarvest(kStart, "RiverStick");
-		const glm::vec2 across = southBank(0.0F);
+		const glm::vec2 across = northBank(0.0F);
 		const glm::vec2 stickBush{25.0F, 0.0F};
 		const glm::vec2 nearOak{-28.0F, 0.0F};
 		const auto		colonist = makeColonistBetweenRivers();
@@ -7617,7 +7617,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionRiverTest, ExhaustedCutNamesItsRegrowingTree) {
 		const auto [oakId, woodId] = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_RegrowOak", "RegrowWood");
 		const uint64_t woodGoal = makeStockingHarvest(kStart, "RegrowWood");
-		const glm::vec2 across = southBank(0.0F);
+		const glm::vec2 across = northBank(0.0F);
 		const glm::vec2 regrowingOak{-28.0F, 0.0F};
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, world::WorldPoint point, double /*now*/) {
 			const glm::vec2 at = world::offset(kLanding, point);
@@ -7650,7 +7650,7 @@ namespace ecs::test {
 		const uint32_t woodId = registerPullItem(registry, "Wood");
 		registerStorageDef(registry, "StorageContainer");
 		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
-		const glm::vec2 across = southBank(0.0F);
+		const glm::vec2 across = northBank(0.0F);
 		makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
 		const EntityID	nearStorageContainer = makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
 		const EntityID	highStorageContainer = makeStorageContainer(kStart, "StorageContainer", "Wood", ecs::StoragePriority::High);
@@ -8272,7 +8272,7 @@ namespace ecs::test {
 	}
 
 	namespace {
-		// One river south of the origin, running in from far west and ending kFordX metres east: the
+		// One river north of the origin, running in from far west and ending kFordX metres east: the
 		// ford. Its far bank is kAcross, 10 m off; kBehind is 40 m off on the colonist's side.
 		constexpr float kFordRiverY = 6.0F;
 
@@ -8505,19 +8505,19 @@ namespace ecs::test {
 			wall({2.0F, 6.0F}, {6.0F, 6.0F}, true);
 			wall({6.0F, 6.0F}, {6.0F, 2.0F}, true);
 			const EntityID west = wallSite(wall({2.0F, 6.0F}, {2.0F, 2.0F}, false), {2.0F, 4.0F}, 20.0F);
-			const EntityID north = wallSite(wall({6.0F, 2.0F}, {2.0F, 2.0F}, false), {4.0F, 2.0F}, 20.0F);
+			const EntityID south = wallSite(wall({6.0F, 2.0F}, {2.0F, 2.0F}, false), {4.0F, 2.0F}, 20.0F);
 			const EntityID westBuilder = idleColonist({2.8F, 4.0F});
-			const EntityID northBuilder = idleColonist({4.0F, 2.8F});
+			const EntityID southBuilder = idleColonist({4.0F, 2.8F});
 			nav->finishPendingBuilds();
 
 			bool bothWorking = false;
-			for (int tick = 0; tick < 600 && !(built(west) && built(north)); ++tick) {
+			for (int tick = 0; tick < 600 && !(built(west) && built(south)); ++tick) {
 				world->update(kTick);
 				if (sameTick && !bothWorking) {
 					bothWorking = ecs::testing::isPerforming(*world->getComponent<Action>(westBuilder), "build") &&
-								  ecs::testing::isPerforming(*world->getComponent<Action>(northBuilder), "build");
+								  ecs::testing::isPerforming(*world->getComponent<Action>(southBuilder), "build");
 					if (bothWorking) {
-						for (const EntityID blueprint : {west, north}) {
+						for (const EntityID blueprint : {west, south}) {
 							ASSERT_FALSE(built(blueprint)) << "a wall finished before both builders were at work";
 							auto* site = world->getComponent<StructureBlueprint>(blueprint);
 							site->workDone = site->workTotal - 0.001F;
@@ -8525,9 +8525,9 @@ namespace ecs::test {
 					}
 				}
 			}
-			ASSERT_TRUE(built(west) && built(north)) << "the walls never both completed";
+			ASSERT_TRUE(built(west) && built(south)) << "the walls never both completed";
 			EXPECT_TRUE(!sameTick || bothWorking);
-			for (const EntityID builder : {westBuilder, northBuilder}) {
+			for (const EntityID builder : {westBuilder, southBuilder}) {
 				const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point);
 				EXPECT_FALSE(insideSquare(at)) << "a builder shut in at (" << at.x << ", " << at.y << ")";
 			}
@@ -8648,9 +8648,9 @@ namespace ecs::test {
 		wall({2.0F, 6.0F}, {6.0F, 6.0F}, true);
 		wall({6.0F, 6.0F}, {6.0F, 2.0F}, true);
 		const EntityID west = wallSite(wall({2.0F, 6.0F}, {2.0F, 2.0F}, false), {2.0F, 4.0F}, 10.0F);
-		const EntityID north = wallSite(wall({6.0F, 2.0F}, {2.0F, 2.0F}, false), {4.0F, 2.0F}, 12.0F);
+		const EntityID south = wallSite(wall({6.0F, 2.0F}, {2.0F, 2.0F}, false), {4.0F, 2.0F}, 12.0F);
 		const EntityID eater = idleColonist({2.8F, 4.0F});
-		const EntityID northBuilder = idleColonist({4.0F, 2.8F});
+		const EntityID southBuilder = idleColonist({4.0F, 2.8F});
 		nav->finishPendingBuilds();
 
 		int tick = 0;
@@ -8658,21 +8658,21 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_TRUE(built(west));
-		ASSERT_FALSE(built(north)) << "the north wall must still be open when the west one completes";
+		ASSERT_FALSE(built(south)) << "the south wall must still be open when the west one completes";
 		ASSERT_TRUE(insideSquare(world::offset(kLanding, world->getComponent<ecs::Location>(eater)->point))) << "he finished the west wall from inside";
 		addKnownEntity(eater, {4.0F, -3.0F}, registerBerryBush(assets::AssetRegistry::Get()), assets::CapabilityType::Harvestable);
 		setNeedValue(eater, "hunger", 5.0F);
 		bool heldForHim = false;
-		for (; tick < 600 && !built(north); ++tick) {
+		for (; tick < 600 && !built(south); ++tick) {
 			world->update(kTick);
-			const auto* northSite = world->getComponent<StructureBlueprint>(north);
-			heldForHim = heldForHim || (northSite->workDone >= northSite->workTotal && !built(north) &&
+			const auto* southSite = world->getComponent<StructureBlueprint>(south);
+			heldForHim = heldForHim || (southSite->workDone >= southSite->workTotal && !built(south) &&
 										insideSquare(world::offset(kLanding, world->getComponent<ecs::Location>(eater)->point)) &&
-										!insideSquare(world::offset(kLanding, world->getComponent<ecs::Location>(northBuilder)->point)));
+										!insideSquare(world::offset(kLanding, world->getComponent<ecs::Location>(southBuilder)->point)));
 		}
-		ASSERT_TRUE(built(north)) << "the north wall never completed";
-		EXPECT_TRUE(heldForHim) << "the north wall never sat at full work with only him inside";
-		for (const EntityID colonist : {eater, northBuilder}) {
+		ASSERT_TRUE(built(south)) << "the south wall never completed";
+		EXPECT_TRUE(heldForHim) << "the south wall never sat at full work with only him inside";
+		for (const EntityID colonist : {eater, southBuilder}) {
 			const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
 			EXPECT_FALSE(insideSquare(at)) << "shut in at (" << at.x << ", " << at.y << ")";
 		}
@@ -8716,7 +8716,7 @@ namespace ecs::test {
 	struct SeamCrewRun {
 		const char*			   name; // the test's name
 		const char*			   what;
-		std::vector<int>	   blueprints;		// A's walls 0 to 3, then B's 4 to 7: north, east, south, west each
+		std::vector<int>	   blueprints;		// A's walls 0 to 3, then B's 4 to 7: south, east, north, west each
 		std::vector<float>	   workTotals;		// per blueprint
 		std::vector<glm::vec2> crew;			// where each builder starts
 		int					   firstBuilt = -1; // the wall that completes first, when the run is about that order
@@ -8825,7 +8825,7 @@ namespace ecs::test {
 	const std::vector<float> kEvenWork(8, 20.0F);
 
 	// Every wall a blueprint, in a spread of crews and work; then A's seam wall built from B's ground while B is
-	// open along its south, and B's from A's, the open side closed after it by another builder; then A alone,
+	// open along its north, and B's from A's, the open side closed after it by another builder; then A alone,
 	// the same guard with no seam. Both seam walls left after every outer wall is no order here: then the walls'
 	// ends meet across the seam and close both squares into one room, so a seam wall left then is inside a
 	// closed room from the start, and a builder there was shut in before it.
@@ -8891,46 +8891,46 @@ namespace ecs::test {
 				{kInsideA, kInsideB, kInsideA + kStep, kInsideB + kStep, kInsideB - kStep}
 			},
 			SeamCrewRun{
-				"SeamWallsThenASouthAsFirst",
-				"A's south and both seam walls left, A's seam wall first",
+				"SeamWallsThenANorthAsFirst",
+				"A's north and both seam walls left, A's seam wall first",
 				{1, 2, 7},
 				{10, 40, 20},
 				{kAboveTheSeam, kBelowTheSeam, kInsideA}
 			},
 			SeamCrewRun{
-				"SeamWallsThenASouthBsFirst",
-				"A's south and both seam walls left, B's seam wall first",
+				"SeamWallsThenANorthBsFirst",
+				"A's north and both seam walls left, B's seam wall first",
 				{1, 2, 7},
 				{20, 40, 10},
 				{kAboveTheSeam, kBelowTheSeam, kInsideA}
 			},
 			SeamCrewRun{
-				"AsSeamWallFromBThenBSouth",
-				"A's seam wall from B's ground, then B's south",
+				"AsSeamWallFromBThenBNorth",
+				"A's seam wall from B's ground, then B's north",
 				{1, 6},
 				{20, 200},
 				{{6.7F, 4.0F}, kAboveTheSeam},
 				1
 			},
 			SeamCrewRun{
-				"AsSeamWallFromBThenBSouthThreeBuilders",
-				"A's seam wall from B's ground, then B's south, three builders",
+				"AsSeamWallFromBThenBNorthThreeBuilders",
+				"A's seam wall from B's ground, then B's north, three builders",
 				{1, 6},
 				{20, 200},
 				{{6.7F, 4.0F}, {6.7F, 3.0F}, kAboveTheSeam},
 				1
 			},
 			SeamCrewRun{
-				"BsSeamWallFromAThenASouth",
-				"B's seam wall from A's ground, then A's south",
+				"BsSeamWallFromAThenANorth",
+				"B's seam wall from A's ground, then A's north",
 				{2, 7},
 				{200, 20},
 				{{5.3F, 4.0F}, kAboveTheSeam},
 				7
 			},
 			SeamCrewRun{
-				"BsSeamWallFromAThenASouthThreeBuilders",
-				"B's seam wall from A's ground, then A's south, three builders",
+				"BsSeamWallFromAThenANorthThreeBuilders",
+				"B's seam wall from A's ground, then A's north, three builders",
 				{2, 7},
 				{200, 20},
 				{{5.3F, 4.0F}, {5.3F, 3.0F}, kAboveTheSeam},
@@ -9189,7 +9189,7 @@ namespace ecs::test {
 
 	// A goal-driven harvest, end to end with the real AI, MovementSystem and ActionSystem: the colonist
 	// walks to the stand point beside the tree's collider (read from the placement data), the harvest
-	// starts there and completes. A wide tree and a narrow one, from the west and from the south.
+	// starts there and completes. A wide tree and a narrow one, from the west and from the north.
 	class AIDecisionHarvestStandTest : public AIDecisionFirstMeshTest {
 	  protected:
 		void SetUp() override {
@@ -11645,7 +11645,7 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 1);
 	}
 
-	// Use areas on both sides of a river: a colonist on the north bank is sent to the area on his side, though the one
+	// Use areas on both sides of a river: a colonist on the south bank is sent to the area on his side, though the one
 	// across the water is nearer in a straight line (rotatable-placed-items 12).
 	TEST_F(AIDecisionRiverTest, TheStandPointIsOnHisSideOfTheWater) {
 		world->registerSystem<PlacedItemSystem>();
@@ -11653,15 +11653,15 @@ namespace ecs::test {
 		mat.defName = "Test_UseAreaMat";
 		mat.assetType = assets::AssetType::Parts;
 		assets::PartsAsset parts;
-		parts.useAreas.push_back({.name = "south", .polygons = {{.outer = {{-0.5F, 3.2F}, {0.5F, 3.2F}, {0.5F, 4.2F}, {-0.5F, 4.2F}}}}});
-		parts.useAreas.push_back({.name = "north", .polygons = {{.outer = {{7.5F, -4.5F}, {8.5F, -4.5F}, {8.5F, -3.5F}, {7.5F, -3.5F}}}}});
+		parts.useAreas.push_back({.name = "north", .polygons = {{.outer = {{-0.5F, 3.2F}, {0.5F, 3.2F}, {0.5F, 4.2F}, {-0.5F, 4.2F}}}}});
+		parts.useAreas.push_back({.name = "south", .polygons = {{.outer = {{7.5F, -4.5F}, {8.5F, -4.5F}, {8.5F, -3.5F}, {7.5F, -3.5F}}}}});
 		mat.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(mat));
 		const glm::vec2 itemAt{0.0F, kRiverY};
 		const glm::vec2 from{0.0F, kRiverY - 4.0F};
 		meshBand(*world, {from, itemAt + glm::vec2{0.0F, 4.0F}, itemAt + glm::vec2{8.0F, -4.0F}});
 		nav->finishPendingBuilds();
-		ASSERT_FALSE(nav->connected(kLanding + from, kLanding + (itemAt + glm::vec2{0.0F, 3.7F}))) << "the south area must be across the water";
+		ASSERT_FALSE(nav->connected(kLanding + from, kLanding + (itemAt + glm::vec2{0.0F, 3.7F}))) << "the north area must be across the water";
 		const EntityID item = world->createEntity();
 		ecs::setPosition(*world, item, kLanding + itemAt);
 		world->addComponent<Rotation>(item, Rotation{0.0F});
@@ -11724,7 +11724,7 @@ namespace ecs::test {
 		EXPECT_FALSE(pullsFromLow(pullerAt(kStationAt + glm::vec2{2.0F, 4.0F})));
 	}
 
-	// A need whose way there detours 60 m from it: water 20 m south behind a long wall the colonist
+	// A need whose way there detours 60 m from it: water 20 m north behind a long wall the colonist
 	// knows, its only end 60 m east. The task survives the detour (one decision) and he drinks.
 	TEST_F(AIDecisionWallTest, NeedSurvivesADetourFarFromItsTarget) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
@@ -12145,7 +12145,7 @@ namespace ecs::test {
 		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decided) << "no decision at the next update";
 	}
 
-	// A replacement route that bends round an obstacle (east along y = 0, then south past its corner) lands
+	// A replacement route that bends round an obstacle (east along y = 0, then north past its corner) lands
 	// late, with him off its first leg where an older route took him. He joins it at his projection onto
 	// its nearest leg and walks along that leg: straight for the end of the leg would cut through the
 	// obstacle.

@@ -161,13 +161,13 @@ namespace {
 		EXPECT_EQ(leaks, 0);
 	}
 
-	// A closed 4 m room, a door in its north wall.
+	// A closed 4 m room, a door in its south wall.
 	void buildRoomWithADoor(ConstructionWorld& world) {
-		const SegmentId north = buildWall(world, {0, 0}, {4000, 0});
+		const SegmentId south = buildWall(world, {0, 0}, {4000, 0});
 		buildWall(world, {4000, 0}, {4000, 4000});
 		buildWall(world, {4000, 4000}, {0, 4000});
 		buildWall(world, {0, 4000}, {0, 0});
-		addBuiltOpening(world, north, 0.5F, "Door");
+		addBuiltOpening(world, south, 0.5F, "Door");
 	}
 
 	// An L corner, a T junction, and a lone wall, apart.
@@ -609,16 +609,16 @@ TEST_F(GeometryIndexTest, RejectedGraphCornersKeepTheirOwnBandsPreviousEdge) {
 }
 
 // A graph the offsetter rejects still passes sight through its doors and windows: a
-// closed room with a door and a window, and a stem outside meeting its north wall 150 mm
+// closed room with a door and a window, and a stem outside meeting its south wall 150 mm
 // short of a corner, which leaves a piece shorter than its trims.
 TEST_F(GeometryIndexTest, RejectedGraphPassesSightThroughItsOpenings) {
 	ConstructionWorld world;
 	buildWall(world, {0, 0}, {4000, 0});
 	buildWall(world, {4000, 0}, {4000, 4000});
-	const SegmentId south = buildWall(world, {4000, 4000}, {0, 4000});
+	const SegmentId north = buildWall(world, {4000, 4000}, {0, 4000});
 	const SegmentId west = buildWall(world, {0, 4000}, {0, 0});
 	addBuiltOpening(world, west, 0.5F, "Door");
-	addBuiltOpening(world, south, 0.5F, "Window");
+	addBuiltOpening(world, north, 0.5F, "Window");
 	buildWall(world, {3850, 0}, {2000, -3000});
 	std::vector<geometry::WallSegment> walls;
 	for (const construction::WallSegment& wall : world.segments()) {
@@ -630,8 +630,8 @@ TEST_F(GeometryIndexTest, RejectedGraphPassesSightThroughItsOpenings) {
 	EXPECT_TRUE(sees(occluders, {-3000, 2000}, {2000, 2000})) << "through the door";
 	EXPECT_TRUE(sees(occluders, {2000, 7000}, {2000, 2000})) << "through the window";
 	EXPECT_FALSE(sees(occluders, {-3000, 1000}, {2000, 1000})) << "through the west wall beside the door";
-	EXPECT_FALSE(sees(occluders, {1000, 7000}, {1000, 2000})) << "through the south wall beside the window";
-	EXPECT_FALSE(sees(occluders, {2000, -1000}, {2000, 2000})) << "through the north wall";
+	EXPECT_FALSE(sees(occluders, {1000, 7000}, {1000, 2000})) << "through the north wall beside the window";
+	EXPECT_FALSE(sees(occluders, {2000, -1000}, {2000, 2000})) << "through the south wall";
 	expectNoLeak(world, {-1000, -3000}, {5000, 5000}, 350);
 }
 
@@ -657,7 +657,7 @@ TEST_F(GeometryIndexTest, QueryRespectsRadius) {
 
 // --- Facing occluders --------------------------------------------------------
 
-// South of a straight wall only its south face faces the eye; both caps and the north
+// Above a straight wall only its north face faces the eye; both caps and the south
 // face are back faces.
 TEST_F(GeometryIndexTest, FacingOccludersLeaveOutBackFaces) {
 	ConstructionWorld world;
@@ -694,11 +694,11 @@ TEST_F(GeometryIndexTest, FacingOccludersGiveTheSameSight) {
 		// The room turned 30 degrees: a ray at a back face's hidden end rounds its hit on a
 		// slanted face to the millimetre, a vertex the facing polygon has no need of.
 		ConstructionWorld world;
-		const SegmentId	  north = buildWall(world, {0, 0}, {3464, 2000});
+		const SegmentId	  south = buildWall(world, {0, 0}, {3464, 2000});
 		buildWall(world, {3464, 2000}, {1464, 5464});
 		buildWall(world, {1464, 5464}, {-2000, 3464});
 		buildWall(world, {-2000, 3464}, {0, 0});
-		addBuiltOpening(world, north, 0.5F, "Door");
+		addBuiltOpening(world, south, 0.5F, "Door");
 		expectFacingSightIsTheSame(world, {-3500, -1500}, {5000, 7000}, kSnappedRingsMm, {{-750, 1500}});
 	}
 }
@@ -905,18 +905,18 @@ TEST_F(GeometryIndexTest, EyeInsideTheBandSeesOnlyTheBand) {
 		buildRoomWithADoor(room);
 		for (const construction::WallSegment& wall : room.segments()) {
 			if (construction::test::millimeters(room.getVertex(wall.v0)->point) == Vec2i64{4000, 4000}) {
-				addBuiltOpening(room, wall.id, 0.3F, "Window"); // the south wall, run east to west
+				addBuiltOpening(room, wall.id, 0.3F, "Window"); // the north wall, run east to west
 			}
 		}
 		GeometryIndex roomIndex;
 		roomIndex.setConstructionWorld(&room);
 		roomIndex.rebuildIfStale();
-		const Vec2i64				 inSouthWall{2498, 4098};
+		const Vec2i64				 inNorthWall{2498, 4098};
 		std::vector<OccluderSegment> all;
 		std::vector<OccluderSegment> facing;
-		roomIndex.queryOccluders(inSouthWall, 1500, all);
-		ASSERT_TRUE(roomIndex.insideSolid(inSouthWall));
-		EXPECT_FALSE(roomIndex.queryFacingOccluders(inSouthWall, 1500, facing));
+		roomIndex.queryOccluders(inNorthWall, 1500, all);
+		ASSERT_TRUE(roomIndex.insideSolid(inNorthWall));
+		EXPECT_FALSE(roomIndex.queryFacingOccluders(inNorthWall, 1500, facing));
 		EXPECT_EQ(facing.size(), all.size());
 	}
 

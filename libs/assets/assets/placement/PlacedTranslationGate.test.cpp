@@ -30,7 +30,7 @@
 namespace assets {
 	namespace {
 
-		// In metres from the scenario's origin, a chunk's north-west corner. They reach west and north of the
+		// In metres from the scenario's origin, a chunk's south-west corner. They reach west and south of the
 		// corner, so the scenario lies across chunk edges, and across the seam meridian when the origin is in column 0.
 		struct Placed {
 			const char* defName;
@@ -163,10 +163,10 @@ namespace assets {
 		const world::WorldGrid planetSheet = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
 		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the planet's seam meridian";
 		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, kPlanetColumns / 2, -3}), reference) << "half the planet round";
-		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, 19532, 19000}), reference) << "10,000 km east, 9,700 km south";
+		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, 19532, 19000}), reference) << "10,000 km east, 9,700 km north";
 	}
 
-	// An offset is in its chunk: [0, 512 m) east and south of its corner to the micrometre, or there is none. A spot is
+	// An offset is in its chunk: [0, 512 m) east and north of its corner to the micrometre, or there is none. A spot is
 	// taken to the nanometre as a world point takes it, so one a hair under 512 m that rounds to it is out.
 	TEST(PlacedTranslationGate, AnOffsetOutsideItsChunkIsRefused) {
 		EXPECT_TRUE(ChunkOffset::fromMeters({0.0, 0.0}).has_value());

@@ -35,7 +35,7 @@ namespace {
 				session.pointers.push_back(offset(start, under));
 			}
 		};
-		// Pan east and a little north for two seconds, with the camera easing behind.
+		// Pan east and a little south for two seconds, with the camera easing behind.
 		for (int frame = 0; frame < 120; ++frame) {
 			camera.move(1.0F, -0.3F, kFrameSeconds);
 			camera.update(kFrameSeconds);

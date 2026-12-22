@@ -134,7 +134,7 @@ namespace world {
 				static_cast<float>(column.remainderMeters) + fracX,
 				static_cast<float>(row.remainderMeters) + fracY,
 				landWarpInverse(lattice.cellMetersEast()),
-				landWarpInverse(lattice.cellMetersSouth()),
+				landWarpInverse(lattice.cellMetersNorth()),
 				lattice.cellsAround()
 			};
 		}
