@@ -149,22 +149,29 @@ namespace {
 		return bits;
 	}
 
-	// In a set order: a cluster's shapes, and so its cut's edges, are taken in the order of where the record holds them,
-	// which differs run to run and does not change what is drawn.
 	void pushPieces(std::vector<std::int64_t>& out, const std::vector<ValueTriangle>& pieces) {
-		std::vector<std::array<std::int64_t, 9>> held;
+		out.push_back(static_cast<std::int64_t>(pieces.size()));
 		for (const ValueTriangle& piece : pieces) {
-			std::array<std::int64_t, 9>& corners = held.emplace_back();
 			for (std::size_t corner = 0; corner < piece.points.size(); ++corner) {
-				corners[(3 * corner) + 0] = bitsOf(piece.points[corner].x);
-				corners[(3 * corner) + 1] = bitsOf(piece.points[corner].y);
-				corners[(3 * corner) + 2] = bitsOf(piece.values[corner]);
+				out.insert(out.end(), {bitsOf(piece.points[corner].x), bitsOf(piece.points[corner].y), bitsOf(piece.values[corner])});
 			}
 		}
-		std::ranges::sort(held);
-		out.push_back(static_cast<std::int64_t>(held.size()));
-		for (const std::array<std::int64_t, 9>& corners : held) {
-			out.insert(out.end(), corners.begin(), corners.end());
+	}
+
+	// A cluster's pieces, grown shapes, and cut boundary, in the order it holds them, the boundary from `origin`.
+	void pushCluster(std::vector<std::int64_t>& out, const worldview::SeenFeather::Cluster& cluster, const Vec2i64& origin) {
+		pushPieces(out, cluster.pieces);
+		for (const std::vector<glm::dvec2>& grown : cluster.grown) {
+			out.push_back(static_cast<std::int64_t>(grown.size()));
+			for (const glm::dvec2& point : grown) {
+				out.insert(out.end(), {bitsOf(point.x), bitsOf(point.y)});
+			}
+		}
+		out.push_back(static_cast<std::int64_t>(cluster.boundary.size()));
+		for (const worldview::DirectedEdge& edge : cluster.boundary) {
+			const Vec2i64 first = vision::nearestCopy(edge.first, origin) - origin;
+			const Vec2i64 second = first + (edge.second - edge.first);
+			out.insert(out.end(), {first.x, first.y, second.x, second.y});
 		}
 	}
 
@@ -214,31 +221,7 @@ namespace {
 			 held.push_back(static_cast<std::int64_t>(clusters.size()));
 			 for (const auto& [anchor, cluster] : clusters) {
 				 held.insert(held.end(), {anchor.x, anchor.y});
-				 pushPieces(held, cluster->pieces);
-				 // Its shapes are taken in the order of where the record holds them, which differs run to run.
-				 std::vector<std::vector<std::int64_t>> grownShapes;
-				 for (const std::vector<glm::dvec2>& grown : cluster->grown) {
-					 std::vector<std::int64_t>& shape = grownShapes.emplace_back();
-					 for (const glm::dvec2& point : grown) {
-						 shape.insert(shape.end(), {bitsOf(point.x), bitsOf(point.y)});
-					 }
-				 }
-				 std::ranges::sort(grownShapes);
-				 for (const std::vector<std::int64_t>& shape : grownShapes) {
-					 held.push_back(static_cast<std::int64_t>(shape.size()));
-					 held.insert(held.end(), shape.begin(), shape.end());
-				 }
-				 std::vector<std::array<std::int64_t, 4>> boundary;
-				 for (const worldview::DirectedEdge& edge : cluster->boundary) {
-					 const Vec2i64 first = fromMeridian(edge.first);
-					 const Vec2i64 second = first + (edge.second - edge.first);
-					 boundary.push_back({first.x, first.y, second.x, second.y});
-				 }
-				 std::ranges::sort(boundary);
-				 held.push_back(static_cast<std::int64_t>(boundary.size()));
-				 for (const std::array<std::int64_t, 4>& edge : boundary) {
-					 held.insert(held.end(), edge.begin(), edge.end());
-				 }
+				 pushCluster(held, *cluster, meridian);
 			 }
 		};
 
@@ -266,6 +249,56 @@ namespace {
 	}
 
 } // namespace
+
+// What the cut holds, and in what order, is the record's to say and not the heap's: six colonists' legs, two clusters of
+// three over the record's corners, opened in one order and another (so they lie differently in memory), then walked, one
+// ended and another begun in its place, give the same pieces, grown shapes, and boundary in the same order on every
+// frame, and those of a feather that cut the frame's shapes whole.
+TEST_F(SeenFeatherTest, TheCutIsInTheRecordsOrderWhereverItsShapesLieInMemory) {
+	constexpr std::int64_t kSightMm = 6000;
+	const auto			   startOf = [](vision::SeenArea::LegId leg) {
+		const std::int64_t side = leg < 3 ? -1 : 1;
+		return Vec2i64{side * (12000 + static_cast<std::int64_t>(leg % 3) * 2500), side * 9000 + static_cast<std::int64_t>(leg % 3) * 1700};
+	};
+	const auto heldOpening = [&](const std::vector<vision::SeenArea::LegId>& order) {
+		vision::SeenArea	   record;
+		worldview::SeenFeather walked;
+		record.commitNow(square(0.0, 0.0, 10.0), {0, 0});
+		std::vector<std::int64_t> held;
+		const auto				  heldBy = [](const worldview::SeenFeather& drawn) {
+			std::vector<std::int64_t> clusters;
+			for (const worldview::SeenFeather::Cluster* cluster : drawn.clustersInView()) {
+				pushCluster(clusters, *cluster, {0, 0});
+			}
+			return clusters;
+		};
+		for (std::int64_t step = 0; step < 6; ++step) {
+			if (step == 3) {
+				record.closeLeg(1);
+				record.update();
+			}
+			for (const vision::SeenArea::LegId leg : order) {
+				const vision::SeenArea::LegId id = step >= 3 && leg == 1 ? 7 : leg;
+				const Vec2i64				  at = startOf(leg) + Vec2i64{static_cast<std::int64_t>(leg) * 90 * step, 400 * step};
+				EXPECT_TRUE(record.setOpenLeg(id, id == 7 ? at : startOf(leg), at, vision::equalRanges(kSightMm), std::nullopt));
+			}
+			std::vector<vision::SeenArea::Box> changed;
+			record.takeChangedBoxes(changed);
+			walked.update(record, changed, {-60000, -60000}, {60000, 60000}, kFeatherMm);
+			worldview::SeenFeather whole;
+			whole.update(record, {}, {-60000, -60000}, {60000, 60000}, kFeatherMm);
+			EXPECT_EQ(walked.counts().clusters, 2U);
+			const std::vector<std::int64_t> frameHeld = heldBy(walked);
+			EXPECT_TRUE(frameHeld == heldBy(whole)) << "step " << step;
+			held.insert(held.end(), frameHeld.begin(), frameHeld.end());
+		}
+		return held;
+	};
+	const std::vector<std::int64_t> first = heldOpening({0, 1, 2, 3, 4, 5});
+	ASSERT_GT(first.size(), 100U);
+	EXPECT_TRUE(first == heldOpening({5, 4, 3, 2, 1, 0}));
+	EXPECT_TRUE(first == heldOpening({2, 5, 0, 4, 1, 3}));
+}
 
 // Over the seam meridian the feather's cells and pending cut, about their anchors, are those at the half-width line, bit
 // for bit: each is worked from edges less its anchor, so the numbers its doubles hold are the same wherever it lies,
