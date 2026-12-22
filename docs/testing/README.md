@@ -317,6 +317,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 38 | Held places | [scenarios/38-held-places.md](./scenarios/38-held-places.md) |
 | 39 | Colonist bodies | [scenarios/39-colonist-bodies.md](./scenarios/39-colonist-bodies.md) |
 | 40 | Colonists sit | [scenarios/40-colonists-sit.md](./scenarios/40-colonists-sit.md) |
+| 42 | Selected things that go | [scenarios/42-selected-things-that-go.md](./scenarios/42-selected-things-that-go.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

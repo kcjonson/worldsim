@@ -73,6 +73,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/placement/GhostRenderer.cpp
     scenes/game/world/placement/PlacementMode.cpp
     scenes/game/world/placement/PlacementSystem.cpp
+    scenes/game/world/selection/LiveSelection.cpp
     scenes/game/world/selection/SelectionSystem.cpp
     scenes/game/world/selection/WorldEntityResolve.cpp
     scenes/game/world/construction/CommittedGeometryCache.cpp
@@ -202,8 +203,8 @@ if(BUILD_TESTING)
         scenes/game/dev/WallViewCommand.test.cpp
         scenes/game/dev/WorkCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
-        scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/EscapeKey.test.cpp
+        scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingByHand.test.cpp
@@ -218,6 +219,7 @@ if(BUILD_TESTING)
         scenes/game/world/orders/OrderTool.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
+        scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp

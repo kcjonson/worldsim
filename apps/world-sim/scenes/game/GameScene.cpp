@@ -26,6 +26,7 @@
 #include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/terrain/TerrainPolygonOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
@@ -1245,35 +1246,16 @@ namespace {
 			}
 			ecsWorld->update(dt);
 
-			// A selected pile drains away as colonists haul from it; when it's gone, the
-			// selection goes with it.
-			if (const auto* pileSel = std::get_if<world_sim::ResourcePileSelection>(&m_selectionSystem->current());
-				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			if (const auto* groundSel = std::get_if<world_sim::GroundThingSelection>(&m_selectionSystem->current());
-				groundSel != nullptr && !ecsWorld->isAlive(groundSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			// A colonist who leaves the colony is no longer one the player selects, or controls.
-			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
-				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
-				m_selectionSystem->clearSelection();
-			}
-			// A removal that finishes, or that a demolition of its foundation cancels, takes its selection with it.
-			if (const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
-				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
-			}
-			// A wall another wall joins is split into two pieces with new ids, and a demolished wall or opening is
-			// gone; a selection of one that no longer exists goes with it. An opening keeps its id across a split.
-			if (const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
-				wallSel != nullptr && m_drawingSystem->world().getSegment(wallSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
-			}
-			if (const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
-				openingSel != nullptr && m_drawingSystem->world().getOpening(openingSel->id) == nullptr) {
-				m_selectionSystem->clearSelection();
+			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
+			if (world_sim::Selection live = world_sim::liveSelection(
+					m_selectionSystem->current(),
+					{.entities = *ecsWorld,
+					 .placement = *m_placementExecutor,
+					 .construction = m_drawingSystem->world(),
+					 .rooms = ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms()}
+				);
+				live != m_selectionSystem->current()) {
+				m_selectionSystem->setSelection(live);
 			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
