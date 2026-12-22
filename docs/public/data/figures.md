@@ -285,7 +285,7 @@ The standing height holds whatever the multipliers: the spine takes up what the 
 
 #### base
 
-The body of a figure nothing has rolled one for: the asset manager's previews, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below). All twelve are required.
+The body of a figure nothing has rolled one for: the asset manager's thumbnails and garment previews, what its figure preview opens on, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below). All twelve are required.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
