@@ -32,6 +32,8 @@ feet are on the wall's centreline, at `-42,-13.3` south of its outer face. Steps
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `-40.5,-13.6` Bob, north of the south wall, is behind its face.
+Steps 212 to 221 are blueprints in a new game: step 212 reloads, then builds the Preconditions' floor again and
+a second beside it (x -36 to -26) for the walls at an angle.
 Steps 194 to 211 are walls on two floors that meet, on the open ground east of the landing, south of the river and east of the creek. Steps 141 to 193 are walls under
 work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
 game, and steps 99 to 140 build nothing east of x -38, so the second floor (x -36 to -26) lies on bare ground.
@@ -402,7 +404,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 214. `walls?pts=-45,-17;-39,-17&material=Wood&thickness=Standard&host=<FLOOR>&built=0&close=0`, then `opening?type=Door&pt=-43.5,-17&built=0` and `opening?type=Window&pt=-40.5,-17&built=0`: an unbuilt wall with an unbuilt door and window.
 215. The same wall at y -15 with `built=1`, its door and window with `built=0`; and at y -13 with all three `built=1`.
 216. `walls?pts=-35.3,-17.3;-30.5,-14.9&material=Wood&thickness=Standard&host=<ANGLED>&built=0&close=0`, a door at `-33.956,-16.628` and a window at `-31.844,-15.572`, all unbuilt; the same 2.3 south with only the wall built, and 4.6 south with all three built.
-217. `camera&x=-42&y=-15&zoom=8`: the unbuilt wall, both unbuilt doors, both unbuilt windows, and the blueprint foundation's outline are lines of one light blue and one width. No door or window has a fill, a frame, or glass until it is built.
+217. `camera&x=-42&y=-15&zoom=6`: the unbuilt wall, both unbuilt doors, both unbuilt windows, and the blueprint foundation's outline are lines of one light blue and one width. No door or window has a fill, a frame, or glass until it is built.
 218. Same view: the unbuilt door on the built wall runs from the cap to the ground and the window from the cap to its sill, over the wall drawn whole; the built pair below are in the wall's own colours with no blue line.
 219. `camera&x=-32.9&y=-13.8&zoom=8`: the same three on the walls at an angle, each opening's lines leaning with its wall.
 220. `zoom=3` on each: the doors and windows still show as light blue marks in the first two walls and not in the third.
