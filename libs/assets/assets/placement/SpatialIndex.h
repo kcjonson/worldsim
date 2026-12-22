@@ -141,9 +141,13 @@ namespace assets {
 		/// Get total number of entities in the index
 		[[nodiscard]] size_t size() const { return m_entityCount; }
 
-		/// Changes with every insert, remove and clear, and is never shared with another index,
-		/// so a caller holding pointers into this one can tell they may have moved.
+		/// Changes with every insert, remove, clear and template change, and is never shared with another index,
+		/// so a caller holding pointers into this one, or drawing what it holds, can tell they may have moved.
 		[[nodiscard]] uint64_t version() const { return m_version.value; }
+
+		/// Changes with every insert, remove and clear, never with a template, and is never shared with another index:
+		/// what tells a reader the set of entities changed, where a mark drawn or undrawn did not.
+		[[nodiscard]] uint64_t membershipVersion() const { return m_membershipVersion.value; }
 
 		/// What the index holds, in bytes (world/chunk/ChunkMemory.h's rules).
 		struct Memory {
@@ -203,6 +207,12 @@ namespace assets {
 			~Version() = default;
 		};
 		Version m_version;
+		Version m_membershipVersion;
+
+		void membershipChanged() {
+			m_version.value = nextVersion();
+			m_membershipVersion.value = nextVersion();
+		}
 
 		// Keyed by row * m_cellsPerSide + column, both counted from the chunk's corner
 		std::unordered_map<uint32_t, std::vector<PlacedEntity>> m_cells;

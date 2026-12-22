@@ -9,6 +9,7 @@
 
 #include "../EntityID.h"
 #include "../PlaceKey.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"
@@ -151,9 +152,14 @@ namespace ecs {
 		/// Known static world entities (from SpatialIndex), by place key: the 0.1 m cell and the definition.
 		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
-		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
-		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
-		std::uint64_t worldEntityVersion = 0;
+		/// Moves whenever a world entity is remembered for the first time or forgotten, so a decision can tell by one
+		/// compare that the set of remembered sources hasn't changed since it last looked; a reader that keeps its log
+		/// (MarkSystem) is told which keys changed.
+		PlaceKeyChangeLog worldEntityChanges;
+
+		/// Moves whenever a mover is remembered for the first time or forgotten (a new sighting of one already known
+		/// doesn't move it), so a reader of knowsDynamicEntity knows by one compare that no answer changed.
+		std::uint64_t dynamicEntityVersion = 0;
 
 		/// Moves whenever any Memory remembers a storage container (a world entity with the Storage capability) for the
 		/// first time or forgets one, or is cleared. One count for every Memory, so the storage container list tells by one
@@ -316,7 +322,7 @@ namespace ecs {
 					definitionsWithCapability[cap].push_back(defNameId);
 				}
 			}
-			++worldEntityVersion;
+			worldEntityChanges.record(key);
 			if ((capabilityMask & kStorageBit) != 0) {
 				storageChanged();
 			}
@@ -353,6 +359,7 @@ namespace ecs {
 				knownDynamicEntities.erase(oldest);
 			}
 			knownDynamicEntities.emplace(entityId, sighting);
+			++dynamicEntityVersion;
 		}
 
 		/// Hand `visit` each remembered mover of kind `defNameId` last seen within `windowGameMinutes` before
@@ -370,7 +377,11 @@ namespace ecs {
 		}
 
 		/// Forget a mover: it is dead, or he looked where he last saw it and it was gone.
-		void forgetDynamicEntity(EntityID entityId) { knownDynamicEntities.erase(entityId); }
+		void forgetDynamicEntity(EntityID entityId) {
+			if (knownDynamicEntities.erase(entityId) > 0) {
+				++dynamicEntityVersion;
+			}
+		}
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
 		void forgetWorldEntity(world::WorldPoint position, uint32_t defNameId) { removeEntity(placeKey(position, defNameId)); }
@@ -378,9 +389,10 @@ namespace ecs {
 		/// Clear all memory
 		void clear() {
 			knownWorldEntities.clear();
-			++worldEntityVersion;
+			worldEntityChanges.recordAll();
 			storageChanged();
 			knownDynamicEntities.clear();
+			++dynamicEntityVersion;
 			for (auto& index : capabilityIndex) {
 				index.clear();
 			}
@@ -643,7 +655,7 @@ namespace ecs {
 					storageChanged();
 				}
 				knownWorldEntities.erase(found);
-				++worldEntityVersion;
+				worldEntityChanges.record(key);
 			}
 
 			// Remove from LRU tracking (recycle the node slot)

@@ -24,7 +24,7 @@
 //  3. Removed placed obstacles, each looked up by its key, in one patch: the ECS entities with a
 //     collider that ColliderEntityIndex finds gone, moved, or changed, all of them (unbudgeted since they
 //     are few, so a mass removal lands in one patch), then the
-//     executor's (PlacementExecutor::takeRemovals) up to kDetailRemovalsPerTick. One not in the mesh is no change: a limit still waiting
+//     executor's (PlacementExecutor::readRemovals) up to kDetailRemovalsPerTick. One not in the mesh is no change: a limit still waiting
 //     never finds it, and ground no limit reached has nothing to take out. Then the ECS entities with
 //     a collider that came or changed, all at once in one patch, meshed ground or not: they are few,
 //     and one over meshed ground closes it as a wall does.
@@ -77,6 +77,7 @@
 #include "../ISystem.h"
 #include "StandPoints.h"
 
+#include <assets/placement/RemovalCursor.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -736,6 +737,7 @@ class NavigationSystem : public ISystem {
 	world::ChunkManager*							  chunkManager		= nullptr;
 	std::shared_ptr<world::ChunkChanges>			  chunkChanges;
 	assets::PlacementExecutor*						  placement			= nullptr;
+	assets::RemovalCursor							  removalCursor; // what queueRemovedDetail has read
 	const construction::ConstructionWorld*			  constructionWorld = nullptr;
 
 	geometry::nav::PatchableMesh detailMesh;

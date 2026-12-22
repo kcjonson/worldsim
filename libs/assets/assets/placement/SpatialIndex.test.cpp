@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <unordered_set>
+#include <utility>
 
 using namespace assets;
 
@@ -366,17 +367,32 @@ TEST(SpatialIndexTests, QueryBoxFindsWhatIsInside) {
 	EXPECT_TRUE(SpatialIndex().queryBox(at(-200.0F, -200.0F), {400.0F, 400.0F}).empty());
 }
 
+// Both versions move with every insert, remove, clear and copy; a template change moves version() alone.
 TEST(SpatialIndexTests, VersionChangesWithEveryEditAndCopy) {
 	SpatialIndex index;
-	const uint64_t empty = index.version();
+	const auto	 versions = [&index] {
+		  return std::pair{index.version(), index.membershipVersion()};
+	};
+	const auto movedBoth = [](std::pair<uint64_t, uint64_t> before, std::pair<uint64_t, uint64_t> after) {
+		return after.first != before.first && after.second != before.second;
+	};
+	const auto empty = versions();
 	index.insert(placed("Tree", 1.0F, 1.0F));
-	const uint64_t inserted = index.version();
-	EXPECT_NE(inserted, empty);
+	const auto inserted = versions();
+	EXPECT_TRUE(movedBoth(empty, inserted));
+
+	const ChunkOffset offset = placed("Tree", 1.0F, 1.0F).offset;
+	ASSERT_TRUE(index.setTemplateId(offset, "Tree", 7));
+	EXPECT_NE(index.version(), inserted.first) << "what draws it draws it again";
+	EXPECT_EQ(index.membershipVersion(), inserted.second) << "the same entities";
+
+	const auto templated = versions();
 	index.remove(at(1.0F, 1.0F), "Tree");
-	EXPECT_NE(index.version(), inserted);
+	EXPECT_TRUE(movedBoth(templated, versions()));
 	const SpatialIndex copy = index;
 	EXPECT_NE(copy.version(), index.version());
-	const uint64_t before = index.version();
+	EXPECT_NE(copy.membershipVersion(), index.membershipVersion());
+	const auto before = versions();
 	index.clear();
-	EXPECT_NE(index.version(), before);
+	EXPECT_TRUE(movedBoth(before, versions()));
 }
