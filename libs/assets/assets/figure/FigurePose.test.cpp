@@ -155,6 +155,37 @@ TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {
 	}
 }
 
+// Seated, every body in the ranges has his hips a thigh's thickness over the seat and both feet flat on the ground
+// under his knees: a short one's thighs slope down to it, and a long-legged one's knees rise.
+TEST_F(FigurePoseTest, EveryBodySitsWithHisHipsOnTheSeatAndHisFeetOnTheGround) {
+	const ClipDef&	  clip = *human->figure->clip("sit");
+	const FigurePins  pins{.restTop = 0.34F};
+	const BodyRanges& ranges = human->figure->body.ranges;
+	for (int corner = 0; corner < 16; ++corner) {
+		const auto	   end = [&](int bit, const BodyRange& range) { return (corner >> bit & 1) != 0 ? range.most() : range.least(); };
+		BodyParameters parameters = human->figure->body.base;
+		parameters.height = end(0, ranges.height);
+		parameters.legs = end(1, ranges.legs);
+		parameters.girth = end(2, ranges.girth);
+		parameters.hips = end(3, ranges.hips);
+		const FigureBody body = resolveBody(*human->figure, parameters);
+		for (const float turn : {0.0F, 2.2F}) {
+			const FigurePose sitting = poseFigure(*human->figure, body, clip, evaluateClip(*human->figure, clip, 0.3F, body.girth), pins, turn);
+			EXPECT_NEAR(sitting.honest[kRootJoint].z, 0.34F + body.value("thighTop") + 0.03F, 1.0e-4F) << "corner " << corner;
+			for (const size_t side : {kLeftSide, kRightSide}) {
+				const glm::vec3 knee = sitting.honest[limbJoint(kLeg, side, 1)];
+				const glm::vec3 ankle = sitting.honest[limbJoint(kLeg, side, 2)];
+				const glm::vec3 toe = sitting.honest[limbJoint(kLeg, side, 3)];
+				EXPECT_NEAR(std::min(ankle.z, toe.z), human->figure->skeleton.footClearance, 0.02F) << "corner " << corner;
+				EXPECT_LT(glm::distance(glm::vec2{knee}, glm::vec2{ankle}), 0.03F) << "a shin straight down, corner " << corner;
+			}
+			const float kneesApart = glm::distance(sitting.honest[limbJoint(kLeg, kLeftSide, 1)], sitting.honest[limbJoint(kLeg, kRightSide, 1)]);
+			const float hipsApart = glm::distance(sitting.honest[limbJoint(kLeg, kLeftSide, 0)], sitting.honest[limbJoint(kLeg, kRightSide, 0)]);
+			EXPECT_LT(kneesApart, hipsApart + 0.08F) << "knees about as far apart as the hips, corner " << corner;
+		}
+	}
+}
+
 TEST_F(FigurePoseTest, PinnedHandsRestOnTheSurface) {
 	const FigurePose working = pose("workAtSurface", 0.0F, 40.0F, {.handSurface = 0.9F});
 	for (const size_t side : {kLeftSide, kRightSide}) {

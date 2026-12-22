@@ -57,7 +57,7 @@ namespace {
 			Dressed			 dressed;
 			dressed.pose = poseFigure(figure, body, clip, evaluateClip(figure, clip, phase, body.girth), {}, 0.0F);
 			dressed.spans = figurePartSpans(figure.skeleton, dressed.pose);
-			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip.lying);
+			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip.lying || clip.seated);
 			dressed.garments = wearGarments({
 				.figure = figure,
 				.body = body,
@@ -66,7 +66,8 @@ namespace {
 				.pose = dressed.pose,
 				.spans = dressed.spans,
 				.pixelsPerMeter = density,
-				.lying = clip.lying,
+				.resting = clip.lying || clip.seated,
+				.seated = clip.seated,
 			});
 			return dressed;
 		}

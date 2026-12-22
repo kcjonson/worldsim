@@ -859,6 +859,34 @@ namespace assets {
 		}
 	}
 
+	void AssetRegistry::checkSeats() {
+		std::vector<const AssetDefinition*> posed;
+		std::vector<const AssetDefinition*> figures;
+		for (const auto& [name, def] : definitions) {
+			if (def.usePose.has_value() && !def.usePose->restTopMeters.has_value()) {
+				posed.push_back(&def);
+			}
+			if (def.figure != nullptr) {
+				figures.push_back(&def);
+			}
+		}
+		std::ranges::sort(posed, {}, &AssetDefinition::defName);
+		std::ranges::sort(figures, {}, &AssetDefinition::defName);
+		for (const AssetDefinition* def : posed) {
+			const std::string& motion = def->usePose->motion;
+			const auto		   sits = std::ranges::find_if(figures, [&](const AssetDefinition* creature) {
+				const ClipDef* clip = creature->figure->clip(motion);
+				return clip != nullptr && clip->seated;
+			});
+			if (sits != figures.end()) {
+				m_validationReport.add(
+					Severity::Error, def->defName, "usePose",
+					"<usePose> motion=\"" + motion + "\" seats " + (*sits)->defName + ", so it needs on, the part he sits on", ""
+				);
+			}
+		}
+	}
+
 	void AssetRegistry::setSharedScriptsPath(const std::filesystem::path& path) {
 		m_sharedScriptsPath = path;
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
@@ -1732,6 +1760,7 @@ namespace assets {
 
 		checkFigureReferences(definitions, m_validationReport);
 		checkCovers();
+		checkSeats();
 
 		// Validate on load so the game (at launch) and the Asset Manager share one
 		// report, after what loading itself found (a collision polygon the nav mesh can't take).

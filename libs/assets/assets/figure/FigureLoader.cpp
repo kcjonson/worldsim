@@ -736,7 +736,7 @@ namespace assets {
 			checkChildren(root, {"clip"}, problems);
 			for (const pugi::xml_node node : root.children("clip")) {
 				ClipDef clip;
-				checkAttributes(node, {"name", "period", "stride", "lying", "hands", "expression"}, problems);
+				checkAttributes(node, {"name", "period", "stride", "lying", "seated", "hands", "expression"}, problems);
 				checkChildren(node, {"drive"}, problems);
 				clip.name = text(node, "name", problems);
 				const std::string where = describe(node);
@@ -749,6 +749,10 @@ namespace assets {
 					problems.add(where + ": its 'period' or 'stride' is above 0");
 				}
 				clip.lying = flag(node, "lying", problems);
+				clip.seated = flag(node, "seated", problems);
+				if (clip.lying && clip.seated) {
+					problems.add(where + " is lying or seated, not both");
+				}
 				const std::string_view hands = node.attribute("hands").value();
 				if (!hands.empty() && hands != "pinned") {
 					problems.add(where + ": 'hands' is pinned (" + std::string(hands) + ")");
@@ -965,6 +969,11 @@ namespace assets {
 			const bool lies = std::ranges::any_of(figure.clips, [](const ClipDef& clip) { return clip.lying; });
 			if (lies && std::ranges::none_of(figure.body.named, [](const NamedBodyValue& value) { return value.name == "backDepth"; })) {
 				problems.add("a clip is lying, so the body names a value 'backDepth'");
+			}
+			// A seated figure rests on its thighs, at the height the body's thighTop gives.
+			const bool sits = std::ranges::any_of(figure.clips, [](const ClipDef& clip) { return clip.seated; });
+			if (sits && std::ranges::none_of(figure.body.named, [](const NamedBodyValue& value) { return value.name == "thighTop"; })) {
+				problems.add("a clip is seated, so the body names a value 'thighTop'");
 			}
 
 			problems.field = "skeleton";

@@ -12,6 +12,7 @@
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigureLoft.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/FigureSlices.h"
 
 #include <cedar/vector/Types.h>
 
@@ -37,6 +38,9 @@ namespace assets {
 		/// The cloth spread over a lying figure (section 5.16), in its own frame before its turn; null for none, and
 		/// not read for a clip that does not lie.
 		const CoverCloth* cloth = nullptr;
+		/// The item a seated figure sits in (section 5.9), which cuts its mesh into slices; null for none, and not read
+		/// for a clip that is not seated.
+		const FigureSeat* seat = nullptr;
 		/// The face; null for the clip's own, or `content` when the clip forces none.
 		const ExpressionDef* expression = nullptr;
 		/// An index into the figure's detailLevels (detailLevelFor).
@@ -53,6 +57,10 @@ namespace assets {
 		/// The convex polygons whose union is the figure's outline, rims included, in the mesh's frame, cut at the
 		/// reference level (referenceDetailLevel) whatever level the mesh is. Empty unless asked for.
 		std::vector<std::vector<glm::vec2>> outlineHulls;
+		/// A figure seated in an item: the mesh slice by slice, each a record of its own among the item's strips, and
+		/// the slice each outline hull is of. Empty for a figure drawn as one record.
+		std::vector<FigureSlice> slices;
+		std::vector<uint32_t>	 hullSlices;
 		/// The mesh paints outside the outline hulls: a cover's flat shapes round the figure. An outline drawn behind
 		/// such a mesh would be hidden by it.
 		bool paintsPastOutline = false;

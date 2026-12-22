@@ -81,11 +81,13 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_EQ(figure.skeleton.boneCount(), 8U);
 	EXPECT_EQ(figure.skeleton.boneIndex("forearm"), SkeletonDef::limbBone(1, 1));
 	EXPECT_EQ(figure.body.parts.size(), 8U);
-	for (const char* clip : {"stand", "walk", "work", "workAtSurface", "sleep"}) {
+	for (const char* clip : {"stand", "walk", "work", "workAtSurface", "sleep", "sit"}) {
 		EXPECT_NE(figure.clip(clip), nullptr) << clip;
 	}
 	EXPECT_GT(figure.clip("walk")->stride, 0.0F);
 	EXPECT_TRUE(figure.clip("sleep")->lying);
+	EXPECT_TRUE(figure.clip("sit")->seated);
+	EXPECT_FALSE(figure.clip("sit")->lying);
 	EXPECT_EQ(figure.clip("workAtSurface")->hands, ClipHands::Pinned);
 	EXPECT_NE(figure.face.expression("asleep"), nullptr);
 	EXPECT_FLOAT_EQ(figure.face.featureLod[static_cast<size_t>(FaceFeature::Iris)], 24.0F);
@@ -219,8 +221,8 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	ASSERT_TRUE(all->cover.has_value());
 	EXPECT_TRUE(all->cover->ridge && all->cover->nasal);
 	EXPECT_FALSE(all->cover->edgeLine);
-	EXPECT_FALSE(all->wornLying()) << "a pack is put by to lie down";
-	EXPECT_TRUE(garment(colors + "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>", report)->wornLying());
+	EXPECT_FALSE(all->wornResting()) << "a pack is put by to lie down";
+	EXPECT_TRUE(garment(colors + "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>", report)->wornResting());
 
 	for (const char* fault : {
 			 "<hang from=\"hips\" hem=\"2.5\" standOff=\"0.03\"/>",

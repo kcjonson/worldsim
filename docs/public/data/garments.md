@@ -80,7 +80,7 @@ A rounded cap on the joint a bone starts at, one a side on a limb's bone: a paul
 
 ### pack
 
-A box-like shape on the back, sat against whatever is worn under it. A garment with a pack is put by to lie down: a figure asleep wears none of it.
+A box-like shape on the back, sat against whatever is worn under it. A garment with a pack is put by to lie down or to sit: a figure asleep or seated wears none of it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|

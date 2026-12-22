@@ -72,11 +72,12 @@ namespace assets {
 		const FigurePose&			 pose;
 		std::span<const FigurePartSpan> spans; ///< figurePartSpans's
 		float						 pixelsPerMeter = 0.0F;
-		bool						 lying = false;
+		bool						 resting = false; ///< lying or seated
+		bool						 seated = false; ///< a hang past the knees lies over the lap and falls from them
 	};
 
 	/// The hangs, caps, and packs of an outfit on a posed figure, with those a level of `pixelsPerMeter` draws. A
-	/// garment that is not worn lying down gives none to a lying figure.
+	/// garment that is put by to rest (GarmentDef::wornResting) gives none to a figure lying or seated.
 	[[nodiscard]] FigureGarments wearGarments(const GarmentArgs& args);
 
 	/// The helmet an outfit puts on the head, the outermost when it has more than one; none for an outfit with none
