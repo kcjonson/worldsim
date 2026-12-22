@@ -145,7 +145,6 @@ namespace ecs::test {
 			useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}});
 			ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(testing::repoHuman(), "memory.xml"));
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodBehaviors_IdZeroReservation", 0);
 			assets::AssetRegistry::Get().registerSyntheticDefinition(std::string(kHumanDefinition), 0);
 			assets::AssetDefinition berry;
 			berry.defName = "Berry";
