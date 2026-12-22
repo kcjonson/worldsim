@@ -963,6 +963,7 @@ namespace assets {
 				.spans = spans,
 				.pixelsPerMeter = pixelsPerMeter,
 				.resting = args.clip.lying || args.clip.seated,
+				.seated = args.clip.seated,
 			});
 			for (size_t cap = 0; cap < garments.caps.size(); ++cap) {
 				parts[garments.caps[cap].part].caps.push_back(cap);

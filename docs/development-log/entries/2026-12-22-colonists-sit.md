@@ -14,7 +14,7 @@ The gap is what the drawing rests on. An item is cut into depth strips from its 
 
 ### The pose
 
-`clips.xml` has `sit` with `seated="true"`. `FigurePose.cpp` puts a seated root a thigh's thickness over what he rests on and solves each leg so its foot is on the ground (`seatedLeg`): a long leg keeps the clip's thigh and reaches its shin forward onto the heel, and a short one slopes its thigh down until the foot stands flat under the knee. The design had the shin tucked back under the seat, with a short body's feet in the air on a higher seat; on this chair the seat's own legs are where a tucked shin would go.
+`clips.xml` has `sit` with `seated="true"`. `FigurePose.cpp` puts a seated root a thigh's thickness over what he rests on and solves each leg so its foot is on the ground (`seatedLeg`): the foot stands flat under the knee for every body, so a short one's thigh slopes down and a long one's knee stands above his hips. A first version reached a long leg's shin forward onto the heel; facing the viewer that drew as a standing man with long legs, since ground distance toward the viewer draws at full length. The knees are hip width apart and the hands lie on the thighs. The design had the shin tucked back under the seat, with a short body's feet in the air on a higher seat; on this chair the seat's own legs are where a tucked shin would go.
 
 ### Slices
 
@@ -32,7 +32,7 @@ The `sittable` capability, the `comfort` fact, the `place_to_eat` query, the eat
 
 ## Known defects
 
-- A long coat's skirt hangs straight from a sitter's belt between his knees and does not lie over his thighs.
+- A long coat's skirt lies over a sitter's lap and falls from his knees (`FigureGarments.cpp`, a seated hang). On a lean sitter a sliver of trousers shows at the belt, and from behind a tall sitter's lap shows as a block above his head.
 - From the front a sitter covers nearly all of his chair.
 - Sitting down and getting up are instant, as every pose change is.
 - A chair's clearance strip keeps a table's body out of the space in front of it, so a chair cannot be pulled up to a table. No table exists yet; the rule for seats at a table is undecided.

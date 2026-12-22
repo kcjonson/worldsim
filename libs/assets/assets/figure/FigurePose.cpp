@@ -127,9 +127,9 @@ namespace assets {
 
 	namespace {
 
-		/// A seated leg (section 5.3): the clip's, with its foot brought to the ground from hips `rootHeight` up. Where
-		/// the clip's knee is too high for the shin to reach down from, the thigh slopes down until the foot stands
-		/// flat under the knee; where it is lower than the shin is long, the shin slants forward onto its heel.
+		/// A seated leg (section 5.3): the clip's spread, with the foot flat on the ground under the knee from hips
+		/// `rootHeight` up. The thigh takes the slope that puts the knee a shin above the ground: down to it for a
+		/// body whose shin is shorter than the seat is high, and up to it for one whose shin is longer.
 		LimbChannels seatedLeg(
 			const SkeletonDef& skeleton, const FigureBody& body, size_t limbIndex, LimbChannels leg, float leanDegrees, float rootHeight
 		) {
@@ -145,17 +145,12 @@ namespace assets {
 			const float shin = body.boneLengths[SkeletonDef::limbBone(limbIndex, 1)] / shinSpread;
 			const float sole = limb.bones[2].along / shinSpread;
 			const float hipHeight = rootHeight + limb.up * std::cos(lean);
-			// Angles from straight down, forward positive, in the world: a limb swings against the spine.
-			float		thighAngle = glm::radians(leg.swing) - lean;
-			float		shinAngle = 0.0F;
+			// The thigh's angle from straight down, forward positive, in the world: a limb swings against the spine,
+			// and the shin hangs straight down.
 			const float flatKnee = skeleton.footClearance + shin + sole;
-			if (hipHeight - thigh * std::cos(thighAngle) > flatKnee) {
-				thighAngle = std::min(thighAngle, std::acos(std::clamp((hipHeight - flatKnee) / thigh, -1.0F, 1.0F)));
-			} else {
-				shinAngle = std::acos(std::clamp((hipHeight - thigh * std::cos(thighAngle) - skeleton.footClearance) / shin, -1.0F, 1.0F));
-			}
+			const float thighAngle = std::acos(std::clamp((hipHeight - flatKnee) / thigh, -1.0F, 1.0F));
 			leg.swing = glm::degrees(thighAngle + lean);
-			leg.bend = leg.swing - glm::degrees(shinAngle + lean);
+			leg.bend = glm::degrees(thighAngle);
 			return leg;
 		}
 
@@ -313,11 +308,9 @@ namespace assets {
 			for (size_t limb = 0; limb < skeleton.limbs.size(); ++limb) {
 				const bool	arm = isArm(skeleton.limbs[limb]);
 				const float share = arm && pinned ? 1.0F : squeeze;
-				// A seated thigh lies along the seat, so its knee stays true and he stays on it.
-				const float first = !arm && clip.seated ? 1.0F : share;
 				for (const size_t side : {kLeftSide, kRightSide}) {
 					place(limbJoint(limb, side, 0), arm ? kSpineTopJoint : kRootJoint, 1.0F);
-					place(limbJoint(limb, side, 1), limbJoint(limb, side, 0), first);
+					place(limbJoint(limb, side, 1), limbJoint(limb, side, 0), share);
 					place(limbJoint(limb, side, 2), limbJoint(limb, side, 1), share);
 					place(limbJoint(limb, side, 3), limbJoint(limb, side, 2), skeleton.limbs[limb].bones[2].end == BoneEnd::Foot ? 1.0F : share);
 					if (arm && pinned) {

@@ -67,6 +67,7 @@ namespace {
 				.spans = dressed.spans,
 				.pixelsPerMeter = density,
 				.resting = clip.lying || clip.seated,
+				.seated = clip.seated,
 			});
 			return dressed;
 		}

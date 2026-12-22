@@ -73,6 +73,7 @@ namespace assets {
 		std::span<const FigurePartSpan> spans; ///< figurePartSpans's
 		float						 pixelsPerMeter = 0.0F;
 		bool						 resting = false; ///< lying or seated
+		bool						 seated = false; ///< a hang past the knees lies over the lap and falls from them
 	};
 
 	/// The hangs, caps, and packs of an outfit on a posed figure, with those a level of `pixelsPerMeter` draws. A

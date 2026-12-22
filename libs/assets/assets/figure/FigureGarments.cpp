@@ -101,8 +101,21 @@ namespace assets {
 			hang.limb = limb;
 			hang.coversSecond = def.hem > 1.0F;
 			hang.start = pose.joints[kRootJoint] + pose.up * kHangRise;
+			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
+			const std::array<LimbPoint, 2> knees = {limbAt(kLeftSide, 1.0F), limbAt(kRightSide, 1.0F)};
 			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, def.hem), limbAt(kRightSide, def.hem)};
-			hang.end = (hem[0].point + hem[1].point) / 2.0F;
+			// Over a seated lap a hang past the knees lies along the thighs and falls from the knees, whatever the
+			// shins do: its last ring stands before the knees, from their tops down to the hem.
+			const bool	draped = args.seated && hang.coversSecond;
+			const float kneeReach = std::max(knees[0].radius, knees[1].radius) + standOff;
+			const float fall = (def.hem - 1.0F) * firstLength;
+			if (draped) {
+				const glm::vec3 kneeMiddle = (knees[0].point + knees[1].point) / 2.0F;
+				const glm::vec3 hipMiddle = (hips[0].point + hips[1].point) / 2.0F;
+				hang.end = kneeMiddle + glm::normalize(kneeMiddle - hipMiddle) * kneeReach + glm::vec3{0.0F, 0.0F, (kneeReach - fall) / 2.0F};
+			} else {
+				hang.end = (hem[0].point + hem[1].point) / 2.0F;
+			}
 			const LoftSpec spec = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
 
 			// A ring that holds both sides' limbs at one level: half their spread along each axis, the limb's reach, and
@@ -127,14 +140,19 @@ namespace assets {
 			const float				 middleLengths = hang.coversSecond ? 1.0F : def.hem / 2.0F;
 			SectionKey				 middle = holding({limbAt(kLeftSide, middleLengths), limbAt(kRightSide, middleLengths)}, std::lerp(1.0F, def.flare, kMiddleFlareShare));
 			middle.at = std::clamp(middle.at, kMiddleInset, 1.0F - kMiddleInset);
-			SectionKey bottom = holding(hem, def.flare);
+			SectionKey bottom = holding(draped ? knees : hem, def.flare);
 			bottom.at = 1.0F;
 			bottom.forward = 0.0F;
-			hang.keys = {
-				{.at = 0.0F, .width = root.width + standOff, .depth = root.depth + standOff, .forward = root.forward / 2.0F},
-				middle,
-				bottom,
-			};
+			if (draped) {
+				bottom.depth = std::max(bottom.depth, def.flare * (kneeReach + fall) / 2.0F);
+			}
+			// The top ring holds the thighs where they leave the hips, which a seated figure's stand before his trunk.
+			SectionKey top = holding(hips, 1.0F);
+			top.at = 0.0F;
+			top.width = std::max(top.width, root.width + standOff);
+			top.depth = std::max(top.depth, root.depth + standOff);
+			top.forward += root.forward / 2.0F;
+			hang.keys = {top, middle, bottom};
 			const glm::vec3 middlePoint = spec.start + spec.along * (middle.at * spec.length) + spec.front * middle.forward;
 			hang.proxies = {
 				{hang.start, 0.8F * hang.keys.front().width},

@@ -155,8 +155,8 @@ TEST_F(FigurePoseTest, EveryBodyLeansUntilItsPinnedHandsReachTheSurface) {
 	}
 }
 
-// Seated, every body in the ranges has his hips a thigh's thickness over the seat and both feet on the ground: a
-// short one's thighs slope down to it, and a long-legged one's shins reach forward.
+// Seated, every body in the ranges has his hips a thigh's thickness over the seat and both feet flat on the ground
+// under his knees: a short one's thighs slope down to it, and a long-legged one's knees rise.
 TEST_F(FigurePoseTest, EveryBodySitsWithHisHipsOnTheSeatAndHisFeetOnTheGround) {
 	const ClipDef&	  clip = *human->figure->clip("sit");
 	const FigurePins  pins{.restTop = 0.34F};
@@ -177,10 +177,11 @@ TEST_F(FigurePoseTest, EveryBodySitsWithHisHipsOnTheSeatAndHisFeetOnTheGround) {
 				const glm::vec3 ankle = sitting.honest[limbJoint(kLeg, side, 2)];
 				const glm::vec3 toe = sitting.honest[limbJoint(kLeg, side, 3)];
 				EXPECT_NEAR(std::min(ankle.z, toe.z), human->figure->skeleton.footClearance, 0.02F) << "corner " << corner;
-				EXPECT_LT(knee.z, sitting.honest[kRootJoint].z + 0.02F) << "a knee no higher than the hips, corner " << corner;
-				// The knee is drawn where it is: a seated thigh is not shortened toward the body.
-				EXPECT_NEAR(glm::distance(sitting.joints[limbJoint(kLeg, side, 1)], knee), 0.0F, 1.0e-5F);
+				EXPECT_LT(glm::distance(glm::vec2{knee}, glm::vec2{ankle}), 0.03F) << "a shin straight down, corner " << corner;
 			}
+			const float kneesApart = glm::distance(sitting.honest[limbJoint(kLeg, kLeftSide, 1)], sitting.honest[limbJoint(kLeg, kRightSide, 1)]);
+			const float hipsApart = glm::distance(sitting.honest[limbJoint(kLeg, kLeftSide, 0)], sitting.honest[limbJoint(kLeg, kRightSide, 0)]);
+			EXPECT_LT(kneesApart, hipsApart + 0.08F) << "knees about as far apart as the hips, corner " << corner;
 		}
 	}
 }
