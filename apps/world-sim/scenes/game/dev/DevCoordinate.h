@@ -1,13 +1,14 @@
 #pragma once
 
-// A dev coordinate: an anchor plus an offset in metres east and south of it (world-coordinates.md section 10).
+// A dev coordinate: an anchor plus an offset in metres east and south of it, with north up at the anchor on every sheet
+// (world-coordinates.md section 10).
 //
 //     12,8                       12 m east and 8 m south of the landing
 //     12,8@chunk:main,3,-2       from the north-west corner of chunk (3,-2) on the main sheet
 //     0,5@entity:42              5 m south of entity 42
 //     entity:42                  the entity itself; an anchor alone has no offset
 //     landing                    the landing point
-//     latlon:<latitude>,<longitude>  parses, and is refused until the grid maps latitude and longitude
+//     latlon:59.5,-120           that latitude and longitude, in degrees
 //
 // A list (pts=) is coordinates separated by ';'. Offsets parse and print as doubles. The landing is the game's landing
 // point on the planet's main sheet.
@@ -78,8 +79,10 @@ namespace world_sim {
 		std::string					   error;
 	};
 
-	/// The point a coordinate names on the active grid. Refused: a chunk not on the grid, an entity with no place,
-	/// latitude and longitude (until the grid maps them), and an offset that leaves the sheet.
+	/// The point a coordinate names on the active grid. Refused: a chunk not on the grid, an entity with no place, an
+	/// offset longer than a frame reaches that crosses a join line, and a place on a cap, since nothing may stand on one
+	/// until the line opens (world-coordinates.md section 13, step 19t). An anchor on a cap is good for an offset that
+	/// comes back over the line.
 	DevPoint resolveDevCoordinate(const DevCoordinate& coordinate, const EntityPlace& entityPlace);
 	DevPoint parseDevPoint(std::string_view text, const EntityPlace& entityPlace);
 	/// Every coordinate of a ';' list, in order; empty items are skipped, and any item that is not a coordinate

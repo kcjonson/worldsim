@@ -5,7 +5,9 @@
 #include <ecs/World.h>
 #include <ecs/components/Location.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/planet/PlanetLocator.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cctype>
 #include <cerrno>
@@ -233,10 +235,9 @@ namespace world_sim {
 				anchor = world::WorldPoint(coordinate.anchor.chunk, glm::dvec2(0.0));
 				break;
 			case DevAnchor::Kind::LatLon:
-				return {
-					.error = devCoordinateText({.anchor = coordinate.anchor}) +
-							 ": the world's grid does not map latitude and longitude to places yet; anchor on the landing, a chunk, or an entity"
-				};
+				// The sheets are laid by their width, so where a place is on them is the same whatever radius it is read at.
+				anchor = world::pointAt(grid, 1.0, {.latDeg = coordinate.anchor.latitude, .lonDeg = coordinate.anchor.longitude});
+				break;
 			case DevAnchor::Kind::Entity: {
 				const std::optional<world::WorldPoint> place =
 					entityPlace ? entityPlace(coordinate.anchor.entity) : std::optional<world::WorldPoint>{};
@@ -247,10 +248,18 @@ namespace world_sim {
 				break;
 			}
 		}
-		if (grid.leaves(anchor, coordinate.offsetMeters)) {
-			return {.error = devCoordinateText(coordinate) + " is past the edge of its sheet"};
+		const glm::dvec2 offset = grid.northUpTurn(anchor).applied(coordinate.offsetMeters);
+		const double	 reachMeters = static_cast<double>(grid.homeReachNanometers()) * 1e-9;
+		if (grid.leaves(anchor, offset) && std::max(std::abs(offset.x), std::abs(offset.y)) > reachMeters) {
+			return {.error = devCoordinateText(coordinate) + " crosses a join line too far from its anchor to be measured"};
 		}
-		return {.point = anchor + coordinate.offsetMeters};
+		const world::WorldPoint point = grid.step(anchor, offset).point;
+		if (point.sheet() != world::Sheet::Main) {
+			return {
+				.error = devCoordinateText(coordinate) + " is past the edge of the main sheet, on a polar cap, where nothing can stand yet"
+			};
+		}
+		return {.point = point};
 	}
 
 	DevPoint parseDevPoint(std::string_view text, const EntityPlace& entityPlace) {

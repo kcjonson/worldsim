@@ -3,6 +3,8 @@
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/planet/PlanetLocator.h>
+#include <worldgen/data/PhysicalConstants.h>
 
 #include <gtest/gtest.h>
 
@@ -92,7 +94,7 @@ TEST(DevCoordinate, AChunkAnchorIsItsNorthWestCorner) {
 	const world::WorldPoint point = resolved("1.5,2@chunk:main,3,-2");
 	EXPECT_EQ(point.chunk(), world::ChunkCoordinate(world::Sheet::Main, 3, -2));
 	EXPECT_EQ(point.metersInChunk(), glm::dvec2(1.5, 2.0));
-	EXPECT_NE(refusal("chunk:north,0,0").find("not a chunk of the world's grid"), std::string::npos);
+	EXPECT_NE(refusal("chunk:main,3,-20000").find("not a chunk of the world's grid"), std::string::npos);
 }
 
 TEST(DevCoordinate, AnEntityAnchorIsWhereTheEntityIs) {
@@ -106,9 +108,37 @@ TEST(DevCoordinate, AnEntityAnchorIsWhereTheEntityIs) {
 	EXPECT_FALSE(refusal("entity:7").empty()) << "no entities to anchor to";
 }
 
-// The grid cannot map latitude and longitude to a place until the planet's sheet (world-coordinates.md step 17).
-TEST(DevCoordinate, LatitudeAndLongitudeAreRefusedUntilTheGridMapsThem) {
-	EXPECT_NE(refusal("latlon:10,20").find("latitude and longitude"), std::string::npos);
+// Offsets run east and south on the ground wherever the anchor is; a place on a cap is refused until the line opens
+// (world-coordinates.md section 13, step 19t).
+TEST(DevCoordinate, ALatitudeAndLongitudeAnchorsWithNorthUp) {
+	const world::WorldGrid::Scope grid{world::test::earthSheet()};
+	const world::WorldGrid&		  sheets = world::WorldGrid::active();
+	const world::PlanetLocator	  locator(sheets.sheetMapping(worldgen::kEarthRadiusMeters));
+	const auto					  expectAt = [&](std::string_view text, double latitude, double longitude) {
+		   const worldgen::LatLon place = locator.latLonAt(resolved(text));
+		   EXPECT_NEAR(place.latDeg, latitude, 1e-5) << text;
+		   EXPECT_NEAR(place.lonDeg, longitude, 1e-5) << text;
+	};
+	expectAt("latlon:-41.5,174.75", -41.5, 174.75);
+	EXPECT_EQ(world::offsetExact(resolved("latlon:10,20"), resolved("3,4@latlon:10,20")), glm::dvec2(3.0, 4.0));
+	// 2,000 m at the line's scale of 1.41 is 0.012718 degrees of latitude and 0.025431 of longitude.
+	for (const double longitude : {-120.0, 0.0, 37.0, 90.0}) {
+		const std::string at = std::to_string(longitude);
+		expectAt("0,2000@latlon:60.005," + at, 60.005 - 0.012718, longitude);
+		expectAt("2000,2000@latlon:60.005," + at, 60.005 - 0.012718, longitude + 0.025431);
+		expectAt("0,-2000@latlon:-60.005," + at, -60.005 + 0.012718, longitude);
+	}
+	for (const char* text :
+		 {"latlon:90,0",
+		  "latlon:-75,20",
+		  "0,-2000@latlon:59.995,37",
+		  "0,2000@latlon:-59.995,37",
+		  "chunk:north,0,0",
+		  "5,5@chunk:south,-1,3"}) {
+		EXPECT_NE(refusal(text).find("on a polar cap"), std::string::npos) << text;
+	}
+	EXPECT_NE(refusal("0,600000@latlon:61,0").find("too far"), std::string::npos);
+	EXPECT_NE(refusal("chunk:north,9000,0").find("not a chunk of the world's grid"), std::string::npos);
 }
 
 TEST(DevCoordinate, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
