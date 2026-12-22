@@ -106,6 +106,7 @@ namespace world_sim {
 		float				 prevMood = 0.0F;
 		MoodBreakdown		 prevMoodBreakdown;
 		std::string			 prevGearSig;
+		GearPerson			 prevPerson;
 		size_t				 prevMemoryCount = 0;
 		// The bio "Current:" line is derived from the chain, state, navState, and labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.

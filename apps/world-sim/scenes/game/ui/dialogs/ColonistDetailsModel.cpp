@@ -8,6 +8,8 @@
 #include <assets/MoodConfig.h>
 #include <cassert>
 #include <format>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
@@ -114,6 +116,7 @@ namespace world_sim {
 			prevMood = needsData.mood;
 			prevMoodBreakdown = needsData.moodBreakdown;
 			prevGearSig = std::move(gearSig);
+			prevPerson = gearData.person;
 			prevMemoryCount = memoryData.totalKnown;
 			prevBioTask = bioData.currentTask;
 			prevTendencies = bioData.tendencies;
@@ -139,7 +142,7 @@ namespace world_sim {
 		}
 
 		// Check carried gear
-		if (gearSig != prevGearSig) {
+		if (gearSig != prevGearSig || gearData.person != prevPerson) {
 			valuesChanged = true;
 		}
 
@@ -173,6 +176,7 @@ namespace world_sim {
 		prevMood = needsData.mood;
 		prevMoodBreakdown = needsData.moodBreakdown;
 		prevGearSig = std::move(gearSig);
+		prevPerson = gearData.person;
 		prevMemoryCount = memoryData.totalKnown;
 		prevBioTask = bioData.currentTask;
 		prevTendencies = bioData.tendencies;
@@ -306,7 +310,14 @@ namespace world_sim {
 	void ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
 		gearData = GearData{};
 		const auto& registry = assets::AssetRegistry::Get();
+		if (const auto* appearance = world.getComponent<ecs::Appearance>(colonistId)) {
+			gearData.person.defName = appearance->defName;
+		}
+		if (const auto* body = world.getComponent<ecs::Body>(colonistId)) {
+			gearData.person.body = *body;
+		}
 		if (const auto* worn = world.getComponent<ecs::Worn>(colonistId)) {
+			gearData.person.worn = *worn;
 			for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
 				gearData.worn.push_back(registry.labelOf(garment.defName));
 			}

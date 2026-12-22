@@ -1,16 +1,22 @@
 #include "GearTabView.h"
 #include "TabStyles.h"
 
-#include <cedar/primitives/Primitives.h>
+#include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
+#include <world/rendering/FigureKey.h>
+#include <world/rendering/FigureStage.h>
+#include <world/rendering/ItemViewDrawing.h>
+
 #include <sitka/Context.h>
 #include <sitka/shapes/Icon.h>
 #include <sitka/shapes/Rectangle.h>
 #include <sitka/shapes/Text.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <format>
-#include <span>
+#include <optional>
 #include <string>
 
 namespace world_sim {
@@ -24,9 +30,8 @@ namespace world_sim {
 		constexpr float kPlusIcon = 12.0F;
 		constexpr float kQtyColumn = 44.0F;
 		constexpr float kKgColumn = 64.0F;
-		// The prototype's figure is a 64x150 viewBox, drawn 1.5x.
-		constexpr float kFigureWidth = 96.0F;
-		constexpr float kFigureHeight = 225.0F;
+		constexpr float kFigureWidth = 150.0F;
+		constexpr float kFigureHeight = 190.0F;
 		constexpr float kEmptyWash = 0.4F; // an empty slot's inset fill
 		constexpr float kLoadWarn = 0.85F; // past this share of capacity, a meter turns to warning
 
@@ -299,75 +304,72 @@ namespace world_sim {
 		sitka::Ref<sitka::Icon> plus;
 	};
 
-	namespace {
-
-		// The body silhouette between the worn slots, traced from the prototype's 64x150 SVG figure.
-		// Triangles: there is no component for an arbitrary polygon.
-		class GearBodyFigure : public sitka::Component {
-		  public:
-			struct Args {
-				UI_COMMON_ARGS
-			};
-
-			[[nodiscard]] const char* typeName() const override { return "GearBodyFigure"; }
-
-		  protected:
-			void onMount() override { setSize({kFigureWidth, kFigureHeight}); }
-
-			void render() override {
-				const float				scale = size.y / 150.0F;
-				const cedar::Vec2	origin{(size.x - 64.0F * scale) * 0.5F, 0.0F};
-				const cedar::Color fill = faded(getContext()->getTheme().get(tokens::color::textFaint), opacity());
-
-				cedar::Primitives::drawCircle(
-					{.center = origin + cedar::Vec2{32.0F, 18.0F} * scale,
-					 .radius = 11.0F * scale,
-					 .style = {.fill = fill},
-					 .key = drawKey()}
-				);
-
-				static constexpr cedar::Vec2 kTorso[8] = {
-					{21, 30}, {43, 30}, {47, 44}, {42, 47}, {42, 78}, {22, 78}, {22, 47}, {17, 44}
-				};
-				static constexpr uint16_t kTorsoIndices[18] = {0, 1, 2, 0, 2, 3, 0, 3, 6, 0, 6, 7, 6, 3, 4, 6, 4, 5};
-				polygon(kTorso, kTorsoIndices, origin, scale, fill);
-
-				static constexpr cedar::Vec2 kArmLeft[4] = {{19, 31}, {9, 64}, {14, 67}, {23, 42}};
-				static constexpr cedar::Vec2 kArmRight[4] = {{45, 31}, {55, 64}, {50, 67}, {41, 42}};
-				static constexpr uint16_t		  kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
-				polygon(kArmLeft, kQuadIndices, origin, scale, fill);
-				polygon(kArmRight, kQuadIndices, origin, scale, fill);
-
-				static constexpr cedar::Vec2 kLegLeft[6] = {{24, 78}, {31, 78}, {31, 120}, {29, 146}, {23, 146}, {25, 118}};
-				static constexpr cedar::Vec2 kLegRight[6] = {{40, 78}, {33, 78}, {33, 120}, {35, 146}, {41, 146}, {39, 118}};
-				static constexpr uint16_t		  kLegIndices[12] = {0, 1, 2, 0, 2, 5, 5, 2, 3, 5, 3, 4};
-				polygon(kLegLeft, kLegIndices, origin, scale, fill);
-				polygon(kLegRight, kLegIndices, origin, scale, fill);
-			}
-
-		  private:
-			// A shape from the figure's viewBox, `scale` px a unit from `origin` in the box; at most 8 points.
-			void polygon(
-				std::span<const cedar::Vec2> shape,
-				std::span<const uint16_t>		  indices,
-				cedar::Vec2				  origin,
-				float							  scale,
-				cedar::Color				  color
-			) const {
-				std::array<cedar::Vec2, 8> vertices{};
-				for (size_t i = 0; i < shape.size(); ++i) {
-					vertices[i] = origin + shape[i] * scale;
-				}
-				cedar::Primitives::drawTriangles({
-					.vertices = vertices.data(),
-					.indices = indices.data(),
-					.vertexCount = shape.size(),
-					.indexCount = indices.size(),
-					.color = color,
-					.key = drawKey(),
-				});
-			}
+	// The colonist, standing and facing the viewer in what he wears, by the mesh the world draws him with. One scale for
+	// every colonist, so a tall one is taller here too. Built when he or the loaded definitions change.
+	class GearFigure : public sitka::Component {
+	  public:
+		struct Args {
+			UI_COMMON_ARGS
 		};
+
+		[[nodiscard]] const char* typeName() const override { return "GearFigure"; }
+
+		void show(const GearPerson& value) {
+			if (value != person) {
+				person = value;
+				shown.reset();
+			}
+		}
+
+	  protected:
+		void onMount() override { setSize({kFigureWidth, kFigureHeight}); }
+
+		void render() override {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			if (!shown.has_value() || generation != registry.generation()) {
+				build(registry);
+			}
+			if (shown->pieces.empty()) {
+				return;
+			}
+			const glm::vec2 extent = box.high - box.low;
+			const glm::vec2 middle = (box.high + box.low) / 2.0F;
+			const float		scale = std::min(size.x / extent.x, size.y / extent.y);
+			const worldview::ItemScreenFrame frame{
+				.pivot = {size.x * 0.5F - middle.x * scale, size.y * 0.5F - middle.y * scale}, .pixelsPerMeter = scale
+			};
+			const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
+			for (const cedar::TessellatedMesh& piece : shown->pieces) {
+				worldview::drawItemView(piece, frame, look, {.opacity = opacity(), .key = drawKey()});
+			}
+		}
+
+	  private:
+		void build(const assets::AssetRegistry& registry) {
+			shown.emplace();
+			const assets::AssetDefinition* def = registry.getDefinition(person.defName);
+			if (def == nullptr || def->figure == nullptr) {
+				return;
+			}
+			if (generation != registry.generation() || boxDef != person.defName) {
+				box = worldview::stageBox(*def, std::string(assets::kStandClip), std::string(), 1);
+				boxDef = person.defName;
+				generation = registry.generation();
+			}
+			const assets::FigureLook look = worldview::personLook(
+				*def, person.body.has_value() ? &*person.body : nullptr, person.worn.has_value() ? &*person.worn : nullptr
+			);
+			shown = worldview::FigureStager{}.build(worldview::stageFigure(*def->figure, worldview::openingPicks(*def->figure), 0.0F, 0), look);
+		}
+
+		GearPerson							   person;
+		std::optional<worldview::StagedFigure> shown;
+		worldview::StageBox					   box;
+		std::string							   boxDef;		   ///< the figure def `box` is of
+		std::optional<uint64_t>				   generation; ///< the registry's when `box` and `shown` were built
+	};
+
+	namespace {
 
 		sitka::Ref<sitka::Component> column(sitka::Component& parent, float gap, float grow = 0.0F) {
 			return parent.addChild<sitka::Component>({
@@ -417,7 +419,7 @@ namespace world_sim {
 		wornEmptyRow = worn.addChild<GearTextRow>(
 			{.left = "Nothing worn", .leftStyle = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint})}
 		);
-		sitka::Ref<sitka::Component> figure = paperdoll.addChild<sitka::Component>({
+		sitka::Ref<sitka::Component> figureColumn = paperdoll.addChild<sitka::Component>({
 			.size = {kFigureWidth, sitka::kAuto},
 			.layout = {
 				.display = sitka::Display::Flex,
@@ -426,7 +428,7 @@ namespace world_sim {
 				.justifyContent = sitka::JustifyContent::Center,
 			},
 		});
-		figure.addChild<GearBodyFigure>({});
+		figure = figureColumn.addChild<GearFigure>({.id = "gear_figure"});
 		sitka::Ref<sitka::Component> carried = column(*paperdoll.get(), slotGap, 1.0F);
 		carried.addChild<GearSlotBox>({.label = "Back"});
 		carried.addChild<GearSlotBox>({.label = "Belt"});
@@ -468,6 +470,8 @@ namespace world_sim {
 		if (totalMeter.get() == nullptr) {
 			return;
 		}
+
+		figure.get()->show(gear.person);
 
 		for (size_t i = 0; i < kWornRowPool; ++i) {
 			GearTextRow& row = *wornRows[i].get();
