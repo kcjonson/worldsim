@@ -97,8 +97,10 @@ namespace assets {
 		/// resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's are and
 		/// their outlines are the width every item's are. It has layouts, views, and a silhouette as any parts template
 		/// has; its def is a copy the registry keeps, named `<defName>@<scalePermille>`, with no areas and no use pose.
-		/// At 1000 it is the def's own template. Built on first ask and kept until the definitions are cleared. 0 for a
-		/// def that is not parts, or whose parts do not resolve at that size (logged). Main thread only.
+		/// At 1000 it is the def's own template (templateId's, with its own 0 and log). Built on first ask and kept
+		/// until the definitions are cleared. 0, logged the first time and kept, for a def that is unknown or not parts,
+		/// a size of 0, or parts that do not resolve at that size; 0, not logged and not kept, while no view config is
+		/// loaded. Main thread only.
 		uint32_t scaledPartsTemplate(const std::string& defName, uint32_t scalePermille);
 
 		/// The kind of mark a template is drawn with; empty for an unmarked one, 0, or an id not handed out.
@@ -153,8 +155,9 @@ namespace assets {
 		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
-		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so a layout
-		/// stays exactly while an item stands at its template and turn.
+		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so an item's
+		/// layout stays exactly while it stands at its template and turn. A carried crate's and its item's stay longer:
+		/// FigureDrawing asks again each frame for the turns one was drawn at lately.
 		void releaseUnaskedLayouts();
 
 		/// How many strip layouts were worked out since the registry was made: each first ask of a template at a turn,

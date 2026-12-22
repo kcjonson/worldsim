@@ -122,6 +122,24 @@ TEST_F(PackagedLayoutTest, EveryCratedItemIsItsOwnPartsFittedInsideTheCrate) {
 	EXPECT_EQ(none.itemTemplate, 0U);
 }
 
+// The load readies the crate: with the shipped crate nothing is wrong and every placed item's template on it is made,
+// and a registry with no crate def is an error and draws nothing packaged.
+TEST_F(PackagedLayoutTest, TheLoadChecksTheCrateAndMakesEveryPlacedItemsTemplateOnIt) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	EXPECT_TRUE(readyCratedItems().empty());
+	for (const char* name : {"Shelf", "Workbench", "StrawBed"}) {
+		const uint32_t made = registry.stripLayoutsMade();
+		EXPECT_NE(cratedItem(name).itemTemplate, 0U) << name;
+		EXPECT_NE(registry.templateRecord(cratedItem(name).itemTemplate).def, registry.getDefinition(name)) << name << " is drawn smaller";
+		EXPECT_EQ(registry.stripLayoutsMade(), made);
+	}
+	registry.clear();
+	const std::vector<std::string> problems = readyCratedItems();
+	ASSERT_EQ(problems.size(), 1U);
+	EXPECT_NE(problems.front().find(kCrateDefName), std::string::npos);
+	EXPECT_EQ(cratedItem("Chair").crateTemplate, 0U);
+}
+
 // The records of a crated item at a turn are the strips of the crate's layout and of the item's, in the order they are
 // drawn: the deck under everything, the item, and after it whatever of the crate is nearer the viewer. Each is keyed
 // where it stands, and a point on the item or the deck is on the thing while one beside it is not.

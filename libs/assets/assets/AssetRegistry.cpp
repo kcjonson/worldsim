@@ -2157,13 +2157,19 @@ namespace assets {
 		if (scalePermille == 1000) {
 			return templateId(defName, {});
 		}
+		// With no view config there is nothing to resolve under yet: not a failure of the def, so it is not kept.
+		if (!GameViewConfig::Get().loaded()) {
+			return 0;
+		}
 		const std::string name = defName + "@" + std::to_string(scalePermille);
 		auto			  found = scaledPartsDefs.find(name);
 		if (found == scaledPartsDefs.end()) {
 			std::unique_ptr<AssetDefinition> scaled;
 			const AssetDefinition*			 def = getDefinition(defName);
 			const auto						 source = partsSources.find(defName);
-			if (def != nullptr && def->parts != nullptr && source != partsSources.end() && scalePermille > 0 && GameViewConfig::Get().loaded()) {
+			if (def == nullptr || def->parts == nullptr || source == partsSources.end() || scalePermille == 0) {
+				LOG_ERROR(Engine, "%s has no template: %s", name.c_str(), scalePermille == 0 ? "no size" : "it is not a parts def");
+			} else {
 				const float	  scale = static_cast<float>(scalePermille) / 1000.0F;
 				PartsAuthored authored = source->second.authored;
 				for (AuthoredPart& part : authored.parts) {
@@ -2178,6 +2184,7 @@ namespace assets {
 					placement.y *= scale;
 				}
 				authored.useAreas.reset();
+				authored.drawnOnly = true;
 				authored.clearance.reset();
 				authored.usePose.reset();
 				ValidationReport report;

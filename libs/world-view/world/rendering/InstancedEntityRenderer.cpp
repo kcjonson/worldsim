@@ -348,8 +348,9 @@ namespace worldview {
 		lastLevelStats.residentLevels = resident;
 		lastLevelStats.residentBytes = bytes;
 
-		// A reference view stays while an installed item or a pending install stands at its template and turn: the
-		// registry keeps that layout exactly as long (AssetRegistry::releaseUnaskedLayouts).
+		// A reference view stays while the registry keeps its layout (AssetRegistry::releaseUnaskedLayouts): while an
+		// installed item or a pending install stands at its template and turn, and for the turns a carried crate was
+		// drawn at lately (FigureDrawing).
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const uint32_t slot : itemViews.releaseUnwanted(frameIndex, kEvictAfterFrames, [&](uint32_t templateId, uint32_t turnQuanta) {
 				 return registry.keepsStripLayout(templateId, turnQuanta);

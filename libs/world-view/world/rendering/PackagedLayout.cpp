@@ -3,6 +3,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
 #include <assets/TurnQuanta.h>
+#include <cedar/utils/Log.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 
@@ -28,25 +29,44 @@ namespace worldview {
 			[[nodiscard]] bool empty() const { return low.x >= high.x || low.y >= high.y; }
 		};
 
+		/// The ground the crate def covers: all its footprints.
+		Box crateGround(const assets::AssetDefinition& crate) {
+			Box ground;
+			for (const std::vector<glm::vec2>& footprint : crate.parts->placedFootprints) {
+				ground.take(footprint);
+			}
+			return ground;
+		}
+
+		/// What is wrong with the crate def, empty for nothing: what readyCratedItems reports at load.
+		std::string crateProblem() {
+			assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
+			const assets::AssetDefinition* crate = registry.getDefinition(kCrateDefName);
+			if (crate == nullptr) {
+				return std::string("no def named ") + kCrateDefName + ", which every packaged thing is drawn on";
+			}
+			if (crate->parts == nullptr || registry.templateId(kCrateDefName, {}) == 0) {
+				return std::string(kCrateDefName) + " is not a parts def with a template, so nothing packaged can be drawn";
+			}
+			if (crateGround(*crate).empty()) {
+				return std::string(kCrateDefName) + " has no footprint, so nothing can stand on it";
+			}
+			return {};
+		}
+
 		CratedItem lookUp(const std::string& itemDefName) {
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			CratedItem			   crated;
+			// A crate that cannot be drawn is the load's error (readyCratedItems).
+			if (!crateProblem().empty()) {
+				return {};
+			}
+			CratedItem crated;
 			crated.crateTemplate = registry.templateId(kCrateDefName, {});
 			const assets::AssetDefinition* crate = registry.getDefinition(kCrateDefName);
-			if (crated.crateTemplate == 0 || crate == nullptr || crate->parts == nullptr) {
-				return {};
-			}
 			// The crate's ground is all its footprints; the room on it is what its parts with height (its posts)
 			// leave between them.
-			Box ground;
-			Box room;
-			for (size_t placement = 0; placement < crate->parts->placements.size(); ++placement) {
-				ground.take(crate->parts->placedFootprints[placement]);
-			}
-			if (ground.empty()) {
-				return {};
-			}
-			room = {.low = ground.low, .high = ground.high};
+			const Box ground = crateGround(*crate);
+			Box		  room{.low = ground.low, .high = ground.high};
 			const glm::vec2 middle = (ground.low + ground.high) / 2.0F;
 			for (size_t placement = 0; placement < crate->parts->placements.size(); ++placement) {
 				if (crate->parts->parts[crate->parts->placements[placement].part].flat()) {
@@ -66,6 +86,10 @@ namespace worldview {
 
 			const assets::AssetDefinition* item = registry.getDefinition(itemDefName);
 			if (item == nullptr || item->parts == nullptr) {
+				LOG_WARNING(
+					Engine, "The packaged '%s' %s: it is drawn as a crate with nothing on it", itemDefName.c_str(),
+					item == nullptr ? "has no def" : "is not a parts def"
+				);
 				return crated;
 			}
 			Box stands;
@@ -105,6 +129,25 @@ namespace worldview {
 			}
 		}
 		return static_cast<uint32_t>(std::floor(scale * 1000.0F));
+	}
+
+	std::vector<std::string> readyCratedItems() {
+		std::vector<std::string> problems;
+		if (std::string problem = crateProblem(); !problem.empty()) {
+			LOG_ERROR(Engine, "%s", problem.c_str());
+			problems.push_back(std::move(problem));
+			return problems;
+		}
+		assets::AssetRegistry&	 registry = assets::AssetRegistry::Get();
+		std::vector<std::string> names = registry.getDefinitionNames();
+		std::ranges::sort(names);
+		for (const std::string& name : names) {
+			const assets::AssetDefinition* def = registry.getDefinition(name);
+			if (def != nullptr && def->parts != nullptr && def->isPlacedItem()) {
+				(void)cratedItem(name);
+			}
+		}
+		return problems;
 	}
 
 	const CratedItem& cratedItem(const std::string& itemDefName) {

@@ -623,9 +623,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
-		if (!isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
+		// A packaged thing is picked by what it is drawn as, its item on the crate or a bare crate, whatever its own def is.
+		if (packaging == nullptr && !isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
 			// Piles are picked below, movers are not things on the ground, and the renderer draws only what has a Rotation.
-			if (packaging != nullptr || ecsWorld->hasComponent<ecs::ResourceStack>(entity) || ecs::isColonyMember(*ecsWorld, entity) ||
+			if (ecsWorld->hasComponent<ecs::ResourceStack>(entity) || ecs::isColonyMember(*ecsWorld, entity) ||
 				ecsWorld->hasComponent<ecs::AgentRadius>(entity) || !ecsWorld->hasComponent<ecs::Rotation>(entity)) {
 				continue;
 			}

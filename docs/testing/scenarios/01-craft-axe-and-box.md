@@ -1,7 +1,7 @@
 # Scenario 01: Craft axe and storage container
 
 **Status:** ready  
-**Last verified:** 2026-11-30, steps 1 to 4 and 6 to 16
+**Last verified:** 2026-11-30, steps 1 to 4, 6, 7, and 11 to 16; 2026-12-22, steps 8 to 10 as rewritten, on a Storage Box packaged by the dev `package` verb and not one crafted in steps 1 to 7
 
 Verifies the full gather-and-craft loop: a colonist harvests raw materials from nearby world
 entities (no freebies) and produces both a `Recipe_AxePrimitive` and a `StorageBox` at a

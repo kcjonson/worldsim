@@ -395,6 +395,23 @@ TEST_F(SelectionPartsTest, OfTwoOverlappingItemsTheOneDrawnInFrontIsPicked) {
 	EXPECT_GT(nearerTheBack, 0U) << "some of those clicks are nearer the box behind";
 }
 
+// A packaged thing whose def is not a parts def is drawn as a bare crate, and is picked and outlined as that crate.
+TEST_F(SelectionPartsTest, APackagedThingWithNoPartsIsPickedAndOutlinedAsItsCrate) {
+	const glm::vec2		at{5.0F, 5.0F};
+	const ecs::EntityID thing = seen.world.createEntity();
+	ecs::setPosition(seen.world, thing, ecs::test::pointFromLanding(at));
+	seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(thing, ecs::Appearance{"NoSuchDef", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::Packaged>(thing, ecs::Packaged{});
+	const worldview::CratedItem& crated = worldview::cratedItem("NoSuchDef");
+	ASSERT_NE(crated.crateTemplate, 0U);
+	ASSERT_EQ(crated.itemTemplate, 0U);
+	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(at)), thing);
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	EXPECT_EQ(outline.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.crateTemplate, worldview::kGroundCrateTurnQuanta));
+}
+
 // A packaged item a colonist is carrying is not drawn where it was, so it isn't picked there.
 TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const glm::vec2		at{5.0F, 5.0F};

@@ -1807,7 +1807,7 @@ namespace assets {
 			for (const AuthoredArea& area : areas) {
 				pendingUse.push_back(shapesOf(area, "useAreas", area.name.empty() ? std::string("the use area") : "use area " + inQuotes(area.name)));
 			}
-		} else {
+		} else if (!authored.drawnOnly) {
 			AuthoredArea defaultArea;
 			defaultArea.shapes.push_back({.kind = AuthoredAreaShape::Kind::Around, .distanceMeters = config.defaultUseDistanceMeters});
 			pendingUse.push_back(shapesOf(defaultArea, "useAreas", "the default use area"));

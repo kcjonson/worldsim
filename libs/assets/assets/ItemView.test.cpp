@@ -798,6 +798,9 @@ TEST_F(ItemViewTest, AScaledPartsTemplateIsTheItemSmallerWithOutlinesAsWide) {
 		EXPECT_NEAR(std::abs(corner.x), 0.25F, 1.0e-5F);
 		EXPECT_NEAR(std::abs(corner.y), 0.15F, 1.0e-5F);
 	}
+	EXPECT_FALSE(whole->parts->useAreas.empty()) << "the whole box has the default use area";
+	EXPECT_TRUE(def->parts->useAreas.empty()) << "nothing uses the smaller one: no area, the default neither";
+	EXPECT_TRUE(def->parts->clearance.polygons.empty());
 	EXPECT_NE(registry.stripLayout(half, quantaOf(35.0)), nullptr);
 	for (const double degrees : {20.0, 330.0}) {
 		const ItemView view = checkedView(*def, quantaOf(degrees), 0, config);

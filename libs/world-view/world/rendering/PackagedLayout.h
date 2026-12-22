@@ -61,7 +61,14 @@ namespace worldview {
 		float heightMeters = 0.0F;
 	};
 
-	/// How `itemDefName` stands on the crate, looked up once a registry generation. Main thread only.
+	/// Checks the crate and makes every placed item's template at the size it stands on the crate, so none is made,
+	/// its drawings read from disk, in the middle of a game. For the game's loading step, once the definitions are in,
+	/// on the main thread. Answers what is wrong with the crate def (missing, not a parts def, no footprint), each
+	/// logged as an error: with any of them nothing packaged can be drawn. Empty when all is well.
+	[[nodiscard]] std::vector<std::string> readyCratedItems();
+
+	/// How `itemDefName` stands on the crate, looked up once a registry generation. An item whose def is missing or
+	/// is not a parts def is a bare crate, logged once. Main thread only.
 	[[nodiscard]] const CratedItem& cratedItem(const std::string& itemDefName);
 
 	/// Where the item's pivot is when the crate stands at `stands` turned `turnRadians`.
