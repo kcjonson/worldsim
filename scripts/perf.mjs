@@ -1,11 +1,11 @@
 // Perf tooling: the capture a session runs on its own change, and the steps of the nightly batch.
 // docs/testing/README.md ("Performance") is the rule; docs/testing/nightly-perf-batch.md the batch.
 //
-//   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 40 --y 40) [--zooms 3,1.5] [--no-scroll]
+//   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 40 --y -40) [--zooms 3,1.5] [--no-scroll]
 //             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 110 m north-east of the landing by
+//             town is a scripted base of 60 walled buildings, built about 110 m north-west of the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
@@ -45,16 +45,16 @@ import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnju
 // drawn (reveal off), so the cover's cost reads in its own cell and the river's stays comparable with
 // history. Idle zooms only: the scroll scenarios walk off into black ground and mostly time chunk
 // generation, which the river cell already does, and the cover's fills cost the same at any zoom.
-// The places are metres east and south of the landing of the n=4096 Quick Start planet: coast is the
-// south shore of a lake 14.6 km north (its east scroll runs onto land, its north one over the lake),
-// desert a grass and sand edge 106 km north, town ground clear of the landing river. A SHA that opens an n=2048 bake
+// The places are metres from the landing of the n=4096 Quick Start planet: coast is the south shore of
+// a bay 14.5 km east (its east scroll runs onto land, its north one over the bay), desert a grass and
+// sand edge 106 km south, town ground clear of the landing river. A SHA that opens an n=2048 bake
 // (nightly-perf-batch.md, R4) stands at the same numbers in a different world.
 const kViews = {
-	river: { at: [40, 40] },
-	'river-cover': { at: [40, 40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
-	coast: { at: [4500, -13900] },
-	desert: { at: [-14848, -104687] },
-	town: { at: [100, -50], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
+	river: { at: [40, -40] },
+	'river-cover': { at: [40, -40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
+	coast: { at: [14530, 1082] },
+	desert: { at: [-14848, 104687] },
+	town: { at: [-60, -90], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
 };
 const kNightlyViews = Object.keys(kViews).filter((view) => !kViews[view].optIn);
 const viewCapture = (view) => {
@@ -189,20 +189,7 @@ function waitOptions(options, untilDefault) {
 
 // --- range ---
 
-// The PR's text, which alone says whether a merge is a ground boundary: a range that couldn't read it
-// is no range at all
-async function prView(pr) {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--json', 'title,url,body'], { cwd: buildTree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }));
-		} catch (error) {
-			if (attempt === 3) fail(`range: gh pr view ${pr} failed ${attempt} times, so PR #${pr}'s Perf: line is unread: ${String(error.stderr || error.message).trim()}`);
-			await sleep(10000);
-		}
-	}
-}
-
-async function mergeInfo(sha) {
+function mergeInfo(sha) {
 	const subject = git(buildTree, 'log', '-1', '--format=%s', sha);
 	const prMatch = /Merge pull request #(\d+)/.exec(subject) ?? /\(#(\d+)\)$/.exec(subject);
 	const pr = prMatch ? Number(prMatch[1]) : null;
@@ -218,10 +205,14 @@ async function mergeInfo(sha) {
 	let url = null;
 	let perfLine = null;
 	if (pr !== null) {
-		const view = await prView(pr);
-		title = view.title;
-		url = view.url;
-		perfLine = /^\s*Perf:\s*(.+)$/mi.exec(view.body ?? '')?.[1].trim() ?? null;
+		try {
+			const view = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--json', 'title,url,body'], { cwd: buildTree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+			title = view.title;
+			url = view.url;
+			perfLine = /^\s*Perf:\s*(.+)$/mi.exec(view.body ?? '')?.[1].trim() ?? null;
+		} catch {
+			// gh missing or offline: the paths still decide
+		}
 	}
 
 	const saysPerf = perfLine !== null && !/^none\b/i.test(perfLine);
@@ -239,8 +230,7 @@ async function range() {
 	await fetchOrigin(buildTree, 'main');
 	const tip = git(buildTree, 'rev-parse', 'origin/main');
 	const shas = git(buildTree, 'rev-list', '--first-parent', '--reverse', `${state.lastTested}..${tip}`).split('\n').filter(Boolean);
-	const merges = [];
-	for (const sha of shas) merges.push(await mergeInfo(sha));
+	const merges = shas.map(mergeInfo);
 	const benchRewritten = [...new Set(merges.flatMap((merge) => merge.benchRewritten))];
 	return {
 		base: state.lastTested, tip, merges,

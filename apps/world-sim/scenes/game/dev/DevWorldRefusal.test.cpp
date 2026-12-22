@@ -48,9 +48,9 @@ namespace {
 		return corners;
 	}
 
-	ecs::EntityID stand(ecs::World& world, const char* def, double east, double south) {
+	ecs::EntityID stand(ecs::World& world, const char* def, double east, double north) {
 		const ecs::EntityID entity = world.createEntity();
-		ecs::setPosition(world, entity, ecs::test::fromLanding(east, south));
+		ecs::setPosition(world, entity, ecs::test::fromLanding(east, north));
 		world.addComponent<ecs::Appearance>(entity, ecs::Appearance{def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		return entity;
 	}

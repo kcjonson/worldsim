@@ -26,7 +26,7 @@ class AgentSpatialHash {
     void insert(EntityID e, world::WorldPoint position);
 
     // Append all candidate entity ids from cells within `radius` of `center` into out (cleared first), cell by
-    // cell north to south and west to east from the centre's cell, each cell's in the order they went in. May
+    // cell south to north and west to east from the centre's cell, each cell's in the order they went in. May
     // include ids slightly outside radius; the caller is responsible for exact distance checks.
     void queryNeighbors(world::WorldPoint center, float radius, std::vector<EntityID>& out) const;
 

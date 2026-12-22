@@ -1,6 +1,6 @@
 #pragma once
 
-// Tests place things in metres east and south of kLanding, which is the sheet's zero, and read positions back as
+// Tests place things in metres east and north of kLanding, which is the sheet's zero, and read positions back as
 // offsets from it (metersFromSheetZero): the sim's tests and the game's.
 
 #include <world/coordinates/WorldPoint.h>

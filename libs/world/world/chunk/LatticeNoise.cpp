@@ -30,9 +30,9 @@ namespace world {
 		return carried(axis.cell, static_cast<float>(axis.remainderMeters / lattice.cellMetersEast()));
 	}
 
-	LatticeCoordinate latticeSouth(const Lattice& lattice, std::int64_t yNanometers) {
+	LatticeCoordinate latticeNorth(const Lattice& lattice, std::int64_t yNanometers) {
 		const LatticeAxis axis = lattice.row(yNanometers);
-		return carried(axis.cell, static_cast<float>(axis.remainderMeters / lattice.cellMetersSouth()));
+		return carried(axis.cell, static_cast<float>(axis.remainderMeters / lattice.cellMetersNorth()));
 	}
 
 	LatticeCoordinate scaledCoordinate(LatticeCoordinate at, std::int64_t numerator, std::int64_t denominator, float offset) {
@@ -95,7 +95,7 @@ namespace world {
 		float		   gain
 	) {
 		const LatticeCoordinate east = latticeEast(lattice, xNanometers);
-		const LatticeCoordinate south = latticeSouth(lattice, yNanometers);
+		const LatticeCoordinate north = latticeNorth(lattice, yNanometers);
 		float					value = 0.0F;
 		float					amplitude = 1.0F;
 		float					maxAmp = 0.0F;
@@ -103,7 +103,7 @@ namespace world {
 			const std::int64_t					   cells = std::int64_t{1} << i;
 			const foundation::detail::OctaveOffset offset = foundation::detail::octaveOffset(i);
 			const LatticeCoordinate				   x = scaledCoordinate(east, cells, 1, offset.x);
-			const LatticeCoordinate				   y = scaledCoordinate(south, cells, 1, offset.y);
+			const LatticeCoordinate				   y = scaledCoordinate(north, cells, 1, offset.y);
 			const foundation::NoisePair			   n = wrappedPairCell(
 				   x.cell,
 				   static_cast<std::int32_t>(y.cell),

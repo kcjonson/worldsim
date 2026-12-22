@@ -64,7 +64,7 @@ namespace ecs {
 		[[nodiscard]] Changes refresh(World& world, const assets::AssetRegistry& registry);
 
 		[[nodiscard]] const Entry* find(EntityID entity) const;
-		// The entries whose point lies in the box with low corner `low` and `size` metres east and south, edges
+		// The entries whose point lies in the box with low corner `low` and `size` metres east and north, edges
 		// included, in entity order, appended to `out`. Reads only the entries of the chunks the box touches.
 		void					  queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const;
 		[[nodiscard]] std::size_t size() const { return entries.size(); }

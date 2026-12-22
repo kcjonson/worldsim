@@ -60,7 +60,7 @@ namespace {
 		return {chunk->coordinate().column() - key.first, chunk->coordinate().row() - key.second};
 	}
 
-	/// The tile of the north-west corner of the chunk at `key`.
+	/// The tile of the south-west corner of the chunk at `key`.
 	std::pair<int64_t, int64_t> cornerTile(const ChunkMap& chunks, std::pair<int32_t, int32_t> key) {
 		const auto [column, row] = keyOrigin(chunks);
 		return {(column + key.first) * kChunkSize, (row + key.second) * kChunkSize};
