@@ -702,13 +702,20 @@ Drives on one channel add. `side` is `left`, `right`, `both` (the default), or `
     <drive channel="arm.swing" offset="22"/> <drive channel="arm.bend" offset="50"/> <drive channel="arm.out" perGirth="5"/> <drive channel="arm.inward" offset="0.6"/>
   </clip>
 
-  <!-- Both hands under something held against the chest. -->
-  <clip name="carry" stride="0.84" hands="holding">
+  <!-- Walking with something held in both arms against the chest: the walk's legs, the arms held under it. -->
+  <clip name="carry" stride="1.421" hands="holding">
     <drive channel="lean" offset="-3"/>
-    <drive channel="leg.swing" side="alternate" fn="sine" amp="12"/>
-    <drive channel="leg.swing" side="alternate" fn="halfsine" power="1.4" amp="16" phase="0.3375"/>
-    <drive channel="leg.bend"  side="alternate" offset="6" fn="halfsine" power="1.4" amp="66" phase="0.3375"/>
-    <drive channel="leg.out" offset="5"/>
+    <drive channel="leg.swing" side="alternate" offset="2" fn="triangle" amp="25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="62" phase="0.25"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" offset="24"/> <drive channel="arm.bend" offset="66"/> <drive channel="arm.out" offset="10"/> <drive channel="arm.inward" offset="0.3"/>
+  </clip>
+
+  <!-- Standing with it. -->
+  <clip name="hold" period="4" hands="holding">
+    <drive channel="lean" offset="-3"/>
+    <drive channel="leg.swing" side="left" offset="3"/> <drive channel="leg.swing" side="right" offset="-3"/>
+    <drive channel="leg.bend" offset="3"/> <drive channel="leg.out" offset="5"/>
     <drive channel="arm.swing" offset="24"/> <drive channel="arm.bend" offset="66"/> <drive channel="arm.out" offset="10"/> <drive channel="arm.inward" offset="0.3"/>
   </clip>
 </Clips>
@@ -716,9 +723,9 @@ Drives on one channel add. `side` is `left`, `right`, `both` (the default), or `
 
 Clip attributes: `stride` or `period` as today (`stride` now in leg lengths: the first two bones of a limb on the root); `lying`, `seated`, `hands` tell the runtime which pins and reach exceptions apply (5.3); `expression` names a face the clip forces. A drive's `side` goes on a limb's channel only, `power` on a `halfsine` only, and a clip file must have `stand`. Stage 1 reads `lying` and `hands="pinned"`; `seated` is read from stage 4 and `hands="holding"` from stage 7. A clip is `lying` or `seated`, not both, and a body with a seated clip names a value `thighTop`. The breath in `sleep` is not written yet: the clip is a held pose.
 
-Where the numbers come from: `stand`, `sleep`, `sit`, and the leg and trunk rows of `workAtSurface` and `carry` are the approved poses. The `carry` rows above are the approved walk's (`max(0, cos(p + 0.55)) ^ 1.4` with the phase turned into cycles), 0.6 m a cycle, to be brought to the new walk in stage 7.
+Where the numbers come from: `stand`, `sleep`, `sit`, the leg and trunk rows of `workAtSurface`, and `hold` (the approved carry, which stood still) are the approved poses. `carry` is the walk's legs under the approved carry's arms and backward lean; the lean shortens the step, so its stride is 1.421 leg lengths where the walk's is 1.454, held to the measured one by the same test as the walk's.
 
-The walk is this design's, answering open question 1 with bigger steps: the thigh swings 25 degrees each way as a triangle wave, so a planted foot moves back at one speed, and the knee folds only while its foot is in the air. Measured on the base human over 64 frames (`FigurePose.test.cpp`): the planted toe moves back 1.015 m a cycle, which is the clip's stride (1.454 leg lengths of 0.698 m), so at 2 m/s the legs cycle 1.97 times a second; over the frames a foot is the lower one the toe strays 5 mm from that line; the drawn shin runs from 0.303 to 0.368 m (true 0.368 m) under the reach rule. The test holds the written stride within 2% of the measured one, so a change to the walk's angles has to bring its stride along. It has not been judged in motion in the game. The arm swing in `work`, the breath in `sleep`, and a walking `carry` (the approved carry stood still, legs at swing 3 and -3, bend 3) were not in the approved look and are tuned by eye in the stage that adds them.
+The walk is this design's, answering open question 1 with bigger steps: the thigh swings 25 degrees each way as a triangle wave, so a planted foot moves back at one speed, and the knee folds only while its foot is in the air. Measured on the base human over 64 frames (`FigurePose.test.cpp`): the planted toe moves back 1.015 m a cycle, which is the clip's stride (1.454 leg lengths of 0.698 m), so at 2 m/s the legs cycle 1.97 times a second; over the frames a foot is the lower one the toe strays 5 mm from that line; the drawn shin runs from 0.303 to 0.368 m (true 0.368 m) under the reach rule. The test holds the written stride within 2% of the measured one, so a change to the walk's angles has to bring its stride along. It has not been judged in motion in the game. The arm swing in `work` and the breath in `sleep` were not in the approved look and are tuned by eye in the stage that adds them.
 
 How today's names map:
 
@@ -726,8 +733,9 @@ How today's names map:
 |---|---|---|
 | harvest, clear, craft, build, deconstruct, wash (`assets/config/actions/carrying.xml:4,9`, `making.xml:4,7,10`, `behaviors/human/washing.xml:19`) | `work` | `work`, or `workAtSurface` when the target item gives a hand surface (4.12) |
 | `sleeping.xml:27`, `oversleep.xml:40,43`, `SleepingSpot.xml:38`, `StrawBed.xml:68` | `sleep` | `sleep` |
-| moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both hands hold one thing |
+| moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both arms are full (4.11) |
 | nothing | (rest pose, instanced) | `stand` |
+| on his feet and not moving, both arms full | (none) | `hold`, whatever motion his action names |
 | the Wooden Chair (`Chair.xml`) | `sit` | `sit` |
 
 ### 4.10 Moods as postures
@@ -795,14 +803,31 @@ The approved look showed moods standing only. Over the other clips the stance wa
 
 ### 4.11 Carried items
 
-Today nothing a colonist carries is drawn. With the `carry` clip, one thing held in both hands is drawn against the chest:
+What a colonist has in both arms is drawn against his chest, in the `carry` clip when he moves and `hold` when he does not.
 
-- Its centre is ahead of the hips by the chest's forward shift and half-depth at torso fraction 0.62, plus the stand-off of what is worn there, plus 0.85 of the item's half-depth.
-- Its height is the mean of the four elbow and wrist heights, plus the elbow radius, plus 0.02, plus the item's half-height.
-- It is drawn from the item's own asset. A parts item is built by `buildItemMesh` at the figure's turn and placed as one part of the figure; a `simple` or `procedural` item draws its template at that point. The approved look carried a log (a loft 0.8 m long, radius 0.1 m, bark `#6E4A2C`, end caps `#D2A868`), which stands in until logs have an asset of their own.
-- A carried item enters the figure's part order with proxies along its length and the explicit rules in 5.8.
+**What counts**, from what the sim already holds (`FigureDrawing.cpp`, `carriedBy`); no new sim data:
 
-One-hand items (a tool, a berry) are not drawn in this design.
+| He has | Drawn as | Today that is |
+|---|---|---|
+| a packaged thing he lifted (`Inventory::carryingPackagedEntity`) | the crate it is on the ground: `packagedLayout`'s crate back, the item inside, the crate front | a crafted Storage Box, Shelf, Workbench, Wooden Chair, or Straw Bed on its way to where it is placed |
+| an armful: one two-hand good mirrored in both hands (`ecs::itemIsTwoHand`) | the pile it is on the ground: `pileLayout`'s one to five sprites for its count | Wood, a Carcass |
+| anything else (one hand, the belt, the pack) | not drawn | Small Stone, Stick, Plant Fibre, Berry, Mushroom Stew, the Primitive Axe and other tools |
+
+It is the thing's own sprites at their real size, and no generic box. A crate is a picture of its front (1.0 m by 0.75 m) that faces the viewer and does not turn with him; a pile lies flat and turns with him. Either way the figure's mesh is told only the thing's **box** (`assets::FigureCarried`: half width, half depth, half height, and whether it turns). A crate's box is 1.0 m wide and as deep as it is high, `0.75 / (1 + heightRatio)`, which is what its picture's height on the screen stands for under the view rule; a pile's is its sprites' extent, 0.3 of its sprite's lesser side thick.
+
+**Where it goes** (`FigureMesh.cpp`):
+
+- Its centre is ahead of the hips by the chest's forward shift and half-depth at torso fraction 0.62, plus the stand-off of what is worn there, plus 0.85 of its half extent out from the chest. For a thing that turns that extent is its half depth; for a crate it is the half extent of its 1.0 by 0.56 m plan along the way he faces, so a crate held by a man seen from the side stands clear of him by its half width.
+- Its height is the mean of the four elbow and wrist heights, plus the elbow radius, plus 0.02, plus its half height.
+- The point is projected to the view and returned with the mesh (`FigureMesh::carry`), with where in the mesh's draw order the thing falls.
+
+**How it is drawn.** The thing is not in the figure's mesh. It takes part in the part order (5.8) as a part with proxies and no triangles, which cuts the mesh into two runs: what is under it and what is over it. The figure's records are then the under run, the thing's sprites, and the over run (`EntitySprite::kUnderCarried`, `kOverCarried`), all at the figure's depth key, which the stream's stable sort keeps in that order. So a mesh is built for a box and never for a kind of thing: every crate is one box, and a log pile and a carcass differ only by their sizes (5.14).
+
+Seen in the game: from the front the thing covers him from the chest down and his head and shoulders show over it; from the side it is beside him, ahead of his chest; from behind he is drawn over it. A crate is bigger than he is on the screen (a standing colonist is about 0.65 m tall there), so from behind it shows past his head and both shoulders and is not hidden. The hands are under the load and are mostly not seen; at a side view an arm shows across a pile.
+
+**Lying down with it.** A colonist who collapses to sleep keeps what he carried in the sim. His records are then the thing's sprites as they lie on the ground, 0.55 m past him from the viewer, and then his mesh, at his key. A sitter with full arms has nothing drawn; nothing in the game sits so today.
+
+**Picking up and putting down.** The carried entity's own record stops the tick `Packaged::beingCarried` is set (`DynamicEntityRenderSystem.cpp`), which is the tick `carryingPackagedEntity` is, and a pile leaves the ground the tick it enters the hands, so each frame draws the thing once. A figure whose mesh is cut for another box than he now has (or for none) has the right one built that frame, past the frame's budget, as a figure with no mesh does.
 
 ### 4.12 Furniture pins
 
@@ -895,14 +920,14 @@ struct Worn {
 
 Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 
-- **Clip and phase.** `walk` above 0.05 m/s (`carry` when both hands hold one thing), else the pose's `motion`, else `stand`. Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
+- **Clip and phase.** `walk` above 0.05 m/s, else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
 - **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`): (figure, person, clip, posture, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, person, clip, posture, phase step, turn step, pins, level, and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -1010,7 +1035,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 | head | one at its centre, radius 0.13 x head scale |
 | hang | three along it, radii 0.8 of its first and last key widths and their average |
 | pack | six: both edges at its start, middle, and end, radius its half-depth |
-| a carried item | five along its length, radius its half-depth |
+| a carried thing | five across it (along its width as he holds it, or across the screen for a crate), radius its half depth |
 
 **Is `a` nearer than `b`?** In order:
 
@@ -1029,13 +1054,16 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 - The head is after the neck, always: the neck's part ends inside the head, so no pose puts it over the face. Judged by their spheres, a sleeper with his head up the screen had his neck drawn across his chin. An order part names what it follows (`OrderPart::after`), which is how the rules below are to be written too.
 - A cover (5.16) is after every part but the neck and the head, and the head is after it.
 - A hair fall (`orderHairFall`), when the figure's back is toward the viewer (`front . viewRay < 0`): after the torso, neck, and hang, and a pack is after the fall. Otherwise the fall is after a pack, and the neck and every other part of the trunk are after both. So the hair lies on the back and a pack is worn over it at every turn: from behind and from the side the pack covers the fall below its top, and from the front both are behind the body. The fall and the neck under it count as parts of the trunk, so an arm takes one side of them and the trunk together (ordered against the fall or the neck by its spheres, an arm closed a loop through a pack or the torso). The head is after the fall always, whose top is inside it. The fall is a part of three spheres like a hang. `FigureHead.test.cpp` builds every outfit on four builds, standing, walking, asleep, and seated at 24 turns, and holds the order free of loops.
-- A carried item, with the arm parts taken out of the whole-arm rule:
-  - Facing the viewer: the item after both forearms and the torso; each hand after the item, the torso, and its forearm; each forearm after the torso and its upper arm.
-  - Facing away: the item after both forearms; each hand after the item and its forearm; each upper arm after its forearm, the item, and both hands; the torso after the item, both forearms, and both hands.
+- A carried thing (`orderCarried`), with the forearms and hands taken out of the whole-arm rule; the upper arms stay in it:
+  - Always: the thing after both forearms. A hand is after the thing when it reaches past it (the hand is further out from the chest than 0.85 of the thing's extent, twice over: a pile), and the thing after the hand otherwise (a crate, which rests on the hands).
+  - Facing the viewer: each forearm after its upper arm, each hand after its forearm, and the thing, the forearms, and the hands after every part of the trunk (torso, neck, hangs, a pack, a hair fall).
+  - Facing away: each upper arm after its forearm, the thing, and both hands; and every part of the trunk after the thing, the forearms, and the hands.
+
+  The rules are against the whole trunk and not the torso alone: with only the torso named, a pack closed loops through the thing (torso, thing, pack) on every backpack wearer.
 
 **The sort.** Build the "must come after" graph from every pair. Then repeatedly take a part with nothing left that it must follow; among those, prefer one in the same limb as the part just drawn, then the lowest key. If none is free the graph has a loop: take the lowest-keyed part anyway and count it. Loops are reported in the figure stats (5.15).
 
-Measured on the approved look over six dressed people at 24 turns: no loop in 2,304 walk frames, none standing, working, or in any mood posture, and 7 in the 432 sit, lie, and carry cases (a long coat seated at four turns, a long coat carrying at one, a raised knee lying at two). Between neighbouring walk frames the only order changes were a whole arm passing the torso.
+Measured on the approved look over six dressed people at 24 turns: no loop in 2,304 walk frames, none standing, working, or in any mood posture, and 7 in the 432 sit, lie, and carry cases (a long coat seated at four turns, a long coat carrying at one, a raised knee lying at two). Between neighbouring walk frames the only order changes were a whole arm passing the torso. As built in stage 7, `FigureMesh.test.cpp` holds carrying free of loops for every outfit with a crate and with a pile, through the carry cycle at 24 turns.
 
 ### 5.9 Depth against the world
 
@@ -1073,7 +1101,8 @@ The mesh build also returns the figure's **outline hulls** when asked (`FigureMe
 - **Hit test.** A click hits the figure when it is inside any outline hull (`FigureDrawing::covers`), so his head high above his feet and a raised arm are him and the ground beside his legs is not. The colonist loop pre-culls by distance to his origin, and of several the nearest wins, as before. A figure no frame has drawn has no shape and is not clicked.
 - **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. A figure seated in an item has a piece a slice (`FigureDrawing::slicedOutlineOf`): the reference level's hulls are cut as the mesh is, each tagged with its slice, the union's rings are cut at the same columns, and each run of a ring goes to the slice whose hull it lies along (`sliceOutline`). A piece is open lines at its slice's key with `behindOwner` true, so the chair's back, drawn after the slice it covers, covers that slice's line too.
 - **Under a cover** (5.16) his shape is his head, his shoulders, and the cloth lifted over him. The cloth lying flat on the mattress beside him is in his mesh but not in his shape: a click on it reaches the bed. That flat cloth would hide a line drawn behind him, so the mesh says so (`FigureMesh::paintsPastOutline`) and his outline is drawn over him, not behind.
-- The per-template silhouette path stays for everything that is not a figure. `SelectionSystem` tells a figure by its template's def, as the mover stream does.
+- **What he carries** (4.11) is him to a click: `covers` is true inside the box of any carried sprite where it is drawn, so a click on the logs or the crate selects the colonist. His outline stays his own shape; the thing is drawn over the part of the line behind it.
+- The per-template silhouette path stays for everything that is not a figure.
 
 ### 5.12 Markers above the head
 
@@ -1192,6 +1221,8 @@ The table is bounded by size, not by count: past 256 MiB (`FigureDrawing::kCache
 **What a body each costs.** The key holds the person, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another, so a mesh left in the table is never drawn as someone else. Garments add nothing to this beyond their vertices (5.13): a colonist is still one person with one walk to keep, and only a change of clothes starts another. `/api/state?what=uprights` reads `figures.people`, the distinct people of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
 
 **What a mood change costs.** The posture is in the key, so a change of posture is other meshes. A colonist standing, working at a held pose, or sitting needs one, and gets it the frame his posture changes unless that frame's build went to someone else, in which case he draws the mesh he holds, his old stance, for the frames he waits. A walker needs his heading's cycle again in the new posture (16 meshes at 24 px/m, 32 from 48), built one a frame as he reaches each step, as when he turns onto a new heading; while a step waits he draws the nearest step he has or the mesh he holds, so for the first steps of his cycle his walk is still the old stance's. Nothing is dropped: the meshes of the posture he left stay in the table until its bound lets them go, so a colonist who goes back to a posture finds its meshes there. Each posture a colonist has walked in is a walk of its own in the table, so the bodies' count above divides by the postures in use: 11 MiB a body and posture for the whole walk at 24 px/m. The band's margin (4.10) is what keeps a mood at a band's edge from asking for both sets in turn.
+
+**What carrying costs.** The box is in the key, and `carry` and `hold` are clips of their own, so a colonist carrying needs other meshes than the same colonist walking: one `hold` mesh a heading he stands at, and a heading's `carry` cycle (16 meshes at 24 px/m, 32 from 48) for each box he carries, in each posture. The boxes in the game today are one for every crate, one for a Carcass, and one for each number of sprites a Wood pile shows. Had the thing been in the mesh the same would be held once a kind and colour of thing, and the mesh would hold its triangles. A carried thing adds its sprites' records to the frame, three for a crate.
 
 Only a figure in view is built for. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. A figure out of view still runs its clip and eases its turn. It takes its key's mesh when the table has it and otherwise keeps the mesh it holds, never joins the wait for the frame's build, and does not mark what it draws as used, so the table may let that mesh go. One that has no mesh has no record. The frame a figure comes into view with no mesh, one is built whatever else the frame built; with a stale one, it waits its turn as any figure in view does.
 
@@ -1366,7 +1397,11 @@ Scenario 32 gained: at the default zoom a colonist in an episode reads as upset 
 
 ### Stage 7: carrying
 
-Change `clips.xml` (`carry`), `FigurePose.cpp` (hands holding), `FigureOrder.cpp/.test.cpp` (the carried-item rules), `FigureMesh.cpp` (a carried item as a part), `DynamicEntityRenderSystem.cpp` (the skip at `:64-76` becomes "drawn by its carrier"). Scenario 01 (craft an axe and a box) gains a step: the crate he hauls is seen against his chest from the front and hidden behind him from the back.
+Built. `clips.xml` holds `carry` and `hold` (4.9); `FigureLoader.cpp` reads `hands="holding"` and `FigurePose.cpp` draws such arms at their true reach (5.3); `FigureOrder.cpp/.test.cpp` hold the carried rules (`orderCarried`, 5.8); `FigureMesh.cpp` places the thing and cuts the mesh about it (4.11), and `FigurePackedMesh` keeps the cut; `FigureDrawing.cpp` finds what he carries, keys its box, and writes the records, and answers a click on it (5.11); `InstancedEntityRenderer.cpp` draws the two runs; `DynamicEntityRenderSystem.cpp`'s skip is "drawn by its carrier".
+
+Departing from the plan above: the thing is its own records between two runs of the mesh and not a part in it (4.11, 5.14); `hold` was added for standing; the rules are against the whole trunk (5.8); a crate is its ground picture and is not built by `buildItemMesh` at the figure's turn.
+
+Scenario 01 (craft an axe and a box) gained a step: the crate he hauls is against his chest from the front and under him from behind.
 
 ### Stage 8: the asset manager's figure preview
 
@@ -1392,7 +1427,12 @@ These are open work, each to be fixed or accepted in the stage named.
 | A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
 | The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
-| 7 of 432 sit, lie, and carry cases have a part-order loop | 4, 7 |
+| 7 of 432 sit, lie, and carry cases had a part-order loop on the approved look | 4, 7: none carrying as built (5.8) |
+| A carried crate is bigger than its carrier on the screen: from the front it hides him below the chin, and from behind it shows past his head and shoulders | accepted, or a smaller carried crate (open question 9) |
+| The hands on a carried thing are mostly not seen, and nothing is drawn in one hand | not planned |
+| Walking with a thing and without are two clips with their own phase, so the legs jump a step as he picks up or puts down | not planned; as any pose change |
+| With both arms full a standing colonist holds it whatever he is doing, so work done with full arms shows no work motion | not planned |
+| A sitter with full arms has the thing not drawn; a sleeper in a bed who still has it shows nothing either (on the ground it is set down by him) | not planned; nothing does either today |
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
@@ -1413,4 +1453,4 @@ These are open work, each to be fixed or accepted in the stage named.
 6. **Which moods get which stance?** Built in stage 6 as recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode (4.10). The joyful stance (arms up) is defined and waits until the game has a moment of joy to show it at.
 7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Settled in stage 5 by fixing them: all seven styles and both beards are rolled (section 8). A style is kept out of the roll by `weight="0"` in `hair.xml`, should one be judged not to read after all.
 8. **Should colonists cast a soft shadow on the ground?** Nothing in the game does today, furniture included. Recommended: not for colonists alone; decide it for furniture and colonists together, later.
-9. **Which carried things show?** Recommended: anything hauled in both arms is drawn against the chest; small things held in one hand are not drawn yet.
+9. **Which carried things show?** Built in stage 7 as recommended: what is hauled in both arms (a crate of crafted furniture, an armful of Wood, a Carcass) is drawn against the chest at its real size; things held in one hand, on the belt, or in the pack are not drawn (4.11). Still open: whether a carried crate should be drawn smaller than the crate on the ground, since at real size it is bigger than the colonist.
