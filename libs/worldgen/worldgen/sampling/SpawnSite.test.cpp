@@ -275,7 +275,7 @@ TEST(SpawnSite, DropIsThirtyMetersFromTheNearestChannelAndNearestTheOrigin) {
     const RiverNetwork2D rivers(landing.world, sheetOf(landing));
     const GatherFrame    frame{std::llround(origin.x), std::llround(origin.y)};
     const double         inFrameX = origin.x - static_cast<double>(frame.eastMeters);
-    const double         inFrameY = origin.y - static_cast<double>(frame.southMeters);
+    const double         inFrameY = origin.y - static_cast<double>(frame.northMeters);
     std::vector<RiverNetwork2D::Segment> channels;
     const double extent = kSearchRadiusMeters + kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters;
     rivers.gatherSegments(-extent, -extent, extent, extent, channels, frame);

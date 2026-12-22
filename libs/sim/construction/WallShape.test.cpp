@@ -270,7 +270,7 @@ namespace {
 	}
 
 	// Section 5.7: 4 m square foundations in a frame turned about its origin, each walled flush on the sides named
-	// (0 north, 1 east, 2 south, 3 west, in the frame), as the snap guides place a flush wall: its centre line a half
+	// (0 south, 1 east, 2 north, 3 west, in the frame), as the snap guides place a flush wall: its centre line a half
 	// thickness and 2 mm in from the edge.
 	class WallSeamShapeTest : public WallShapeTest {
 	  protected:
@@ -687,8 +687,8 @@ namespace {
 		EXPECT_EQ(regions[0].members.size() + regions[1].members.size(), shape.segments.size());
 	}
 
-	// Walls end to end across a seam on the north and on the south. With one of the four removed its partner's end is
-	// free again, the ground between is gone, and nothing is left that names it. With the south pair's too the two
+	// Walls end to end across a seam on the south and on the north. With one of the four removed its partner's end is
+	// free again, the ground between is gone, and nothing is left that names it. With the north pair's too the two
 	// foundations' walls are two shapes.
 	TEST_F(WallSeamShapeTest, ARemovedWallTakesItsClosureWithIt) {
 		walled(0.0, 0.0, {3, 0, 2});
@@ -712,7 +712,7 @@ namespace {
 		const Outline outline = outlineOf(joined);
 		EXPECT_EQ(outline.loops.size(), 1U);
 		EXPECT_TRUE(outline.simple);
-		EXPECT_FALSE(outline.covers(at(kSide, 102.0))) << "the ground where the north walls met";
+		EXPECT_FALSE(outline.covers(at(kSide, 102.0))) << "the ground where the south walls met";
 		EXPECT_TRUE(outline.covers(at(kSide, kSide - 102.0)));
 
 		ASSERT_TRUE(world.removeSegment(right[2]));
@@ -725,7 +725,7 @@ namespace {
 		}
 	}
 
-	// The joins 5 000 km east and south of the origin, near the main sheet's last row, are the joins beside it, moved:
+	// The joins 5 000 km east and north of the origin, near the main sheet's last row, are the joins beside it, moved:
 	// every corner of the outline and of the closures' ground stands where it did.
 	TEST_F(WallSeamShapeTest, SeamJoinsHoldFarFromTheOrigin) {
 		static constexpr std::int64_t kFar = 5'000'000'000;

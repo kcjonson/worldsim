@@ -99,9 +99,9 @@ namespace worldview {
 		constexpr double kTimeWrapSeconds = 3600.0;
 
 		// The water noises' cells and drifts (TileNoiseLattices.h), read on the CPU. The streak
-		// noise's cell is fixed; the shimmer drifts east and a little south, the foam diagonally.
+		// noise's cell is fixed; the shimmer drifts east and a little north, the foam diagonally.
 		constexpr float	   kWaterStreakCellM = 2.0F;
-		constexpr float	   kShimmerDriftSouth = 0.6F;
+		constexpr float	   kShimmerDriftNorth = 0.6F;
 		constexpr float	   kWaterNoiseShortestCellM = 0.01F;
 		constexpr uint32_t kWaterNoiseUniforms = static_cast<uint32_t>(kWaterNoiseOctaveCount);
 		// Their tunables' starting values (terrain-polygons-architecture.md 10.5 and the first look pass).
@@ -623,7 +623,7 @@ namespace worldview {
 			cell(1.0F / std::max(*waterNoise.shimmerFreq, 1.0F / 1000.0F)),
 			cell(*waterNoise.foamWavelength),
 		};
-		look.driftCellsPerSecond[static_cast<size_t>(WaterNoise::Shimmer)] = {*waterNoise.shimmerDrift, *waterNoise.shimmerDrift * kShimmerDriftSouth};
+		look.driftCellsPerSecond[static_cast<size_t>(WaterNoise::Shimmer)] = {*waterNoise.shimmerDrift, *waterNoise.shimmerDrift * kShimmerDriftNorth};
 		look.driftCellsPerSecond[static_cast<size_t>(WaterNoise::Foam)] = {*waterNoise.foamDrift, *waterNoise.foamDrift};
 		return look;
 	}

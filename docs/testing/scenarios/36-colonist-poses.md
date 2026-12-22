@@ -19,7 +19,7 @@ is in `/api/state?what=colonists`, with his `x` and `y` (BX, BY). To look at him
 A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`: `turn` is degrees clockwise,
 with the item's front down the screen at 0. Pick spots on open ground clear of trees:
 `/api/dev/flora?rect=<x0>,<y0>,<x1>,<y1>` reads `"trees":0` and `"canopyCover":0` over such ground, and Quick Start
-has a clearing from (-60, -22) to (-49, -13), 55 m west of the landing. A spawn that refuses its spot answers 400: move it a metre.
+has a clearing from (-27, -72) to (-16, -63), 35 m north of the landing. A spawn that refuses its spot answers 400: move it a metre.
 
 The camera call centres on him once and does not follow, so repeat it before each screenshot of a walk. Tree
 canopies cover a colonist under them: look at the screen first and use ground with no canopy over it.
