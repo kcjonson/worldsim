@@ -107,6 +107,34 @@ namespace world_sim {
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "every category accepted";
 		}
 
+		TEST_F(StorageConfigDialogModelTest, AddRuleTwiceForOneItemReplacesItsRule) {
+			const auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			model.setMinAmount(200);
+			ASSERT_TRUE(model.addRule(world));
+			model.setPriority(ecs::StoragePriority::High);
+			model.setMinAmount(800);
+			model.setUnlimited(false);
+			model.setMaxAmount(900);
+			ASSERT_TRUE(model.addRule(world));
+
+			ASSERT_EQ(config.getRuleCount(), 1U);
+			EXPECT_EQ(config.getMinAmountFor(kStone, assets::ItemCategory::RawMaterial), 800U) << "the second minimum, not the sum";
+			EXPECT_EQ(config.getMaxAmountFor(kStone, assets::ItemCategory::RawMaterial), 900U);
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High);
+			(void)model.refresh(world, assets::AssetRegistry::Get());
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {
+			const auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			ASSERT_TRUE(model.addRule(world));
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			EXPECT_EQ(config.getRuleCount(), 2U) << "the item's own rule and one for its category";
+			ASSERT_EQ(model.refresh(world, assets::AssetRegistry::Get()), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+		}
+
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the
 		// player does in it puts a raw material on a shelf for tools.
 		TEST_F(StorageConfigDialogModelTest, OffersOnlyTheCategoriesTheDefinitionLists) {

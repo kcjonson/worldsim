@@ -13,6 +13,15 @@
 
 namespace world_sim {
 
+namespace {
+
+	// The rule Add All sets for a category: every item in it, at Medium priority, unlimited.
+	ecs::StorageRule acceptAll(assets::ItemCategory category) {
+		return {.defName = "*", .category = category};
+	}
+
+} // namespace
+
 void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 											const std::string& containerDefName) {
 	currentContainerId = containerId;
@@ -173,7 +182,7 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		.maxAmount = pendingUnlimited ? 0 : pendingMaxAmount,
 	};
 
-	config->addRule(rule);
+	config->setRule(rule);
 	ecs::storageChanged(world);
 	return true;
 }
@@ -189,15 +198,7 @@ bool StorageConfigDialogModel::addCategoryWildcard(ecs::World& world) {
 		return false;
 	}
 
-	ecs::StorageRule rule{
-		.defName = "*",
-		.category = itemData->category,
-		.priority = ecs::StoragePriority::Medium,
-		.minAmount = 0,
-		.maxAmount = 0, // Unlimited
-	};
-
-	config->addRule(rule);
+	config->setRule(acceptAll(itemData->category));
 	ecs::storageChanged(world);
 	return true;
 }
@@ -217,25 +218,8 @@ void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
 		return;
 	}
 
-	// Add wildcard rules for all accepted categories
-	for (auto category : containerCategories) {
-		// Check if wildcard already exists for this category
-		bool exists = false;
-		for (const auto& rule : config->rules) {
-			if (rule.isWildcard() && rule.category == category) {
-				exists = true;
-				break;
-			}
-		}
-		if (!exists) {
-			config->addRule(ecs::StorageRule{
-				.defName = "*",
-				.category = category,
-				.priority = ecs::StoragePriority::Medium,
-				.minAmount = 0,
-				.maxAmount = 0,
-			});
-		}
+	for (const auto category : containerCategories) {
+		config->setRule(acceptAll(category));
 	}
 	ecs::storageChanged(world);
 }

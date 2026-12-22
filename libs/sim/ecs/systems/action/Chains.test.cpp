@@ -755,8 +755,8 @@ namespace ecs::test {
 				store.addItem("Stick", sticks);
 				world->addComponent<Inventory>(container, std::move(store));
 				StorageConfiguration config;
-				config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
-				config.addRule(StorageRule{.defName = "Log", .category = assets::ItemCategory::None});
+				config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
+				config.setRule(StorageRule{.defName = "Log", .category = assets::ItemCategory::None});
 				world->addComponent<StorageConfiguration>(container, std::move(config));
 				GoalTask goal;
 				goal.type = GoalType::Haul;
@@ -983,7 +983,7 @@ namespace ecs::test {
 				}
 				world->addComponent<Inventory>(container, std::move(store));
 				StorageConfiguration config;
-				config.addRule(
+				config.setRule(
 					StorageRule{.defName = item, .category = assets::ItemCategory::None, .priority = priority, .minAmount = minimum, .maxAmount = maximum}
 				);
 				world->addComponent<StorageConfiguration>(container, std::move(config));
@@ -2616,7 +2616,7 @@ namespace ecs::test {
 			world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
-			config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
+			config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			return container;
 		};
@@ -4937,7 +4937,7 @@ namespace ecs::test {
 		store.maxCapacity = 8;
 		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
+		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
 		world->addComponent<StorageConfiguration>(container, std::move(config));
 		remember(colonist, {30.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		GoalTask goal;
@@ -5443,7 +5443,7 @@ namespace ecs::test {
 		ruledContainer(colonist, {-4.0F, 0.0F}, "Rock", 6, StoragePriority::Low);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High);
 		world->getComponent<StorageConfiguration>(high.container)
-			->addRule(StorageRule{.defName = "Rock", .category = assets::ItemCategory::None, .priority = StoragePriority::High});
+			->setRule(StorageRule{.defName = "Rock", .category = assets::ItemCategory::None, .priority = StoragePriority::High});
 		GoalTaskRegistry::Get().updateGoal(high.goal, [](GoalTask& goal) {
 			goal.acceptedDefNameIds = {id("Stick"), id("Stick"), id("Rock")};
 		});

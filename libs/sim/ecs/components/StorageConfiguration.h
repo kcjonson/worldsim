@@ -196,11 +196,9 @@ struct StorageConfiguration {
 	// Mutation Methods
 	// ============================================================================
 
-	/// Add a new rule
-	void addRule(StorageRule rule) { rules.push_back(std::move(rule)); }
-
-	/// Set the rule for an item: drops every rule with the same defName and category, then adds this
-	/// one. Returns how many it dropped.
+	/// Set the rule for an item, or for a category ("*"): drops every rule with the same defName and
+	/// category, then adds this one. The only way a rule is added, so an item never has two. Returns how
+	/// many it dropped.
 	size_t setRule(StorageRule rule) {
 		const size_t before = rules.size();
 		std::erase_if(rules, [&](const StorageRule& existing) { return existing.defName == rule.defName && existing.category == rule.category; });
@@ -238,7 +236,7 @@ struct StorageConfiguration {
 		const std::vector<assets::ItemCategory>& categories) {
 		StorageConfiguration config;
 		for (auto category : categories) {
-			config.addRule(StorageRule{
+			config.setRule(StorageRule{
 				.defName = "*",
 				.category = category,
 				.priority = StoragePriority::Medium,

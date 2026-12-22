@@ -462,7 +462,7 @@ namespace ecs::test {
 		void accepts(EntityID store, const char* item, uint32_t minimum = 0) {
 			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(item);
 			ASSERT_NE(def, nullptr) << item;
-			world->getComponent<StorageConfiguration>(store)->addRule(StorageRule{.defName = item, .category = def->category, .minAmount = minimum});
+			world->getComponent<StorageConfiguration>(store)->setRule(StorageRule{.defName = item, .category = def->category, .minAmount = minimum});
 		}
 
 		/// The colony's haul goal stocking `store` with `items`, as StorageGoalSystem raises it.

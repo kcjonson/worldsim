@@ -104,12 +104,13 @@ class StorageConfigDialogModel {
 	/// Set unlimited flag for new rule
 	void setUnlimited(bool unlimited) { pendingUnlimited = unlimited; }
 
-	/// Add rule for currently selected item with pending settings
-	/// @return true if rule was added
+	/// Set the currently selected item's rule from the pending settings, in place of any it has and of
+	/// its category's wildcard
+	/// @return true if the rule was set
 	bool addRule(ecs::World& world);
 
-	/// Add wildcard rule for currently selected category
-	/// @return true if rule was added
+	/// Set the currently selected category's wildcard rule, in place of any it has
+	/// @return true if the rule was set
 	bool addCategoryWildcard(ecs::World& world);
 
 	/// Remove a rule by index
@@ -117,7 +118,7 @@ class StorageConfigDialogModel {
 
 	// --- Bulk actions ---
 
-	/// Add wildcard rules for all categories (Select All)
+	/// Set every accepted category's wildcard rule (Select All)
 	void addAllCategories(ecs::World& world);
 
 	/// Remove all rules (Select None)

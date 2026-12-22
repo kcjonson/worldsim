@@ -23,6 +23,8 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes. What a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials and food); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
 
+**Rules:** An item has at most one rule in a container, and so does a category. Adding a rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category. In the storage dialog, Add Rule for an item also removes its category's rule, so the container takes only what is named; Add All puts the category's rule back beside the named ones.
+
 ## Priority Levels
 
 Five priority levels for each item type:

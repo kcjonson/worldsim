@@ -248,7 +248,7 @@ class MultiSystemGoalTest : public ::testing::Test {
 		world->addComponent<Inventory>(entity);
 		auto& config = world->addComponent<StorageConfiguration>(entity);
 		// Accept all raw materials
-		config.addRule(StorageRule{
+		config.setRule(StorageRule{
 		    .defName = "*",
 		    .category = assets::ItemCategory::RawMaterial,
 		    .priority = StoragePriority::Medium,
@@ -829,7 +829,7 @@ namespace {
 		ecs::setPosition(world, entity, kLanding + pos);
 		world.addComponent<Inventory>(entity, Inventory::createForStorage());
 		auto& config = world.addComponent<StorageConfiguration>(entity);
-		config.addRule(StorageRule{
+		config.setRule(StorageRule{
 		    .defName = defName,
 		    .category = category,
 		    .priority = StoragePriority::Medium,
@@ -893,7 +893,7 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	ecs::setPosition(*world, storage, fromLanding(0.0F, 0.0F));
 	world->addComponent<Inventory>(storage, Inventory::createForStorage());
 	auto& config = world->addComponent<StorageConfiguration>(storage);
-	config.addRule(StorageRule{
+	config.setRule(StorageRule{
 	    .defName = "*",
 	    .category = assets::ItemCategory::RawMaterial,
 	    .priority = StoragePriority::Medium,
@@ -959,7 +959,7 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	store.maxCapacity = 1;
 	world->addComponent<Inventory>(container, std::move(store));
 	StorageConfiguration config;
-	config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+	config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 	world->addComponent<StorageConfiguration>(container, std::move(config));
 
 	runUpdates(60);
