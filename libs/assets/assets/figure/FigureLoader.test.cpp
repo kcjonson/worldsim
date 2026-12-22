@@ -98,6 +98,34 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_FLOAT_EQ(belt.decals.front().lod, 48.0F);
 	EXPECT_EQ(belt.decals.front().colorSource, DecalColorSource::Fixed);
 	EXPECT_EQ(figureFileNames(document.child("none")).size(), 0U);
+	// What a body is rolled from (section 4.3).
+	const BodyRanges& ranges = figure.body.ranges;
+	EXPECT_FLOAT_EQ(ranges.height.from, 1.52F);
+	EXPECT_FLOAT_EQ(ranges.height.to, 1.92F);
+	EXPECT_FLOAT_EQ(ranges.shoulders.muscle, 0.012F);
+	EXPECT_FLOAT_EQ(ranges.hips.most(), 0.192F + 0.022F);
+	EXPECT_FLOAT_EQ(ranges.girth.power, 1.25F);
+	EXPECT_FLOAT_EQ(ranges.chest.power, 1.6F);
+	EXPECT_EQ(figure.body.skins.size(), 6U);
+	EXPECT_EQ(figure.body.hairColors.size(), 8U);
+	EXPECT_EQ(figure.body.skins[1].toVec4(), figure.body.base.skin.toVec4());
+}
+
+TEST_F(FigureLoaderTest, ABodysRangesAndPalettesAreWhole) {
+	edit("body.xml", "<height    from=\"1.52\"  to=\"1.92\"/>", "<height from=\"1.92\" to=\"1.52\"/>");
+	expectProblem("<height>: 'to' is at least 'from', and 'power' is above 0");
+	report = {};
+	edit("body.xml", "<height from=\"1.92\" to=\"1.52\"/>", "");
+	expectProblem("<ranges> has a <height>");
+	report = {};
+	edit("body.xml", "<girth     from=\"0\"     to=\"1\" power=\"1.25\"/>", "<girth from=\"0\" to=\"1\" muscle=\"0.1\"/><height from=\"1.52\" to=\"1.92\"/>");
+	expectProblem("<girth> has an unknown attribute 'muscle'");
+	report = {};
+	edit("body.xml", "<palette name=\"skin\" colors=\"#F0C8A4 ", "<palette name=\"skin\" colors=\"tan ");
+	expectProblem("'tan' is not #RRGGBB");
+	report = {};
+	edit("body.xml", "<palette name=\"hair\"", "<palette name=\"fur\"");
+	expectProblem("<Body> has one <palette name=\"hair\"> of 1 to 255 colours");
 }
 
 TEST_F(FigureLoaderTest, ATessellationListMatchesTheDetailLevels) {

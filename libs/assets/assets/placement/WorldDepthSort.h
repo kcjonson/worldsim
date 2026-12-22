@@ -108,7 +108,7 @@ namespace assets {
 		uint32_t			strip = 0;
 		uint64_t			layoutGeneration = 0;
 		const std::vector<PartTransform>* partTransforms = nullptr; // an animated sprite's, for its CPU path
-		const cedar::TessellatedMesh*	  figureMesh = nullptr;		// a skeleton figure's mesh at its pose, for the CPU path
+		const PackedFigureMesh*			  figureMesh = nullptr;		// a skeleton figure's mesh at its pose, for the CPU path
 		/// A wall graph's depth strip (walls-with-height 8.3): the graph as the wall views number it this frame, with
 		/// `strip` its strip in the graph's cut and `position` the graph's origin.
 		uint32_t wallGraph = kNotAWall;
