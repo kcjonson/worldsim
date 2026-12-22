@@ -485,9 +485,9 @@ Piece kinds:
 | `<piece bone from to standOff>` | A layer on that bone's part between two fractions. `standOff` is one number, or two for start and end. A piece on a limb bone applies to both sides. `color` names one of the garment's colours (default `main`). `over` (-1, 0, 1) orders pieces of one garment that overlap along a bone |
 | `<hang from="hips" hem standOff flare>` | A hanging piece (a coat's skirt, a dress). `from` is the skeleton's root joint, and it hangs over the limb mounted there. `hem` is in thigh lengths from the hip, above 0 and no more than 2; past 1 it runs on down the shin. `flare` (1 or more) widens the hem. It takes decals as a piece does, by fraction along the hang |
 | `<cap bone radii shift>` | An ellipsoid at the bone's start joint (a pauldron), one a side on a limb's bone: radii (across, front, up), shifted (out to the side, front, up). On a body whose arm there, with what it wears, is wider than the cap, the cap is grown in its own shape until it is 0.012 m wider |
-| `<pack bone from to halfWidth halfDepth trimLod>` | A box-like loft on the back, on the spine's bone only. A garment with a pack is not worn lying down (5.16) |
+| `<pack bone from to halfWidth halfDepth squareness capTone trimLod>` | A box-like loft on the back, on the spine's bone only. `squareness` is its cross-section's exponent and `capTone` its far end's tone on the trim colour, both required. Its children `<ring at width>` and `<backLine from to width>` each draw one of its marks. A garment with a pack is not worn lying down (5.16) |
 | `<shell bone from to standOff>` | Carries decals only, drawn on top of whatever the part shows (pack straps over a shirt) |
-| `<cover edge scale>` | Replaces the hair cover on the head with this garment's colour, along the named edge of the figure's hair file. `scale` (1 to 1.5) is how much larger the head under it is. Its children `<edgeLine>`, `<ridge>`, and `<nasal>` each turn one of a helmet's marks on, with a `lod`. One a garment |
+| `<cover edge scale>` | Replaces the hair cover on the head with this garment's colour, along the named edge of the figure's hair file. `scale` (1 to 1.5) is how much larger the head under it is. Its children `<edgeLine width trimWidth>`, `<ridge width tone to>`, and `<nasal drop width trimWidth>` each turn one of a helmet's marks on, with a `lod`, and hold every size of it: none has a default in the code. One a garment |
 
 Decals inside a piece, placed by (fraction along the bone, bearing round it in degrees, 0 the front, positive toward the figure's left):
 
@@ -559,7 +559,10 @@ The garments and their numbers:
 <piece bone="shin" from="0.1" to="0.6" standOff="0.015"/>
 
 <!-- Helmet: main #9AA4AC, trim #6A737B -->
-<cover edge="helmet" scale="1.07"> <edgeLine lod="24"/> <ridge lod="48"/> <nasal lod="24"/> </cover>
+<cover edge="helmet" scale="1.07">
+  <edgeLine lod="24" width="0.024" trimWidth="0.013"/> <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
+  <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
+</cover>
 
 <!-- Shoes: main #5B4130 -->
 <piece bone="foot" from="0" to="1" standOff="0.008"/>
@@ -570,14 +573,16 @@ The garments and their numbers:
 <piece bone="shin" from="0.48" to="0.56" standOff="0.034" color="trim" over="1"/>
 
 <!-- Backpack: main #8A7A4A, trim #5D5231, strap #3F3620 -->
-<pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085"/>
+<pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
+  <ring at="0.62" width="0.014"/> <backLine from="0.62" to="0.2" width="0.02"/>
+</pack>
 <shell bone="torso" from="0.46" to="0.99" standOff="0.004">
   <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
   <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
 </shell>
 ```
 
-A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and every hair mass above its edge, and draws none of the hair's shadow, edge line, marks, or shine. Its marks: the edge as a rim line 0.024 m with a trim line 0.013 m on it, a ridge from brow over the crown to the nape (bearing 180, elevation -30) in main x 1.25 at 0.024 m, and a nasal bar from the edge at bearing 0 down 32 degrees, rim 0.036 m under trim 0.024 m. A pack's far end cap is trim x 1.25, with a trim ring at 0.62 of its length (0.014 m) and a trim line down its back from 0.62 to 0.2 (0.02 m).
+A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and every hair mass above its edge, and draws none of the hair's shadow, edge line, marks, or shine. Its marks, each sized by its element in the garment (the Helmet's numbers here): the edge as a rim line 0.024 m with a trim line 0.013 m on it, a ridge from brow over the crown to the nape (bearing 180, elevation -30) in main x 1.25 at 0.024 m, and a nasal bar from the edge at bearing 0 down 32 degrees, rim 0.036 m under trim 0.024 m. A pack's far end cap is trim times its `capTone` (the Backpack's 1.25), with its `<ring>` (at 0.62 of its length, 0.014 m) and its `<backLine>` (from 0.62 to 0.2, 0.02 m) in the trim colour.
 
 ### 4.8 Outfits
 
@@ -593,7 +598,7 @@ An outfit is an ordered list of garments, innermost first. Order is the layering
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack).
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack). An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Within that, the garments fit in any order.
 
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
@@ -609,7 +614,7 @@ What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 </wardrobe>
 ```
 
-A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<dye>` gives one colour of one garment a list to draw from, and `shade` names another of its colours that follows as the drawn colour times `shadeFactor` (a shirt's trim). A dye leaves alone a colour the outfit's own `<wear>` sets, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit in the garments' own colours. Both the weights and the lists are this stage's, to be judged by the owner.
+A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<dye>` gives one colour of one garment a list to draw from, and `shade` names another of its colours that follows as the drawn colour times `shadeFactor`, 0 to 1 (a shirt's trim). A dye leaves alone a colour the outfit's own `<wear>` sets, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit in the garments' own colours. Both the weights and the lists are this stage's, to be judged by the owner.
 
 Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
 
@@ -926,7 +931,7 @@ A part runs from joint `a` to joint `b` (drawn positions). Its axes: `d` along t
 
 - **Stations.** Every key and the midpoint between neighbouring keys. A visible stretch from `from` to `to` (5.5) uses `from`, `to`, and the stations more than 0.02 inside them.
 - **A section** at `t` is the keys interpolated by a Catmull-Rom spline (end tangents one-sided) in `width`, `depth`, and the two shifts, plus the layer's stand-off, floored at 0.004 m.
-- **A ring** is 16 points round the section: `centre + u * width * se(sin th) + w * depth * se(cos th)`, with `se(v) = sign(v) |v|^(2 / exponent)`. The exponent is 2 for limbs (an ellipse), 2.35 for the torso (a little squarer), 3.6 for a pack.
+- **A ring** is 16 points round the section: `centre + u * width * se(sin th) + w * depth * se(cos th)`, with `se(v) = sign(v) |v|^(2 / exponent)`. The exponent is 2 for limbs (an ellipse), 2.35 for the torso (a little squarer), and a pack's `squareness` (the Backpack's 3.6).
 - **Round ends.** A part with a round start or end adds two rings beyond it, at 36 and 68 degrees of a hemisphere: shrunk by `cos` and pushed out along `d` by `sin` times the mean of the end section's width and depth.
 - **Segments.** Each pair of neighbouring rings, projected, gives one convex polygon: the hull of their 32 points. The part's outline is the union of its segments' hulls, drawn in order along the view ray (reversed when `d . (0, heightRatio, 1) < 0`), so nearer segments cover farther ones.
 - **A surface point** for decals at (`t`, bearing): on the section at `t`, lifted 0.002 m; seen when its normal `u sin(b) / width + w cos(b) / depth`, normalised, has more than 0.03 along the view ray.
@@ -1142,7 +1147,7 @@ The base human walking in the Settler outfit, one body; the last two columns are
 
 The table is bounded by size, not by count: past 256 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. That is the whole walk at 24 px/m (the default zoom's level) of 23 bodies, or 59 headings' walk cycles at 96 px/m. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. What is worn is in the key as the person's number (5.1): a change of clothes is another look and another number, the meshes of the old one are let go as any unused mesh is, and a figure is told from last frame's by comparing its components with the look it held, with no copy made. The layers a bone wears are stacked again in each build, as they were with one outfit; that is a few dozen pieces and is not kept.
 
-**What a body each costs.** The key holds the person, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another, so a mesh left in the table is never drawn as someone else. Garments add nothing to this beyond their vertices (5.13): a colonist is still one person with one walk to keep, and only a change of clothes starts another. `/api/state?what=uprights` reads `figures.bodies`, the distinct people of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
+**What a body each costs.** The key holds the person, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another, so a mesh left in the table is never drawn as someone else. Garments add nothing to this beyond their vertices (5.13): a colonist is still one person with one walk to keep, and only a change of clothes starts another. `/api/state?what=uprights` reads `figures.people`, the distinct people of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
 
 Only a figure in view is built for. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. A figure out of view still runs its clip and eases its turn. It takes its key's mesh when the table has it and otherwise keeps the mesh it holds, never joins the wait for the frame's build, and does not mark what it draws as used, so the table may let that mesh go. One that has no mesh has no record. The frame a figure comes into view with no mesh, one is built whatever else the frame built; with a stale one, it waits its turn as any figure in view does.
 

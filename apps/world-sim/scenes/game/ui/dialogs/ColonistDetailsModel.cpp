@@ -88,13 +88,17 @@ namespace world_sim {
 		extractMemoryData(world, colonistId);
 		const bool tasksChanged = extractTasksData(world, colonistId, deltaTime, colonistChanged);
 
-		// Gear signature: hands, belt, and pack contents. Catches quantity-only
+		// Gear signature: what is worn, hands, belt, and pack contents. Catches quantity-only
 		// changes (a growing armful) that a stack-count diff would miss.
 		std::string gearSig;
 		auto		appendSlot = [&gearSig](const std::optional<GearItem>& item) {
 			   gearSig += item.has_value() ? item->name + ":" + std::to_string(item->quantity) : "-";
 			   gearSig += "|";
 		};
+		for (const std::string& worn : gearData.worn) {
+			gearSig += worn + "|";
+		}
+		gearSig += "/";
 		appendSlot(gearData.leftHand);
 		appendSlot(gearData.rightHand);
 		appendSlot(gearData.belt[0]);

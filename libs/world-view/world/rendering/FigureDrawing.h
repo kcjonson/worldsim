@@ -92,7 +92,7 @@ namespace worldview {
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
 			size_t	 cachedBytes = 0;
-			uint32_t bodies = 0;			///< distinct people (a body in an outfit) the frame's figures are
+			uint32_t people = 0;			///< distinct people (a body in an outfit) the frame's figures are
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
 			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
 			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
@@ -212,6 +212,8 @@ namespace worldview {
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
 			const Look*								  look = nullptr;
+			/// The look its mesh was built from: not `look` while it waits in the clothes it had for the ones it has.
+			const Look* meshLook = nullptr;
 			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
 			bool									  atPosePoint = false;
 			std::optional<float>					  restingKey;

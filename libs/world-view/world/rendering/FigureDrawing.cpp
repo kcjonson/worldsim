@@ -445,6 +445,7 @@ namespace worldview {
 			}
 			mine.mesh = cached.mesh;
 			mine.key = at;
+			mine.meshLook = look;
 		};
 		if (const auto found = cache.find(key); found != cache.end()) {
 			take(key, found->second);
@@ -457,6 +458,7 @@ namespace worldview {
 			// Nothing to draw meanwhile, or a mesh that stands where this one lies: built whatever the frame has built.
 			mine.mesh = built(key, *look);
 			mine.key = key;
+			mine.meshLook = look;
 			mine.waitingSince = 0;
 		} else {
 			mine.wanted = key;
@@ -523,6 +525,7 @@ namespace worldview {
 				if ((&mine == longest || waits(mine)) && mine.wanted == longest->wanted) {
 					mine.mesh = mesh;
 					mine.key = mine.wanted;
+					mine.meshLook = mine.look;
 					mine.waitingSince = 0;
 					place(mine);
 				}
@@ -618,7 +621,7 @@ namespace worldview {
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, mine->second.look->drawn, clothOf(key));
+			assets::FigureMeshArgs args = meshArgs(key, mine->second.meshLook->drawn, clothOf(key));
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
@@ -689,11 +692,14 @@ namespace worldview {
 				cache.erase(found);
 			}
 		}
-		// What a figure of this frame holds points at its look, so only the others go.
+		// What a figure of this frame holds points at its look and at its mesh's, so only the others go.
 		if (looks.size() > kLooksKept) {
-			std::erase_if(looks, [this](const auto& entry) { return entry.second.usedFrame != frameIndex; });
+			std::erase_if(looks, [this](const auto& entry) {
+				return entry.second.usedFrame != frameIndex &&
+					   std::ranges::none_of(held, [&](const auto& figure) { return figure.second.meshLook == &entry.second; });
+			});
 		}
-		frameCounters.bodies = static_cast<uint32_t>(std::ranges::count_if(looks, [this](const auto& entry) { return entry.second.usedFrame == frameIndex; }));
+		frameCounters.people = static_cast<uint32_t>(std::ranges::count_if(looks, [this](const auto& entry) { return entry.second.usedFrame == frameIndex; }));
 		trimLeastUsed(shapes, kShapesKept);
 		trimLeastUsed(cloths, kClothsKept);
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());

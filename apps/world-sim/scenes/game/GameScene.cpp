@@ -768,7 +768,7 @@ namespace {
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
-												",\"bodies\":" + std::to_string(figures.bodies) +
+												",\"people\":" + std::to_string(figures.people) +
 												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
 												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
 												",\"coverRunsDeferred\":" + std::to_string(figures.coverRunsDeferred) +

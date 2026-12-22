@@ -8,9 +8,11 @@ Colonists land in different clothes. There are ten garments and six outfits, a c
 
 ### Data
 
-Seven new garment defs under `assets/world/garments/`: Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack, with the numbers of the design's section 4.7 and `lod` tags on what drops out at a distance. `FigureLoader` reads the five elements a garment may have beyond pieces: `<hang>` (a skirt over both legs), `<cap>` (a pauldron), `<pack>`, `<shell>` (decals over whatever is worn: the pack's straps), and `<cover>` (a helmet, along a new `helmet` edge in `hair.xml`). `Human.xml` has the six outfits and a `<wardrobe>`, which the design did not have: `<start outfit weight>` lists the outfits a new colonist may land in, and `<dye garment color values>` the colours one of a garment's colours is drawn from. The Guard and Underclothes outfits have no start, so nobody lands in them.
+Seven new garment defs under `assets/world/garments/`: Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack, with the numbers of the design's section 4.7 and `lod` tags on what drops out at a distance. `FigureLoader` reads the five elements a garment may have beyond pieces: `<hang>` (a skirt over both legs), `<cap>` (a pauldron), `<pack>`, `<shell>` (decals over whatever is worn: the pack's straps), and `<cover>` (a helmet, along a new `helmet` edge in `hair.xml`). `Human.xml` has the six outfits and a `<wardrobe>`, which the design did not have: `<start outfit weight>` lists the outfits a new colonist may land in, and `<dye garment color values>` the colours one of a garment's colours is drawn from. The Guard and Underclothes outfits have no start, so nobody lands in them. Every size of a pack's and a helmet's marks is in its garment's XML (`squareness`, `capTone`, `<ring>`, `<backLine>`; `<edgeLine>`, `<ridge>`, `<nasal>` with their widths), required, so a second pack or helmet differs without code.
 
 ### Fitting any body in any order
+
+An outfit names a garment once and has one hang and one pack at most; the loader refuses the rest, since two hangs or two packs would be the same size and tie.
 
 A piece stands off the body's own section, and a later garment's layer is pushed out past the earlier ones on the stretch they share, so pieces nested already. What stage 3 adds is sized the same way, from the body and what is under it (`figure/FigureGarments.cpp`):
 

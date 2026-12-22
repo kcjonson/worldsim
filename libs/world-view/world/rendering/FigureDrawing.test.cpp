@@ -284,7 +284,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	world.addComponent<ecs::Body>(small, bodyOf(ranges.height.from));
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the base body's, the tall body's, and the small body's";
-	EXPECT_EQ(render.figureCounters().bodies, 3U);
+	EXPECT_EQ(render.figureCounters().people, 3U);
 	ASSERT_EQ(render.getRenderData().size(), 4U);
 	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one body, one mesh";
 	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
@@ -323,7 +323,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	world.addComponent<ecs::Worn>(other, dyed);
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat in another colour";
-	EXPECT_EQ(render.figureCounters().bodies, 3U);
+	EXPECT_EQ(render.figureCounters().people, 3U);
 	ASSERT_EQ(render.getRenderData().size(), 4U);
 	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit in one set of colours, one mesh";
 	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
