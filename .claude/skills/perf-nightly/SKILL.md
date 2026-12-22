@@ -39,7 +39,7 @@ node scripts/perf.mjs range
 It answers `base` (the last tested SHA), `tip`, every merge between them with its PR, `Perf:` line and whether it is perf-relevant, and the open regressions. Two lists decide the night:
 
 - `relevant`: merges that could move frame time. Not empty means the frame captures run (`measure`).
-- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. A benchmark that skipped itself or failed is named under `skipped` in `compare`'s answer: say so in the report. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
+- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. `compare` names a benchmark that skipped itself under `skipped`, and one that failed under `errors` with its side (`base` or `tip`): list both in the report, and file a bug on the board for one that errored on the tip. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
 
 Then:
 
@@ -68,12 +68,14 @@ Run `measure` only when `relevant` is not empty and `bench` only when `benchTarg
 
 `compare` answers an overall `verdict`, one per view (`views`) and one per benchmark target (`benchmarks`), and writes the tables to a markdown file it names. It expects two runs a side of every view and every target it was given, and one short of that is `inconclusive`. After a `measure` or `bench` narrowed with `--views`, `--targets` or `--runs`, give `compare` the matching `--views`, `--bench` and `--runs`.
 
+`bench` and `compare` exit 1 when a benchmark errored. With JSON on stdout the results are complete: go on to `compare` and act on its verdict. Exit 1 with no JSON is a crash and exit 2 a refusal: report it and leave `lastTested` alone.
+
 | Verdict | Meaning | Do |
 |---|---|---|
 | `clean` | nothing past noise, or only improvements | set tested, report |
 | `regressed` | past noise, under the major threshold | set tested, list the cells in the report, nothing else |
 | `unjudged` | only the `river-cover` cell can be this: base and tip differ in having the player visibility cover (the base predates it) | treat as clean; say in the report that the base has no cover and the cell had no verdict. Never isolate or revert it |
-| `inconclusive` | a capture was loaded twice over, or the night stopped or failed short of its captures (the view's `incomplete` says which are missing) | report it; leave `lastTested` alone so the range is retried |
+| `inconclusive` | a capture was loaded twice over, the night stopped or failed short of its captures (the view's `incomplete` says which are missing), or every benchmark of a target errored or was skipped (its `reason`) | report it; leave `lastTested` alone so the range is retried |
 | `major` | a major regression | step 4 |
 
 `measure` and `bench` list a take that couldn't run with an `error`. A take whose error is "the gameloading scene failed: ..." quotes the game's own reason; on every capture of one SHA it usually means that SHA can't load its planet (a worldgen format change): report it, don't bake a planet by hand, and leave `lastTested` alone. A SHA whose `kMaxGridSubdivision` is below the shared planet's n gets its own bake from `measure` and `bench` themselves, under `perf-results/nightly/planets/` (nightly-perf-batch.md, R4); its first night spends the bake, and later nights reuse it. "Not ready after 180 s", "the take was still running" and "stalled" are timeouts: the game was closed and the night went on.
