@@ -54,7 +54,7 @@ namespace construction::test {
 
 	// The point's millimetres from the sheet's zero, nearest, ties up, east or west of it the short way round.
 	[[nodiscard]] inline geometry::Vec2i64 millimeters(const world::WorldPoint& point) {
-		const std::int64_t		period = world::WorldGrid::active().extent(point.sheet()).highX / world::nanometers::kPerMillimeter;
+		const std::int64_t		 period = world::WorldGrid::active().extent(point.sheet()).period / world::nanometers::kPerMillimeter;
 		const geometry::Vec2i64	 sheet = point.millimeters();
 		return {geometry::wrapDelta(sheet.x, period), sheet.y};
 	}

@@ -20,6 +20,7 @@ add_library(world
     world/chunk/TerrainPolygonQuery.cpp
     world/chunk/TileBiomes.cpp
     world/camera/WorldCamera.cpp
+    world/coordinates/ExactFunctions.cpp
     world/coordinates/Frame.cpp
     world/coordinates/Lattice.cpp
     world/coordinates/WorldGrid.cpp

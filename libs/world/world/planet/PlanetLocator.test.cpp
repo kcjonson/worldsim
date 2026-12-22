@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <optional>
 
 namespace world {
@@ -57,6 +58,30 @@ namespace world {
 				EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9) << picked.lonDeg;
 				EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9) << picked.lonDeg;
 				EXPECT_NEAR(place.lonDeg, picked.lonDeg, 5e-8) << "the round trip, " << picked.lonDeg;
+			}
+		}
+
+		// Every latitude and longitude has one native point, and a place near a line reads the same from either sheet.
+		TEST(PlanetLocatorTest, EveryPlaceOnThePlanetHasItsPoint) {
+			const WorldGrid::Scope grid{test::earthSheet()};
+			const WorldGrid&	   sheets = WorldGrid::active();
+			const PlanetLocator	   locator(sheets.sheetMapping(kEarthRadiusMeters));
+			for (const double latitude : {-90.0, -75.0, -60.001, -59.999, 0.0, 59.999, 60.001, 75.0, 89.9999, 90.0}) {
+				for (const double longitude : {-120.0, 0.0, 37.0, 90.0, 180.0}) {
+					const WorldPoint point = pointAt(sheets, kEarthRadiusMeters, {.latDeg = latitude, .lonDeg = longitude});
+					EXPECT_EQ(point.sheet(), latitude > 60.0 ? Sheet::North : latitude < -60.0 ? Sheet::South : Sheet::Main);
+					EXPECT_TRUE(sheets.isNative(point));
+					const worldgen::LatLon back = locator.latLonAt(point);
+					EXPECT_NEAR(back.latDeg, latitude, 5e-8) << longitude;
+					if (std::abs(latitude) < 90.0) {
+						EXPECT_NEAR(std::remainder(back.lonDeg - longitude, 360.0), 0.0, 1e-7) << latitude;
+					}
+					if (std::abs(std::abs(latitude) - 60.0) < 0.01) {
+						const worldgen::LatLon across = locator.latLonAt(sheets.across(point).point);
+						EXPECT_NEAR(across.latDeg, back.latDeg, 5e-8) << longitude;
+						EXPECT_NEAR(std::remainder(across.lonDeg - back.lonDeg, 360.0), 0.0, 1e-7) << latitude;
+					}
+				}
 			}
 		}
 

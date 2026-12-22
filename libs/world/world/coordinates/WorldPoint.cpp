@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
+#include <optional>
 
 namespace world {
 
@@ -32,13 +34,7 @@ namespace world {
 	WorldPoint::WorldPoint() = default;
 
 	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk)
-		: WorldPoint(onSheet(
-			  chunk.sheet(),
-			  {
-				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
-		  )) {}
+		: WorldPoint(WorldGrid::active(), chunk, metersInChunk) {}
 
 	WorldPoint::WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk)
 		: WorldPoint(onSheet(
@@ -47,7 +43,8 @@ namespace world {
 			  {
 				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
 				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
+			  },
+			  grid.openPastEdge(chunk.sheet())
 		  )) {}
 
 	WorldPoint WorldPoint::fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters) {
@@ -55,32 +52,33 @@ namespace world {
 		assert(std::abs(sheetMillimeters.x) < kMillimeterLimit && std::abs(sheetMillimeters.y) < kMillimeterLimit);
 		const std::int64_t x = std::clamp(sheetMillimeters.x, -kMillimeterLimit, kMillimeterLimit);
 		const std::int64_t y = std::clamp(sheetMillimeters.y, -kMillimeterLimit, kMillimeterLimit);
-		return onSheet(sheet, {.x = x * kPerMillimeter, .y = y * kPerMillimeter});
+		const WorldGrid&   grid = WorldGrid::active();
+		return onSheet(grid, sheet, {.x = x * kPerMillimeter, .y = y * kPerMillimeter}, grid.openPastEdge(sheet));
 	}
 
-	WorldPoint WorldPoint::onSheet(Sheet sheet, Nanometers place) {
-		return onSheet(WorldGrid::active(), sheet, place);
-	}
-
-	WorldPoint WorldPoint::onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place) {
+	WorldPoint WorldPoint::onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place, std::int64_t pastEdgeNanometers) {
 		const SheetExtent extent = grid.extent(sheet);
 		WorldPoint		  point;
-		point.xNanometers = floorModulo(place.x, extent.highX);
-		point.yNanometers = packSheetIntoY(sheet, std::clamp(place.y, extent.lowY, extent.highY - 1));
+		point.xNanometers = extent.period != 0
+								? floorModulo(place.x, extent.period)
+								: std::clamp(place.x, extent.lowX - pastEdgeNanometers, extent.highX + pastEdgeNanometers - 1);
+		point.yNanometers =
+			packSheetIntoY(sheet, std::clamp(place.y, extent.lowY - pastEdgeNanometers, extent.highY + pastEdgeNanometers - 1));
 		return point;
 	}
 
-	WorldPoint::Nanometers WorldPoint::difference(WorldPoint from, WorldPoint to) {
-		assert(from.sheet() == to.sheet() && "crossing sheets needs WorldGrid::across, which arrives with the caps");
-		const Nanometers  start = from.nanometers();
-		const Nanometers  end = to.nanometers();
-		Nanometers		  gap{.x = end.x - start.x, .y = end.y - start.y};
-		const SheetExtent extent = WorldGrid::active().extent(from.sheet());
-		const std::int64_t width = extent.highX;
-		if (gap.x > width / 2) {
-			gap.x -= width;
-		} else if (gap.x <= -width / 2) {
-			gap.x += width;
+	WorldPoint::Nanometers WorldPoint::difference(const WorldGrid& grid, WorldPoint from, WorldPoint to) {
+		assert(from.sheet() == to.sheet() && "a point of another sheet is taken across first");
+		const Nanometers start = from.nanometers();
+		const Nanometers end = to.nanometers();
+		Nanometers		 gap{.x = end.x - start.x, .y = end.y - start.y};
+		if (from.sheet() == Sheet::Main) {
+			const std::int64_t width = grid.widthNanometers();
+			if (gap.x > width / 2) {
+				gap.x -= width;
+			} else if (gap.x <= -width / 2) {
+				gap.x += width;
+			}
 		}
 		return gap;
 	}
@@ -92,9 +90,17 @@ namespace world {
 		};
 	}
 
-	WorldPoint WorldPoint::shifted(Nanometers step) const {
+	WorldPoint WorldPoint::shifted(const WorldGrid& grid, Nanometers step, std::int64_t pastEdgeNanometers) const {
 		const Nanometers place = nanometers();
-		return onSheet(sheet(), {.x = place.x + step.x, .y = place.y + step.y});
+		return onSheet(grid, sheet(), {.x = place.x + step.x, .y = place.y + step.y}, pastEdgeNanometers);
+	}
+
+	WorldPoint WorldPoint::plus(const WorldGrid& grid, glm::dvec2 offsetMeters, std::int64_t pastEdgeNanometers) const {
+		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
+			assert(false && "a non-finite offset added to a world point");
+			return *this;
+		}
+		return shifted(grid, {.x = fromMeters(offsetMeters.x), .y = fromMeters(offsetMeters.y)}, pastEdgeNanometers);
 	}
 
 	Sheet WorldPoint::sheet() const {
@@ -117,7 +123,7 @@ namespace world {
 		// x is reduced in nanometres, and one within half a millimetre below the width rounds up onto it: reduced
 		// again, it is the seam's column 0.
 		const std::int64_t x = toMillimeters(place.x);
-		return {floorModulo(x, extent.highX / kPerMillimeter), toMillimeters(place.y)};
+		return {extent.period != 0 ? floorModulo(x, extent.period / kPerMillimeter) : x, toMillimeters(place.y)};
 	}
 
 	bool WorldPoint::onMillimeterLattice() const {
@@ -126,7 +132,13 @@ namespace world {
 	}
 
 	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to) {
-		const WorldPoint::Nanometers gap = WorldPoint::difference(from, to);
+		const WorldGrid& grid = WorldGrid::active();
+		if (from.sheet() != to.sheet()) {
+			const std::optional<glm::dvec2> across = grid.offsetAcross(from, to);
+			assert(across && "an offset between two sheets is for things within 16 km");
+			return across.value_or(glm::dvec2(std::numeric_limits<double>::infinity()));
+		}
+		const WorldPoint::Nanometers gap = WorldPoint::difference(grid, from, to);
 		return {toMeters(gap.x), toMeters(gap.y)};
 	}
 
@@ -136,7 +148,12 @@ namespace world {
 	}
 
 	double distanceMeters(WorldPoint a, WorldPoint b) {
-		const glm::dvec2 gap = offsetExact(a, b);
+		const WorldGrid&				grid = WorldGrid::active();
+		const std::optional<glm::dvec2> offset = a.sheet() == b.sheet() ? offsetExact(a, b) : grid.offsetAcross(a, b);
+		if (!offset) {
+			return grid.globeDistanceMeters(a, b);
+		}
+		const glm::dvec2 gap = *offset;
 		return std::sqrt(gap.x * gap.x + gap.y * gap.y);
 	}
 
@@ -145,11 +162,8 @@ namespace world {
 	}
 
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters) {
-		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
-			assert(false && "a non-finite offset added to a world point");
-			return point;
-		}
-		return point.shifted({.x = fromMeters(offsetMeters.x), .y = fromMeters(offsetMeters.y)});
+		const WorldGrid& grid = WorldGrid::active();
+		return point.plus(grid, offsetMeters, grid.isNative(point) ? grid.openPastEdge(point.sheet()) : grid.homeReachNanometers());
 	}
 
 	WorldPoint lerp(WorldPoint a, WorldPoint b, double t) {
@@ -159,11 +173,21 @@ namespace world {
 		if (t == 1.0) {
 			return b;
 		}
-		const WorldPoint::Nanometers gap = WorldPoint::difference(a, b);
-		return a.shifted({
-			.x = geometry::roundHalfUp(static_cast<double>(gap.x) * t),
-			.y = geometry::roundHalfUp(static_cast<double>(gap.y) * t),
-		});
+		const WorldGrid&			  grid = WorldGrid::active();
+		const std::optional<Crossing> end = grid.numberedOn(a.sheet(), b);
+		assert(end && "a place between two sheets is asked for near their line");
+		if (!end) {
+			return a;
+		}
+		const WorldPoint::Nanometers gap = WorldPoint::difference(grid, a, end->point);
+		return a.shifted(
+			grid,
+			{
+				.x = geometry::roundHalfUp(static_cast<double>(gap.x) * t),
+				.y = geometry::roundHalfUp(static_cast<double>(gap.y) * t),
+			},
+			grid.homeReachNanometers()
+		);
 	}
 
 } // namespace world

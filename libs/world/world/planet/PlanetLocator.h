@@ -13,15 +13,18 @@ namespace world {
 
 	class PlanetLocator {
 	  public:
-		explicit PlanetLocator(worldgen::SheetMapping sheetMapping);
+		// Of the main sheet, whose caps the mapping knows.
+		explicit PlanetLocator(worldgen::SheetMapping mainSheet);
 
 		[[nodiscard]] worldgen::LatLon latLonAt(WorldPoint point) const;
 
 	  private:
-		worldgen::SheetMapping mapping;
+		worldgen::SheetMapping main;
+		worldgen::SheetMapping northCap;
+		worldgen::SheetMapping southCap;
 	};
 
-	// The point at a place on the planet, on `grid`, its main sheet: the place's sheet metres split into the whole chunk
+	// The native point at a place on the planet, on `grid`: the place's sheet metres split into the whole chunk
 	// and the metres in it, so the point keeps a double's precision in the chunk wherever on the planet it is.
 	[[nodiscard]] WorldPoint pointAt(const WorldGrid& grid, double planetRadiusMeters, worldgen::LatLon place);
 

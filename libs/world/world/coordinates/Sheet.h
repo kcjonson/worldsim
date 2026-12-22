@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // The three sheets the ground is laid on (docs/technical/world-coordinates.md section 2).
-// Only the main sheet exists until the caps are built.
+// The caps' numbers work; nothing stands on one until the line opens (section 13, step 19t).
 
 namespace world {
 

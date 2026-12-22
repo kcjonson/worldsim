@@ -25,6 +25,10 @@ namespace world {
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
 	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
 
+	// A point is native when it is on the sheet whose side of the join line it stands on, and everything stored is, except
+	// a structure's points. Those are all in its home sheet's numbers, which can run past the line: home form
+	// (WorldGrid::native makes one the other). Until the line opens (section 13, step 19t) what is built or moved from a
+	// place in the main sheet's rows stops just inside the last of them, so home form there starts from Frame::atHome.
 	class WorldPoint {
 	  public:
 		WorldPoint();
@@ -34,7 +38,7 @@ namespace world {
 		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
 
 		Sheet			  sheet() const;
-		ChunkCoordinate	  chunk() const;
+		ChunkCoordinate	  chunk() const; // of a native point: no chunk of its sheet lies under one past the edge
 		glm::dvec2		  metersInChunk() const;
 		geometry::Vec2i64 millimeters() const;
 		bool			  onMillimeterLattice() const;
@@ -54,13 +58,15 @@ namespace world {
 			std::int64_t y = 0;
 		};
 
-		// x and y in nanometres on the sheet, not yet reduced or kept inside it, on the active grid or `grid`.
-		static WorldPoint onSheet(Sheet sheet, Nanometers place);
-		static WorldPoint onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place);
-		// to less from, the x difference brought the short way round on a sheet that wraps.
-		static Nanometers difference(WorldPoint from, WorldPoint to);
+		// x and y in nanometres on the sheet, x reduced where the sheet wraps, and kept within `pastEdgeNanometers` of the
+		// sheet's extent.
+		static WorldPoint onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place, std::int64_t pastEdgeNanometers);
+		// to less from, both on one sheet, the x difference brought the short way round where it wraps.
+		static Nanometers difference(const WorldGrid& grid, WorldPoint from, WorldPoint to);
 		Nanometers		  nanometers() const;
-		WorldPoint		  shifted(Nanometers step) const;
+		WorldPoint		  shifted(const WorldGrid& grid, Nanometers step, std::int64_t pastEdgeNanometers) const;
+		// The offset added and rounded; the point unchanged for a non-finite one, which is asserted.
+		WorldPoint plus(const WorldGrid& grid, glm::dvec2 offsetMeters, std::int64_t pastEdgeNanometers) const;
 
 		std::int64_t xNanometers = 0;
 		std::int64_t yNanometers = 0;
@@ -68,6 +74,8 @@ namespace world {
 
 	using PointRing = std::vector<WorldPoint>; // a closed ring of points on the millimetre lattice
 
+	// Between points on two sheets an offset is in the axes of `from`'s, and is for near things: past 16 km it is refused,
+	// asserted and in a release build infinitely long. distanceMeters answers at any distance.
 	glm::vec2  offset(WorldPoint from, WorldPoint to);
 	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
 	double	   distanceMeters(WorldPoint a, WorldPoint b);

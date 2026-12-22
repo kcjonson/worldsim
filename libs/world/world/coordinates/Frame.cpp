@@ -10,9 +10,13 @@ namespace world {
 
 	using namespace nanometers;
 
+	Frame::Frame(WorldPoint corner, std::int64_t pastEdge)
+		: anchor(corner),
+		  reachNanometers(WorldGrid::active().frameReachNanometers()),
+		  pastEdgeNanometers(pastEdge) {}
+
 	Frame::Frame(ChunkCoordinate anchorChunk)
-		: anchor(anchorChunk, glm::dvec2(0.0)),
-		  reachNanometers(WorldGrid::active().frameReachNanometers()) {
+		: Frame(WorldPoint(anchorChunk, glm::dvec2(0.0)), WorldGrid::active().openPastEdge(anchorChunk.sheet())) {
 		assert(WorldGrid::active().contains(anchor.chunk()) && "a frame is anchored at a chunk of the sheet");
 	}
 
@@ -20,17 +24,33 @@ namespace world {
 		return Frame(subject.chunk());
 	}
 
-	WorldPoint::Nanometers Frame::fromAnchor(WorldPoint point) const {
+	Frame Frame::atHome(WorldPoint subject) {
+		const WorldGrid&			 grid = WorldGrid::active();
+		const WorldPoint::Nanometers place = subject.nanometers();
+		const WorldPoint::Nanometers back{.x = -floorModulo(place.x, kPerChunk), .y = -floorModulo(place.y, kPerChunk)};
+		return {subject.shifted(grid, back, grid.homeReachNanometers()), grid.homeReachNanometers()};
+	}
+
+	std::optional<WorldPoint::Nanometers> Frame::fromAnchor(WorldPoint point) const {
+		const WorldGrid& grid = WorldGrid::active();
+		if (point.sheet() == anchor.sheet()) {
+			return WorldPoint::difference(grid, anchor, point);
+		}
+		const std::optional<Crossing> here = grid.numberedOn(anchor.sheet(), point);
+		if (!here) {
+			return std::nullopt;
+		}
+		return WorldPoint::difference(grid, anchor, here->point);
+	}
+
+	WorldPoint::Nanometers Frame::reached(WorldPoint point) const {
 		assert(reaches(point) && "a point outside the frame's reach");
-		return WorldPoint::difference(anchor, point);
+		return fromAnchor(point).value_or(WorldPoint::Nanometers{});
 	}
 
 	bool Frame::reaches(WorldPoint point) const {
-		if (point.sheet() != anchor.sheet()) {
-			return false;
-		}
-		const WorldPoint::Nanometers gap = WorldPoint::difference(anchor, point);
-		return std::abs(gap.x) <= reachNanometers && std::abs(gap.y) <= reachNanometers;
+		const std::optional<WorldPoint::Nanometers> gap = fromAnchor(point);
+		return gap && std::abs(gap->x) <= reachNanometers && std::abs(gap->y) <= reachNanometers;
 	}
 
 	glm::vec2 Frame::meters(WorldPoint point) const {
@@ -39,27 +59,29 @@ namespace world {
 	}
 
 	glm::dvec2 Frame::metersExact(WorldPoint point) const {
-		const WorldPoint::Nanometers gap = fromAnchor(point);
+		const WorldPoint::Nanometers gap = reached(point);
 		return {toMeters(gap.x), toMeters(gap.y)};
 	}
 
 	geometry::Vec2i64 Frame::millimeters(WorldPoint point) const {
-		const WorldPoint::Nanometers gap = fromAnchor(point);
+		const WorldPoint::Nanometers gap = reached(point);
 		return {toMillimeters(gap.x), toMillimeters(gap.y)};
 	}
 
 	WorldPoint Frame::point(glm::vec2 meters) const {
-		return anchor + meters;
+		return point(glm::dvec2(meters));
 	}
 
 	WorldPoint Frame::point(glm::dvec2 meters) const {
-		return anchor + meters;
+		return anchor.plus(WorldGrid::active(), meters, pastEdgeNanometers);
 	}
 
 	WorldPoint Frame::point(geometry::Vec2i64 frameMillimeters) const {
 		const std::int64_t reachMillimeters = reachNanometers / kPerMillimeter;
 		assert(std::abs(frameMillimeters.x) <= reachMillimeters && std::abs(frameMillimeters.y) <= reachMillimeters);
-		return anchor.shifted({.x = frameMillimeters.x * kPerMillimeter, .y = frameMillimeters.y * kPerMillimeter});
+		return anchor.shifted(
+			WorldGrid::active(), {.x = frameMillimeters.x * kPerMillimeter, .y = frameMillimeters.y * kPerMillimeter}, pastEdgeNanometers
+		);
 	}
 
 	geometry::Ring Frame::millimeters(const PointRing& ring) const {

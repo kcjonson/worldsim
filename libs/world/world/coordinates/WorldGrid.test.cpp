@@ -149,14 +149,6 @@ TEST_F(SmallSheetTest, ChunksNearTakeOnlyChunksTheDiscTouches) {
 	EXPECT_FALSE(containsChunk(chunks, 9, 9)) << "the buffer is cleared first";
 }
 
-TEST_F(SmallSheetTest, ChunksNearReportNothingPastTheLastRow) {
-	const WorldPoint				   nearEdge = at(256.0, test::kSmallSheetRows * kChunkMeters - 1.0);
-	std::vector<ChunkCoordinate> chunks;
-	WorldGrid::active().chunksNear(nearEdge, 10.0F, chunks);
-	EXPECT_EQ(chunks.size(), 1U);
-	EXPECT_TRUE(containsChunk(chunks, 0, test::kSmallSheetRows - 1));
-}
-
 TEST_F(SmallSheetTest, ChunksCoveringASquareAstrideTheSeam) {
 	const PointRing					   square = {at(-10.0, -10.0), at(10.0, -10.0), at(10.0, 10.0), at(-10.0, 10.0)};
 	const std::vector<ChunkCoordinate> chunks = WorldGrid::active().chunksCovering(square);

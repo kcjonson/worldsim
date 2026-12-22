@@ -27,9 +27,9 @@ namespace nav {
 		};
 	}
 
-	// The period the mesh of a sheet takes: its width in millimetres.
+	// The period the mesh of a sheet takes: the main sheet's width in millimetres, and zero on a cap, which doesn't wrap.
 	inline std::int64_t sheetPeriodMillimeters(world::Sheet sheet) {
-		return world::WorldGrid::active().extent(sheet).highX / world::nanometers::kPerMillimeter;
+		return world::WorldGrid::active().extent(sheet).period / world::nanometers::kPerMillimeter;
 	}
 
 	// A sheet's rows in mesh millimetres: the outer edges of its lowest and its highest, the join lines of the main
