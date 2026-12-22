@@ -213,9 +213,9 @@ If a proof fails, this section changes before the work goes on.
 
 ### In the asset manager
 
-A garment's page shows its assets directly, with no figure: its front view, the same one that lies on the ground, and each SVG it uses. Alongside are its places, layer, kind, and colours, and any problems in the definition. Editing stays in the XML, SVG, and Lua files, with Reload.
+A garment's page shows its assets directly, never on a body: its front view, the same one that lies on the ground, and each SVG it uses. Its thumbnail in the list is that front view too. Today both show a garment on a bare person, which this replaces. Alongside are its places, layer, kind, and colours, and any problems in the definition. Editing stays in the XML, SVG, and Lua files, with Reload.
 
-Showing it on a figure is a later extension: dress a figure place by place, turn it, walk and sit it, change its body, and try materials. What the asset manager already shows on a figure stays.
+Showing it on a figure is a later extension: dress a figure place by place, turn it, walk and sit it, change its body, and try materials. The Human's own page keeps its figure and outfit picker.
 
 ## First version, and what waits
 
@@ -271,7 +271,7 @@ Kevin, 2026-12-22, on colour: "for now its the raw material color. perhaps in th
 
 Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the ground", and "a lying flat shirt is just the front view shirt".
 
-Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension."
+Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension." And: "the shirt shouldn't be on a body in the asset manager".
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
