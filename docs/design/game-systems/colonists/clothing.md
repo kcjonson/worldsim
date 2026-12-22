@@ -163,7 +163,9 @@ Every garment has a mass in kilograms and is a one-hand thing, coats and breastp
 
 Garments are stored in any container that takes clothing. The Storage Box takes raw materials and food today; it needs to take clothing as well.
 
-On the ground a garment is its own shape, lying flat: a coat looks like that coat laid on the floor, in its own colours. There's no folded bundle. *(draft: the game makes the flat shape from the garment's definition, so a new garment has one without extra work, and a modder can supply an SVG to replace it. This needs a proof, below.)*
+On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game draws it from the same definition as the worn garment, so a new garment has its lying look without anyone drawing one.
+
+With no wearer, an open collar shows the inside of the garment where it would show skin *(draft)*.
 
 ## Materials and colour
 
@@ -205,13 +207,13 @@ Neither SVG nor Lua has been tried on a moving body. **Each gets a picture proof
 
 - SVG: a striped shirt and a chest emblem, watching the shoulder, elbow, and the edge where the art turns out of sight
 - Lua: a cape and a wide-brimmed hat
-- Lying flat: a shirt, a long coat, boots, and a helmet on the ground
+- Front view with nobody in it: a shirt, a long coat, boots, and a helmet. The helmet is the odd one, since today it's a covering drawn on a head and has no shape without one
 
 If a proof fails, this section changes before the work goes on.
 
 ### In the asset manager
 
-A garment's page shows its assets directly, with no figure: the shape lying flat, and each SVG it uses. Alongside are its places, layer, kind, and colours, and any problems in the definition. Editing stays in the XML, SVG, and Lua files, with Reload.
+A garment's page shows its assets directly, with no figure: its front view, the same one that lies on the ground, and each SVG it uses. Alongside are its places, layer, kind, and colours, and any problems in the definition. Editing stays in the XML, SVG, and Lua files, with Reload.
 
 Showing it on a figure is a later extension: dress a figure place by place, turn it, walk and sit it, change its body, and try materials. What the asset manager already shows on a figure stays.
 
@@ -267,7 +269,7 @@ Kevin, 2026-12-22, already settled before this doc: packs and armour come off to
 
 Kevin, 2026-12-22, on colour: "for now its the raw material color. perhaps in the future you could create 'red cotton cloth' instead of just 'cotton cloth' and then the garment would be red if made from the red cloth".
 
-Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the ground".
+Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the ground", and "a lying flat shirt is just the front view shirt".
 
 Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension."
 
