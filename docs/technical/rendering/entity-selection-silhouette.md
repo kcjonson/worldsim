@@ -83,7 +83,7 @@ For a single connected asset, `hitRegion` is `rings` closed a little wider. They
 
 The #1 shared risk is the hit-test inverse or the outline forward-map drifting from what the renderer draws. Every template mesh is built about its def's pivot, and an entity's position is that pivot in the world (collision-shapes.md, "One pivot per def"), so there is one convention: `world = R(rotation)·(local·scale) + position`, with rotation 0 for a dynamic entity.
 
-`assets::InstanceTransform` (`libs/assets/assets/placement/InstanceTransform.h`) is that transform, forward (local→world) and inverse (world→local). The baked statics, the batcher, the animated path, the outline, the hit-test, the placement ghost and footprint, the canopy measure, and nav's placed obstacles all place through it; the GPU instancing shader applies the same formula, and `InstanceTransform.BakedStaticsEmitIt` pins the bake to it. A `packagedLayout` helper (crate back, item fitted inside from its template bounds, crate front) and a `pileLayout` helper give the sprites render and selection share.
+`assets::InstanceTransform` (`libs/assets/assets/placement/InstanceTransform.h`) is that transform, forward (local→world) and inverse (world→local). The baked statics, the batcher, the animated path, the outline, the hit-test, the placement ghost and footprint, the canopy measure, and nav's placed obstacles all place through it; the GPU instancing shader applies the same formula, and `InstanceTransform.BakedStaticsEmitIt` pins the bake to it. `PackagedLayout.h` (a packaged item fitted onto its crate: `cratedItem`, `cratedRecords`, `cratedUnder`) and a `pileLayout` helper give the records render and selection share.
 
 ## 7. Whole-clump hit area (PO decision)
 
@@ -95,7 +95,7 @@ The **outline still strokes the exact `rings`** (each visible bloom gets a preci
 
 Broad phase stays a cheap cull but must be widened: today's single-chunk `queryRadius(2m)` would cull a click on a big canopy far from its trunk anchor before the precise test runs, and a tree whose anchor sits in an adjacent chunk but whose canopy overhangs the clicked point lives in the neighbor's index. So: size the broad-phase radius from the **registry's max silhouette half-extent** (per-`defName` max-extent keeps small assets tight) and query the click chunk **plus its 8 neighbors**.
 
-Narrow phase replaces the centroid `dist < kSelectionRadius` accept for colonist / station / furniture / world-entity with `pointInPolygon(InstanceTransform⁻¹(click), hitRegion)`. Packaged furniture tests the Packaging Crate's silhouette, the parts item it is drawn as (`PackagedLayout.h`). `kSelectionRadius` survives **only** as the broad-phase radius; the accept comparisons and the generic `kIndicatorRadius` circle are deleted (one-path).
+Narrow phase replaces the centroid `dist < kSelectionRadius` accept for colonist / station / furniture / world-entity with `pointInPolygon(InstanceTransform⁻¹(click), hitRegion)`. Packaged furniture tests the silhouettes of the item on its crate and of the crate, the two parts items it is drawn as (`worldview::cratedUnder`, `PackagedLayout.h`). `kSelectionRadius` survives **only** as the broad-phase radius; the accept comparisons and the generic `kIndicatorRadius` circle are deleted (one-path).
 
 **Overlapping entities cycle (PO decision).** With canopy-sized hit areas, overlapping tree canopies are the norm. `gatherCandidates` pushes **every** world entity whose `hitRegion` contains the click (not just the closest anchor), ordered topmost-first so repeated clicks step front-to-back through the existing cycle machinery. "Topmost" = entity draw/sort order (the depth-sort anchorY), falling back to smallest-area-containing on ties. `candidateKey` (currently quantized position) is extended to disambiguate co-located entities.
 
@@ -106,7 +106,7 @@ Stroke each transformed `outerRing` in screen space with `Primitives::drawLine` 
 - **Thickness:** constant **screen-space** pixels (zoom-independent) with **min/max px clamps**, and the vertex join-dots gated on `width` vs edge length so a tiny flower doesn't blob into a solid dot and a big tree's outline still reads as thick.
 - **Z-order — respect depth-sort (PO decision).** The outline is **not** a flat top pass. It draws in the entity render layer at the *selected entity's* sort key (anchorY, from world-depth-sorting Story A), so a nearer tree correctly occludes a farther selection's outline. This couples the epic to Story A / PR #248. A non-packaged dynamic entity's outline is keyed by the renderer's own draw key (`worldview::dynamicDrawKey`, the one call the renderer, the click ranking and the outline share), so the keys are bit-identical. An entity whose def has a motion with clips (a colonist) sets `SelectionOutline::behindOwner`: its ring draws before the owner at an equal key, standing or walking, so limbs and body always cover the inner half of the line.
 - **`WorldEntitySelection` branch (new).** Re-resolve the live `PlacedEntity` by `defName`+`position` each frame to recover rotation/scale; if the entity was felled/moved (chopping triggers a nav rebuild), the selection is stale — draw nothing.
-- **Composite outlines (packaged, piles):** one outline around the whole thing. `SelectionSystem::unionCompositeRings` maps every part's silhouette rings to world millimeters (packaged: crate back, item, crate front; pile: every `pileLayout` sprite) and folds them pairwise through `RingBoolean::unionRings` until no pair merges. With the item fitted inside the crate the result is the crate's silhouette; a pile's sprites overlap by construction and merge into one ring. A pair the union rejects (disjoint, pinch, would-hole) stays two rings and both are stroked. The last input and result are cached, so a still selection doesn't rerun the boolean every frame.
+- **Composite outlines (piles):** one outline around the whole thing. `SelectionSystem::unionCompositeRings` maps every `pileLayout` sprite's silhouette rings to world millimeters and folds them pairwise through `RingBoolean::unionRings` until no pair merges; a pile's sprites overlap by construction and merge into one ring. Packaged furniture is not a composite: it is outlined as the item that stands on its crate, a parts item, by the strip pieces of that item's silhouette at the size and place it is drawn there (the crate's own for an item with no parts), and has no outline while a colonist carries it. A pair the union rejects (disjoint, pinch, would-hole) stays two rings and both are stroked. The last input and result are cached, so a still selection doesn't rerun the boolean every frame.
 
 ## 10. Animated colonists (PO decision: rest-pose for v1)
 
@@ -126,7 +126,7 @@ Deferred (Tier-2, documented not built): a per-frame posed outline for the singl
 
 **Story C — shared instance transform** (extract, one-path)
 - C1 shared instance transform forward+inverse, consumed by render, outline, hit-test (since 2026-11 `assets::InstanceTransform`, one convention about each def's pivot).
-- C2 `packagedLayout` helper extracted from `DynamicEntityRenderSystem`, consumed by render + selection.
+- C2 `PackagedLayout.h` extracted from `DynamicEntityRenderSystem`, consumed by render + selection.
 - C3 `world→local→world` round-trip tests.
 
 **Story D — precise hit-testing** (`SelectionSystem`)
@@ -140,7 +140,7 @@ Deferred (Tier-2, documented not built): a per-frame posed outline for the singl
 - E1 New `WorldEntitySelection` branch (re-resolve live `PlacedEntity`; draw nothing if stale).
 - E2 Switch colonist/station/furniture to stroke `rings`: local→world→screen, `drawLine` at clamped `kOutlineWidthPx` + width-gated round-join dots; delete the `kIndicatorRadius` circle.
 - E3 Draw in the entity layer at the selected entity's depth-sort key (couples to Story A / PR #248).
-- E4 Packaged outline: union crate+item (`RingBoolean`) or stroke both on reject.
+- E4 Packaged outline: the item on its crate, as a parts item's strip pieces.
 
 **Story F — verify**
 - F1 asset-manager (port 8070): silhouettes across flora/rocks/stroke-only for hole-fill + disjoint blobs; no first-selection hitch on dense trees.
