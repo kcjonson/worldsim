@@ -359,7 +359,7 @@ namespace world_sim {
 			const assets::FigureLook look = worldview::personLook(
 				*def, person.body.has_value() ? &*person.body : nullptr, person.worn.has_value() ? &*person.worn : nullptr
 			);
-			shown = worldview::FigureStager{}.build(worldview::stageFigure(*def->figure, worldview::openingPicks(*def->figure), 0.0F, 0), look);
+			shown = worldview::FigureStager{}.build(worldview::stageFigure(*def->figure, worldview::openingPicks(*def->figure), 0.0F), look);
 		}
 
 		GearPerson							   person;

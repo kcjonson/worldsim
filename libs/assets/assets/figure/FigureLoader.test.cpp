@@ -118,7 +118,7 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_FLOAT_EQ(ranges.height.from, 1.52F);
 	EXPECT_FLOAT_EQ(ranges.height.to, 1.92F);
 	EXPECT_FLOAT_EQ(ranges.shoulders.muscle, 0.012F);
-	EXPECT_FLOAT_EQ(ranges.hips.most(), 0.192F + 0.022F);
+	EXPECT_FLOAT_EQ(ranges.most(ranges.hips), 0.192F + 0.022F);
 	EXPECT_FLOAT_EQ(ranges.girth.power, 1.25F);
 	EXPECT_FLOAT_EQ(ranges.chest.power, 1.6F);
 	EXPECT_EQ(figure.body.skins.size(), 6U);
@@ -141,6 +141,17 @@ TEST_F(FigureLoaderTest, ABodysRangesAndPalettesAreWhole) {
 	report = {};
 	edit("body.xml", "<palette name=\"hair\"", "<palette name=\"fur\"");
 	expectProblem("<Body> has one <palette name=\"hair\"> of 1 to 255 colours");
+}
+
+// A term of the girth reaches over the girths the def rolls and no others.
+TEST_F(FigureLoaderTest, TheBaseBodyIsOneTheRangesRoll) {
+	edit("body.xml", "<base height=\"1.72\"", "<base height=\"1.95\"");
+	expectProblem("<base>: 'height' is 1.95, and <ranges> rolls it from 1.52 to 1.92");
+	report = {};
+	edit("body.xml", "<base height=\"1.95\"", "<base height=\"1.92\"");
+	edit("body.xml", "hips=\"0.168\" girth=\"0.3\"", "hips=\"0.21\" girth=\"0.3\"");
+	edit("body.xml", "<girth     from=\"0\"     to=\"1\" power=\"1.25\"/>", "<girth from=\"0\" to=\"0.5\"/>");
+	expectProblem("<base>: 'hips' is 0.21, and <ranges> rolls it from 0.142 to 0.203");
 }
 
 TEST_F(FigureLoaderTest, ATessellationListMatchesTheDetailLevels) {

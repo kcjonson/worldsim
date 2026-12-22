@@ -38,22 +38,15 @@ namespace asset_manager {
 			UI_COMMON_ARGS
 			std::string			  defName;
 			FigurePreviewState	  state; ///< its picks are set, and settled for the def
-			std::function<void()> onBuilt; ///< a mesh was built
+			std::function<void()> onCounted; ///< counts() changed
 		};
 
 		explicit FigureStageView(const Args& args);
 
 		void show(const FigurePreviewState& state);
 
-		/// The most triangles, vertices, and the like of the meshes built since the last pick.
-		struct Counts {
-			size_t		triangles = 0;
-			size_t		vertices = 0;
-			size_t		slices = 0;
-			int			orderLoops = 0;
-			std::string error;
-		};
-		[[nodiscard]] const Counts& counts() const { return most; }
+		/// Of the clip at the picks. Only once onCounted was called.
+		[[nodiscard]] worldview::FigureCounts counts() const { return worldview::figureCounts(steps, step); }
 
 		[[nodiscard]] const char* typeName() const override { return "FigureStageView"; }
 
@@ -67,17 +60,15 @@ namespace asset_manager {
 
 		std::string			  defName;
 		FigurePreviewState	  state;
-		std::function<void()> onBuilt;
+		std::function<void()> onCounted;
 
 		worldview::FigureStager									stager;
 		std::optional<assets::FigureLook>						look; ///< the picked body in the picked outfit
-		uint32_t												person = 0;
 		std::vector<std::optional<worldview::StagedFigure>>		steps; ///< the clip's steps at the picks, as they are reached
 		size_t													step = 0;
 		float													phase = 0.0F;
 		std::optional<worldview::StageBox>						box; ///< the clip's
 		std::vector<std::pair<size_t, size_t>>					bones;
-		Counts													most;
 	};
 
 	class FigurePreview : public sitka::Component {
@@ -107,7 +98,7 @@ namespace asset_manager {
 		void showCounts();
 
 		struct BodyRow {
-			sitka::Ref<sitka::Slider> slider;
+			sitka::Ref<sitka::Slider> slider; ///< none for a number the def rolls one value of
 			sitka::Ref<sitka::Text>	  value;
 		};
 

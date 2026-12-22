@@ -1,6 +1,5 @@
 #include "FigurePreview.h"
 #include "PaneFacts.h"
-#include "PartsPreview.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -67,8 +66,8 @@ namespace asset_manager {
 			return std::format("{:.1f} deg", static_cast<double>(radians) * 180.0 / std::numbers::pi);
 		}
 
-		std::string numberText(const assets::BodyRange& range, float value) {
-			return std::format("{:.{}f}", static_cast<double>(value), range.most() - range.least() < kFineRange ? 3 : 2);
+		std::string numberText(const worldview::BodyLimits& limits, float value) {
+			return std::format("{:.{}f}", static_cast<double>(value), limits.most - limits.least < kFineRange ? 3 : 2);
 		}
 
 		void setText(const sitka::Ref<sitka::Text>& ref, std::string value) {
@@ -94,7 +93,7 @@ namespace asset_manager {
 	FigureStageView::FigureStageView(const Args& args)
 		: defName(args.defName),
 		  state(args.state),
-		  onBuilt(args.onBuilt) {}
+		  onCounted(args.onCounted) {}
 
 	void FigureStageView::onMount() {
 		requestUpdate();
@@ -137,7 +136,6 @@ namespace asset_manager {
 			const assets::OutfitDef* outfit = figure.outfit(picks.outfit); // none for a figure with no outfits
 			const ecs::Worn			 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, assets::AssetRegistry::Get()) : ecs::Worn{};
 			look = worldview::personLook(*def, &picks.body, &worn);
-			++person;
 		}
 		if (!box.has_value()) {
 			box = worldview::stageBox(*def, picks.clip, picks.posture);
@@ -145,23 +143,18 @@ namespace asset_manager {
 		}
 		if (steps.empty()) {
 			steps.resize(moves ? worldview::figurePhaseSteps(figure.detailLevels[shownLevel(figure, picks)]) : 1);
-			most = {};
 		}
-		step = moves ? worldview::figureStep(phase, static_cast<uint16_t>(steps.size())) : 0;
-		if (steps[step].has_value()) {
+		const size_t reached = moves ? worldview::figureStep(phase, static_cast<uint16_t>(steps.size())) : 0;
+		const bool	 builds = !steps[reached].has_value();
+		if (reached == step && !builds) {
 			return;
 		}
-		steps[step] = stager.build(worldview::stageFigure(figure, picks, phase, person), *look);
-		const worldview::StagedFigure& built = *steps[step];
-		most.triangles = std::max(most.triangles, built.triangles);
-		most.vertices = std::max(most.vertices, built.vertices);
-		most.slices = std::max(most.slices, built.slices);
-		most.orderLoops = std::max(most.orderLoops, built.orderLoops);
-		if (!built.error.empty()) {
-			most.error = built.error;
+		step = reached;
+		if (builds) {
+			steps[step] = stager.build(worldview::stageFigure(figure, picks, phase), *look);
 		}
-		if (onBuilt) {
-			onBuilt();
+		if (onCounted) {
+			onCounted();
 		}
 	}
 
@@ -171,7 +164,7 @@ namespace asset_manager {
 			return;
 		}
 		const worldview::StagedFigure& shown = *steps[step];
-		const glm::vec2				   extent = (box->high - box->low) * kFitMargin;
+		const glm::vec2				   extent = box->high - box->low;
 		const glm::vec2				   middle = (box->high + box->low) / 2.0F;
 		const float					   scale = std::min(size.x / extent.x, size.y / extent.y);
 		const worldview::ItemScreenFrame frame{
@@ -351,7 +344,7 @@ namespace asset_manager {
 						.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 						.defName = defName,
 						.state = state,
-						.onBuilt = [this] { showCounts(); },
+						.onCounted = [this] { showCounts(); },
 					});
 	}
 
@@ -400,22 +393,24 @@ namespace asset_manager {
 		heading("BODY  -  LENGTHS IN METRES");
 		bodyRows.clear();
 		for (const ecs::BodyField& field : ecs::kBodyFields) {
-			const assets::BodyRange&	 range = figure.body.ranges.*field.range;
+			const worldview::BodyLimits	 limits = worldview::bodyLimits(figure, field);
 			sitka::Ref<sitka::Component> line = keyed(field.id);
 			BodyRow						 body;
-			body.slider = line.addChild<sitka::Slider>({
-				.id = std::format("am_figure_body_{}", field.id),
-				.size = {0.0F, sitka::kAuto},
-				.layout = {.flexGrow = 1.0F},
-				.min = range.least(),
-				.max = range.most(),
-				.value = state.picks->body.*field.value,
-				.onChange =
-					[this, member = field.value](float value) {
-						state.picks->body.*member = value;
-						changed();
-					},
-			});
+			if (limits.varies()) {
+				body.slider = line.addChild<sitka::Slider>({
+					.id = std::format("am_figure_body_{}", field.id),
+					.size = {0.0F, sitka::kAuto},
+					.layout = {.flexGrow = 1.0F},
+					.min = limits.least,
+					.max = limits.most,
+					.value = state.picks->body.*field.value,
+					.onChange =
+						[this, member = field.value](float value) {
+							state.picks->body.*member = value;
+							changed();
+						},
+				});
+			}
 			body.value = line.addChild<sitka::Text>({.size = {kValueWidth, sitka::kAuto}, .layout = kKeepHeight, .style = sitka::styles::text::body});
 			bodyRows.push_back(body);
 		}
@@ -473,7 +468,7 @@ namespace asset_manager {
 		setText(turnValue, turnText(state.picks->turnRadians));
 		for (size_t index = 0; index < bodyRows.size(); ++index) {
 			const ecs::BodyField& field = ecs::kBodyFields[index];
-			setText(bodyRows[index].value, numberText(figure.body.ranges.*field.range, state.picks->body.*field.value));
+			setText(bodyRows[index].value, numberText(worldview::bodyLimits(figure, field), state.picks->body.*field.value));
 		}
 		const std::optional<worldview::StageItem> with = worldview::stageItem(clip);
 		std::string								  name = "nothing";
@@ -502,13 +497,17 @@ namespace asset_manager {
 		if (view == nullptr) {
 			return;
 		}
-		const FigureStageView::Counts& counts = view->counts();
+		const worldview::FigureCounts counts = view->counts();
 		if (!counts.error.empty()) {
 			setText(triangles, counts.error);
+			for (const sitka::Ref<sitka::Text>& row : {vertices, slices, orderLoops}) {
+				setText(row, {});
+			}
 			return;
 		}
-		setText(triangles, std::format("{} at most in the clip", counts.triangles));
-		setText(vertices, std::format("{} at most in the clip", counts.vertices));
+		const char* const over = counts.wholeClip ? " at most in the clip" : "";
+		setText(triangles, std::format("{}{}", counts.triangles, over));
+		setText(vertices, std::format("{}{}", counts.vertices, over));
 		setText(slices, counts.slices == 0 ? "one record" : std::to_string(counts.slices));
 		setText(orderLoops, std::to_string(counts.orderLoops));
 	}

@@ -80,7 +80,7 @@ TEST(FigureBody, EveryCornerOfTheRangesIsABody) {
 	ASSERT_NE(human.figure, nullptr);
 	const BodyRanges& ranges = human.figure->body.ranges;
 	for (unsigned corner = 0; corner < 256; ++corner) {
-		const auto end = [corner](unsigned bit, const BodyRange& range) { return (corner >> bit & 1U) != 0 ? range.most() : range.least(); };
+		const auto end = [corner, &ranges](unsigned bit, const BodyRange& range) { return (corner >> bit & 1U) != 0 ? ranges.most(range) : ranges.least(range); };
 		BodyParameters person = human.figure->body.base;
 		person.height = end(0, ranges.height);
 		person.legs = end(1, ranges.legs);

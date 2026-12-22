@@ -10,13 +10,11 @@
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
-#include <ecs/figure/BodyRoll.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
-#include <span>
 #include <string_view>
 
 namespace worldview {
@@ -24,8 +22,10 @@ namespace worldview {
 	namespace {
 
 		constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
-		// The turns and the moments of a clip its box is measured over.
+		// The moments of a clip its box is measured over.
 		constexpr int kBoxPhases = 4;
+		// The box over what is measured: room for a coat or a crest of hair the first outfit and the base body have not.
+		constexpr float kBoxMargin = 1.06F;
 
 		glm::vec2 turned(glm::vec2 point, float radians) {
 			return {point.x * std::cos(radians) - point.y * std::sin(radians), point.x * std::sin(radians) + point.y * std::cos(radians)};
@@ -160,8 +160,8 @@ namespace worldview {
 		settle(picks.outfit, outfitOptions(figure), opening.outfit);
 		settle(picks.body.hairStyle, hairOptions(figure), opening.body.hairStyle);
 		for (const ecs::BodyField& field : ecs::kBodyFields) {
-			const assets::BodyRange& range = figure.body.ranges.*field.range;
-			picks.body.*field.value = std::clamp(picks.body.*field.value, range.least(), range.most());
+			const BodyLimits limits = bodyLimits(figure, field);
+			picks.body.*field.value = std::clamp(picks.body.*field.value, limits.least, limits.most);
 		}
 		if (picks.body.skin >= figure.body.skins.size()) {
 			picks.body.skin = opening.body.skin;
@@ -175,10 +175,15 @@ namespace worldview {
 		return picks;
 	}
 
+	BodyLimits bodyLimits(const assets::FigureDef& figure, const ecs::BodyField& field) {
+		const assets::BodyRanges& ranges = figure.body.ranges;
+		return {.least = ranges.least(ranges.*field.range), .most = ranges.most(ranges.*field.range)};
+	}
+
 	ecs::Body largestBody(const assets::FigureDef& figure) {
 		ecs::Body body = openingPicks(figure).body;
 		for (const ecs::BodyField& field : ecs::kBodyFields) {
-			body.*field.value = (figure.body.ranges.*field.range).most();
+			body.*field.value = bodyLimits(figure, field).most;
 		}
 		return body;
 	}
@@ -217,7 +222,7 @@ namespace worldview {
 		return std::nullopt;
 	}
 
-	FigureStaging stageFigure(const assets::FigureDef& figure, const FigurePicks& picks, float phase, uint32_t person) {
+	FigureStaging stageFigure(const assets::FigureDef& figure, const FigurePicks& picks, float phase) {
 		const auto			   finest = static_cast<uint8_t>(figure.detailLevels.size() - 1);
 		const uint8_t		   level = picks.level.value_or(finest);
 		const float			   density = figure.detailLevels[level];
@@ -226,7 +231,6 @@ namespace worldview {
 				  .key =
 					  {
 						  .figure = &figure,
-						  .person = person,
 						  .clip = &clip,
 						  .posture = picks.posture.empty() || clip.lying ? nullptr : figure.posture(picks.posture),
 						  .phaseStep = holdsOnePose(clip) ? uint16_t{0} : figureStep(phase, figurePhaseSteps(density)),
@@ -373,6 +377,24 @@ namespace worldview {
 		return staged;
 	}
 
+	FigureCounts figureCounts(std::span<const std::optional<StagedFigure>> steps, size_t shown) {
+		FigureCounts counts;
+		for (const std::optional<StagedFigure>& step : steps) {
+			if (step.has_value() && !step->error.empty()) {
+				counts.error = step->error;
+				return counts;
+			}
+		}
+		counts.wholeClip = std::ranges::all_of(steps, [](const std::optional<StagedFigure>& step) { return step.has_value(); });
+		for (const std::optional<StagedFigure>& step : counts.wholeClip ? steps : steps.subspan(shown, 1)) {
+			counts.triangles = std::max(counts.triangles, step->triangles);
+			counts.vertices = std::max(counts.vertices, step->vertices);
+			counts.slices = std::max(counts.slices, step->slices);
+			counts.orderLoops = std::max(counts.orderLoops, step->orderLoops);
+		}
+		return counts;
+	}
+
 	StageBox stageBox(const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, int turns) {
 		const assets::FigureDef& figure = *def.figure;
 		FigurePicks				 picks = openingPicks(figure);
@@ -388,14 +410,16 @@ namespace worldview {
 			picks.turnRadians = kFullTurn * static_cast<float>(turn) / static_cast<float>(turns);
 			for (int phase = 0; phase < phases; ++phase) {
 				const StagedFigure staged =
-					stager.build(stageFigure(figure, picks, static_cast<float>(phase) / static_cast<float>(phases), 0), look);
+					stager.build(stageFigure(figure, picks, static_cast<float>(phase) / static_cast<float>(phases)), look);
 				if (staged.error.empty()) {
 					box.low = glm::min(box.low, staged.low);
 					box.high = glm::max(box.high, staged.high);
 				}
 			}
 		}
-		return box;
+		const glm::vec2 middle = (box.low + box.high) / 2.0F;
+		const glm::vec2 reach = (box.high - box.low) / 2.0F * kBoxMargin;
+		return {.low = middle - reach, .high = middle + reach};
 	}
 
 	std::vector<std::pair<size_t, size_t>> skeletonLines(const assets::SkeletonDef& skeleton) {

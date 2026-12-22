@@ -285,7 +285,7 @@ The standing height holds whatever the multipliers: the spine takes up what the 
 
 #### base
 
-The body of a figure nothing has rolled one for: the asset manager's thumbnails and garment previews, what its figure preview opens on, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below). All twelve are required.
+The body of a figure nothing has rolled one for: the asset manager's thumbnails and garment previews, what its figure preview opens on, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below), and each number of the base body is within what its range rolls. All twelve are required.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -687,6 +687,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<Body> has a <ranges>, what a body is rolled from`, `<ranges> has a <%s>` | The ranges, or one of the eight, missing. |
 | `%s: 'to' is at least 'from', and 'power' is above 0` | A range written backwards, or a power of 0 or less. |
 | `<ranges>: <height> and <head> stay above 0, and <legs> is a share between 0 and 1` | A range that could roll a body with no height, no head, or no trunk. |
+| `<base>: '%s' is %g, and <ranges> rolls it from %g to %g` | A base body that nobody could be rolled as. |
 | `<Body> has one <palette name="%s"> of 1 to 255 colours`, `%s: a palette is skin or hair`, `%s: '%s' is not #RRGGBB` | A palette missing, written twice, empty, or of another name, or a colour that is not one. |
 | `%s: a <mass>'s three radii are above 0`, `... 'reach' is above 0` | A hair mass with no size, or at no distance. |
 | `%s has one of 'value', 'from', and 'between'` | A named value with none or several. |

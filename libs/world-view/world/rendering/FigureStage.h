@@ -15,13 +15,14 @@
 #include <assets/figure/FigurePose.h>
 #include <cedar/vector/Types.h>
 #include <ecs/components/Body.h>
+#include <ecs/figure/BodyRoll.h>
 
 #include <glm/vec2.hpp>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -61,6 +62,14 @@ namespace worldview {
 	/// (what a reload or another figure leaves) goes back to what openingPicks has, or to the end of the range.
 	[[nodiscard]] FigurePicks settledPicks(const assets::FigureDef& figure, FigurePicks picks);
 
+	/// The ends of what the def rolls for one number of a body.
+	struct BodyLimits {
+		float				least = 0.0F;
+		float				most = 0.0F;
+		[[nodiscard]] bool varies() const { return most > least; }
+	};
+	[[nodiscard]] BodyLimits bodyLimits(const assets::FigureDef& figure, const ecs::BodyField& field);
+
 	/// The body at the most of every range the def rolls from, which no person of it outgrows.
 	[[nodiscard]] ecs::Body largestBody(const assets::FigureDef& figure);
 
@@ -85,7 +94,7 @@ namespace worldview {
 	};
 
 	/// The staging of `picks`, settled for `figure`, at `phase` of the clip.
-	[[nodiscard]] FigureStaging stageFigure(const assets::FigureDef& figure, const FigurePicks& picks, float phase, uint32_t person);
+	[[nodiscard]] FigureStaging stageFigure(const assets::FigureDef& figure, const FigurePicks& picks, float phase);
 
 	/// A staging as it is drawn.
 	struct StagedFigure {
@@ -103,6 +112,19 @@ namespace worldview {
 		int			orderLoops = 0;
 		std::string error; ///< why he is not drawn; empty when he is
 	};
+
+	/// What the meshes of a clip's steps come to: the most over the clip once every step of it is built, and until then
+	/// the shown step's own.
+	struct FigureCounts {
+		size_t		triangles = 0;
+		size_t		vertices = 0;
+		size_t		slices = 0;
+		int			orderLoops = 0;
+		bool		wholeClip = false;
+		std::string error; ///< a step's that could not be built, and the counts are then nothing
+	};
+	/// `shown` is a step that is built.
+	[[nodiscard]] FigureCounts figureCounts(std::span<const std::optional<StagedFigure>> steps, size_t shown);
 
 	class FigureStager {
 	  public:
@@ -127,8 +149,9 @@ namespace worldview {
 	/// Turns enough for a StageBox that holds a figure at any turn.
 	inline constexpr int kEveryTurn = 8;
 
-	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def` in its first outfit, from
-	/// the middle of the stage, at `turns` turns round from facing the viewer: one scale for every body.
+	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, from the middle of
+	/// the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in the first outfit and
+	/// the base body's hair, with a margin for the others.
 	struct StageBox {
 		glm::vec2 low{0.0F};
 		glm::vec2 high{0.0F};
