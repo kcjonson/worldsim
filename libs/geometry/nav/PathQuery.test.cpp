@@ -2241,6 +2241,13 @@ namespace {
 				SearchArgs seeded = argsFor({}, {points[i + 1], {2600, 200}, {5400, 3000}, {300, 3700}}, 150);
 				seeded.seeds	  = {{points[i], 900.0}, {{2600, 1200}, 0.0}, {{5800, 200}, 2000.0}};
 				seeded.everyGoal  = everyGoal;
+				if (!everyGoal) {
+					// Several labels in the one goal's triangle: each counts against the slice.
+					SearchArgs toOne = seeded;
+					toOne.goals		 = {points[i + 1]};
+					toOne.seeds->insert(toOne.seeds->end(), {{{5400, 3800}, 100.0}, {{300, 3700}, 100.0}, {{3000, 3000}, 500.0}});
+					out.push_back({&referee, std::move(toOne), "seeded, one goal " + std::to_string(i)});
+				}
 				out.push_back({&referee, std::move(seeded), (everyGoal ? "seeded, every goal " : "seeded ") + std::to_string(i)});
 			}
 		}

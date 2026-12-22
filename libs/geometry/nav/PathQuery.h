@@ -162,7 +162,9 @@ namespace geometry::nav {
 		// and without asserts ends LimitReached for every goal. A start's walks end where the
 		// quarter does, and once one does, nothing that costs more than it had come to is given,
 		// since a cheaper way may lie past there: such a goal is LimitReached, never dearer than
-		// its least.
+		// its least. So a search near its reach may refuse a goal it could have priced; keep starts
+		// and goals well within the quarter. Wanting the nearest goal only, one past the reach
+		// counts too: nothing is Found that costs more than a straight line to it would.
 		std::optional<std::vector<SearchStart>> seeds = std::nullopt;
 		// Go on past the nearest goal until every goal has its cost or cannot be reached: one
 		// search for the cost from the starts to each of many places. See goalCosts().
@@ -233,7 +235,7 @@ namespace geometry::nav {
 		std::int32_t startIndex() const;
 		// With args().everyGoal, each goal's cost in the order given, empty before the first
 		// step; one that is Found stays as it is. The search ends Found when it reached any goal,
-		// and result(), goalIndex() and startIndex() are then those of the nearest.
+		// and result(), goalIndex() and startIndex() are then those of the nearest it reached.
 		std::span<const GoalCost> goalCosts() const;
 		// The walk to a goal that has been reached, as PathResult::points; empty for any other.
 		// Reads no mesh, and belongs to the thread that steps the search.

@@ -2,15 +2,21 @@
 // nav-mesh-variable-resolution.md 4.13): one scenario of ground, obstacles, patches and
 // routes, built again shifted by whole chunks, gives the same routes to the bit once the
 // shift is taken back off: on a plane, and on the 256-chunk sheet that wraps, across its
-// wrap. A band of ground closed round that sheet routes across the wrap too.
+// wrap. A band of ground closed round that sheet routes across the wrap too, and searches from
+// several starts on a small one are held against brute force.
 
 #include "nav/PatchableMesh.h"
 #include "nav/PathQuery.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -320,5 +326,221 @@ TEST(NavTranslation, StartsPastOneSearchsReach) {
 #ifdef NDEBUG
 	EXPECT_EQ(tooFar.result().stop, PathStop::LimitReached);
 	EXPECT_EQ(tooFar.goalCosts()[0], GoalCost{PathStop::LimitReached});
+#endif
+}
+
+namespace {
+
+	// A sheet 1,049 m round, the smallest a mesh takes and small enough that walls, sealed pockets, starts, and goals land on both
+	// sides of the quarter a search reaches, and the same ground on a plane as three copies side by
+	// side, where a walk either way round is a walk to another copy.
+	struct RoundLayout {
+		static constexpr std::int64_t kRound   = std::int64_t{1} << 20;
+		static constexpr std::int64_t kQuarter = kRound / 4;
+
+		PatchableMesh			 sheet{{.periodMm = kRound}};
+		PatchableMesh			 plane;
+		std::vector<SearchStart> starts;
+		std::vector<Vec2i64>	 goals;
+		std::int64_t			 radiusMm = 0;
+	};
+
+	double apartRound(const Vec2i64& a, const Vec2i64& b) {
+		const Vec2i64 d = geometry::relative(a, b, RoundLayout::kRound);
+		return std::hypot(static_cast<double>(d.x), static_cast<double>(d.y));
+	}
+
+	// Laid out in units of 16 mm, and scaled as it's laid.
+	void layOut(std::uint32_t seed, RoundLayout& out) {
+		constexpr std::int64_t kUnit   = 16;
+		constexpr std::int64_t kAround = RoundLayout::kRound / kUnit;
+		constexpr std::int64_t kReach  = kAround / 4;
+		std::mt19937 rng(seed);
+		const auto	 between = [&](std::int64_t lo, std::int64_t hi) { return lo + static_cast<std::int64_t>(rng() % static_cast<std::uint32_t>(hi - lo + 1)); };
+		const auto	 lay	 = [&](std::vector<Vec2i64> outline, bool blocked, std::int64_t provenance) {
+			  for (Vec2i64& p : outline) {
+				  p = {p.x * kUnit, p.y * kUnit};
+			  }
+			  PatchEdits round;
+			  round.adds.push_back(ring(outline, blocked, provenance, {0, 0}, RoundLayout::kRound));
+			  out.sheet.applyPatch(round);
+			  PatchEdits flat;
+			  // Of an obstacle two more: it can be laid a turn on from the ground it stands on.
+			  for (std::int64_t copy = blocked ? -2 : -1; copy <= (blocked ? 2 : 1); ++copy) {
+				  flat.adds.push_back(ring(outline, blocked, provenance, {copy * RoundLayout::kRound, 0}, 0));
+			  }
+			  out.plane.applyPatch(flat);
+		};
+		constexpr std::int64_t kPiece = kAround / 16;
+		const std::int64_t	   gap	  = between(0, 3) == 0 ? between(0, 15) : -1; // the band left open there
+		for (std::int64_t k = 0; k < 16; ++k) {
+			if (k != gap) {
+				lay(box({k * kPiece - 50, -2'000 - 100 * (k % 3)}, {(k + 1) * kPiece + 50, 2'000 + 100 * (k % 4)}), false, -100);
+			}
+		}
+		for (std::int64_t k = between(4, 14); k > 0; --k) {
+			const Vec2i64	   at{between(0, kAround - 1), between(-2'100, 1'900)};
+			const std::int64_t length = between(200, 3'500);
+			const bool		   along  = rng() % 3 == 0;
+			lay(along ? box(at, {at.x + length, at.y + 200}) : box({at.x, std::max<std::int64_t>(at.y - length, -2'600)}, {at.x + 200, at.y}), true, -2);
+		}
+		const std::int64_t	 middle = between(0, kAround - 1);
+		std::vector<Vec2i64> pockets;
+		const auto			 pocket = [&](const Vec2i64& at, std::int64_t halfWidth) {
+			lay(box({at.x - halfWidth - 200, at.y - 1'000}, {at.x - halfWidth, at.y + 1'000}), true, -2);
+			lay(box({at.x + halfWidth, at.y - 1'000}, {at.x + halfWidth + 200, at.y + 1'000}), true, -2);
+			lay(box({at.x - halfWidth - 200, at.y - 1'000}, {at.x + halfWidth + 200, at.y - 800}), true, -2);
+			lay(box({at.x - halfWidth - 200, at.y + 800}, {at.x + halfWidth + 200, at.y + 1'000}), true, -2);
+		};
+		for (std::int64_t k = between(0, 3); k > 0; --k) {
+			// Half of them across the edge of the reach.
+			const std::int64_t edge = middle + (rng() % 2 == 0 ? 1 : -1) * kReach;
+			const std::int64_t x	= rng() % 2 == 0 ? between(0, kAround - 1) : edge + between(-900, 900);
+			const Vec2i64	   at{x, between(-600, 600)};
+			pocket(at, between(700, 1'800));
+			pockets.push_back(at);
+		}
+		// A pocket across the edge of the reach on one side, for a start short of the edge and a goal
+		// past it, with another goal just outside.
+		const bool		   split = rng() % 3 == 0;
+		const std::int64_t side	 = rng() % 2 == 0 ? 1 : -1;
+		const std::int64_t half		= between(900, 1'800);
+		const std::int64_t nearWall = kReach - between(half / 2, half * 3 / 2);
+		const auto		   beyond = [&](std::int64_t off, std::int64_t across) { return Vec2i64{middle + side * off, between(-across, across)}; };
+		if (split) {
+			pocket({middle + side * (nearWall + half), 0}, half);
+		}
+		out.sheet.refreshWidths();
+		out.plane.refreshWidths();
+
+		// Places about one spot, out to `reach`, some at its very edge and some in a pocket.
+		const auto		   place  = [&](std::int64_t reach, std::uint32_t atEdge) {
+			if (!pockets.empty() && rng() % 3 == 0) {
+				const Vec2i64& at = pockets[rng() % pockets.size()];
+				return geometry::reduce({at.x + between(-600, 600), at.y + between(-600, 600)}, kAround);
+			}
+			const bool		   edge = rng() % atEdge == 0;
+			const std::int64_t way	= rng() % 2 == 0 ? 1 : -1;
+			const std::int64_t off	= edge ? kReach + between(-1'500, 1'500) : between(0, reach);
+			return geometry::reduce({middle + way * off, between(-1'900, 1'900)}, kAround);
+		};
+		const double base = rng() % 4 == 0 ? 1.0e10 : 0.0;
+		const std::int64_t spread = std::array<std::int64_t, 4>{0, 3'000, 12'000, 80'000}[rng() % 4];
+		for (std::int64_t k = between(1, 5); k > 0; --k) {
+			out.starts.push_back({out.starts.empty() ? Vec2i64{middle, between(-1'900, 1'900)} : place(kReach * 3 / 4, 12), base + static_cast<double>(between(0, spread))});
+		}
+		for (std::int64_t k = between(1, 5); k > 0; --k) {
+			out.goals.push_back(place(rng() % 2 == 0 ? kReach : kAround / 2, 3));
+		}
+		if (split) {
+			const std::int64_t farWall = nearWall + 2 * half;
+			out.starts.resize(1 + rng() % out.starts.size());
+			out.starts.push_back({geometry::reduce(beyond(nearWall + between(50, half / 2), 700), kAround), base + static_cast<double>(between(0, spread))});
+			out.goals = {geometry::reduce(beyond(farWall - between(50, half / 2), 700), kAround),
+						 geometry::reduce(beyond(nearWall - between(250, 1'500), 1'000), kAround)};
+		}
+		for (SearchStart& start : out.starts) {
+			start = {{start.at.x * kUnit, start.at.y * kUnit}, start.cost * static_cast<double>(kUnit)};
+		}
+		for (Vec2i64& goal : out.goals) {
+			goal = {goal.x * kUnit, goal.y * kUnit};
+		}
+		out.radiusMm = 250 * kUnit * static_cast<std::int64_t>(rng() % 2);
+	}
+
+} // namespace
+
+// Searches from several starts on a small sheet, against one on the plane from each start alone to
+// each copy of each goal. A cost given is never more than the least, and nothing a walk reaches is
+// called NoPath; what lies within every start's reach is found.
+TEST(NavTranslation, SeveralStartsAgainstBruteForceRoundASmallSheet) {
+	constexpr double kNone		= std::numeric_limits<double>::infinity();
+	int				 found		= 0;
+	int				 refused	= 0;
+	int				 unreached	= 0;
+	int				 tooFar		= 0;
+	std::vector<std::uint32_t> seeds(60);
+	std::iota(seeds.begin(), seeds.end(), 0U);
+	// Where a goal past the reach was the nearest: 241, 260, and 305 give the other one if it's
+	// forgotten, and 251 and 267, from one start, no path.
+	seeds.insert(seeds.end(), {241, 251, 260, 267, 305});
+	for (const std::uint32_t seed : seeds) {
+		RoundLayout layout;
+		layOut(seed, layout);
+		const NavView plane	 = layout.plane.view();
+		const auto	  usable = [&](const SearchStart& start) { return standingTriangle(plane, start.at, {}) >= 0; };
+		const auto	  first	 = std::find_if(layout.starts.begin(), layout.starts.end(), usable);
+		double		  known	 = kNone; // the least any start's walks come to where they leave the reach
+		bool		  apart	 = false;
+		std::vector<double> reached; // each goal's distance from the first start
+		if (first != layout.starts.end()) {
+			const Vec2i64 from = first->at;
+			for (const Vec2i64& goal : layout.goals) {
+				reached.push_back(apartRound(goal, from));
+			}
+			const auto	  left = [&](const SearchStart& start) { return static_cast<double>(RoundLayout::kQuarter - 1) - apartRound(start.at, from); };
+#ifndef NDEBUG
+			// These assert.
+			std::erase_if(layout.starts, [&](const SearchStart& start) { return left(start) < 0.0; });
+#endif
+			for (const SearchStart& start : layout.starts) {
+				if (usable(start)) {
+					apart = apart || left(start) < 0.0;
+					known = std::min(known, start.cost + left(start));
+				}
+			}
+			if (apart) {
+				known = -kNone;
+			}
+		}
+		tooFar += apart ? 1 : 0;
+		const bool within = std::all_of(reached.begin(), reached.end(), [](double off) { return off < static_cast<double>(RoundLayout::kQuarter - 1); });
+
+		std::vector<double> least(layout.goals.size(), kNone);
+		for (const SearchStart& start : layout.starts) {
+			for (std::size_t g = 0; g < least.size(); ++g) {
+				for (const std::int64_t copy : {-1, 0, 1}) {
+					const PathResult alone = pathThrough(plane, start.at, layout.goals[g] + Vec2i64{copy * RoundLayout::kRound, 0}, layout.radiusMm);
+					if (alone.reachable) {
+						least[g] = std::min(least[g], start.cost + alone.cost);
+					}
+				}
+			}
+		}
+		// From one start to the nearest goal it is the plain search, which can miss the least by a little.
+		const double slack = layout.starts.size() == 1 ? 320.0 : 1e-3;
+		const auto	 check = [&](PathStop stop, double cost, double best, bool certain, double over, const std::string& what) {
+			const std::string where = "seed " + std::to_string(seed) + " " + what + " least " + std::to_string(best) + " known to " + std::to_string(known);
+			if (stop == PathStop::Found) {
+				EXPECT_LE(cost, best + over) << where;
+				++found;
+			} else if (std::isfinite(best)) {
+				EXPECT_EQ(stop, PathStop::LimitReached) << where;
+				EXPECT_FALSE(certain) << where;
+				++refused;
+			} else {
+				++unreached;
+			}
+		};
+		for (const bool everyGoal : {false, true}) {
+			SearchArgs args{.goals = layout.goals, .agentRadiusMm = layout.radiusMm, .everyGoal = everyGoal};
+			args.seeds = layout.starts;
+			SearchState search(std::move(args));
+			search.step(layout.sheet.view(), kRunToEnd);
+			if (everyGoal) {
+				for (std::size_t g = 0; g < least.size(); ++g) {
+					check(search.goalCosts()[g].stop, search.goalCosts()[g].cost, least[g], least[g] < known - 1.0, 1e-3, "goal " + std::to_string(g));
+				}
+			} else {
+				const double best	= *std::min_element(least.begin(), least.end());
+				check(search.result().stop, search.result().cost, best, within && best < known - 1.0, slack, "nearest");
+			}
+		}
+	}
+	EXPECT_GT(found, 50);
+	EXPECT_GT(refused, 50);
+	EXPECT_GT(unreached, 5);
+#ifdef NDEBUG
+	EXPECT_GT(tooFar, 5);
 #endif
 }

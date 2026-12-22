@@ -982,6 +982,7 @@ namespace geometry::nav {
 			std::vector<StartEnd>	  starts;
 			std::vector<Vec2i64>	  goals;
 			std::vector<std::int32_t> goalTris;
+			double					  cap = std::numeric_limits<double>::infinity(); // kSeveral: the most any walk may cost
 		};
 
 		// One A* from its starts toward its goals, run a slice at a time (see SearchState).
@@ -1036,7 +1037,7 @@ namespace geometry::nav {
 				for (StartEnd& start : ends.starts) {
 					start.cap += 1.0;
 				}
-				costCap = kSeveral ? std::numeric_limits<double>::infinity() : ends.starts.front().cap;
+				costCap = kSeveral ? ends.cap : ends.starts.front().cap;
 				for (const Vec2i64& g : ends.goals) {
 					goalsD.push_back(toD(g));
 				}
@@ -1146,11 +1147,11 @@ namespace geometry::nav {
 			bool holdsGoal(std::int32_t tri) const { return std::find(ends.goalTris.begin(), ends.goalTris.end(), tri) != ends.goalTris.end(); }
 
 			// Expands no neighbour when popped: a goal's walk already pulled exactly, or a
-			// corridor in the triangle every goal is in. Answering every goal there can be many in
-			// a row, so none is made past a step's work.
+			// corridor in the triangle every goal is in. With kSeveral there can be many of those in
+			// a row, so past a step's work only the walk that ends the search is made.
 			bool expandsNothing(const Label& label, std::int32_t tri) const {
-				if (kSeveral && everyGoal) {
-					return false;
+				if constexpr (kSeveral) {
+					return label.exact && !everyGoal;
 				}
 				return label.exact || (goalsShareTriangle && holdsGoal(tri));
 			}
@@ -1828,9 +1829,12 @@ namespace geometry::nav {
 		std::vector<std::int32_t> liveStarts;
 		std::vector<std::int32_t> liveGoals;
 		std::vector<std::int32_t> goalTris;
-		// With several starts or every goal, a goal was left out for lying past what one search
-		// reaches with a period.
+		// With seeds or every goal, a goal was left out for lying past what one search reaches with
+		// a period.
 		bool beyondReach = false;
+		// The least a walk to one of those could cost, when only the nearest goal is wanted: one
+		// that costs more may not be the nearest's.
+		double beyondCost = std::numeric_limits<double>::infinity();
 		// The goal-side phase while it runs, then the search from the start; or the search from
 		// several starts or to every goal, kept once it has found some for the walks to them.
 		std::unique_ptr<Sweep<false>> phase;
@@ -1848,7 +1852,7 @@ namespace geometry::nav {
 		}
 
 		Ends forwardEnds() const {
-			Ends ends{starts, {}, goalTris};
+			Ends ends{starts, {}, goalTris, beyondCost};
 			for (const std::int32_t g : liveGoals) {
 				ends.goals.push_back(goalsFrom[static_cast<std::size_t>(g)]);
 			}
@@ -1920,8 +1924,14 @@ namespace geometry::nav {
 				goalsFrom.push_back(relative(args.goals[g], origin, period));
 				if (period != 0 && distanceD(Vec2d{}, toD(goalsFrom.back())) > farthest + 1.0) {
 					goalBeyond = true;
-					if (args.everyGoal && !starts.empty()) {
-						goalCosts[g].stop = PathStop::LimitReached;
+					for (const StartEnd& start : starts) {
+						if (args.everyGoal) {
+							goalCosts[g].stop = PathStop::LimitReached;
+						} else {
+							// From the start itself: the short way round can be the other way than the origin's.
+							const Vec2i64 away = relative(args.goals[g], origin + start.at, period);
+							beyondCost		   = std::min(beyondCost, start.cost + distanceD(Vec2d{}, toD(away)));
+						}
 					}
 					continue;
 				}
@@ -1931,7 +1941,7 @@ namespace geometry::nav {
 					goalTris.push_back(tri);
 				}
 			}
-			beyondReach = severalSweep && goalBeyond && !starts.empty();
+			beyondReach = (args.seeds || args.everyGoal) && goalBeyond && !starts.empty();
 			if (starts.empty() || liveGoals.empty()) {
 				end(SearchProgress::Exhausted, stopShort(!severalSweep && goalBeyond && liveGoals.empty() && onMesh));
 				return;
