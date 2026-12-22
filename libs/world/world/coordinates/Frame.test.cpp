@@ -44,7 +44,9 @@ TEST_F(SmallSheetFrameTest, ReachIsJustUnderAQuarterOfTheWidth) {
 	EXPECT_TRUE(frame.reaches(at(-(quarter - 1e-9), 0.0)));
 	EXPECT_FALSE(frame.reaches(at(-quarter, 0.0)));
 	EXPECT_EQ(reach, static_cast<std::int64_t>(quarter * 1e9) - 1);
-	EXPECT_FALSE(frame.reaches(WorldPoint::fromMillimeters(Sheet::North, {0, 0})));
+	// Two places on a cap, about 28 km south of the frame: 15 and 135 degrees round from it.
+	EXPECT_TRUE(frame.reaches(WorldPoint::fromMillimeters(Sheet::South, {5'000'000, -19'000'000})));
+	EXPECT_FALSE(frame.reaches(WorldPoint::fromMillimeters(Sheet::South, {14'000'000, 14'000'000})));
 }
 
 TEST(FramePlanetTest, ReachIsTwoToTheTwentyNinthMillimeters) {

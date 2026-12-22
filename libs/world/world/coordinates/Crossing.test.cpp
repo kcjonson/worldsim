@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -86,7 +87,9 @@ namespace {
 
 	// A place on the main sheet, x and how far past the line, and the nearest nanometre to the same place on the north cap,
 	// worked out to 80 digits; the south cap's is its mirror in y. Then how far off that `across`
-	// answers, on each cap: a nanometre or so where a place is past 2^52 of them, a double's own step.
+	// answers, on each cap. These are samples, not bounds. A double's step grows
+	// with the size of the number, so the error grows with the planet: over tens of thousands of random places the worst
+	// either way is 1 nm at the smallest, 2.4 nm at Earth, and 20 nm at the largest.
 	struct Known {
 		std::int64_t x;
 		std::int64_t pastLine;
@@ -193,6 +196,40 @@ TEST(CrossingTest, AcrossIsTheTruePlaceToADoublesAccuracyAndComesBack) {
 	}
 }
 
+// One hash over every bit of the answers at 6,000 places. The places above come out the same when a compiler fuses a
+// product and a sum, and about one in thirteen of these don't. A change here on one compiler alone is that.
+TEST(CrossingTest, AcrossIsTheSameBitsOnEveryCompiler) {
+	std::uint64_t hash = 14'695'981'039'346'656'037U; // FNV-1a
+	const auto	  add = [&](std::uint64_t bits) {
+		   for (int byte = 0; byte < 8; ++byte) {
+			   hash = (hash ^ ((bits >> (8 * byte)) & 0xFFU)) * 1'099'511'628'211U;
+		   }
+	};
+	const auto addCrossing = [&](const Crossing& crossing) {
+		const Nanometers place = nanometersOf(crossing.point);
+		add(static_cast<std::uint64_t>(crossing.point.sheet()));
+		add(static_cast<std::uint64_t>(place.x));
+		add(static_cast<std::uint64_t>(place.y));
+		add(std::bit_cast<std::uint64_t>(crossing.turn.radians));
+		add(std::bit_cast<std::uint64_t>(crossing.turn.cosine));
+		add(std::bit_cast<std::uint64_t>(crossing.turn.sine));
+	};
+	std::mt19937_64 random(809);
+	for (const double radius : {kSmallestRadius, worldgen::kEarthRadiusMeters, kLargestRadius}) {
+		const WorldGrid::Scope scope{WorldGrid::planet(radius).value()};
+		const WorldGrid&	   grid = WorldGrid::active();
+		for (int i = 0; i < 2000; ++i) {
+			const auto		   x = static_cast<std::int64_t>(random() % static_cast<std::uint64_t>(grid.widthNanometers()));
+			const std::int64_t span = 300'000 * kNanometersPerMeter;
+			const std::int64_t pastLine = static_cast<std::int64_t>(random() % static_cast<std::uint64_t>(2 * span)) - span;
+			const Crossing	   there = grid.across(pastTheLine(i % 2 == 0 ? Sheet::North : Sheet::South, x, pastLine));
+			addCrossing(there);
+			addCrossing(grid.across(there.point));
+		}
+	}
+	EXPECT_EQ(hash, 15'479'923'944'763'183'459U);
+}
+
 TEST(CrossingTest, RoundTripsHoldAnywhereNearALineAndNativeFormsAreFixed) {
 	std::mt19937_64 random(1526);
 	for (const double radius : {kSmallestRadius, worldgen::kEarthRadiusMeters, kLargestRadius}) {
@@ -294,6 +331,24 @@ TEST_F(EarthCapsTest, APoleIsAnOrdinaryPlace) {
 	sheets.chunksNear(pole, 1.0F, chunks);
 	EXPECT_EQ(chunks.size(), 4U);
 	EXPECT_FALSE(Frame::at(pole).reaches(pastTheLine(Sheet::South, 0, -1))) << "the line is 4,506 km away";
+}
+
+// A step along a cap's diagonal ends farther past the line than `across` takes a point, and still has its native form.
+TEST_F(EarthCapsTest, AStepFarOverTheLineAlongACapsDiagonalIsNative) {
+	const WorldGrid& sheets = WorldGrid::active();
+	for (const Sheet cap : {Sheet::North, Sheet::South}) {
+		const WorldPoint start = sheets.across(pastTheLine(cap, longitudeX(45.0), 1'000 * kNanometersPerMeter)).point;
+		const double	 fromPole = glm::length(offsetExact(onCap(cap, {}), start));
+		const glm::dvec2 onward(0.0, cap == Sheet::North ? 700'000.0 : -700'000.0);
+		const Crossing	 crossed = sheets.step(start, sheets.northUpTurn(start).applied(onward));
+		ASSERT_EQ(crossed.point.sheet(), Sheet::Main);
+		EXPECT_TRUE(sheets.isNative(crossed.point));
+		const double	 shortOfLine = capRadiusMeters() * std::log((fromPole + 700'000.0) / capRadiusMeters());
+		const glm::dvec2 fromLine = offsetExact(pastTheLine(cap, longitudeX(45.0), -1), crossed.point);
+		EXPECT_GT(shortOfLine, static_cast<double>(sheets.homeReachNanometers()) * 1e-9);
+		EXPECT_NEAR(fromLine.x, 0.0, 0.01);
+		EXPECT_NEAR(std::abs(fromLine.y), shortOfLine, 0.01);
+	}
 }
 
 // Until the line opens (section 13, step 19t) native ground of the main sheet ends at it; home form runs on past.
@@ -491,18 +546,37 @@ TEST(CrossingTest, SearchesNearALineNameTheGroundOfBothSheets) {
 	}
 }
 
-// A circle over the pole that reaches the line all round names every column of the main sheet's last row, once.
+// A circle over a pole that reaches the line names the main sheet's ground at every longitude, as deep as it goes, once.
 TEST(CrossingTest, ACircleOverAPoleReachesTheLineAtEveryLongitude) {
-	const WorldGrid::Scope		 scope{test::smallWrappingSheet()};
-	const WorldGrid&			 grid = WorldGrid::active();
-	std::vector<ChunkCoordinate> chunks;
-	grid.chunksNear(onCap(Sheet::North, {}), 22'000.0F, chunks);
-	std::set<ChunkKey> named;
-	for (const ChunkCoordinate chunk : chunks) {
-		EXPECT_TRUE(named.insert(keyOf(chunk)).second);
-	}
-	for (std::int32_t column = 0; column < grid.columnsAround(); ++column) {
-		EXPECT_TRUE(named.contains({Sheet::Main, column, -grid.rowsEachWay()})) << column;
+	const WorldGrid::Scope scope{test::smallWrappingSheet()};
+	const WorldGrid&	   grid = WorldGrid::active();
+	const CellSize		   cellSize = *CellSize::fromMillimeters(256'000);
+	for (const Sheet cap : {Sheet::North, Sheet::South}) {
+		for (const glm::dvec2 aside : {glm::dvec2(0.0), glm::dvec2(-3'000.0, 4'000.0)}) {
+			for (const float radius : {22'500.0F, 32'000.0F}) {
+				SCOPED_TRACE(::testing::Message() << (cap == Sheet::North ? "north " : "south ") << aside.x << " radius " << radius);
+				const WorldPoint			 center = grid.step(onCap(cap, {}), aside).point;
+				std::vector<ChunkCoordinate> chunks;
+				std::vector<WorldCell>		 cells;
+				grid.chunksNear(center, radius, chunks);
+				grid.cellsNear(center, radius, cellSize, cells);
+				std::set<ChunkKey> namedChunks;
+				std::set<CellKey>  namedCells;
+				for (const ChunkCoordinate chunk : chunks) {
+					EXPECT_TRUE(namedChunks.insert(keyOf(chunk)).second);
+				}
+				for (const WorldCell& cell : cells) {
+					EXPECT_TRUE(namedCells.insert(keyOf(cell)).second);
+				}
+				int missed = 0;
+				for (int turn = 0; turn < 3600; ++turn) {
+					const double	 angle = static_cast<double>(turn) * std::numbers::pi / 1800.0;
+					const WorldPoint rim = grid.step(center, 0.99999 * radius * glm::dvec2(std::cos(angle), std::sin(angle))).point;
+					missed += namedChunks.contains(keyOf(rim.chunk())) && namedCells.contains(keyOf(grid.cell(rim, cellSize))) ? 0 : 1;
+				}
+				EXPECT_EQ(missed, 0);
+			}
+		}
 	}
 }
 

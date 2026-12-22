@@ -225,6 +225,7 @@ TEST_F(ChunkManagerTest, NothingLoadsPastTheEdgeRows) {
 		EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, edgeRow));
 		EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the two rows at the edge";
 		for (const Chunk* chunk : manager->getLoadedChunks()) {
+			EXPECT_EQ(chunk->coordinate().sheet(), Sheet::Main) << "no chunk of a cap";
 			EXPECT_TRUE(WorldGrid::active().contains(chunk->coordinate()));
 		}
 		manager->release(HoldKind::Mover, moverChunks);

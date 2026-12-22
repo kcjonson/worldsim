@@ -269,25 +269,29 @@ namespace world {
 		if (isCap(sheet) ? !withinOfPole(place->x, place->y, capRadiusFloor + reach) : std::abs(place->y) > lineNanometers() + reach) {
 			return std::nullopt;
 		}
-		Crossing crossing{.point = WorldPoint::onSheet(*this, sheet, *place, reach), .turn = {}};
-		if (sheet != point.sheet()) {
-			if (isCap(sheet)) {
-				crossing.turn = turnToCap(sheet, point.nanometers().x);
-			} else {
-				crossing.turn = turnToCap(point.sheet(), place->x);
-				crossing.turn.radians = -crossing.turn.radians;
-				crossing.turn.sine = -crossing.turn.sine;
-			}
+		return Crossing{.point = WorldPoint::onSheet(*this, sheet, *place, reach), .turn = turnAt(point, sheet, *place)};
+	}
+
+	SheetTurn WorldGrid::turnAt(WorldPoint point, Sheet sheet, WorldPoint::Nanometers place) const {
+		if (sheet == point.sheet()) {
+			return {};
 		}
-		return crossing;
+		if (isCap(sheet)) {
+			return turnToCap(sheet, point.nanometers().x);
+		}
+		const SheetTurn toCap = turnToCap(point.sheet(), place.x);
+		return {.radians = -toCap.radians, .cosine = toCap.cosine, .sine = -toCap.sine};
+	}
+
+	Sheet WorldGrid::sheetAcross(WorldPoint point) const {
+		if (isCap(point.sheet())) {
+			return Sheet::Main;
+		}
+		return point.nanometers().y < 0 ? Sheet::North : Sheet::South;
 	}
 
 	Crossing WorldGrid::across(WorldPoint point) const {
-		Sheet other = Sheet::Main;
-		if (!isCap(point.sheet())) {
-			other = point.nanometers().y < 0 ? Sheet::North : Sheet::South;
-		}
-		const std::optional<Crossing> crossing = numberedOn(other, point);
+		const std::optional<Crossing> crossing = numberedOn(sheetAcross(point), point);
 		assert(crossing && "a point goes across no farther than a frame's reach past the line");
 		return crossing.value_or(Crossing{.point = point, .turn = {}});
 	}
@@ -304,11 +308,14 @@ namespace world {
 		if (isNative(point)) {
 			return {.point = point, .turn = {}};
 		}
-		Crossing crossing = across(point);
+		// Every place past an edge has its native form, however far past: a step along a cap's diagonal can end farther
+		// over the line than across takes a point.
+		const Sheet			   sheet = sheetAcross(point);
+		WorldPoint::Nanometers place = placeOn(sheet, point).value(); // only a pole has none, and it is native
+		const SheetTurn		   turn = turnAt(point, sheet, place);
 		// Right at the line the rounding can leave the answer a few nanometres on the wrong side: it is moved in, so a
 		// native point's own native form is itself.
-		WorldPoint::Nanometers place = crossing.point.nanometers();
-		if (isCap(crossing.point.sheet())) {
+		if (isCap(sheet)) {
 			while (!withinOfPole(place.x, place.y, capRadiusFloor)) {
 				std::int64_t& longer = std::abs(place.x) > std::abs(place.y) ? place.x : place.y;
 				longer += longer > 0 ? -1 : 1;
@@ -316,8 +323,7 @@ namespace world {
 		} else {
 			place.y = std::clamp(place.y, -lineNanometers(), lineNanometers() - 1);
 		}
-		crossing.point = WorldPoint::onSheet(*this, crossing.point.sheet(), place, 0);
-		return crossing;
+		return {.point = WorldPoint::onSheet(*this, sheet, place, 0), .turn = turn};
 	}
 
 	WorldPoint WorldGrid::native(WorldPoint point) const {
@@ -456,9 +462,11 @@ namespace world {
 				center = placeOn(far, disc.center).value();
 				farRadius = -capRadius * worldgen::naturalLog(1.0 - radius / centerFromPole);
 			} else {
-				// Over the pole, or all but: every longitude, from the line.
+				// Over the pole, or all but: every longitude, from the line to as deep as the circle's farthest place.
+				const double depth = capRadius * worldgen::naturalLog(std::max(1.0, (centerFromPole + radius) / capRadius));
+				const double halfAround = static_cast<double>(widthNanometers()) / 2.0;
 				center = {.x = mainXOf(disc.center), .y = disc.center.sheet() == Sheet::North ? -lineNanometers() : lineNanometers()};
-				farRadius = static_cast<double>(widthNanometers()) / 2.0;
+				farRadius = std::sqrt(halfAround * halfAround + depth * depth);
 			}
 		}
 		return Disc{

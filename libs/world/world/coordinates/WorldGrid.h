@@ -107,13 +107,15 @@ namespace world {
 		bool contains(ChunkCoordinate chunk) const;
 
 		// The same place on the other sheet, and the turn there (section 2.4): from the main sheet the cap of the point's
-		// own side of the equator, from a cap the main sheet. Each point goes by itself, to the nanometre a double holds.
+		// own side of the equator, from a cap the main sheet. Each point goes by itself, to within 1 nm on the
+		// smallest planet, 3 on Earth, and 20 on the largest.
 		// The answer can lie past that sheet's edge, in home form, but no more than homeReachNanometers past it: a place
 		// farther from the line is refused, asserted and in a release build answered with itself.
 		Crossing across(WorldPoint point) const;
 		// Whether the point is on the sheet whose side of the line it stands on. The main sheet's rows decide.
 		bool isNative(WorldPoint point) const;
-		// The one form a place is stored in; the point itself when it is native already.
+		// The one form a place is stored in; the point itself when it is native already. Any point has one, however far past
+		// its sheet's edge.
 		WorldPoint native(WorldPoint point) const;
 		// How a mover moves: the offset added, in the axes of the point's sheet, and the result made native, with the turn
 		// its directions take, zero unless it changed sheet.
@@ -131,7 +133,8 @@ namespace world {
 		ChunkCoordinate marginNeighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const;
 		// The chunks a circle reaches, into `out` (cleared first), which a caller keeps to reuse: the point's own sheet's,
 		// then those over the line. A cap chunk the line runs through counts for any part of it, and over the line the
-		// circle is taken a hair large (by its radius squared over the cap's radius), never small.
+		// circle is taken a hair large (by its radius squared over the cap's radius), never small. One over a pole that
+		// reaches the line takes the whole way round it.
 		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		// The chunks a ring touches, in the same order: over the line the ring is its corners taken across.
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
@@ -201,6 +204,10 @@ namespace world {
 		// The point in `sheet`'s numbers, when it lies no more than homeReachNanometers past that sheet's edge.
 		std::optional<Crossing> numberedOn(Sheet sheet, WorldPoint point) const;
 		Crossing				nativeForm(WorldPoint point) const;
+		// The sheet over the line nearest the point.
+		Sheet sheetAcross(WorldPoint point) const;
+		// The turn that goes with taking the point to that place on `sheet`.
+		SheetTurn turnAt(WorldPoint point, Sheet sheet, WorldPoint::Nanometers place) const;
 		// The turn from the main sheet's axes to a cap's at main-sheet x.
 		SheetTurn	 turnToCap(Sheet cap, std::int64_t mainX) const;
 		std::int64_t mainXOf(WorldPoint onCap) const;
