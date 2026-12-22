@@ -1071,20 +1071,20 @@ TEST_F(NavEndToEndTest, BuildsNonEmptyMeshAndDoorPathSucceeds) {
 	EXPECT_TRUE(path.reachable);
 }
 
-// A wall leaning off the north wall 0.25 m from the room's corner leaves a piece the offsetter cannot trim, so it
-// rejects the whole graph. The door in the south wall still opens, and the walls still stand.
+// A wall leaning off the south wall 0.25 m from the room's corner leaves a piece the offsetter cannot trim, so it
+// rejects the whole graph. The door in the north wall still opens, and the walls still stand.
 TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
 	for (const bool withDoor : {true, false}) {
 		ConstructionWorld cw;
-		const SegmentId	  south = buildWall(cw, {0, 0}, {4000, 0});
+		const SegmentId	  north = buildWall(cw, {0, 0}, {4000, 0});
 		buildWall(cw, {4000, 0}, {4000, 3000});
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		buildWall(cw, {3750, 3000}, {4811, 4061});
-		ASSERT_FALSE(construction::openingRange(cw, south, 0.9, 0.3).has_value());
+		ASSERT_FALSE(construction::openingRange(cw, north, 0.9, 0.3).has_value());
 		OpeningId door = construction::kInvalidOpening;
 		if (withDoor) {
-			door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
+			door = cw.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 			ASSERT_NE(door, construction::kInvalidOpening);
 			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 		}
