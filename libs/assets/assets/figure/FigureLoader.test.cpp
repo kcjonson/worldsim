@@ -246,8 +246,18 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	ASSERT_TRUE(all->cover.has_value());
 	EXPECT_TRUE(all->cover->ridge && all->cover->nasal);
 	EXPECT_FALSE(all->cover->edgeLine);
-	EXPECT_FALSE(all->wornResting()) << "a pack is put by to lie down";
-	EXPECT_TRUE(garment(colors + "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>", report)->wornResting());
+	const ClipDef standing;
+	const ClipDef lying{.lying = true};
+	const ClipDef seated{.seated = true};
+	EXPECT_TRUE(all->wornDuring(standing));
+	EXPECT_FALSE(all->wornDuring(lying) || all->wornDuring(seated)) << "a pack is put by to lie down and to sit";
+	const std::string cap = "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>";
+	const auto		  clothing = garment(colors + cap, report);
+	EXPECT_TRUE(clothing->wornDuring(lying) && clothing->wornDuring(seated));
+	const auto armor = garment("<garment fits=\"Human\" armor=\"true\">" + colors.substr(colors.find("<color")) + cap, report);
+	ASSERT_NE(armor, nullptr);
+	EXPECT_TRUE(armor->wornDuring(standing) && armor->wornDuring(seated));
+	EXPECT_FALSE(armor->wornDuring(lying)) << "armor comes off to sleep";
 
 	for (const char* fault : {
 			 "<hang from=\"hips\" hem=\"2.5\" standOff=\"0.03\"/>",

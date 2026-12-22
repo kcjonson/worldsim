@@ -1518,9 +1518,10 @@ namespace assets {
 			return nullptr;
 		}
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits"}, problems);
+		checkAttributes(garmentNode, {"fits", "armor"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
+		garment->armor = flag(garmentNode, "armor", problems);
 		garment->colors = readColors(garmentNode, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
 			problems.add("<garment> has colours, the first named main");

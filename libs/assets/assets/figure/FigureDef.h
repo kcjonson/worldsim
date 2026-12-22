@@ -575,6 +575,7 @@ namespace assets {
 
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
+		bool						 armor = false; ///< taken off to sleep
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -583,8 +584,11 @@ namespace assets {
 		std::vector<GarmentShellDef> shells;
 		std::optional<GarmentCoverDef> cover;
 
-		/// Whether it stays on a figure that lies down: a pack is put by, since its wearer would lie on it.
-		[[nodiscard]] bool wornResting() const { return packs.empty(); }
+		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
+		/// be on it, and armor to lie down.
+		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
+			return !(armor && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+		}
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
 			for (size_t index = 0; index < colors.size(); ++index) {

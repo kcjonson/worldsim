@@ -114,7 +114,7 @@ TEST_F(FigureHeadTest, AStyleHangsItsMassesFromTheLevelTheirLodNames) {
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {
 	const std::vector<FigureWorn>	guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F);
+	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F, *human->figure->clip("stand"));
 	ASSERT_TRUE(worn.has_value());
 	const HeadHelmet& helmet = *worn;
 	// The crest stands on the crown, all of it above the helmet's edge; the long style's mass hangs below the edge.

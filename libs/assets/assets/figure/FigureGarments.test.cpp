@@ -57,7 +57,7 @@ namespace {
 			Dressed			 dressed;
 			dressed.pose = poseFigure(figure, body, clip, evaluateClip(figure, clip, phase, body.girth), {}, 0.0F);
 			dressed.spans = figurePartSpans(figure.skeleton, dressed.pose);
-			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip.lying || clip.seated);
+			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip);
 			dressed.garments = wearGarments({
 				.figure = figure,
 				.body = body,
@@ -66,8 +66,7 @@ namespace {
 				.pose = dressed.pose,
 				.spans = dressed.spans,
 				.pixelsPerMeter = density,
-				.resting = clip.lying || clip.seated,
-				.seated = clip.seated,
+				.clip = clip,
 			});
 			return dressed;
 		}
@@ -221,6 +220,24 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 24.0F), "#5D5231"));
 }
 
+// Asleep, a guard has his armor off, helmet, plates, and pauldrons, and is in the clothes he had under it: the very
+// mesh of someone who wears those alone. Seated he keeps it on.
+TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
+	const std::vector<FigureWorn> guard = human->wearing("Guard");
+	std::vector<FigureWorn>		  clothes = guard;
+	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->armor; });
+	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate say they are armor";
+	const FigureMesh asleep = mesh(human->body, guard, "sleep", 0.0F, 0.0F, kFinest);
+	const FigureMesh unarmored = mesh(human->body, clothes, "sleep", 0.0F, 0.0F, kFinest);
+	EXPECT_TRUE(std::ranges::equal(asleep.mesh.vertices, unarmored.mesh.vertices, [](const auto& left, const auto& right) { return left.x == right.x && left.y == right.y; }));
+	EXPECT_TRUE(std::ranges::equal(asleep.mesh.colors, unarmored.mesh.colors, [](const auto& left, const auto& right) {
+		return left.r == right.r && left.g == right.g && left.b == right.b;
+	}));
+	EXPECT_FALSE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sleep")).has_value());
+	EXPECT_TRUE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sit")).has_value());
+	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
+}
+
 // In any order of the garments, a layer of a garment put on later stands outside every layer of the garments under it
 // along the stretch they share. A stand-off is added to the body's own section, so this holds on every build.
 TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
@@ -229,7 +246,7 @@ TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
 	for (int order = 0; order < 200; ++order) {
 		std::shuffle(names.begin(), names.end(), shuffles);
 		const std::vector<FigureWorn>  outfit = wearing(names);
-		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, false);
+		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
 			const std::vector<PartLayer>& layers = bones[bone].layers;
 			for (size_t outer = 1; outer < layers.size(); ++outer) {
@@ -261,18 +278,19 @@ TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
 // drawn in place of the hair it covers.
 TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 	const std::vector<FigureWorn> guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest);
+	const ClipDef&					stand = *human->figure->clip("stand");
+	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest, stand);
 	ASSERT_TRUE(fine.has_value());
 	EXPECT_TRUE(fine->ridge && fine->edgeLine && fine->nasal);
 	EXPECT_FLOAT_EQ(fine->scale, 1.07F);
-	const std::optional<HeadHelmet> middling = helmetOf(*human->figure, guard, 24.0F);
+	const std::optional<HeadHelmet> middling = helmetOf(*human->figure, guard, 24.0F, stand);
 	ASSERT_TRUE(middling.has_value());
 	EXPECT_TRUE(middling->edgeLine && middling->nasal);
 	EXPECT_FALSE(middling->ridge);
-	const std::optional<HeadHelmet> coarse = helmetOf(*human->figure, guard, 4.0F);
+	const std::optional<HeadHelmet> coarse = helmetOf(*human->figure, guard, 4.0F, stand);
 	ASSERT_TRUE(coarse.has_value());
 	EXPECT_FALSE(coarse->edgeLine || coarse->ridge || coarse->nasal);
-	EXPECT_FALSE(helmetOf(*human->figure, human->settler, kFinest).has_value());
+	EXPECT_FALSE(helmetOf(*human->figure, human->settler, kFinest, stand).has_value());
 
 	const FigureMesh helmeted = mesh(human->body, guard, "stand", 0.0F, 180.0F, 4.0F);
 	const FigureMesh bareheaded = mesh(human->body, human->settler, "stand", 0.0F, 180.0F, 4.0F);

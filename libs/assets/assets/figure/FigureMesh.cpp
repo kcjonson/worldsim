@@ -949,8 +949,8 @@ namespace assets {
 			rimWidth = lineWidth(view.outlineHalfWidthMeters());
 
 			const FigurePose	 pose = poseOf(args);
-			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
-			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);
+			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip);
+			helmet = helmetOf(figure, args.outfit, pixelsPerMeter, args.clip);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
 			}
@@ -1052,8 +1052,7 @@ namespace assets {
 				.pose = pose,
 				.spans = spans,
 				.pixelsPerMeter = pixelsPerMeter,
-				.resting = args.clip.lying || args.clip.seated,
-				.seated = args.clip.seated,
+				.clip = args.clip,
 			});
 			for (size_t cap = 0; cap < garments.caps.size(); ++cap) {
 				parts[garments.caps[cap].part].caps.push_back(cap);
