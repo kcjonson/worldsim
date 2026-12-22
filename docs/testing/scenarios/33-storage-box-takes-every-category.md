@@ -27,13 +27,17 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 6. `/api/dev/give?material=Berry&n=5&where=loose&at=<BX+3>,<BY+3>`: the call answers `"added":5` and berries lie on the ground there.
 7. Open the Tasks panel: within a few seconds the Storage Box's row reads "Haul Raw Materials, Food".
 8. Read `what=storage` after about 30 s: the Storage Box holds `Wood` 3, `SmallStone` 5 or more (Bob may know other loose stones near him), and `Berry` (5 unless Bob ate some), with no rule added.
-9. Exit the game (`/api/control?action=exit`).
+9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
+10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
+11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
+12. Exit the game (`/api/control?action=exit`).
 
 ---
 
 ## Pass / fail
 
-**Pass:** wood, stone, and berries all go into the Storage Box with no rule added.
+**Pass:** wood, stone, and berries all go into the Storage Box with no rule added, and a second Add Rule or Add All
+replaces the first.
 
 **Fail:** Bob wanders with loose wood, stone, or berries in sight and the Storage Box without them; a row names a raw id
-or only one category.
+or only one category; one item or category has two rules.
