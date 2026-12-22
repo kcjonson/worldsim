@@ -88,5 +88,6 @@ TEST(CameraCommand, AnAnchorIsWhatXAndYAreMeasuredFrom) {
 	EXPECT_FALSE(parse({{"anchor", "entity:4"}}, error).has_value());
 	EXPECT_NE(error.find("entity #4"), std::string::npos) << error;
 	EXPECT_FALSE(parse({{"anchor", "2,3"}}, error).has_value()) << "the offset goes in x and y";
-	EXPECT_FALSE(parse({{"anchor", "latlon:1,2"}}, error).has_value());
+	EXPECT_FALSE(parse({{"anchor", "latlon:75,2"}}, error).has_value());
+	EXPECT_NE(error.find("on a polar cap"), std::string::npos) << error;
 }
