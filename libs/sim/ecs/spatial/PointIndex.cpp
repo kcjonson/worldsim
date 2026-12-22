@@ -47,6 +47,35 @@ namespace ecs {
 		count = 0;
 	}
 
+	void PointIndex::within(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const {
+		if (count == 0) {
+			return;
+		}
+		const auto take = [&](const std::vector<Entry>& entries) {
+			for (const Entry& entry : entries) {
+				if (metersApart(from, entry.point) <= meters) {
+					out.push_back(entry.id);
+				}
+			}
+		};
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		std::vector<world::WorldCell> ring;
+		if (static_cast<double>(meters) <= static_cast<double>(grid.frameReachNanometers()) * 1e-9) {
+			ring = grid.cellsNear(from, meters, cellSize);
+		}
+		if (ring.empty() || ring.size() >= cells.size()) {
+			for (const auto& [cell, entries] : cells) {
+				take(entries);
+			}
+			return;
+		}
+		for (const world::WorldCell& cell : ring) {
+			if (const auto found = cells.find(cell); found != cells.end()) {
+				take(found->second);
+			}
+		}
+	}
+
 	void PointIndex::nearestFirst(world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit) const {
 		if (count == 0) {
 			return;

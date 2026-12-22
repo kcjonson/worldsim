@@ -110,10 +110,25 @@ TEST_F(MoverRenderTest, MoverInsideAColonistsSightIsPresent) {
 	EXPECT_EQ(drawn(kMoverDefName), 1U);
 }
 
-TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveAlwaysDraw) {
+TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveDrawWhereThePlayerCannotSee) {
 	addEntity({100.0F, 0.0F}, "Test_RenderedStill");
 	ASSERT_FALSE(visibility.isVisible(kLanding + glm::vec2{100.0F, 0.0F}));
 	EXPECT_EQ(drawn("Test_RenderedStill"), 1U);
+	EXPECT_EQ(drawn("Test_RenderedColonist"), 1U);
+}
+
+// A thing that does not move is made into a record only within a chunk of the ground the camera shows; a creature is
+// made wherever it stands, as are the colonists.
+TEST_F(MoverRenderTest, AStillThingFarOutsideTheViewMakesNoRecord) {
+	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
+	addEntity({20.0F + world::kChunkWorldSize - 1.0F, 0.0F}, "Test_RenderedNear");
+	addEntity({20.0F + world::kChunkWorldSize + 1.0F, 0.0F}, "Test_RenderedFar");
+	addEntity({-14600.0F, 107880.0F}, "Test_RenderedFar");
+	visibility.setRevealed(true);
+	addMover({-14600.0F, 107880.0F});
+	EXPECT_EQ(drawn("Test_RenderedNear"), 1U);
+	EXPECT_EQ(drawn("Test_RenderedFar"), 0U);
+	EXPECT_EQ(drawn(kMoverDefName), 1U);
 	EXPECT_EQ(drawn("Test_RenderedColonist"), 1U);
 }
 
@@ -299,6 +314,32 @@ TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 	(void)records();
 	(void)records();
 	EXPECT_FALSE(registry.keepsStripLayout(bench, 4500U)) << "the target is cleared";
+}
+
+// A pending install far outside the view makes no record but keeps its layout asked for, as one in view does.
+TEST_F(ItemStripRecordTest, AFarPendingInstallKeepsTheLayoutAtItsTarget) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const uint32_t		   bench = registry.templateId("Bench", {});
+	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
+	const ecs::EntityID crate = add("Bench", {-14600.0F, 107880.0F}, 0.0F);
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = kLanding + glm::vec2{-14600.0F, 107885.0F}, .targetRotation = std::numbers::pi_v<float> / 4.0F});
+	for (int frame = 0; frame < 3; ++frame) {
+		EXPECT_TRUE(records().empty()) << "frame " << frame;
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;
+	}
+}
+
+// An installed parts item far outside the view makes no record but keeps its layout asked for, so it draws on the frame
+// it comes into view.
+TEST_F(ItemStripRecordTest, AFarInstalledItemKeepsItsLayout) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const uint32_t		   bench = registry.templateId("Bench", {});
+	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
+	add("Bench", {-14600.0F, 107880.0F}, std::numbers::pi_v<float> / 4.0F);
+	for (int frame = 0; frame < 3; ++frame) {
+		EXPECT_TRUE(records().empty()) << "frame " << frame;
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;
+	}
 }
 
 // Everything that isn't a parts def is one record as before: rotation forced to 0, no layout.

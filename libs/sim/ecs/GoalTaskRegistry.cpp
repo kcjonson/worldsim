@@ -237,6 +237,7 @@ namespace ecs {
 		parentToChildren.clear();
 		markedPlaces.clear();
 		markedCreatures.clear();
+		goalsByDestination.clear();
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
@@ -291,11 +292,14 @@ namespace ecs {
 			}
 		}
 
-		// Apply update
+		const world::WorldPoint wasAt = it->second.destinationPosition;
 		updater(it->second);
 
-		// Re-add to type index
 		typeToGoals[it->second.type].insert(goalId);
+		if (it->second.destinationPosition != wasAt) {
+			goalsByDestination.erase(goalId, wasAt);
+			goalsByDestination.insert(goalId, it->second.destinationPosition);
+		}
 	}
 
 	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent) {
@@ -538,6 +542,8 @@ namespace ecs {
 		// Type index
 		typeToGoals[goal.type].insert(goal.id);
 
+		goalsByDestination.insert(goal.id, goal.destinationPosition);
+
 		// Owner index
 		ownerToGoals[goal.owner].insert(goal.id);
 
@@ -571,6 +577,8 @@ namespace ecs {
 				typeToGoals.erase(typeIt);
 			}
 		}
+
+		goalsByDestination.erase(goal.id, goal.destinationPosition);
 
 		// Owner index
 		auto ownerIt = ownerToGoals.find(goal.owner);
