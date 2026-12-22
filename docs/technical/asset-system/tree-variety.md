@@ -414,7 +414,7 @@ Stub. A soft cast shadow under trees, drawn with the trees, stacking on the fore
 - Age blocks and age-driven generators for short-lived plants (bushes, grasses, annuals), where growth shows within a colony (R12), and how age meets a bush's regrowth and resource pool.
 - Rewriting the pine and palm generators on the skeleton model (pine: one whorl of limbs per year, conical then flat-topped with age; palm: a single bud and a rosette), and giving them an age block.
 - Crowns shaped by their neighbours, and open-grown versus forest-grown form.
-- Making `<avoids>` and `<affinity>` strengths take effect, and spacing across chunk seams. Both are placement bugs that predate this and change every biome.
+- Spacing across chunk seams (WOR-309), a placement bug that predates this and changes every biome. `<avoids>` and `<affinity>` strengths, out of scope here too, have applied to placement since PR 766.
 - Named parts on procedural meshes, and with them wind sway that knows trunk from crown. The Living Environment plan bends by mesh height, which needs neither.
 - Wind sway and engine blob shadows (Living Environment epic).
 - A unique mesh per tree (R3).

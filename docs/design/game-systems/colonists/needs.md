@@ -24,6 +24,7 @@ These create tasks. When they drop below threshold, colonist seeks fulfillment.
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~50% |
+| Urgent Threshold | ~25% |
 | Critical Threshold | ~10% |
 | Failure Effect | Starvation damage |
 | Fulfilled By | Eating food (Edible capability) |
@@ -38,6 +39,7 @@ Different foods restore different amounts. Food quality + colonist preferneces a
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~50% |
+| Urgent Threshold | ~25% |
 | Critical Threshold | ~10% |
 | Failure Effect | Dehydration damage |
 | Fulfilled By | Drinking water (Drinkable capability) |
@@ -49,6 +51,7 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~30% |
+| Urgent Threshold | ~20% |
 | Critical Threshold | ~10% |
 | Failure Effect | Collapse where standing |
 | Fulfilled By | Sleeping (Sleepable capability) |
@@ -62,6 +65,7 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~30% |
+| Urgent Threshold | ~20% |
 | Critical Threshold | ~10% |
 | Failure Effect | Accident |
 | Fulfilled By | Toilet capability OR outdoor spot |
@@ -86,6 +90,7 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~40% |
+| Urgent Threshold | ~25% |
 | Critical Threshold | ~15% |
 | Failure Effect | Continuous mood/social penalty |
 | Fulfilled By | Washing (Washable capability) |
@@ -99,6 +104,7 @@ A colonist washes at water the way it drinks: below the seek threshold it walks 
 | Property | Value |
 |----------|-------|
 | Seek Threshold | ~30% |
+| Urgent Threshold | ~20% |
 | Critical Threshold | ~10% |
 | Failure Effect | Work efficiency drops, mood penalty |
 | Fulfilled By | Enjoying nature, which takes a long time for a little gain and keeps what it gained when cut short |
@@ -110,6 +116,9 @@ Drains at a steady rate while the colonist is awake, and not at all while he sle
 | Property | Value |
 |----------|-------|
 | Comfort Band | Colonist-specific range (e.g., 15-25°C)
+| Seek Threshold | ~40% |
+| Urgent Threshold | ~25% |
+| Critical Threshold | ~15% |
 | Effects | Outside band increases Energy decay, reduces sleep recovery, and can apply mood/health penalties when extreme |
 | Fulfilled By | Warmer/colder locations, shelter/indoors, fires, clothing (future) |
 
