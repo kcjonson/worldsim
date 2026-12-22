@@ -645,7 +645,7 @@ namespace world_sim {
 		const std::string	   baseName = param(cmd, "name", "Dev");
 
 		// The body he is given in place of what his roll gave: any of a body's numbers, each inside what a roll can
-		// give, and skin and hairColor as indices into the figure's palettes.
+		// give, skin and hairColor as indices into the figure's palettes, and hairStyle and beard by name.
 		const assets::AssetDefinition* human = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 		const assets::BodyDef*		   rules = human != nullptr && human->figure != nullptr ? &human->figure->body : nullptr;
 		std::vector<std::pair<float ecs::Body::*, float>>	  numbers;
@@ -688,6 +688,47 @@ namespace world_sim {
 			picks.emplace_back(member, static_cast<uint8_t>(*index));
 		}
 
+		std::optional<std::string> hairStyle;
+		if (hasParam(cmd, "hairStyle")) {
+			const std::string name = param(cmd, "hairStyle");
+			if (human == nullptr || human->figure == nullptr) {
+				return refuse("colonist: the human is no figure, so it takes no hairStyle");
+			}
+			const std::vector<assets::HairStyleDef>& styles = human->figure->hair.styles;
+			const auto								 style = std::ranges::find(styles, name, &assets::HairStyleDef::name);
+			if (style == styles.end()) {
+				std::string known;
+				for (const assets::HairStyleDef& each : styles) {
+					known += (known.empty() ? "" : ", ") + each.name;
+				}
+				return refuse("colonist: hairStyle '" + name + "' is not one of " + known);
+			}
+			hairStyle = name;
+		}
+		std::optional<assets::Beard> beard;
+		if (hasParam(cmd, "beard")) {
+			const std::string name = param(cmd, "beard");
+			if (rules == nullptr) {
+				return refuse("colonist: the human is no figure, so it takes no beard");
+			}
+			const auto named = std::ranges::find(assets::kBeardNames, std::string_view(name));
+			if (named == assets::kBeardNames.end()) {
+				return refuse("colonist: beard '" + name + "' is not one of none, stubble, full");
+			}
+			beard = static_cast<assets::Beard>(named - assets::kBeardNames.begin());
+		}
+		// The way he faces, as a figure's turn: degrees clockwise on the screen from facing the viewer.
+		std::optional<float> turn;
+		if (hasParam(cmd, "turn")) {
+			char*			  end = nullptr;
+			const std::string text = param(cmd, "turn");
+			const float		  degrees = std::strtof(text.c_str(), &end);
+			if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(degrees)) {
+				return refuse("colonist: turn '" + text + "' is not a number of degrees");
+			}
+			turn = degrees;
+		}
+
 		std::string entities;
 		for (long i = 0; i < n; ++i) {
 			const cedar::Vec2 off = spreadOffset(i, n, n > 1 ? 1.0F : 0.0F);
@@ -699,6 +740,17 @@ namespace world_sim {
 				}
 				for (const auto& [member, value] : picks) {
 					body->*member = value;
+				}
+				if (hairStyle.has_value()) {
+					body->hairStyle = *hairStyle;
+				}
+				if (beard.has_value()) {
+					body->beard = *beard;
+				}
+			}
+			if (turn.has_value()) {
+				if (auto* rotation = m_ctx.world->getComponent<ecs::Rotation>(spawned)) {
+					rotation->radians = glm::radians(*turn + 90.0F);
 				}
 			}
 			entities += (i > 0 ? "," : "") + std::to_string(static_cast<unsigned long long>(spawned));
@@ -2311,8 +2363,7 @@ namespace world_sim {
 						return std::string(text);
 					};
 					out << ",\"skinHex\":\"" << hex(person.skin) << "\",\"hairColorHex\":\"" << hex(person.hairColor) << "\",\"hairStyle\":\""
-						<< jsonEscape(person.hairStyle) << "\",\"beard\":\""
-						<< (person.beard == assets::Beard::Full ? "full" : person.beard == assets::Beard::Stubble ? "stubble" : "none") << "\"";
+						<< jsonEscape(person.hairStyle) << "\",\"beard\":\"" << assets::kBeardNames[static_cast<size_t>(person.beard)] << "\"";
 				}
 				out << "}";
 			}

@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The human's hair (skeleton-figures.md, section 4.5). An edge is a cover's lower edge: its elevation by
-     bearing round the head, the two sides alike. Each part of a style has a lod, the screen density in pixels a
-     metre it is first drawn at. -->
+<!-- The human's hair and beards (skeleton-figures.md, sections 4.5 and 4.6). An edge is a cover's lower edge: its
+     elevation by bearing round the head, the two sides alike. Each part of a style has a lod, the screen density in
+     pixels a metre it is first drawn at. A style's weight is its share of the styles a new person is rolled from
+     (1 when not written, 0 for never), and beard="false" keeps a rolled person with that style clean-shaven. -->
 <Hair>
+  <edge name="crop">
+    <at bearing="0" low="44"/>
+    <at bearing="30" low="44"/>
+    <at bearing="60" low="34"/>
+    <at bearing="85" low="16"/>
+    <at bearing="100" low="6"/>
+    <at bearing="125" low="-12"/>
+    <at bearing="180" low="-16"/>
+  </edge>
   <edge name="back">
     <at bearing="0" low="54"/>
     <at bearing="30" low="50"/>
@@ -11,6 +21,24 @@
     <at bearing="100" low="-2"/>
     <at bearing="125" low="-22"/>
     <at bearing="180" low="-26"/>
+  </edge>
+  <edge name="bob">
+    <at bearing="0" low="30"/>
+    <at bearing="25" low="28"/>
+    <at bearing="45" low="6"/>
+    <at bearing="62" low="-18"/>
+    <at bearing="80" low="-38"/>
+    <at bearing="100" low="-46"/>
+    <at bearing="180" low="-50"/>
+  </edge>
+  <edge name="long">
+    <at bearing="0" low="50"/>
+    <at bearing="9" low="46"/>
+    <at bearing="26" low="30"/>
+    <at bearing="55" low="14"/>
+    <at bearing="75" low="-20"/>
+    <at bearing="100" low="-40"/>
+    <at bearing="180" low="-50"/>
   </edge>
 
   <!-- A helmet's edge (the Helmet garment's <cover>), lower than any hair's. -->
@@ -23,7 +51,21 @@
     <at bearing="180" low="-44"/>
   </edge>
 
-  <style name="Bun" label="Hair in a Bun" ears="true">
+  <style name="Bald" label="A bald head" ears="true"/>
+
+  <style name="Crop" label="Cropped hair" ears="true">
+    <cover edge="crop" skinTint="0.72"/>
+  </style>
+
+  <style name="Short" label="Short parted hair" ears="true">
+    <cover edge="back" partDrop="9"/>
+    <shadow lod="48"/>
+    <edgeLine lod="48"/>
+    <shine lod="48"/>
+    <marks kind="side" lod="96"/>
+  </style>
+
+  <style name="Bun" label="Hair in a Bun" ears="true" beard="false">
     <cover edge="back"/>
     <shadow lod="48"/>
     <edgeLine lod="48"/>
@@ -31,4 +73,47 @@
     <marks kind="radial" lod="96"/>
     <mass bearing="180" elevation="62" reach="1.1" radii="0.058 0.058 0.058" lod="24"/>
   </style>
+
+  <style name="Bob" label="A bob" beard="false">
+    <cover edge="bob"/>
+    <shadow lod="48"/>
+    <edgeLine lod="48"/>
+    <shine lod="48"/>
+    <marks kind="whorl" lod="96"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24" blend="true"/>
+  </style>
+
+  <style name="Long" label="Long hair">
+    <cover edge="long"/>
+    <shadow lod="48"/>
+    <edgeLine lod="48"/>
+    <shine lod="48"/>
+    <marks kind="centre" lod="96"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24" blend="true"/>
+    <fall length="0.36" lod="24">
+      <key at="0" width="0.118" depth="0.07"/>
+      <key at="0.5" width="0.125" depth="0.05"/>
+      <key at="1" width="0.1" depth="0.032"/>
+    </fall>
+  </style>
+
+  <style name="Crest" label="A crest of hair" ears="true">
+    <cover edge="crop" skinTint="0.3"/>
+    <mass bearing="0" elevation="74" reach="1.0" radii="0.024 0.04 0.04" lod="24"/>
+    <mass bearing="0" elevation="90" reach="1.04" radii="0.026 0.06 0.045" lod="24"/>
+    <mass bearing="180" elevation="62" reach="1.03" radii="0.026 0.055 0.045" lod="24"/>
+    <mass bearing="180" elevation="36" reach="1.0" radii="0.024 0.045 0.045" lod="24"/>
+  </style>
+
+  <!-- Beards: chance is the share of new people with a style that allows one who have a beard, and fullShare the
+       share of those whose beard is full, the rest having stubble. A beard is a band across the jaw, halfWidth of
+       bearing either side of the chin: its upper edge at top (dipping by dip under the mouth), its lower edge drop
+       below that at the chin and taper narrower there. hairShare mixes the skin toward the hair's colour. A mass
+       hangs under the chin. -->
+  <beards chance="0.45" fullShare="0.5">
+    <stubble halfWidth="75" top="-6" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
+    <full halfWidth="75" top="-6" drop="57" taper="0.2" lod="24">
+      <mass bearing="0" elevation="-38" reach="1.05" radii="0.06 0.045 0.065" lod="24"/>
+    </full>
+  </beards>
 </Hair>

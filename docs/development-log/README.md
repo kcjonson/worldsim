@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-22 - Skeleton colonists, stage 5: hair styles and beards](./entries/2026-12-22-colonist-hair.md)
 - [2026-12-22 - Skeleton colonists, stage 4: sitting on chairs](./entries/2026-12-22-colonists-sit.md)
 - [2026-12-21 - Skeleton colonists, stage 3: garments and outfits](./entries/2026-12-21-colonist-garments.md)
 - [2026-12-21 - Skeleton colonists, stage 2: every colonist his own body](./entries/2026-12-21-colonist-bodies.md)

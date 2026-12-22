@@ -6,6 +6,7 @@
 #include "assets/ViewConfig.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
+#include "assets/figure/FigurePose.h"
 
 #include <cedar/graphics/Color.h>
 
@@ -13,6 +14,7 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace assets {
@@ -59,6 +61,9 @@ namespace assets {
 		float		 showFrom = 0.0F; ///< it fades in front of the head from this much of facing the viewer, over 0.2
 		bool		 rimmed = true;
 		bool		 flat = false; ///< one tone
+		bool		 behind = false; ///< drawn behind the head at every turn: a beard's mass under the chin
+		bool		 hair = false; ///< a mass of hair: those drawn together show no rim between them
+		bool		 blend = false; ///< in front of the head it has its rim only where it is outside the head's outline
 	};
 
 	struct FigureHead {
@@ -96,6 +101,26 @@ namespace assets {
 	};
 
 	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);
+
+	/// A style's fall at one pose: a loft from the back of the skull to a point on the back.
+	struct HairFall {
+		glm::vec3				start{0.0F};
+		glm::vec3				end{0.0F};
+		std::vector<SectionKey> keys;
+		cedar::Color			color;
+	};
+
+	struct HairFallArgs {
+		const FigureDef&  figure;
+		const FigureBody& body;
+		const FigurePose& pose;
+		float			  wornOnBack = 0.0F; ///< the stand-off of what the back wears where the fall lies on it
+		bool			  helmeted = false;	 ///< under a helmet it leaves the skull lower and further back
+		float			  pixelsPerMeter = 0.0F;
+	};
+
+	/// The fall of the body's hair style; none for a style with no <fall> and at a level its fall is not drawn at.
+	[[nodiscard]] std::optional<HairFall> hairFall(const HairFallArgs& args);
 
 	/// A colour's brightness, 0 to 255, as the face's rules read it.
 	[[nodiscard]] float luminance(cedar::Color color);

@@ -40,6 +40,15 @@ namespace assets {
 
 	[[nodiscard]] PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view);
 
+	/// The rule for hair that falls down the back (section 5.8), written into the parts' `after`: with the figure's
+	/// back toward the viewer the fall is after the torso, the neck, and any hang, and a pack is after the fall;
+	/// otherwise the fall is after a pack, and the neck and every other part of the trunk are after both. So the hair
+	/// lies on the back, under a pack, at every turn. The fall and the neck become parts of the trunk, so an arm takes
+	/// one side of them and the trunk together.
+	void orderHairFall(
+		std::span<OrderPart> parts, size_t fall, size_t neck, std::span<const size_t> hangs, std::span<const size_t> packs, bool backToViewer
+	);
+
 	/// 1 when the part `first` stands for is nearer the viewer than `second`'s, -1 when further, 0 when the pair is
 	/// not ordered: they are apart on the screen, or too near in depth to tell.
 	[[nodiscard]] int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view);

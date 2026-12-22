@@ -229,8 +229,8 @@ namespace worldview {
 			for (const ecs::BodyField& field : ecs::kBodyFields) {
 				mix(std::hash<float>{}(body.*field.value));
 			}
-			mix((static_cast<size_t>(body.skin) << 24) | (static_cast<size_t>(body.hairColor) << 16) | (static_cast<size_t>(body.hairStyle) << 8) |
-				static_cast<size_t>(body.beard));
+			mix((static_cast<size_t>(body.skin) << 16) | (static_cast<size_t>(body.hairColor) << 8) | static_cast<size_t>(body.beard));
+			mix(std::hash<std::string>{}(body.hairStyle));
 		}
 		if (person.worn.has_value()) {
 			for (const ecs::Worn::Garment& garment : person.worn->garments) {
@@ -296,6 +296,10 @@ namespace worldview {
 		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get()), .usedFrame = frameIndex};
 		if (body != nullptr) {
 			look.drawn.body = assets::resolveBody(figure, ecs::bodyParameters(*body, figure));
+			// Once a person, when his look is made: a style a reload or a mod took out of the hair file.
+			if (figure.hair.style(body->hairStyle) == nullptr) {
+				LOG_WARNING(Engine, "A colonist's hair style '%s' is not in %s's hair file: drawn with no hair", body->hairStyle.c_str(), def.defName.c_str());
+			}
 		}
 		if (worn != nullptr) {
 			look.drawn.garments.clear();
