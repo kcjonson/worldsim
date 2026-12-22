@@ -17,7 +17,7 @@ namespace world_sim::adapters {
 /// The clock and the sun at the centre of the view.
 struct TimeData {
 	int			   day = 1;		 // Day 1 is the landing day
-	int			   hour = 0;	 // since midnight in the landing's time zone; past 23 on a day longer than 24 hours
+	int			   hour = 0;	 // since midnight on the planet's clock; past 23 on a day longer than 24 hours
 	int			   minute = 0;
 	ecs::DayPhase  phase = ecs::DayPhase::Day;
 	float		   sunElevationRadians = 0.0F;

@@ -1046,6 +1046,14 @@ patch is refused or changes nothing, and the Earth's rows fail unless every rout
 of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
 period.
 
+### 4.14 The polar caps
+
+Not built. The planet's two caps are sheets of their own, each with its own mesh at a period of zero.
+A mesh covers its sheet and 64 m past the join line. A route that has to leave it, or that could be
+cheaper leaving it, is a chain of searches through crossings on the line. A shape astride the line is
+judged part by part, each on its own side's mesh. [World coordinates](./world-coordinates.md) section 6.1 has the
+rules, and step 19 in its section 13 the order they're built in: 19b, 19j, 19k, and 19l are this document's.
+
 ## 5. What gets deleted
 
 No fallbacks. When the one mesh routes, these go in the same change:
