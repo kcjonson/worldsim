@@ -2,7 +2,8 @@
 
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
 // each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
-// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one. Builds are
+// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one, and
+// the key says whose body it is, so two people never do. Builds are
 // capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
 // shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
 // none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
@@ -24,6 +25,7 @@
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
+#include <ecs/components/Body.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -47,10 +49,12 @@ namespace worldview {
 	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
 	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
 
-	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The body and the outfit are
-	/// the figure def's own until colonists have theirs, so the def stands for both.
+	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh. The outfit is the figure
+	/// def's own until colonists have theirs, so the def stands for it.
 	struct FigureKey {
 		const assets::FigureDef* figure = nullptr;
+		/// Whose body: FigureDrawing numbers each distinct ecs::Body it draws, and 0 is the def's base body.
+		uint32_t body = 0;
 		const assets::ClipDef*	 clip = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;
@@ -85,6 +89,7 @@ namespace worldview {
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
 			uint32_t cachedMeshes = 0;		///< meshes held
 			size_t	 cachedBytes = 0;
+			uint32_t bodies = 0;			///< distinct bodies the frame's figures have
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
 			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
 			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
@@ -170,9 +175,20 @@ namespace worldview {
 		static constexpr uint32_t kCoverRunsPerFrame = 1;
 
 	  private:
-		/// A figure def's body and outfit, resolved once.
+		/// One person of a figure def: none for the def's base body, which a figure with no ecs::Body is drawn as.
+		struct Person {
+			const assets::FigureDef* figure = nullptr;
+			std::optional<ecs::Body> body;
+			bool					 operator==(const Person&) const = default;
+		};
+		struct PersonHash {
+			[[nodiscard]] size_t operator()(const Person& person) const;
+		};
+		/// A person's body and outfit, resolved once.
 		struct Look {
 			assets::FigureLook drawn;
+			uint32_t		   body = 0;	  ///< FigureKey::body
+			uint64_t		   usedFrame = 0; ///< the last frame a figure was recorded with it
 			float			   legLength = 0.0F;
 			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
@@ -201,6 +217,7 @@ namespace worldview {
 		struct ClothKey {
 			const assets::UseCover*	 cover = nullptr;
 			const assets::FigureDef* figure = nullptr;
+			uint32_t				 body = 0;
 			const assets::ClipDef*	 clip = nullptr;
 			int32_t					 restTopMillimeters = 0;
 			uint32_t				 seed = 0;
@@ -224,7 +241,8 @@ namespace worldview {
 			uint64_t							   usedFrame = 0;
 		};
 
-		[[nodiscard]] const Look*								lookOf(const assets::AssetDefinition& def);
+		/// The look of a figure of `def` with `body`, or with the def's base body for none.
+		[[nodiscard]] const Look* lookOf(const assets::AssetDefinition& def, const ecs::Body* body);
 		/// Null, and remembered so, when the mesh cannot be built.
 		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
@@ -244,7 +262,8 @@ namespace worldview {
 		Counters													 frameCounters;
 		uint64_t													 meshBuilds = 0;
 		uint64_t													 coverScriptRuns = 0;
-		std::unordered_map<const assets::FigureDef*, Look>			 looks;
+		std::unordered_map<Person, Look, PersonHash>				 looks;
+		uint32_t													 bodiesNumbered = 0; ///< never reused, so no kept mesh is another person's
 		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
 		std::unordered_set<FigureKey, FigureKeyHash> failed;

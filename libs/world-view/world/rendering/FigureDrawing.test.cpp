@@ -14,6 +14,7 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -261,6 +262,42 @@ TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
 	ASSERT_EQ(render.getRenderData().size(), 2U);
 	EXPECT_EQ(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+}
+
+// A colonist is drawn as his own body (section 4.13): two bodies at one pose are two meshes, two colonists of one
+// body share theirs, and his crown and the shape a click reads are his own height's.
+TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
+	const assets::BodyRanges& ranges = human->figure->body.ranges;
+	const auto				  bodyOf = [&](float height) {
+		   const assets::BodyParameters& base = human->figure->body.base;
+		   return ecs::Body{.height = height, .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips, .girth = base.girth,
+							.muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0, .hairStyle = 0,
+							.beard = assets::Beard::None};
+	};
+	const ecs::EntityID tall = add({3.0F, 0.0F});
+	const ecs::EntityID alike = add({6.0F, 0.0F});
+	const ecs::EntityID small = add({9.0F, 0.0F});
+	world.addComponent<ecs::Body>(tall, bodyOf(ranges.height.to));
+	world.addComponent<ecs::Body>(alike, bodyOf(ranges.height.to));
+	world.addComponent<ecs::Body>(small, bodyOf(ranges.height.from));
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the base body's, the tall body's, and the small body's";
+	EXPECT_EQ(render.figureCounters().bodies, 3U);
+	ASSERT_EQ(render.getRenderData().size(), 4U);
+	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one body, one mesh";
+	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
+	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
+
+	worldview::FigureDrawing& figures = render.figureDrawing();
+	const float				  tallCrown = figures.placed(tall)->crown.y;
+	const float				  smallCrown = figures.placed(small)->crown.y;
+	EXPECT_LT(tallCrown, figures.placed(colonist)->crown.y) << "further up the screen than the base body's";
+	EXPECT_GT(smallCrown, figures.placed(colonist)->crown.y);
+	// A point just under the tall one's crown is on him, and the same point over the small one is air.
+	const glm::vec2 underTallCrown{0.0F, tallCrown + 0.05F};
+	EXPECT_TRUE(figures.covers(tall, kLanding + glm::vec2{3.0F, 0.0F} + underTallCrown));
+	EXPECT_FALSE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + underTallCrown));
+	EXPECT_TRUE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + glm::vec2{0.0F, smallCrown + 0.05F}));
 }
 
 // A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes

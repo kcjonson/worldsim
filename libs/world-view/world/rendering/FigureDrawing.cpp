@@ -9,6 +9,7 @@
 #include <ecs/PlaceKey.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
+#include <ecs/figure/BodyRoll.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
@@ -53,6 +54,9 @@ namespace worldview {
 		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
 		// is by count, far above a colony's beds, and not by time.
 		constexpr size_t kClothsKept = 512;
+		// Looks kept before those no figure of the frame has are let go. A look is a resolved body, a few kilobytes,
+		// so this is far above a colony's people and only stops the table growing without end as they come and go.
+		constexpr size_t kLooksKept = 256;
 
 		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
 			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
@@ -150,6 +154,7 @@ namespace worldview {
 	size_t FigureKeyHash::operator()(const FigureKey& key) const {
 		size_t	   hash = std::hash<const void*>{}(key.figure);
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		mix(key.body);
 		mix(std::hash<const void*>{}(key.clip));
 		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
@@ -165,9 +170,24 @@ namespace worldview {
 		size_t	   hash = std::hash<const void*>{}(key.cover);
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
 		mix(std::hash<const void*>{}(key.figure));
+		mix(key.body);
 		mix(std::hash<const void*>{}(key.clip));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
 		mix(key.seed);
+		return hash;
+	}
+
+	size_t FigureDrawing::PersonHash::operator()(const Person& person) const {
+		size_t	   hash = std::hash<const void*>{}(person.figure);
+		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		if (person.body.has_value()) {
+			const ecs::Body& body = *person.body;
+			for (const ecs::BodyField& field : ecs::kBodyFields) {
+				mix(std::hash<float>{}(body.*field.value));
+			}
+			mix((static_cast<size_t>(body.skin) << 24) | (static_cast<size_t>(body.hairColor) << 16) | (static_cast<size_t>(body.hairStyle) << 8) |
+				static_cast<size_t>(body.beard));
+		}
 		return hash;
 	}
 
@@ -200,18 +220,24 @@ namespace worldview {
 		}
 	}
 
-	const FigureDrawing::Look* FigureDrawing::lookOf(const assets::AssetDefinition& def) {
-		if (const auto found = looks.find(def.figure.get()); found != looks.end()) {
+	const FigureDrawing::Look* FigureDrawing::lookOf(const assets::AssetDefinition& def, const ecs::Body* body) {
+		Person person{.figure = def.figure.get(), .body = body != nullptr ? std::optional<ecs::Body>(*body) : std::nullopt};
+		if (const auto found = looks.find(person); found != looks.end()) {
+			found->second.usedFrame = frameIndex;
 			return &found->second;
 		}
 		const assets::FigureDef& figure = *def.figure;
-		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get())};
+		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get()), .usedFrame = frameIndex};
+		if (body != nullptr) {
+			look.drawn.body = assets::resolveBody(figure, ecs::bodyParameters(*body, figure));
+			look.body = ++bodiesNumbered;
+		}
 		if (!figure.skeleton.limbs.empty()) {
 			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
 		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
 		look.reach = kReachHeights * look.drawn.body.parameters.height;
-		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
+		return &looks.emplace(std::move(person), std::move(look)).first->second;
 	}
 
 	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key) {
@@ -219,7 +245,7 @@ namespace worldview {
 			return nullptr;
 		}
 		const auto found = cloths.find(
-			{.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
+			{.cover = key.cover, .figure = key.figure, .body = key.body, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
 		);
 		if (found == cloths.end()) {
 			return nullptr;
@@ -297,7 +323,7 @@ namespace worldview {
 	std::optional<assets::EntitySprite>
 	FigureDrawing::record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
 		const auto* location = world.getComponent<ecs::Location>(entity);
-		const Look* look = def.figure != nullptr ? lookOf(def) : nullptr;
+		const Look* look = def.figure != nullptr ? lookOf(def, world.getComponent<ecs::Body>(entity)) : nullptr;
 		if (look == nullptr || location == nullptr) {
 			return std::nullopt;
 		}
@@ -353,13 +379,16 @@ namespace worldview {
 				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
 			);
 			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
-			if (!clothReady({.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look)) {
+			if (!clothReady(
+					{.cover = cover, .figure = &figure, .body = look->body, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look
+				)) {
 				cover = nullptr;
 				coverSeed = 0;
 			}
 		}
 		const FigureKey key{
 			.figure = &figure,
+			.body = look->body,
 			.clip = clip,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
 			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
@@ -559,12 +588,8 @@ namespace worldview {
 		const FigureKey& key = mine->second.key;
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
-			const auto look = looks.find(key.figure);
-			if (look == looks.end()) {
-				return nullptr;
-			}
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key));
+			assets::FigureMeshArgs args = meshArgs(key, mine->second.look->drawn, clothOf(key));
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
@@ -635,6 +660,11 @@ namespace worldview {
 				cache.erase(found);
 			}
 		}
+		// What a figure of this frame holds points at its look, so only the others go.
+		if (looks.size() > kLooksKept) {
+			std::erase_if(looks, [this](const auto& entry) { return entry.second.usedFrame != frameIndex; });
+		}
+		frameCounters.bodies = static_cast<uint32_t>(std::ranges::count_if(looks, [this](const auto& entry) { return entry.second.usedFrame == frameIndex; }));
 		trimLeastUsed(shapes, kShapesKept);
 		trimLeastUsed(cloths, kClothsKept);
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
