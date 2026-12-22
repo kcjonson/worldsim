@@ -41,13 +41,11 @@ namespace ecs {
 	/// `body`'s hair style and beard from `rng`, three draws whatever comes up: the style by the styles' weights, then
 	/// whether he is bearded and whether that beard is full (the figure's <beards>). A style that allows no beard
 	/// leaves him none. Rolled after everything else of a colonist, so a seed's body and clothes are what they were
-	/// before hair was rolled. A figure whose styles all weigh nothing keeps the style it had.
+	/// before hair was rolled.
 	void rollHair(const assets::FigureDef& figure, Body& body, std::mt19937& rng);
 
-	/// As the config and the dev API write a beard.
-	inline constexpr std::array<std::string_view, 3> kBeardNames = {"none", "stubble", "full"};
-
-	/// What the figure is built from for `body`. An index past a palette or the styles takes its last entry.
+	/// What the figure is built from for `body`. An index past a palette takes its last entry; the hair style is
+	/// passed by its name, and a name the figure has no style for is drawn as no hair.
 	[[nodiscard]] assets::BodyParameters bodyParameters(const Body& body, const assets::FigureDef& figure);
 
 } // namespace ecs

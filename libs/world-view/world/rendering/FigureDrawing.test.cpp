@@ -308,8 +308,8 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	const auto				  bodyOf = [&](float height) {
 		   const assets::BodyParameters& base = human->figure->body.base;
 		   return ecs::Body{.height = height, .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips, .girth = base.girth,
-							.muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0, .hairStyle = 0,
-							.beard = assets::Beard::None};
+							.muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0,
+							.hairStyle = base.hairStyle, .beard = assets::Beard::None};
 	};
 	const ecs::EntityID tall = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
@@ -911,8 +911,8 @@ TEST_F(FigureDrawingTest, SittersWaitTheirTurnForAnotherDetailLevel) {
 		world.addComponent<ecs::Body>(
 			sitters[index],
 			ecs::Body{.height = 1.6F + 0.08F * static_cast<float>(index), .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips,
-					  .girth = base.girth, .muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0, .hairStyle = 0,
-					  .beard = assets::Beard::None}
+					  .girth = base.girth, .muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0,
+					  .hairStyle = base.hairStyle, .beard = assets::Beard::None}
 		);
 		static_cast<void>(seatedInAChairAt(sitters[index], kLanding + glm::vec2{10.0F + 3.0F * static_cast<float>(index), 0.0F}, 0.7F));
 	}

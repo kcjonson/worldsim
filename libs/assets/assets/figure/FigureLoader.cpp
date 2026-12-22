@@ -375,10 +375,12 @@ namespace assets {
 			base.hairStyle = text(node, "hairStyle", problems);
 			base.hairColor = color(node, "hairColor", problems);
 			const std::string_view beard = node.attribute("beard").value();
-			if (beard != "none" && beard != "stubble" && beard != "full") {
+			const auto named = std::ranges::find(kBeardNames, std::string_view(beard));
+			if (named == kBeardNames.end()) {
 				problems.add("<base>: 'beard' is none, stubble, or full");
+			} else {
+				base.beard = static_cast<Beard>(named - kBeardNames.begin());
 			}
-			base.beard = beard == "full" ? Beard::Full : beard == "stubble" ? Beard::Stubble : Beard::None;
 			if (base.height <= 0.0F || base.legs <= 0.0F || base.legs >= 1.0F || base.head <= 0.0F) {
 				problems.add("<base>: 'height' and 'head' are above 0, and 'legs' is a share between 0 and 1");
 			}
@@ -961,8 +963,8 @@ namespace assets {
 			if (hair.styles.empty()) {
 				problems.add("<Hair> has at least one <style>");
 			}
-			if (hair.styles.size() > kMostHairStyles) {
-				problems.add("<Hair> has " + std::to_string(kMostHairStyles) + " <style>s at most");
+			if (!hair.styles.empty() && std::ranges::none_of(hair.styles, [](const HairStyleDef& style) { return style.weight > 0.0F; })) {
+				problems.add("<Hair> has a <style> whose 'weight' is above 0, or nobody could be rolled one");
 			}
 
 			const pugi::xml_node beards = root.child("beards");
@@ -999,6 +1001,10 @@ namespace assets {
 					problems.add(describe(node) + ": 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1");
 				}
 				for (const pugi::xml_node massNode : node.children("mass")) {
+					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing.
+					if (massNode.attribute("blend")) {
+						problems.add(describe(node) + ": a beard's <mass> takes no 'blend'");
+					}
 					beard.masses.push_back(readMass(massNode, node));
 				}
 			};

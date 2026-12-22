@@ -688,6 +688,7 @@ namespace world_sim {
 			picks.emplace_back(member, static_cast<uint8_t>(*index));
 		}
 
+		std::optional<std::string> hairStyle;
 		if (hasParam(cmd, "hairStyle")) {
 			const std::string name = param(cmd, "hairStyle");
 			if (human == nullptr || human->figure == nullptr) {
@@ -702,16 +703,19 @@ namespace world_sim {
 				}
 				return refuse("colonist: hairStyle '" + name + "' is not one of " + known);
 			}
-			picks.emplace_back(&ecs::Body::hairStyle, static_cast<uint8_t>(style - styles.begin()));
+			hairStyle = name;
 		}
 		std::optional<assets::Beard> beard;
 		if (hasParam(cmd, "beard")) {
 			const std::string name = param(cmd, "beard");
-			const auto		  named = std::ranges::find(ecs::kBeardNames, std::string_view(name));
-			if (rules == nullptr || named == ecs::kBeardNames.end()) {
+			if (rules == nullptr) {
+				return refuse("colonist: the human is no figure, so it takes no beard");
+			}
+			const auto named = std::ranges::find(assets::kBeardNames, std::string_view(name));
+			if (named == assets::kBeardNames.end()) {
 				return refuse("colonist: beard '" + name + "' is not one of none, stubble, full");
 			}
-			beard = static_cast<assets::Beard>(named - ecs::kBeardNames.begin());
+			beard = static_cast<assets::Beard>(named - assets::kBeardNames.begin());
 		}
 		// The way he faces, as a figure's turn: degrees clockwise on the screen from facing the viewer.
 		std::optional<float> turn;
@@ -736,6 +740,9 @@ namespace world_sim {
 				}
 				for (const auto& [member, value] : picks) {
 					body->*member = value;
+				}
+				if (hairStyle.has_value()) {
+					body->hairStyle = *hairStyle;
 				}
 				if (beard.has_value()) {
 					body->beard = *beard;
@@ -2356,7 +2363,7 @@ namespace world_sim {
 						return std::string(text);
 					};
 					out << ",\"skinHex\":\"" << hex(person.skin) << "\",\"hairColorHex\":\"" << hex(person.hairColor) << "\",\"hairStyle\":\""
-						<< jsonEscape(person.hairStyle) << "\",\"beard\":\"" << ecs::kBeardNames[static_cast<size_t>(person.beard)] << "\"";
+						<< jsonEscape(person.hairStyle) << "\",\"beard\":\"" << assets::kBeardNames[static_cast<size_t>(person.beard)] << "\"";
 				}
 				out << "}";
 			}

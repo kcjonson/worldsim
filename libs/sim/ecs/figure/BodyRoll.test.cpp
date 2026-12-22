@@ -11,6 +11,7 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 
 #include <memory>
@@ -96,14 +97,15 @@ namespace ecs {
 			rollHair(*figure, body, rng);
 			counted.discard(3);
 			ASSERT_EQ(rng(), counted()) << "three draws whatever comes up";
-			ASSERT_LT(body.hairStyle, hair.styles.size());
+			const auto rolled = std::ranges::find(hair.styles, body.hairStyle, &assets::HairStyleDef::name);
+			ASSERT_NE(rolled, hair.styles.end()) << body.hairStyle;
 			Body unrolled = body;
 			unrolled.hairStyle = before.hairStyle;
 			unrolled.beard = before.beard;
 			ASSERT_EQ(unrolled, before) << "the hair's roll changes nothing else of him";
-			++styles[body.hairStyle];
-			if (!hair.styles[body.hairStyle].beard) {
-				ASSERT_EQ(body.beard, assets::Beard::None) << hair.styles[body.hairStyle].name;
+			++styles[static_cast<size_t>(rolled - hair.styles.begin())];
+			if (!rolled->beard) {
+				ASSERT_EQ(body.beard, assets::Beard::None) << rolled->name;
 				continue;
 			}
 			++allowed;
@@ -130,8 +132,7 @@ namespace ecs {
 			std::mt19937 rng(seed);
 			Body		 body = rollBody(edited, rng);
 			rollHair(edited, body, rng);
-			const std::string& name = edited.hair.styles[body.hairStyle].name;
-			ASSERT_TRUE(name == "Crop" || name == "Long") << name;
+			ASSERT_TRUE(body.hairStyle == "Crop" || body.hairStyle == "Long") << body.hairStyle;
 		}
 	}
 
@@ -153,12 +154,25 @@ namespace ecs {
 
 	TEST_F(BodyRollTest, ABodysParametersAreItsNumbersAndItsPalettesColours) {
 		const Body					 body{.height = 1.8F, .legs = 0.5F, .shoulders = 0.2F, .hips = 0.16F, .girth = 0.4F, .muscle = 0.6F,
-										  .chest = 0.2F, .head = 1.0F, .skin = 3, .hairColor = 200, .hairStyle = 0, .beard = assets::Beard::None};
+										  .chest = 0.2F, .head = 1.0F, .skin = 3, .hairColor = 200, .hairStyle = "Crest", .beard = assets::Beard::None};
 		const assets::BodyParameters person = bodyParameters(body, *figure);
 		EXPECT_FLOAT_EQ(person.height, 1.8F);
 		EXPECT_FLOAT_EQ(person.muscle, 0.6F);
 		EXPECT_EQ(person.skin.toVec4(), figure->body.skins[3].toVec4());
 		EXPECT_EQ(person.hairColor.toVec4(), figure->body.hairColors.back().toVec4()) << "an index past the palette takes its last colour";
+		EXPECT_EQ(person.hairStyle, "Crest");
+	}
+
+	// A body holds its style's name, so the styles can be put in another order, or added to, under a living colonist.
+	TEST_F(BodyRollTest, AStyleIsHeldByNameWhateverOrderTheFileHasThemIn) {
+		assets::FigureDef reordered = *figure;
+		std::ranges::reverse(reordered.hair.styles);
+		for (uint32_t seed = 0; seed < 50; ++seed) {
+			std::mt19937 rng(seed);
+			Body		 body = rollBody(*figure, rng);
+			rollHair(*figure, body, rng);
+			EXPECT_EQ(bodyParameters(body, reordered).hairStyle, bodyParameters(body, *figure).hairStyle);
+		}
 	}
 
 } // namespace ecs

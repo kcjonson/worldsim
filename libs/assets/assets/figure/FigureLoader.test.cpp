@@ -384,6 +384,21 @@ TEST_F(FigureLoaderTest, AFallsKeysAndTheBeardsSharesAreChecked) {
 	edit("hair.xml", "<beards chance=\"1.45\"", "<beards chance=\"0.45\"");
 	edit("hair.xml", "<style name=\"Crop\"", "<style weight=\"-1\" name=\"Crop\"");
 	expectProblem("'weight' is 0 or more");
+	report = {};
+	edit("hair.xml", "<style weight=\"-1\" name=\"Crop\"", "<style name=\"Crop\"");
+	edit("hair.xml", "<mass bearing=\"0\" elevation=\"-38\"", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"");
+	expectProblem("a beard's <mass> takes no 'blend'");
+}
+
+TEST_F(FigureLoaderTest, AHairFileWhoseStylesAllWeighNothingIsRefused) {
+	std::stringstream text;
+	text << std::ifstream(folder / "hair.xml", std::ios::binary).rdbuf();
+	std::string body = text.str();
+	for (size_t at = body.find("<style name="); at != std::string::npos; at = body.find("<style name=", at + 1)) {
+		body.replace(at, 6, "<style weight=\"0\"");
+	}
+	std::ofstream(folder / "hair.xml", std::ios::binary) << body;
+	expectProblem("<Hair> has a <style> whose 'weight' is above 0, or nobody could be rolled one");
 }
 
 // A size of zero would divide by nothing in the body or the head, so each is a problem at load.

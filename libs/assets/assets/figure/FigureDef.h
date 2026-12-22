@@ -105,6 +105,8 @@ namespace assets {
 	};
 
 	enum class Beard : uint8_t { None, Stubble, Full };
+	/// As a body file, the dev API, and the colonists view write a beard, in the enum's order.
+	inline constexpr std::array<std::string_view, 3> kBeardNames = {"none", "stubble", "full"};
 
 	/// The numbers that describe one person (section 4.3).
 	struct BodyParameters {
@@ -357,8 +359,6 @@ namespace assets {
 	enum class HairMarks : uint8_t { None, Radial, Side, Centre, Whorl };
 	/// As <marks kind> writes them, in the enum's order after None.
 	inline constexpr std::array<std::string_view, 4> kHairMarkNames = {"radial", "side", "centre", "whorl"};
-	/// A body names its style by its place in the list, in a byte.
-	inline constexpr size_t kMostHairStyles = 255;
 
 	/// One cross-section of a fall: half-width and half-depth before the body's head scale.
 	struct HairFallKeyDef {
@@ -367,7 +367,7 @@ namespace assets {
 		float depth = 0.0F;
 	};
 
-	/// Hair hanging down the back from the skull: a loft `length` long from the base of the neck upward.
+	/// Hair hanging down the back from the skull: a loft that ends `length` below the head joint, on the back.
 	struct HairFallDef {
 		float						length = 0.0F;
 		float						lod = 0.0F;
