@@ -235,7 +235,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const spawn = childProcess.spawn;
 childProcess.spawn = (command, args, options) => {
-	if (!command.endsWith('-benchmarks.exe')) return spawn(command, args, options);
+	if (!/-benchmarks(\\.exe)?$/.test(command)) return spawn(command, args, options);
 	const report = args.find((arg) => arg.startsWith('--benchmark_out=')).slice('--benchmark_out='.length);
 	fs.writeFileSync(report, JSON.stringify({ benchmarks: JSON.parse(process.env.BENCH_TEST_ROWS) }));
 	const child = Object.assign(new EventEmitter(), { kill() {} });
@@ -267,6 +267,55 @@ test('bench exits 1 and names an errored benchmark after writing its results, an
 
 		const clean = bench([run('BM_A', 2)]);
 		assert.equal(clean.status, 0, clean.stderr);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// A throwaway repo holding the scripts, so perf.mjs takes it for the main checkout, with the SHA's
+// snapshot already made, so nothing is built
+test('bench --refs exits 1 and names a benchmark that errored in a take, taken now or read back', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-refs-'));
+	try {
+		const top = fileURLToPath(new URL('../..', import.meta.url));
+		const repo = path.join(root, 'repo');
+		for (const file of ['scripts/perf.mjs', 'scripts/perf', 'scripts/machine-load.mjs', 'libs/test-support/test-support/RepoRoot.cpp']) {
+			fs.cpSync(path.join(top, file), path.join(repo, file), { recursive: true });
+		}
+		const git = (...args) => {
+			const done = spawnSync('git', ['-C', repo, '-c', 'user.name=bench', '-c', 'user.email=bench@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+			assert.equal(done.status, 0, done.stderr);
+			return done.stdout.trim();
+		};
+		git('init', '--quiet', '--initial-branch=main');
+		git('add', '.');
+		git('commit', '--quiet', '-m', 'scripts');
+		git('remote', 'add', 'origin', repo);
+		git('fetch', '--quiet', 'origin');
+		git('worktree', 'add', '--quiet', '--detach', path.join('.claude', 'worktrees', 'perf-nightly'), 'main');
+
+		const snapshot = path.join(repo, 'perf-results', 'nightly', kSnapshotsFolder, git('rev-parse', 'main'));
+		fs.mkdirSync(path.join(snapshot, 'world-benchmarks'), { recursive: true });
+		fs.writeFileSync(path.join(snapshot, 'world-benchmarks', '.complete'), '');
+		fs.writeFileSync(path.join(snapshot, kRepoRootMarker), '');
+		// runBenchmarks wants the file there; the preload stands in for launching it
+		fs.writeFileSync(path.join(snapshot, 'world-benchmarks', `world-benchmarks${process.platform === 'win32' ? '.exe' : ''}`), '');
+		const preload = path.join(root, 'fake.mjs');
+		fs.writeFileSync(preload, kFakeBenchmarkExe);
+
+		const rows = [run('BM_A', 2), run('BM_Seam', 0, { error_occurred: true, error_message: 'route differs' })];
+		const bench = () => spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, path.join(repo, 'scripts', 'perf.mjs'),
+			'bench', '--refs', 'main', '--targets', 'world', '--runs', '1', '--no-idle-gate', '--night', path.join(root, 'night')],
+		{ encoding: 'utf8', env: { ...process.env, BENCH_TEST_ROWS: JSON.stringify(rows) } });
+
+		for (const reused of [undefined, true]) {
+			const failed = bench();
+			assert.equal(failed.status, 1, failed.stderr);
+			assert.match(failed.stderr, /benchmarks errored: BM_Seam/);
+			const output = JSON.parse(failed.stdout);
+			assert.equal(output.taken[0].reused, reused);
+			assert.deepEqual(output.errors, [{ name: 'BM_Seam', message: 'route differs' }]);
+		}
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}

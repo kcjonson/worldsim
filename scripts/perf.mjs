@@ -555,9 +555,9 @@ const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchm
 async function bench(options) {
 	if (options.filter === true) fail('--filter needs a benchmark filter, such as BM_RealChunksGround');
 	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
-	const { output, errors } = typeof options.exe === 'string' ? await benchExe(options) : await benchRefs(options);
-	failOnBenchErrors(errors);
-	return output;
+	const result = typeof options.exe === 'string' ? await benchExe(options) : await benchRefs(options);
+	failOnBenchErrors(result.errors);
+	return result;
 }
 
 // A session's own run: one executable it built, timed where it stands
@@ -574,14 +574,14 @@ async function benchExe(options) {
 	fs.mkdirSync(path.dirname(out), { recursive: true });
 	fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
 	if (result.void) progress(`the machine was loaded during this run (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
-	return { output: { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors }, errors: result.errors };
+	return { file: out, void: result.void, voidReasons: result.voidReasons, errors: result.errors };
 }
 
 async function benchRefs(options) {
 	const run = nightRun(options, 'bench');
 	if (typeof options.targets !== 'string') fail('bench needs --targets <target>[,<target>...] or --exe <path>');
 	const targets = benchTargets(options.targets);
-	const result = { night: run.night, targets, runs: run.runs, refs: {}, taken: [], buildFailed: [], stopped: null };
+	const result = { night: run.night, targets, runs: run.runs, refs: {}, taken: [], buildFailed: [], stopped: null, errors: [] };
 
 	// Only a target that reads a planet can make a SHA bake one; the others are handed the shared one, unread
 	const readsPlanet = targets.some((target) => kBenchTargets[target].readsPlanet);
@@ -589,12 +589,13 @@ async function benchRefs(options) {
 		exes: await benchSnapshot(sha, run.night, run.stopAt, targets),
 		planet: readsPlanet ? await planetFor(sha, run.night, run.stopAt) : kSharedPlanet,
 	}));
-	if (result.stopped) return { output: result, errors: [] };
+	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
 		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
-	return { output: result, errors: result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : [])) };
+	result.errors = result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : []));
+	return result;
 }
 
 // --- compare ---
