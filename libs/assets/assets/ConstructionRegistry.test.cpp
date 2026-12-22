@@ -186,6 +186,7 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	EXPECT_FLOAT_EQ(r.blueprint.lineWidth, 1.5F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
+	EXPECT_FLOAT_EQ(r.roomShade.fillAlpha, 0.05F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
 
 	EXPECT_EQ(r.preview.guideLineStyle, GuideLineStyle::Dotted);
@@ -240,6 +241,9 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 							"  <Opening>\n"
 							"    <jambWidth>0.20</jambWidth>\n"
 							"  </Opening>\n"
+							"  <RoomShade>\n"
+							"    <fillAlpha>0.3</fillAlpha>\n"
+							"  </RoomShade>\n"
 							"</ConstructionRendering>\n";
 	const std::string path = writeTempFile(xml, ".xml");
 	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(path).applied());
@@ -250,6 +254,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 	EXPECT_NEAR(r.blueprint.lineColor.r, 1.0F, 0.01F);
 	EXPECT_NEAR(r.blueprint.lineColor.g, 0.0F, 0.01F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
+	EXPECT_FLOAT_EQ(r.roomShade.fillAlpha, 0.3F);
 	// Unspecified fields keep their built-in defaults.
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
 	EXPECT_FLOAT_EQ(r.blueprint.lineAlpha, 0.65F);
@@ -1009,6 +1014,8 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<mullionAlpha>1.1</mullionAlpha>", "Opening mullionAlpha", "Opening");
 	expectLookRejected("<ghostAlpha>-0.5</ghostAlpha>", "Opening ghostAlpha", "Opening");
 	expectLookRejected("<glassColor>blue</glassColor>", "glassColor must be a colour", "Opening");
+
+	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "RoomShade fillAlpha", "RoomShade");
 }
 
 TEST_F(ConstructionRegistryTest, LoadFromMissingFolder_ReturnsFalse) {

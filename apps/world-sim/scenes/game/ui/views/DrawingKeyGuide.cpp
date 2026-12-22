@@ -138,9 +138,9 @@ namespace world_sim {
 
 		  protected:
 			void onMount() override {
-				plan = planLegendGlyph(
-					glyph, assets::ConstructionRegistry::Get().rendering().preview, getContext()->getTheme().get(tokens::color::statusOk)
-				);
+				const assets::PreviewStyle& preview = assets::ConstructionRegistry::Get().rendering().preview;
+				const assets::StyleColor&	drawing = preview.drawingColor;
+				plan = planLegendGlyph(glyph, preview, {drawing.r, drawing.g, drawing.b, drawing.a});
 			}
 
 			void render() override { drawFeedbackPlan(plan, drawKey(), opacity()); }

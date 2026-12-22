@@ -473,6 +473,13 @@ namespace assets {
 		float	   ghostAlpha = 0.5F;
 	};
 
+	/// The enclosed look: one flat darkening over each closed room and everything in it, drawn by
+	/// worldview::RoomShadeRenderer.
+	struct RoomShadeStyle {
+		StyleColor color{0.0F, 0.0F, 0.0F, 1.0F}; // rgb only, alpha is fillAlpha
+		float	   fillAlpha = 0.05F;
+	};
+
 	enum class GuideLineStyle { Solid, Dashed, Dotted };
 
 	enum class GuideColorMode { One, BySource };
@@ -494,7 +501,7 @@ namespace assets {
 		StyleColor snapVertexColor{1.0F, 0.85F, 0.3F, 0.9F};
 		StyleColor snapEdgeColor{0.4F, 0.85F, 1.0F, 0.9F};
 		StyleColor rawPointerColor{1.0F, 0.604F, 0.302F, 1.0F}; // the raw-pointer ring and the pull line to the snapped point
-		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges, a valid segment to the snapped point, and a valid Rectangle
+		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // the shape being drawn while valid: points, lines, fill, wall band
 		StyleColor subtractColor{0.706F, 0.549F, 1.0F, 1.0F};	   // the same for a Modify cut, and the outline it would leave
 		float	   fillPreviewAlpha = 0.15F;
 		float	   removalFillAlpha = 0.45F; // a part a pending removal is taking off: subtractColor at this alpha over the floor
@@ -561,6 +568,7 @@ namespace assets {
 		FoundationStyle	 foundation;
 		WallStyle		 wall;
 		OpeningStyle	 opening;
+		RoomShadeStyle	 roomShade;
 		PreviewStyle	 preview;
 		ItemOverlayStyle itemOverlays;
 	};
