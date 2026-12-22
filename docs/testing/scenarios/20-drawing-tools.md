@@ -130,7 +130,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 88. Press Esc until `tool` is `none`.
 89. Person only: select BLUE_ID, pick Modify, hold Ctrl, and click (40, 34) on the west edge and (42, 34).
 90. Person only: still holding Ctrl, move to (42, 36) on the north edge: the chain and the piece show in the subtract colour.
-91. Person only: release Ctrl with the mouse still: they turn blueprint blue and the reason reads "must attach to the foundation from outside". Click: the same words toast and nothing is cut.
+91. Person only: release Ctrl with the mouse still: they turn blueprint blue and the reason reads "hold Ctrl to cut". Click: the same words toast and nothing is cut.
 92. Person only: hold Ctrl again and click: "Foundation reshaped: area removed". Press Esc twice.
 93. Make a foundation blueprint (`/api/dev/foundation?pts=40,50;48,50;48,58;40,58&material=Wood`): it reads `"area":64`. Note its id, CUT_ID.
 94. Draw a wall blueprint on it (`/api/dev/walls?material=Wood&thickness=Standard&host=CUT_ID&built=0&pts=45,51;47,51`): `?what=construction` lists it as `Blueprint`.

@@ -1621,9 +1621,9 @@ TEST_F(DrawingCloseTest, TheCommitClickRefusesAChainOnTheSideTheModeDoesNotTake)
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << "points inside, in Add: " << lastToast();
 	hoverFreeform({8.0F, 4.0F});
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from outside");
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "hold Ctrl to cut");
 	place({{8.0F, 4.0F}});
-	EXPECT_EQ(lastToast(), "Can't modify foundation: must attach to the foundation from outside");
+	EXPECT_EQ(lastToast(), "Can't modify foundation: hold Ctrl to cut");
 	EXPECT_EQ(drawing->status().pointCount, 2);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
 
@@ -1796,9 +1796,9 @@ TEST_F(DrawingCloseTest, CtrlAtTheCommitClickDecides) {
 
 	hoverHolding({8.0F, 4.0F}, false);
 	EXPECT_FALSE(drawing->status().modifySubtract) << "a Ctrl release with the mouse still";
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from outside");
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "hold Ctrl to cut");
 	clickHolding({8.0F, 4.0F}, false);
-	EXPECT_EQ(lastToast(), "Can't modify foundation: must attach to the foundation from outside");
+	EXPECT_EQ(lastToast(), "Can't modify foundation: hold Ctrl to cut");
 	EXPECT_EQ(drawing->status().pointCount, 2);
 
 	clickHolding({8.0F, 4.0F}, true);
