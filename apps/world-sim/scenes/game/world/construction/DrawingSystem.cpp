@@ -888,11 +888,16 @@ namespace world_sim {
 	}
 
 	DrawingFeedbackInput DrawingSystem::feedbackInput(
-		const assets::PreviewStyle& style, int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure
+		const assets::PreviewStyle&		   style,
+		int								   viewportWidth,
+		int								   viewportHeight,
+		float							   uiScale,
+		const MeasureTextSize&			   measure,
+		const std::optional<FeedbackLabel>& refusal
 	) const {
 		const PreviewVerdict verdict = previewVerdict();
 		std::optional<FeedbackBox> keepClear;
-		if (const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measure)) {
+		if (refusal) {
 			keepClear = refusal->plate;
 		}
 		const bool modifying = activeTool_ == ToolKind::FoundationModify;
@@ -1048,7 +1053,9 @@ namespace world_sim {
 		// other refusal shows as it would anywhere.
 		const construction::ValidationCode restRefusal =
 			activeTool_ == ToolKind::Wall ? construction::ValidationCode::SegmentTooShort : construction::ValidationCode::VerticesTooClose;
-		if (restsOnLastPlacement() && lastValidation_.code == restRefusal) {
+		// The same for the extension a Modify click just placed, which holds off the next change.
+		if (restsOnLastPlacement() &&
+			(lastValidation_.code == restRefusal || lastValidation_.code == construction::ValidationCode::ExtensionPending)) {
 			return {.proposed = false};
 		}
 		if (!lastValidation_.ok()) {
@@ -1872,6 +1879,9 @@ namespace world_sim {
 		willClose_ = false;
 		pendingClose_ = {};
 		modifyPreview_ = {};
+		if (outcome.extension != ec::kInvalidFoundation) {
+			recordPlacement();
+		}
 	}
 
 	// =========================================================================
@@ -1970,7 +1980,7 @@ namespace world_sim {
 		const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
 		check.validation = validator.validateWallPoint(ec::nearestMillimeters(chain), ec::nearestMillimeter(check.snap.point), *preset, host);
 		// The chain with the point added goes through the chain's own commit, on a copy of the world, so a point drawn
-		// green is one that leaves every segment the chain builds without it still built, and builds its own.
+		// valid is one that leaves every segment the chain builds without it still built, and builds its own.
 		if (check.validation.ok() && !chain.empty()) {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
@@ -3483,28 +3493,31 @@ namespace world_sim {
 			return;
 		}
 
+		const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText);
 		switch (activeTool_) {
 			case ToolKind::Foundation:
 			case ToolKind::FoundationModify:
-				renderPolygonPreview(viewportWidth, viewportHeight, uiScale);
+				renderPolygonPreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
 			case ToolKind::FoundationRectangle:
-				renderRectanglePreview(viewportWidth, viewportHeight, uiScale);
+				renderRectanglePreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
 			case ToolKind::Wall:
-				renderWallChainPreview(viewportWidth, viewportHeight, uiScale);
+				renderWallChainPreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
 			case ToolKind::Opening:
 				renderOpeningGhost(viewportWidth, viewportHeight);
 				break;
 		}
 
-		if (const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
+		if (refusal) {
 			drawRefusalLabel(activeTool_, *refusal);
 		}
 	}
 
-	void DrawingSystem::renderPolygonPreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderPolygonPreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
 		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
@@ -3561,7 +3574,7 @@ namespace world_sim {
 				.key = 902,
 			});
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 
 		// Vertex dots.
 		for (const auto& vertex : screen) {
@@ -3593,7 +3606,9 @@ namespace world_sim {
 		}
 	}
 
-	void DrawingSystem::renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderRectanglePreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 		const auto	toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			 return camera_->worldToScreen(frame_.point(world), viewportWidth, viewportHeight, kPixelsPerMeter);
@@ -3632,13 +3647,15 @@ namespace world_sim {
 				});
 			}
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 	}
 
-	void DrawingSystem::drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale) const {
+	void DrawingSystem::drawPointerFeedback(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) const {
 		if (pointerPreview().snapFeedback) {
 			const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
-			drawSnapFeedback(feedbackInput(previewStyle, viewportWidth, viewportHeight, uiScale, measureFeedbackText));
+			drawSnapFeedback(feedbackInput(previewStyle, viewportWidth, viewportHeight, uiScale, measureFeedbackText, refusal));
 		}
 	}
 
@@ -3873,7 +3890,9 @@ namespace world_sim {
 		}
 	}
 
-	void DrawingSystem::renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale) {
+	void DrawingSystem::renderWallChainPreview(
+		int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal
+	) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
 		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
@@ -3944,7 +3963,7 @@ namespace world_sim {
 				.key = 908,
 			});
 		}
-		drawPointerFeedback(viewportWidth, viewportHeight, uiScale);
+		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
 
 		// Vertex dots. The snap-target ring (endpoint / T-junction / foundation-vertex snaps)
 		// is drawSnapFeedback's, over the snapped-point marker.

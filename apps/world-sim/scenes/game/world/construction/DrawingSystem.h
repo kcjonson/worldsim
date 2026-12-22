@@ -391,17 +391,17 @@ namespace world_sim {
 
 		/// Render the in-progress wall chain: centerline, thickness band preview,
 		/// snap guides, and validity colorize. INTERIM.
-		void renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale);
+		void renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal);
 
 		/// Modify: the target highlighted, and while the click would commit the outline it
 		/// would leave, colorized for validity. Drawn under the chain. INTERIM.
 		void renderModifyPreview(int viewportWidth, int viewportHeight);
 
 		/// Render the Freeform tool's polygon in progress, or Modify's chain over its target. INTERIM.
-		void renderPolygonPreview(int viewportWidth, int viewportHeight, float uiScale);
+		void renderPolygonPreview(int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal);
 
 		/// The snap feedback (drawSnapFeedback), while the tool follows the pointer.
-		void drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale) const;
+		void drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal) const;
 
 	  public:
 		/// Why the click is refused, as renderPreview draws it beside the snapped point in every
@@ -409,9 +409,15 @@ namespace world_sim {
 		[[nodiscard]] std::optional<FeedbackLabel>
 		refusalLabel(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const;
 
-		/// The snap feedback's input for the current frame, its text measured with `measure`.
+		/// The snap feedback's input for the current frame, its text measured with `measure`, its labels
+		/// keeping off `refusal`, the frame's refusalLabel.
 		[[nodiscard]] DrawingFeedbackInput feedbackInput(
-			const assets::PreviewStyle& style, int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure
+			const assets::PreviewStyle&		   style,
+			int								   viewportWidth,
+			int								   viewportHeight,
+			float							   uiScale,
+			const MeasureTextSize&			   measure,
+			const std::optional<FeedbackLabel>& refusal
 		) const;
 
 		// --- Status for the config strip ---
@@ -637,7 +643,7 @@ namespace world_sim {
 		/// The pending rectangle's fill and outline, the first corner, and planSnapFeedback's plan
 		/// (the size label, the existing corner's or edge's ring, and the snapped-point
 		/// marker). INTERIM.
-		void renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale);
+		void renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale, const std::optional<FeedbackLabel>& refusal);
 
 		/// Forget the pending rectangle and any press (the first corner is points_, cleared by the caller).
 		void clearRectangle();
@@ -1106,7 +1112,7 @@ namespace world_sim {
 		std::vector<cedar::Vec2>	snapMemoRectangleCorners_;
 		std::string						snapMemoRectangleLabel_;
 
-		// The last click with which a tool placed something (a point, or an opening): the tool, the
+		// The last click with which a tool placed something (a point, an extension, or an opening): the tool, the
 		// raw pointer's world position, and what the tool held after it. Cleared when a tool starts
 		// or is put away, by Backspace, and by the first move that leaves it (restsOnLastPlacement).
 		struct Placement {

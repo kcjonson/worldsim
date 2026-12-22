@@ -1284,7 +1284,7 @@ TEST_F(DrawingFordTest, ARectangleCornerInTheCreekIsRefusedOnThePress) {
 	drawing->handleMouseMove(inCreek.x, inCreek.y, kViewportWidth, kViewportHeight, false);
 	EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
 	const world_sim::DrawingFeedbackInput input = drawing->feedbackInput(
-		assets::ConstructionRegistry::Get().rendering().preview, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText
+		assets::ConstructionRegistry::Get().rendering().preview, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText, std::nullopt
 	);
 	EXPECT_TRUE(input.snappedPointInvalid);
 	const world_sim::DrawingFeedbackPlan plan = world_sim::planSnapFeedback(input, world_sim::measureFeedbackText);
@@ -1560,7 +1560,7 @@ TEST_F(DrawingCloseTest, TheLabelsKeepOffTheRefusalLabelsPlate) {
 	EXPECT_FLOAT_EQ(refusal->sizePx, 12.0F * kUiScale);
 
 	const world_sim::DrawingFeedbackInput input = drawing->feedbackInput(
-		assets::ConstructionRegistry::Get().rendering().preview, kViewportWidth, kViewportHeight, kUiScale, measure
+		assets::ConstructionRegistry::Get().rendering().preview, kViewportWidth, kViewportHeight, kUiScale, measure, refusal
 	);
 	EXPECT_FLOAT_EQ(input.uiScale, kUiScale);
 	ASSERT_TRUE(input.keepClear.has_value());
@@ -3280,7 +3280,7 @@ TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndT
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	const assets::PreviewStyle& style = assets::ConstructionRegistry::Get().rendering().preview;
 	const auto					input = [&] {
-		 return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
+		 return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText, std::nullopt);
 	};
 
 	hover({4.0F, 4.0F});
@@ -3508,7 +3508,7 @@ TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 	const auto				   kindAt = [&](glm::vec2 meters, bool freeform) {
 		  const glm::vec2 screen = seen.screenOf(meters);
 		  drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
-		  return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText).rectangleSnap;
+		  return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText, std::nullopt).rectangleSnap;
 	};
 	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::None) << "the first corner: the pointer";
 	EXPECT_EQ(kindAt({20.1F, 0.1F}, false), construction::RectangleSnapKind::Vertex);
@@ -3794,6 +3794,29 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerOnThePointJustPlacedProposesNothin
 		EXPECT_EQ(drawing->status().pointCount, 3);
 		EXPECT_EQ(lastToast(), "Can't modify foundation: points too close");
 	}
+}
+
+// The click that places an extension on a built foundation leaves Modify on it, which then takes no
+// other change: the pointer still where it clicked proposes nothing, and a move says why.
+TEST_F(DrawingStripVerdictTest, AModifyPointerRestingWhereItPlacedAnExtensionProposesNothing) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
+	const std::string placed = "Extension placed: merges into the foundation once built";
+	ASSERT_EQ(lastToast(), placed);
+
+	hoverFreeform({8.0F, 6.0F});
+	expectTheStripReadsThePreview();
+	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << drawing->previewVerdict().modifyReason;
+	EXPECT_FALSE(drawing->snapshot().verdict.proposed);
+	click({8.0F, 6.0F});
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(lastToast(), placed);
+
+	hoverFreeform({8.0F, 6.2F});
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "finish the pending extension first");
+	EXPECT_EQ(drawing->status().message, "finish the pending extension first");
+	EXPECT_TRUE(drawing->snapshot().verdict.proposed);
 }
 
 // The rest silences only the refusal of being on what was just placed. Angle steps turn the pointer
@@ -4602,7 +4625,7 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 	expectPoint(shot, shot.rectangleCorners[3], {2.0F, 4.2F});
 	EXPECT_FALSE(shot.rectangleLabel.empty());
 	const world_sim::DrawingFeedbackInput feedback =
-		drawing->feedbackInput(assets::PreviewStyle{}, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
+		drawing->feedbackInput(assets::PreviewStyle{}, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText, std::nullopt);
 	EXPECT_EQ(shot.rectangleLabel, feedback.sizeLabel);
 	EXPECT_NEAR(shot.status.areaSquareMeters, 13.76F, 1e-4F);
 }
@@ -5104,7 +5127,7 @@ TEST_F(DrawingSnapshotTest, TheCloseRadiusIsTwentyPixelsAtEveryZoom) {
 		seen.camera.setZoom(zoom);
 		hover({4.0F, 4.0F});
 		const world_sim::DrawingFeedbackInput input =
-			drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
+			drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText, std::nullopt);
 		EXPECT_FLOAT_EQ(input.closeRadiusMeters * world_sim::testing::kPixelsPerMeter * zoom, 20.0F);
 	}
 }

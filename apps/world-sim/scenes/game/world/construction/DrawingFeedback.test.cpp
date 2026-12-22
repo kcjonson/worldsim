@@ -3092,31 +3092,44 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
 }
 
 // The refusal label takes the size label's places, and the size label the next one along, near each
-// screen edge too: both on the screen, neither over the other, the refusal never at the lower right.
-// (In the screen's bottom-right corner only up left fits, and they share it.)
+// screen edge and in each corner, at any interface size: both on the screen, neither over the other,
+// the refusal never at the lower right.
 TEST_F(RectangleFeedbackTest, TheSizeLabelKeepsOffTheRefusalLabel) {
-	const cedar::Vec2 corners[] = {{500.0F, 400.0F}, {990.0F, 400.0F}, {500.0F, 10.0F}, {500.0F, 795.0F}, {5.0F, 400.0F}};
-	for (const cedar::Vec2 corner : corners) {
-		SCOPED_TRACE(::testing::Message() << corner.x << ", " << corner.y);
-		cornerAt(corner);
-		const FeedbackLabel refusal = world_sim::planRefusalLabel(
-			{
-				.reason = "overlaps another foundation",
-				.point = corner,
-				.color = invalidColor,
-				.style = style,
-				.viewportWidth = viewportWidth,
-				.viewportHeight = viewportHeight,
-				.uiScale = uiScale,
-			},
-			fakeSize
-		);
-		EXPECT_TRUE(insideViewport(refusal.plate));
-		EXPECT_FALSE(lowerRightOf(refusal.plate, corner));
-		keepClear = refusal.plate;
-		const FeedbackLabel size = plannedSizeLabel();
-		EXPECT_TRUE(insideViewport(size.plate));
-		EXPECT_FALSE(overlaps(size.plate, refusal.plate));
+	const cedar::Vec2 corners[] = {
+		{500.0F, 400.0F},
+		{990.0F, 400.0F},
+		{500.0F, 10.0F},
+		{500.0F, 795.0F},
+		{5.0F, 400.0F},
+		{5.0F, 5.0F},
+		{995.0F, 5.0F},
+		{5.0F, 795.0F},
+		{995.0F, 795.0F},
+	};
+	for (const float scale : {1.0F, 2.0F}) {
+		uiScale = scale;
+		for (const cedar::Vec2 corner : corners) {
+			SCOPED_TRACE(::testing::Message() << corner.x << ", " << corner.y << " at scale " << scale);
+			cornerAt(corner);
+			const FeedbackLabel refusal = world_sim::planRefusalLabel(
+				{
+					.reason = "overlaps another foundation",
+					.point = corner,
+					.color = invalidColor,
+					.style = style,
+					.viewportWidth = viewportWidth,
+					.viewportHeight = viewportHeight,
+					.uiScale = uiScale,
+				},
+				fakeSize
+			);
+			EXPECT_TRUE(insideViewport(refusal.plate));
+			EXPECT_FALSE(lowerRightOf(refusal.plate, corner));
+			keepClear = refusal.plate;
+			const FeedbackLabel size = plannedSizeLabel();
+			EXPECT_TRUE(insideViewport(size.plate));
+			EXPECT_FALSE(overlaps(size.plate, refusal.plate));
+		}
 	}
 }
 
