@@ -451,14 +451,13 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 	// Write a local Lua script that calls setCollisionRect with zero half-extents
 	// (degenerate) and also adds one trivial path so generateAsset succeeds.
 	const std::string luaBody =
-		"function generate(asset, params)\n"
-		"    local p = asset:createPath()\n"
-		"    p:moveTo(0, 0)\n"
-		"    p:lineTo(1, 0)\n"
-		"    p:lineTo(0, 1)\n"
-		"    p:close()\n"
-		"    asset:setCollisionRect(0, 0, 0, 0)\n"
-		"end\n";
+		"local p = Path()\n"
+		"p:addVertex(0, 0)\n"
+		"p:addVertex(1, 0)\n"
+		"p:addVertex(0, 1)\n"
+		"p:close()\n"
+		"asset:addPath(p)\n"
+		"asset:setCollisionRect(0, 0, 0, 0)\n";
 
 	// Write the .lua file into the temp asset folder so the registry resolves it
 	// as a local (non-@shared) script path relative to the asset's baseFolder.
@@ -479,6 +478,10 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 	ASSERT_NE(def, nullptr);
 
 	// The guard in setCollisionRect should have rejected the zero-area rect.
+	assets::GeneratedAsset drawn;
+	ASSERT_TRUE(reg.generateAsset("TestDegenerateRect", 0, drawn));
+	EXPECT_EQ(drawn.paths.size(), 1U) << "the script ran to its end";
+	EXPECT_FALSE(drawn.emittedCollision.has_value());
 	EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
 	EXPECT_FALSE(def->collisionFor(0).blocks());
 }
@@ -818,6 +821,30 @@ TEST(CollisionShapeTest, LevelDependentRectFailsSmokeCheck) {
 	for (const auto& issue : report.issues) {
 		EXPECT_EQ(issue.defName, "Drifting");
 		EXPECT_NE(issue.message.find("at 4 px/m"), std::string::npos) << issue.message;
+	}
+}
+
+// A def whose script fails is reported once by the render smoke, at its first failing level, whether the reference level
+// drew or not; the def after it is still checked.
+TEST(CollisionShapeTest, AFailingLevelIsOneSmokeErrorADef) {
+	auto&			  reg = AssetRegistry::Get();
+	TempAssets		  t;
+	const std::string levels = "<detailLevels>4, 24</detailLevels>";
+	writeAgedTree(t, "Coarse", "if detailPxPerMeter < 20 then error('too coarse') end", levels);
+	writeAgedTree(t, "Every", "error('at every level')", levels);
+	writeAgedTree(t, "Later", "asset:setCollisionRect(0.1 + detailPxPerMeter / 1000, 0.2, 0, 0)", levels);
+
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	ValidationReport report;
+	reg.checkDetailLevels(report);
+
+	ASSERT_EQ(report.errorCount(), 6);
+	EXPECT_NE(report.issues[0].message.find("Coarse age class 'sapling' variant 0 at 4 px/m"), std::string::npos) << report.issues[0].message;
+	EXPECT_NE(report.issues[0].message.find("too coarse"), std::string::npos) << report.issues[0].message;
+	EXPECT_EQ(report.issues[1].defName, "Every");
+	for (size_t i = 2; i < 6; ++i) {
+		EXPECT_EQ(report.issues[i].defName, "Later");
 	}
 }
 

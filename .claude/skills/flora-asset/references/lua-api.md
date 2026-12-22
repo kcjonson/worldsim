@@ -10,9 +10,9 @@ Pre-set globals:
 - `seed` — integer world/asset seed.
 - `variantIndex` — integer, 0..variantCount-1.
 - `mark` — the kind of colony-order mark the thing is drawn with (`"chop"`), or nil unmarked; only a kind the def lists in `<generator><marks>` is ever set. Draw the mark last and from no random stream (`lib.marks.chopSign` draws the chop sign), so the marked plant is the same plant. Don't name a local `mark`.
-- `math.random` is already seeded with `seed + variantIndex` before the script runs. Do NOT call `math.randomseed` yourself. Just use `math.random()` for variation; same variant index always reproduces the same asset.
+- `math.random` is already seeded with `seed` before the script runs. Do NOT call `math.randomseed` yourself. Just use `math.random()` for variation; the same variant always reproduces the same asset.
 
-Available stdlib: `base`, `math`, `string`, `table`. Removed (sandbox): `os`, `io`, `loadfile`, `dofile`, `debug`, `package`, `require`.
+What of Lua's own a script has, and the instruction and memory limits a run ends at: `docs/technical/asset-system/lua-scripting-api.md`. No `require`, `load`, `print`, `string.rep`, `coroutine`, or `xpcall`.
 
 ## Param accessors (read XML `<params>`)
 
@@ -36,7 +36,7 @@ Plus standard Lua `math.*` (`random`, `floor`, `sin`, `cos`, `pi`, `sqrt`, `min`
 
 ### Vec2
 ```lua
-local v = Vec2(x, y)        -- or Vec2()
+local v = Vec2.new(x, y)    -- Vec2(x, y) is an error
 v.x, v.y                    -- read/write
 v + v2, v - v2, v * 2.0     -- operators (scalar mult both sides)
 v:length(); v:normalize(); v:dot(v2)
@@ -44,29 +44,25 @@ v:length(); v:normalize(); v:dot(v2)
 
 ### Color (components are 0..1 floats, NOT 0..255)
 ```lua
-local c = Color(r, g, b, a) -- or Color()
+local c = Color.rgba(r, g, b, a) -- Color(r, g, b, a) is an error
 c.r, c.g, c.b, c.a
-Color.rgb(r, g, b); Color.rgba(r, g, b, a); Color.lerp(c1, c2, t)
+Color.rgb(r, g, b); Color.lerp(c1, c2, t)
 ```
 
 ### Path
 ```lua
-local p = Path()            -- factory; preferred over Path.new()
+local p = Path()            -- the only way to make one; Path.new() is an error
 p:addVertex(x, y)           -- append a point
 p:setColor(r, g, b, a)      -- 0..1 floats
 p:close()                   -- mark closed (do this; tessellator wants closed)
 p:clear()
-p.vertices                  -- vector<Vec2>
-p.fillColor                 -- Color
-p.isClosed                  -- bool
+p.isClosed                  -- bool; a path's vertices and color are written, never read back
 ```
 
 ### Asset (the global `asset` is the output)
 ```lua
 asset:addPath(p)            -- add a finished path
-asset:createPath()          -- returns a new Path& already attached to the asset
-asset:clear()
-asset.paths
+asset:clear()               -- drops every path and the collider
 asset:setCollisionRect(halfW, halfH, cx, cy)  -- declare a rect collider in local meters (this
                             -- script's (0,0)-centered frame). The navmesh + Tier-3 collision use it.
                             -- Trees: setCollisionRect(trunkWidth/2, trunkWidth/2, 0, 0). Non-positive ignored.
