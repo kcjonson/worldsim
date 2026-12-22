@@ -6142,7 +6142,7 @@ namespace ecs::test {
 			EXPECT_EQ(shifted.bits, base.bits);
 		};
 		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});

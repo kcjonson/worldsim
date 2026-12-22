@@ -295,13 +295,13 @@ TEST(ResourcePileDropsTests, SiteBesideWaterDropsOnDryGroundOffTheSite) {
 }
 
 // A built room adjoins the site's east edge, its wall band off the mesh, and a second site waits to
-// the north: the pile lands on ground clear of the wall and of both sites.
+// the south: the pile lands on ground clear of the wall and of both sites.
 TEST(ResourcePileDropsTests, SiteBesideWallDropsOnGroundOffEverySite) {
-	const FootprintBounds northSite = rectangleFootprint({0.0F, 8.2F}, {8.0F, 16.0F});
+	const FootprintBounds southSite = rectangleFootprint({0.0F, 8.2F}, {8.0F, 16.0F});
 	const glm::vec2		  oldSpot{7.8F, 4.0F};
 	const glm::vec2		  origin = world::offset(kLanding, kSite.nearestOutside(kLanding + oldSpot, 0.5F));
 	const auto			  isGround = [](glm::vec2 p) { return p.x < 8.1F || p.x > 8.6F || p.y > 16.0F || p.y < 0.0F; };
-	const auto			  onSite = [northSite](glm::vec2 p) { return kSite.contains(kLanding + p) || northSite.contains(kLanding + p); };
+	const auto			  onSite = [southSite](glm::vec2 p) { return kSite.contains(kLanding + p) || southSite.contains(kLanding + p); };
 	ASSERT_FALSE(isGround(origin)) << "the nearest point outside is in the wall";
 	const auto plan = drops(40, 60, origin, kWoodRadius, {}, isGround, onSite, oldSpot);
 	EXPECT_EQ(sumQty(plan), 60U);

@@ -12,7 +12,7 @@
 // it without touching a neighbor.
 //
 // Points and tiles are in the frame of the set it reads (TerrainPolygons.h): for
-// a chunk's stored set, millimetres from the chunk's south-west corner, so a
+// a chunk's stored set, millimetres from the chunk's north-west corner, so a
 // world point comes in as Frame(chunk).millimeters(point). The answers depend
 // only on where the point is against the rings, never on how far either is from
 // anywhere else.

@@ -37,7 +37,7 @@ namespace ecs {
 		}
 
 		// A query box in sight's millimetres rounded outward, so it holds every millimetre of the box from `low`, `size`
-		// metres east and north.
+		// metres east and south.
 		struct MillimeterBox {
 			Vec2i64 low;
 			Vec2i64 high;

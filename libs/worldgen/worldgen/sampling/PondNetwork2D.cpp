@@ -241,9 +241,9 @@ void PondNetwork2D::gatherPonds(double minX, double minY, double maxX, double ma
                                 std::vector<Pond>& out, GatherFrame frame) const {
     constexpr int64_t kNanometersPerWholeMeter = 1'000'000'000;
     const double  maxFootprint = kRadiusMax * (1.0 + kRimAmp) + 1.0;
-    const auto    north = static_cast<double>(frame.northMeters);
-    const long    j0 = static_cast<long>(std::floor((minY + north - maxFootprint) / kCellMeters));
-    const long    j1 = static_cast<long>(std::floor((maxY + north + maxFootprint) / kCellMeters));
+    const auto    south = static_cast<double>(frame.southMeters);
+    const long    j0 = static_cast<long>(std::floor((minY + south - maxFootprint) / kCellMeters));
+    const long    j1 = static_cast<long>(std::floor((maxY + south + maxFootprint) / kCellMeters));
     PondWaterSearch scratch;
     const double  width = mapping.widthMeters();
     assert(width == std::floor(width));
@@ -266,12 +266,12 @@ void PondNetwork2D::gatherPonds(double minX, double minY, double maxX, double ma
                           scratch)) {
                 continue;
             }
-            // The pond's own frame is the whole metre at or west of its cell's west edge, on the cell's south edge.
+            // The pond's own frame is the whole metre at or west of its cell's west edge, on the cell's north edge.
             const int64_t anchorWest = westNm / kNanometersPerWholeMeter;
             const double  intoCell = static_cast<double>(westNm - anchorWest * kNanometersPerWholeMeter) / kNanometersPerMeter;
-            const double  anchorSouth = static_cast<double>(j) * kCellMeters;
+            const double  anchorNorth = static_cast<double>(j) * kCellMeters;
             p.cx = geometry::onShiftGrid(intoCell + p.cx) + static_cast<double>(lap * widthWholeMeters + anchorWest - frame.eastMeters);
-            p.cy = geometry::onShiftGrid(p.cy) + (anchorSouth - static_cast<double>(frame.northMeters));
+            p.cy = geometry::onShiftGrid(p.cy) + (anchorNorth - static_cast<double>(frame.southMeters));
             const double pr = static_cast<double>(p.radius) * (1.0 + kRimAmp);
             if (p.cx + pr < minX || p.cx - pr > maxX || p.cy + pr < minY || p.cy - pr > maxY) continue;
             out.push_back(p);

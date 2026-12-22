@@ -61,7 +61,7 @@ namespace world::grove {
 		constexpr int64_t kTenths = kClosingMultiple;
 		const int64_t	  around = lattice.cellsAround();
 		LatticeCoordinate x = latticeEast(lattice, xNanometers);
-		LatticeCoordinate y = latticeNorth(lattice, yNanometers);
+		LatticeCoordinate y = latticeSouth(lattice, yNanometers);
 		const float		  wx =
 			valueNoise(scaledCoordinate(x, 6, kTenths, 3.1F), scaledCoordinate(y, 6, kTenths, 1.7F), seed ^ 0x51U, around * 6 / kTenths) - 0.5F;
 		const float wy =
