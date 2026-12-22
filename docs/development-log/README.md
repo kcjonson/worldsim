@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-22 - Skeleton colonists: six changes from the review](./entries/2026-12-22-colonist-review-changes.md)
 - [2026-12-22 - Skeleton colonists, stage 8: the figure preview, and the colonist in his Gear tab](./entries/2026-12-22-figure-preview.md)
 - [2026-12-22 - Skeleton colonists, stage 7: carrying, and a crate that shows its item](./entries/2026-12-22-colonist-carrying.md)
 - [2026-12-22 - Closed rooms are a step darker](./entries/2026-12-22-enclosed-room-shade.md)
