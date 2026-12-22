@@ -51,22 +51,18 @@ Color.rgb(r, g, b); Color.lerp(c1, c2, t)
 
 ### Path
 ```lua
-local p = Path()            -- factory; preferred over Path.new()
+local p = Path()            -- the only way to make one; Path.new() is an error
 p:addVertex(x, y)           -- append a point
 p:setColor(r, g, b, a)      -- 0..1 floats
 p:close()                   -- mark closed (do this; tessellator wants closed)
 p:clear()
-p.vertices                  -- vector<Vec2>
-p.fillColor                 -- Color
-p.isClosed                  -- bool
+p.isClosed                  -- bool; a path's vertices and color are written, never read back
 ```
 
 ### Asset (the global `asset` is the output)
 ```lua
 asset:addPath(p)            -- add a finished path
-asset:createPath()          -- returns a new Path& already attached to the asset
-asset:clear()
-asset.paths
+asset:clear()               -- drops every path and the collider
 asset:setCollisionRect(halfW, halfH, cx, cy)  -- declare a rect collider in local meters (this
                             -- script's (0,0)-centered frame). The navmesh + Tier-3 collision use it.
                             -- Trees: setCollisionRect(trunkWidth/2, trunkWidth/2, 0, 0). Non-positive ignored.
