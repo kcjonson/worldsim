@@ -17,11 +17,6 @@ namespace world_sim {
 
 namespace {
 
-	void addSources(ObtainableMaterials& materials, const std::unordered_set<uint32_t>& sources) {
-		materials.obtainable.insert(sources.begin(), sources.end());
-		std::erase_if(materials.missingTool, [&](const auto& entry) { return materials.obtainable.contains(entry.first); });
-	}
-
 	bool holdsColonyStock(const ecs::World& world, ecs::EntityID holder) {
 		return ecs::isColonyMember(world, holder) || world.hasComponent<ecs::StorageConfiguration>(holder) ||
 			   world.hasComponent<ecs::WorkQueue>(holder);
@@ -29,16 +24,13 @@ namespace {
 
 } // namespace
 
-ObtainableMaterials collectMemorySources(ecs::World& world) {
-	ecs::ColonyHarvest			 harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
-	ObtainableMaterials			 materials{.obtainable = std::move(harvest.cuttable), .missingTool = std::move(harvest.missingTool)};
+std::unordered_set<uint32_t> collectLooseSources(ecs::World& world) {
 	std::unordered_set<uint32_t> loose;
 	for (auto [colonist, memory, member] : ecs::colonyMemories(world)) {
 		const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
 		loose.insert(carryables.begin(), carryables.end());
 	}
-	addSources(materials, loose);
-	return materials;
+	return loose;
 }
 
 std::unordered_set<uint32_t> collectInventorySources(
@@ -79,13 +71,18 @@ std::unordered_set<uint32_t> collectInventorySources(
 }
 
 ObtainableMaterials collectObtainableMaterials(ecs::World& world) {
-	ObtainableMaterials materials = collectMemorySources(world);
-	addSources(materials, collectInventorySources(world, [&](ecs::EntityID holder, const ecs::Inventory&) { return holdsColonyStock(world, holder); }));
+	ecs::ColonyHarvest	harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
+	ObtainableMaterials materials{.obtainable = std::move(harvest.cuttable), .missingTool = std::move(harvest.missingTool)};
+	materials.obtainable.merge(collectLooseSources(world));
+	materials.obtainable.merge(
+		collectInventorySources(world, [&](ecs::EntityID holder, const ecs::Inventory&) { return holdsColonyStock(world, holder); })
+	);
+	std::erase_if(materials.missingTool, [&](const auto& entry) { return materials.obtainable.contains(entry.first); });
 	return materials;
 }
 
-bool isStorageSourceKnown(
-	ecs::World& world, const ObtainableMaterials& memorySources, ecs::ColonyStorageKnowledge& storageKnowledge,
+bool isHaulSourceKnown(
+	ecs::World& world, const std::unordered_set<uint32_t>& looseSources, ecs::ColonyStorageKnowledge& storageKnowledge,
 	ecs::EntityID destinationContainer, const std::string& itemDefName
 ) {
 	auto&		   registry = assets::AssetRegistry::Get();
@@ -94,8 +91,8 @@ bool isStorageSourceKnown(
 		return false;
 	}
 
-	// A loose pile or a yield a colonist can cut satisfies the pull straight from Memory.
-	if (memorySources.obtainable.count(itemId) > 0) {
+	// A loose pile satisfies the pull straight from Memory.
+	if (looseSources.contains(itemId)) {
 		return true;
 	}
 

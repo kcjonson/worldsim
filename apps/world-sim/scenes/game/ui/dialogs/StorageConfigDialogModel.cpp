@@ -4,6 +4,7 @@
 #include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/systems/ColonyHarvest.h>
 
 #include <algorithm>
 #include <optional>
@@ -22,10 +23,17 @@ namespace {
 } // namespace
 
 std::string sourceLineText(const ItemSource& source) {
-	if (source.known) {
-		return "Source known [OK]";
+	switch (source.state) {
+		case SourceState::Known:
+			return "Source known [OK]";
+		case SourceState::NoneToHaul:
+			return "None to haul yet";
+		case SourceState::NeedsTool:
+			return "Needs a tool [no " + source.missingTool + "]";
+		case SourceState::Unknown:
+			break;
 	}
-	return source.missingTool.empty() ? "No known source [X]" : "Needs a tool [no " + source.missingTool + "]";
+	return "No known source [X]";
 }
 
 void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
@@ -352,28 +360,44 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk and one storage container memo serve every item this refresh asks about.
-	std::optional<ObtainableMaterials> memorySources;
+	// One memory walk for loose piles, one for cuts, and one storage container memo serve every item this refresh asks about.
+	std::optional<std::unordered_set<uint32_t>> looseSources;
+	std::optional<ecs::ColonyHarvest>			harvest;
 	storageKnowledge.invalidate();
+	const auto&			  registry = assets::AssetRegistry::Get();
+	const ecs::Inventory* stored = world.getComponent<ecs::Inventory>(currentContainerId);
+
+	const auto sourceOf = [&](const ecs::StorageRule& rule) -> ItemSource {
+		if (!looseSources.has_value()) {
+			looseSources = collectLooseSources(world);
+		}
+		if (isHaulSourceKnown(world, *looseSources, storageKnowledge, currentContainerId, rule.defName)) {
+			return {.state = SourceState::Known};
+		}
+		if (rule.minAmount <= (stored != nullptr ? stored->getQuantity(rule.defName) : 0U)) {
+			return {.state = SourceState::NoneToHaul};
+		}
+		if (!harvest.has_value()) {
+			harvest = ecs::collectColonyHarvest(world, registry);
+		}
+		const uint32_t item = registry.getDefNameId(rule.defName);
+		if (harvest->cuttable.contains(item)) {
+			return {.state = SourceState::Known};
+		}
+		const std::string& tool = harvest->missingToolFor(item);
+		return {.state = tool.empty() ? SourceState::Unknown : SourceState::NeedsTool, .missingTool = tool};
+	};
 
 	for (const auto& rule : config->rules) {
 		if (rule.isWildcard()) {
 			continue; // a wildcard names no single item to source
 		}
 		configuredSpecificItems.insert(rule.defName);
-		if (sourceByDefName.contains(rule.defName)) {
-			continue; // already evaluated this item this frame
-		}
-
-		if (!memorySources.has_value()) {
-			memorySources = collectMemorySources(world);
-		}
-		const bool known = isStorageSourceKnown(world, *memorySources, storageKnowledge, currentContainerId, rule.defName);
-		const ItemSource source{.known = known, .missingTool = known ? std::string{} : missingToolFor(*memorySources, rule.defName)};
+		const ItemSource source = sourceOf(rule);
 		sourceByDefName.emplace(rule.defName, source);
 
-		if (known) {
-			// Recovered (or already had) a source: erasing lets a future loss re-toast once.
+		if (source.state == SourceState::Known || source.state == SourceState::NoneToHaul) {
+			// Nothing to warn of: erasing lets a future loss toast once.
 			toastedMissingTools.erase(rule.defName);
 		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
 				   toasted == toastedMissingTools.end() || toasted->second != source.missingTool) {

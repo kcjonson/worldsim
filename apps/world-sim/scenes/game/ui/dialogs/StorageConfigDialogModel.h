@@ -43,10 +43,18 @@ struct AvailableItem {
 	bool						 hasRules;		  // True if any rules exist for this item
 };
 
-/// Whether the colony can fill the storage container with an item (engine pull's source set).
+/// Where a rule's item can come from. Colonists cut for a rule only while its minimum is unmet; past that,
+/// and for a rule with no minimum, they haul in what they know of and nothing is wanting.
+enum class SourceState : uint8_t {
+	Known,		// Some to haul in, or, short of the minimum, to cut
+	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
+	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they don't carry
+	Unknown,	// Short of the minimum, and nobody knows of any
+};
+
 struct ItemSource {
-	bool		known{true};
-	std::string missingTool; // The tool type every known source waits on; empty when known, or none is
+	SourceState state = SourceState::Known;
+	std::string missingTool; // NeedsTool's tool type
 
 	bool operator==(const ItemSource&) const = default;
 };
@@ -66,7 +74,7 @@ struct DisplayRule {
 	bool operator==(const DisplayRule&) const = default;
 };
 
-/// A rule's source line: "Source known [OK]", "Needs a tool [no Axe]", or "No known source [X]".
+/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", or "No known source [X]".
 [[nodiscard]] std::string sourceLineText(const ItemSource& source);
 
 /// ViewModel for StorageConfigDialog
@@ -153,10 +161,10 @@ class StorageConfigDialogModel {
 		return selectedItemRules;
 	}
 
-	/// The items of configured specific-item rules that the last refresh() found without a source, or
-	/// waiting on another tool than before, and that have not yet been toasted. The view drains this to
-	/// fire one warning toast per (container, item, reason); an item that recovers a source is erased so
-	/// a future loss re-toasts once.
+	/// The items of specific-item rules short of their minimum that the last refresh() found without a
+	/// source, or waiting on another tool than before, and that have not yet been toasted. The view drains this to
+	/// fire one warning toast per (container, item, reason); an item that recovers a source, or meets its
+	/// minimum, is erased so a future loss re-toasts once.
 	[[nodiscard]] const std::vector<UnobtainableItem>& newlyUnobtainableItems() const {
 		return newlyUnobtainable;
 	}
@@ -179,9 +187,7 @@ class StorageConfigDialogModel {
 	/// Update inventory counts from container
 	void updateInventoryCounts(const ecs::World& world);
 
-	/// Compute, per configured specific-item rule, whether the colony knows a source the engine pull
-	/// would use to fill this storage container with that item, and the tool it waits on when it knows only
-	/// what nobody can cut; drive the toast de-dup from it.
+	/// Compute each configured specific-item rule's ItemSource; drive the toast de-dup from it.
 	void updateKnownSources(ecs::World& world);
 
 	/// Update rules for selected item
@@ -204,7 +210,7 @@ class StorageConfigDialogModel {
 	std::string				 selectedItem;
 	std::vector<DisplayRule> selectedItemRules;
 
-	// Toast de-dup. Items whose configured rule currently has no source, with the tool each waits on (so
+	// Toast de-dup. Items whose configured rule is short and has no source, with the tool each waits on (so
 	// a toast already fired and shouldn't repeat). `newlyUnobtainable` is the subset that lost its source,
 	// or changed reason, on the last refresh; the view drains it. Both reset on container change.
 	std::unordered_map<std::string, std::string> toastedMissingTools;

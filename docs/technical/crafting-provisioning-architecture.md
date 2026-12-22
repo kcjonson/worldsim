@@ -131,10 +131,11 @@ under the same "Blocked: ..." words with no progress bar, where a job that can b
 under "In Progress:". The Harvest goal stays open while a source is known; a colonist without the
 tool is not offered it.
 
-The storage dialog reads the same thing for an item a rule names (`collectMemorySources`, the reading
-above without the stock, which a storage container takes only from one of lower priority): "Source
-known [OK]", "Needs a tool [no Axe]", or "No known source [X]", with a toast each time a rule loses
-its source or changes reason. So does the Tasks list. `CraftingGoalSystem` and `StorageGoalSystem`
+The storage dialog reads the same things for an item a rule names, with two differences: stock counts
+only in a storage container of lower priority, and cutting counts only while the rule is short of its
+minimum, since nobody cuts for it otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a
+tool [no Axe]", or "No known source [X]", the last two with a toast
+([storage-system.md](../design/features/storage-system.md)). So does the Tasks list. `CraftingGoalSystem` and `StorageGoalSystem`
 write the tool each Harvest child waits on (`GoalTask::missingTool`) at their poll, and its row reads
 "Blocked: needs a tool" with the tool's name. The goal's status stays `Available`, so nothing a
 colonist decides goes by the note: his own cut query asks what he holds at that moment. All of them

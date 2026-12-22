@@ -85,6 +85,19 @@ namespace world_sim {
 			std::string defName;	   // an item's
 		};
 
+		sitka::ColorToken sourceColor(SourceState state) {
+			switch (state) {
+				case SourceState::Known:
+					return tokens::color::statusOk;
+				case SourceState::NoneToHaul:
+					return tokens::color::textDim;
+				case SourceState::NeedsTool:
+				case SourceState::Unknown:
+					break;
+			}
+			return tokens::color::statusCrit;
+		}
+
 		// One rule: its summary, priority and amounts, and for a specific item whether the colony has a
 		// source, beside a delete.
 		class RuleRow : public sitka::Component {
@@ -109,7 +122,7 @@ namespace world_sim {
 				if (!rule.isWildcard && shown != rule.source) {
 					shown = rule.source;
 					source.get()->setText(sourceLineText(*shown));
-					source.get()->setStyle(smallPrint(theme, shown->known ? tokens::color::statusOk : tokens::color::statusCrit));
+					source.get()->setStyle(smallPrint(theme, sourceColor(shown->state)));
 				}
 				remove.get()->setOnPress(std::move(onRemove));
 			}
@@ -307,8 +320,8 @@ namespace world_sim {
 		world = &newWorld;
 		const StorageConfigDialogModel::UpdateType change = model.refresh(newWorld, registry);
 
-		// A toast once per (container, item) whose specific-item rule just lost its source, or waits on a
-		// tool; the model de-dupes.
+		// A toast once per (container, item) whose specific-item rule is short of its minimum and just lost its
+		// source, or waits on a tool; the model de-dupes.
 		if (onNotify) {
 			for (const UnobtainableItem& item : model.newlyUnobtainableItems()) {
 				if (item.missingTool.empty()) {

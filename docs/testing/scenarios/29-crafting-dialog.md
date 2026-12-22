@@ -43,10 +43,10 @@ the window.
 9. Press Esc: the panel has no Blocked line.
 10. Wait: Bob cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch.
 11. `ui/lint` reads `"count":0`.
-12. Relaunch, so Bob has no axe, `reveal?on=1`, and `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click it, then Configure, then Wood: the form shows under "Wood".
+12. Relaunch, so Bob has no axe, `reveal?on=1`, and `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click it, then Configure, then Wood: the form shows under "Wood". Click Add Rule with Min left at 0: the rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes.
 13. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", and a toast reads "Needs a tool" over "Wood: Axe".
 14. Open the Tasks panel: the "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
-15. With the dialog open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked".
+15. With the dialog open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked". Type 0 in Min and click Add Rule: the rule reads "None to haul yet" again, axe or not.
 16. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---

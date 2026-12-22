@@ -38,10 +38,8 @@ struct ObtainableMaterials {
 	std::unordered_map<uint32_t, std::string> missingTool;
 };
 
-/// What the colony's members know a source of: the loose carryables any of them remembers, and the
-/// yields they can cut (ecs::collectColonyHarvest: one member both remembers the harvestable and
-/// holds its tool). Storage's known-source check reads it, and crafting's adds stock to it.
-[[nodiscard]] ObtainableMaterials collectMemorySources(ecs::World& world);
+/// The loose carryables any of the colony's members remembers, by defNameId.
+[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(ecs::World& world);
 
 /// Items held in any inventory (storage or colonist backpack, plus non-packaged hands), by
 /// defNameId, restricted to inventories for which `accept(entity, inventory)` is true. Crafting
@@ -51,23 +49,23 @@ struct ObtainableMaterials {
 	ecs::World& world, const std::function<bool(ecs::EntityID, const ecs::Inventory&)>& accept
 );
 
-/// Collect every material the colony can currently source, collectMemorySources and stock (what its
-/// members carry and its storage containers and stations hold; not a wild animal's, nor a human's
-/// outside the colony), and for those it can't, the tool it lacks. Build this ONCE per UI refresh (one pass
+/// Collect every material the colony can currently source, and for those it can't, the tool it lacks:
+/// collectLooseSources, what its members can cut (ecs::collectColonyHarvest), and stock (what they
+/// carry and its storage containers and stations hold; not a wild animal's, nor a human's outside the
+/// colony). Build this ONCE per UI refresh (one pass
 /// over the inventories and each member's per-capability definitions) and reuse it for every
 /// availability check, rather than re-scanning the world per recipe input.
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world);
 
-/// True iff the colony knows a source the engine pull would actually use to fill `destinationContainer` with
-/// `itemDefName`: a loose pile or a yield a colonist can cut in Memory, OR a strictly-lower-priority
-/// storage container that holds the item and that the colony has seen. Mirrors the pull's
+/// True iff the colony knows `itemDefName` lying somewhere the engine pull would haul it into
+/// `destinationContainer` from: a loose pile in Memory, OR a strictly-lower-priority storage container
+/// that holds the item and that the colony has seen. Cutting is not asked about. Mirrors the pull's
 /// source gate (strict-< getPriorityFor on the item's category + ColonyStorageKnowledge) so the
-/// affordance never claims a source the pull wouldn't use, or vice versa. When it is false,
-/// missingToolFor(memorySources, itemDefName) says whether a tool is all that is missing. `memorySources` is
-/// collectMemorySources(world), and `storageKnowledge` a memo invalidated once per refresh: a caller
+/// affordance never claims a source the pull wouldn't use, or vice versa. `looseSources` is
+/// collectLooseSources(world), and `storageKnowledge` a memo invalidated once per refresh: a caller
 /// asking about several items builds both once and passes them to every call.
-[[nodiscard]] bool isStorageSourceKnown(
-	ecs::World& world, const ObtainableMaterials& memorySources, ecs::ColonyStorageKnowledge& storageKnowledge,
+[[nodiscard]] bool isHaulSourceKnown(
+	ecs::World& world, const std::unordered_set<uint32_t>& looseSources, ecs::ColonyStorageKnowledge& storageKnowledge,
 	ecs::EntityID destinationContainer, const std::string& itemDefName
 );
 
