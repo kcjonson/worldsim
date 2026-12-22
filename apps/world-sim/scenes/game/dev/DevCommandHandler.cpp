@@ -9,13 +9,11 @@
 #include "scenes/game/dev/DevParams.h"
 #include "scenes/game/dev/DevWorldRefusal.h"
 #include "scenes/game/dev/DrawingStateJson.h"
-#include "scenes/game/dev/FoundationModifyCommand.h"
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
-#include "scenes/game/dev/WorkCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
@@ -115,7 +113,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -132,20 +129,31 @@ namespace world_sim {
 
 	namespace {
 
-		// A whole number with nothing after it; strtol alone reads "12abc" as 12.
-		std::optional<long> parseWholeNumber(const std::string& text) {
-			char*	   end = nullptr;
-			errno = 0;
-			const long value = std::strtol(text.c_str(), &end, 10);
-			const bool plain = !text.empty() && (std::isdigit(static_cast<unsigned char>(text.front())) != 0 || text.front() == '-');
-			if (!plain || end != text.c_str() + text.size() || errno == ERANGE) {
-				return std::nullopt;
+		std::string errorBody(const std::string& message) {
+			return "{\"error\":\"" + jsonEscape(message) + "\"}";
+		}
+
+		app::DevResponse badRequest(const std::string& message) {
+			return {.status = 400, .body = errorBody(message)};
+		}
+
+		std::vector<DevParam> colonistParams(double mostSpawned) {
+			std::vector<DevParam> params{
+				DevParam::text("at"), DevParam::whole("n", 1.0, mostSpawned), DevParam::text("name"), DevParam::whole("skin"),
+				DevParam::whole("hairColor"), DevParam::text("hairStyle"), DevParam::text("beard"), DevParam::number("turn")
+			};
+			for (const ecs::BodyField& field : ecs::kBodyFields) {
+				params.push_back(DevParam::number(field.id));
 			}
-			return value;
+			return params;
 		}
 
 		constexpr std::size_t kFoundationLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
+		constexpr std::size_t kModifyLeastPoints = 2;
+
+		constexpr double	  kMostTestBaseBuildings = 200.0;
+		constexpr double	  kMostAttribute = 20.0;
 
 		double degreesOfQuanta(uint32_t turnQuanta) {
 			return static_cast<double>(turnQuanta) * assets::kTurnQuantumDegrees;
@@ -189,74 +197,127 @@ namespace world_sim {
 
 	std::vector<app::DevServer::Registration> DevCommandHandler::registerWith(app::DevServer& server) {
 		std::vector<app::DevServer::Registration> registrations;
-		// Every verb's parameters are checked against its table before it runs (DevParams.h).
-		const auto route = [&](const char* name, auto run) {
-			registrations.push_back(server.route(name, [this, run](const app::DevRequest& cmd) {
-				if (const std::string refusal = devParamRefusal(cmd.name, cmd.params); !refusal.empty()) {
-					return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse(refusal).message) + "\"}"};
+		// A route with the parameters it takes, which are checked before it runs (DevParams.h).
+		const auto route = [&](const char* name, std::vector<DevParam> declared, auto run) {
+			registrations.push_back(server.route(name, [this, declared = std::move(declared), run](const app::DevRequest& request) {
+				if (const std::string refusal = devParamRefusal(request.name, declared, request.params); !refusal.empty()) {
+					return badRequest(refuse(refusal).message);
 				}
-				return run(cmd);
+				return run(DevCall{.name = request.name, .params = request.params, .declared = declared});
 			}));
 		};
-		// A verb that returns a DevRefusal answers its message as a 400.
-		const auto verb = [&](const char* name, DevRefusal (DevCommandHandler::*run)(const app::DevRequest&), std::size_t leastPoints = 0) {
-			route(name, [this, run, leastPoints](const app::DevRequest& cmd) {
-				const DevPoints points = pointsParam(cmd, "pts");
-				DevRefusal		outcome{
-					!points.error.empty() ? cmd.name + ": " + points.error : pointCountRefusal(cmd.name, leastPoints, points.points.size())
-				};
-				if (!outcome.message.empty()) {
-					LOG_WARNING(Game, "[DevAPI] %s", outcome.message.c_str());
-				} else {
+		// A verb that returns a DevRefusal answers its message as a 400. One that takes pts= says how many it needs.
+		const auto verb = [&](const char* name, std::vector<DevParam> declared, DevRefusal (DevCommandHandler::*run)(const DevCall&),
+							  std::size_t leastPoints = 0) {
+			route(name, std::move(declared), [this, run, leastPoints](const DevCall& cmd) {
+				DevRefusal outcome;
+				if (leastPoints > 0) {
+					const DevPoints points = pointsParam(cmd, "pts");
+					outcome = refuse(
+						!points.error.empty() ? cmd.name + ": " + points.error : pointCountRefusal(cmd.name, leastPoints, points.points.size())
+					);
+				}
+				if (outcome.message.empty()) {
 					outcome = (this->*run)(cmd);
 				}
 				if (!outcome.message.empty()) {
-					return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(outcome.message) + "\"}"};
+					return badRequest(outcome.message);
 				}
 				return app::DevResponse{.body = "{\"status\":\"ok\",\"verb\":\"" + jsonEscape(cmd.name) + "\"" + outcome.okFields + "}"};
 			});
 		};
-		verb("freebuild", &DevCommandHandler::devFreeBuild);
-		verb("construction", &DevCommandHandler::devFreeBuild);
-		verb("reveal", &DevCommandHandler::devReveal);
-		verb("colonist", &DevCommandHandler::devColonist);
-		verb("need", &DevCommandHandler::devNeed);
-		verb("attribute", &DevCommandHandler::devAttribute);
-		verb("wear", &DevCommandHandler::devWear);
-		verb("mood", &DevCommandHandler::devMood);
-		verb("posture", &DevCommandHandler::devPosture);
-		verb("time", &DevCommandHandler::devTime);
-		verb("teleport", &DevCommandHandler::devTeleport);
-		verb("select", &DevCommandHandler::devSelect);
-		verb("place", &DevCommandHandler::devPlace);
-		verb("package", &DevCommandHandler::devPackage);
-		verb("view-config", &DevCommandHandler::devViewConfig);
-		verb("wall-view", &DevCommandHandler::devWallView);
-		verb("kill", &DevCommandHandler::devKill);
-		verb("leave-colony", &DevCommandHandler::devLeaveColony);
-		verb("episode", &DevCommandHandler::devEpisode);
-		verb("order", &DevCommandHandler::devOrder);
-		verb("mark", &DevCommandHandler::devMark);
-		verb("complete", &DevCommandHandler::devComplete);
-		verb("work", &DevCommandHandler::devWork);
-		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
-		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
-		verb("test-base", &DevCommandHandler::devTestBase);
-		verb("opening", &DevCommandHandler::devOpening);
-		verb("craft", &DevCommandHandler::devCraft);
-		verb("tunable", &DevCommandHandler::devTunable);
-		route("foundation-modify", [this](const app::DevRequest& cmd) { return devFoundationModify(cmd); });
-		route("give", [this](const app::DevRequest& cmd) { return devGive(cmd); });
-		route("spawn", [this](const app::DevRequest& cmd) { return devSpawn(cmd); });
-		route("flora", [this](const app::DevRequest& cmd) { return devFlora(cmd); });
-		route("ground", [this](const app::DevRequest& cmd) { return devGround(cmd); });
-		route("storage", [this](const app::DevRequest& cmd) { return devStorage(cmd); });
-		route("thought", [this](const app::DevRequest& cmd) { return devThought(cmd); });
-		route("visibility", [this](const app::DevRequest& cmd) {
+		verb("freebuild", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
+		verb("construction", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
+		verb("reveal", {DevParam::flag("on")}, &DevCommandHandler::devReveal);
+		verb("colonist", colonistParams(kMostSpawned), &DevCommandHandler::devColonist);
+		verb("need",
+			 {DevParam::id("colonist").required(), DevParam::text("need").required(), DevParam::number("value", 0.0, 100.0)},
+			 &DevCommandHandler::devNeed);
+		verb("attribute",
+			 {DevParam::id("colonist").required(), DevParam::text("attribute").required(),
+			  DevParam::number("value", 0.0, kMostAttribute).required()},
+			 &DevCommandHandler::devAttribute);
+		verb("wear", {DevParam::id("colonist").required(), DevParam::text("outfit").required()}, &DevCommandHandler::devWear);
+		verb("mood",
+			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
+			 &DevCommandHandler::devMood);
+		verb("posture", {DevParam::id("colonist").required(), DevParam::text("posture").required()}, &DevCommandHandler::devPosture);
+		verb("time", {DevParam::whole("speed", 0.0, 3.0), DevParam::text("set"), DevParam::text("skip")}, &DevCommandHandler::devTime);
+		verb("teleport", {DevParam::id("colonist").required(), DevParam::text("to").required()}, &DevCommandHandler::devTeleport);
+		verb("select", {DevParam::id("colonist"), DevParam::text("at"), DevParam::id("entity")}, &DevCommandHandler::devSelect);
+		verb("place", {DevParam::text("def").required()}, &DevCommandHandler::devPlace);
+		verb("package",
+			 {DevParam::text("def").required(), DevParam::text("at").required(), DevParam::text("target"), DevParam::number("turn")},
+			 &DevCommandHandler::devPackage);
+		verb("view-config", {}, &DevCommandHandler::devViewConfig);
+		verb("wall-view", {DevParam::text("view")}, &DevCommandHandler::devWallView);
+		verb("kill", {DevParam::id("colonist").required()}, &DevCommandHandler::devKill);
+		verb("leave-colony", {DevParam::id("colonist").required()}, &DevCommandHandler::devLeaveColony);
+		verb("episode",
+			 {DevParam::id("colonist").required(), DevParam::text("behavior").required(), DevParam::id("target")},
+			 &DevCommandHandler::devEpisode);
+		verb("order",
+			 {DevParam::id("colonist").required(), DevParam::text("order").required(), DevParam::text("at")},
+			 &DevCommandHandler::devOrder);
+		verb("mark",
+			 {DevParam::text("kind"), DevParam::text("at"), DevParam::text("box"), DevParam::flag("clear")},
+			 &DevCommandHandler::devMark);
+		verb("complete", {DevParam::id("id").required()}, &DevCommandHandler::devComplete);
+		verb("work",
+			 {DevParam::id("id").required(), DevParam::number("done", 0.0, 1.0).required(), DevParam::flag("down")},
+			 &DevCommandHandler::devWork);
+		verb("foundation",
+			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::flag("built")},
+			 &DevCommandHandler::devFoundation, kFoundationLeastPoints);
+		verb("foundation-modify",
+			 {DevParam::id("id").required(), DevParam::text("pts").required(), DevParam::flag("subtract")},
+			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
+		verb("walls",
+			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::text("thickness"), DevParam::id("host"),
+			  DevParam::flag("built"), DevParam::flag("close")},
+			 &DevCommandHandler::devWalls, kWallsLeastPoints);
+		verb("test-base",
+			 {DevParam::text("at").required(), DevParam::whole("buildings", 1.0, kMostTestBaseBuildings),
+			  DevParam::whole("colonists")},
+			 &DevCommandHandler::devTestBase);
+		verb("opening",
+			 {DevParam::id("seg"), DevParam::text("pt"), DevParam::text("type"), DevParam::number("t", 0.0, 1.0),
+			  DevParam::text("thickness"), DevParam::flag("built")},
+			 &DevCommandHandler::devOpening);
+		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at")}, &DevCommandHandler::devCraft);
+		verb("tunable", {DevParam::text("name"), DevParam::text("value"), DevParam::text("reset")}, &DevCommandHandler::devTunable);
+		route("give",
+			 {DevParam::text("material"), DevParam::whole("n", 1.0), DevParam::text("where"), DevParam::text("at"),
+			  DevParam::text("slot")},
+			 [this](const DevCall& cmd) { return devGive(cmd); });
+		route("spawn",
+			 {DevParam::text("def").required(), DevParam::text("at"), DevParam::whole("n", 1.0, kMostSpawned),
+			  DevParam::number("scatter", 0.0), DevParam::number("turn")},
+			 [this](const DevCall& cmd) { return devSpawn(cmd); });
+		route("flora",
+			 {DevParam::text("rect"), DevParam::text("age"), DevParam::text("near"), DevParam::text("def")},
+			 [this](const DevCall& cmd) { return devFlora(cmd); });
+		route("ground", {DevParam::text("pts").required()}, [this](const DevCall& cmd) { return devGround(cmd); });
+		route("storage",
+			 {DevParam::text("at"), DevParam::text("item"), DevParam::text("category"), DevParam::text("priority"),
+			  DevParam::whole("min"), DevParam::whole("max")},
+			 [this](const DevCall& cmd) { return devStorage(cmd); });
+		route("thought",
+			 {DevParam::id("colonist").required(), DevParam::text("type").required(), DevParam::id("subject")},
+			 [this](const DevCall& cmd) { return devThought(cmd); });
+		route("sight",
+			 {DevParam::text("name"), DevParam::text("value"), DevParam::flag("reset")},
+			 [this](const DevCall& cmd) { return devSight(cmd); });
+		route("visibility", {DevParam::number("x"), DevParam::number("y")}, [this](const DevCall& cmd) {
 			if (hasParam(cmd, "x") != hasParam(cmd, "y")) {
-				return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse("visibility: x= and y= go together").message) + "\"}"};
+				return badRequest(refuse("visibility: x= and y= go together").message);
 			}
-			return app::DevResponse{.body = visibilityJson(cmd)};
+			if (!hasParam(cmd, "x")) {
+				return app::DevResponse{.body = visibilityJson(std::nullopt)};
+			}
+			return app::DevResponse{
+				.body = visibilityJson(glm::vec2(std::strtof(param(cmd, "x").c_str(), nullptr), std::strtof(param(cmd, "y").c_str(), nullptr)))
+			};
 		});
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
@@ -296,32 +357,22 @@ namespace world_sim {
 			);
 		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
-		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson({}); }));
+		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson(std::nullopt); }));
 		registrations.push_back(server.stateProvider("sightBodies", [this] { return sightBodiesView(); }));
 		registrations.push_back(server.stateProvider("cover", [this] {
 			if (m_ctx.cover == nullptr) {
-				return std::string("{\"error\":\"no cover\"}");
+				return errorBody("no cover");
 			}
 			return coverJson(*m_ctx.cover, m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables().sightFeatherMm);
 		}));
 		registrations.push_back(server.stateProvider("sightTunables", [this] {
 			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
 		}));
-		route("sight", [this](const app::DevRequest& cmd) { return devSight(cmd); });
 		registrations.push_back(server.stateProvider("tunables", [] { return cedar::Tunables::instance().toJson(); }));
 		return registrations;
 	}
 
-	std::string DevCommandHandler::param(const app::DevRequest& cmd, const std::string& key, const std::string& fallback) {
-		const auto it = cmd.params.find(key);
-		return it != cmd.params.end() ? it->second : fallback;
-	}
-
-	bool DevCommandHandler::hasParam(const app::DevRequest& cmd, const std::string& key) {
-		return cmd.params.contains(key);
-	}
-
-	DevRefusal DevCommandHandler::devTunable(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devTunable(const DevCall& cmd) {
 		// tunable?name=terrain/shore/drySandW&value=1.6 (a color is value=r,g,b), or
 		// tunable?reset=terrain/shore/* (a trailing '*' resets the whole group).
 		cedar::Tunables& tunables = cedar::Tunables::instance();
@@ -351,7 +402,7 @@ namespace world_sim {
 		return {};
 	}
 
-	app::DevResponse DevCommandHandler::devSight(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devSight(const DevCall& cmd) {
 		// sight?name=wallOpaqueLeastDiameterMm&value=600, or sight?reset=1 for the start values. The
 		// answer is every tunable as the setter clamped it.
 		ecs::VisionSystem&	  vision   = m_ctx.world->getSystem<ecs::VisionSystem>();
@@ -363,9 +414,11 @@ namespace world_sim {
 			const std::string value = param(cmd, "value");
 			char*			  end	= nullptr;
 			const long long	  number = std::strtoll(value.c_str(), &end, 10);
-			if (value.empty() || end == nullptr || *end != '\0' || !setSightTunable(tunables, name, number)) {
-				const std::string refusal = refuse("sight: no tunable '" + name + "' or no whole number '" + value + "'").message;
-				return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refusal) + "\"}"};
+			if (name.empty() || value.empty()) {
+				return badRequest(refuse("sight: give name= and value=, or reset=1").message);
+			}
+			if (*end != '\0' || !setSightTunable(tunables, name, number)) {
+				return badRequest(refuse("sight: no tunable '" + name + "' or no whole number '" + value + "'").message);
 			}
 		}
 		vision.setSightTunables(tunables);
@@ -403,7 +456,7 @@ namespace world_sim {
 		return sightBodiesJson(colonists);
 	}
 
-	DevRefusal DevCommandHandler::devFreeBuild(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devFreeBuild(const DevCall& cmd) {
 		// Accept on= (freebuild verb) or freebuild= (construction verb); truthy on 1/on/true/yes.
 		std::string value = hasParam(cmd, "on") ? param(cmd, "on") : param(cmd, "freebuild", "1");
 		const bool	on = devFlag(value);
@@ -413,7 +466,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devReveal(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devReveal(const DevCall& cmd) {
 		const bool on = devFlag(param(cmd, "on", "1"));
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
 		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
@@ -421,9 +474,9 @@ namespace world_sim {
 		return {};
 	}
 
-	app::DevResponse DevCommandHandler::devGive(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devGive(const DevCall& cmd) {
 		const auto reject = [this](const std::string& message) {
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse("give: " + message).message) + "\"}"};
+			return badRequest(refuse("give: " + message).message);
 		};
 		const std::string material = param(cmd, "material", "Wood");
 		// An inventory takes any string, so a misspelt name would be added as an item that does not exist.
@@ -431,11 +484,7 @@ namespace world_sim {
 		if (const std::string refusal = giveMaterialRefusal(def, material); !refusal.empty()) {
 			return reject(refusal);
 		}
-		const long		  nRaw = std::strtol(param(cmd, "n", "100").c_str(), nullptr, 10);
-		if (nRaw <= 0) {
-			return reject("n must be > 0");
-		}
-		const auto		  n = static_cast<uint32_t>(nRaw);
+		const auto		  n = static_cast<uint32_t>(std::strtoul(param(cmd, "n", "100").c_str(), nullptr, 10));
 		const std::string where = param(cmd, "where", "site");
 		if (hasParam(cmd, "slot") && where != "colonist") {
 			return reject("slot= is for where=colonist");
@@ -540,37 +589,32 @@ namespace world_sim {
 		return reject("unknown where=" + where + " (site|loose|colonist|storage)");
 	}
 
-	app::DevResponse DevCommandHandler::devSpawn(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devSpawn(const DevCall& cmd) {
 		const auto reject = [this](const std::string& message) {
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse(message).message) + "\"}"};
+			return badRequest(refuse(message).message);
 		};
 		const std::string def = param(cmd, "def");
-		if (def.empty()) {
-			return reject("spawn: missing def=<assetName>");
-		}
 		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
 			return reject("spawn: unknown asset '" + def + "'");
 		}
-		if (m_ctx.wildAnimals != nullptr && m_ctx.wildAnimals->isWild(def)) {
-			return devSpawnAnimals(cmd, def);
+		const bool	isAnimal = m_ctx.wildAnimals != nullptr && m_ctx.wildAnimals->isWild(def);
+		const float scatter = std::strtof(param(cmd, "scatter", isAnimal ? "1" : "0").c_str(), nullptr);
+		// A number that is finite as declared can still be past a float.
+		if (!std::isfinite(scatter)) {
+			return reject("spawn: scatter='" + param(cmd, "scatter") + "' is not a number of metres");
+		}
+		const long n = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
+		if (isAnimal) {
+			return devSpawnAnimals(cmd, def, n, scatter);
 		}
 		// Degrees clockwise, the front down the screen at 0, rounded to the turn quantum (rotatable-placed-items 3). Only a
 		// parts item draws turned, so only a parts def takes one: another's collider would turn and its picture wouldn't.
 		uint32_t turn = 0;
 		if (hasParam(cmd, "turn")) {
-			const std::string turnText = param(cmd, "turn");
-			if (turnText.empty()) {
-				return reject("spawn: turn= is empty; give it degrees clockwise, or leave it out for 0");
-			}
 			if (!PlacementSystem::isPartsDef(def)) {
 				return reject("spawn: turn= is for a parts def, and " + def + " isn't one");
 			}
-			char*		 end = nullptr;
-			const double degrees = std::strtod(turnText.c_str(), &end);
-			if (end == turnText.c_str() || *end != '\0' || !std::isfinite(degrees)) {
-				return reject("spawn: turn='" + turnText + "' is not a number of degrees");
-			}
-			turn = assets::turnQuantaFromDegrees(degrees);
+			turn = assets::turnQuantaFromDegrees(std::strtod(param(cmd, "turn").c_str(), nullptr));
 		}
 		const DevPoint centre = pointParam(cmd, "at");
 		if (!centre.point) {
@@ -580,9 +624,6 @@ namespace world_sim {
 		if (const std::string refusal = spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, at, turn); !refusal.empty()) {
 			return reject(refusal);
 		}
-		const long			   nRaw = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
-		const long			   n = nRaw < 1 ? 1 : nRaw;
-		const float			   scatter = std::strtof(param(cmd, "scatter", "0").c_str(), nullptr);
 
 		// The gate took the CENTER, but each scattered offset is its own point that can land in a
 		// river. Snap every scattered position to the nearest clear ground (a position already clear
@@ -617,9 +658,9 @@ namespace world_sim {
 		return app::DevResponse{.body = body + "],\"point\":" + devPointJson(*centre.point) + "}"};
 	}
 
-	app::DevResponse DevCommandHandler::devSpawnAnimals(const app::DevRequest& cmd, const std::string& creature) {
+	app::DevResponse DevCommandHandler::devSpawnAnimals(const DevCall& cmd, const std::string& creature, long count, float scatter) {
 		const auto reject = [this](const std::string& message) {
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(refuse(message).message) + "\"}"};
+			return badRequest(refuse(message).message);
 		};
 		const DevPoint centre = pointParam(cmd, "at");
 		if (!centre.point) {
@@ -628,11 +669,6 @@ namespace world_sim {
 		const world::WorldPoint at = *centre.point;
 		if (const std::string refusal = spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, creature, at, 0); !refusal.empty()) {
 			return reject(refusal);
-		}
-		const long	count = std::clamp(std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10), 1L, kMostAnimalsSpawned);
-		const float scatter = std::strtof(param(cmd, "scatter", "1").c_str(), nullptr);
-		if (!std::isfinite(scatter)) {
-			return reject("spawn: scatter='" + param(cmd, "scatter") + "' is not a number of metres");
 		}
 		std::vector<ecs::EntityID> spawned;
 		for (long i = 0; i < count; ++i) {
@@ -656,7 +692,7 @@ namespace world_sim {
 		return app::DevResponse{.body = body + "],\"point\":" + devPointJson(at) + "}"};
 	}
 
-	DevRefusal DevCommandHandler::devColonist(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devColonist(const DevCall& cmd) {
 		const DevPoint point = pointParam(cmd, "at");
 		if (!point.point) {
 			return refuse("colonist: " + point.error);
@@ -665,8 +701,7 @@ namespace world_sim {
 		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, at); !refusal.empty()) {
 			return refuse("colonist: " + refusal);
 		}
-		const long			   nRaw = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
-		const long			   n = nRaw < 1 ? 1 : nRaw;
+		const long			   n = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
 		const std::string	   baseName = param(cmd, "name", "Dev");
 
 		// The body he is given in place of what his roll gave: any of a body's numbers, each inside what a roll can
@@ -684,13 +719,11 @@ namespace world_sim {
 				return refuse("colonist: the human is no figure, so it takes no " + name);
 			}
 			const assets::BodyRange& range = rules->ranges.*field.range;
-			char*					 end = nullptr;
 			const std::string		 text = param(cmd, name);
-			const float				 value = std::strtof(text.c_str(), &end);
+			const float				 value = std::strtof(text.c_str(), nullptr);
 			// A range's end as it is written is inside it, whatever the last bit of the float it reads as.
 			constexpr float kEndSlack = 1e-4F;
-			if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || value < range.least() - kEndSlack ||
-				value > range.most() + kEndSlack) {
+			if (value < range.least() - kEndSlack || value > range.most() + kEndSlack) {
 				std::ostringstream limits;
 				limits << range.least() << " to " << range.most();
 				return refuse("colonist: " + name + " '" + text + "' is not a number from " + limits.str());
@@ -705,12 +738,12 @@ namespace world_sim {
 			if (rules == nullptr) {
 				return refuse(std::string("colonist: the human is no figure, so it takes no ") + name);
 			}
-			const size_t			  count = member == &ecs::Body::skin ? rules->skins.size() : rules->hairColors.size();
-			const std::optional<long> index = parseWholeNumber(param(cmd, name));
-			if (!index.has_value() || *index < 0 || static_cast<size_t>(*index) >= count) {
+			const size_t count = member == &ecs::Body::skin ? rules->skins.size() : rules->hairColors.size();
+			const size_t index = std::strtoul(param(cmd, name).c_str(), nullptr, 10);
+			if (index >= count) {
 				return refuse(std::string("colonist: ") + name + " '" + param(cmd, name) + "' is not a whole number from 0 to " + std::to_string(count - 1));
 			}
-			picks.emplace_back(member, static_cast<uint8_t>(*index));
+			picks.emplace_back(member, static_cast<uint8_t>(index));
 		}
 
 		std::optional<std::string> hairStyle;
@@ -745,13 +778,7 @@ namespace world_sim {
 		// The way he faces, as a figure's turn: degrees clockwise on the screen from facing the viewer.
 		std::optional<float> turn;
 		if (hasParam(cmd, "turn")) {
-			char*			  end = nullptr;
-			const std::string text = param(cmd, "turn");
-			const float		  degrees = std::strtof(text.c_str(), &end);
-			if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(degrees)) {
-				return refuse("colonist: turn '" + text + "' is not a number of degrees");
-			}
-			turn = degrees;
+			turn = static_cast<float>(std::fmod(std::strtod(param(cmd, "turn").c_str(), nullptr), 360.0));
 		}
 
 		std::string entities;
@@ -895,7 +922,7 @@ namespace world_sim {
 		return std::nullopt;
 	}
 
-	DevRefusal DevCommandHandler::devNeed(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devNeed(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		auto*				needs = m_ctx.world->getComponent<ecs::NeedsComponent>(id);
 		if (needs == nullptr) {
@@ -917,7 +944,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devAttribute(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devAttribute(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		auto*				attributes = m_ctx.world->getComponent<ecs::Attributes>(id);
 		if (attributes == nullptr) {
@@ -930,19 +957,14 @@ namespace world_sim {
 		if (field == ecs::kAttributeFields.end()) {
 			return refuse("attribute: no attribute '" + name + "'");
 		}
-		char*			  end = nullptr;
-		const std::string text = param(cmd, "value");
-		const float		  value = std::strtof(text.c_str(), &end);
-		if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || value < 0.0F || value > 20.0F) {
-			return refuse("attribute: value '" + text + "' is not a number from 0 to 20");
-		}
+		const float value = std::strtof(param(cmd, "value").c_str(), nullptr);
 		attributes->*(field->value) = value;
 		LOG_INFO(Game, "[DevAPI] attribute: %s=%.1f on #%llu", name.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", std::string(field->id) + " set", sitka::ToastSeverity::Info);
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devWear(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devWear(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
 			return refuse("wear: no colonist #" + param(cmd, "colonist"));
@@ -972,25 +994,20 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devMood(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devMood(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		auto*				mood = m_ctx.world->getComponent<ecs::Mood>(id);
 		if (mood == nullptr) {
 			return refuse("mood: no colonist with a mood #" + param(cmd, "colonist"));
 		}
-		char*			  end = nullptr;
-		const std::string text = param(cmd, "value");
-		const float		  value = std::strtof(text.c_str(), &end);
-		if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || value < 0.0F || value > ecs::kFullMood) {
-			return refuse("mood: value '" + text + "' is not a number from 0 to 100");
-		}
+		const float value = std::strtof(param(cmd, "value").c_str(), nullptr);
 		mood->value = value;
 		LOG_INFO(Game, "[DevAPI] mood: %.1f on #%llu", static_cast<double>(value), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Mood set", sitka::ToastSeverity::Info);
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devPosture(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devPosture(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		// PostureSystem gives every creature with a mood its Posture at its first tick.
 		auto* posture = m_ctx.world->getComponent<ecs::Colonist>(id) != nullptr ? m_ctx.world->getComponent<ecs::Posture>(id) : nullptr;
@@ -1018,17 +1035,18 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devTime(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devTime(const DevCall& cmd) {
 		auto& timeSystem = m_ctx.world->getSystem<ecs::TimeSystem>();
 		if (!hasParam(cmd, "speed") && !hasParam(cmd, "set") && !hasParam(cmd, "skip")) {
 			return refuse("time: give speed=0..3, set=HH:MM or skip=<n>[m|h|d]");
 		}
-		if (hasParam(cmd, "speed")) {
-			const long speed = std::strtol(param(cmd, "speed").c_str(), nullptr, 10);
-			if (speed < 0 || speed > 3) {
-				return refuse("time: speed must be 0..3");
+		// Each is read, and what can be refused refused, before any of them changes the clock.
+		std::optional<double> skip;
+		if (hasParam(cmd, "skip")) {
+			skip = parseDuration(param(cmd, "skip"), timeSystem.solarDaySeconds());
+			if (!skip) {
+				return refuse("time: skip '" + param(cmd, "skip") + "' is not a number of minutes, hours (h) or solar days (d)");
 			}
-			timeSystem.setSpeed(static_cast<ecs::GameSpeed>(speed));
 		}
 		if (hasParam(cmd, "set")) {
 			const std::optional<double> clock = parseClock(param(cmd, "set"));
@@ -1042,12 +1060,11 @@ namespace world_sim {
 				return refuse("time: set '" + param(cmd, "set") + "' is past the end of the solar day");
 			}
 		}
-		if (hasParam(cmd, "skip")) {
-			const std::optional<double> skip = parseDuration(param(cmd, "skip"), timeSystem.solarDaySeconds());
-			if (!skip) {
-				return refuse("time: skip '" + param(cmd, "skip") + "' is not a number of minutes, hours (h) or solar days (d)");
-			}
+		if (skip) {
 			timeSystem.skipTime(*skip);
+		}
+		if (hasParam(cmd, "speed")) {
+			timeSystem.setSpeed(static_cast<ecs::GameSpeed>(std::strtol(param(cmd, "speed").c_str(), nullptr, 10)));
 		}
 		const ecs::ClockTime clock = timeSystem.clockTime();
 		LOG_INFO(Game, "[DevAPI] time: day %d, %02d:%02d, speed %d", clock.day, clock.minuteOfDay / 60, clock.minuteOfDay % 60, static_cast<int>(timeSystem.speed()));
@@ -1055,13 +1072,10 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devTeleport(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devTeleport(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (!m_ctx.world->isAlive(id) || m_ctx.world->getComponent<ecs::Location>(id) == nullptr) {
 			return refuse("teleport: no entity #" + std::to_string(id));
-		}
-		if (!hasParam(cmd, "to")) {
-			return refuse("teleport: needs to=<coordinate>");
 		}
 		const DevPoint destination = pointParam(cmd, "to");
 		if (!destination.point) {
@@ -1097,7 +1111,7 @@ namespace world_sim {
 		return {.okFields = ",\"point\":" + devPointJson(*destination.point)};
 	}
 
-	DevRefusal DevCommandHandler::devSelect(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devSelect(const DevCall& cmd) {
 		if (int{hasParam(cmd, "colonist")} + int{hasParam(cmd, "at")} + int{hasParam(cmd, "entity")} != 1) {
 			return refuse("select: give one of colonist=<id>, at=x,y, or entity=<id>");
 		}
@@ -1135,7 +1149,7 @@ namespace world_sim {
 		return {.okFields = ",\"colonist\":" + std::to_string(static_cast<unsigned long long>(id))};
 	}
 
-	DevRefusal DevCommandHandler::devPlace(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devPlace(const DevCall& cmd) {
 		const std::string def = param(cmd, "def");
 		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
 			return refuse("place: unknown asset '" + def + "'");
@@ -1153,7 +1167,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devViewConfig(const app::DevRequest& /*cmd*/) {
+	DevRefusal DevCommandHandler::devViewConfig(const DevCall& /*cmd*/) {
 		const ViewConfigAnswer answer = reloadViewConfigs(cedar::findResourceString("assets/config"));
 		if (!answer.refusal.empty()) {
 			return refuse(answer.refusal);
@@ -1161,7 +1175,7 @@ namespace world_sim {
 		return {.okFields = answer.fields};
 	}
 
-	DevRefusal DevCommandHandler::devWallView(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devWallView(const DevCall& cmd) {
 		const WallViewAnswer answer = parseWallViewCommand(param(cmd, "view"));
 		if (!answer.look.has_value()) {
 			return refuse(answer.refusal);
@@ -1171,13 +1185,10 @@ namespace world_sim {
 		return {.okFields = answer.fields};
 	}
 
-	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devPackage(const DevCall& cmd) {
 		const std::string def = param(cmd, "def");
 		if (!PlacementSystem::isPartsDef(def)) {
 			return refuse("package: '" + def + "' is not a parts def");
-		}
-		if (!hasParam(cmd, "at")) {
-			return refuse("package: needs at=<coordinate>");
 		}
 		const DevPoint crateSpot = pointParam(cmd, "at");
 		if (!crateSpot.point) {
@@ -1195,13 +1206,7 @@ namespace world_sim {
 			return refuse("package: turn= is the target's turn, and there is no target=; a crate waiting to be placed is turned as it is placed");
 		}
 		const world::WorldPoint at = *crateSpot.point;
-		char*				   end = nullptr;
-		const std::string	   turnText = param(cmd, "turn", "0");
-		const double		   degrees = std::strtod(turnText.c_str(), &end);
-		if (end == turnText.c_str() || *end != '\0' || !std::isfinite(degrees)) {
-			return refuse("package: turn='" + turnText + "' is not a number of degrees");
-		}
-		const uint32_t turn = assets::turnQuantaFromDegrees(degrees);
+		const uint32_t		   turn = assets::turnQuantaFromDegrees(std::strtod(param(cmd, "turn", "0").c_str(), nullptr));
 		if (const std::string refusal = putDownRefusal(m_ctx.navigation, at); !refusal.empty()) {
 			return refuse("package: the crate at " + refusal);
 		}
@@ -1282,7 +1287,7 @@ namespace world_sim {
 		out << "]}";
 	}
 
-	DevRefusal DevCommandHandler::devKill(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devKill(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (const std::string refusal = killRefusal(*m_ctx.world, id); !refusal.empty()) {
 			return refuse("kill: " + refusal);
@@ -1303,7 +1308,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devLeaveColony(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (!m_ctx.world->isAlive(id) || !ecs::isColonyMember(*m_ctx.world, id)) {
 			return refuse("leave-colony: #" + param(cmd, "colonist") + " is no colony member");
@@ -1314,7 +1319,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devEpisode(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devEpisode(const DevCall& cmd) {
 		const std::string	behavior = param(cmd, "behavior");
 		const ecs::EntityID colonist = parseEntity(param(cmd, "colonist"));
 		std::optional<ecs::EntityID> target;
@@ -1347,7 +1352,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devOrder(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devOrder(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		const std::string	name = param(cmd, "order");
 		const auto*			position = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Location>(id) : nullptr;
@@ -1389,7 +1394,7 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devMark(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devMark(const DevCall& cmd) {
 		// How far from at= the nearest thing is looked for.
 		constexpr float kMarkReachMeters = 2.0F;
 		auto*			marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
@@ -1456,7 +1461,7 @@ namespace world_sim {
 		return {.okFields = ",\"count\":" + std::to_string(count)};
 	}
 
-	DevRefusal DevCommandHandler::devComplete(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devComplete(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "id"));
 		if (!m_ctx.world->isAlive(id) || !m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(id)) {
 			return refuse("complete: #" + param(cmd, "id") + " is no foundation, wall, door, or window waiting to be built");
@@ -1466,32 +1471,32 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devWork(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devWork(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "id"));
 		const auto*			structure = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Structure>(id) : nullptr;
 		auto*				blueprint = structure != nullptr ? m_ctx.world->getComponent<ecs::StructureBlueprint>(id) : nullptr;
 		if (blueprint == nullptr || structure->kind != ecs::StructureKind::Wall) {
 			return refuse("work: #" + param(cmd, "id") + " is no wall");
 		}
-		const WorkAnswer answer = parseWorkCommand(param(cmd, "done"), param(cmd, "down"));
-		if (!answer.refusal.empty()) {
-			return refuse(answer.refusal);
+		const float done = std::strtof(param(cmd, "done").c_str(), nullptr);
+		if (done >= 1.0F) {
+			return refuse("work: done=" + param(cmd, "done") + " is all of its work, and it is to be under 1 (complete builds a blueprint)");
 		}
 		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
 		// blueprint takes the same order with down=1.
 		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
-		if (built || answer.down) {
+		if (built || devFlag(param(cmd, "down"))) {
 			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
 				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
 			}
 			blueprint->teardownBegun = blueprint->teardownBegun || built;
 		}
-		blueprint->workDone = answer.done * blueprint->workTotal;
-		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(answer.done));
+		blueprint->workDone = done * blueprint->workTotal;
+		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devFoundation(const DevCall& cmd) {
 		const std::vector<world::WorldPoint> pts = pointsParam(cmd, "pts").points;
 		// The WHOLE footprint must sit on buildable land (vertices, edges, AND interior).
 		// A footprint that spans water between on-land corners, or clips a water hole,
@@ -1554,46 +1559,37 @@ namespace world_sim {
 		return {};
 	}
 
-	app::DevResponse DevCommandHandler::devFoundationModify(const app::DevRequest& cmd) {
-		std::string									 error;
-		const std::optional<FoundationModifyCommand> command = parseFoundationModifyCommand(cmd.params, entityLocations(*m_ctx.world), error);
-		if (!command) {
-			LOG_WARNING(Game, "[DevAPI] %s", error.c_str());
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(error) + "\"}"};
-		}
-
+	DevRefusal DevCommandHandler::devFoundationModify(const DevCall& cmd) {
+		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
+		const bool subtract = devFlag(param(cmd, "subtract"));
 		// The SAME validate + apply path the Modify tool's commit takes.
-		const DrawingSystem::FoundationModifyOutcome outcome =
-			m_ctx.drawing->applyModify(command->target, command->chain, command->subtract);
-		if (outcome.ok) {
-			LOG_INFO(
-				Game,
-				"[DevAPI] foundation-modify: #%llu %s ok (extension %llu, %.1f m^2)",
-				static_cast<unsigned long long>(command->target),
-				command->subtract ? "cut" : "addition",
-				static_cast<unsigned long long>(outcome.extension),
-				static_cast<double>(outcome.areaSquareMeters)
-			);
-		} else {
-			LOG_WARNING(
-				Game,
-				"[DevAPI] foundation-modify: #%llu %s rejected: %s",
-				static_cast<unsigned long long>(command->target),
-				command->subtract ? "cut" : "addition",
-				outcome.reason.c_str()
-			);
+		const DrawingSystem::FoundationModifyOutcome outcome = m_ctx.drawing->applyModify(target, pointsParam(cmd, "pts").points, subtract);
+		if (!outcome.ok) {
+			return refuse("foundation-modify: " + outcome.reason + " (foundation #" + std::to_string(target) + ")");
 		}
-		return app::DevResponse{.body = foundationModifyJson(outcome, command->subtract)};
+		LOG_INFO(
+			Game,
+			"[DevAPI] foundation-modify: #%llu %s ok (extension %llu, %.1f m^2)",
+			static_cast<unsigned long long>(target),
+			subtract ? "cut" : "addition",
+			static_cast<unsigned long long>(outcome.extension),
+			static_cast<double>(outcome.areaSquareMeters)
+		);
+		return {
+			.okFields = std::string(",\"subtract\":") + (subtract ? "true" : "false") + ",\"target\":" + std::to_string(outcome.target) +
+						",\"extension\":" + std::to_string(outcome.extension) + ",\"removal\":" + std::to_string(outcome.removal) +
+						",\"entity\":" + std::to_string(outcome.entity) + ",\"area\":" + jsonNumber(static_cast<double>(outcome.areaSquareMeters))
+		};
 	}
 
-	app::DevResponse DevCommandHandler::devGround(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devGround(const DevCall& cmd) {
 		// Shore farther than this from a point is not looked for: toWaterM is then null.
 		constexpr double kShoreSearchMm = 32000.0;
 		// Far past any world this game makes, and small enough that a point in mm fits an int64.
 		constexpr float kMaxCoordinateMeters = 1.0e9F;
 		const auto		reject = [](const std::string& message) {
 			 LOG_WARNING(Game, "[DevAPI] ground: %s", message.c_str());
-			 return app::DevResponse{.status = 400, .body = "{\"error\":\"ground: " + jsonEscape(message) + "\"}"};
+			 return badRequest("ground: " + message);
 		};
 		const auto kindName = [](world::TerrainRingKind kind) {
 			switch (kind) {
@@ -1669,7 +1665,7 @@ namespace world_sim {
 		return app::DevResponse{.body = out.str()};
 	}
 
-	app::DevResponse DevCommandHandler::devFlora(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devFlora(const DevCall& cmd) {
 		// Far past any crown (the largest planned is 4.9 m across), so every tree whose
 		// crown reaches into the rect is gathered for the cover.
 		constexpr float kCrownReachMeters = 10.0F;
@@ -1719,17 +1715,17 @@ namespace world_sim {
 		if (hasParam(cmd, "age") || hasParam(cmd, "near")) {
 			const std::string age = param(cmd, "age");
 			if (age.empty() || !hasParam(cmd, "near")) {
-				return {.status = 400, .body = R"({"error":"flora: age=<name> and near=<coordinate> go together"})"};
+				return badRequest("flora: age=<name> and near=<coordinate> go together");
 			}
 			const DevPoint nearPoint = pointParam(cmd, "near");
 			if (!nearPoint.point) {
-				return {.status = 400, .body = "{\"error\":\"flora: " + jsonEscape(nearPoint.error) + "\"}"};
+				return badRequest("flora: " + nearPoint.error);
 			}
 			const glm::vec2 nearMeters(devMetersFromLanding(*nearPoint.point));
 			const float		  nearX = nearMeters.x;
 			const float		  nearY = nearMeters.y;
 			if (!assets::floraPointWithinWorld(nearX, nearY)) {
-				return {.status = 400, .body = R"({"error":"flora: near must be within 16777216 m of the origin on both axes"})"};
+				return badRequest("flora: near must be within 16777216 m of the origin on both axes");
 			}
 			const std::string defName = param(cmd, "def");
 			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
@@ -1760,7 +1756,7 @@ namespace world_sim {
 			float y1 = 0.0F;
 			if (std::sscanf(param(cmd, "rect").c_str(), "%f,%f,%f,%f", &x0, &y0, &x1, &y1) != 4 || !std::isfinite(x0) ||
 				!std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
-				return {.status = 400, .body = R"({"error":"flora: rect must be x0,y0,x1,y1 in world metres"})"};
+				return badRequest("flora: rect must be x0,y0,x1,y1 in world metres");
 			}
 			rect = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
 		} else {
@@ -1773,10 +1769,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return {
-				.status = 400,
-				.body = R"({"error":"flora: rect sides must be above 0 and at most 500 m, the rect at most 25 million 0.1 m cells, and every coordinate within 16777216 m of the origin"})"
-			};
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, the rect at most 25 million 0.1 m cells, and every coordinate within 16777216 m of the origin");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
@@ -1815,7 +1808,7 @@ namespace world_sim {
 		return {.body = json.str()};
 	}
 
-	DevRefusal DevCommandHandler::devWalls(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devWalls(const DevCall& cmd) {
 		std::vector<world::WorldPoint> pts = pointsParam(cmd, "pts").points;
 		const std::string material = param(cmd, "material", "Wood");
 		const std::string thickness = param(cmd, "thickness", "Standard");
@@ -1875,25 +1868,15 @@ namespace world_sim {
 		};
 	}
 
-	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
-		constexpr long kMostBuildings = 200;
+	DevRefusal DevCommandHandler::devTestBase(const DevCall& cmd) {
 		constexpr long kBuildingsPerColonist = 4;
-		if (!hasParam(cmd, "at")) {
-			return refuse("test-base: needs at=<coordinate>");
-		}
 		const DevPoint point = pointParam(cmd, "at");
 		if (!point.point) {
 			return refuse("test-base: " + point.error);
 		}
-		const std::optional<long> buildingsAsked = parseWholeNumber(param(cmd, "buildings", "12"));
-		if (!buildingsAsked.has_value() || *buildingsAsked < 1 || *buildingsAsked > kMostBuildings) {
-			return refuse("test-base: buildings must be a whole number from 1 to " + std::to_string(kMostBuildings));
-		}
-		const std::optional<long> colonistsAsked =
-			hasParam(cmd, "colonists") ? parseWholeNumber(param(cmd, "colonists")) : std::optional<long>(std::max<long>(1, *buildingsAsked / kBuildingsPerColonist));
-		if (!colonistsAsked.has_value() || *colonistsAsked < 0) {
-			return refuse("test-base: colonists must be a whole number, 0 or more");
-		}
+		const long buildingsAsked = std::strtol(param(cmd, "buildings", "12").c_str(), nullptr, 10);
+		const long colonistsAsked = hasParam(cmd, "colonists") ? std::strtol(param(cmd, "colonists").c_str(), nullptr, 10)
+															   : std::max(1L, buildingsAsked / kBuildingsPerColonist);
 
 		const ecs::NavigationSystem* navigation = m_ctx.navigation;
 		const auto					 groundRefusal = [navigation](const TestBaseBuilding& building) {
@@ -1903,7 +1886,7 @@ namespace world_sim {
 			   }
 			   return foundationGroundRefusal(navigation, footprint);
 		};
-		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *point.point, static_cast<int>(*buildingsAsked), groundRefusal);
+		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *point.point, static_cast<int>(buildingsAsked), groundRefusal);
 		if (const std::string failure = testBaseFailure(result); !failure.empty()) {
 			return refuse(failure);
 		}
@@ -1911,7 +1894,7 @@ namespace world_sim {
 		int	 spawned = 0;
 		auto& ai = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
 		for (const TestBaseBuilding& building : result.buildings) {
-			if (spawned >= *colonistsAsked) {
+			if (spawned >= colonistsAsked) {
 				break;
 			}
 			const world::WorldPoint doorstepOutside = building.frame.point(glm::vec2(building.doorstepOutside));
@@ -1940,7 +1923,7 @@ namespace world_sim {
 		return {.okFields = testBaseJson(result, spawned)};
 	}
 
-	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devOpening(const DevCall& cmd) {
 		const std::string type = param(cmd, "type", "Door");
 		const auto&		  registry = assets::ConstructionRegistry::Get();
 		const auto*		  typeDef = registry.getOpeningType(type);
@@ -2027,10 +2010,9 @@ namespace world_sim {
 		return {};
 	}
 
-	DevRefusal DevCommandHandler::devCraft(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devCraft(const DevCall& cmd) {
 		const std::string recipeName = param(cmd, "recipe", "Recipe_AxePrimitive");
-		const long		  quantityAsked = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
-		const auto		  quantity = static_cast<uint32_t>(quantityAsked < 1 ? 1 : quantityAsked);
+		const auto		  quantity = static_cast<uint32_t>(std::strtoul(param(cmd, "n", "1").c_str(), nullptr, 10));
 
 		const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(recipeName);
 		if (recipe == nullptr) {
@@ -2070,11 +2052,11 @@ namespace world_sim {
 		return {};
 	}
 
-	app::DevResponse DevCommandHandler::devStorage(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devStorage(const DevCall& cmd) {
 		const auto reject = [this](const std::string& message) {
 			LOG_WARNING(Game, "[DevAPI] storage: %s", message.c_str());
 			m_ctx.ui->pushNotification("Dev", "Storage: " + message, sitka::ToastSeverity::Warning);
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"storage: " + jsonEscape(message) + "\"}"};
+			return badRequest("storage: " + message);
 		};
 		const DevPoint point = pointParam(cmd, "at");
 		if (!point.point) {
@@ -2120,13 +2102,14 @@ namespace world_sim {
 		const std::string	 priorityStr = param(cmd, "priority", "Medium");
 		if (equalsIgnoreCase(priorityStr, "Low")) {
 			priority = ecs::StoragePriority::Low;
-		} else if (!equalsIgnoreCase(priorityStr, "Medium") && !equalsIgnoreCase(priorityStr, "High") &&
-				   !equalsIgnoreCase(priorityStr, "Critical")) {
-			return reject("unknown priority '" + priorityStr + "' (Low, Medium, High, Critical)");
+		} else if (equalsIgnoreCase(priorityStr, "Medium")) {
+			priority = ecs::StoragePriority::Medium;
 		} else if (equalsIgnoreCase(priorityStr, "High")) {
 			priority = ecs::StoragePriority::High;
 		} else if (equalsIgnoreCase(priorityStr, "Critical")) {
 			priority = ecs::StoragePriority::Critical;
+		} else {
+			return reject("unknown priority '" + priorityStr + "' (Low, Medium, High, Critical)");
 		}
 
 		const auto minAmount = static_cast<uint32_t>(std::strtol(param(cmd, "min", "0").c_str(), nullptr, 10));
@@ -2161,10 +2144,10 @@ namespace world_sim {
 		return app::DevResponse{.body = "{\"status\":\"ok\",\"verb\":\"storage\",\"replaced\":" + std::to_string(replaced) + "}"};
 	}
 
-	app::DevResponse DevCommandHandler::devThought(const app::DevRequest& cmd) {
+	app::DevResponse DevCommandHandler::devThought(const DevCall& cmd) {
 		const auto reject = [](const std::string& message) {
 			LOG_WARNING(Game, "[DevAPI] thought: %s", message.c_str());
-			return app::DevResponse{.status = 400, .body = "{\"error\":\"thought: " + jsonEscape(message) + "\"}"};
+			return badRequest("thought: " + message);
 		};
 		ecs::ThoughtSystem&		 thoughtSystem = m_ctx.world->getSystem<ecs::ThoughtSystem>();
 		const ecs::ThoughtTypes& types = thoughtSystem.types();
@@ -2206,7 +2189,7 @@ namespace world_sim {
 		return app::DevResponse{.body = out.str()};
 	}
 
-	DevPoint DevCommandHandler::pointParam(const app::DevRequest& cmd, const std::string& key) const {
+	DevPoint DevCommandHandler::pointParam(const DevCall& cmd, const std::string& key) const {
 		if (!hasParam(cmd, key)) {
 			return {.point = devLandingPoint()};
 		}
@@ -2217,7 +2200,7 @@ namespace world_sim {
 		return point;
 	}
 
-	DevPoints DevCommandHandler::pointsParam(const app::DevRequest& cmd, const std::string& key) const {
+	DevPoints DevCommandHandler::pointsParam(const DevCall& cmd, const std::string& key) const {
 		DevPoints points = parseDevPoints(param(cmd, key), entityLocations(*m_ctx.world));
 		if (!points.error.empty()) {
 			points.error = key + ": " + points.error;
@@ -2876,7 +2859,7 @@ namespace world_sim {
 		out << "}";
 	}
 
-	std::string DevCommandHandler::visibilityJson(const app::DevRequest& cmd) {
+	std::string DevCommandHandler::visibilityJson(std::optional<glm::vec2> point) {
 		// K is counted from the first time this view is read; the record keeps nothing for it before.
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().countRingsMet();
 		const ecs::PlayerVisibilitySystem& visibility = m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>();
@@ -2896,10 +2879,9 @@ namespace world_sim {
 			}
 		}
 		out << ",\"greatestRangeChangeMm\":" << greatestRangeChangeMm;
-		if (hasParam(cmd, "x") && hasParam(cmd, "y")) {
-			const glm::vec2 point{std::strtof(param(cmd, "x").c_str(), nullptr), std::strtof(param(cmd, "y").c_str(), nullptr)};
-			const world::WorldPoint asked = devPointFromLanding(glm::dvec2(point));
-			out << ",\"x\":" << point.x << ",\"y\":" << point.y << ",\"seen\":" << (visibility.isSeen(asked) ? "true" : "false")
+		if (point.has_value()) {
+			const world::WorldPoint asked = devPointFromLanding(glm::dvec2(*point));
+			out << ",\"x\":" << point->x << ",\"y\":" << point->y << ",\"seen\":" << (visibility.isSeen(asked) ? "true" : "false")
 			    << ",\"visible\":" << (visibility.isVisible(asked) ? "true" : "false");
 		}
 		out << "}";

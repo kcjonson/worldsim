@@ -47,7 +47,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 7. A's panel reads "Removal: 20.0 m² (waiting on walls)", "Area: 100.0 m²", and has no Modify button; `/api/ui/lint` reads `"count":0`.
 8. Click the part at (-32, -28): the removal's panel, "Wood Floor Removal", reads "State: Waiting on walls (3 walls, 1 door left)", "Returns" a share of Wood, and has Cancel; `/api/ui/lint` reads `"count":0`.
 9. Click again on the same spot: A's panel.
-10. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1` answers 200 with `"status":"rejected"` and `"reason":"finish the pending removal first"`; `/api/dev/foundation-modify?id=1&pts=-30,-22;-27,-22;-27,-21;-30,-21&subtract=0`, an addition on the east edge, answers the same.
+10. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1` answers 400 `{"error":"foundation-modify: finish the pending removal first (foundation #1)"}`; `/api/dev/foundation-modify?id=1&pts=-30,-22;-27,-22;-27,-21;-30,-21&subtract=0`, an addition on the east edge, answers the same.
 11. `/api/dev/package?def=Workbench&at=-26,-24&target=-32,-28`: refused, "the target is refused: Being removed".
 12. Pick Build, Wall, and move to (-32, -27), on the part: `verdict.reason` reads "being removed"; a click places no point.
 13. Click (-37, -26) and move to (-32, -26): "being removed". Press Esc.
