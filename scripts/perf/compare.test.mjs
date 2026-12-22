@@ -128,13 +128,13 @@ test('a benchmark with an errored repetition is an error with its side, not judg
 	assert.match(benchToMarkdown('nav', result), /- BM_Build \(tip\): repetition 2 failed/);
 });
 
-test('a target whose every benchmark errored is inconclusive, never clean', () => {
+test('a target whose every benchmark errored on the tip is inconclusive, never clean', () => {
 	const broken = { benchmarks: [], errors: [{ name: 'BM_Build', message: 'mesh does not validate' }] };
 	const result = compareBenchRuns([bench(10.0), bench(10.1)], [broken, broken]);
 	assert.equal(result.verdict, 'inconclusive');
 	assert.equal(result.found, null);
 	assert.equal(result.errors.length, 1);
-	assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: inconclusive \(every benchmark errored or was skipped\)\n/);
+	assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: inconclusive \(no benchmark could be judged, and the tip errored or skipped some\)\n/);
 });
 
 test('a target whose every benchmark was skipped is inconclusive too', () => {
@@ -143,6 +143,20 @@ test('a target whose every benchmark was skipped is inconclusive too', () => {
 	assert.equal(result.verdict, 'inconclusive');
 	assert.equal(result.found, null);
 	assert.deepEqual(result.skipped, ['BM_Real']);
+});
+
+test('a target that could be judged nowhere only because of the base is unjudged, and keeps nothing back', () => {
+	const tip = [bench(10.0), bench(10.1)];
+	const broken = { benchmarks: [], errors: [{ name: 'BM_Build', message: 'mesh does not validate' }] };
+	const skipping = { benchmarks: [], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	const renamed = { benchmarks: [{ name: 'BM_Old', realTimeMs: 1 }], skipped: [{ name: 'BM_Real', message: 'no planet' }] };
+	for (const base of [broken, skipping, renamed]) {
+		const result = compareBenchRuns([base, base], tip);
+		assert.equal(result.verdict, 'unjudged');
+		assert.equal(result.found, null);
+		assert.equal(worstVerdict([result.verdict]), 'clean');
+		assert.match(benchToMarkdown('nav', result), /^### nav benchmarks: unjudged \(no benchmark could be judged, and the tip errored or skipped none; no verdict, no revert\)\n/);
+	}
 });
 
 test('compare exits 1 and names an errored benchmark, and 0 without one', () => {

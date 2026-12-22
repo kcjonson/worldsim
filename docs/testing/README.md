@@ -232,7 +232,8 @@ repetitions. `sim-benchmarks` runs three times and takes each benchmark's median
 benchmarks are one cold iteration each. A benchmark that skips itself is named in the report and
 not judged. One that fails (`SkipWithError`) is listed as errored, with its message and side, is
 not judged, and makes `bench` and `compare` exit 1 once their results are written. A target with
-every benchmark errored or skipped is `inconclusive`.
+no benchmark it can judge is `inconclusive` if the tip errored or skipped any, and `unjudged` if it
+errored or skipped none.
 
 The nightly leaves out the sim sight-forest benches (`BM_SightForest*`), because one pass of them
 takes about ten minutes. A change to the sight-forest code times them by hand, on `main` and on the

@@ -153,8 +153,16 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 
 	const found = cells.some((cell) => cell.major) ? 'major' : cells.some((cell) => cell.regressed) ? 'regressed' : 'clean';
 	const settled = settle(found, baseRuns, tipRuns);
-	// With every benchmark errored or skipped, nothing was measured: nothing was found, clean included
-	if (cells.length === 0) Object.assign(settled, { verdict: 'inconclusive', found: null, reason: 'every benchmark errored or was skipped' });
+	// With no benchmark judged, nothing was found, clean included. A tip at fault is retried the next night; a fault
+	// only the base has would be there every night, so it is unjudged and the night goes on.
+	if (cells.length === 0) {
+		const tipAtFault = tipRuns.some((run) => run.errors?.length > 0 || run.skipped?.length > 0);
+		Object.assign(settled, {
+			verdict: tipAtFault ? 'inconclusive' : 'unjudged',
+			found: null,
+			reason: `no benchmark could be judged, and the tip errored or skipped ${tipAtFault ? 'some' : 'none'}`,
+		});
+	}
 	return { ...settled, cells, skipped, errors };
 }
 
@@ -186,6 +194,7 @@ export const worstVerdict = (verdicts) => verdicts.reduce((worst, verdict) => (k
 export const unjudgedToMarkdown = (name, reason) => `### ${name}: unjudged (${reason}; no verdict, no revert)`;
 
 function heading(name, result) {
+	if (result.verdict === 'unjudged') return unjudgedToMarkdown(name, result.reason);
 	if (result.verdict !== 'inconclusive') return `### ${name}: ${result.verdict}`;
 	const why = result.incomplete ?? result.reason ?? `${result.tipVoid ? 'tip' : 'base'} run was loaded`;
 	return `### ${name}: inconclusive (${result.found === null ? '' : `found ${result.found}; `}${why})`;
