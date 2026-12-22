@@ -267,8 +267,8 @@ dispatcher, returns the result as the response body, and pushes one toast from t
 `ok`, warning with the reason on `rejected`). It keeps the verbs and views that are UI-only or not yet
 moved: `select`, `tunable`, `landing`, `tunables`, `gpuhold`, and in phase 1 the construction verbs
 (`freebuild`, `construction`, `complete`, `foundation`, `foundation-modify`, `walls`, `opening`) and the
-`construction` view. The dev API's response shape stays (`{"status":"ok"|"rejected","verb":...}`, as
-`foundation-modify` already answers), but a refusal now says so.
+`construction` view. The dev API's response shape stays: `{"status":"ok","verb":...}`, and a refusal is a 400
+`{"error":...}` with the reason.
 
 ### What moves and what is deleted
 

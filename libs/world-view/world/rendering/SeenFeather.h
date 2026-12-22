@@ -93,7 +93,7 @@ namespace worldview {
 			std::vector<cedar::InstancedMeshHandle>	meshes;
 			std::vector<std::vector<glm::dvec2>>		grown;
 			std::vector<std::vector<geometry::Vec2i64>> cut;	  // its shapes as last cut
-			std::vector<DirectedEdge>					boundary; // the cut's pieces of the union's boundary
+			std::vector<DirectedEdge>					boundary; // the cut's pieces of the union's boundary, sorted
 			bool										built = false;
 			std::uint64_t								frame = 0;
 			std::vector<std::int64_t>					cutShifts; // how far each shape was moved to the view's copy for its cut
@@ -159,7 +159,6 @@ namespace worldview {
 		std::vector<geometry::Vec2i64>					   highs;
 		std::vector<std::size_t>						   parents;
 		std::vector<std::vector<std::size_t>>			   members;
-		std::vector<std::uint64_t>						   hashes;
 		std::vector<DirectedEdge>						   edges;
 		std::vector<const std::vector<geometry::Vec2i64>*> shapes;
 		std::vector<vision::SeenArea::Box>				   region;
