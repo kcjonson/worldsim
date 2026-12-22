@@ -30,7 +30,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=camera"
 
 Every helper starts on; the steps up to 44 assume them off. Open the top bar's Menu, then Settings, pick Basic (`settings` reads every helper false), then Back and Resume.
 
-Every point below is a world point (x, y in meters) on dry ground: up to step 120 south of the river and east of the creek, and from step 121 on north of the river by the crew (steps 285 to 288 south of its western reach). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
+Every point below is a world point (x, y in meters) on dry ground: up to step 120 east of the river, and from step 121 on west of it, north of the creek (steps 285 to 288 south of the creek). Convert it to the pixel `/api/input` takes with the formulas in [the camera view](../README.md#the-camera-view), and read `?what=drawing` after each step. Compare readbacks as numbers (the view prints three decimals: 36 reads 36.000). A tool's click lands on its snap, so a point with a fraction in it reads back to the nearest millimeter, or rounded where a step says so.
 
 ---
 
@@ -75,7 +75,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 33. Person only: pick Build, Foundation, then Freeform, click a point, hold Alt and move the pointer: the point goes where the pointer is, with no guide and no rounding.
 34. Person only: make a built foundation (`/api/dev/foundation?pts=52,6;56,6;56,9;52,9&material=Wood&built=1`), pick Rectangle in the picker, hold Alt and move the pointer within 0.3 m of its corner (52, 6): the corner lands on the raw pointer, not the foundation's corner, and no ring shows.
 35. Person only: pick Wall, hold Ctrl and click the near edge of a foundation: a wall is queued along the whole edge. Then press Esc until the tool closes.
-36. Press Esc until `tool` is `none`. Turn reveal on (`/api/dev/reveal?on=1`), make a built foundation on clear ground (`/api/dev/foundation?pts=18,8;32,8;32,18;18,18&material=Wood&built=1`) and read its id from `?what=construction` (`foundations[0].id`, FOUND_ID), then a wall blueprint on it (`/api/dev/walls?pts=20,10;30,10&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`): `?what=construction` lists the wall `Blueprint`. Note its `id` (WALL_ID) and `entity` (WALL_ENTITY).
+36. Press Esc until `tool` is `none`. Turn reveal on (`/api/dev/reveal?on=1`), make a built foundation on clear ground (`/api/dev/foundation?pts=19,8;32,8;32,18;19,18&material=Wood&built=1`) and read its id from `?what=construction` (`foundations[0].id`, FOUND_ID), then a wall blueprint on it (`/api/dev/walls?pts=20,10;30,10&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`): `?what=construction` lists the wall `Blueprint`. Note its `id` (WALL_ID) and `entity` (WALL_ENTITY).
 37. Pick Build, then Door, and move the pointer onto the wall at (24, 10) (send two moves, the first only wakes the pointer): `status.hint` is "Click a wall to place", `opening.snap.wall` is WALL_ID, and the door ghost shows on the blueprint wall.
 38. Click: a "Door blueprint" toast shows, `?what=construction` lists one opening `Blueprint` on that wall (note its `entity`, DOOR_ENTITY), and the wall's ghost band has a gap at the door.
 39. Pick Build, then Window, and click the wall 3 m along from the door toward larger x: a second opening, `Window` (note its `x`, WINDOW_X, and its `entity`, WINDOW_ENTITY), `Blueprint` on the same wall. `/api/ui/lint` reads `"count":0`.
@@ -328,13 +328,13 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 286. Pick Wall (Standard) at zoom 12 and click (-39, 21), (-33, 21), (-33, 25), and (-39, 25): `status.pointCount` is 4.
 287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
 288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
-289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-5.992,-33.393;-1.607,-30.992;-4.008,-26.607;-8.393,-29.008&material=Wood&built=1`.
-290. Pick Wall at zoom 15, centred on (-5, -30).
-291. Move to (-4.014, -26.691): `verdict.valid` is true. Click.
-292. Move to (-8.211, -29.071): `verdict.valid` is true. Click.
-293. Move to (-5.86, -33.256): `verdict.valid` is true. Click.
-294. Move to (-1.736, -30.887): `verdict.valid` is true. Click.
-295. Move to (-4.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
+289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-17.992,-33.393;-13.607,-30.992;-16.008,-26.607;-20.393,-29.008&material=Wood&built=1`.
+290. Pick Wall at zoom 15, centred on (-17, -30).
+291. Move to (-16.014, -26.691): `verdict.valid` is true. Click.
+292. Move to (-20.211, -29.071): `verdict.valid` is true. Click.
+293. Move to (-17.86, -33.256): `verdict.valid` is true. Click.
+294. Move to (-13.736, -30.887): `verdict.valid` is true. Click.
+295. Move to (-16.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
 296. Press Esc until `tool` is `none`: `?what=construction` lists four new walls, each `Blueprint`, on the foundation, one along each of its edges, the last ending where the first starts.
 297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
 298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.

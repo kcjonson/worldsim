@@ -29,7 +29,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=c
 
 ## Setup
 
-The crew lands north of the river, so put Bob on its south bank, east of the creek (`<BOB_ID>` is `colonists[0].id`):
+The crew lands east of the river, so put Bob on open ground there (`<BOB_ID>` is `colonists[0].id`):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=18,5"
@@ -102,10 +102,10 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> all walls[N].state == "Built" and walls[N].progress == 1.0
 ```
 
-5. At the Quick Start creek, `walls?pts=10,20;17,20&host=0&close=0&built=0` and `spawn?def=StorageBox&at=13.5,20` both answer 400 and create nothing.
-6. Centre the camera on (16, 20) with `control?action=camera&x=16&y=20&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (13.5, 20), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
-7. On the south bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
-8. `ground?pts=13.5,20` reads `valid` false and `buildableNow` false: the creek is a channel that blocks movement.
+5. At the Quick Start river, `walls?pts=10,20;17,20&host=0&close=0&built=0` and `spawn?def=StorageBox&at=13.5,20` both answer 400 and create nothing.
+6. Centre the camera on (16, 20) with `control?action=camera&x=16&y=20&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the river at (13.5, 20), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
+7. On its bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
+8. `ground?pts=13.5,20` reads `valid` false and `buildableNow` false: the river is a channel that blocks movement.
 
 ---
 
@@ -188,14 +188,14 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 
 ## A wall along an edge a trunk reaches over
 
-In a new Quick Start game. Time is held at speed 0 from step 42 until the wall is committed in step 44, so Bob cannot fell the maple before the wall meets it (injected input works at speed 0). Step 42 spawns a mature maple at (36.10, 6.18), its trunk about 0.1 m over the edge x = 36 of the foundation below, and another at (36.93, 3.18), its trunk about 0.7 m clear of that edge. Centre the camera with `control?action=camera&x=34&y=6&zoom=3`. Points are world points, turned into the pixels `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)).
+In a new Quick Start game. Time is held at speed 0 from step 42 until the wall is committed in step 44, so Bob cannot fell the maple before the wall meets it (injected input works at speed 0). Step 42 spawns a mature maple at (36.10, 13.18), its trunk about 0.1 m over the edge x = 36 of the foundation below, and another at (36.93, 10.18), its trunk about 0.7 m clear of that edge. Centre the camera with `control?action=camera&x=34&y=13&zoom=3`. Points are world points, turned into the pixels `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)).
 
-42. `time?speed=0`, teleport Bob to (28, 7), give him an axe as in the preconditions, and `spawn?def=Flora_TreeMaple&at=36.1,6.18` and `spawn?def=Flora_TreeMaple&at=36.93,3.18`; `foundation?pts=30,3;36,3;36,9;30,9&material=Wood&built=0`: `?what=construction` lists it with `phase` `Clearing`, and `ground?pts=36.1,6.18` reads `valid` false (the first maple).
-43. Pick Wall in the Build menu: click `build_dropdown`, then the second `MenuItem` of the open `Menu` in `/api/ui/tree` (its `screenBounds` times `layoutScale`; see [Driving a drawing tool](../README.md#driving-a-drawing-tool)). Click (35.95, 3.3), and move the pointer to (35.95, 8.7): `?what=drawing` reads `points` [(35.898, 3.102)] and `snap.point` (35.898, 8.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
+42. `time?speed=0`, teleport Bob to (28, 14), give him an axe as in the preconditions, and `spawn?def=Flora_TreeMaple&at=36.1,13.18` and `spawn?def=Flora_TreeMaple&at=36.93,10.18`; `foundation?pts=30,10;36,10;36,16;30,16&material=Wood&built=0`: `?what=construction` lists it with `phase` `Clearing`, and `ground?pts=36.1,13.18` reads `valid` false (the first maple).
+43. Pick Wall in the Build menu: click `build_dropdown`, then the second `MenuItem` of the open `Menu` in `/api/ui/tree` (its `screenBounds` times `layoutScale`; see [Driving a drawing tool](../README.md#driving-a-drawing-tool)). Click (35.95, 10.3), and move the pointer to (35.95, 15.7): `?what=drawing` reads `points` [(35.898, 10.102)] and `snap.point` (35.898, 15.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
 44. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0. Then `give?material=Wood&n=80&where=site`: it answers `added` 75 of 80 with the shortfall "no build site needs more Wood", since no site needs more.
-45. `time?speed=3`, then every few seconds read `?what=construction` and, after it, `ground?pts=36.1,6.18`: at the first poll where the foundation's `phase` is no longer `Clearing`, the spot already reads `valid` true (Bob felled the first maple to clear the site) and the wall's `progress` is still 0.
+45. `time?speed=3`, then every few seconds read `?what=construction` and, after it, `ground?pts=36.1,13.18`: at the first poll where the foundation's `phase` is no longer `Clearing`, the spot already reads `valid` true (Bob felled the first maple to clear the site) and the wall's `progress` is still 0.
 46. The wall stays `Blueprint` at progress 0 until the foundation is `Built` (36 m2, 30 game hours of work, about 3 real minutes at speed 3), then Bob builds it (about 6 game hours, 35 real s), and it ends `Built`.
-47. `ground?pts=36.93,3.18` still reads `valid` false: the second maple, its trunk clear of the edge, was not felled for the site.
+47. `ground?pts=36.93,10.18` still reads `valid` false: the second maple, its trunk clear of the edge, was not felled for the site.
 
 **Pass:** steps 42 to 47 read as written. **Fail:** step 43 reads "not on buildable ground", the wall is built with the first maple standing, or the second maple is gone.
 
@@ -203,7 +203,7 @@ In a new Quick Start game. Time is held at speed 0 from step 42 until the wall i
 
 ## Notes
 
-The crew lands north of the river, which blocks movement, and every point here is on its south bank, hence the teleport in Setup (repeat it after each new game).
+The crew lands east of the river and every point here is on that bank; repeat the teleport in Setup after each new game.
 
 `walls` defaults to `built=1` (instant); always pass `built=0` explicitly when you want a
 blueprint that the colonist builds. Omitting it silently skips the scenario.

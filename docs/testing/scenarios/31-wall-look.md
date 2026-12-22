@@ -14,7 +14,7 @@ the game runs. A door or window has its own thickness, picked in its tool from T
 
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below). Then
-`curl.exe "http://127.0.0.1:<PORT>/api/dev/reveal?on=1"` and a built foundation on open ground north of the river:
+`curl.exe "http://127.0.0.1:<PORT>/api/dev/reveal?on=1"` and a built foundation on open ground west of the river:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=-46,-18;-38,-18;-38,-12;-46,-12&material=Wood&built=1"
@@ -32,7 +32,7 @@ feet are on the wall's centreline, at `-42,-13.3` south of its outer face. Steps
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `-40.5,-13.6` Bob, north of the south wall, is behind its face.
-Steps 194 to 211 are walls on two floors that meet, on the open ground east of the landing, south of the river and east of the creek. Steps 141 to 193 are walls under
+Steps 194 to 211 are walls on two floors that meet, on the open ground east of the river. Steps 141 to 193 are walls under
 work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
 game, and steps 99 to 140 build nothing east of x -38, so the second floor (x -36 to -26) lies on bare ground.
 `work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
