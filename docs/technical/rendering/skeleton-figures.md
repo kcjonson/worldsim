@@ -437,7 +437,7 @@ Features are drawn on the head's surface at (bearing, elevation). `featureScale`
 </Face>
 ```
 
-The features are `blush`, `eyeWhite`, `iris`, `glint`, `lash` (the lash, lid, and closed-eye lines), `brow`, `mouth`, `nose`, and `ears`. Stage 1 ships `content` and `asleep` and reads the eyes `open` and `closed` and the mouths `smile` and `small`; the other shapes are read from stage 6, and a face file must have `content`.
+The features are `blush`, `eyeWhite`, `iris`, `glint`, `lash` (the lash, lid, and closed-eye lines), `brow`, `mouth`, `nose`, and `ears`. Every eye and mouth below is read, and a name outside them is a load problem. A face file must have `content`, and the expression a posture names (4.10) must be in the file.
 
 The feature shapes are fixed in code for the first version (a face editor is not a goal), with these numbers:
 
@@ -732,7 +732,7 @@ How today's names map:
 
 ### 4.10 Moods as postures
 
-A posture is a clip that sets only some channels and is laid over whatever clip plays. It replaces the trunk, head, and shoulder channels always, and the arm and leg channels only while the base clip is `stand`.
+A posture is a held stance, in `clips.xml` beside the clips: drives with an `offset` (and `perGirth`) and no `fn`, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel the posture drives takes the posture's value in place of the clip's, not added to it, so a stance reads the same over the stand's own bent elbows as its numbers say; a channel it leaves is the clip's. Over every clip it takes the trunk, head, and shoulder channels (`lean`, `headPitch`, `headRoll`, `headYaw`, `shoulderDrop`, `shoulderForward`). It takes the arm and leg channels only while the clip is the figure's `stand`, so a walker keeps his stride, a worker his hands on the surface, and a sitter his legs. A lying clip takes none of it. A posture may not drive the root channels, which stay the clip's.
 
 ```xml
 <posture name="content" expression="content">
@@ -741,13 +741,13 @@ A posture is a clip that sets only some channels and is laid over whatever clip 
   <drive channel="arm.swing" side="right" offset="6"/> <drive channel="arm.bend" side="right" offset="16"/>
 </posture>
 <posture name="tired" expression="tired">
-  <drive channel="lean" offset="6"/> <drive channel="headPitch" offset="9"/> <drive channel="headRoll" offset="17"/>
+  <drive channel="lean" offset="6"/> <drive channel="headPitch" offset="6"/> <drive channel="headRoll" offset="17"/>
   <drive channel="shoulderDrop" offset="0.04"/> <drive channel="shoulderForward" offset="0.05"/>
   <drive channel="leg.swing" offset="5"/> <drive channel="leg.bend" offset="10"/> <drive channel="leg.out" offset="2"/>
   <drive channel="arm.swing" offset="2"/> <drive channel="arm.bend" offset="3"/> <drive channel="arm.out" offset="2" perGirth="9"/>
 </posture>
 <posture name="upset" expression="upset">
-  <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="9"/> <drive channel="shoulderDrop" offset="-0.025"/>
+  <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/> <drive channel="shoulderDrop" offset="-0.025"/>
   <drive channel="leg.out" offset="10"/>
   <drive channel="arm.swing" offset="-15"/> <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
   <drive channel="arm.lowerOut" offset="0"/> <drive channel="arm.inward" offset="1.2"/>
@@ -781,7 +781,17 @@ Which posture a colonist holds is a table on the creature, read against what the
 </postures>
 ```
 
-The first row that matches wins. `joyful` is defined and unused until something in the sim says a colonist is joyful (open question 6). The approved look showed moods standing only; a posture over a walk is new and is judged in stage 6.
+The first row that matches wins, and a row's conditions are all optional (`asleep`, `episode`, `band`); `none` is no posture, and so is no matching row, which is what a creature with no mood gets. A row's posture must be one of the figure's, and a posture's expression one of the face's; a band name is not checked against `mood.xml`, so a misspelt one never matches. `joyful` is defined and no row gives it: nothing in the sim says a colonist is joyful yet (open question 6).
+
+The table is read each frame for each figure by `ecs::heldPosture` (`libs/sim/ecs/figure/MoodPosture.cpp`), and the posture's name is kept in `ecs::AnimationState::posture`.
+
+**The band is held at its edge.** The sim's band is `bandIndexFor(value)` with nothing to steady it, and mood eases a few points an hour toward a target that needs and thoughts move, so a mood sitting on a band's edge crosses it back and forth. The posture goes by a band of its own (`ecs::steadyBand`, kept in `AnimationState::postureBand`): it leaves the band it holds only once mood is 2 points (`kPostureBandMargin`) past that band's edge, either way. A colonist whose stance went tired at 53 stands up again at 57, and one wobbling between 54 and 56 keeps whichever stance he had. The mood panel and the toasts read the sim's band as before, so for those two points either side the panel can say Content over a tired stance. An episode's start and end and falling asleep are events, not thresholds, and are followed at once.
+
+**A posture can be forced** for testing (`AnimationState::forcedPosture`, set by `/api/dev/posture`): it is held whatever the table says until it is cleared, and is the only way `joyful` is seen.
+
+The expression drawn is the clip's own when it has one (`sleep`), else the posture's, else `content`.
+
+The approved look showed moods standing only. Over the other clips the stance was judged in the game in stage 6. Walking: the lean and the hung or tilted head carry it, the stride is the walk's, and nothing breaks at any heading; tired and hurt walk hunched, upset walks head down and scowling. Working at a surface: the hands stay on the surface under every posture (the pinned lean of 5.3 is solved after the posture is laid), and the head and face carry the mood. Seated: the posture's lean replaces the sit's own, the hands stay on the thighs, and the feet stay on the ground. Head pitch for `tired` and `upset` is less than the approved numbers (6 and 4 degrees where both had 9): under this view a head pitched 9 degrees forward turns the mouth out of sight and puts the eyes at the head's lower edge, and the scowl and the lidded eyes are what the face reads by.
 
 ### 4.11 Carried items
 
@@ -892,7 +902,7 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`): (figure, person, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. Posture joins the key in the stage that gives a colonist his own. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, person, clip, posture, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -1181,6 +1191,8 @@ The table is bounded by size, not by count: past 256 MiB (`FigureDrawing::kCache
 
 **What a body each costs.** The key holds the person, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another, so a mesh left in the table is never drawn as someone else. Garments add nothing to this beyond their vertices (5.13): a colonist is still one person with one walk to keep, and only a change of clothes starts another. `/api/state?what=uprights` reads `figures.people`, the distinct people of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
 
+**What a mood change costs.** The posture is in the key, so a change of posture is other meshes. A colonist standing, working at a held pose, or sitting needs one, and gets it the frame his posture changes unless that frame's build went to someone else, in which case he draws the mesh he holds, his old stance, for the frames he waits. A walker needs his heading's cycle again in the new posture (16 meshes at 24 px/m, 32 from 48), built one a frame as he reaches each step, as when he turns onto a new heading; while a step waits he draws the nearest step he has or the mesh he holds, so for under a second his walk is still the old stance's. Nothing is dropped: the meshes of the posture he left stay in the table until its bound lets them go, so a colonist who goes back to a posture finds its meshes there. Each posture a colonist has walked in is a walk of its own in the table, so the bodies' count above divides by the postures in use: 11 MiB a body and posture for the whole walk at 24 px/m. The band's margin (4.10) is what keeps a mood at a band's edge from asking for both sets in turn.
+
 Only a figure in view is built for. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. A figure out of view still runs its clip and eases its turn. It takes its key's mesh when the table has it and otherwise keeps the mesh it holds, never joins the wait for the frame's build, and does not mark what it draws as used, so the table may let that mesh go. One that has no mesh has no record. The frame a figure comes into view with no mesh, one is built whatever else the frame built; with a stale one, it waits its turn as any figure in view does.
 
 A mesh that cannot be built (past 65,535 vertices, or for a sitter past 65,536 colours) is tried once. The key is remembered, with its phase and turn steps left out so the rest of its cycle is not tried either, until the table is cleared; the figure keeps the mesh it holds, or has none, and the try takes none of the frame's builds from the figures waiting. The error is logged once a def.
@@ -1348,7 +1360,9 @@ Scenario 39 gained: twelve colonists from behind are told apart by hair; each st
 
 ### Stage 6: moods as posture
 
-Change `clips.xml` (postures), `Human.xml` (the `<postures>` table), `face.xml` (all expressions), `FigurePose.cpp/.test.cpp` (laying a posture over a clip), `FigureHead.cpp` (expression shapes), `FigureDrawing.cpp` (posture in the key). Scenario 32 gains: at the default zoom a colonist in an episode reads as upset from his stance alone, before the marker is looked for; zoomed in, his face matches.
+Built. `clips.xml` holds the five postures and `Human.xml` the `<postures>` table (4.10); `face.xml` all six expressions, and `FigureHead.cpp` their eyes and mouths (4.6); `FigureLoader.cpp` reads and checks them; `FigurePose.cpp/.h/.test.cpp` lays a posture over a clip (`layPosture`); `libs/sim/ecs/figure/MoodPosture.cpp/.h/.test.cpp` picks the posture from the table and holds the band at its edge; `FigureDrawing.cpp` has the posture in the key (5.1, 5.14). `/api/dev/mood` sets a colonist's mood and `/api/dev/posture` forces a posture, and the colonists view reports `posture` and `postureForced`.
+
+Scenario 32 gained: at the default zoom a colonist in an episode reads as upset from his stance alone, before the marker is looked for; zoomed in, his face matches; the stances of the other bands; a mood at a band's edge does not flip the stance.
 
 ### Stage 7: carrying
 
@@ -1383,6 +1397,11 @@ These are open work, each to be fixed or accepted in the stage named.
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
 | From 48 px/m in, a crowd walking every way asks for more meshes than the one a frame builds, so most walkers' legs move in fewer steps than the walk has, for as long as they keep turning (5.14) | not planned; a mesh posed on the GPU from one a body, or built off the frame's thread ahead of the walker |
+| At the default zoom `tired` is slight: a little shorter and hunched from the front, and close to `content` from the side and from behind. `upset` reads by its elbows from the front and back and less from the side; `hurt` reads as a crouch | accepted, or a stronger tired stance |
+| Over a walk, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom a walker's mood is hard to tell | accepted: the limbs are the clip's |
+| With the head pitched forward (`tired`, `hurt`, and anyone leaning over a surface) the mouth is at or past the head's lower edge and is mostly not seen; the brows and eyes carry the face | not planned; it is where the view puts a lowered face |
+| A change of posture is instant, as any pose change | not planned |
+| A band name in `<postures>` is not checked against `mood.xml` | not planned; a check where both are loaded is the fix |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions
@@ -1392,7 +1411,7 @@ These are open work, each to be fixed or accepted in the stage named.
 3. **At the normal zoom a colonist is about 20 pixels tall**, a quarter of the size the look was approved at. Faces cannot show at that size; they appear as the player zooms in. Is that acceptable, with mood read from stance at the normal zoom? Recommended: yes, and no change to the zoom range.
 4. **The deer stays hand-drawn** for now. Whether animals ever move to a skeleton is undecided (section 6) and no stage here plans it.
 5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.
-6. **Which moods get which stance?** Recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode. The joyful stance (arms up) waits until the game has a moment of joy to show it at.
+6. **Which moods get which stance?** Built in stage 6 as recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode (4.10). The joyful stance (arms up) is defined and waits until the game has a moment of joy to show it at.
 7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Settled in stage 5 by fixing them: all seven styles and both beards are rolled (section 8). A style is kept out of the roll by `weight="0"` in `hair.xml`, should one be judged not to read after all.
 8. **Should colonists cast a soft shadow on the ground?** Nothing in the game does today, furniture included. Recommended: not for colonists alone; decide it for furniture and colonists together, later.
 9. **Which carried things show?** Recommended: anything hauled in both arms is drawn against the chest; small things held in one hand are not drawn yet.

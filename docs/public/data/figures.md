@@ -128,6 +128,28 @@ A `<dye>` gives one colour of one garment a list to be drawn from, whichever out
 | shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
 | shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
 
+#### postures
+
+Which posture ([posture](#posture), in the clips file) a figure of this def holds. Optional, one a def; a second is refused. Children: `<when>`, any number. The first row whose conditions all hold gives the posture; a row with no conditions always holds. A figure no row matches holds none, and so does a creature with no mood on every row that names a band.
+
+```xml
+<postures>
+  <when asleep="true" posture="none"/>
+  <when episode="true" posture="upset"/>
+  <when band="Collapsing" posture="hurt"/>
+  <when band="Very low" posture="tired"/>
+  <when band="Low" posture="tired"/>
+  <when band="Content" posture="content"/>
+</postures>
+```
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| asleep | bool | - | either | true, false | no | Whether the creature's action has it asleep. |
+| episode | bool | - | either | true, false | no | Whether it is in a low-mood episode. |
+| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. The name is not checked, so a misspelt one never matches. A posture follows a band only once mood is 2 points past the band's edge, so a mood at an edge does not flip it. |
+| posture | string | - | - | none, or a posture of the clips file | yes | The posture held. |
+
 ### Skeleton file
 
 A skeleton is one root, one spine, one head, and any number of limbs. Every bone and joint name is unique.
@@ -412,6 +434,24 @@ The file must have a clip named `stand`, the pose of a figure doing nothing. The
 | hands | enum | - | - | pinned | no | The arms are solved so the hands rest on the surface the use pose's `hands` part gives. |
 | expression | string | - | - | an expression in the face file | no | A face the clip forces. |
 
+#### posture
+
+A stance a mood gives, laid over whatever clip plays. Children: `<drive>`, with `offset` and `perGirth` only.
+
+```xml
+<posture name="upset" expression="upset">
+  <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/>
+  <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
+</posture>
+```
+
+A channel the posture drives takes the posture's value in place of the clip's; one it leaves is the clip's. `lean`, the head channels, and the shoulder channels are taken over every clip. A limb's channels are taken only over `stand`, so a walker keeps his stride and a worker his hands where they are. A lying clip takes none of it, and a posture may not drive `rootHeight`, `rootForward`, or `rootPitch`. Which posture a figure holds is the def's [postures](#postures) table.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | unique among postures | yes | What a `<when>` row names. |
+| expression | string | - | none | an expression in the face file | no | The face it brings. A clip's own expression comes first. |
+
 #### drive
 
 A drive's value is `offset + amp * fn(freq * phase + phase offset) + perGirth * girth`, where the clip's phase runs 0 to 1 over a cycle.
@@ -490,10 +530,10 @@ The file must have one named `content`, the face of a figure nothing gives anoth
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| name | string | - | - | unique | yes | What a clip's `expression` names. |
-| eye | enum | - | - | open, closed | yes | The eye shape. |
+| name | string | - | - | unique | yes | What a clip's or a posture's `expression` names. |
+| eye | enum | - | - | open, closed, happy, lidded, angry, shut | yes | The eye shape: `closed` a level line (asleep), `happy` an arch, `lidded` half shut, `angry` open under a heavy brow, `shut` screwed tight. |
 | brow | number list | degrees | - | three numbers | yes | The brow's elevation at its inner end, middle, and outer end. |
-| mouth | enum | - | - | smile, small | yes | The mouth shape. |
+| mouth | enum | - | - | smile, small, open, flat, frown, grimace | yes | The mouth shape. `open` shows teeth in a laugh, `grimace` clenched. |
 | blush | number | opacity | 0 | 0 to 1 | no | How strongly the cheeks show. |
 
 ### Hair file
@@ -661,6 +701,12 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'power' is a halfsine's (%s)` | `power` on another wave. |
 | `<Clips> has a clip named stand, the pose of a figure doing nothing` | No `stand`. |
 | `<clip name="%s">: '%s' is no expression of the face` | A clip's expression is not in the face file. |
+| `<posture name="%s">: '%s' is no expression of the face` | A posture's expression is not in the face file. |
+| `%s: a posture is a held stance, so its drives have no 'fn'` | A wave on a posture's drive. |
+| `%s: a posture leaves the root to the clip it is laid over` | A posture drives a root channel. |
+| `<when posture="%s"> is none, or a <posture> of the figure's clips` | A row of the def's table names a posture the clips file lacks. |
+| `<figure> has one <postures> at most` | A second table. |
+| `'eye' is open, closed, happy, lidded, angry, or shut (%s)`, `'mouth' is smile, small, open, flat, frown, or grimace (%s)` | An unknown eye or mouth shape. |
 | `<Face> has an expression named content, the face of a figure nothing gives another` | No `content`. |
 | `%s is no feature of a face (blush, eyeWhite, iris, glint, lash, brow, mouth, nose, ears)` | An unknown feature name. |
 | `%s has rows of ascending bearing, the first at 0 and the last at 180` | A hair edge's rows break the rule. |
