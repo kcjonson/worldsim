@@ -7,6 +7,7 @@
 #include <assets/figure/FigureDef.h>
 
 #include <cstdint>
+#include <string>
 
 namespace ecs {
 
@@ -21,7 +22,9 @@ namespace ecs {
 		float		  head;		 ///< size factor
 		uint8_t		  skin;		 ///< into the figure's skin palette
 		uint8_t		  hairColor; ///< into its hair palette
-		uint8_t		  hairStyle; ///< into its hair styles
+		/// A style's name in the figure's hair file, not its place there: the styles are the list a mod reorders and
+		/// adds to. One the file no longer has is drawn as no hair (FigureDrawing logs it).
+		std::string	  hairStyle;
 		assets::Beard beard;
 
 		bool operator==(const Body&) const = default;

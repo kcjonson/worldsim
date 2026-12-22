@@ -2045,16 +2045,18 @@ namespace {
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 
-			// Roll attributes, traits, the body, and what he wears from one generator seeded per entity, so colonists
-			// vary deterministically. Each is rolled after the ones before it, so it changes none of them.
+			// Roll attributes, traits, the body, what he wears, and his hair from one generator seeded per entity, so
+			// colonists vary deterministically. Each is rolled after the ones before it, so it changes none of them.
 			std::mt19937		  colonistRng(static_cast<uint32_t>(entity));
 			const ecs::Attributes attributes = ecs::rollAttributes(*colonistRules.attributes, colonistRng);
 			ecsWorld->addComponent<ecs::Attributes>(entity, attributes);
 			ecsWorld->addComponent<ecs::Traits>(entity, ecs::rollTraits(*colonistRules.traits, colonistRng));
 			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 				figure != nullptr && figure->figure != nullptr) {
-				ecsWorld->addComponent<ecs::Body>(entity, ecs::rollBody(*figure->figure, colonistRng));
+				ecs::Body body = ecs::rollBody(*figure->figure, colonistRng);
 				ecsWorld->addComponent<ecs::Worn>(entity, ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng));
+				ecs::rollHair(*figure->figure, body, colonistRng);
+				ecsWorld->addComponent<ecs::Body>(entity, body);
 			}
 
 			// Carry weight scales with Strength (an average colonist lands at the prior 35kg).

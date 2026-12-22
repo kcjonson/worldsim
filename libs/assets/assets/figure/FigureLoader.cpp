@@ -375,10 +375,12 @@ namespace assets {
 			base.hairStyle = text(node, "hairStyle", problems);
 			base.hairColor = color(node, "hairColor", problems);
 			const std::string_view beard = node.attribute("beard").value();
-			if (beard != "none" && beard != "stubble" && beard != "full") {
+			const auto named = std::ranges::find(kBeardNames, std::string_view(beard));
+			if (named == kBeardNames.end()) {
 				problems.add("<base>: 'beard' is none, stubble, or full");
+			} else {
+				base.beard = static_cast<Beard>(named - kBeardNames.begin());
 			}
-			base.beard = beard == "full" ? Beard::Full : beard == "stubble" ? Beard::Stubble : Beard::None;
 			if (base.height <= 0.0F || base.legs <= 0.0F || base.legs >= 1.0F || base.head <= 0.0F) {
 				problems.add("<base>: 'height' and 'head' are above 0, and 'legs' is a share between 0 and 1");
 			}
@@ -832,7 +834,26 @@ namespace assets {
 
 		HairDef readHair(pugi::xml_node root, Problems& problems) {
 			HairDef hair;
-			checkChildren(root, {"edge", "style"}, problems);
+			checkChildren(root, {"edge", "style", "beards"}, problems);
+			const auto readMass = [&](pugi::xml_node massNode, pugi::xml_node owner) {
+				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod", "blend"}, problems);
+				const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
+				const float				 reach = number(massNode, "reach", 1.0F, problems);
+				if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
+					problems.add(describe(owner) + ": a <mass>'s three radii are above 0");
+				}
+				if (!(reach > 0.0F)) {
+					problems.add(describe(owner) + ": a <mass>'s 'reach' is above 0");
+				}
+				return HairMassDef{
+					.bearing = number(massNode, "bearing", std::nullopt, problems),
+					.elevation = number(massNode, "elevation", std::nullopt, problems),
+					.reach = reach,
+					.radii = {radii[0], radii[1], radii[2]},
+					.lod = lodTag(massNode, "lod", problems),
+					.blend = flag(massNode, "blend", problems),
+				};
+			};
 			for (const pugi::xml_node node : root.children("edge")) {
 				HairEdgeDef edge;
 				checkAttributes(node, {"name"}, problems);
@@ -854,13 +875,23 @@ namespace assets {
 			}
 			for (const pugi::xml_node node : root.children("style")) {
 				HairStyleDef style;
-				checkAttributes(node, {"name", "label", "ears"}, problems);
-				checkChildren(node, {"cover", "shadow", "edgeLine", "marks", "shine", "mass"}, problems);
+				checkAttributes(node, {"name", "label", "ears", "weight", "beard"}, problems);
+				checkChildren(node, {"cover", "shadow", "edgeLine", "marks", "shine", "mass", "fall"}, problems);
 				style.name = text(node, "name", problems);
 				style.label = node.attribute("label").as_string(style.name.c_str());
 				style.ears = flag(node, "ears", problems);
+				style.weight = number(node, "weight", 1.0F, problems);
+				if (style.weight < 0.0F) {
+					problems.add(describe(node) + ": 'weight' is 0 or more");
+				}
+				style.beard = !node.attribute("beard") || flag(node, "beard", problems);
 				if (const pugi::xml_node cover = node.child("cover")) {
-					checkAttributes(cover, {"edge", "lod"}, problems);
+					checkAttributes(cover, {"edge", "lod", "skinTint", "partDrop"}, problems);
+					style.coverHairShare = number(cover, "skinTint", 1.0F, problems);
+					if (style.coverHairShare < 0.0F || style.coverHairShare > 1.0F) {
+						problems.add(describe(node) + ": a <cover>'s 'skinTint' is a share of the hair's colour, 0 to 1");
+					}
+					style.partDrop = number(cover, "partDrop", 0.0F, problems);
 					const std::string edge = text(cover, "edge", problems);
 					const auto		  found = std::ranges::find(hair.edges, edge, &HairEdgeDef::name);
 					if (found == hair.edges.end()) {
@@ -884,32 +915,45 @@ namespace assets {
 				part("shine", style.shine, style.shineLod);
 				if (const pugi::xml_node marks = node.child("marks")) {
 					checkAttributes(marks, {"kind", "lod"}, problems);
-					if (std::string_view(marks.attribute("kind").value()) != "radial") {
-						problems.add(describe(node) + ": a <marks> 'kind' is radial (" + marks.attribute("kind").value() + ")");
+					const std::string_view kind = marks.attribute("kind").value();
+					const auto			   named = std::ranges::find(kHairMarkNames, kind);
+					if (named == kHairMarkNames.end()) {
+						problems.add(describe(node) + ": a <marks> 'kind' is radial, side, centre, or whorl (" + std::string(kind) + ")");
+					} else {
+						style.marks = static_cast<HairMarks>(1 + (named - kHairMarkNames.begin()));
 					}
-					style.marks = HairMarks::Radial;
 					style.marksLod = lodTag(marks, "lod", problems);
 					if (!style.edge.has_value()) {
 						problems.add(describe(node) + ": <marks> is drawn on a <cover>");
 					}
 				}
 				for (const pugi::xml_node massNode : node.children("mass")) {
-					checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod"}, problems);
-					const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
-					const float				 reach = number(massNode, "reach", 1.0F, problems);
-					if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
-						problems.add(describe(node) + ": a <mass>'s three radii are above 0");
+					style.masses.push_back(readMass(massNode, node));
+				}
+				if (const pugi::xml_node fallNode = node.child("fall")) {
+					HairFallDef fall;
+					checkAttributes(fallNode, {"length", "lod"}, problems);
+					checkChildren(fallNode, {"key"}, problems);
+					fall.length = number(fallNode, "length", std::nullopt, problems);
+					fall.lod = lodTag(fallNode, "lod", problems);
+					for (const pugi::xml_node key : fallNode.children("key")) {
+						checkAttributes(key, {"at", "width", "depth"}, problems);
+						fall.keys.push_back({
+							.at = number(key, "at", std::nullopt, problems),
+							.width = number(key, "width", std::nullopt, problems),
+							.depth = number(key, "depth", std::nullopt, problems),
+						});
 					}
-					if (!(reach > 0.0F)) {
-						problems.add(describe(node) + ": a <mass>'s 'reach' is above 0");
+					const bool ordered = std::ranges::adjacent_find(fall.keys, [](const HairFallKeyDef& first, const HairFallKeyDef& second) {
+											 return second.at <= first.at;
+										 }) == fall.keys.end();
+					if (fall.keys.size() < 2 || !ordered || fall.keys.front().at != 0.0F || fall.keys.back().at != 1.0F) {
+						problems.add(describe(node) + ": a <fall> has two or more <key>s of ascending 'at', the first at 0 and the last at 1");
 					}
-					style.masses.push_back({
-						.bearing = number(massNode, "bearing", std::nullopt, problems),
-						.elevation = number(massNode, "elevation", std::nullopt, problems),
-						.reach = reach,
-						.radii = {radii[0], radii[1], radii[2]},
-						.lod = lodTag(massNode, "lod", problems),
-					});
+					if (!(fall.length > 0.0F) || std::ranges::any_of(fall.keys, [](const HairFallKeyDef& key) { return !(key.width > 0.0F && key.depth > 0.0F); })) {
+						problems.add(describe(node) + ": a <fall>'s 'length' and its keys' 'width' and 'depth' are above 0");
+					}
+					style.fall = std::move(fall);
 				}
 				if (hair.style(style.name) != nullptr) {
 					problems.add(describe(node) + " is named twice");
@@ -919,6 +963,53 @@ namespace assets {
 			if (hair.styles.empty()) {
 				problems.add("<Hair> has at least one <style>");
 			}
+			if (!hair.styles.empty() && std::ranges::none_of(hair.styles, [](const HairStyleDef& style) { return style.weight > 0.0F; })) {
+				problems.add("<Hair> has a <style> whose 'weight' is above 0, or nobody could be rolled one");
+			}
+
+			const pugi::xml_node beards = root.child("beards");
+			if (!beards) {
+				problems.add("<Hair> has a <beards>");
+				return hair;
+			}
+			checkAttributes(beards, {"chance", "fullShare"}, problems);
+			checkChildren(beards, {"stubble", "full"}, problems);
+			hair.beards.chance = number(beards, "chance", std::nullopt, problems);
+			hair.beards.fullShare = number(beards, "fullShare", std::nullopt, problems);
+			if (hair.beards.chance < 0.0F || hair.beards.chance > 1.0F || hair.beards.fullShare < 0.0F || hair.beards.fullShare > 1.0F) {
+				problems.add("<beards>: 'chance' and 'fullShare' are shares, 0 to 1");
+			}
+			const auto readBeard = [&](const char* element, BeardDef& beard) {
+				const pugi::xml_node node = beards.child(element);
+				if (!node) {
+					problems.add(std::string("<beards> has a <") + element + ">");
+					return;
+				}
+				checkAttributes(node, {"halfWidth", "top", "dip", "drop", "taper", "hairShare", "lod"}, problems);
+				checkChildren(node, {"mass"}, problems);
+				beard.halfWidth = number(node, "halfWidth", std::nullopt, problems);
+				beard.top = number(node, "top", std::nullopt, problems);
+				beard.dip = number(node, "dip", 0.0F, problems);
+				beard.drop = number(node, "drop", std::nullopt, problems);
+				beard.taper = number(node, "taper", 0.0F, problems);
+				beard.hairShare = number(node, "hairShare", 1.0F, problems);
+				beard.lod = lodTag(node, "lod", problems);
+				if (!(beard.halfWidth > 0.0F && beard.halfWidth <= 120.0F) || !(beard.drop > 0.0F)) {
+					problems.add(describe(node) + ": 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0");
+				}
+				if (beard.taper < 0.0F || beard.taper >= 1.0F || beard.hairShare < 0.0F || beard.hairShare > 1.0F) {
+					problems.add(describe(node) + ": 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1");
+				}
+				for (const pugi::xml_node massNode : node.children("mass")) {
+					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing.
+					if (massNode.attribute("blend")) {
+						problems.add(describe(node) + ": a beard's <mass> takes no 'blend'");
+					}
+					beard.masses.push_back(readMass(massNode, node));
+				}
+			};
+			readBeard("stubble", hair.beards.stubble);
+			readBeard("full", hair.beards.full);
 			return hair;
 		}
 

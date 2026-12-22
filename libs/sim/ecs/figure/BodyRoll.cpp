@@ -34,10 +34,36 @@ namespace ecs {
 		}
 		body.skin = static_cast<uint8_t>(drawIndex(rng, rules.skins.size()));
 		body.hairColor = static_cast<uint8_t>(drawIndex(rng, rules.hairColors.size()));
-		const auto style = std::ranges::find(figure.hair.styles, rules.base.hairStyle, &assets::HairStyleDef::name);
-		body.hairStyle = static_cast<uint8_t>(style == figure.hair.styles.end() ? 0 : style - figure.hair.styles.begin());
+		body.hairStyle = rules.base.hairStyle;
 		body.beard = assets::Beard::None;
 		return body;
+	}
+
+	void rollHair(const assets::FigureDef& figure, Body& body, std::mt19937& rng) {
+		const std::vector<assets::HairStyleDef>& styles = figure.hair.styles;
+		double									 total = 0.0;
+		for (const assets::HairStyleDef& style : styles) {
+			total += static_cast<double>(style.weight);
+		}
+		double left = drawUnit(rng) * total;
+		const assets::HairStyleDef* rolled = nullptr;
+		for (const assets::HairStyleDef& style : styles) {
+			left -= static_cast<double>(style.weight);
+			// The last style that weighs anything takes what rounding leaves.
+			if (style.weight > 0.0F) {
+				rolled = &style;
+			}
+			if (left < 0.0) {
+				break;
+			}
+		}
+		// The loader refuses a hair file whose styles all weigh nothing.
+		if (rolled != nullptr) {
+			body.hairStyle = rolled->name;
+		}
+		const bool bearded = drawUnit(rng) < static_cast<double>(figure.hair.beards.chance);
+		const bool full = drawUnit(rng) < static_cast<double>(figure.hair.beards.fullShare);
+		body.beard = !bearded || rolled == nullptr || !rolled->beard ? assets::Beard::None : full ? assets::Beard::Full : assets::Beard::Stubble;
 	}
 
 	assets::BodyParameters bodyParameters(const Body& body, const assets::FigureDef& figure) {
@@ -51,7 +77,7 @@ namespace ecs {
 			.chest = body.chest,
 			.head = body.head,
 			.skin = entryAt(figure.body.skins, body.skin),
-			.hairStyle = entryAt(figure.hair.styles, body.hairStyle).name,
+			.hairStyle = body.hairStyle,
 			.hairColor = entryAt(figure.body.hairColors, body.hairColor),
 			.beard = body.beard,
 		};

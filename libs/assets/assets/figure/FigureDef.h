@@ -105,6 +105,8 @@ namespace assets {
 	};
 
 	enum class Beard : uint8_t { None, Stubble, Full };
+	/// As a body file, the dev API, and the colonists view write a beard, in the enum's order.
+	inline constexpr std::array<std::string_view, 3> kBeardNames = {"none", "stubble", "full"};
 
 	/// The numbers that describe one person (section 4.3).
 	struct BodyParameters {
@@ -349,15 +351,39 @@ namespace assets {
 		float	  reach = 1.0F;
 		glm::vec3 radii{0.0F}; ///< across, front, up, before the body's head scale
 		float	  lod = 0.0F;
+		bool	  blend = false; ///< it runs into the hair on the skull: no rim where it lies over the head
 	};
 
-	enum class HairMarks : uint8_t { None, Radial };
+	/// The strand lines drawn on a cover: toward the crown from all round, from a side parting, from a centre
+	/// parting, or round a whorl at the back.
+	enum class HairMarks : uint8_t { None, Radial, Side, Centre, Whorl };
+	/// As <marks kind> writes them, in the enum's order after None.
+	inline constexpr std::array<std::string_view, 4> kHairMarkNames = {"radial", "side", "centre", "whorl"};
+
+	/// One cross-section of a fall: half-width and half-depth before the body's head scale.
+	struct HairFallKeyDef {
+		float at = 0.0F;
+		float width = 0.0F;
+		float depth = 0.0F;
+	};
+
+	/// Hair hanging down the back from the skull: a loft that ends `length` below the head joint, on the back.
+	struct HairFallDef {
+		float						length = 0.0F;
+		float						lod = 0.0F;
+		std::vector<HairFallKeyDef> keys;
+	};
 
 	struct HairStyleDef {
 		std::string				 name;
 		std::string				 label;
 		std::optional<size_t>	 edge; ///< <cover edge>, into the hair's edges; none paints no cover
 		float					 coverLod = 0.0F;
+		float					 coverHairShare = 1.0F; ///< <cover skinTint>: the cover is the skin mixed this far toward the hair
+		float					 partDrop = 0.0F; ///< <cover partDrop>: degrees the edge is lower on the head's left and higher on its right
+		float					 weight = 1.0F; ///< among the styles a body is rolled from; 0 is never rolled
+		bool					 beard = true; ///< a rolled body with this style may have a beard
+		std::optional<HairFallDef> fall;
 		bool					 shadow = false; ///< <shadow>: the cover's shadow on the forehead
 		float					 shadowLod = 0.0F;
 		bool					 edgeLine = false; ///< <edgeLine>: the dark line along the cover's edge
@@ -370,9 +396,31 @@ namespace assets {
 		std::vector<HairMassDef> masses;
 	};
 
+	/// A beard's shape on the face: a band from `top` at the cheeks down by `drop` at the chin, `halfWidth` of bearing
+	/// either side, in the skin mixed `hairShare` toward the hair.
+	struct BeardDef {
+		float					 halfWidth = 0.0F;
+		float					 top = 0.0F;
+		float					 dip = 0.0F;   ///< how far the upper edge drops at the middle, under the mouth
+		float					 drop = 0.0F;
+		float					 taper = 0.0F; ///< how much narrower it is at the chin, as a share
+		float					 hairShare = 1.0F;
+		float					 lod = 0.0F;
+		std::vector<HairMassDef> masses; ///< hung under the chin, drawn behind the head
+	};
+
+	/// <beards>: how often a rolled body has one, and the two a body can have.
+	struct BeardsDef {
+		float	 chance = 0.0F;	   ///< of a beard, for a style that allows one
+		float	 fullShare = 0.0F; ///< of the bearded, those with a full beard; the rest have stubble
+		BeardDef stubble;
+		BeardDef full;
+	};
+
 	struct HairDef {
 		std::vector<HairEdgeDef>  edges;
 		std::vector<HairStyleDef> styles;
+		BeardsDef				  beards;
 
 		[[nodiscard]] const HairStyleDef* style(std::string_view name) const {
 			for (const HairStyleDef& candidate : styles) {

@@ -19,6 +19,26 @@ namespace assets {
 		constexpr float kBaldEdge = 89.5F;
 		// A helmet's ridge comes over the crown and down the back of the head in steps of this many degrees.
 		constexpr float kRidgeStep = 15.0F;
+		// A beard is painted in this many columns round the jaw, each this many quads from its upper edge to its lower.
+		constexpr int kBeardColumns = 20;
+		constexpr int kBeardRows = 4;
+		// The mouth's colour on a full beard darker than this (luminance): the face's own would not show on it.
+		constexpr float		   kDarkBeard = 115.0F;
+		constexpr cedar::Color kMouthOnDarkBeard{0.788F, 0.541F, 0.471F, 1.0F};
+		// Hair marks: a strand runs from this share of the way to its end to that share, in this many steps.
+		constexpr float kWhorlStrandTo = 0.4F;
+		constexpr float kStrandFrom = 0.12F;
+		constexpr float kStrandTo = 0.62F;
+		constexpr int	kStrandSteps = 6;
+		constexpr float kMarkWidth = 0.006F;
+		// A fall leaves the skull this far behind the head's centre, and under a helmet this far behind and below it,
+		// in head scales; it ends this far off the back, past this share of the back's depth.
+		constexpr float kFallBehind = 0.07F;
+		constexpr float kFallBehindHelmet = 0.10F;
+		constexpr float kFallBelowHelmet = 0.085F;
+		constexpr float kFallBackShare = 0.72F;
+		constexpr float kFallOffBack = 0.03F;
+		constexpr float kFallHeadScaleDrop = 0.1F;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -135,11 +155,16 @@ namespace assets {
 		// The fringe: an edge across the forehead is raised clear of the brows while he faces the viewer, and lowered
 		// from behind, where a ball-shaped head would show forehead over the crown.
 		const auto edgeAt = [&](float bearing) {
-			const float low = helmet != nullptr										? edgeLow(*helmet->edge, bearing)
-							  : style != nullptr && style->edge.has_value() ? edgeLow(args.figure.hair.edges[*style->edge], bearing)
-																			: 90.0F;
+			float low = helmet != nullptr									  ? edgeLow(*helmet->edge, bearing)
+						: style != nullptr && style->edge.has_value() ? edgeLow(args.figure.hair.edges[*style->edge], bearing)
+																	  : 90.0F;
 			if (low >= kBaldEdge) {
 				return low;
+			}
+			if (helmet == nullptr && style->partDrop != 0.0F) {
+				// A parting: the edge sits lower on the left of the face and higher on the right.
+				const float side = std::remainder(bearing, 360.0F);
+				low -= style->partDrop * std::sin(glm::radians(std::clamp(side, -90.0F, 90.0F))) * (1.0F - smoothStep(60.0F, 100.0F, std::abs(side)));
 			}
 			const float front = 1.0F - smoothStep(35.0F, 80.0F, foldBearing(bearing));
 			return std::lerp(std::lerp(low, std::max(low, face.fringe), args.strength * front), std::min(low, 26.0F), args.away * front);
@@ -148,6 +173,39 @@ namespace assets {
 		if (face.draws(FaceFeature::Blush, args.pixelsPerMeter) && args.expression.blush > 0.0F) {
 			for (const float side : {1.0F, -1.0F}) {
 				fill(ring(side * 40.0F, -15.0F, 9.5F, 6.5F, 14), mixed(skin, face.blushColor, dark ? 0.55F : 0.9F), args.expression.blush);
+			}
+		}
+
+		const BeardDef* beard = person.beard == Beard::Full		 ? &args.figure.hair.beards.full
+								: person.beard == Beard::Stubble ? &args.figure.hair.beards.stubble
+																 : nullptr;
+		if (beard != nullptr && !draws(beard->lod)) {
+			beard = nullptr;
+		}
+		const cedar::Color beardColor = beard != nullptr ? mixed(skin, hair, beard->hairShare) : skin;
+		if (beard != nullptr) {
+			// Columns round the jaw from one cheek to the other, as the cover's are round the skull: a quad is drawn by
+			// where its own middle faces, so the band holds at any turn.
+			HeadPaint& band = head.paint.emplace_back();
+			band.kind = HeadPaintKind::Quads;
+			band.color = beardColor;
+			std::vector<glm::vec2> upper;
+			std::vector<glm::vec2> lower;
+			for (int column = 0; column <= kBeardColumns; ++column) {
+				const float angle = std::numbers::pi_v<float> * (1.0F + static_cast<float>(column) / static_cast<float>(kBeardColumns));
+				const float bearing = beard->halfWidth * std::cos(angle) * (1.0F + beard->taper * std::sin(angle));
+				const float across = bearing / beard->halfWidth;
+				upper.emplace_back(bearing, beard->top - beard->dip * (1.0F - across * across));
+				lower.emplace_back(bearing, std::min(upper.back().y, beard->top + beard->drop * std::sin(angle)));
+			}
+			const auto cell = [&](int column, int row) {
+				const float share = static_cast<float>(row) / static_cast<float>(kBeardRows);
+				return at(upper[column].x, std::lerp(upper[column].y, lower[column].y, share));
+			};
+			for (int column = 0; column < kBeardColumns; ++column) {
+				for (int row = 0; row < kBeardRows; ++row) {
+					band.directions.insert(band.directions.end(), {cell(column, row), cell(column + 1, row), cell(column + 1, row + 1), cell(column, row + 1)});
+				}
 			}
 		}
 
@@ -207,7 +265,8 @@ namespace assets {
 		}
 
 		if (face.draws(FaceFeature::Mouth, args.pixelsPerMeter)) {
-			const cedar::Color mouthColor = dark ? cedar::Color{0.2F, 0.07F, 0.059F, 1.0F} : face.mouthColor;
+			const bool		   onDarkBeard = beard != nullptr && person.beard == Beard::Full && luminance(beardColor) < kDarkBeard;
+			const cedar::Color mouthColor = onDarkBeard ? kMouthOnDarkBeard : dark ? cedar::Color{0.2F, 0.07F, 0.059F, 1.0F} : face.mouthColor;
 			const float		   widen = 1.0F + (features - 1.0F) * 0.4F;
 			if (args.expression.mouth == MouthShape::Smile) {
 				std::vector<glm::vec3> smile;
@@ -247,7 +306,7 @@ namespace assets {
 			}
 			HeadPaint cover;
 			cover.kind = HeadPaintKind::Quads;
-			cover.color = helmet != nullptr ? helmet->color : hair;
+			cover.color = helmet != nullptr ? helmet->color : mixed(skin, hair, style->coverHairShare);
 			const auto toward = [&](glm::vec3 bottom, int row) {
 				return glm::normalize(glm::mix(bottom, pole, static_cast<float>(row) / static_cast<float>(args.coverRows)));
 			};
@@ -300,15 +359,62 @@ namespace assets {
 				}
 				line(std::move(edge), hairDark, 0.007F);
 			}
-			if (hairCover && style->marks == HairMarks::Radial && draws(style->marksLod)) {
-				const glm::vec3 centre = headDirection(180.0F, 70.0F);
-				for (float bearing = -150.0F; bearing <= 180.0F; bearing += 30.0F) {
-					const glm::vec3		   from = at(bearing, edgeAt(bearing));
-					std::vector<glm::vec3> strand;
-					for (int step = 0; step <= 6; ++step) {
-						strand.push_back(glm::normalize(glm::mix(from, centre, std::lerp(0.12F, 0.62F, static_cast<float>(step) / 6.0F))));
+			if (hairCover && style->marks != HairMarks::None && draws(style->marksLod)) {
+				// A strand from the edge part of the way toward a point of the head.
+				const auto strand = [&](float bearing, glm::vec3 toward, float from = kStrandFrom, float to = kStrandTo) {
+					const glm::vec3		   start = at(bearing, edgeAt(bearing));
+					std::vector<glm::vec3> points;
+					for (int step = 0; step <= kStrandSteps; ++step) {
+						points.push_back(glm::normalize(glm::mix(start, toward, std::lerp(from, to, static_cast<float>(step) / static_cast<float>(kStrandSteps)))));
 					}
-					line(std::move(strand), hairDark, 0.006F);
+					line(std::move(points), hairDark, kMarkWidth);
+				};
+				switch (style->marks) {
+					case HairMarks::None:
+						break;
+					case HairMarks::Radial:
+						for (float bearing = -150.0F; bearing <= 180.0F; bearing += 30.0F) {
+							strand(bearing, headDirection(180.0F, 70.0F));
+						}
+						break;
+					case HairMarks::Side:
+						// The parting, whole, and the hair combed away from it on the other side.
+						strand(30.0F, headDirection(140.0F, 62.0F), 0.0F, 1.0F);
+						strand(-45.0F, headDirection(-120.0F, 50.0F));
+						strand(-10.0F, headDirection(-120.0F, 50.0F));
+						break;
+					case HairMarks::Centre: {
+						std::vector<glm::vec3> parting;
+						const glm::vec3		   brow = at(0.0F, edgeAt(0.0F));
+						for (int step = 0; step <= 4; ++step) {
+							parting.push_back(glm::normalize(glm::mix(brow, pole, static_cast<float>(step) / 4.0F)));
+						}
+						for (float elevation = 90.0F - kRidgeStep; elevation > 5.0F; elevation -= kRidgeStep) {
+							parting.push_back(headDirection(180.0F, elevation));
+						}
+						parting.push_back(headDirection(180.0F, 5.0F));
+						line(std::move(parting), hairDark, kMarkWidth);
+						strand(-60.0F, headDirection(180.0F, 60.0F));
+						strand(60.0F, headDirection(180.0F, 60.0F));
+						break;
+					}
+					case HairMarks::Whorl: {
+						const glm::vec3		   centre = headDirection(180.0F, 66.0F);
+						const glm::vec3		   first = glm::normalize(glm::cross(centre, glm::vec3{1.0F, 0.0F, 0.0F}));
+						const glm::vec3		   second = glm::cross(centre, first);
+						std::vector<glm::vec3> spiral;
+						for (int step = 0; step <= 18; ++step) {
+							const float share = static_cast<float>(step) / 18.0F;
+							const float angle = 3.0F * std::numbers::pi_v<float> * share;
+							const float reach = std::lerp(0.05F, 0.25F, share);
+							spiral.push_back(glm::normalize(centre + first * (reach * std::cos(angle)) + second * (reach * std::sin(angle))));
+						}
+						line(std::move(spiral), hairDark, kMarkWidth);
+						for (const float bearing : {-28.0F, 4.0F, 30.0F}) {
+							strand(bearing, centre, kStrandFrom, kWhorlStrandTo);
+						}
+						break;
+					}
 				}
 			}
 			if (hairCover && style->shine && draws(style->shineLod)) {
@@ -360,11 +466,49 @@ namespace assets {
 						.showFrom = 0.0F,
 						.rimmed = true,
 						.flat = false,
+						.hair = true,
+						.blend = mass.blend && helmet == nullptr,
+					});
+				}
+			}
+		}
+		if (beard != nullptr) {
+			for (const HairMassDef& mass : beard->masses) {
+				if (draws(mass.lod)) {
+					head.lumps.push_back({
+						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
+						.radii = mass.radii * headScale,
+						.color = beardColor,
+						.showFrom = 0.0F,
+						.rimmed = true,
+						.flat = false,
+						.behind = true,
 					});
 				}
 			}
 		}
 		return head;
+	}
+
+	std::optional<HairFall> hairFall(const HairFallArgs& args) {
+		const HairStyleDef* style = args.figure.hair.style(args.body.parameters.hairStyle);
+		if (style == nullptr || !style->fall.has_value() || !drawnAt(style->fall->lod, args.pixelsPerMeter)) {
+			return std::nullopt;
+		}
+		const HairFallDef& def = *style->fall;
+		const float		   headScale = args.body.headScale;
+		const glm::vec3	   head = args.pose.joints[kHeadJoint];
+		const glm::vec3	   neck = args.pose.joints[kSpineTopJoint];
+		HairFall		   fall;
+		fall.start = args.helmeted ? head - args.pose.headAxes[1] * (kFallBehindHelmet * headScale) - args.pose.headAxes[2] * (kFallBelowHelmet * headScale)
+								   : head - args.pose.headAxes[1] * (kFallBehind * headScale);
+		fall.end = neck + args.pose.up * (glm::distance(head, neck) - def.length - kFallHeadScaleDrop * (headScale - 1.0F)) -
+				   args.pose.front * (kFallBackShare * args.body.value("backDepth") + args.wornOnBack + kFallOffBack);
+		for (const HairFallKeyDef& key : def.keys) {
+			fall.keys.push_back({.at = key.at, .width = key.width * headScale, .depth = key.depth * headScale});
+		}
+		fall.color = args.body.parameters.hairColor;
+		return fall;
 	}
 
 } // namespace assets
