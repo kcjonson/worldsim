@@ -217,6 +217,18 @@ namespace ecs::test {
 		EXPECT_TRUE(ColonyGoalWork(world, claims).hasWork(*GoalTaskRegistry::Get().getGoal(root)));
 	}
 
+	TEST_F(ColonyGoalWorkTest, AStockingCutThatWaitsOnAToolHasWorkWithoutAnOffer) {
+		auto&		   registry = GoalTaskRegistry::Get();
+		const uint64_t root =
+			stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 10});
+		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
+		EXPECT_FALSE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(cut)));
+
+		registry.updateGoal(cut, [](GoalTask& goal) { goal.missingTool = "Axe"; });
+		EXPECT_TRUE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(cut)));
+		EXPECT_FALSE(ColonyGoalWork(world, claims).hasWork(*registry.getGoal(root))) << "nothing to haul";
+	}
+
 	// A storage container's room is no shortfall: a storage container with no maximum would read "needs 1987".
 	TEST_F(ColonyGoalWorkTest, AStorageHaulReportsNoNeed) {
 		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial});

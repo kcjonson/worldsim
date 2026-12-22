@@ -2,7 +2,7 @@
 
 // Shared helpers for the goal-generating systems (CraftingGoalSystem, StorageGoalSystem,
 // ConstructionSystem). Each was duplicated across two systems; this is the single home so
-// "does any colonist know a source" and "does the colony know this storage container" have one definition.
+// "whose memories are the colony's" and "does the colony know this storage container" have one definition.
 
 #include "../ColonyMembership.h"
 #include "../World.h"
@@ -88,23 +88,5 @@ namespace ecs {
 		uint64_t			m_pass = 1;
 		std::vector<Answer> m_answers;
 	};
-
-	/// Does any colonist remember a harvestable whose yield is this item (e.g. a tree for Wood)?
-	/// Colony "availability" = the union of colonist memories (no god-view). A goal created from
-	/// this is still only fulfilled by a colonist that actually remembers the source.
-	[[nodiscard]] inline bool colonyKnowsHarvestableSource(World* world, const assets::AssetRegistry& reg, uint32_t yieldDefNameId) {
-		const auto harvestable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Harvestable));
-		for (auto [colonist, memory, member] : colonyMemories(*world)) {
-			(void)colonist;
-			for (uint32_t source : reg.harvestablesYielding(yieldDefNameId)) {
-				for (const PlaceKey& key : memory.worldEntitiesOfDef(source)) {
-					if ((memory.getWorldEntity(key)->capabilityMask & harvestable) != 0) {
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
 
 } // namespace ecs

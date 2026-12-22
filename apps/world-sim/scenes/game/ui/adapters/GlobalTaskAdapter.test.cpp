@@ -169,6 +169,22 @@ namespace world_sim::adapters {
 		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
 	}
 
+	// No colonist was offered the cut, so the row is there only to say what it waits on; no colonist's own tab lists it.
+	TEST_F(GlobalTaskAdapterTest, AStockingCutNobodyHoldsTheToolForReadsBlocked) {
+		ecs::GoalTask goal;
+		goal.type = ecs::GoalType::Harvest;
+		goal.owner = ecs::GoalOwner::StorageGoalSystem;
+		goal.missingTool = "Axe";
+		ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+
+		const auto rows = panel();
+		ASSERT_EQ(rows.size(), 1U);
+		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
+		EXPECT_EQ(rows[0].statusDetail, "Axe");
+		EXPECT_TRUE(rows[0].isBlocked);
+		EXPECT_FALSE(rows[0].isUnassigned);
+	}
+
 	namespace {
 		GlobalTaskDisplayData row(uint64_t id, uint8_t priority, float distance) {
 			GlobalTaskDisplayData data;

@@ -54,7 +54,7 @@ namespace ecs {
 		/// Whether a goal has anything to do now. A storage umbrella stays while its storage container has rules, full
 		/// or not, and a stocking cut until its goal system retires it, so either has work only while some
 		/// colonist is offered work toward it or works it: a storage container that wants wood when no loose wood is known
-		/// has none.
+		/// has none. A stocking cut that waits on a tool counts as work, so the player sees why nobody takes it.
 		/// Every other goal exists only while it has work: its goal system retires it.
 		[[nodiscard]] bool hasWork(const GoalTask& goal) const;
 

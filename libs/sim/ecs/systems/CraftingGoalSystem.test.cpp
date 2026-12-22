@@ -1002,8 +1002,6 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 
 	// The only colony source for Wood disappears (tree felled / forgotten).
 	world->getComponent<Memory>(colonist)->clear();
-	ASSERT_FALSE(colonyKnowsHarvestableSource(world.get(), assetReg, assetReg.getDefNameId("Wood")))
-	    << "no colony-known Wood source remains";
 
 	runUpdates(60); // reconcile pass sees the vanished source
 
@@ -1012,6 +1010,62 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 
 	runUpdates(120);
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
+}
+
+// A cut nobody who knows a source holds the tool for stays open and Available, so decisions read it as they would any
+// other, and carries the tool it waits on for the Tasks list; the next poll after someone takes the tool up clears it.
+TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForNamesTheTool) {
+	registerWoodAndTree();
+	auto&					assetReg = assets::AssetRegistry::Get();
+	assets::AssetDefinition axeTree;
+	axeTree.defName = "TestAxeTree";
+	axeTree.capabilities.harvestable = assets::HarvestableCapability{};
+	axeTree.capabilities.harvestable->yieldDefName = "Wood";
+	axeTree.capabilities.harvestable->requiredToolType = "Axe";
+	assetReg.registerTestDefinition(std::move(axeTree));
+	assets::AssetDefinition axe;
+	axe.defName = "TestAxe";
+	axe.toolType = "Axe";
+	axe.category = assets::ItemCategory::Tool;
+	axe.itemProperties = assets::ItemProperties{};
+	assetReg.registerTestDefinition(std::move(axe));
+	assets::RecipeDef woodRecipe;
+	woodRecipe.defName = "WoodRecipe";
+	woodRecipe.workAmount = 100.0F;
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
+
+	const auto member = [&] {
+		const auto human = world->createEntity();
+		joinColony(*world, human);
+		world->addComponent<Memory>(human);
+		world->addComponent<Inventory>(human, Inventory::createForColonist());
+		return human;
+	};
+	const auto	   knowsTree = member();
+	const auto	   holdsAxe = member();
+	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
+	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
+	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
+
+	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
+	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
+	const auto expectBothCutsWaitOn = [&](const std::string& tool, const char* why) {
+		runUpdates(60);
+		const auto cuts = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest);
+		EXPECT_EQ(cuts.size(), 2U) << "the storage container's and the station's: " << why;
+		for (const GoalTask* cut : cuts) {
+			EXPECT_EQ(cut->missingTool, tool) << why;
+			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
+		}
+	};
+	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
+
+	world->getComponent<Inventory>(knowsTree)->addItem("TestAxe", 1);
+	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
+
+	world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1);
+	expectBothCutsWaitOn("Axe", "he put it down");
 }
 
 // =============================================================================

@@ -29,6 +29,8 @@ namespace world_sim {
 		constexpr const char* kStorageContainer = "Test_DialogStorageContainer";
 		constexpr const char* kAxe = "Test_DialogAxe";
 		constexpr const char* kToolShelf = "Test_DialogToolShelf";
+		constexpr const char* kWood = "Test_DialogWood";
+		constexpr const char* kTree = "Test_DialogTree";
 
 		class StorageConfigDialogModelTest : public ::testing::Test {
 		  protected:
@@ -57,10 +59,11 @@ namespace world_sim {
 				world.addComponent<ecs::Inventory>(container, std::move(inventory));
 				world.addComponent<ecs::StorageConfiguration>(container, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
 
-				const ecs::EntityID colonist = world.createEntity();
+				colonist = world.createEntity();
 				ecs::Memory			memory;
 				memory.rememberWorldEntity(ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}), registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
+				world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
 				ecs::joinColony(world, colonist);
 
 				model.setContainer(container, kStorageContainer);
@@ -84,6 +87,7 @@ namespace world_sim {
 
 			ecs::World				 world;
 			ecs::EntityID			 container = ecs::kInvalidEntity;
+			ecs::EntityID			 colonist = ecs::kInvalidEntity;
 			StorageConfigDialogModel model;
 		};
 
@@ -133,6 +137,63 @@ namespace world_sim {
 			EXPECT_EQ(config.getRuleCount(), 2U) << "the item's own rule and one for its category";
 			ASSERT_EQ(model.refresh(world, assets::AssetRegistry::Get()), StorageConfigDialogModel::UpdateType::Rules);
 			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+		}
+
+		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it holds an axe.
+		TEST_F(StorageConfigDialogModelTest, AWoodMinimumWithNoAxeInTheColonyIsBlockedOnTheTool) {
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition wood;
+			wood.defName = kWood;
+			wood.label = "Wood";
+			wood.category = assets::ItemCategory::RawMaterial;
+			wood.capabilities.carryable = assets::CarryableCapability{1};
+			wood.itemProperties = assets::ItemProperties{};
+			registry.registerTestDefinition(std::move(wood));
+			assets::AssetDefinition tree;
+			tree.defName = kTree;
+			tree.capabilities.harvestable = assets::HarvestableCapability{};
+			tree.capabilities.harvestable->yieldDefName = kWood;
+			tree.capabilities.harvestable->requiredToolType = "Axe";
+			registry.registerTestDefinition(std::move(tree));
+			assets::AssetDefinition axe;
+			axe.defName = kAxe;
+			axe.category = assets::ItemCategory::Tool;
+			axe.toolType = "Axe";
+			axe.itemProperties = assets::ItemProperties{};
+			registry.registerTestDefinition(std::move(axe));
+
+			const auto refresh = [&] { return model.refresh(world, registry); };
+			const auto sourceLine = [&] {
+				return model.rulesForSelectedItem().size() == 1U ? sourceLineText(model.rulesForSelectedItem().front().source) : std::string{};
+			};
+			while (refresh() != StorageConfigDialogModel::UpdateType::None) {
+			}
+			model.selectItem(kWood);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+			EXPECT_TRUE(model.newlyUnobtainableItems().front().missingTool.empty());
+
+			const uint32_t treeId = registry.getDefNameId(kTree);
+			world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+				ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}), treeId, registry.getCapabilityMask(treeId)
+			);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules) << "an open dialog follows it";
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U) << "another reason, another toast";
+			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Wood: Axe");
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
+
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::None);
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty()) << "one toast for one reason";
+
+			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_EQ(sourceLine(), "Source known [OK]");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
 		}
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the

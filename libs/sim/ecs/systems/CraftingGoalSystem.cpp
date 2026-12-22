@@ -1,5 +1,6 @@
 #include "CraftingGoalSystem.h"
 
+#include "ColonyHarvest.h"
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
@@ -15,7 +16,9 @@
 #include <assets/RecipeRegistry.h>
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -88,6 +91,9 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
+		// What the colony can cut, worked out at the first station with an input to provision.
+		std::optional<ColonyHarvest> harvest;
+
 		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
 			const world::WorldPoint position = location.point;
 			if (!isWorkingStation(*world, entity)) {
@@ -150,8 +156,12 @@ namespace ecs {
 				const bool needed = goalRegistry.remainingNeed(*world, craftId, inputId, NeedBasis::Stock) > 0;
 				allStaged = allStaged && !needed;
 				const bool stockKnown = needed && colonyKnowsStock(world, inputId);
-				const bool harvestKnown = needed && colonyKnowsHarvestableSource(world, assetRegistry, inputId);
-				const auto keep = [&](GoalType type, bool wanted, GoalStatus own) {
+				if (needed && !harvest.has_value()) {
+					harvest = collectColonyHarvest(*world, assetRegistry);
+				}
+				const bool		  harvestKnown = needed && harvest->knows(inputId);
+				const std::string missingTool = harvestKnown ? harvest->missingToolFor(inputId) : std::string{};
+				const auto keep = [&](GoalType type, bool wanted, GoalStatus own, const std::string& tool) {
 					const GoalStatus status = statusOf(own);
 					const GoalTask* child = nullptr;
 					for (const auto* candidate : goalRegistry.getChildGoals(craftId)) {
@@ -164,13 +174,18 @@ namespace ecs {
 							goalRegistry.removeGoal(child->id);
 						}
 					} else if (child != nullptr) {
-						goalRegistry.updateGoal(child->id, [status](GoalTask& goal) { goal.status = status; });
+						goalRegistry.updateGoal(child->id, [&](GoalTask& goal) {
+							goal.status = status;
+							goal.missingTool = tool;
+						});
 					} else {
-						goalRegistry.createGoal(provisioningChild(type, *goalRegistry.getGoal(craftId), inputId, status));
+						GoalTask created = provisioningChild(type, *goalRegistry.getGoal(craftId), inputId, status);
+						created.missingTool = tool;
+						goalRegistry.createGoal(std::move(created));
 					}
 				};
-				keep(GoalType::Haul, needed && (stockKnown || !harvestKnown), stockKnown ? GoalStatus::Available : GoalStatus::NoSource);
-				keep(GoalType::Harvest, harvestKnown, GoalStatus::Available);
+				keep(GoalType::Haul, needed && (stockKnown || !harvestKnown), stockKnown ? GoalStatus::Available : GoalStatus::NoSource, {});
+				keep(GoalType::Harvest, harvestKnown, GoalStatus::Available, missingTool);
 			}
 
 			const GoalStatus craftStatus = statusOf(allStaged ? GoalStatus::Available : GoalStatus::Blocked);

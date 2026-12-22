@@ -1,7 +1,5 @@
 #include "StorageConfigDialogModel.h"
 
-#include "scenes/game/ui/adapters/CraftingAdapter.h"
-
 #include <assets/AssetRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
@@ -10,6 +8,7 @@
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace world_sim {
 
@@ -21,6 +20,13 @@ namespace {
 	}
 
 } // namespace
+
+std::string sourceLineText(const ItemSource& source) {
+	if (source.known) {
+		return "Source known [OK]";
+	}
+	return source.missingTool.empty() ? "No known source [X]" : "Needs a tool [no " + source.missingTool + "]";
+}
 
 void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 											const std::string& containerDefName) {
@@ -45,9 +51,9 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	containerCategories.clear();
 
 	// Reset known-source / toast de-dup state for the new container
-	toastedUnknownSourceItems.clear();
-	newlyUnknownItems.clear();
-	knownSourceByDefName.clear();
+	toastedMissingTools.clear();
+	newlyUnobtainable.clear();
+	sourceByDefName.clear();
 
 	// Reset change detection
 	prevRuleCount = 0;
@@ -64,9 +70,9 @@ void StorageConfigDialogModel::clear() {
 	groups.clear();
 	items.clear();
 	containerCategories.clear();
-	toastedUnknownSourceItems.clear();
-	newlyUnknownItems.clear();
-	knownSourceByDefName.clear();
+	toastedMissingTools.clear();
+	newlyUnobtainable.clear();
+	sourceByDefName.clear();
 }
 
 StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
@@ -89,6 +95,7 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 	extractAvailableItems(registry);
 	updateInventoryCounts(world);
 	updateKnownSources(world);
+	const std::vector<DisplayRule> previousRules = selectedItemRules;
 	updateSelectedItemRules(world);
 
 	// If we just became valid, it's a full update
@@ -103,6 +110,12 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 			prevRuleCount = config->getRuleCount();
 			return UpdateType::Rules;
 		}
+	}
+
+	// What the colony can source moves while the dialog is open (a tool picked up, a tree seen), and the
+	// selected item's rules say so.
+	if (selectedItemRules != previousRules) {
+		return UpdateType::Rules;
 	}
 
 	// Check for inventory changes
@@ -338,13 +351,13 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 }
 
 void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
-	knownSourceByDefName.clear();
-	newlyUnknownItems.clear();
+	sourceByDefName.clear();
+	newlyUnobtainable.clear();
 
 	const auto* config = world.getComponent<ecs::StorageConfiguration>(currentContainerId);
 	if (config == nullptr) {
 		// No rules => nothing configured can be unknown; drop any stale toast state.
-		toastedUnknownSourceItems.clear();
+		toastedMissingTools.clear();
 		return;
 	}
 
@@ -353,7 +366,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	std::unordered_set<std::string> configuredSpecificItems;
 
 	// One memory walk and one storage container memo serve every item this refresh asks about.
-	std::optional<std::unordered_set<uint32_t>> memorySources;
+	std::optional<ObtainableMaterials> memorySources;
 	storageKnowledge.invalidate();
 
 	for (const auto& rule : config->rules) {
@@ -361,7 +374,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			continue; // a wildcard names no single item to source
 		}
 		configuredSpecificItems.insert(rule.defName);
-		if (knownSourceByDefName.find(rule.defName) != knownSourceByDefName.end()) {
+		if (sourceByDefName.contains(rule.defName)) {
 			continue; // already evaluated this item this frame
 		}
 
@@ -369,26 +382,22 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			memorySources = collectMemorySources(world);
 		}
 		const bool known = isStorageSourceKnown(world, *memorySources, storageKnowledge, currentContainerId, rule.defName);
-		knownSourceByDefName[rule.defName] = known;
+		const ItemSource source{.known = known, .missingTool = known ? std::string{} : missingToolFor(*memorySources, rule.defName)};
+		sourceByDefName.emplace(rule.defName, source);
 
 		if (known) {
 			// Recovered (or already had) a source: erasing lets a future loss re-toast once.
-			toastedUnknownSourceItems.erase(rule.defName);
-		} else if (toastedUnknownSourceItems.find(rule.defName) == toastedUnknownSourceItems.end()) {
-			// Newly unknown: flag for the view to toast, and remember we've toasted it.
-			newlyUnknownItems.push_back(rule.defName);
-			toastedUnknownSourceItems.insert(rule.defName);
+			toastedMissingTools.erase(rule.defName);
+		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
+				   toasted == toastedMissingTools.end() || toasted->second != source.missingTool) {
+			// Newly without a source, or for another reason: flag for the view to toast, and remember it.
+			newlyUnobtainable.push_back({.defName = rule.defName, .missingTool = source.missingTool});
+			toastedMissingTools.insert_or_assign(rule.defName, source.missingTool);
 		}
 	}
 
 	// Forget toast state for items no longer configured here.
-	for (auto it = toastedUnknownSourceItems.begin(); it != toastedUnknownSourceItems.end();) {
-		if (configuredSpecificItems.find(*it) == configuredSpecificItems.end()) {
-			it = toastedUnknownSourceItems.erase(it);
-		} else {
-			++it;
-		}
-	}
+	std::erase_if(toastedMissingTools, [&](const auto& toasted) { return !configuredSpecificItems.contains(toasted.first); });
 }
 
 void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) {
@@ -430,11 +439,10 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		display.maxAmount = rule.maxAmount;
 		display.isWildcard = rule.isWildcard();
 		display.category = rule.category;
-		// Specific-item rules carry the known-source flag computed in updateKnownSources(); wildcards
-		// name no single item to source, so they keep the default (true) and render no affordance.
-		if (!display.isWildcard) {
-			auto it = knownSourceByDefName.find(rule.defName);
-			display.knownSource = (it == knownSourceByDefName.end()) || it->second;
+		// Specific-item rules carry the source computed in updateKnownSources(); wildcards name no
+		// single item to source, so they keep the default (known) and render no affordance.
+		if (const auto source = sourceByDefName.find(rule.defName); source != sourceByDefName.end()) {
+			display.source = source->second;
 		}
 
 		// Create display label

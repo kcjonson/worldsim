@@ -7,6 +7,7 @@
 #include <sitka/components/ListRow.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,7 +85,7 @@ namespace world_sim {
 			std::string defName;	   // an item's
 		};
 
-		// One rule: its summary, priority and amounts, and for a specific item whether the colony knows a
+		// One rule: its summary, priority and amounts, and for a specific item whether the colony has a
 		// source, beside a delete.
 		class RuleRow : public sitka::Component {
 		  public:
@@ -105,10 +106,10 @@ namespace world_sim {
 				details.get()->setText(amounts);
 				// A wildcard names no single item to source, so it shows nothing.
 				source.get()->setVisible(!rule.isWildcard);
-				if (!rule.isWildcard && known != rule.knownSource) {
-					known = rule.knownSource;
-					source.get()->setText(known ? "Source known [OK]" : "No known source [X]");
-					source.get()->setStyle(smallPrint(theme, known ? tokens::color::statusOk : tokens::color::statusCrit));
+				if (!rule.isWildcard && shown != rule.source) {
+					shown = rule.source;
+					source.get()->setText(sourceLineText(*shown));
+					source.get()->setStyle(smallPrint(theme, shown->known ? tokens::color::statusOk : tokens::color::statusCrit));
 				}
 				remove.get()->setOnPress(std::move(onRemove));
 			}
@@ -127,7 +128,7 @@ namespace world_sim {
 				});
 				summary = text.addChild<sitka::Text>({.style = body(theme), .wrap = true});
 				details = text.addChild<sitka::Text>({.style = smallPrint(theme, tokens::color::textDim), .wrap = true});
-				source = text.addChild<sitka::Text>({.style = smallPrint(theme, tokens::color::statusCrit), .text = "No known source [X]"});
+				source = text.addChild<sitka::Text>({.style = smallPrint(theme, tokens::color::statusCrit), .wrap = true});
 				remove = addChild<sitka::Button>({.size = {kDeleteSize, kDeleteSize}, .icon = "close", .controlSize = sitka::ControlSize::Sm});
 			}
 
@@ -136,7 +137,7 @@ namespace world_sim {
 			sitka::Ref<sitka::Text>	details;
 			sitka::Ref<sitka::Text>	source;
 			sitka::Ref<sitka::Button> remove;
-			bool				known = false;
+			std::optional<ItemSource> shown;
 		};
 
 		sitka::Ref<sitka::Component> fieldRow(const sitka::Ref<sitka::Component>& parent, const sitka::Theme& theme, const char* label) {
@@ -306,12 +307,15 @@ namespace world_sim {
 		world = &newWorld;
 		const StorageConfigDialogModel::UpdateType change = model.refresh(newWorld, registry);
 
-		// A toast once per (container, item) whose specific-item rule just lost its known source; the
-		// model de-dupes.
+		// A toast once per (container, item) whose specific-item rule just lost its source, or waits on a
+		// tool; the model de-dupes.
 		if (onNotify) {
-			for (const std::string& defName : model.newlyUnknownSourceItems()) {
-				const std::string label = registry.labelOf(defName);
-				onNotify("No known source", label + " - no colonist has seen a source. Take direct control to fetch it.");
+			for (const UnobtainableItem& item : model.newlyUnobtainableItems()) {
+				if (item.missingTool.empty()) {
+					onNotify("No known source", registry.labelOf(item.defName) + " - no colonist has seen a source. Take direct control to fetch it.");
+				} else {
+					onNotify(kMissingToolHeading, missingToolText(item));
+				}
 			}
 		}
 
