@@ -36,12 +36,14 @@ namespace worldview {
 		// Steps a pixel a metre of the level's density. A foot's swing moves two pixels a step at the level's own
 		// density and a shoulder's arc under one; a turn is eased nine degrees a frame, so a finer turn step is never
 		// seen in one. Few enough that a level's whole walk (every phase at every turn) is kept at the default zoom.
+		// A walk's cycle is 44 frames at 60 a second, so more than 32 phase steps are poses no frame shows; 64 turn
+		// steps leave a walker's facing under three degrees off his heading.
 		constexpr float	   kPhaseStepsPerDensity = 2.0F / 3.0F;
 		constexpr float	   kTurnStepsPerDensity = 4.0F / 3.0F;
 		constexpr uint32_t kLeastPhaseSteps = 8;
-		constexpr uint32_t kMostPhaseSteps = 64;
+		constexpr uint32_t kMostPhaseSteps = 32;
 		constexpr uint32_t kLeastTurnSteps = 16;
-		constexpr uint32_t kMostTurnSteps = 128;
+		constexpr uint32_t kMostTurnSteps = 64;
 		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
 		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
@@ -99,15 +101,6 @@ namespace worldview {
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
-		}
-
-		size_t bytesOf(const assets::FigureMesh& mesh) {
-			size_t bytes = sizeof(assets::FigureMesh) + mesh.mesh.vertices.capacity() * sizeof(mesh.mesh.vertices[0]) +
-						   mesh.mesh.colors.capacity() * sizeof(mesh.mesh.colors[0]) + mesh.mesh.indices.capacity() * sizeof(mesh.mesh.indices[0]);
-			for (const std::vector<glm::vec2>& hull : mesh.outlineHulls) {
-				bytes += hull.capacity() * sizeof(glm::vec2);
-			}
-			return bytes;
 		}
 
 		/// The key every step and turn of `key`'s cycle fails under when one does.
@@ -293,27 +286,28 @@ namespace worldview {
 		return true;
 	}
 
-	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
-		const assets::CoverCloth* cloth = clothOf(key);
-		const auto				  began = std::chrono::steady_clock::now();
-		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
+	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
+		const assets::CoverCloth*			   cloth = clothOf(key);
+		const auto							   began = std::chrono::steady_clock::now();
+		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth));
+		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-		if (!mesh->error.empty()) {
+		if (!packed.has_value()) {
 			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
 			failed.insert(failureOf(key));
 			if (std::ranges::find(refused, key.figure) == refused.end()) {
 				refused.push_back(key.figure);
-				LOG_ERROR(Engine, "A figure's mesh was not built: %s", mesh->error.c_str());
+				LOG_ERROR(
+					Engine, "A figure's mesh was not built: %s", whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
+				);
 			}
 			return nullptr;
 		}
 		++frameCounters.meshesRebuilt;
 		frameCounters.meshBuildsTotal = ++meshBuilds;
-		mesh->mesh.vertices.shrink_to_fit();
-		mesh->mesh.colors.shrink_to_fit();
-		mesh->mesh.indices.shrink_to_fit();
-		const size_t bytes = bytesOf(*mesh);
+		const auto	 mesh = std::make_shared<const assets::PackedFigureMesh>(std::move(*packed));
+		const size_t bytes = mesh->bytes();
 		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
 			cacheBytes += bytes;
 		}
@@ -453,7 +447,7 @@ namespace worldview {
 		assets::EntitySprite placed;
 		placed.position = mine.position;
 		placed.anchorY = mine.anchorY;
-		placed.figureMesh = &mine.mesh->mesh;
+		placed.figureMesh = mine.mesh.get();
 		return placed;
 	}
 
@@ -483,7 +477,7 @@ namespace worldview {
 				break;
 			}
 			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
-			std::shared_ptr<const assets::FigureMesh> mesh =
+			std::shared_ptr<const assets::PackedFigureMesh> mesh =
 				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
 			longest->waitingSince = 0;
 			if (mesh == nullptr) {
@@ -561,7 +555,7 @@ namespace worldview {
 			assets::EntitySprite& record = records[drawn.record];
 			record.position = found->second.position;
 			record.anchorY = found->second.anchorY;
-			record.figureMesh = &found->second.mesh->mesh;
+			record.figureMesh = found->second.mesh.get();
 		}
 	}
 

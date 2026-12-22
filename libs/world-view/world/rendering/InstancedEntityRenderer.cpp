@@ -1,6 +1,7 @@
 #include "InstancedEntityRenderer.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigurePackedMesh.h>
 #include <assets/placement/InstanceTransform.h>
 #include <cedar/primitives/Primitives.h>
 #include <threading/TaskPool.h>
@@ -602,17 +603,20 @@ namespace worldview {
 	}
 
 	void InstancedEntityRenderer::emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase) {
-		const cedar::TessellatedMesh& mesh = *upright.figureMesh;
+		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
 		// The screen is the frame scaled and shifted, so the mesh goes there from where its origin lands.
 		const cedar::Vec2 anchor = frame.toScreen(upright.position + origin);
-		const float		  scale = frame.scale();
+		const float		  scale = frame.scale() / assets::PackedFigureMesh::kStepsPerMeter;
 		const size_t	  firstVertex = animVertices.size();
 		animVertices.resize(firstVertex + mesh.vertices.size());
-		cedar::Vec2*	  vertexOut = animVertices.data() + firstVertex;
-		for (const cedar::Vec2& vertex : mesh.vertices) {
-			*vertexOut++ = cedar::Vec2{anchor.x + vertex.x * scale, anchor.y + vertex.y * scale};
+		animColors.resize(firstVertex + mesh.vertices.size());
+		cedar::Vec2*		vertexOut = animVertices.data() + firstVertex;
+		cedar::Color*		colorOut = animColors.data() + firstVertex;
+		const cedar::Color* palette = mesh.palette.data();
+		for (const assets::PackedFigureMesh::Vertex& vertex : mesh.vertices) {
+			*vertexOut++ = cedar::Vec2{anchor.x + static_cast<float>(vertex.x) * scale, anchor.y + static_cast<float>(vertex.y) * scale};
+			*colorOut++ = palette[vertex.color];
 		}
-		animColors.insert(animColors.end(), mesh.colors.begin(), mesh.colors.end());
 		const size_t firstIndex = animIndices.size();
 		animIndices.resize(firstIndex + mesh.indices.size());
 		uint16_t*	   indexOut = animIndices.data() + firstIndex;

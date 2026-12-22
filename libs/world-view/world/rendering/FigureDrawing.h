@@ -20,6 +20,7 @@
 #include <assets/MeshSilhouette.h>
 #include <assets/figure/FigureLook.h>
 #include <assets/figure/FigureMesh.h>
+#include <assets/figure/FigurePackedMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
@@ -44,7 +45,7 @@ namespace ecs {
 
 namespace worldview {
 
-	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 64 and 256 where a
+	/// A clip's cycle and a full turn are cut into steps, and a figure is drawn at the nearest: 32 and 64 where a
 	/// step shows, fewer at a coarser level, where a step would move nothing on the screen by a pixel.
 	[[nodiscard]] uint16_t figurePhaseSteps(float levelPixelsPerMeter);
 	[[nodiscard]] uint16_t figureTurnSteps(float levelPixelsPerMeter);
@@ -163,8 +164,9 @@ namespace worldview {
 		[[nodiscard]] bool							 covers(ecs::EntityID entity, world::WorldPoint point);
 		[[nodiscard]] const assets::AssetSilhouette* outlineOf(ecs::EntityID entity);
 
-		/// The most the held meshes may take before the least lately drawn are let go.
-		static constexpr size_t kCacheBytes = size_t{128} * 1024 * 1024;
+		/// The most the held meshes may take before the least lately drawn are let go: the whole walk at the default
+		/// zoom of some twenty bodies (section 5.14).
+		static constexpr size_t kCacheBytes = size_t{256} * 1024 * 1024;
 
 		/// The meshes a frame builds for figures that hold one to draw meanwhile. A build at the default zoom is
 		/// about half the millisecond fifty figures have (section 5.15).
@@ -194,13 +196,13 @@ namespace worldview {
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
 		};
 		struct Cached {
-			std::shared_ptr<const assets::FigureMesh> mesh;
+			std::shared_ptr<const assets::PackedFigureMesh> mesh;
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
-			std::shared_ptr<const assets::FigureMesh> mesh;
+			std::shared_ptr<const assets::PackedFigureMesh> mesh;
 			uint64_t								  frame = 0;
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
@@ -244,7 +246,7 @@ namespace worldview {
 		/// The look of a figure of `def` with `body`, or with the def's base body for none.
 		[[nodiscard]] const Look* lookOf(const assets::AssetDefinition& def, const ecs::Body* body);
 		/// Null, and remembered so, when the mesh cannot be built.
-		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
+		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
 		/// failed (logged once a cover).

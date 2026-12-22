@@ -164,11 +164,11 @@ TEST(FigureSteps, AreFewerAtACoarserLevelAndNeverPastTheDesigns) {
 	EXPECT_EQ(worldview::figurePhaseSteps(4.0F), 8);
 	EXPECT_EQ(worldview::figurePhaseSteps(24.0F), 16);
 	EXPECT_EQ(worldview::figurePhaseSteps(48.0F), 32);
-	EXPECT_EQ(worldview::figurePhaseSteps(96.0F), 64);
+	EXPECT_EQ(worldview::figurePhaseSteps(96.0F), 32);
 	EXPECT_EQ(worldview::figureTurnSteps(4.0F), 16);
 	EXPECT_EQ(worldview::figureTurnSteps(24.0F), 32);
 	EXPECT_EQ(worldview::figureTurnSteps(48.0F), 64);
-	EXPECT_EQ(worldview::figureTurnSteps(96.0F), 128);
+	EXPECT_EQ(worldview::figureTurnSteps(96.0F), 64);
 }
 
 // A colonist standing still builds his mesh once and holds it: every later frame costs no build.
@@ -223,7 +223,7 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
-		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& vertex) {
+		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
@@ -308,7 +308,7 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "a figure with no mesh is built whatever the frame has built";
 	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	std::vector<const cedar::TessellatedMesh*> coarse;
+	std::vector<const assets::PackedFigureMesh*> coarse;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		coarse.push_back(sprite.figureMesh);
 	}
@@ -346,9 +346,9 @@ TEST_F(FigureDrawingTest, AWalkerDoesNotStarveAnotherFiguresBuild) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* coarse = standersMesh();
+	const assets::PackedFigureMesh* coarse = standersMesh();
 	ASSERT_NE(coarse, nullptr);
 	const size_t coarseIndices = coarse->indices.size();
 
@@ -482,10 +482,10 @@ TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* farCoarse = meshOf(true);
-	const cedar::TessellatedMesh* nearCoarse = meshOf(false);
+	const assets::PackedFigureMesh* farCoarse = meshOf(true);
+	const assets::PackedFigureMesh* nearCoarse = meshOf(false);
 
 	// Back to the first, closer: his finer mesh is the frame's build, and the far one neither waits nor is built.
 	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
@@ -524,10 +524,10 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const cedar::TessellatedMesh*>(nullptr);
+		return static_cast<const assets::PackedFigureMesh*>(nullptr);
 	};
-	const cedar::TessellatedMesh* standing = meshOf(stander);
-	const cedar::TessellatedMesh* lying = meshOf(colonist);
+	const assets::PackedFigureMesh* standing = meshOf(stander);
+	const assets::PackedFigureMesh* lying = meshOf(colonist);
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
 	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
 
@@ -570,7 +570,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	}
 	const cedar::Color blanket = *assets::parseRgbHexColor(strawBed->usePose->cover->params.getString("color"));
 	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
-		return std::ranges::any_of(sprite.figureMesh->colors, [&](const cedar::Color& color) {
+		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& color) {
 			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
 		});
 	};
@@ -599,7 +599,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 		const glm::vec2 corner = alongBed * 1.69F + acrossBed * side - glm::vec2{0.0F, 0.36F * heightRatio};
 		float			nearest = std::numeric_limits<float>::max();
 		for (const auto& vertex : lying.figureMesh->vertices) {
-			nearest = std::min(nearest, glm::distance(glm::vec2{vertex.x, vertex.y}, corner));
+			nearest = std::min(nearest, glm::distance(lying.figureMesh->point(vertex), corner));
 		}
 		EXPECT_LT(nearest, 0.03F) << "a corner of the cloth at the mattress's foot";
 	}

@@ -24,7 +24,13 @@ Nothing that reads a figure's size needed its own change, because each already a
 
 ### What a body each costs
 
-The mesh table's bound is unchanged, 128 MiB, and it is by size, so it holds whatever the bodies are. What changes is that nothing is shared: N colonists walking fill it N times as fast and a cold table takes N times the builds. Read in the game (Debug, counts not times): a mesh at the default zoom is about 60 KiB and at 96 px/m about 385 KiB; thirteen bodies walking at zoom 12 took the table to the bound, it fell back to about 100 MiB, and climbed again, with a few figures or none waiting on a build at any read. `/api/state?what=uprights` gained `figures.bodies`.
+With the body in the key nothing is shared: N colonists hold N times the meshes and a cold table takes N times the builds. Stage 1's table could not carry that. A dozen bodies walking at zoom 12 filled its 128 MiB, it let a quarter go, and filled again, without end: a heading's walk cycle at 96 px/m was 64 meshes of 368 KiB, 23 MiB, so the table held five headings' cycles and a dozen walkers needed twelve at once. Three changes, in the order of what they save:
+
+- **A kept mesh is packed** (`assets::PackedFigureMesh`): a vertex is two 16-bit counts of 0.2 mm steps and a 16-bit place in the mesh's own colour list, 6 bytes where the built mesh has 24. With the indices, a mesh is 0.36 to 0.38 of what it was: 22 KiB at 24 px/m, 139 KiB at 96. The triangle batch reads it as it is. Nothing drawn moves by more than a fiftieth of a pixel.
+- **The nearest level has a quarter of the steps**: 32 phases by 64 turns where it had 64 by 128. A walk cycle is 44 frames at 60 a second, so a third of 64 phases were never shown, and 64 turns put a walker's facing under three degrees off his heading.
+- **The bound is 256 MiB.** It is what twenty-three bodies' whole walk at the default zoom's level takes (11 MiB a body), since that is the zoom a colony is watched at.
+
+What that buys, counted in a test harness that walks twenty rolled bodies at 60 frames a second, each onto a new heading every two to six seconds: at 24 px/m the table comes to 10,240 meshes (twenty times a walk's 512) at 220 MiB and the builds stop. At 96 px/m and nearer they do not stop, and no bound would stop them: one body's whole walk there is 278 MiB. The table holds 59 headings' cycles where it held five, so walkers who keep their headings are built once, but twenty who each turn every few seconds ask for more than the one build a frame gives, and most of them are a step or more behind at any frame. That is not new with bodies (one shared body's walk at 96 px/m was 2.9 GiB against 128 MiB, so a crowd walking every way never settled there in stage 1 either); it is N times as common. Ending it takes a mesh that is not kept a pose, which is the design's unbuilt route (5.14, 5.15). `/api/state?what=uprights` gained `figures.bodies`.
 
 ### Dev tools
 

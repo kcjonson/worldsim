@@ -1,7 +1,7 @@
 # Scenario 39: Colonist bodies
 
 **Status:** ready  
-**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench, and the mesh table pass; of four sleepers at the ends of the range two took their beds and were covered right, and two lay down on the ground beside theirs and were not tried again
+**Last verified:** 2026-12-21 (Debug): the six, the relaunch, the wall, the refusals, the outlines, the markers, the bench with the four ends of the range, and the mesh table pass; the six rolled colonists and three at the ends of the range took their beds and were covered right, given the wait of step 14
 
 Every colonist is his own person: a body rolled when he is made, from the ranges and palettes in the Human's
 `body.xml`, and drawn as that body whatever he does. Spec:
@@ -53,6 +53,6 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 
 ### The same six again
 
-16. `what=uprights`: `figures.bodies` is the number of colonists, and `figures.cachedBytes` is well under 134217728 (128 MiB). Let them all walk about for a minute at zoom 3 and read it a few times: it grows by about 60 KiB a mesh and never stays over the bound. At zoom 12 with a dozen colonists walking it reaches the bound, falls back to about three quarters of it, and climbs again, and `figures.meshesDeferred` stays at a few or 0: nobody blinks or goes missing.
+16. `what=uprights`: `figures.bodies` is the number of colonists, and `figures.cachedBytes` is well under 268435456 (256 MiB). Let them all walk about for a few minutes at zoom 3 and read it a few times: it grows by about 22 KiB a mesh, `figures.meshBuildsTotal` rises more slowly at each read, and `figures.meshesDeferred` falls to 0 or 1; it stays under the bound. At zoom 12 with a dozen or more walking it is different, and is meant to be for now: the table reaches the bound, falls back to about three quarters of it, and climbs again, `meshBuildsTotal` rises by one a frame, and most walkers are `meshesDeferred` at any read. Nobody blinks or goes missing; a walker's legs move in fewer steps than his walk has.
 17. Exit (`/api/control?action=exit`), launch again, and repeat step 1 with the same six spawns and nothing spawned before them: `what=colonists` reads the same six bodies as step 2, number for number, and Bob's is the same as before too.
 18. Exit the game.
