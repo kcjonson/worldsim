@@ -46,9 +46,7 @@ namespace {
 TEST(AssetRegistrySilhouette, EnclosesTessellatedFill) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	if (!loadShippedLibrary(reg)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
+	ASSERT_TRUE(loadShipped(reg));
 
 	// Find a Simple fill asset with a non-trivial mesh and a valid silhouette.
 	std::string chosen;
@@ -121,14 +119,9 @@ TEST(AssetRegistrySilhouette, EnclosesTessellatedFill) {
 TEST(AssetRegistrySilhouette, StrokeOnlyGetsRealSilhouette) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	if (!loadShippedLibrary(reg)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
+	ASSERT_TRUE(loadShipped(reg));
 
-	if (reg.getDefinition("PlantFiber") == nullptr) {
-		reg.clear();
-		GTEST_SKIP() << "PlantFiber def not present";
-	}
+	ASSERT_NE(reg.getDefinition("PlantFiber"), nullptr);
 
 	const AssetSilhouette* sil = reg.getSilhouette("PlantFiber", TreeTraits{});
 	ASSERT_NE(sil, nullptr);
@@ -177,9 +170,7 @@ square(0, 1.0)
 TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutline) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	if (!loadShippedLibrary(reg)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
+	ASSERT_TRUE(loadShipped(reg));
 	const AssetDefinition* oak = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(oak, nullptr);
 	const std::vector<std::pair<std::string, TreeTraits>> templates{

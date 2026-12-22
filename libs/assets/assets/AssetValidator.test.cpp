@@ -626,9 +626,6 @@ TEST(AssetValidatorTest, RealAssetLibraryHasNoErrors) {
 	const fs::path root = test_support::repoRoot();
 	const fs::path assetsWorld = root / "assets" / "world";
 	const fs::path shared = root / "assets" / "shared" / "scripts";
-	if (!fs::exists(assetsWorld)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
 
 	const ValidationReport r = AssetValidator::validate(assetsWorld, shared);
 	for (const auto& i : r.issues) {

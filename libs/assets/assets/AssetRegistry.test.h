@@ -13,6 +13,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/ViewConfig.h"
 
+#include <gtest/gtest.h>
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
 #include <silhouette/Silhouette.h>
@@ -186,19 +187,40 @@ namespace assets {
 		return GameViewConfig::Get().loadFromFile(testConfigFolder(), kViewConfigFile);
 	}
 
-	// Loads the shipped library (<root>/assets/world, with its shared scripts) through
-	// beginLoadAsync and waits for it. False when the library isn't there to load.
-	inline bool loadShippedLibrary(AssetRegistry& reg) {
+	// Fails with every error of reg's last folder load, each with the file or value it is about.
+	inline ::testing::AssertionResult loadedClean(const AssetRegistry& reg) {
+		::testing::AssertionResult failure = ::testing::AssertionFailure();
+		for (const ValidationIssue& issue : reg.getValidationReport().issues) {
+			if (issue.severity == Severity::Error) {
+				failure << "\n" << issue.defName << " " << issue.field << ": " << issue.message << " [" << issue.context << "]";
+			}
+		}
+		if (reg.getValidationReport().hasErrors()) {
+			return failure;
+		}
+		return ::testing::AssertionSuccess();
+	}
+
+	// Loads the shipped library (<root>/assets/world), or the one folder of it named, into reg beside what it holds,
+	// with the shared scripts and the view config. Fails when any of it doesn't load.
+	inline ::testing::AssertionResult loadShipped(AssetRegistry& reg, const std::filesystem::path& folder = {}) {
 		const std::filesystem::path root = test_support::repoRoot();
 		const std::filesystem::path world = root / "assets" / "world";
-		if (!std::filesystem::exists(world)) {
-			return false;
+		const std::filesystem::path loaded = folder.empty() ? world : world / folder;
+		if (!loadShippedViewConfig()) {
+			::testing::AssertionResult failure = ::testing::AssertionFailure() << (shippedConfigFolder() / kViewConfigFile).string();
+			for (const std::string& problem : GameViewConfig::Get().problems()) {
+				failure << "\n" << problem;
+			}
+			return failure;
 		}
 		reg.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
-		loadShippedViewConfig();
-		reg.beginLoadAsync(world.string(), assets::AssetChecks::Game);
-		waitForAsyncLoad(reg);
-		return true;
+		const size_t count = reg.loadDefinitionsFromFolder(loaded.string(), assets::AssetChecks::Game);
+		const ::testing::AssertionResult clean = loadedClean(reg);
+		if (clean && count == 0) {
+			return ::testing::AssertionFailure() << "no definitions loaded from " << loaded.string();
+		}
+		return clean;
 	}
 
 } // namespace assets

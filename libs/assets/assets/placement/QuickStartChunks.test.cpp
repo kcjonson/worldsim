@@ -208,12 +208,12 @@ namespace {
 			loadErrors.clear();
 			for (const assets::ValidationIssue& issue : registry.getValidationReport().issues) {
 				if (issue.severity == assets::Severity::Error) {
-					loadErrors.push_back(issue.defName + ": " + issue.message);
+					loadErrors.push_back(issue.defName + ": " + issue.message + " [" + issue.context + "]");
 				}
 			}
 
 			const char*					planetEnv = std::getenv("WORLDSIM_PLANET");
-			const std::filesystem::path planetPath =
+			planetPath =
 				planetEnv != nullptr ? std::filesystem::path(planetEnv) : repo / "planets" / "quickstart.wsplanet";
 			if (!std::filesystem::exists(planetPath)) {
 				return;
@@ -242,9 +242,10 @@ namespace {
 		void SetUp() override {
 			// Every asset the pins place from loaded, the parts defs included.
 			ASSERT_TRUE(loadErrors.empty()) << loadErrors.size() << " asset validation errors, the first: " << loadErrors.front();
-			if (!planet) {
+			if (!std::filesystem::exists(planetPath)) {
 				GTEST_SKIP() << "no planet (planets/quickstart.wsplanet or WORLDSIM_PLANET)";
 			}
+			ASSERT_TRUE(planet) << planetPath.string() << " did not load (the log says why)";
 			ASSERT_TRUE(found) << "the planet has no Quick Start landing site";
 		}
 
@@ -261,6 +262,7 @@ namespace {
 			return chunks;
 		}
 
+		inline static std::filesystem::path							  planetPath;
 		inline static std::shared_ptr<const worldgen::GeneratedWorld> planet;
 		inline static std::unique_ptr<world::WorldGrid::Scope>			  grid;
 		inline static world::ChunkCoordinate							  landingChunk;
