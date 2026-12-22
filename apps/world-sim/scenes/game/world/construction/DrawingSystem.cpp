@@ -3606,17 +3606,18 @@ namespace world_sim {
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
 		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
+		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
 		if (!points_.empty()) {
 			cedar::Primitives::drawCircle({
 				.center = toScreen(points_.front()),
 				.radius = previewStyle.vertexRadiusPx,
-				.style = {.fill = validColor_},
+				.style = {.fill = drawnColor},
 				.id = "drawing_vertex",
 				.key = rectangleKey,
 			});
 		}
 		// The fill and outline read what the release would do, as the freeform band does.
-		const cedar::Color lineColor = previewVerdict().valid ? validColor_ : invalidColor_;
+		const cedar::Color lineColor = previewVerdict().valid ? drawnColor : invalidColor_;
 		if (!rectangleCorners_.empty()) {
 			std::vector<cedar::Vec2> screen;
 			screen.reserve(rectangleCorners_.size());
