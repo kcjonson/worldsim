@@ -68,10 +68,10 @@ namespace {
 
 		/// The hair's colour or its shaded tone; the brows, a darker mix of it, are not counted.
 		[[nodiscard]] static bool isHair(cedar::Color color) {
-			const auto is = [&](cedar::Color other) {
+			const auto sameAs = [&](cedar::Color other) {
 				return std::abs(color.r - other.r) < 1.0e-3F && std::abs(color.g - other.g) < 1.0e-3F && std::abs(color.b - other.b) < 1.0e-3F;
 			};
-			return is(kMarkedHair) || is(shaded(kMarkedHair, human->figure->shade));
+			return sameAs(kMarkedHair) || sameAs(shaded(kMarkedHair, human->figure->shade));
 		}
 
 		[[nodiscard]] static size_t hairVertices(const FigureMesh& built) {
@@ -145,6 +145,36 @@ TEST_F(FigureHeadTest, LongHairFallsDownTheBackFromTheLevelItsLodNames) {
 	EXPECT_LT(lowestHair(build(longHair, human->settler, 180.0F, 8.0F)) - lowestHair(build(bob, human->settler, 180.0F, 8.0F)), 0.3F * drawn);
 }
 
+// The hair lies on the back and a pack is worn over it: from behind the pack is painted after the fall, and from the
+// front, where the pack is the furthest thing from the viewer, before it.
+TEST_F(FigureHeadTest, APackIsWornOverTheFall) {
+	const std::vector<FigureWorn> traveller = human->wearing("Traveller");
+	const auto					  packed = std::ranges::find_if(traveller, [](const FigureWorn& worn) { return !worn.garment->packs.empty(); });
+	ASSERT_NE(packed, traveller.end());
+	const cedar::Color pack = packed->colors[packed->garment->packs.front().color];
+	const auto		   firstOf = [](const FigureMesh& built, const auto& matches) {
+		for (size_t vertex = 0; vertex < built.mesh.colors.size(); ++vertex) {
+			if (matches(built.mesh.colors[vertex])) {
+				return vertex;
+			}
+		}
+		return built.mesh.colors.size();
+	};
+	const auto isPack = [&](cedar::Color color) {
+		return std::abs(color.r - pack.r) < 1.0e-3F && std::abs(color.g - pack.g) < 1.0e-3F && std::abs(color.b - pack.b) < 1.0e-3F;
+	};
+	const FigureBody longHair = person("Long", Beard::None);
+	for (const float turn : {120.0F, 150.0F, 180.0F, 210.0F, 240.0F}) {
+		const FigureMesh built = build(longHair, traveller, turn, 48.0F);
+		ASSERT_LT(firstOf(built, isPack), built.mesh.colors.size());
+		EXPECT_LT(firstOf(built, isHair), firstOf(built, isPack)) << turn;
+	}
+	for (const float turn : {0.0F, 30.0F, 60.0F, 300.0F, 330.0F}) {
+		const FigureMesh built = build(longHair, traveller, turn, 48.0F);
+		EXPECT_LT(firstOf(built, isPack), firstOf(built, isHair)) << turn;
+	}
+}
+
 TEST_F(FigureHeadTest, TheFallIsOverTheBackFromBehindAndUnderTheBodyFromTheFront) {
 	// torso, neck, an arm part, a hang, a pack, the fall.
 	std::vector<OrderPart> parts(6);
@@ -159,16 +189,17 @@ TEST_F(FigureHeadTest, TheFallIsOverTheBackFromBehindAndUnderTheBodyFromTheFront
 
 	orderHairFall(parts, 5, 1, hangs, packs, true);
 	EXPECT_TRUE(after(5, 0) && after(5, 1) && after(5, 3));
-	EXPECT_FALSE(after(5, 4)) << "a pack is left to its spheres";
-	EXPECT_FALSE(after(2, 5));
+	EXPECT_TRUE(after(4, 5)) << "a pack is worn over the hair";
+	EXPECT_TRUE(parts[5].trunk) << "an arm takes one side of the fall and the trunk together";
+	EXPECT_FALSE(after(2, 5) || after(5, 2));
 
 	for (OrderPart& part : parts) {
 		part.after.clear();
 	}
 	orderHairFall(parts, 5, 1, hangs, packs, false);
-	EXPECT_TRUE(after(0, 5) && after(1, 5) && after(2, 5) && after(3, 5));
-	EXPECT_FALSE(after(4, 5));
-	EXPECT_TRUE(parts[5].after.empty());
+	EXPECT_TRUE(after(0, 5) && after(1, 5) && after(3, 5));
+	EXPECT_TRUE(after(5, 4)) << "the pack is behind the hair when he faces the viewer";
+	EXPECT_FALSE(after(2, 5) || after(5, 2));
 }
 
 TEST_F(FigureHeadTest, ABeardIsPaintedOnTheJawAndAFullOneHangsUnderTheChin) {
@@ -227,6 +258,51 @@ TEST_F(FigureHeadTest, APartedStylesEdgeIsLowerOnOneSide) {
 	EXPECT_NEAR(lowestCover(even, true), lowestCover(even, false), 1.0e-4F);
 }
 
+// Section 5.8: a fall has explicit rules against the trunk, the arms, and a pack, and none of them may chase another
+// round: every style with a fall, in every outfit on the ends of the body, standing, walking, asleep, and seated.
+TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
+	struct Posed {
+		const char* clip;
+		int			frames;
+	};
+	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
+	for (const HairStyleDef& style : human->figure->hair.styles) {
+		if (!style.fall.has_value()) {
+			continue;
+		}
+		ASSERT_LE(style.fall->lod, 24.0F) << "the fall is built at the level this test orders";
+		for (const OutfitDef& outfit : human->figure->outfits) {
+			const std::vector<FigureWorn> worn = human->wearing(outfit.name);
+			for (const auto& [girth, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{0.0F, 1.0F}, std::pair{1.0F, 1.0F}}) {
+				BodyParameters parameters = human->built(girth, muscle).parameters;
+				parameters.hairStyle = style.name;
+				const FigureBody body = resolveBody(*human->figure, parameters);
+				for (const Posed& posed : {Posed{"stand", 1}, Posed{"walk", 8}, Posed{"sleep", 1}, Posed{"sit", 1}}) {
+					int loops = 0;
+					for (int turn = 0; turn < 24; ++turn) {
+						for (int frame = 0; frame < posed.frames; ++frame) {
+							const FigureMesh built = buildFigureMesh({
+								.figure = *human->figure,
+								.body = body,
+								.outfit = worn,
+								.clip = *human->figure->clip(posed.clip),
+								.phase = static_cast<float>(frame) / static_cast<float>(posed.frames),
+								.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
+								.pins = {.restTop = 0.34F},
+								.level = level,
+								.view = human->view,
+							});
+							ASSERT_TRUE(built.error.empty()) << built.error;
+							loops += built.orderLoops;
+						}
+					}
+					EXPECT_EQ(loops, 0) << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << posed.clip;
+				}
+			}
+		}
+	}
+}
+
 // Section 5.13: every style with a full beard, standing and walking at twelve turns, fits one mesh at every level.
 TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 	for (const HairStyleDef& style : human->figure->hair.styles) {
@@ -246,6 +322,7 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 						.level = detailLevelFor(human->figure->detailLevels, density),
 						.view = human->view,
 					});
+					ASSERT_TRUE(built.error.empty()) << style.name << ": " << built.error;
 					most = std::max(most, built.mesh.vertices.size());
 				}
 			}
@@ -254,4 +331,38 @@ TEST_F(FigureHeadTest, EveryStyleFitsOneMeshAtEveryLevel) {
 		}
 		std::cout << "\n";
 	}
+	// The most a head can cost, on the most a body can: the crest with a full beard on the heavy and brawny body, in
+	// every outfit, standing and seated.
+	BodyParameters parameters = human->built(1.0F, 1.0F).parameters;
+	parameters.hairStyle = "Crest";
+	parameters.beard = Beard::Full;
+	const FigureBody heaviest = resolveBody(*human->figure, parameters);
+	size_t			 most = 0;
+	std::string		 where;
+	for (const OutfitDef& outfit : human->figure->outfits) {
+		const std::vector<FigureWorn> worn = human->wearing(outfit.name);
+		for (const float density : human->figure->detailLevels) {
+			for (const char* clip : {"stand", "sit"}) {
+				for (int turn = 0; turn < 360; turn += 30) {
+					const FigureMesh built = buildFigureMesh({
+						.figure = *human->figure,
+						.body = heaviest,
+						.outfit = worn,
+						.clip = *human->figure->clip(clip),
+						.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
+						.pins = {.restTop = 0.34F},
+						.level = detailLevelFor(human->figure->detailLevels, density),
+						.view = human->view,
+					});
+					ASSERT_TRUE(built.error.empty()) << outfit.name << ": " << built.error;
+					if (built.mesh.vertices.size() > most) {
+						most = built.mesh.vertices.size();
+						where = outfit.name + ", " + clip + " at " + std::to_string(turn);
+					}
+				}
+			}
+		}
+	}
+	EXPECT_LT(most, 65535U) << where;
+	std::cout << "[ hair     ] the heaviest body with a crest and a full beard: " << most << " (" << where << ")\n";
 }

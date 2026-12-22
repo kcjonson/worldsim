@@ -78,6 +78,10 @@ namespace assets {
 	void orderHairFall(
 		std::span<OrderPart> parts, size_t fall, size_t neck, std::span<const size_t> hangs, std::span<const size_t> packs, bool backToViewer
 	) {
+		// An arm takes one side of the fall, the neck under it, and the trunk together. Ordered against the fall or
+		// the neck alone by its spheres, an arm closed a loop through a pack or the torso.
+		parts[fall].trunk = true;
+		parts[neck].trunk = true;
 		if (backToViewer) {
 			for (size_t part = 0; part < parts.size(); ++part) {
 				if (parts[part].torso || part == neck) {
@@ -85,12 +89,19 @@ namespace assets {
 				}
 			}
 			parts[fall].after.insert(parts[fall].after.end(), hangs.begin(), hangs.end());
+			for (const size_t pack : packs) {
+				parts[pack].after.push_back(fall);
+			}
 			return;
 		}
+		parts[fall].after.insert(parts[fall].after.end(), packs.begin(), packs.end());
 		for (size_t part = 0; part < parts.size(); ++part) {
 			const bool pack = std::ranges::find(packs, part) != packs.end();
-			if (part != fall && !pack && (parts[part].trunk || parts[part].arm || part == neck)) {
+			if (part != fall && !pack && parts[part].trunk) {
 				parts[part].after.push_back(fall);
+				// What is after the fall is after the pack behind it too, or a pack its spheres put over a thigh
+				// would close a loop through the fall.
+				parts[part].after.insert(parts[part].after.end(), packs.begin(), packs.end());
 			}
 		}
 	}
