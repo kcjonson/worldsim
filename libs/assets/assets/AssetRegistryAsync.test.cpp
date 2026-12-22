@@ -29,10 +29,6 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	reg.clear();
 	recipes.clear();
 
-	if (!std::filesystem::exists(test_support::repoRoot() / "assets" / "world") ||
-		!std::filesystem::exists(test_support::repoRoot() / "assets" / "recipes")) {
-		GTEST_SKIP() << "assets/world or assets/recipes not found";
-	}
 	cedar::setResourceRoots({test_support::repoRoot()});
 
 	EXPECT_FALSE(reg.loadProgress().started.load());
@@ -42,9 +38,9 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	waitForAsyncLoad(reg);
 	EXPECT_GT(reg.getDefinitionNames().size(), 0U);
 	EXPECT_GT(reg.loadProgress().defsLoaded.load(), 0);
-	EXPECT_EQ(reg.getValidationReport().errorCount(), 0); // shipped library is clean
+	ASSERT_TRUE(loadedClean(reg)); // shipped library is clean
 
-	EXPECT_TRUE(recipes.problems().empty());
+	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
 		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
 		{"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
@@ -427,13 +423,7 @@ namespace {
 TEST(AssetRegistryYieldIndexTest, MatchesDefinitionsAcrossReload) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
-	if (!std::filesystem::exists(world)) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-	reg.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
-
-	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string(), assets::AssetChecks::Game), 0U);
+	ASSERT_TRUE(loadShipped(reg));
 	expectYieldIndexMatchesScan(reg);
 	const uint32_t someYield = reg.getDefNameId(harvestablesByYieldScan(reg).begin()->first);
 
@@ -441,7 +431,7 @@ TEST(AssetRegistryYieldIndexTest, MatchesDefinitionsAcrossReload) {
 	EXPECT_TRUE(reg.harvestablesYielding(someYield).empty()) << "clear() empties the index";
 	EXPECT_EQ(reg.getDefinitionById(someYield), nullptr);
 
-	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string(), assets::AssetChecks::Game), 0U);
+	ASSERT_TRUE(loadShipped(reg));
 	expectYieldIndexMatchesScan(reg);
 
 	reg.clear();

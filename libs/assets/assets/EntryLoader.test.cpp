@@ -3,6 +3,7 @@
 
 #include "assets/EntryLoader.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 
 #include "assets/PriorityConfig.h"
 #include "assets/ShippedEntries.test.h"
@@ -1939,8 +1940,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		AssetRegistry& registry;
 	};
 	const ClearedAfter clearedAfter(registry);
-	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
-	ASSERT_GT(registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), AssetChecks::Game), 0U);
+	ASSERT_TRUE(loadShipped(registry));
 	std::map<std::string, std::string> kindOf;
 	for (const std::string& name : registry.getDefinitionNames()) {
 		const AssetDefinition* definition = registry.getDefinition(name);

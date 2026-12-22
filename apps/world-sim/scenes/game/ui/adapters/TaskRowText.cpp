@@ -41,6 +41,9 @@ namespace world_sim::adapters {
 			if (working) {
 				return {.status = "Working", .detail = facts.workers};
 			}
+			if (!facts.missingTool.empty()) {
+				return {.status = "Blocked: needs a tool", .detail = facts.missingTool, .blocked = true};
+			}
 			if (facts.allSourcesClaimed) {
 				return {.status = "Waiting (all known sources claimed)", .blocked = true};
 			}

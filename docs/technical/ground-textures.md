@@ -176,7 +176,7 @@ The shader has its own, separate LOD for the hex blend (the single-sample cutoff
 
 ## Shader
 
-The tile pass (`tile.vert`, `tile.frag`, everything `land.glsl` includes) is GLSL 4.10 core. `textureGather` is core from 4.00, so no extension is needed, and 4.10 is what macOS caps OpenGL at. So every worldsim context asks for 4.1 core, forward compatible (`world/rendering/GlVersion.h`): the apps through salal's `WindowConfig::glVersion` (salal v0.40), `asset-cli` and the GL tests through their own hints, and the three apps log the version they got (salal's platform does). A driver that can't give 4.1 fails the window with that version in the log, where before it could hand back 3.3 and reject the tile shaders later. salal's own shaders stay at 330, which a 4.1 context compiles.
+The tile pass (`tile.vert`, `tile.frag`, everything `land.glsl` includes) is GLSL 4.10 core. `textureGather` is core from 4.00, so no extension is needed, and 4.10 is what macOS caps OpenGL at. So every worldsim context asks for 4.1 core, forward compatible (`world/rendering/GlVersion.h`): the apps through salal's `WindowConfig::glVersion` (salal v0.40), `asset-cli` and the GL tests through their own hints, and the three apps log the version they got (salal's platform does). A driver that can't give 4.1 fails the window with that version in the log, where before it could hand back 3.3 and reject the tile shaders later. salal's own shaders stay at 330, which a 4.1 context compiles. The build compiles and links `tile.vert` and `tile.frag`, includes resolved, with `glslangValidator` before it stages them (`cmake/check-tile-shader.cmake`).
 
 `land.glsl` loses `u_tileAtlas`, `u_tileAtlasRects`, `u_tileAtlasRectCount` and `atlasColor`. In their place are one `sampler2DArray` per texel density and per-surface uniform arrays (array, first layer, layer count, inverse period, rotate mode, macro tints), indexed the way `u_landWarpFine[10]` already is.
 
@@ -842,7 +842,6 @@ Not taken: storing the arrays as plain RGBA8 to drop the encode (about 0.01, but
 - A per-chunk ground-params texture (planet `temperatureMean` and `precipitation` tint, coherent moisture to replace today's per-tile white noise, lusher near water from the distance field), and groundcover tufts tinted by a C++ twin of the macro field.
 - Flora adopting `data-lod`.
 - A salal ticket to drop `TileAtlasBuilder`, `TilePatternBaker` and `setTileAtlas` if nothing else uses them.
-- Doc drift: `lua-scripting-api.md` documents functions that don't exist, and `variantIndex` is always 0.
 - The entity pass, which owns the frame from zoom 0.75 out (section 6 of the terrain spec), is not touched here; findings from profiling go in as their own items.
 
 ## Related documentation

@@ -378,7 +378,7 @@ namespace {
 		world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 		ecs::StorageConfiguration config;
-		config.addRule(ecs::StorageRule{.defName = kWoodDef, .category = assets::ItemCategory::RawMaterial, .priority = ecs::StoragePriority::Medium, .minAmount = 400});
+		config.setRule(ecs::StorageRule{.defName = kWoodDef, .category = assets::ItemCategory::RawMaterial, .priority = ecs::StoragePriority::Medium, .minAmount = 400});
 		world.addComponent<ecs::StorageConfiguration>(container, std::move(config));
 		ecs::GoalTask umbrella;
 		umbrella.type				 = ecs::GoalType::Haul;

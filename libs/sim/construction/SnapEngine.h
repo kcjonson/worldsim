@@ -239,9 +239,10 @@ namespace construction {
 	// Result of an opening snap: the wall segment (blueprint or built) the cursor snapped to, the
 	// centerline parameter t (clamped so an opening of the queried width honors the
 	// end margins), and the snapped world point (centerline at t) for the ghost
-	// preview. `valid` is false when no wall is within the snap radius or the
-	// nearest one is too short to fit the opening; the other fields are unspecified
-	// then. The OpeningTool reads `segment` + `t` to commit and `point` to draw.
+	// preview. `valid` is false when no wall is within the snap radius or every one
+	// there is too short to fit the opening; the other fields are unspecified then.
+	// A valid snap may be on a wall validateOpening refuses. The OpeningTool reads
+	// `segment` + `t` to commit and `point` to draw.
 	struct OpeningSnap {
 		SegmentId		   segment = kInvalidSegment;
 		float			   t = 0.0F;
@@ -403,9 +404,11 @@ namespace construction {
 		// return the placement for an opening of `openingWidthMeters`. t is clamped to
 		// openingRange (OpeningGeometry.h), the range the validator accepts: the end
 		// margins from openingMargin config, measured from each end of the wall's
-		// band as its corners trim it. A wall with no range (its wall graph cannot be
-		// resolved) or too short to fit the opening is skipped, and a farther wall may
-		// win. Returns valid=false if no wall in range is left.
+		// band as its corners trim it. A wall too short to fit the opening is skipped,
+		// and a farther wall may win. So is one with no range (its wall graph cannot be
+		// resolved), but when no wall fits, the nearest of those is the snap, for
+		// validateOpening to refuse with its reason. Returns valid=false if no wall in
+		// range is left.
 		// Reads segments() in stable order; ties keep the lowest-id segment.
 		[[nodiscard]] OpeningSnap snapOpening(::cedar::Vec2 cursor, float openingWidthMeters) const;
 

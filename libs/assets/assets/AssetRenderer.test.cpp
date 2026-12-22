@@ -3,6 +3,7 @@
 
 #include "assets/AssetRenderer.h"
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 
 #include "BaseShader.h"
 #include "world/rendering/GlTest.test.h"
@@ -69,12 +70,6 @@ namespace {
 		GlFixture& operator=(const GlFixture&) = delete;
 	};
 
-	void loadAssets() {
-		AssetRegistry::Get().clear();
-		AssetRegistry::Get().setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
-		AssetRegistry::Get().loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
-	}
-
 	std::string firstOfType(AssetType type) {
 		for (const auto& name : AssetRegistry::Get().getDefinitionNames()) {
 			const AssetDefinition* d = AssetRegistry::Get().getDefinition(name);
@@ -94,12 +89,11 @@ namespace {
 TEST(AssetRendererTest, ProceduralRenderIsDeterministic) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);
-	loadAssets();
+	AssetRegistry::Get().clear();
+	ASSERT_TRUE(loadShipped(AssetRegistry::Get()));
 
 	const std::string proc = firstOfType(AssetType::Procedural);
-	if (proc.empty()) {
-		GTEST_SKIP() << "No procedural asset in the library";
-	}
+	ASSERT_FALSE(proc.empty()) << "no procedural asset in the library";
 
 	const cedar::Color bg(0.0F, 0.0F, 0.0F, 1.0F);
 	const auto				a = renderToPixels(proc, 96, 96, bg, 7);
@@ -128,12 +122,11 @@ TEST(AssetRendererTest, ProceduralRenderIsDeterministic) {
 TEST(AssetRendererTest, RendersVisibleGeometry) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);
-	loadAssets();
+	AssetRegistry::Get().clear();
+	ASSERT_TRUE(loadShipped(AssetRegistry::Get()));
 
 	const std::string simple = firstOfType(AssetType::Simple);
-	if (simple.empty()) {
-		GTEST_SKIP() << "No simple asset in the library";
-	}
+	ASSERT_FALSE(simple.empty()) << "no simple asset in the library";
 
 	// Magenta background so drawn geometry is distinguishable from it.
 	const cedar::Color bg(1.0F, 0.0F, 1.0F, 1.0F);
@@ -153,12 +146,11 @@ TEST(AssetRendererTest, RendersVisibleGeometry) {
 TEST(AssetRendererTest, TranslucentBackgroundComesBackStraight) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);
-	loadAssets();
+	AssetRegistry::Get().clear();
+	ASSERT_TRUE(loadShipped(AssetRegistry::Get()));
 
 	const std::string simple = firstOfType(AssetType::Simple);
-	if (simple.empty()) {
-		GTEST_SKIP() << "No simple asset in the library";
-	}
+	ASSERT_FALSE(simple.empty()) << "no simple asset in the library";
 
 	// The target holds the half-grey background premultiplied, about (64, 64, 64, 128);
 	// the pixels come back straight. Geometry only adds alpha, so alpha near 128 is

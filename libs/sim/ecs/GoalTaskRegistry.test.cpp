@@ -230,8 +230,8 @@ namespace ecs::test {
 		inventory.addItem("Stone", 12); // two slots: 10 and 2
 		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 15, .maxAmount = 20});
-		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+		config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 15, .maxAmount = 20});
+		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 		world.addComponent<StorageConfiguration>(container, std::move(config));
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
@@ -251,8 +251,8 @@ namespace ecs::test {
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
-		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
+		config.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
+		config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
 		world.addComponent<StorageConfiguration>(container, std::move(config));
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
@@ -269,12 +269,12 @@ namespace ecs::test {
 		inventory.addItem("Stone", 30);
 		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
-		config.addRule(
+		config.setRule(
 			StorageRule{
 				.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 50
 			}
 		);
-		config.addRule(
+		config.setRule(
 			StorageRule{
 				.defName = "Stone",
 				.category = assets::ItemCategory::RawMaterial,
@@ -302,7 +302,7 @@ namespace ecs::test {
 		const EntityID container = world.createEntity();
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5});
+		config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5});
 		world.addComponent<StorageConfiguration>(container, std::move(config));
 		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 		ASSERT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);

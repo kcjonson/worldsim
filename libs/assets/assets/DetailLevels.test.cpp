@@ -3,6 +3,7 @@
 // isn't drawing stays on the reference level.
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/DetailLevels.h"
 #include "assets/TreeDefSchema.h"
 
@@ -10,10 +11,8 @@
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
-#include <test-support/RepoRoot.h>
 
 #include <array>
-#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -28,21 +27,6 @@ namespace {
 		pugi::xml_document doc;
 		EXPECT_TRUE(doc.load_string(xml));
 		return readDetailLevels(doc.child("AssetDef"), issues);
-	}
-
-	// Loads the oak from its one file; null when the file is not there.
-	const AssetDefinition* loadOak() {
-		namespace fs = std::filesystem;
-		const fs::path root = test_support::repoRoot();
-		const fs::path oak = root / "assets" / "world" / "flora" / "OakTree" / "OakTree.xml";
-		if (!fs::exists(oak)) {
-			return nullptr;
-		}
-		AssetRegistry& reg = AssetRegistry::Get();
-		reg.clearDefinitions();
-		reg.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
-		reg.loadDefinitions(oak.string(), assets::AssetChecks::Game);
-		return reg.getDefinition("Flora_TreeOak");
 	}
 
 } // namespace
@@ -102,11 +86,11 @@ TEST(DetailLevelsTest, SchemaReadsAscendingDensitiesOnAProceduralDef) {
 // A template's id has no level in it: the same (def, age class, variant) is one id however it is
 // drawn, and each level is a different mesh of it, the same every time it is built.
 TEST(DetailLevelsTest, OakTemplateHasOneIdAndAStableMeshPerLevel) {
-	const AssetDefinition* def = loadOak();
-	if (def == nullptr) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-	AssetRegistry&	 reg = AssetRegistry::Get();
+	AssetRegistry& reg = AssetRegistry::Get();
+	reg.clearDefinitions();
+	ASSERT_TRUE(loadShipped(reg, "flora/OakTree"));
+	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
+	ASSERT_NE(def, nullptr);
 	const TreeTraits mature = AssetRegistry::matureTraits(*def);
 	const uint32_t	 id = reg.templateId(def->defName, mature);
 	ASSERT_NE(id, 0U);
@@ -129,11 +113,11 @@ TEST(DetailLevelsTest, OakTemplateHasOneIdAndAStableMeshPerLevel) {
 // is the reference level's, the collision rect is the same at every level, and building other
 // levels moves neither the reach nor the silhouette.
 TEST(DetailLevelsTest, OakNonDrawingDataIsTheReferenceLevels) {
-	const AssetDefinition* def = loadOak();
-	if (def == nullptr) {
-		GTEST_SKIP() << "assets/world not found";
-	}
-	AssetRegistry&	 reg = AssetRegistry::Get();
+	AssetRegistry& reg = AssetRegistry::Get();
+	reg.clearDefinitions();
+	ASSERT_TRUE(loadShipped(reg, "flora/OakTree"));
+	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
+	ASSERT_NE(def, nullptr);
 	const uint32_t	 id = reg.templateId(def->defName, AssetRegistry::matureTraits(*def));
 	const uint8_t	 reference = referenceDetailLevel(def->detailLevels);
 	const auto*		 kept = reg.getTemplate(id);

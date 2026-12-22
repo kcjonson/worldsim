@@ -389,6 +389,11 @@ namespace ecs {
 	/// remaining need, and what a deposit into the station is metered to.
 	[[nodiscard]] uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId);
 
+	/// How many more of an item a storage container wants, whether or not its goal is raised yet: to haul in (Stock), what
+	/// its rule and its room take; to cut (Harvest), what the rule naming the item lacks of its minimum, and no more than
+	/// there is room for. 0 for a packaged one. A storage root's remaining need, and what the storage dialog judges a rule by.
+	[[nodiscard]] uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis);
+
 	/// GoalTaskRegistry::remainingNeed answered once per (root, item, basis) for one pass, filled the
 	/// first time each is asked. A pass is one AI update. Deposits and consumed inputs land in
 	/// ActionSystem or a goal system, outside it; the one thing inside it that changes a need is a

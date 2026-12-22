@@ -1,11 +1,9 @@
 // A <cover>'s script (skeleton-figures.md, section 5.16): runs once for a figure lying on the item and writes the
-// cloth over it. It is an asset script like any generator: the prelude is loaded, `seed` and math.random are seeded,
-// and getFloat / getString read the <cover>'s attributes, which are also the table `params` so a script can refuse
-// one it does not know. Unlike a generator's, its state is kept between runs with the script compiled (read again only when the file is
-// saved), and each run
-// has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before the next.
-// A run has a budget: kRunInstructions of the Lua machine and kRunBytes of memory over what the state held when it
-// began. Past either the run ends in a script error like any other.
+// cloth over it. It has what a generator has but `asset`: the prelude, `seed` and a seeded math.random, and getFloat /
+// getString, which read the <cover>'s attributes. Those are also the table `params`, so a script can refuse one it does not
+// know. Unlike a generator's, its state is kept between runs: the prelude runs and the script compiles once, and again when
+// the file is saved. Each run has globals of its own (kEnvironment below), so what one sleeper's run sets is gone before
+// the next.
 // It reads two more tables, in metres in the sleeper's frame (FigureCover.h):
 //   sleeper = { hips = {x, y, z}, neck = {..}, head = {..},
 //               parts = { { bone = "thigh", limb = "leg", side = "left", neck = false, from = {..}, to = {..},
@@ -23,14 +21,13 @@
 #include "assets/figure/FigureCover.h"
 #include "assets/lua/LuaEngine.h"
 #include "assets/lua/LuaTables.h"
+#include "assets/lua/ScriptState.h"
 
 #include <cedar/utils/Log.h>
 
-#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -40,54 +37,25 @@ namespace assets {
 	namespace {
 
 		using luatables::field;
+		using luatables::lengthOf;
 		using luatables::onlyKeys;
+		using luatables::plainTable;
+		using luatables::tableField;
 		using luatables::text;
 
 		// A script that writes more than this has run away; a figure's whole mesh holds 65,535 vertices.
 		constexpr size_t kMostPoints = 8192;
 
-		// One run's budget. The shipped blanket's run over the settler is about 415,000 instructions and 200 KiB, so a
-		// script fifty times its work still fits, and one that loops is ended.
-		constexpr int	 kRunInstructions = 20'000'000;
-		constexpr size_t kRunBytes = size_t{64} * 1024 * 1024;
-
-		// The count hook of a run: reached once, when the budget is spent. From then every instruction raises, so a
-		// script that catches the error in a pcall and loops on is ended at its next instruction outside one.
-		void pastBudget(lua_State* state, lua_Debug* /*record*/) {
-			lua_sethook(state, &pastBudget, LUA_MASKCOUNT, 1);
-			luaL_error(state, "the script ran past its budget of %d instructions a run", kRunInstructions);
-		}
-
-		/// A kept state's memory: what it holds, and the most it may. The state's own allocator does the work.
-		struct Memory {
-			lua_Alloc inner = nullptr;
-			void*	  innerData = nullptr;
-			size_t	  held = 0;
-			size_t	  most = std::numeric_limits<size_t>::max();
-		};
-
-		void* boundedAllocate(void* data, void* block, size_t oldSize, size_t newSize) {
-			Memory&		 memory = *static_cast<Memory*>(data);
-			const size_t before = block != nullptr ? oldSize : 0; // for a new block Lua passes its kind there
-			if (newSize > before && newSize - before > memory.most - std::min(memory.held, memory.most)) {
-				return nullptr;
-			}
-			void* moved = memory.inner(memory.innerData, block, oldSize, newSize);
-			if (moved != nullptr || newSize == 0) {
-				memory.held = memory.held - before + newSize;
-			}
-			return moved;
-		}
+		// A cover's run is paid inside a frame of the game, so its budget is smaller than a script's at load. The shipped
+		// blanket's run over the settler is about 415,000 instructions, so a script fifty times its work still fits.
+		constexpr int kRunInstructions = 20'000'000;
 
 		sol::table tableOf(sol::state& lua, glm::vec3 point) {
 			return lua.create_table_with("x", point.x, "y", point.y, "z", point.z);
 		}
 
 		glm::vec3 pointFrom(const sol::object& entry, const char* what) {
-			if (!entry.is<sol::table>()) {
-				throw std::runtime_error(std::string("a point of ") + what + " is not a table with x, y, and z");
-			}
-			const sol::table table = entry.as<sol::table>();
+			const sol::table table = plainTable(entry, std::string("a point of ") + what);
 			onlyKeys(table, {"x", "y", "z"}, "a point");
 			const glm::vec3 point{field(table, "x"), field(table, "y"), field(table, "z")};
 			if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
@@ -99,14 +67,11 @@ namespace assets {
 		// Makes one run's globals. The script's own globals are fields of a table made for the run. What the state
 		// holds for every run (the libraries, math, string, the game's types) is read through views that refuse a
 		// write, made afresh each run, so a script can neither change a library for the next run nor keep anything
-		// in one. `load` would run code against the state's real globals, and collectgarbage is the host's. A __gc or
-		// __close metamethod would run after the run that set it, in another sleeper's, so setmetatable refuses both.
+		// in one.
 		constexpr const char* kEnvironment = R"lua(
 local clothMethods = ...
-local globals, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget = _G, type, next, error, tostring, setmetatable, getmetatable, rawset, rawget
-getmetatable("").__metatable = false
+local globals, type, next, error, tostring, setmetatable, rawset = _G, type, next, error, tostring, setmetatable, rawset
 local clothMeta = { __index = clothMethods, __metatable = false }
-local withheld = { load = true, collectgarbage = true }
 return function(inputs)
 	local views = {}
 	local function view(original)
@@ -146,22 +111,8 @@ return function(inputs)
 	end
 	inputs.cloth = setmetatable({}, clothMeta)
 	inputs._G = inputs
-	inputs.getmetatable = function(value)
-		if type(value) == "table" then
-			return getmetatable(value)
-		end
-	end
-	inputs.setmetatable = function(value, meta)
-		if type(meta) == "table" and (rawget(meta, "__gc") ~= nil or rawget(meta, "__close") ~= nil) then
-			error("a cover script cannot set __gc or __close on a table", 2)
-		end
-		return setmetatable(value, meta)
-	end
 	return setmetatable(inputs, {
 		__index = function(environment, key)
-			if withheld[key] then
-				return nil
-			end
 			local value = globals[key]
 			if type(value) == "table" then
 				value = view(value)
@@ -189,7 +140,7 @@ end
 			size_t	   points = 0;
 
 			std::vector<glm::vec3> pointsOf(const sol::table& table, const char* key, const char* what, size_t least) {
-				const sol::optional<sol::table> list = table[key];
+				const std::optional<sol::table> list = tableField(table, key);
 				if (!list.has_value()) {
 					throw std::runtime_error(std::string(what) + " needs " + key);
 				}
@@ -197,22 +148,24 @@ end
 			}
 
 			std::vector<glm::vec3> pointsIn(const sol::table& list, const char* what, size_t least) {
-				std::vector<glm::vec3> out;
-				for (size_t index = 1; index <= list.size(); ++index) {
-					out.push_back(pointFrom(list[index], what));
-				}
-				if (out.size() < least) {
+				const size_t length = lengthOf(list);
+				if (length < least) {
 					throw std::runtime_error(std::string(what) + " needs " + std::to_string(least) + " points or more");
 				}
-				points += out.size();
-				if (points > kMostPoints) {
+				if (length > kMostPoints - points) {
 					throw std::runtime_error("the cloth has more than " + std::to_string(kMostPoints) + " points");
+				}
+				points += length;
+				std::vector<glm::vec3> out;
+				out.reserve(length);
+				for (size_t index = 1; index <= length; ++index) {
+					out.push_back(pointFrom(list.raw_get<sol::object>(index), what));
 				}
 				return out;
 			}
 
 			static cedar::Color colorOf(const sol::table& table, const char* what) {
-				const sol::optional<cedar::Color> color = table["color"];
+				const auto color = table.raw_get<sol::optional<cedar::Color>>("color");
 				if (!color.has_value()) {
 					throw std::runtime_error(std::string(what) + " needs color, a Color (Color.rgba)");
 				}
@@ -220,7 +173,7 @@ end
 			}
 
 			static std::optional<glm::vec3> facingOf(const sol::table& table, const char* what) {
-				const sol::object facing = table["facing"];
+				const auto facing = table.raw_get<sol::object>("facing");
 				if (facing.get_type() == sol::type::lua_nil) {
 					return std::nullopt;
 				}
@@ -318,16 +271,14 @@ end
 			cloth.set_function("loft", [&writer](const sol::table&, const sol::table& table) {
 				onlyKeys(table, {"rings", "color", "lod"}, "cloth:loft");
 				CoverShape						shape{.kind = CoverShapeKind::Loft};
-				const sol::optional<sol::table> rings = table["rings"];
-				if (!rings.has_value() || rings->size() < 2) {
+				const std::optional<sol::table> rings = tableField(table, "rings");
+				const size_t					ringCount = rings.has_value() ? lengthOf(*rings) : 0;
+				if (ringCount < 2) {
 					throw std::runtime_error("cloth:loft needs rings, two or more");
 				}
-				for (size_t index = 1; index <= rings->size(); ++index) {
-					const sol::object ring = (*rings)[index];
-					if (!ring.is<sol::table>()) {
-						throw std::runtime_error("a ring of cloth:loft is not a list of points");
-					}
-					shape.rings.push_back(writer.pointsIn(ring.as<sol::table>(), "a ring of cloth:loft", 2));
+				for (size_t index = 1; index <= ringCount; ++index) {
+					const sol::table ring = plainTable(rings->raw_get<sol::object>(index), "a ring of cloth:loft");
+					shape.rings.push_back(writer.pointsIn(ring, "a ring of cloth:loft", 2));
 				}
 				shape.color = Writer::colorOf(table, "cloth:loft");
 				shape.lod = Writer::lodOf(table);
@@ -337,7 +288,7 @@ end
 				onlyKeys(table, {"points", "closed", "facing"}, "cloth:outline");
 				CoverShape shape{.kind = CoverShapeKind::Outline};
 				shape.points = writer.pointsOf(table, "points", "cloth:outline", 2);
-				shape.closed = table.get_or("closed", false);
+				shape.closed = table.raw_get<sol::optional<bool>>("closed").value_or(false);
 				shape.facing = Writer::facingOf(table, "cloth:outline");
 				writer.cloth.shapes.push_back(std::move(shape));
 			});
@@ -346,7 +297,7 @@ end
 				CoverShape shape{.kind = CoverShapeKind::Line};
 				shape.points = writer.pointsOf(table, "points", "cloth:line", 2);
 				shape.color = Writer::colorOf(table, "cloth:line");
-				shape.closed = table.get_or("closed", false);
+				shape.closed = table.raw_get<sol::optional<bool>>("closed").value_or(false);
 				shape.widthMeters = field(table, "width");
 				if (!(shape.widthMeters > 0.0F) || !std::isfinite(shape.widthMeters)) {
 					throw std::runtime_error("cloth:line width is metres, more than 0");
@@ -376,7 +327,6 @@ end
 		UseCover						cover;
 		std::filesystem::file_time_type written; ///< the file's time when it was read
 		Writer							writer;
-		Memory							memory;
 		std::string						error; ///< why it cannot run: the prelude's failure, or the file's
 		// The state closes before anything above goes, since closing it runs what finalizers it holds, and after the
 		// two functions below, which live in it.
@@ -392,14 +342,13 @@ end
 				error = engine.getLastError();
 				return;
 			}
-			lua_State* state = engine.state().lua_state();
-			memory.inner = lua_getallocf(state, &memory.innerData);
-			memory.held = static_cast<size_t>(lua_gc(state, LUA_GCCOUNT)) * 1024 + static_cast<size_t>(lua_gc(state, LUA_GCCOUNTB));
-			lua_setallocf(state, &boundedAllocate, &memory);
 			engine.bindParams(cover.params);
-			if (!engine.runPrelude()) {
-				error = engine.getLastError();
-				return;
+			{
+				const ScriptState::Run run(engine.state());
+				if (!engine.runPrelude()) {
+					error = engine.getLastError();
+					return;
+				}
 			}
 			std::ifstream file(cover.script);
 			if (!file.is_open()) {
@@ -409,11 +358,10 @@ end
 			}
 			std::stringstream source;
 			source << file.rdbuf();
-			sol::state&		 lua = engine.state();
-			sol::load_result compiled = lua.load(source.str(), "@" + path);
-			if (!compiled.valid()) {
-				const sol::error failure = compiled;
-				error = std::string("Script execution failed: ") + failure.what();
+			sol::state&			   lua = engine.state().lua();
+			const sol::load_result compiled = engine.state().compile(source.str(), path);
+			if (const std::optional<std::string> failure = engine.state().failureOf(compiled)) {
+				error = "Script execution failed: " + *failure;
 				LOG_ERROR(Engine, "%s", error.c_str());
 				return;
 			}
@@ -440,35 +388,34 @@ end
 			spread.error = kept->error;
 			return spread;
 		}
-		sol::state& lua = kept->engine.state();
+		ScriptState& state = kept->engine.state();
+		sol::state&	 lua = state.lua();
 		kept->writer = Writer{.cloth = {}, .partCount = sleeper.parts.size()};
-		// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
-		lua["seed"] = seed;
-		LuaEngine::seedRandom(lua, seed);
-		kept->memory.most = kept->memory.held + kRunBytes;
-		lua_sethook(lua.lua_state(), &pastBudget, LUA_MASKCOUNT, kRunInstructions);
 		try {
-			const sol::table globals = kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
-			// A compiled file's one upvalue is its globals.
-			kept->script.push();
-			globals.push();
-			if (lua_setupvalue(lua.lua_state(), -2, 1) == nullptr) {
+			const ScriptState::Run run(state, kRunInstructions);
+			// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
+			sol::table shared = lua.globals();
+			shared.raw_set("seed", seed);
+			state.seedRandom(seed);
+			const sol::protected_function_result made =
+				kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
+			std::optional<std::string> failure = state.failureOf(made);
+			if (!failure.has_value()) {
+				// A compiled file's one upvalue is its globals.
+				kept->script.push();
+				made.get<sol::table>().push();
+				if (lua_setupvalue(lua.lua_state(), -2, 1) == nullptr) {
+					lua_pop(lua.lua_state(), 1);
+				}
 				lua_pop(lua.lua_state(), 1);
+				failure = state.failureOf(kept->script());
 			}
-			lua_pop(lua.lua_state(), 1);
-			const sol::protected_function_result result = kept->script();
-			if (result.status() == sol::call_status::memory) {
-				spread.error = "Script execution failed: the script held more than its budget of " + std::to_string(kRunBytes / (1024 * 1024)) +
-							   " MiB a run";
-			} else if (!result.valid()) {
-				const sol::error failure = result;
-				spread.error = std::string("Script execution failed: ") + failure.what();
+			if (failure.has_value()) {
+				spread.error = "Script execution failed: " + *failure;
 			}
 		} catch (const std::exception& failure) {
 			spread.error = std::string("Script execution failed: ") + failure.what();
 		}
-		lua_sethook(lua.lua_state(), nullptr, 0, 0);
-		kept->memory.most = std::numeric_limits<size_t>::max();
 		if (spread.error.empty()) {
 			spread.cloth = std::move(kept->writer.cloth);
 		} else {

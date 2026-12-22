@@ -66,6 +66,7 @@ add_library(assets
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp
     assets/lua/PartsScript.cpp
+    assets/lua/ScriptState.cpp
     assets/placement/DependencyGraph.cpp
     assets/placement/SpatialIndex.cpp
     assets/placement/PlacementExecutor.cpp
@@ -142,6 +143,8 @@ if(BUILD_TESTING)
     if(ASSETS_TEST_SOURCES)
         find_package(GTest CONFIG REQUIRED)
         add_executable(assets-tests ${ASSETS_TEST_SOURCES})
+        # assets/lua/ScriptState.h, which the library keeps to itself, is sol2's.
+        target_include_directories(assets-tests PRIVATE ${LUA_INCLUDE_DIR} ${SOL2_INCLUDE_DIRS})
         # AssetRenderer.test.cpp draws through a hidden GL window with the game's base
         # shader, which world-view assembles.
         target_link_libraries(assets-tests
@@ -161,14 +164,12 @@ if(BUILD_TESTING)
         else()
             target_compile_options(assets-tests PRIVATE -O0 -g)
         endif()
-        # The Quick Start pin runs in a process of its own: placement's spawn order follows the
-        # registry's unordered containers, so defs another test loaded first change what it places.
-        worldsim_add_test(assets-tests assets-tests --gtest_filter=-QuickStartChunks.*)
+        worldsim_add_test(assets-tests assets-tests)
         worldsim_test_data(assets-tests assets)
-        worldsim_add_test(assets-quickstart-chunks assets-tests --gtest_filter=QuickStartChunks.*)
-        worldsim_test_data(assets-quickstart-chunks assets)
         # TIMEOUT is the only hang guard: the async-load and chunk-placement waits
         # have no deadline of their own (AssetRegistry.test.h).
+        # The Quick Start chunk pin (QuickStartChunks, skipped without the planet) runs in
+        # this process too, and the calibration below was taken with it in one of its own.
         # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): 136-468 s over sixteen
         # runs (median 245), and 631 s on a runner about 2x slow. 1600 s is 2.5x that.
         # If the wall time grows, remeasure and keep TIMEOUT at least 2.5x the time on a
