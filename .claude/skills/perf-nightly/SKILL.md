@@ -39,7 +39,7 @@ node scripts/perf.mjs range
 It answers `base` (the last tested SHA), `tip`, every merge between them with its PR, `Perf:` line and whether it is perf-relevant, and the open regressions. Two lists decide the night:
 
 - `relevant`: merges that could move frame time. Not empty means the frame captures run (`measure`).
-- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. `compare` names a benchmark that skipped itself under `skipped`, and one that failed under `errors` with its side (`base` or `tip`): list both in the report, and file a bug on the board for one that errored on the tip. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
+- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation (`world`, `assets`, `worldgen`) and the sim's decision, vision and navigation work (`sim`) directly, with no game. `sim` leaves out the sight-forest benches by design (about ten minutes a pass): don't report them missing. `compare` names a benchmark that skipped itself under `skipped`, and one that failed under `errors` with its side (`base` or `tip`): step 5 says which get a bug. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
 
 Then:
 
@@ -74,8 +74,8 @@ Run `measure` only when `relevant` is not empty and `bench` only when `benchTarg
 |---|---|---|
 | `clean` | nothing past noise, or only improvements | set tested, report |
 | `regressed` | past noise, under the major threshold | set tested, list the cells in the report, nothing else |
-| `unjudged` | only the `river-cover` cell can be this: base and tip differ in having the player visibility cover (the base predates it) | treat as clean; say in the report that the base has no cover and the cell had no verdict. Never isolate or revert it |
-| `inconclusive` | a capture was loaded twice over, the night stopped or failed short of its captures (the view's `incomplete` says which are missing), or every benchmark of a target errored or was skipped (its `reason`) | report it; leave `lastTested` alone so the range is retried |
+| `unjudged` | nothing could be decided, by design: `river-cover` when base and tip differ in having the player visibility cover (the base predates it), or a benchmark target that couldn't be judged only because of the base (its `reason`) | treat as clean; say in the report which had no verdict and why. Never isolate or revert it |
+| `inconclusive` | a capture was loaded twice over, the night stopped or failed short of its captures (the view's `incomplete` says which are missing), or no benchmark of a target could be judged and the tip is at fault (its `reason`) | report it; leave `lastTested` alone so the range is retried |
 | `major` | a major regression | step 4 |
 
 `measure` and `bench` list a take that couldn't run with an `error`. A take whose error is "the gameloading scene failed: ..." quotes the game's own reason; on every capture of one SHA it usually means that SHA can't load its planet (a worldgen format change): report it, don't bake a planet by hand, and leave `lastTested` alone. A SHA whose `kMaxGridSubdivision` is below the shared planet's n gets its own bake from `measure` and `bench` themselves, under `perf-results/nightly/planets/` (nightly-perf-batch.md, R4); its first night spends the bake, and later nights reuse it. "Not ready after 180 s", "the take was still running" and "stalled" are timeouts: the game was closed and the night went on.
@@ -87,6 +87,8 @@ A build failure of the tip is not a perf result: report it and leave `lastTested
 Work from what the night already produced before building anything.
 
 A major benchmark is isolated the same way as a major view, with `bench --targets <the target that failed>` in place of `measure --views`, `compare --views none --bench <target>`, and only the merges whose `bench` list holds that target as candidates. Its `moved` cells name the benchmarks, and the benchmark's name says what it times.
+
+In every step below, `clean` is an answer about a merge only if what moved was judged there. If the benchmark you are chasing is under `errors` or `skipped`, or the verdict is `inconclusive` or `unjudged`, that merge has no answer: measure a neighbouring merge instead, or report how far the range was narrowed.
 
 1. **Name a suspect.** `compare`'s `moved` cells say what got slower (`tileGpuMs`: the ground and water pass; `gpuMs` without it: entities, trees, UI; `entityMs`, `updateMs`, `sceneUpdateMs`: CPU side), and its `counts` say whether draw calls, triangles or upright draws moved with it. `range`'s `Perf:` lines and `perfFiles` say which PR touched that. A PR whose `Perf:` line predicted the cost is the first suspect.
 2. **Test the suspect.** `measure --refs <suspect>^1,<suspect> --views <the views that failed>` then `compare` those two with the same `--views`. Major: that's the offender. Clean: go to 3.
@@ -107,7 +109,9 @@ For each offender:
 3. File a bug on the board (Specboard) titled with the regression and the PR, `discovered_from` the original PR's item when you can find it by branch or key, linking the revert PR.
 4. `node scripts/perf.mjs state --open-regression '{"pr":<pr>,"merge":"<sha>","revertPr":"<url>","bug":"<key>"}'`
 
-Then `node scripts/perf.mjs state --set-tested <tip>`: the tip is the new base either way, so tomorrow measures against it and doesn't report the same regression again.
+For each benchmark that errored on the tip, whatever the verdict: search the board for an open bug that names it. If there is one, add a note with tonight's SHA; otherwise file a bug with the benchmark, its message and the SHA. One that errored only on the base has no timing across this range: say so in the report, no bug.
+
+After a `major`, `node scripts/perf.mjs state --set-tested <tip>`: the tip is the new base either way, so tomorrow measures against it and doesn't report the same regression again.
 
 Each night, check the open regressions `range` lists: if a revert PR was merged or closed, `state --close-regression <pr>`.
 
@@ -117,7 +121,7 @@ Write `<night>/report.md` (for a no-run night, `perf-results/nightly/<date>/repo
 
 - The range: base, tip, each merge with its PR and whether it was relevant and why.
 - The verdict per view and per benchmark target, with `compare`'s markdown tables pasted in.
-- Anything void, inconclusive, skipped, or that failed to build.
+- Anything void, inconclusive, unjudged, skipped, or that failed to build, and each benchmark that errored, with its side and message.
 - What was isolated and how (suspect or bisect, which merges were measured).
 - Links to every PR, comment and bug filed.
 - Open regressions still waiting on Kevin.
