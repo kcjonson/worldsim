@@ -7,9 +7,8 @@
 
   Colors are "#RRGGBBAA". Material FILL color comes from each material's palette in
   materials.xml; the colors here are the treatment around it (blueprint tint, edges,
-  junction fill, glass, detail). Where an alpha ramps with build progress, the color's
-  own alpha channel is ignored and the *AlphaMin/*AlphaMax pair is used instead (a
-  blueprint renders at Min, a Built structure at Max, in-progress lerps between).
+  junction fill, glass, detail). An unbuilt foundation's progress fill takes its alpha
+  from progressAlphaMin to progressAlphaMax with the work, not from the color.
 
   Every element is optional; a missing one falls back to the engine default
   (ConstructionRegistry::RenderingConfig), which mirrors these values.
@@ -64,7 +63,7 @@
     <snapVertexColor>#FFD94DE6</snapVertexColor>     <!-- vertex/endpoint snap ring (amber) -->
     <snapEdgeColor>#66D9FFE6</snapEdgeColor>         <!-- edge/T-junction snap ring (cyan) -->
     <rawPointerColor>#FF9A4DFF</rawPointerColor>     <!-- raw-pointer ring and the pull line to the snapped point -->
-    <drawingColor>#8CC4FFFF</drawingColor>           <!-- placed edges and the segment to the snapped point while it is valid; an invalid one is red -->
+    <drawingColor>#8CC4FFFF</drawingColor>           <!-- placed edges, the segment to the snapped point, and the Rectangle while valid; an invalid one is red -->
     <subtractColor>#B48CFFFF</subtractColor>         <!-- the same for a Modify cut, and the outline the cut would leave -->
     <fillPreviewAlpha>0.15</fillPreviewAlpha>        <!-- in-progress polygon fill tint -->
     <removalFillAlpha>0.45</removalFillAlpha>        <!-- a part a pending removal is taking off: subtractColor at this alpha over the floor -->
