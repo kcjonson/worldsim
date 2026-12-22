@@ -19,9 +19,10 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
-#include <limits>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -32,12 +33,27 @@ namespace assets {
 
 		using luatables::field;
 		using luatables::onlyKeys;
+		using luatables::plainTable;
+		using luatables::tableField;
 		using luatables::text;
+
+		/// What a script has written, against a limit no item comes near: what it writes is C++ memory, so its own budget
+		/// doesn't hold it.
+		struct Written {
+			static constexpr size_t kMost = 10'000;
+			size_t					count = 0;
+
+			void add() {
+				if (++count > kMost) {
+					throw std::runtime_error("the script wrote more than " + std::to_string(kMost) + " parts, placements, areas, shapes, and faces");
+				}
+			}
+		};
 
 		AuthoredFootprint footprintFrom(const sol::table& table) {
 			onlyKeys(table, {"rect", "round"}, "a footprint");
 			AuthoredFootprint footprint;
-			if (const sol::optional<sol::table> rect = table["rect"]; rect.has_value()) {
+			if (const std::optional<sol::table> rect = tableField(table, "rect"); rect.has_value()) {
 				onlyKeys(*rect, {"minX", "minY", "maxX", "maxY"}, "a footprint rect");
 				footprint.shape = AuthoredFootprint::Shape::Rect;
 				footprint.minX = field(*rect, "minX");
@@ -46,7 +62,7 @@ namespace assets {
 				footprint.maxY = field(*rect, "maxY");
 				++footprint.shapeCount;
 			}
-			if (const sol::optional<sol::table> round = table["round"]; round.has_value()) {
+			if (const std::optional<sol::table> round = tableField(table, "round"); round.has_value()) {
 				onlyKeys(*round, {"x", "y", "radius", "sides"}, "a footprint round");
 				footprint.shape = AuthoredFootprint::Shape::Round;
 				footprint.x = field(*round, "x", 0.0F);
@@ -58,28 +74,29 @@ namespace assets {
 			return footprint;
 		}
 
-		void appendShapes(const sol::table& table, AuthoredArea& area) {
-			const sol::optional<sol::table> shapes = table["shapes"];
+		void appendShapes(const sol::table& table, AuthoredArea& area, Written& written) {
+			const std::optional<sol::table> shapes = tableField(table, "shapes");
 			if (!shapes.has_value()) {
 				return;
 			}
 			for (const auto& [index, entry] : *shapes) {
-				const sol::table shape = entry.as<sol::table>();
+				written.add();
+				const sol::table shape = plainTable(entry, "an area shape");
 				onlyKeys(shape, {"around", "circle", "rect", "drawing"}, "an area shape");
 				AuthoredAreaShape out;
-				if (const sol::optional<sol::table> around = shape["around"]; around.has_value()) {
+				if (const std::optional<sol::table> around = tableField(shape, "around"); around.has_value()) {
 					onlyKeys(*around, {"distanceMeters"}, "an around shape");
 					out.kind = AuthoredAreaShape::Kind::Around;
 					out.distanceMeters = field(*around, "distanceMeters");
-				} else if (const sol::optional<sol::table> circle = shape["circle"]; circle.has_value()) {
+				} else if (const std::optional<sol::table> circle = tableField(shape, "circle"); circle.has_value()) {
 					onlyKeys(*circle, {"x", "y", "radius"}, "a circle shape");
 					out.kind = AuthoredAreaShape::Kind::Circle;
 					out.x = field(*circle, "x", 0.0F);
 					out.y = field(*circle, "y", 0.0F);
 					out.radius = field(*circle, "radius");
 				} else {
-					const sol::optional<sol::table> rect = shape["rect"];
-					const sol::optional<sol::table> drawing = shape["drawing"];
+					const std::optional<sol::table> rect = tableField(shape, "rect");
+					const std::optional<sol::table> drawing = tableField(shape, "drawing");
 					if (!rect.has_value() && !drawing.has_value()) {
 						throw std::runtime_error("an area shape is one of around, circle, rect, or drawing");
 					}
@@ -111,7 +128,7 @@ namespace assets {
 
 	} // namespace
 
-	std::string runPartsScript(const std::filesystem::path& script, PartsAuthored& authored) {
+	std::optional<std::string> runPartsScript(const std::filesystem::path& script, PartsAuthored& authored) {
 		std::ifstream in(script, std::ios::binary);
 		if (!in) {
 			return "parts script " + script.string() + " does not exist";
@@ -123,34 +140,37 @@ namespace assets {
 		// The script has no seed of its own: every load draws the same numbers.
 		state.seedRandom(0);
 
+		Written	   written;
 		sol::table asset = lua.create_named_table("asset");
-		asset.set_function("addPart", [&authored](const sol::table&, const sol::table& table) {
+		asset.set_function("addPart", [&authored, &written](const sol::table&, const sol::table& table) {
 			onlyKeys(table, {"name", "footprint", "height", "top", "sides", "outline"}, "addPart");
+			written.add();
 			AuthoredPart part;
 			part.name = text(table, "name");
 			part.outline = text(table, "outline");
-			if (const sol::optional<sol::table> footprint = table["footprint"]; footprint.has_value()) {
+			if (const std::optional<sol::table> footprint = tableField(table, "footprint"); footprint.has_value()) {
 				part.footprint = footprintFrom(*footprint);
 			}
-			if (const sol::optional<sol::table> height = table["height"]; height.has_value()) {
+			if (const std::optional<sol::table> height = tableField(table, "height"); height.has_value()) {
 				onlyKeys(*height, {"bottom", "top"}, "a height");
 				part.hasHeight = true;
 				part.bottom = field(*height, "bottom");
 				part.top = field(*height, "top");
 			}
-			if (const sol::optional<sol::table> top = table["top"]; top.has_value()) {
+			if (const std::optional<sol::table> top = tableField(table, "top"); top.has_value()) {
 				onlyKeys(*top, {"color", "drawing"}, "a top");
 				part.topColor = text(*top, "color");
 				part.topDrawing = text(*top, "drawing");
 			}
-			if (const sol::optional<sol::table> sides = table["sides"]; sides.has_value()) {
+			if (const std::optional<sol::table> sides = tableField(table, "sides"); sides.has_value()) {
 				onlyKeys(*sides, {"color", "drawing", "faces"}, "sides");
 				part.hasSides = true;
 				part.sideColor = text(*sides, "color");
 				part.sidesDrawing = text(*sides, "drawing");
-				if (const sol::optional<sol::table> faces = (*sides)["faces"]; faces.has_value()) {
+				if (const std::optional<sol::table> faces = tableField(*sides, "faces"); faces.has_value()) {
 					for (const auto& [index, entry] : *faces) {
-						const sol::table face = entry.as<sol::table>();
+						written.add();
+						const sol::table face = plainTable(entry, "a face");
 						onlyKeys(face, {"side", "drawing"}, "a face");
 						std::istringstream names(text(face, "side"));
 						AuthoredFace	   out{.sides = {}, .drawing = text(face, "drawing")};
@@ -163,29 +183,32 @@ namespace assets {
 			}
 			authored.parts.push_back(std::move(part));
 		});
-		asset.set_function("place", [&authored](const sol::table&, const sol::table& table) {
+		asset.set_function("place", [&authored, &written](const sol::table&, const sol::table& table) {
 			onlyKeys(table, {"part", "x", "y", "turnDegrees"}, "place");
+			written.add();
 			authored.placements.push_back(
 				{.part = text(table, "part"), .x = field(table, "x", 0.0F), .y = field(table, "y", 0.0F), .turnDegrees = field(table, "turnDegrees", 0.0F)}
 			);
 		});
-		asset.set_function("addUseArea", [&authored](const sol::table&, const sol::table& table) {
+		asset.set_function("addUseArea", [&authored, &written](const sol::table&, const sol::table& table) {
 			onlyKeys(table, {"name", "shapes"}, "addUseArea");
+			written.add();
 			AuthoredArea area;
 			area.name = text(table, "name");
-			appendShapes(table, area);
+			appendShapes(table, area, written);
 			if (!authored.useAreas.has_value()) {
 				authored.useAreas.emplace();
 			}
 			authored.useAreas->push_back(std::move(area));
 		});
-		asset.set_function("addClearance", [&authored](const sol::table&, const sol::table& table) {
+		asset.set_function("addClearance", [&authored, &written](const sol::table&, const sol::table& table) {
 			onlyKeys(table, {"marginMeters", "shapes"}, "addClearance");
 			AuthoredArea& clearance = authored.clearance.has_value() ? *authored.clearance : authored.clearance.emplace();
 			if (const float margin = field(table, "marginMeters", 0.0F); margin != 0.0F) {
+				written.add();
 				clearance.shapes.push_back({.kind = AuthoredAreaShape::Kind::Margin, .distanceMeters = margin});
 			}
-			appendShapes(table, clearance);
+			appendShapes(table, clearance, written);
 		});
 		asset.set_function("setFootprint", [&authored](const sol::table&, const std::string& name, const sol::table& table) {
 			partNamed(authored, name).footprint = footprintFrom(table);

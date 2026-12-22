@@ -15,6 +15,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
@@ -152,7 +153,8 @@ namespace assets {
 
 	void LuaEngine::registerBindings() {
 		using namespace cedar;
-		sol::state& lua = m_script->lua();
+		sol::state&		   lua = m_script->lua();
+		ScriptState* const script = m_script.get(); // the bindings that hold it live in its own state
 
 		// What an object answers for a key it has no binding for. sol's own answer is the field of its metatable, and
 		// __gc there is the C++ destructor, for a script to call a second time.
@@ -236,10 +238,11 @@ namespace assets {
 			// Convenience methods
 			"addVertex",
 			// A NaN or infinite coordinate is a Lua error: the tessellator has no guard, and one would spoil the mesh
-			[](GeneratedPath& path, float x, float y) {
+			[script](GeneratedPath& path, float x, float y) {
 				if (!std::isfinite(x) || !std::isfinite(y)) {
 					throw std::invalid_argument("addVertex: vertex coordinates must be finite numbers");
 				}
+				script->spendVertices(1);
 				path.vertices.push_back(Vec2{x, y});
 			},
 			"setColor",
@@ -269,15 +272,23 @@ namespace assets {
 			nothing,
 			// Convenience methods
 			"addPath",
-			[](GeneratedAsset& asset, const GeneratedPath& path) { asset.addPath(path); },
+			[script](GeneratedAsset& asset, const GeneratedPath& path) {
+				script->spendVertices(path.vertices.size() + 1); // the one is the path itself, which an empty one holds too
+				asset.addPath(path);
+			},
 			"clear",
 			[](GeneratedAsset& asset) { asset.clear(); },
 			// Declare a rectangular collision footprint (local meters). Center
 			// defaults to the asset origin. Captured per age class at load so nav sees it.
 			"setCollisionRect",
-			[](GeneratedAsset& asset, float halfWidthMeters, float halfHeightMeters, float centerXMeters, float centerYMeters) {
+			[script, warnedRun = uint32_t{0}](
+				GeneratedAsset& asset, float halfWidthMeters, float halfHeightMeters, float centerXMeters, float centerYMeters
+			) mutable {
 				if (halfWidthMeters <= 0.0F || halfHeightMeters <= 0.0F) {
-					LOG_WARNING(Engine, "setCollisionRect ignored: non-positive half-extents (%.3f, %.3f)", halfWidthMeters, halfHeightMeters);
+					if (warnedRun != script->runNumber()) {
+						warnedRun = script->runNumber();
+						LOG_WARNING(Engine, "setCollisionRect ignored: non-positive half-extents (%.3f, %.3f)", halfWidthMeters, halfHeightMeters);
+					}
 					return;
 				}
 				CollisionShape shape;
@@ -375,8 +386,8 @@ namespace assets {
 			}
 			std::stringstream buffer;
 			buffer << in.rdbuf();
-			if (const std::string failure = m_script->run(buffer.str(), file.string()); !failure.empty()) {
-				return fail("Prelude file " + file.string() + " failed: " + failure);
+			if (const std::optional<std::string> failure = m_script->run(buffer.str(), file.string())) {
+				return fail("Prelude file " + file.string() + " failed: " + *failure);
 			}
 		}
 		return true;
@@ -464,7 +475,8 @@ namespace assets {
 			std::stringstream buffer;
 			buffer << file.rdbuf();
 
-			sol::state& lua = m_script->lua();
+			const ScriptState::Run run(*m_script);
+			sol::state&			   lua = m_script->lua();
 			lua["seed"] = seed;
 			m_script->seedRandom(seed);
 
@@ -472,12 +484,11 @@ namespace assets {
 
 			bind(lua);
 
-			const ScriptState::Run run(*m_script);
 			if (!runPrelude()) {
 				return false;
 			}
-			if (const std::string failure = m_script->run(buffer.str(), scriptPath); !failure.empty()) {
-				return fail("Script " + scriptPath + " failed: " + failure);
+			if (const std::optional<std::string> failure = m_script->run(buffer.str(), scriptPath)) {
+				return fail("Script " + scriptPath + " failed: " + *failure);
 			}
 			return true;
 

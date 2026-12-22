@@ -913,8 +913,8 @@ namespace assets {
 			const std::filesystem::path back = script.lexically_relative(folder.lexically_normal());
 			if (back.empty() || *back.begin() == "..") {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", "the parts script is outside the item's folder", script.string());
-			} else if (const std::string failure = runPartsScript(script, authored); !failure.empty()) {
-				m_validationReport.add(Severity::Error, def.defName, "partsScript", failure, script.string());
+			} else if (const std::optional<std::string> failure = runPartsScript(script, authored)) {
+				m_validationReport.add(Severity::Error, def.defName, "partsScript", *failure, script.string());
 				return;
 			}
 		}

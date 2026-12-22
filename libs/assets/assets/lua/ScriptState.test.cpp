@@ -2,6 +2,8 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
+#include "assets/PartsAsset.h"
+#include "assets/figure/FigureCover.h"
 #include "assets/lua/LuaEngine.h"
 #include "assets/lua/ScriptState.h"
 
@@ -11,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 
 using namespace assets;
 
@@ -18,14 +21,71 @@ namespace {
 
 	constexpr int kFewInstructions = 100'000;
 
+	// Why it failed, or kRan.
+	const std::string kRan = "(it ran)";
+
 	std::string runWithin(ScriptState& state, const std::string& source, int instructions = kFewInstructions) {
 		const ScriptState::Run run(state, instructions);
-		return state.run(source, "folder/script.lua");
+		return state.run(source, "folder/script.lua").value_or(kRan);
 	}
 
 	std::string runOnce(const std::string& source) {
 		ScriptState state;
 		return runWithin(state, source);
+	}
+
+	struct Script {
+		std::filesystem::path file;
+
+		Script(const test_support::TempFolder& folder, const std::string& source)
+			: file(folder.path() / "script.lua") {
+			std::ofstream(file) << source;
+		}
+
+		[[nodiscard]] std::string asGenerator() const {
+			LuaEngine engine;
+			EXPECT_TRUE(engine.initialize());
+			GeneratedAsset drawn;
+			const bool	   ran = engine.executeGenerator(file.string(), GenerationContext{}, GeneratorParams{}, drawn);
+			EXPECT_TRUE(ran || drawn.paths.empty()) << "what it drew before it failed is not kept";
+			return ran ? kRan : engine.getLastError();
+		}
+
+		[[nodiscard]] std::string asParts() const {
+			PartsAuthored authored;
+			return runPartsScript(file, authored).value_or(kRan);
+		}
+
+		[[nodiscard]] std::string asCover() const {
+			UseCover cover;
+			cover.script = file;
+			const CoverSpread spread = CoverScript(cover).spread(CoverSleeper{}, 1);
+			return spread.error.empty() ? kRan : spread.error;
+		}
+	};
+
+	struct LoadIssues {
+		std::string all; ///< a line each, "def: message (context)"
+		size_t		count = 0;
+	};
+
+	LoadIssues loadIssues(const std::filesystem::path& folder) {
+		EXPECT_TRUE(loadShippedViewConfig());
+		AssetRegistry& registry = AssetRegistry::Get();
+		registry.clearDefinitions();
+		registry.loadDefinitionsFromFolder(folder.string(), AssetChecks::Game);
+		LoadIssues issues;
+		for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+			issues.all += issue.defName + ": " + issue.message + " (" + issue.context + ")\n";
+			++issues.count;
+		}
+		return issues;
+	}
+
+	void writeDef(const test_support::TempFolder& folder, const std::string& name, const std::string& body) {
+		std::filesystem::create_directories(folder.path() / name);
+		std::ofstream(folder.path() / name / (name + ".xml"))
+			<< "<AssetDefinitions><AssetDef><defName>" << name << "</defName>" << body << "</AssetDef></AssetDefinitions>";
 	}
 
 } // namespace
@@ -48,6 +108,7 @@ TEST(ScriptStateTest, AScriptPastItsInstructionsEndsInAnErrorNamingItsLine) {
 			 "while true do pcall(string.gsub, 'x', 'x', function() while true do end end) end",
 			 "table.sort({ 3, 2, 1 }, function() while true do end end)",
 			 "return setmetatable({}, { __index = function() while true do end end }).x",
+			 "return pcall(function() while true do end end)",
 		 }) {
 		EXPECT_NE(runWithin(state, runaway).find("ran past its budget"), std::string::npos) << runaway;
 	}
@@ -55,13 +116,82 @@ TEST(ScriptStateTest, AScriptPastItsInstructionsEndsInAnErrorNamingItsLine) {
 	EXPECT_NE(
 		runWithin(state, "xpcall(function() while true do end end, function() while true do end end)").find("global 'xpcall'"), std::string::npos
 	);
-	EXPECT_EQ(runWithin(state, "for index = 1, 1000 do end"), "") << "each run has a budget of its own";
+	EXPECT_EQ(runWithin(state, "for index = 1, 1000 do end"), kRan) << "each run has a budget of its own";
 }
 
 TEST(ScriptStateTest, AScriptPastItsMemoryEndsInAnError) {
 	ScriptState state;
-	EXPECT_NE(runWithin(state, "local held = 'x' while true do held = held .. held end").find("held more than its budget of 64 MiB"), std::string::npos);
-	EXPECT_EQ(runWithin(state, "local held = {} for index = 1, 1000 do held[index] = index .. '' end"), "") << "and the state runs on";
+	const std::string half = "local half = 'x' while #half < 2 ^ 19 do half = half .. half end\n";
+	for (const auto& [runaway, error] : {
+			 std::pair{"local held = {} while true do held[#held + 1] = half .. #held end", "held more than its budget of 64 MiB"},
+			 std::pair{"local held = {} return pcall(function() while true do held[#held + 1] = half .. #held end end)", "held more than its budget of 64 MiB"},
+			 std::pair{"while true do half = half .. half end", "a string longer than 1 MiB"},
+			 std::pair{"while true do pcall(table.concat, { half, half, half }) end", "a string longer than 1 MiB"},
+			 std::pair{"while true do local copy = half .. 'x' end", "allocated more than its budget of 1024 MiB in all"},
+		 }) {
+		const std::string failure = runWithin(state, half + runaway);
+		EXPECT_NE(failure.find(error), std::string::npos) << runaway << "\n" << failure;
+	}
+	EXPECT_EQ(runWithin(state, "local held = {} for index = 1, 1000 do held[index] = index .. '' end"), kRan) << "and the state runs on";
+}
+
+TEST(ScriptStateTest, AScriptPastItsVerticesEndsInAnError) {
+	const test_support::TempFolder temporary{"script-vertices"};
+	const std::string			   path = "local path = Path() for index = 1, 100000 do path:addVertex(index, 0) end\n";
+	const std::string			   add = "for index = 1, 60 do asset:addPath(path) end";
+	for (const std::string& runaway : {path + add, path + "return pcall(function() " + add + " end)"}) {
+		const std::string failure = Script(temporary, runaway).asGenerator();
+		EXPECT_NE(failure.find("script.lua:2: the script added more than its budget of 5000000 vertices"), std::string::npos) << failure;
+	}
+}
+
+// error() takes any value, and only a string is a message.
+TEST(ScriptStateTest, AScriptThatRaisesNoMessageFailsAndSaysSo) {
+	const test_support::TempFolder temporary{"script-raises"};
+	for (const auto& [raising, error] : {
+			 std::pair{"error()", "the script raised nil, not a message"},
+			 std::pair{"error({})", "the script raised a table, not a message"},
+			 std::pair{"error(setmetatable({}, { __tostring = function() while true do end end }))", "the script raised a table, not a message"},
+			 std::pair{"error('', 0)", "the script raised an empty message"},
+		 }) {
+		const Script script(temporary, raising);
+		for (const std::string& failure : {script.asGenerator(), script.asParts(), script.asCover()}) {
+			EXPECT_NE(failure.find(error), std::string::npos) << raising << "\n" << failure;
+		}
+	}
+}
+
+// Reading a table with a metatable can run the script's code from inside C, where a loop is out of the count's reach.
+TEST(ScriptStateTest, ATableWithAMetatableIsNotReadFromC) {
+	for (const char* call : {"insert(claim, 1)", "remove(claim)", "concat(claim)", "sort(claim)", "unpack(claim)"}) {
+		const std::string failure = runOnce(std::string("local claim = setmetatable({}, { __len = function() return 2 ^ 53 end }) table.") + call);
+		EXPECT_NE(failure.find("a table with a metatable"), std::string::npos) << call << "\n" << failure;
+	}
+	EXPECT_EQ(runOnce(R"lua(
+local list = { 3, 1 }
+table.insert(list, 2)
+table.sort(list, function(a, b) return a > b end)
+assert(table.concat(list, " ") == "3 2 1" and table.remove(list) == 1 and select("#", table.unpack(list)) == 2)
+assert(select(2, pcall(table.insert, nil, 1)):find("bad argument #1"))
+)lua"), kRan);
+
+	const test_support::TempFolder temporary{"script-metatables"};
+	const std::string			   loops = "local loops = setmetatable({}, { __index = function() while true do end end, __len = function() return 2 ^ 53 end })\n";
+	for (const char* call : {"asset:place(loops)", "asset:addPart{ name = 'a', footprint = loops }", "asset:addUseArea{ name = 'a', shapes = { loops } }"}) {
+		const std::string failure = Script(temporary, loops + call).asParts();
+		EXPECT_NE(failure.find("a table with a metatable"), std::string::npos) << call << "\n" << failure;
+	}
+	for (const char* call : {"cloth:cut(loops)", "cloth:cut{ points = loops }", "cloth:cut{ points = { loops, loops, loops } }", "cloth:loft{ rings = loops }"}) {
+		const std::string failure = Script(temporary, loops + call).asCover();
+		EXPECT_NE(failure.find("a table with a metatable"), std::string::npos) << call << "\n" << failure;
+	}
+	EXPECT_NE(Script(temporary, "cloth:cut(Path())").asCover().find("is a userdata, not a table"), std::string::npos);
+	EXPECT_NE(Script(temporary, "asset:addUseArea{ name = 'a', shapes = { 1 } }").asParts().find("is a number, not a table"), std::string::npos);
+	EXPECT_NE(
+		Script(temporary, "local list = {} for index = 1, 100000 do list[index] = 0 end cloth:cut{ points = list }").asCover().find("more than 8192 points"),
+		std::string::npos
+	);
+	EXPECT_NE(Script(temporary, "while true do asset:place{ part = 'leg' } end").asParts().find("wrote more than 10000"), std::string::npos);
 }
 
 // The sandbox is a list of what a script has, so this is all of it: anything more is a decision to make here.
@@ -90,7 +220,7 @@ error(table.concat(names, " "), 0)
 		"table.concat table.insert table.remove table.sort table.unpack "
 		"tonumber tostring type"
 	);
-	EXPECT_EQ(runOnce("assert(('x').dump == nil and ('x').rep == nil)"), "") << "nor through a string";
+	EXPECT_EQ(runOnce("assert(('x').dump == nil and ('x').rep == nil)"), kRan) << "nor through a string";
 }
 
 TEST(ScriptStateTest, BytecodeIsRefused) {
@@ -107,7 +237,7 @@ TEST(ScriptStateTest, BytecodeIsRefused) {
 TEST(ScriptStateTest, AScriptCannotReachAFinalizer) {
 	EXPECT_NE(runOnce("setmetatable({}, { __gc = function() while true do end end })").find("cannot set __gc"), std::string::npos);
 	EXPECT_NE(runOnce("setmetatable({}, { __close = function() end })").find("cannot set __close"), std::string::npos);
-	EXPECT_EQ(runOnce("local meta = {} assert(getmetatable(setmetatable({}, meta)) == meta and getmetatable('') == nil)"), "");
+	EXPECT_EQ(runOnce("local meta = {} assert(getmetatable(setmetatable({}, meta)) == meta and getmetatable('') == nil)"), kRan);
 
 	LuaEngine engine;
 	ASSERT_TRUE(engine.initialize());
@@ -124,39 +254,55 @@ local path = Path()
 path:addVertex(1, 2)
 assert(path.isClosed and Vec2.new(3, 4):length() == 5 and Color.rgb(1, 0, 0).a == 1)
 assert(path.vertices == nil and path.fillColor == nil) -- a path's own storage, which moves as it grows
-)lua"), "");
+)lua"), kRan);
 }
 
-// At load a runaway is one error against its item, naming the script, and what it wrote first is dropped.
+// At load a runaway is one error against its item, naming the script, and what it wrote first is dropped. They run past the
+// memory budget, which takes a moment where the instructions take seconds.
 TEST(ScriptStateTest, ARunawayScriptIsALoadErrorNamingTheAssetAndTheScript) {
 	const test_support::TempFolder temporary{"runaway-scripts"};
-	const auto					   write = [&](const char* folder, const char* script, const char* body, const std::string& source) {
-		std::filesystem::create_directories(temporary.path() / folder);
+	const auto					   writeScript = [&](const char* folder, const char* script, const std::string& source) {
 		std::ofstream(temporary.path() / folder / script) << source;
-		std::ofstream(temporary.path() / folder / (std::string(folder) + ".xml"))
-			<< "<AssetDefinitions><AssetDef><defName>" << folder << "</defName>" << body << "</AssetDef></AssetDefinitions>";
 	};
-	write(
-		"Plant", "grow.lua", "<assetType>procedural</assetType><generator><scriptPath>grow.lua</scriptPath></generator>",
-		"asset:setCollisionRect(1, 1, 0, 0)\nwhile true do end"
+	const std::string hoard = "\nlocal long = 'x' while #long < 2 ^ 19 do long = long .. long end\n"
+							  "local held = {} for index = 1, 200 do held[index] = long .. index end";
+	writeDef(temporary, "Plant", "<assetType>procedural</assetType><generator><scriptPath>grow.lua</scriptPath></generator>");
+	writeScript("Plant", "grow.lua", "asset:setCollisionRect(1, 1, 0, 0)" + hoard);
+	writeDef(temporary, "Shelf", "<assetType>parts</assetType><partsScript>boards.lua</partsScript>");
+	writeScript("Shelf", "boards.lua", "asset:place{ part = 'nowhere' }" + hoard);
+	writeDef(
+		temporary, "Tree",
+		"<assetType>procedural</assetType><generator><scriptPath>branch.lua</scriptPath></generator><ageClasses>"
+		"<ageClass name=\"sapling\" weight=\"0.25\" variants=\"4\"/><ageClass name=\"mature\" weight=\"0.75\" variants=\"8\"/></ageClasses>"
 	);
-	write(
-		"Shelf", "boards.lua", "<assetType>parts</assetType><partsScript>boards.lua</partsScript>",
-		"asset:place{ part = 'nowhere' }\nwhile true do end"
-	);
-	ASSERT_TRUE(loadShippedViewConfig());
-	AssetRegistry& registry = AssetRegistry::Get();
-	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
-	std::string errors;
-	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
-		errors += issue.defName + ": " + issue.message + "\n";
+	writeScript("Tree", "branch.lua", hoard);
+	const LoadIssues issues = loadIssues(temporary.path());
+	EXPECT_EQ(issues.count, 3U) << "one an item, whatever its variants\n" << issues.all;
+	for (const auto& [item, script] : {std::pair{"Plant: ", "grow.lua"}, std::pair{"Shelf: ", "boards.lua"}, std::pair{"Tree: ", "branch.lua"}}) {
+		const size_t	  at = issues.all.find(item);
+		const std::string line = at == std::string::npos ? "" : issues.all.substr(at, issues.all.find('\n', at) - at);
+		EXPECT_NE(line.find("the script held more than its budget of 64 MiB"), std::string::npos) << issues.all;
+		EXPECT_NE(line.find(script), std::string::npos) << issues.all;
 	}
-	EXPECT_EQ(registry.getValidationReport().issues.size(), 2U) << errors;
-	EXPECT_NE(errors.find("Plant: "), std::string::npos) << errors;
-	EXPECT_NE(errors.find("grow.lua:2: the script ran past its budget"), std::string::npos) << errors;
-	EXPECT_NE(errors.find("Shelf: "), std::string::npos) << errors;
-	EXPECT_NE(errors.find("boards.lua:2: the script ran past its budget"), std::string::npos) << errors;
-	EXPECT_FALSE(registry.getDefinition("Plant")->collisionFor(0).blocks());
-	registry.clearDefinitions();
+	EXPECT_FALSE(AssetRegistry::Get().getDefinition("Plant")->collisionFor(0).blocks());
+	AssetRegistry::Get().clearDefinitions();
+}
+
+// The game stops at a load error and shows its message, so each says what is wrong, and once.
+TEST(ScriptStateTest, AGeneratorThatCannotRunIsOneLoadErrorSayingWhy) {
+	const test_support::TempFolder temporary{"no-generator"};
+	writeDef(temporary, "Bare", "<assetType>procedural</assetType>");
+	writeDef(temporary, "Unknown", "<assetType>procedural</assetType><generator><name>Nobody</name></generator>");
+	const std::string gone = "<assetType>procedural</assetType><generator><scriptPath>gone.lua</scriptPath></generator>";
+	writeDef(temporary, "Gone", gone);
+	writeDef(temporary, "GoneTree", gone + "<ageClasses><ageClass name=\"mature\" weight=\"1\" variants=\"4\"/></ageClasses>");
+	const LoadIssues issues = loadIssues(temporary.path());
+	EXPECT_EQ(issues.count, 4U) << issues.all;
+	for (const char* expected : {
+			 "Bare: its generator failed: it has no <generator> with a <scriptPath> or a <name>", "Unknown: its generator failed: no generator is named 'Nobody'",
+			 "Gone: Generator script does not exist", "GoneTree: Generator script does not exist"
+		 }) {
+		EXPECT_NE(issues.all.find(expected), std::string::npos) << expected << "\n" << issues.all;
+	}
+	AssetRegistry::Get().clearDefinitions();
 }

@@ -37,7 +37,10 @@ namespace assets {
 	namespace {
 
 		using luatables::field;
+		using luatables::lengthOf;
 		using luatables::onlyKeys;
+		using luatables::plainTable;
+		using luatables::tableField;
 		using luatables::text;
 
 		// A script that writes more than this has run away; a figure's whole mesh holds 65,535 vertices.
@@ -52,10 +55,7 @@ namespace assets {
 		}
 
 		glm::vec3 pointFrom(const sol::object& entry, const char* what) {
-			if (!entry.is<sol::table>()) {
-				throw std::runtime_error(std::string("a point of ") + what + " is not a table with x, y, and z");
-			}
-			const sol::table table = entry.as<sol::table>();
+			const sol::table table = plainTable(entry, std::string("a point of ") + what);
 			onlyKeys(table, {"x", "y", "z"}, "a point");
 			const glm::vec3 point{field(table, "x"), field(table, "y"), field(table, "z")};
 			if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
@@ -140,7 +140,7 @@ end
 			size_t	   points = 0;
 
 			std::vector<glm::vec3> pointsOf(const sol::table& table, const char* key, const char* what, size_t least) {
-				const sol::optional<sol::table> list = table[key];
+				const std::optional<sol::table> list = tableField(table, key);
 				if (!list.has_value()) {
 					throw std::runtime_error(std::string(what) + " needs " + key);
 				}
@@ -148,22 +148,24 @@ end
 			}
 
 			std::vector<glm::vec3> pointsIn(const sol::table& list, const char* what, size_t least) {
-				std::vector<glm::vec3> out;
-				for (size_t index = 1; index <= list.size(); ++index) {
-					out.push_back(pointFrom(list[index], what));
-				}
-				if (out.size() < least) {
+				const size_t length = lengthOf(list);
+				if (length < least) {
 					throw std::runtime_error(std::string(what) + " needs " + std::to_string(least) + " points or more");
 				}
-				points += out.size();
-				if (points > kMostPoints) {
+				if (length > kMostPoints - points) {
 					throw std::runtime_error("the cloth has more than " + std::to_string(kMostPoints) + " points");
+				}
+				points += length;
+				std::vector<glm::vec3> out;
+				out.reserve(length);
+				for (size_t index = 1; index <= length; ++index) {
+					out.push_back(pointFrom(list.raw_get<sol::object>(index), what));
 				}
 				return out;
 			}
 
 			static cedar::Color colorOf(const sol::table& table, const char* what) {
-				const sol::optional<cedar::Color> color = table["color"];
+				const auto color = table.raw_get<sol::optional<cedar::Color>>("color");
 				if (!color.has_value()) {
 					throw std::runtime_error(std::string(what) + " needs color, a Color (Color.rgba)");
 				}
@@ -171,7 +173,7 @@ end
 			}
 
 			static std::optional<glm::vec3> facingOf(const sol::table& table, const char* what) {
-				const sol::object facing = table["facing"];
+				const auto facing = table.raw_get<sol::object>("facing");
 				if (facing.get_type() == sol::type::lua_nil) {
 					return std::nullopt;
 				}
@@ -269,16 +271,14 @@ end
 			cloth.set_function("loft", [&writer](const sol::table&, const sol::table& table) {
 				onlyKeys(table, {"rings", "color", "lod"}, "cloth:loft");
 				CoverShape						shape{.kind = CoverShapeKind::Loft};
-				const sol::optional<sol::table> rings = table["rings"];
-				if (!rings.has_value() || rings->size() < 2) {
+				const std::optional<sol::table> rings = tableField(table, "rings");
+				const size_t					ringCount = rings.has_value() ? lengthOf(*rings) : 0;
+				if (ringCount < 2) {
 					throw std::runtime_error("cloth:loft needs rings, two or more");
 				}
-				for (size_t index = 1; index <= rings->size(); ++index) {
-					const sol::object ring = (*rings)[index];
-					if (!ring.is<sol::table>()) {
-						throw std::runtime_error("a ring of cloth:loft is not a list of points");
-					}
-					shape.rings.push_back(writer.pointsIn(ring.as<sol::table>(), "a ring of cloth:loft", 2));
+				for (size_t index = 1; index <= ringCount; ++index) {
+					const sol::table ring = plainTable(rings->raw_get<sol::object>(index), "a ring of cloth:loft");
+					shape.rings.push_back(writer.pointsIn(ring, "a ring of cloth:loft", 2));
 				}
 				shape.color = Writer::colorOf(table, "cloth:loft");
 				shape.lod = Writer::lodOf(table);
@@ -288,7 +288,7 @@ end
 				onlyKeys(table, {"points", "closed", "facing"}, "cloth:outline");
 				CoverShape shape{.kind = CoverShapeKind::Outline};
 				shape.points = writer.pointsOf(table, "points", "cloth:outline", 2);
-				shape.closed = table.get_or("closed", false);
+				shape.closed = table.raw_get<sol::optional<bool>>("closed").value_or(false);
 				shape.facing = Writer::facingOf(table, "cloth:outline");
 				writer.cloth.shapes.push_back(std::move(shape));
 			});
@@ -297,7 +297,7 @@ end
 				CoverShape shape{.kind = CoverShapeKind::Line};
 				shape.points = writer.pointsOf(table, "points", "cloth:line", 2);
 				shape.color = Writer::colorOf(table, "cloth:line");
-				shape.closed = table.get_or("closed", false);
+				shape.closed = table.raw_get<sol::optional<bool>>("closed").value_or(false);
 				shape.widthMeters = field(table, "width");
 				if (!(shape.widthMeters > 0.0F) || !std::isfinite(shape.widthMeters)) {
 					throw std::runtime_error("cloth:line width is metres, more than 0");
@@ -358,11 +358,10 @@ end
 			}
 			std::stringstream source;
 			source << file.rdbuf();
-			sol::state&		 lua = engine.state().lua();
-			sol::load_result compiled = engine.state().compile(source.str(), path);
-			if (!compiled.valid()) {
-				const sol::error failure = compiled;
-				error = std::string("Script execution failed: ") + failure.what();
+			sol::state&			   lua = engine.state().lua();
+			const sol::load_result compiled = engine.state().compile(source.str(), path);
+			if (const std::optional<std::string> failure = engine.state().failureOf(compiled)) {
+				error = "Script execution failed: " + *failure;
 				LOG_ERROR(Engine, "%s", error.c_str());
 				return;
 			}
@@ -392,21 +391,27 @@ end
 		ScriptState& state = kept->engine.state();
 		sol::state&	 lua = state.lua();
 		kept->writer = Writer{.cloth = {}, .partCount = sleeper.parts.size()};
-		// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
-		lua["seed"] = seed;
-		state.seedRandom(seed);
 		try {
 			const ScriptState::Run run(state, kRunInstructions);
-			const sol::table globals = kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
-			// A compiled file's one upvalue is its globals.
-			kept->script.push();
-			globals.push();
-			if (lua_setupvalue(lua.lua_state(), -2, 1) == nullptr) {
+			// The libraries read the seed as the state's own global; math.random's draws follow from it alone.
+			sol::table shared = lua.globals();
+			shared.raw_set("seed", seed);
+			state.seedRandom(seed);
+			const sol::protected_function_result made =
+				kept->environment(inputsOf(lua, kept->cover.outline, kept->cover.params, sleeper, seed));
+			std::optional<std::string> failure = state.failureOf(made);
+			if (!failure.has_value()) {
+				// A compiled file's one upvalue is its globals.
+				kept->script.push();
+				made.get<sol::table>().push();
+				if (lua_setupvalue(lua.lua_state(), -2, 1) == nullptr) {
+					lua_pop(lua.lua_state(), 1);
+				}
 				lua_pop(lua.lua_state(), 1);
+				failure = state.failureOf(kept->script());
 			}
-			lua_pop(lua.lua_state(), 1);
-			if (const std::string failure = ScriptState::failureOf(kept->script()); !failure.empty()) {
-				spread.error = "Script execution failed: " + failure;
+			if (failure.has_value()) {
+				spread.error = "Script execution failed: " + *failure;
 			}
 		} catch (const std::exception& failure) {
 			spread.error = std::string("Script execution failed: ") + failure.what();

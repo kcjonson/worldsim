@@ -448,7 +448,7 @@ TEST_F(FigureMeshTest, ACoverScriptPastItsBudgetIsAnErrorAndNoCloth) {
 	save("while true do pcall(function() while true do end end) end");
 	EXPECT_NE(script.spread(sleeper, 1).error.find("ran past its budget"), std::string::npos) << "catching the error does not buy another budget";
 
-	save("local held = 'x' while true do held = held .. held end");
+	save("local held = {} while true do held[#held + 1] = {} end");
 	const CoverSpread hoarded = script.spread(sleeper, 1);
 	EXPECT_NE(hoarded.error.find("held more than its budget"), std::string::npos) << hoarded.error;
 

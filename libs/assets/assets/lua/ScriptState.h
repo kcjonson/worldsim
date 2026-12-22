@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace assets {
@@ -25,6 +26,18 @@ namespace assets {
 		/// is 20.5 MB (deciduous.lua), garbage the collector had not got to included.
 		static constexpr size_t kRunBytes = size_t{64} * 1024 * 1024;
 
+		/// The longest one string may be, in bytes: copying or comparing one is a single instruction. The longest a shipped
+		/// script makes is 151.
+		static constexpr size_t kStringBytes = size_t{1} * 1024 * 1024;
+
+		/// What a run may allocate in all, freed or not, so a script that makes garbage in few instructions ends too. The
+		/// most a shipped script takes is 56.6 MB (ground_bare.lua).
+		static constexpr size_t kRunAllocatedBytes = size_t{1024} * 1024 * 1024;
+
+		/// The vertices a run may add to paths, counted again when a path is added to the asset. They are C++ memory, so
+		/// kRunBytes doesn't hold them. The most a shipped script adds is 505,051 (ground_grass.lua for Ground_Grass).
+		static constexpr size_t kRunVertices = 5'000'000;
+
 		ScriptState();
 
 		[[nodiscard]] sol::state& lua() { return state; }
@@ -36,14 +49,21 @@ namespace assets {
 		/// name `path`.
 		[[nodiscard]] sol::load_result compile(const std::string& source, const std::string& path);
 
-		/// Compiles and runs a script file's text. Why it failed, or empty.
-		[[nodiscard]] std::string run(const std::string& source, const std::string& path);
+		/// Compiles and runs a script file's text. Why it failed; nothing when it didn't.
+		[[nodiscard]] std::optional<std::string> run(const std::string& source, const std::string& path);
 
-		/// Why a call failed, or empty.
-		[[nodiscard]] static std::string failureOf(const sol::protected_function_result& result);
+		/// Why a compile or a call failed; nothing when it didn't. One that caught the error of a spent budget failed too.
+		[[nodiscard]] std::optional<std::string> failureOf(const sol::load_result& compiled) const;
+		[[nodiscard]] std::optional<std::string> failureOf(const sol::protected_function_result& result) const;
 
-		/// While one lives, what runs in the state is one run under one budget: `instructions` and kRunBytes. Past either
-		/// the run ends in a script error.
+		/// For a binding to call before it keeps `count` more vertices; throws once the run has added kRunVertices.
+		void spendVertices(size_t count);
+
+		/// The number of the run under way, for what is done once a run.
+		[[nodiscard]] uint32_t runNumber() const { return runs; }
+
+		/// While one lives, what runs in the state is one run under one budget: `instructions` and the limits above. Past
+		/// any of them the run ends in a script error, whatever the script catches.
 		class Run {
 		  public:
 			explicit Run(ScriptState& state, int instructions = kLoadInstructions);
@@ -56,16 +76,31 @@ namespace assets {
 		};
 
 	  private:
+		static constexpr size_t kUnlimited = std::numeric_limits<size_t>::max();
+
 		struct Usage {
-			size_t held = 0;
-			size_t mostHeld = std::numeric_limits<size_t>::max();
-			int	   instructions = 0; ///< the run's budget
+			lua_State*	state = nullptr;
+			size_t		held = 0;
+			size_t		mostHeld = kUnlimited;
+			size_t		longestString = kUnlimited;
+			size_t		allocatable = kUnlimited; ///< bytes the run has left to allocate
+			size_t		vertices = kUnlimited;	  ///< and vertices to add
+			int			instructions = 0;		  ///< the run's budget
+			bool		refused = false;		  ///< the last block asked for would have passed mostHeld
+			std::string spent;					  ///< the first limit the run passed, as its error; empty while inside them all
+
+			void spend(std::string error);
 		};
 		static void* allocate(void* data, void* block, size_t oldSize, size_t newSize);
-		static void	 pastBudget(lua_State* state, lua_Debug* record);
+		static bool	 admits(Usage& use, size_t before, size_t newSize, bool newString);
+		static void	 endRun(lua_State* state, lua_Debug* record);
 
-		std::unique_ptr<Usage> usage; ///< the state's allocator writes to it until the state has closed
-		sol::state			   state;
+		[[nodiscard]] std::optional<std::string> failureAt(int status, int index) const;
+
+		std::unique_ptr<Usage>	usage; ///< the state's allocator writes to it until the state has closed
+		sol::state				state;
+		sol::protected_function randomSeed; ///< Lua's own, whatever a script puts in math
+		uint32_t				runs = 0;
 	};
 
 } // namespace assets

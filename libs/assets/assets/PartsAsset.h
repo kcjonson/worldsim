@@ -314,8 +314,8 @@ namespace assets {
 	[[nodiscard]] PartsAuthored readPartsXml(const pugi::xml_node& defNode, const std::string& defName, ValidationReport& report);
 
 	/// Runs a parts def's <partsScript> on what the XML wrote: it may add parts, placements, and area shapes and
-	/// change a part's footprint or heights. Returns the script's error, empty when it ran.
-	[[nodiscard]] std::string runPartsScript(const std::filesystem::path& script, PartsAuthored& authored);
+	/// change a part's footprint or heights. Returns the script's error; nothing when it ran.
+	[[nodiscard]] std::optional<std::string> runPartsScript(const std::filesystem::path& script, PartsAuthored& authored);
 
 	struct ResolvedParts {
 		PartsAsset					asset;

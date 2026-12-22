@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <initializer_list>
+#include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -30,6 +32,10 @@ namespace assets {
 			"byte", "char", "find", "format", "gmatch", "gsub", "len", "lower", "match", "reverse", "sub", "upper"
 		};
 		constexpr std::initializer_list<std::string_view> kTable = {"concat", "insert", "remove", "sort", "unpack"};
+
+		std::string heldTooMuch() {
+			return "the script held more than its budget of " + std::to_string(ScriptState::kRunBytes / (1024 * 1024)) + " MiB";
+		}
 
 		void keepOnly(sol::table table, std::initializer_list<std::string_view> allowed) {
 			std::vector<std::string> refused;
@@ -79,91 +85,189 @@ namespace assets {
 			return 1;
 		}
 
+		// A function of Lua's table library, its upvalue, for tables without a metatable: it asks one for its length and its
+		// entries, so a metatable claiming a huge length is a loop in C, out of the count hook's reach.
+		int onPlainTable(lua_State* state) {
+			luaL_checktype(state, 1, LUA_TTABLE);
+			luaL_argcheck(state, lua_getmetatable(state, 1) == 0, 1, "a table with a metatable");
+			return lua_tocfunction(state, lua_upvalueindex(1))(state);
+		}
+
 	} // namespace
+
+	// The error is the run's whatever the script does with it: from here every instruction raises it, so one that catches it
+	// in a pcall and goes on is ended at its next instruction outside.
+	void ScriptState::Usage::spend(std::string error) {
+		if (spent.empty()) {
+			spent = std::move(error);
+		}
+		lua_sethook(state, &endRun, LUA_MASKCOUNT, 1);
+	}
+
+	bool ScriptState::admits(Usage& use, size_t before, size_t newSize, bool newString) {
+		constexpr size_t kMebibyte = 1024 * 1024;
+		if (newString && newSize > use.longestString) {
+			use.spend("the script made a string longer than " + std::to_string(kStringBytes / kMebibyte) + " MiB");
+			return false;
+		}
+		if (newSize > use.allocatable) {
+			use.spend("the script allocated more than its budget of " + std::to_string(kRunAllocatedBytes / kMebibyte) + " MiB in all");
+			return false;
+		}
+		if (newSize - before > use.mostHeld - std::min(use.held, use.mostHeld)) {
+			// Lua collects and asks again before it gives up, so only the second refusal in a row is the run's end.
+			if (use.refused) {
+				use.spend(heldTooMuch());
+			}
+			use.refused = true;
+			return false;
+		}
+		return true;
+	}
 
 	void* ScriptState::allocate(void* data, void* block, size_t oldSize, size_t newSize) {
 		Usage&		 use = *static_cast<Usage*>(data);
-		const size_t before = block != nullptr ? oldSize : 0; // for a new block Lua passes its kind there
+		const size_t before = block != nullptr ? oldSize : 0;
+		const bool	 newString = block == nullptr && oldSize == LUA_TSTRING; // for a new block Lua passes its kind there
 		if (newSize == 0) {
 			std::free(block);
 			use.held -= before;
 			return nullptr;
 		}
-		if (newSize > before && newSize - before > use.mostHeld - std::min(use.held, use.mostHeld)) {
+		if (newSize > before && !admits(use, before, newSize, newString)) {
 			return nullptr;
 		}
 		void* moved = std::realloc(block, newSize);
-		if (moved != nullptr) {
-			use.held = use.held - before + newSize;
+		if (moved == nullptr) {
+			return nullptr;
+		}
+		use.held = use.held - before + newSize;
+		if (newSize > before) {
+			use.refused = false;
+			use.allocatable -= newSize;
 		}
 		return moved;
 	}
 
-	// The count hook, reached once, when the budget is spent. From then every instruction raises, so a script that
-	// catches the error in a pcall and loops on is ended at its next instruction outside one.
-	void ScriptState::pastBudget(lua_State* state, lua_Debug* record) {
-		lua_sethook(state, &pastBudget, LUA_MASKCOUNT, 1);
+	// The count hook, first reached when the instructions run out. lua_error doesn't come back, so nothing here may be left
+	// to destroy.
+	void ScriptState::endRun(lua_State* state, lua_Debug* record) {
 		void* data = nullptr;
 		lua_getallocf(state, &data);
-		lua_getinfo(state, "Sl", record);
-		// The line itself: luaL_error would name the caller's.
-		lua_pushfstring(
-			state, "%s:%d: the script ran past its budget of %d instructions", record->short_src, record->currentline,
-			static_cast<Usage*>(data)->instructions
-		);
+		Usage& use = *static_cast<Usage*>(data);
+		if (use.spent.empty()) {
+			lua_getinfo(state, "Sl", record);
+			// The line itself: luaL_error would name the caller's.
+			use.spend(
+				std::string(record->short_src) + ":" + std::to_string(record->currentline) + ": the script ran past its budget of " +
+				std::to_string(use.instructions) + " instructions"
+			);
+		}
+		lua_pushlstring(state, use.spent.data(), use.spent.size());
 		lua_error(state);
 	}
 
 	ScriptState::ScriptState()
 		: usage(std::make_unique<Usage>()),
 		  state(sol::default_at_panic, &ScriptState::allocate, usage.get()) {
+		usage->state = state.lua_state();
 		state.open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
+		randomSeed = state["math"]["randomseed"];
 		keepOnly(state.globals(), kGlobals);
 		keepOnly(state["math"], kMath);
 		keepOnly(state["string"], kString);
 		keepOnly(state["table"], kTable);
 		lua_register(state.lua_state(), "getmetatable", &getTableMetatable);
 		lua_register(state.lua_state(), "setmetatable", &setTableMetatable);
+		const sol::table tableLibrary = state["table"];
+		for (const std::string_view name : kTable) {
+			tableLibrary.push();
+			lua_getfield(state.lua_state(), -1, name.data());
+			lua_pushcclosure(state.lua_state(), &onPlainTable, 1);
+			lua_setfield(state.lua_state(), -2, name.data());
+			lua_pop(state.lua_state(), 1);
+		}
 	}
 
 	void ScriptState::seedRandom(uint32_t seed) {
-		state["math"]["randomseed"](seed);
+		randomSeed(seed);
 	}
 
 	sol::load_result ScriptState::compile(const std::string& source, const std::string& path) {
 		return state.load(source, "@" + path, sol::load_mode::text);
 	}
 
-	std::string ScriptState::run(const std::string& source, const std::string& path) {
+	std::optional<std::string> ScriptState::run(const std::string& source, const std::string& path) {
 		const sol::load_result compiled = compile(source, path);
-		if (!compiled.valid()) {
-			const sol::error failure = compiled;
-			return failure.what();
+		if (std::optional<std::string> failure = failureOf(compiled)) {
+			return failure;
 		}
 		return failureOf(compiled.get<sol::protected_function>()());
 	}
 
-	std::string ScriptState::failureOf(const sol::protected_function_result& result) {
-		if (result.valid()) {
-			return {};
+	std::optional<std::string> ScriptState::failureOf(const sol::load_result& compiled) const {
+		return failureAt(static_cast<int>(compiled.status()), compiled.stack_index());
+	}
+
+	std::optional<std::string> ScriptState::failureOf(const sol::protected_function_result& result) const {
+		return failureAt(static_cast<int>(result.status()), result.stack_index());
+	}
+
+	std::optional<std::string> ScriptState::failureAt(int status, int index) const {
+		if (!usage->spent.empty()) {
+			return usage->spent;
 		}
-		if (result.status() == sol::call_status::memory) {
-			return "the script held more than its budget of " + std::to_string(kRunBytes / (1024 * 1024)) + " MiB";
+		if (status == LUA_OK) {
+			return std::nullopt;
 		}
-		const sol::error failure = result;
-		return failure.what();
+		if (status == LUA_ERRMEM) {
+			return heldTooMuch();
+		}
+		lua_State* lua = state.lua_state();
+		const int  type = lua_type(lua, index); // error() takes any value, and only a string is a message
+		if (type == LUA_TNIL) {
+			return "the script raised nil, not a message";
+		}
+		if (type != LUA_TSTRING) {
+			return std::string("the script raised a ") + lua_typename(lua, type) + ", not a message";
+		}
+		size_t		length = 0;
+		const char* message = lua_tolstring(lua, index, &length);
+		return length == 0 ? "the script raised an empty message" : std::string(message, length);
+	}
+
+	void ScriptState::spendVertices(size_t count) {
+		if (count > usage->vertices) {
+			luaL_where(state.lua_state(), 1);
+			const std::string where = lua_tostring(state.lua_state(), -1);
+			lua_pop(state.lua_state(), 1);
+			usage->spend(where + "the script added more than its budget of " + std::to_string(kRunVertices) + " vertices");
+			throw std::runtime_error(usage->spent);
+		}
+		usage->vertices -= count;
 	}
 
 	ScriptState::Run::Run(ScriptState& state, int instructions)
 		: script(state) {
-		script.usage->mostHeld = script.usage->held + kRunBytes;
-		script.usage->instructions = instructions;
-		lua_sethook(script.state.lua_state(), &pastBudget, LUA_MASKCOUNT, instructions);
+		Usage& use = *script.usage;
+		use.mostHeld = use.held + kRunBytes;
+		use.longestString = kStringBytes;
+		use.allocatable = kRunAllocatedBytes;
+		use.vertices = kRunVertices;
+		use.instructions = instructions;
+		use.refused = false;
+		use.spent.clear();
+		++script.runs;
+		lua_sethook(use.state, &endRun, LUA_MASKCOUNT, instructions);
 	}
 
 	ScriptState::Run::~Run() {
-		lua_sethook(script.state.lua_state(), nullptr, 0, 0);
-		script.usage->mostHeld = std::numeric_limits<size_t>::max();
+		Usage& use = *script.usage;
+		lua_sethook(use.state, nullptr, 0, 0);
+		use.mostHeld = kUnlimited;
+		use.longestString = kUnlimited;
+		use.allocatable = kUnlimited;
+		use.vertices = kUnlimited;
 	}
 
 } // namespace assets
