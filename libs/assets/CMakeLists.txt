@@ -29,6 +29,7 @@ add_library(assets
     assets/figure/FigureLook.cpp
     assets/figure/FigureMesh.cpp
     assets/figure/FigureOrder.cpp
+    assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp

@@ -90,7 +90,7 @@ The human's folder after stage 1:
 assets/world/creatures/Human/
   Human.xml        the def: assetType figure, the creature block as today
   skeleton.xml     root <Skeleton>
-  body.xml         root <Body>: parameters, proportions, sections, palettes
+  body.xml         root <Body>: proportions, the base body, the ranges and palettes a body is rolled from, sections
   clips.xml        root <Clips>: poses and cycles
   face.xml         root <Face>: features and expressions (stage 1: content and asleep)
   hair.xml         root <Hair>: styles (stage 1: one style)
@@ -195,11 +195,30 @@ Eleven numbers and a beard describe a person. The ranges are what the generator 
 | `hairColor` | one of the hair palette | even | |
 | `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
 
-`u` is an even draw from 0 to 1. The base human, used wherever a figure has no rolled body (stage 1, the asset manager's default):
+`u` is an even draw from 0 to 1. Girth and muscle are drawn first, since the shoulders and hips take a term of them; the roll (`ecs::rollBody`) draws the eight numbers, the skin, and the hair colour, ten draws but for a palette draw `drawIndex` rejects and takes again. `u^power` is cut down to a step of 1/4096 before it scales the range: `std::pow` is not rounded the same by every C library, and a step that coarse is the same from all of them where a last bit is not, and is under a fifth of a millimetre of height. Hair style and beard are not rolled until stage 5: everyone has the base body's style and no beard. The base human, used wherever a figure has no rolled body (an entity with no `ecs::Body`, the asset manager's previews):
 
 `height 1.72, legs 0.515, shoulders 0.205, hips 0.168, girth 0.3, muscle 0.45, chest 0.3, head 1.0, skin #E3AB7C, hairStyle Bun, hairColor #6B3D22, beard none`.
 
 Palettes: skin `#F0C8A4 #E3AB7C #C98F62 #A8703F #7C4F2D #5A3A22`; hair `#2A1F1A #4A2E1C #6B3D22 #96602C #C9A253 #A13D1F #9A9A94 #D9D6CC`.
+
+The ranges and palettes are the body file's, not the code's:
+
+```xml
+<ranges>
+  <height    from="1.52"  to="1.92"/>
+  <legs      from="0.492" to="0.542"/>
+  <shoulders from="0.172" to="0.234" muscle="0.012"/>
+  <hips      from="0.142" to="0.192" girth="0.022"/>
+  <girth     from="0"     to="1" power="1.25"/>
+  <muscle    from="0"     to="1"/>
+  <chest     from="0"     to="1" power="1.6"/>
+  <head      from="0.92"  to="1.12"/>
+</ranges>
+<palette name="skin" colors="#F0C8A4 #E3AB7C #C98F62 #A8703F #7C4F2D #5A3A22"/>
+<palette name="hair" colors="#2A1F1A #4A2E1C #6B3D22 #96602C #C9A253 #A13D1F #9A9A94 #D9D6CC"/>
+```
+
+A draw is `from + u^power * (to - from)`, plus `girth` and `muscle` times the girth and muscle drawn; `power` is 1 when not written. All eight ranges and both palettes are required, `to` is at least `from`, and the girth and muscle ranges take no term of each other. `FigureBody.test.cpp` resolves the body at every corner of the ranges and holds each bone to a length and each section to a size.
 
 #### Proportions
 
@@ -815,7 +834,7 @@ struct Body {
     float height, legs, shoulders, hips, girth, muscle, chest, head;   // 4.3
     uint8_t skin;            // index into the figure's skin palette
     uint8_t hairColor;       // index into its hair palette
-    uint32_t hairStyle;      // interned style name
+    uint8_t hairStyle;       // index into its hair styles
     Beard beard;
 };
 struct Worn {
@@ -824,9 +843,9 @@ struct Worn {
 };
 ```
 
-- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform.
+- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `Worn` comes with stage 3.
 - **Ranges** come from the figure's `body.xml`, as attribute ranges come from `attributes.xml`.
-- **The seed** today is the entity id (`GameScene.cpp:1904`), so the third colonist spawned is always the same person. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
+- **The seed** today is the entity id, so the third colonist spawned is always the same person. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
 - **A save** will hold `Body` and `Worn` as plain values. Nothing derived (lengths, sections, meshes) is saved.
 - `ecs::Appearance` keeps `defName "Human"`, scale, tint. `scale` stays 1 for a figure; height is the body's.
 
@@ -843,9 +862,9 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`): (figure, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. Body, outfit, and posture join it in the stages that give a colonist his own; until then every colonist is the def's base body in its first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`): (figure, body, clip, phase step, turn step, pins, level), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The body in the key is a number `FigureDrawing` gives each distinct `ecs::Body` it draws (0 is the def's base body, which an entity with no `Body` has), so two people never share a mesh and two colonists of one body do. Outfit and posture join the key in the stages that give a colonist his own; until then every colonist wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
-The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 64)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 128)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, 32 and 64 at 48, and 64 and 128 at 96, where this section first had 64 and 256 at every level. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
+The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
 A figure asleep on the ground with no item under him has no pin point: he lies with his hips where he stood, so the mesh, which a lying clip builds about the head, is placed the spine's and neck's length behind them.
 
@@ -867,6 +886,7 @@ Honest joints, in the figure frame before turning, from the channel values. With
 - **Seated** (`seated="true"` and a `restsOn`): `rootHeight = top + thighTop + 0.03`. The knee's height is `kneeZ = rootHeight - 0.02 - thigh * cos(leg.swing)`. The shin swings back under the seat by `back = acos(clamp((kneeZ - 0.14) / shin, -1, 1))`, so `leg.bend = leg.swing + back`.
 - **Lying** (`lying="true"`): `rootHeight = top + backDepth + 0.012` (top 0 on the ground). The figure is placed so the head's centre lies over the pose's point: the hips are `spine + neckLength` from it, on the side the figure faces.
 - **Hands on a surface** (`hands="pinned"` and a hand surface): each arm is a two-bone reach in the spine's plane from the shoulder to the hand target `(side * 0.15, forward, surface + 0.03 - rootHeight)`, with bone lengths `upperArm` and `forearm + 0.6 * hand`, the reach clamped to 0.999 of their sum. With `d` the target from the shoulder, `forward = d . F`, `down = -d . U`, `reach = min(hypot(forward, down), 0.999 (l1 + l2))`, `toward = atan2(forward, down)`, `alpha = acos((l1^2 + reach^2 - l2^2) / (2 l1 reach))`, `beta = acos((l2^2 + reach^2 - l1^2) / (2 l2 reach))`: `arm.swing = toward - alpha`, `arm.bend = alpha + beta`, `arm.out = -5`.
+- **The lean to a surface.** A worktop does not rise with the body and an arm grows with it by less than a shoulder does, so with the clip's lean alone most bodies' shoulders are further from the hand target than their arms are long: the reach is clamped, the arm is straight along the line from the shoulder to the target, and the hand stops short of it on that line, which is over the top and not on it. So a figure whose arms would be clamped leans from the hips until they are not (`pinnedLean`, `FigurePose.cpp`): the least lean past the clip's at which the shoulder, on its arc about the hips, is within 0.999 of the arm's length of the target, found by halving, and 45 degrees at most. The legs stay where the clip stood them: each leg's swing is given what the lean gained, since a limb swings against the spine. A body that reaches at the clip's lean keeps it. At the Workbench's 0.85 m top with the hands 0.46 m ahead, the bodies of the ranges lean between 10 and 36 degrees where the clip has 5, the tallest the most, and every one's hands are on the top.
 - **Hands holding** (`hands="holding"`): no solve; the clip's arm angles stand, and the item is placed on the arms (4.11).
 
 **The reach rule** makes the figure read at this steep view angle. Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
@@ -991,7 +1011,7 @@ The Y-sorted stream stays as it is: one float key, painter order.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
 
-`EntitySprite` gains `const cedar::TessellatedMesh* figureMesh` (the index range comes with stage 4's slices) beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
+`EntitySprite` gains `const assets::PackedFigureMesh* figureMesh` (the mesh as it is kept, 5.14) (the index range comes with stage 4's slices) beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
 
 ### 5.10 Shadows
 
@@ -1074,14 +1094,28 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 | Kept per | What | Rebuilt when |
 |---|---|---|
 | figure def | parsed skeleton, body rules, clips, hair, face | Reload |
-| body | lengths, resolved sections, proxy radii | the body changes (never, today) |
+| body | lengths, resolved sections, proxy radii (a look, in `FigureDrawing::looks`, by figure def and `ecs::Body`) | never: a `Body` is not changed once rolled, and another body is another look |
 | body and outfit | layers per bone, stand-off stacking, visible stretches, resolved colours | the outfit changes |
 | figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes, or the view config |
 | figure key, when a click or the selection asks | the outline hulls and their union (5.11) | the key changes |
 
-Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh, and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a build a walker a frame did not fit the budget. It is filled as keys are first drawn by a figure in view, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
+Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh (in the game no two rolled bodies are alike, so that is entities with no `Body`), and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a build a walker a frame did not fit the budget. It is filled as keys are first drawn by a figure in view, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
 
-The table is bounded by size, not by count: past 128 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. A mesh at 24 px/m is about 60 KiB and a level's whole walk there is 512 meshes (5.1's steps), so the default zoom's walk fits several times over; a mesh at 96 px/m is about 370 KiB. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. Body and outfit are not in the key while there is one body and one outfit a figure def; they join it with 4.8's variety.
+**A kept mesh is packed** (`assets::PackedFigureMesh`, `figure/FigurePackedMesh.h`). `buildFigureMesh` returns positions as two floats and a colour as four a vertex, 24 bytes; the table keeps a vertex in 6: its place as two 16-bit counts of 0.2 mm steps from the figure's origin (a fiftieth of a pixel at the nearest zoom, 6.5 m of reach either way; a mesh that reaches further is not kept, and fails as one past 65,535 vertices does), and its colour as a 16-bit place in the mesh's own list of colours, which is a dozen or two long. The indices are as built. The triangle batch reads the packed mesh directly (`emitFigure`): a scale and a shift a vertex, as before, and a look-up of its colour.
+
+| Level (px/m) | Vertices | Triangles | Built, KiB | Kept, KiB | Phase x turn steps | A heading's walk cycle | The whole walk, every heading |
+|---|---|---|---|---|---|---|---|
+| 4 | 187 | 131 | 5 | 2 | 8 x 16 | 16 KiB | 0.3 MiB |
+| 8 | 205 | 141 | 6 | 2 | 8 x 16 | 17 KiB | 0.3 MiB |
+| 24 | 2,225 | 1,508 | 61 | 22 | 16 x 32 | 0.35 MiB | 11 MiB |
+| 48 | 10,143 | 7,971 | 284 | 106 | 32 x 64 | 3.3 MiB | 212 MiB |
+| 96 | 13,056 | 10,640 | 368 | 139 | 32 x 64 | 4.3 MiB | 278 MiB |
+
+The base human walking in the Settler outfit, one body; the last two columns are kept bytes. Before stage 2's follow-up the whole walk at 96 px/m was 8,192 meshes of 368 KiB, 2.9 GiB.
+
+The table is bounded by size, not by count: past 256 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. That is the whole walk at 24 px/m (the default zoom's level) of 23 bodies, or 59 headings' walk cycles at 96 px/m. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. The outfit is not in the key while there is one outfit a figure def; it joins it with 4.8's variety.
+
+**What a body each costs.** The key holds the body, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a body is never given another, so a mesh left in the table is never drawn as someone else. `/api/state?what=uprights` reads `figures.bodies`, the distinct bodies of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
 
 Only a figure in view is built for. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. A figure out of view still runs its clip and eases its turn. It takes its key's mesh when the table has it and otherwise keeps the mesh it holds, never joins the wait for the frame's build, and does not mark what it draws as used, so the table may let that mesh go. One that has no mesh has no record. The frame a figure comes into view with no mesh, one is built whatever else the frame built; with a stale one, it waits its turn as any figure in view does.
 
@@ -1139,7 +1173,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **What C++ does**, none of it about blankets: poses and dresses the sleeper to make `sleeper` (`assets::coverSleeper`), runs the script (`assets::CoverScript::spread`), and in the mesh build turns and projects the shapes, applies the part outline and two-tone rules where a shape asks for them, takes the cuts, orders the cover against his parts, and adds the lofts' rims to his shape for clicks and the selection line.
 
-**When the script runs.** Once each time a figure lies down on a covered item: the cloth is not in the cache, so `FigureDrawing::clothReady` runs the script and keeps what it wrote (`assets::CoverCloth`). That is the frame he lies down, unless others lay down with him (one a frame, below). Every mesh of him under that cover is cut from the kept cloth: the mesh for the level he is seen at, another level's after a zoom, and his shape for a click. So a zoom builds one mesh and runs no script, and a sleeping crowd runs none and builds none. The kept cloth is keyed by (cover, figure, clip, the top he lies on, seed). It is dropped when the asset registry reloads, and past 512 kept cloths the least lately worn go; a view config reload clears the meshes and keeps the cloths, since a cloth does not depend on the view. The bound is a count and not a time so that a dormitory the camera left an hour ago is drawn from kept cloths when it comes back, with no script run. `/api/state?what=uprights` reports `figures.coverScriptRuns`, `coverScriptMicroseconds`, and `coverRunsDeferred` for the frame and `coverScriptRunsTotal` and `meshBuildsTotal` since the game began.
+**When the script runs.** Once each time a figure lies down on a covered item: the cloth is not in the cache, so `FigureDrawing::clothReady` runs the script and keeps what it wrote (`assets::CoverCloth`). That is the frame he lies down, unless others lay down with him (one a frame, below). Every mesh of him under that cover is cut from the kept cloth: the mesh for the level he is seen at, another level's after a zoom, and his shape for a click. So a zoom builds one mesh and runs no script, and a sleeping crowd runs none and builds none. The kept cloth is keyed by (cover, figure, body, clip, the top he lies on, seed). It is dropped when the asset registry reloads, and past 512 kept cloths the least lately worn go; a view config reload clears the meshes and keeps the cloths, since a cloth does not depend on the view. The bound is a count and not a time so that a dormitory the camera left an hour ago is drawn from kept cloths when it comes back, with no script run. `/api/state?what=uprights` reports `figures.coverScriptRuns`, `coverScriptMicroseconds`, and `coverRunsDeferred` for the frame and `coverScriptRunsTotal` and `meshBuildsTotal` since the game began.
 
 **One run a frame.** A frame runs one cover script at most (`FigureDrawing::kCoverRunsPerFrame`), so a dormitory lying down together is covered a sleeper a frame and no frame pays for more than one run. The run goes to whoever has waited longest, and of two who began waiting in the same frame to the lower seed, so nobody is passed over for a later arrival. A sleeper whose cloth is not spread yet is keyed and drawn as a sleeper with no cover, lying where he will lie; once his cloth is kept he is drawn under it and stays so. `coverRunsDeferred` counts the sleepers a frame left waiting.
 
@@ -1220,27 +1254,27 @@ A colonist stands, walks, works, and sleeps on the ground or in a bed at any tur
 
 ### Stage 2: the body generator
 
-Every colonist gets a rolled body and skin. Create `ecs/components/Body.h`, `figure/BodyRoll.cpp/.h/.test.cpp` (same seed, same body; every draw inside its range). Change `body.xml` (ranges, palettes), `GameScene.cpp` (`spawnColonist`), `FigureDrawing.cpp` (read `Body`), `DevCommandHandler.cpp` (`/api/dev/colonist` takes body parameters; the colonists view reports them). Hair stays Bun for everyone until stage 5.
+Built. Every colonist gets a rolled body, skin, and hair colour. `ecs/components/Body.h` and `ecs/figure/BodyRoll.cpp/.h/.test.cpp` in sim (same seed, same body; every draw inside its range). `body.xml` holds the ranges and palettes, `GameScene::spawnColonist` rolls, `FigureDrawing` reads `Body` into the key, `/api/dev/colonist` takes body parameters while the colonists view reports each body. Hair stays Bun for everyone until stage 5. With a body each the mesh table holds N times what it did, so a kept mesh is packed to under two fifths of its bytes, the nearest level's steps are a quarter of what they were, and the bound is 256 MiB (5.1, 5.14); a pinned figure leans until his hands reach (5.3). What reads a figure's size already read it from the figure as drawn (the outline and click shape, the crown a marker stands on, the sleeper a cover is spread over), so each follows the body with no change of its own. Sight is not the body's: every colonist's eye is at the one `kEyeHeightMm`, and a colonist blocks sight as the base body's height does.
 
-New scenario `38-colonist-bodies.md`: spawn six colonists; they differ in height, build, and skin; the tallest and shortest stand beside a wall of known height and read right; each one walks, works, and sleeps; a relaunch gives the same six.
+Scenario `39-colonist-bodies.md`: spawn six colonists; they differ in height, build, and skin; the tallest and shortest stand beside a wall of known height and read right; each one walks, works, and sleeps; a relaunch gives the same six.
 
 ### Stage 3: garments and outfits
 
 Create the remaining garment defs (Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack), `figure/FigureGarments.cpp/.h/.test.cpp` (hang, cap, pack, shell, cover, decals; any order of the garments on the lean, heavy, and brawny extremes leaves no layer inside another), `ecs/components/Worn.h`. Change `FigureLoft.cpp` (layers beyond one per bone), `Human.xml` (the six outfits), `GameScene.cpp` (a rolled starting outfit and colours), `GearTabView.cpp` (lists what is worn; its fixed silhouette is deleted when the stage 8 preview replaces it). Touches `FigureLoft` and `FigureHead` (the helmet cover), so it does not run beside stage 5.
 
-Scenario 38 gains: `/api/dev/wear?colonist=<id>&outfit=<name>` puts each outfit on a lean and a heavy colonist; nothing shows through; the coat's skirt holds both legs through a walk; the backpack reads from behind.
+Scenario 39 gains: `/api/dev/wear?colonist=<id>&outfit=<name>` puts each outfit on a lean and a heavy colonist; nothing shows through; the coat's skirt holds both legs through a walk; the backpack reads from behind.
 
 ### Stage 4: sitting on chairs
 
 Absorbs WOR-1482 (colonist sitting). Create `figure/FigureSlices.cpp/.h/.test.cpp` (5.9; a seated figure at 24 turns gives slices in non-decreasing strip order, and facing away has his trunk before the back rail's strip). Change `clips.xml` (`sit`), `FigurePose.cpp` (the seated pin), `FigureDrawing.cpp` (several records a figure), `SelectionSystem.cpp` (an outline piece per slice), `Chair.xml` (the capability and `usePose` from PR 749), and the docs 749 edited. Open question 2 (the seat's height) is settled first.
 
-New scenario `39-colonists-sit.md`: he eats seated at chair turns 0, 35, 150, and 250; he is behind the back rail when it is toward the viewer and in front of it otherwise; his feet are on the ground; he stands and walks off.
+New scenario `40-colonists-sit.md`: he eats seated at chair turns 0, 35, 150, and 250; he is behind the back rail when it is toward the viewer and in front of it otherwise; his feet are on the ground; he stands and walks off.
 
 ### Stage 5: hair styles, beards, and the helmet's edge
 
 Change `hair.xml` (all styles), `FigureHead.cpp/.test.cpp` (masses, the fall, marks, shine, beards, `partDrop`), `BodyRoll.cpp` (hair style, colour, beard), `FigureOrder.cpp` (the hair fall's rule). The Bob and Crest styles and beards at three-quarter turns are known defects (section 9); the stage either fixes them or leaves those styles out of the generator's draw (open question 7).
 
-Scenario 38 gains: twelve colonists from behind are told apart by hair; each style at turns 0, 60, 90, 135, 180; a helmet hides the hair it covers.
+Scenario 39 gains: twelve colonists from behind are told apart by hair; each style at turns 0, 60, 90, 135, 180; a helmet hides the hair it covers.
 
 ### Stage 6: moods as posture
 
@@ -1270,6 +1304,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
+| From 48 px/m in, a crowd walking every way asks for more meshes than the one a frame builds, so most walkers' legs move in fewer steps than the walk has, for as long as they keep turning (5.14) | not planned; a mesh posed on the GPU from one a body, or built off the frame's thread ahead of the walker |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
 
 ## 10. Open questions

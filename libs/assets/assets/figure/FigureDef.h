@@ -9,6 +9,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -121,9 +122,38 @@ namespace assets {
 		Beard		 beard = Beard::None;
 	};
 
+	/// What one body parameter is drawn from: `from + u^power * (to - from)` for an even draw u, plus so much a unit
+	/// of the girth and the muscle drawn before it.
+	struct BodyRange {
+		float from = 0.0F;
+		float to = 0.0F;
+		float power = 1.0F;
+		float girth = 0.0F;
+		float muscle = 0.0F;
+
+		/// The least and the most a draw can give.
+		[[nodiscard]] float least() const { return from + std::min(girth, 0.0F) + std::min(muscle, 0.0F); }
+		[[nodiscard]] float most() const { return to + std::max(girth, 0.0F) + std::max(muscle, 0.0F); }
+	};
+
+	/// The ranges a person is rolled from (section 4.3).
+	struct BodyRanges {
+		BodyRange height;
+		BodyRange legs;
+		BodyRange shoulders;
+		BodyRange hips;
+		BodyRange girth;
+		BodyRange muscle;
+		BodyRange chest;
+		BodyRange head;
+	};
+
 	struct BodyDef {
 		BodyProportions				proportions;
 		BodyParameters				base; ///< the body a figure has when nothing rolled one
+		BodyRanges					ranges;
+		std::vector<cedar::Color>	skins; ///< the skin palette a roll picks from
+		std::vector<cedar::Color>	hairColors;
 		std::vector<NamedBodyValue> named; ///< in the order written; a value reads only names before it
 		std::vector<BodyPartDef>	parts;
 		float						headRimLod = 0.0F;

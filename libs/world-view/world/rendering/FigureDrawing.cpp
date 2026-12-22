@@ -9,6 +9,7 @@
 #include <ecs/PlaceKey.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
+#include <ecs/figure/BodyRoll.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Transform.h>
@@ -35,12 +36,14 @@ namespace worldview {
 		// Steps a pixel a metre of the level's density. A foot's swing moves two pixels a step at the level's own
 		// density and a shoulder's arc under one; a turn is eased nine degrees a frame, so a finer turn step is never
 		// seen in one. Few enough that a level's whole walk (every phase at every turn) is kept at the default zoom.
+		// A walk's cycle is 44 frames at 60 a second, so more than 32 phase steps are poses no frame shows; 64 turn
+		// steps leave a walker's facing under three degrees off his heading.
 		constexpr float	   kPhaseStepsPerDensity = 2.0F / 3.0F;
 		constexpr float	   kTurnStepsPerDensity = 4.0F / 3.0F;
 		constexpr uint32_t kLeastPhaseSteps = 8;
-		constexpr uint32_t kMostPhaseSteps = 64;
+		constexpr uint32_t kMostPhaseSteps = 32;
 		constexpr uint32_t kLeastTurnSteps = 16;
-		constexpr uint32_t kMostTurnSteps = 128;
+		constexpr uint32_t kMostTurnSteps = 64;
 		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
 		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
@@ -53,6 +56,9 @@ namespace worldview {
 		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
 		// is by count, far above a colony's beds, and not by time.
 		constexpr size_t kClothsKept = 512;
+		// Looks kept before those no figure of the frame has are let go. A look is a resolved body, a few kilobytes,
+		// so this is far above a colony's people and only stops the table growing without end as they come and go.
+		constexpr size_t kLooksKept = 256;
 
 		uint16_t steps(float perDensity, float pixelsPerMeter, uint32_t least, uint32_t most) {
 			const auto wanted = static_cast<uint32_t>(std::ceil(std::max(perDensity * pixelsPerMeter, 1.0F)));
@@ -95,15 +101,6 @@ namespace worldview {
 				.level = key.level,
 				.view = assets::GameViewConfig::Get().config(),
 			};
-		}
-
-		size_t bytesOf(const assets::FigureMesh& mesh) {
-			size_t bytes = sizeof(assets::FigureMesh) + mesh.mesh.vertices.capacity() * sizeof(mesh.mesh.vertices[0]) +
-						   mesh.mesh.colors.capacity() * sizeof(mesh.mesh.colors[0]) + mesh.mesh.indices.capacity() * sizeof(mesh.mesh.indices[0]);
-			for (const std::vector<glm::vec2>& hull : mesh.outlineHulls) {
-				bytes += hull.capacity() * sizeof(glm::vec2);
-			}
-			return bytes;
 		}
 
 		/// The key every step and turn of `key`'s cycle fails under when one does.
@@ -150,6 +147,7 @@ namespace worldview {
 	size_t FigureKeyHash::operator()(const FigureKey& key) const {
 		size_t	   hash = std::hash<const void*>{}(key.figure);
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		mix(key.body);
 		mix(std::hash<const void*>{}(key.clip));
 		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
@@ -165,9 +163,24 @@ namespace worldview {
 		size_t	   hash = std::hash<const void*>{}(key.cover);
 		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
 		mix(std::hash<const void*>{}(key.figure));
+		mix(key.body);
 		mix(std::hash<const void*>{}(key.clip));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
 		mix(key.seed);
+		return hash;
+	}
+
+	size_t FigureDrawing::PersonHash::operator()(const Person& person) const {
+		size_t	   hash = std::hash<const void*>{}(person.figure);
+		const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ULL + (hash << 6) + (hash >> 2); };
+		if (person.body.has_value()) {
+			const ecs::Body& body = *person.body;
+			for (const ecs::BodyField& field : ecs::kBodyFields) {
+				mix(std::hash<float>{}(body.*field.value));
+			}
+			mix((static_cast<size_t>(body.skin) << 24) | (static_cast<size_t>(body.hairColor) << 16) | (static_cast<size_t>(body.hairStyle) << 8) |
+				static_cast<size_t>(body.beard));
+		}
 		return hash;
 	}
 
@@ -200,18 +213,24 @@ namespace worldview {
 		}
 	}
 
-	const FigureDrawing::Look* FigureDrawing::lookOf(const assets::AssetDefinition& def) {
-		if (const auto found = looks.find(def.figure.get()); found != looks.end()) {
+	const FigureDrawing::Look* FigureDrawing::lookOf(const assets::AssetDefinition& def, const ecs::Body* body) {
+		Person person{.figure = def.figure.get(), .body = body != nullptr ? std::optional<ecs::Body>(*body) : std::nullopt};
+		if (const auto found = looks.find(person); found != looks.end()) {
+			found->second.usedFrame = frameIndex;
 			return &found->second;
 		}
 		const assets::FigureDef& figure = *def.figure;
-		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get())};
+		Look					 look{.drawn = *assets::figureLook(def, assets::AssetRegistry::Get()), .usedFrame = frameIndex};
+		if (body != nullptr) {
+			look.drawn.body = assets::resolveBody(figure, ecs::bodyParameters(*body, figure));
+			look.body = ++bodiesNumbered;
+		}
 		if (!figure.skeleton.limbs.empty()) {
 			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
 		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
 		look.reach = kReachHeights * look.drawn.body.parameters.height;
-		return &looks.emplace(def.figure.get(), std::move(look)).first->second;
+		return &looks.emplace(std::move(person), std::move(look)).first->second;
 	}
 
 	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key) {
@@ -219,7 +238,7 @@ namespace worldview {
 			return nullptr;
 		}
 		const auto found = cloths.find(
-			{.cover = key.cover, .figure = key.figure, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
+			{.cover = key.cover, .figure = key.figure, .body = key.body, .clip = key.clip, .restTopMillimeters = key.restTopMillimeters, .seed = key.coverSeed}
 		);
 		if (found == cloths.end()) {
 			return nullptr;
@@ -267,27 +286,30 @@ namespace worldview {
 		return true;
 	}
 
-	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
-		const assets::CoverCloth* cloth = clothOf(key);
-		const auto				  began = std::chrono::steady_clock::now();
-		auto					  mesh = std::make_shared<assets::FigureMesh>(assets::buildFigureMesh(meshArgs(key, look.drawn, cloth)));
+	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
+		const assets::CoverCloth*			   cloth = clothOf(key);
+		const auto							   began = std::chrono::steady_clock::now();
+		const assets::FigureMesh			   whole = assets::buildFigureMesh(meshArgs(key, look.drawn, cloth));
+		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-		if (!mesh->error.empty()) {
+		if (!packed.has_value()) {
 			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
 			failed.insert(failureOf(key));
-			if (std::ranges::find(refused, key.figure) == refused.end()) {
-				refused.push_back(key.figure);
-				LOG_ERROR(Engine, "A figure's mesh was not built: %s", mesh->error.c_str());
+			const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.body};
+			if (std::ranges::find(refused, whose) == refused.end()) {
+				refused.push_back(whose);
+				LOG_ERROR(
+					Engine, "A figure's mesh was not built (body %u, clip %s): %s", key.body, key.clip->name.c_str(),
+					whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
+				);
 			}
 			return nullptr;
 		}
 		++frameCounters.meshesRebuilt;
 		frameCounters.meshBuildsTotal = ++meshBuilds;
-		mesh->mesh.vertices.shrink_to_fit();
-		mesh->mesh.colors.shrink_to_fit();
-		mesh->mesh.indices.shrink_to_fit();
-		const size_t bytes = bytesOf(*mesh);
+		const auto	 mesh = std::make_shared<const assets::PackedFigureMesh>(std::move(*packed));
+		const size_t bytes = mesh->bytes();
 		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
 			cacheBytes += bytes;
 		}
@@ -297,7 +319,7 @@ namespace worldview {
 	std::optional<assets::EntitySprite>
 	FigureDrawing::record(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
 		const auto* location = world.getComponent<ecs::Location>(entity);
-		const Look* look = def.figure != nullptr ? lookOf(def) : nullptr;
+		const Look* look = def.figure != nullptr ? lookOf(def, world.getComponent<ecs::Body>(entity)) : nullptr;
 		if (look == nullptr || location == nullptr) {
 			return std::nullopt;
 		}
@@ -353,13 +375,16 @@ namespace worldview {
 				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
 			);
 			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
-			if (!clothReady({.cover = cover, .figure = &figure, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look)) {
+			if (!clothReady(
+					{.cover = cover, .figure = &figure, .body = look->body, .clip = clip, .restTopMillimeters = restTopMillimeters, .seed = coverSeed}, *look
+				)) {
 				cover = nullptr;
 				coverSeed = 0;
 			}
 		}
 		const FigureKey key{
 			.figure = &figure,
+			.body = look->body,
 			.clip = clip,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : stepOf(animation.phase, figurePhaseSteps(density)),
 			.turnStep = resting ? uint16_t{0} : stepOf(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
@@ -424,7 +449,7 @@ namespace worldview {
 		assets::EntitySprite placed;
 		placed.position = mine.position;
 		placed.anchorY = mine.anchorY;
-		placed.figureMesh = &mine.mesh->mesh;
+		placed.figureMesh = mine.mesh.get();
 		return placed;
 	}
 
@@ -454,7 +479,7 @@ namespace worldview {
 				break;
 			}
 			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
-			std::shared_ptr<const assets::FigureMesh> mesh =
+			std::shared_ptr<const assets::PackedFigureMesh> mesh =
 				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
 			longest->waitingSince = 0;
 			if (mesh == nullptr) {
@@ -532,7 +557,7 @@ namespace worldview {
 			assets::EntitySprite& record = records[drawn.record];
 			record.position = found->second.position;
 			record.anchorY = found->second.anchorY;
-			record.figureMesh = &found->second.mesh->mesh;
+			record.figureMesh = found->second.mesh.get();
 		}
 	}
 
@@ -559,12 +584,8 @@ namespace worldview {
 		const FigureKey& key = mine->second.key;
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
-			const auto look = looks.find(key.figure);
-			if (look == looks.end()) {
-				return nullptr;
-			}
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMeshArgs args = meshArgs(key, look->second.drawn, clothOf(key));
+			assets::FigureMeshArgs args = meshArgs(key, mine->second.look->drawn, clothOf(key));
 			args.level = assets::referenceDetailLevel(key.figure->detailLevels);
 			args.outlineHulls = true;
 			found = shapes.emplace(key, Shape{.hulls = assets::buildFigureMesh(args).outlineHulls}).first;
@@ -635,6 +656,11 @@ namespace worldview {
 				cache.erase(found);
 			}
 		}
+		// What a figure of this frame holds points at its look, so only the others go.
+		if (looks.size() > kLooksKept) {
+			std::erase_if(looks, [this](const auto& entry) { return entry.second.usedFrame != frameIndex; });
+		}
+		frameCounters.bodies = static_cast<uint32_t>(std::ranges::count_if(looks, [this](const auto& entry) { return entry.second.usedFrame == frameIndex; }));
 		trimLeastUsed(shapes, kShapesKept);
 		trimLeastUsed(cloths, kClothsKept);
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());

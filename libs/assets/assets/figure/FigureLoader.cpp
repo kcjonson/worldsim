@@ -385,6 +385,72 @@ namespace assets {
 			return base;
 		}
 
+		BodyRange readBodyRange(pugi::xml_node ranges, const char* name, bool drawnFirst, Problems& problems) {
+			const pugi::xml_node node = ranges.child(name);
+			if (!node) {
+				problems.add(std::string("<ranges> has a <") + name + ">");
+				return {};
+			}
+			if (drawnFirst) {
+				checkAttributes(node, {"from", "to", "power"}, problems);
+			} else {
+				checkAttributes(node, {"from", "to", "power", "girth", "muscle"}, problems);
+			}
+			const BodyRange range{
+				.from = number(node, "from", std::nullopt, problems),
+				.to = number(node, "to", std::nullopt, problems),
+				.power = number(node, "power", 1.0F, problems),
+				.girth = number(node, "girth", 0.0F, problems),
+				.muscle = number(node, "muscle", 0.0F, problems),
+			};
+			if (range.to < range.from || !(range.power > 0.0F)) {
+				problems.add(describe(node) + ": 'to' is at least 'from', and 'power' is above 0");
+			}
+			return range;
+		}
+
+		/// The ranges a body is rolled from. Girth and muscle are drawn first, so neither takes a term of the other.
+		BodyRanges readBodyRanges(pugi::xml_node node, Problems& problems) {
+			checkChildren(node, {"height", "legs", "shoulders", "hips", "girth", "muscle", "chest", "head"}, problems);
+			const BodyRanges ranges{
+				.height = readBodyRange(node, "height", false, problems),
+				.legs = readBodyRange(node, "legs", false, problems),
+				.shoulders = readBodyRange(node, "shoulders", false, problems),
+				.hips = readBodyRange(node, "hips", false, problems),
+				.girth = readBodyRange(node, "girth", true, problems),
+				.muscle = readBodyRange(node, "muscle", true, problems),
+				.chest = readBodyRange(node, "chest", false, problems),
+				.head = readBodyRange(node, "head", false, problems),
+			};
+			if (!(ranges.height.least() > 0.0F) || !(ranges.head.least() > 0.0F) || !(ranges.legs.least() > 0.0F) || !(ranges.legs.most() < 1.0F)) {
+				problems.add("<ranges>: <height> and <head> stay above 0, and <legs> is a share between 0 and 1");
+			}
+			return ranges;
+		}
+
+		std::vector<cedar::Color> readPalette(pugi::xml_node body, std::string_view name, Problems& problems) {
+			std::vector<cedar::Color> colors;
+			size_t					  found = 0;
+			for (const pugi::xml_node node : body.children("palette")) {
+				if (node.attribute("name").value() != name) {
+					continue;
+				}
+				++found;
+				checkAttributes(node, {"name", "colors"}, problems);
+				for (const std::string& written : splitNames(node.attribute("colors").as_string())) {
+					const std::optional<cedar::Color> parsed = parseRgbHexColor(written);
+					if (!parsed.has_value()) {
+						problems.add(describe(node) + ": '" + written + "' is not #RRGGBB");
+					}
+					colors.push_back(parsed.value_or(cedar::Color{}));
+				}
+			}
+			if (found != 1 || colors.empty() || colors.size() > 255) {
+				problems.add("<Body> has one <palette name=\"" + std::string(name) + "\"> of 1 to 255 colours");
+			}
+			return colors;
+		}
+
 		NamedBodyValue readNamedValue(pugi::xml_node node, Problems& problems) {
 			NamedBodyValue value;
 			checkAttributes(node, {"name", "value", "from", "times", "between", "low", "high", "by", "girth", "muscle", "chest", "scale"}, problems);
@@ -484,7 +550,7 @@ namespace assets {
 
 		BodyDef readBody(pugi::xml_node root, Problems& problems) {
 			BodyDef body;
-			checkChildren(root, {"proportions", "base", "head", "width", "radius", "depth", "part"}, problems);
+			checkChildren(root, {"proportions", "base", "ranges", "palette", "head", "width", "radius", "depth", "part"}, problems);
 			const pugi::xml_node head = root.child("head");
 			checkAttributes(head, {"rimLod", "toneLod"}, problems);
 			body.headRimLod = lodTag(head, "rimLod", problems);
@@ -531,6 +597,19 @@ namespace assets {
 			} else {
 				problems.add("<Body> has a <base>, the body of a figure nothing rolled one for");
 			}
+			if (const pugi::xml_node ranges = root.child("ranges")) {
+				body.ranges = readBodyRanges(ranges, problems);
+			} else {
+				problems.add("<Body> has a <ranges>, what a body is rolled from");
+			}
+			for (const pugi::xml_node palette : root.children("palette")) {
+				const std::string_view name = palette.attribute("name").value();
+				if (name != "skin" && name != "hair") {
+					problems.add(describe(palette) + ": a palette is skin or hair");
+				}
+			}
+			body.skins = readPalette(root, "skin", problems);
+			body.hairColors = readPalette(root, "hair", problems);
 
 			// A value reads only what is named before it, so the names known grow down the file.
 			std::set<std::string> known;
