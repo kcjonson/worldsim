@@ -1309,7 +1309,7 @@ TEST_F(VisionSystemTest, SightBesideAJoinLineSeesItsOwnSide) {
 	chunks.setLoadRadius(0);
 	chunks.update(eye);
 	chunks.finishPendingGeneration();
-	ecs::testing::placeEveryChunk(chunks);
+	placeEveryChunk(chunks);
 	ASSERT_TRUE(chunks.placed(lastRow));
 
 	PlacementExecutor				  executor(AssetRegistry::Get());
