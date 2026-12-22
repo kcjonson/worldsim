@@ -501,14 +501,13 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 	// Write a local Lua script that calls setCollisionRect with zero half-extents
 	// (degenerate) and also adds one trivial path so generateAsset succeeds.
 	const std::string luaBody =
-		"function generate(asset, params)\n"
-		"    local p = asset:createPath()\n"
-		"    p:moveTo(0, 0)\n"
-		"    p:lineTo(1, 0)\n"
-		"    p:lineTo(0, 1)\n"
-		"    p:close()\n"
-		"    asset:setCollisionRect(0, 0, 0, 0)\n"
-		"end\n";
+		"local p = Path()\n"
+		"p:addVertex(0, 0)\n"
+		"p:addVertex(1, 0)\n"
+		"p:addVertex(0, 1)\n"
+		"p:close()\n"
+		"asset:addPath(p)\n"
+		"asset:setCollisionRect(0, 0, 0, 0)\n";
 
 	// Write the .lua file into the temp asset folder so the registry resolves it
 	// as a local (non-@shared) script path relative to the asset's baseFolder.
@@ -529,6 +528,10 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 	ASSERT_NE(def, nullptr);
 
 	// The guard in setCollisionRect should have rejected the zero-area rect.
+	assets::GeneratedAsset drawn;
+	ASSERT_TRUE(reg.generateAsset("TestDegenerateRect", 0, drawn));
+	EXPECT_EQ(drawn.paths.size(), 1U) << "the script ran to its end";
+	EXPECT_FALSE(drawn.emittedCollision.has_value());
 	EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
 	EXPECT_FALSE(def->collisionFor(0).blocks());
 }

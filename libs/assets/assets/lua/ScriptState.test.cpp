@@ -122,7 +122,8 @@ for name in pairs(_G) do assert(not name:find("^sol")) end
 assert(Asset == nil)
 local path = Path()
 path:addVertex(1, 2)
-assert(#path.vertices == 1 and Vec2.new(3, 4):length() == 5 and Color.rgb(1, 0, 0).a == 1)
+assert(path.isClosed and Vec2.new(3, 4):length() == 5 and Color.rgb(1, 0, 0).a == 1)
+assert(path.vertices == nil and path.fillColor == nil) -- a path's own storage, which moves as it grows
 )lua"), "");
 }
 

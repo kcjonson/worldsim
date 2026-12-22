@@ -231,15 +231,6 @@ namespace assets {
 			sol::constructors<GeneratedPath()>(),
 			sol::meta_function::index,
 			nothing,
-			"vertices",
-			sol::property(
-				[](GeneratedPath& p) -> std::vector<Vec2>& { return p.vertices; },
-				[](GeneratedPath& p, const std::vector<Vec2>& v) { p.vertices = v; }
-			),
-			"fillColor",
-			sol::property(
-				[](GeneratedPath& p) -> Color& { return p.fillColor; }, [](GeneratedPath& p, const Color& c) { p.fillColor = c; }
-			),
 			"isClosed",
 			sol::property([](GeneratedPath& p) { return p.isClosed; }, [](GeneratedPath& p, bool v) { p.isClosed = v; }),
 			// Convenience methods
@@ -276,21 +267,11 @@ namespace assets {
 			sol::no_constructor,
 			sol::meta_function::index,
 			nothing,
-			"paths",
-			sol::property(
-				[](GeneratedAsset& a) -> std::vector<GeneratedPath>& { return a.paths; },
-				[](GeneratedAsset& a, const std::vector<GeneratedPath>& p) { a.paths = p; }
-			),
 			// Convenience methods
 			"addPath",
 			[](GeneratedAsset& asset, const GeneratedPath& path) { asset.addPath(path); },
 			"clear",
 			[](GeneratedAsset& asset) { asset.clear(); },
-			"createPath",
-			[](GeneratedAsset& asset) -> GeneratedPath& {
-				asset.paths.emplace_back();
-				return asset.paths.back();
-			},
 			// Declare a rectangular collision footprint (local meters). Center
 			// defaults to the asset origin. Captured per age class at load so nav sees it.
 			"setCollisionRect",
