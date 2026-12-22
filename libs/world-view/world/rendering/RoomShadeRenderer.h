@@ -13,6 +13,11 @@
 
 namespace worldview {
 
+	// Over the night (28, NightShade.h) and under the cover (30 and 31, VisibilityCoverRenderer.h). The shade is left
+	// queued behind the night: the cover's flush submits both, or with reveal on the scene's last flush, among overlays
+	// keyed 40 or above.
+	constexpr std::int32_t kRoomShadeKey = 29;
+
 	class RoomShadeRenderer {
 	  public:
 		struct RenderArgs {
@@ -29,7 +34,7 @@ namespace worldview {
 			float		  alpha = 0.0F;
 		};
 
-		/// Draws the shade over every room in view and submits it.
+		/// Queues the shade over every room in view.
 		void render(const RenderArgs& args);
 
 		/// The rooms the last render drew, each with the alpha it was drawn at.

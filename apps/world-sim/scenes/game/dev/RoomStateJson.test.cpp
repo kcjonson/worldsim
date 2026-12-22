@@ -9,18 +9,18 @@
 // A room the shade drew reads its alpha; one off the screen reads null and is still listed with its fill.
 TEST(RoomStateJson, ListsEveryRoomWithWhatTheShadeDrew) {
 	using RoomRecord = ecs::RoomDetectionSystem::RoomRecord;
-	RoomRecord near;
-	near.roomId = 3;
-	near.name = "Room 1";
-	near.area = 24.0F;
-	near.ring = {{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
-	near.holes = {{{1000, 1000}, {1000, 2000}, {2000, 2000}, {2000, 1000}}};
-	RoomRecord far;
-	far.roomId = 4;
-	far.name = "Room 2";
-	far.area = 1.0F;
-	far.ring = {{300000, 0}, {301000, 0}, {301000, 1000}, {300000, 1000}};
-	const std::vector<RoomRecord> rooms{near, far};
+	RoomRecord inView;
+	inView.roomId = 3;
+	inView.name = "Room 1";
+	inView.area = 24.0F;
+	inView.ring = {{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
+	inView.holes = {{{1000, 1000}, {1000, 2000}, {2000, 2000}, {2000, 1000}}};
+	RoomRecord outOfView;
+	outOfView.roomId = 4;
+	outOfView.name = "Room 2";
+	outOfView.area = 1.0F;
+	outOfView.ring = {{300000, 0}, {301000, 0}, {301000, 1000}, {300000, 1000}};
+	const std::vector<RoomRecord> rooms{inView, outOfView};
 
 	worldview::RoomFillCache fills;
 	fills.sync(rooms);

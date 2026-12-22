@@ -3,6 +3,7 @@
 #include "world/rendering/RoomShadeRenderer.h"
 
 #include "world/rendering/NightShade.h"
+#include "world/rendering/VisibilityCoverRenderer.h"
 
 #include "BaseShader.h"
 #include <assets/ConstructionRegistry.h>
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -95,6 +97,15 @@ namespace {
 				.viewportHeight = kViewportHeight,
 				.pixelsPerMeter = kPixelsPerMeter,
 			});
+			cedar::Primitives::flush();
+		}
+
+		static void queueOverTheView(cedar::Color fill, std::int32_t key) {
+			cedar::Primitives::drawRect({
+				.bounds = {0.0F, 0.0F, static_cast<float>(kViewportWidth), static_cast<float>(kViewportHeight)},
+				.style = {.fill = fill},
+				.key = key,
+			});
 		}
 
 		test_support::TempFolder	  folder{"room-shade"};
@@ -107,12 +118,14 @@ namespace {
 } // namespace
 
 TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessItsHoles) {
-	// At the landing and some 10,000 km from the origin.
+	// At the landing and some 10,000 km from the origin, where float metres along x hold no fraction.
 	const world::WorldPoint farAway(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000), glm::dvec2(0.0));
 	for (const world::WorldPoint& place : {kLanding, farAway}) {
 		camera.setCenter(place + glm::vec2(5.0F, 5.0F));
-		RoomRecord room = squareRoom(7, {0, 0}, 5000, place);
-		room.holes = {{{2000, 2000}, {2000, 3000}, {3000, 3000}, {3000, 2000}}};
+		constexpr geometry::Vec2i64 kLow{137, 263};
+		constexpr geometry::Vec2i64 kHigh{137 + 4870, 263 + 4870};
+		RoomRecord					room = squareRoom(7, kLow, 4870, place);
+		room.holes = {{{2013, 2007}, {2013, 2961}, {2986, 2961}, {2986, 2007}}};
 		render({room});
 
 		ASSERT_EQ(shade.lastFrame().size(), 1U);
@@ -120,32 +133,45 @@ TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessIts
 		EXPECT_FLOAT_EQ(shade.lastFrame().front().alpha, 0.3F);
 
 		double									pixels = 0.0;
+		cedar::Vec2								low{std::numeric_limits<float>::max()};
+		cedar::Vec2								high{std::numeric_limits<float>::lowest()};
 		const std::vector<cedar::BatchInstance> quads = backend->quads;
-		ASSERT_FALSE(quads.empty()) << "the shade submits itself, whatever is drawn after it";
+		ASSERT_FALSE(quads.empty());
 		for (const cedar::BatchInstance& quad : quads) {
 			EXPECT_EQ(quad.fills[0], 77U << 24U) << "black at 0.3";
 			const cedar::Vec2 one = quad.corners[1] - quad.corners[0];
 			const cedar::Vec2 other = quad.corners[2] - quad.corners[0];
 			pixels += std::abs((one.x * other.y) - (one.y * other.x)) * 0.5;
+			for (const cedar::Vec2& corner : quad.corners) {
+				low = glm::min(low, corner);
+				high = glm::max(high, corner);
+			}
 		}
 		const double pixelsAMeter = kPixelsPerMeter * camera.zoom();
-		EXPECT_NEAR(pixels, 24.0 * pixelsAMeter * pixelsAMeter, 1.0);
+		const double squareMeters = (4.87 * 4.87) - (0.973 * 0.954);
+		EXPECT_NEAR(pixels, squareMeters * pixelsAMeter * pixelsAMeter, 1.0);
+
+		const cedar::Vec2 first = camera.worldToScreen(room.frame.point(kLow), kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		const cedar::Vec2 opposite = camera.worldToScreen(room.frame.point(kHigh), kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_NEAR(low.x, std::min(first.x, opposite.x), 0.01F);
+		EXPECT_NEAR(low.y, std::min(first.y, opposite.y), 0.01F);
+		EXPECT_NEAR(high.x, std::max(first.x, opposite.x), 0.01F);
+		EXPECT_NEAR(high.y, std::max(first.y, opposite.y), 0.01F);
 	}
 }
 
-TEST_F(RoomShadeRendererTest, TheShadeIsSubmittedOverTheNightStillQueued) {
-	cedar::Primitives::drawRect({
-		.bounds = {0.0F, 0.0F, static_cast<float>(kViewportWidth), static_cast<float>(kViewportHeight)},
-		.style = {.fill = cedar::Color{1.0F, 0.0F, 0.0F, 1.0F}},
-		.id = "night",
-		.key = worldview::kNightShadeKey,
-	});
+TEST_F(RoomShadeRendererTest, TheShadeSortsOverTheNightAndUnderTheCover) {
+	queueOverTheView({0.0F, 1.0F, 0.0F, 1.0F}, worldview::kCoverTintKey);
+	queueOverTheView({1.0F, 0.0F, 0.0F, 1.0F}, worldview::kNightShadeKey);
 	render({squareRoom(1, {0, 0}, 5000)});
 
 	const std::vector<cedar::BatchInstance> quads = backend->quads;
-	ASSERT_GE(quads.size(), 2U);
+	ASSERT_GE(quads.size(), 3U);
 	EXPECT_EQ(quads.front().fills[0], 0xFF0000FFU) << "the night's quad";
-	EXPECT_EQ(quads.back().fills[0], 77U << 24U) << "the shade's";
+	EXPECT_EQ(quads.back().fills[0], 0xFF00FF00U) << "the cover's";
+	for (std::size_t index = 1; index + 1 < quads.size(); ++index) {
+		EXPECT_EQ(quads[index].fills[0], 77U << 24U) << "the shade's";
+	}
 }
 
 TEST_F(RoomShadeRendererTest, NothingIsDrawnWithNoRoomInViewOrNoStrength) {
@@ -165,10 +191,11 @@ TEST_F(RoomShadeRendererTest, NothingIsDrawnWithNoRoomInViewOrNoStrength) {
 
 TEST_F(RoomShadeRendererTest, ARoomPartlyInViewIsDrawn) {
 	// The view is 33.3 m by 25 m about (5, 5): this room's first corners are off its west edge.
-	const RoomRecord room = squareRoom(1, {-14000, 4000}, 5000);
-	fills.sync({room});
-	EXPECT_TRUE(worldview::fillInView(*fills.find(1), camera, kViewportWidth, kViewportHeight, kPixelsPerMeter));
-	const RoomRecord beyond = squareRoom(1, {-17000, 4000}, 5000);
-	fills.sync({beyond});
-	EXPECT_FALSE(worldview::fillInView(*fills.find(1), camera, kViewportWidth, kViewportHeight, kPixelsPerMeter));
+	render({squareRoom(1, {-14000, 4000}, 5000)});
+	EXPECT_EQ(shade.lastFrame().size(), 1U);
+	EXPECT_FALSE(backend->quads.empty());
+
+	render({squareRoom(1, {-17000, 4000}, 5000)});
+	EXPECT_TRUE(shade.lastFrame().empty());
+	EXPECT_TRUE(backend->quads.empty());
 }

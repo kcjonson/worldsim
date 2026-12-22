@@ -21,10 +21,6 @@ namespace worldview {
 			if (fill == nullptr || !fillInView(*fill, args.camera, args.viewportWidth, args.viewportHeight, args.pixelsPerMeter)) {
 				continue;
 			}
-			if (drawn.empty()) {
-				// What is still queued (the night) goes under the shade.
-				cedar::Primitives::flush();
-			}
 			projectFill(*fill, args.camera, args.viewportWidth, args.viewportHeight, args.pixelsPerMeter, screenPoints);
 			cedar::Primitives::drawTriangles({
 				.vertices = screenPoints.data(),
@@ -33,12 +29,9 @@ namespace worldview {
 				.indexCount = fill->mesh.indices.size(),
 				.color = shade,
 				.id = "room-shade",
+				.key = kRoomShadeKey,
 			});
 			drawn.push_back({.roomId = room.roomId, .alpha = style.fillAlpha});
-		}
-		if (!drawn.empty()) {
-			// The cover submits what is queued before its fills, but with reveal on it draws nothing.
-			cedar::Primitives::flush();
 		}
 	}
 
