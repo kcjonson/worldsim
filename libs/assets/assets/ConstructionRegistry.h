@@ -423,30 +423,29 @@ namespace assets {
 		float a = 1.0F;
 	};
 
-	/// An unbuilt foundation's look (walls-with-height 17.9): blueprintFill is the faint base
-	/// over its floor, the floor colour over it ramps progressAlphaMin..Max with build
-	/// progress, and its outline and its step's lines wear outlineColor (alpha ramps
-	/// outlineAlphaMin..Max) at outlineWidthBlueprint. A built foundation is drawn by the
-	/// floor views.
-	struct FoundationStyle {
-		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
-		StyleColor outlineColor{0.55F, 0.72F, 1.0F, 1.0F}; // blueprint edge; rgb only, alpha ramps
-		float	   progressAlphaMin = 0.15F;
-		float	   progressAlphaMax = 0.85F;
-		float	   outlineAlphaMin = 0.6F;
-		float	   outlineAlphaMax = 1.0F;
-		float	   outlineWidthBlueprint = 1.5F;
+	/// The line every blueprint is drawn in, a foundation, wall, door, or window alike
+	/// (walls-with-height 7.8, 17.9).
+	struct BlueprintStyle {
+		StyleColor lineColor{0.6F, 0.78F, 1.0F, 1.0F}; // rgb only, alpha is lineAlpha
+		float	   lineAlpha = 0.65F;
+		float	   lineWidth = 1.5F; // logical pixels
 	};
 
-	/// A wall's look beside its material: a blueprint wall's or opening's wireframe is lines in
-	/// outlineColor at outlineAlpha, outlineWidthBlueprint wide (walls-with-height 7.8). Walls
-	/// are drawn by the wall views; fallbackColor is a cap's colour when its material has no
-	/// palette, and outlineWidthBuilt the rejected-graph drawing's centrelines.
+	/// The fill under an unbuilt foundation's blueprint lines (walls-with-height 17.9):
+	/// blueprintFill is the faint base over its floor, and the floor colour over it ramps
+	/// progressAlphaMin..Max with build progress. A built foundation is drawn by the floor
+	/// views.
+	struct FoundationStyle {
+		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
+		float	   progressAlphaMin = 0.15F;
+		float	   progressAlphaMax = 0.85F;
+	};
+
+	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
+	/// a cap's colour when its material has no palette, and outlineWidthBuilt the
+	/// rejected-graph drawing's centrelines.
 	struct WallStyle {
 		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F};
-		StyleColor outlineColor{0.6F, 0.78F, 1.0F, 1.0F}; // wireframe line; rgb only, alpha is outlineAlpha
-		float	   outlineAlpha = 0.65F;
-		float	   outlineWidthBlueprint = 1.5F;
 		float	   outlineWidthBuilt = 2.0F;
 	};
 
@@ -457,7 +456,7 @@ namespace assets {
 	/// clear width, jambDarken, jambAlpha) and a center seam; windows get an inset glass
 	/// pane (glassColor, glassInset across the thickness) crossed by mullion bars spaced
 	/// ~mullionSpacingMeters apart. The placement ghost draws at ghostAlpha. An unbuilt
-	/// opening is lines in the wall's wireframe style (WallStyle).
+	/// opening is lines in the blueprint's style (BlueprintStyle).
 	struct OpeningStyle {
 		StyleColor doorFallbackColor{0.55F, 0.40F, 0.25F, 1.0F};
 		StyleColor glassColor{0.56F, 0.80F, 0.95F, 0.72F};
@@ -495,7 +494,7 @@ namespace assets {
 		StyleColor snapVertexColor{1.0F, 0.85F, 0.3F, 0.9F};
 		StyleColor snapEdgeColor{0.4F, 0.85F, 1.0F, 0.9F};
 		StyleColor rawPointerColor{1.0F, 0.604F, 0.302F, 1.0F}; // the raw-pointer ring and the pull line to the snapped point
-		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges and a valid segment to the snapped point
+		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges, a valid segment to the snapped point, and a valid Rectangle
 		StyleColor subtractColor{0.706F, 0.549F, 1.0F, 1.0F};	   // the same for a Modify cut, and the outline it would leave
 		float	   fillPreviewAlpha = 0.15F;
 		float	   removalFillAlpha = 0.45F; // a part a pending removal is taking off: subtractColor at this alpha over the floor
@@ -558,6 +557,7 @@ namespace assets {
 
 	/// All construction rendering style, loaded from rendering.xml.
 	struct RenderingConfig {
+		BlueprintStyle	 blueprint;
 		FoundationStyle	 foundation;
 		WallStyle		 wall;
 		OpeningStyle	 opening;
