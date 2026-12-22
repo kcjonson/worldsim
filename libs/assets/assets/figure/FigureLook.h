@@ -1,8 +1,7 @@
 #pragma once
 
-// What a figure is drawn as until colonists have bodies and outfits of their own (skeleton-figures.md, sections 4.3
-// and 4.8): its def's base body in its def's first outfit. The game's colonists and the asset manager's previews
-// draw this one look.
+// A figure def's own look (skeleton-figures.md, sections 4.3 and 4.8): its base body in its first outfit. The asset
+// manager's previews draw it, and the game starts from it for a colonist, whose rolled body replaces the base one.
 
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
