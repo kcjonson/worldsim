@@ -63,7 +63,7 @@ namespace ecs {
 			}
 			return;
 		}
-		goals.removeGoal(mark.goalId);
+		goals.removeMarkGoal(mark.goalId);
 		GoalTask goal;
 		goal.type = GoalType::Marked;
 		goal.owner = GoalOwner::MarkRegistry;
@@ -124,7 +124,7 @@ namespace ecs {
 
 	void MarkRegistry::erase(std::map<MarkTarget, Mark>::iterator found, bool withGoal) {
 		if (withGoal) {
-			GoalTaskRegistry::Get().removeGoal(found->second.goalId);
+			GoalTaskRegistry::Get().removeMarkGoal(found->second.goalId);
 		}
 		if (const auto* thing = std::get_if<PlaceKey>(&found->first)) {
 			for (const EntityID owner : found->second.regions) {

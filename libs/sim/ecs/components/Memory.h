@@ -9,6 +9,7 @@
 
 #include "../EntityID.h"
 #include "../PlaceKey.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"
@@ -151,33 +152,10 @@ namespace ecs {
 		/// Known static world entities (from SpatialIndex), by place key: the 0.1 m cell and the definition.
 		std::unordered_map<PlaceKey, KnownWorldEntity> knownWorldEntities;
 
-		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
-		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
-		std::uint64_t worldEntityVersion = 0;
-
-		/// How many changes of worldEntityVersion the change log names.
-		static constexpr size_t kWorldEntityChangeLogSize = 1024;
-
-		/// The keys of the latest changes, change n (worldEntityVersion before it) at n % kWorldEntityChangeLogSize, sized
-		/// on the first change; written only as worldEntityVersion moves. Public, as the rest is, so Memory stays an
-		/// aggregate.
-		std::vector<PlaceKey> worldEntityChangeLog;
-		/// The first change the log names: the change after the last clear.
-		std::uint64_t worldEntityLogFrom = 0;
-
-		/// Visit the key of each world entity remembered for the first time or forgotten since worldEntityVersion read
-		/// `seen`, oldest first (a key may come more than once). False, visiting nothing, when the log no longer reaches
-		/// back that far (more changes than it holds, or the memory was cleared): the reader looks at everything again.
-		template <typename Visit>
-		bool forEachWorldEntityChangeSince(std::uint64_t seen, Visit&& visit) const {
-			if (seen < worldEntityLogFrom || worldEntityVersion - seen > kWorldEntityChangeLogSize) {
-				return false;
-			}
-			for (std::uint64_t change = seen; change < worldEntityVersion; ++change) {
-				visit(worldEntityChangeLog[change % kWorldEntityChangeLogSize]);
-			}
-			return true;
-		}
+		/// Moves whenever a world entity is remembered for the first time or forgotten, so a decision can tell by one
+		/// compare that the set of remembered sources hasn't changed since it last looked; a reader that keeps its log
+		/// (MarkSystem) is told which keys changed.
+		PlaceKeyChangeLog worldEntityChanges;
 
 		/// Moves whenever a mover is remembered for the first time or forgotten (a new sighting of one already known
 		/// doesn't move it), so a reader of knowsDynamicEntity knows by one compare that no answer changed.
@@ -344,7 +322,7 @@ namespace ecs {
 					definitionsWithCapability[cap].push_back(defNameId);
 				}
 			}
-			logWorldEntityChange(key);
+			worldEntityChanges.record(key);
 			if ((capabilityMask & kStorageBit) != 0) {
 				storageChanged();
 			}
@@ -411,8 +389,7 @@ namespace ecs {
 		/// Clear all memory
 		void clear() {
 			knownWorldEntities.clear();
-			++worldEntityVersion;
-			worldEntityLogFrom = worldEntityVersion;
+			worldEntityChanges.recordAll();
 			storageChanged();
 			knownDynamicEntities.clear();
 			++dynamicEntityVersion;
@@ -557,14 +534,6 @@ namespace ecs {
 		inline static std::atomic<std::uint64_t> storageChangeCount{0};
 		static void storageChanged() { storageChangeCount.fetch_add(1, std::memory_order_relaxed); }
 
-		void logWorldEntityChange(PlaceKey key) {
-			if (worldEntityChangeLog.empty()) {
-				worldEntityChangeLog.resize(kWorldEntityChangeLogSize);
-			}
-			worldEntityChangeLog[worldEntityVersion % kWorldEntityChangeLogSize] = key;
-			++worldEntityVersion;
-		}
-
 		/// Detach node `idx` from the linked order (slot stays allocated).
 		void lruUnlink(uint32_t idx) {
 			LruNode& n = lru.nodes[idx];
@@ -686,7 +655,7 @@ namespace ecs {
 					storageChanged();
 				}
 				knownWorldEntities.erase(found);
-				logWorldEntityChange(key);
+				worldEntityChanges.record(key);
 			}
 
 			// Remove from LRU tracking (recycle the node slot)

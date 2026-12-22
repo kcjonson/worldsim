@@ -15,6 +15,7 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../MarkRegistry.h"
+#include "../PlaceKeyChangeLog.h"
 #include "../ShippedConfig.test.h"
 #include "../WildAnimals.h"
 #include "../World.h"
@@ -983,7 +984,7 @@ namespace ecs::test {
 			world->update(0.016F);
 		}
 		EXPECT_EQ(marks->reads().waits, before.waits);
-		EXPECT_EQ(marks->reads().targets, before.targets);
+		EXPECT_EQ(marks->reads().goneChecks, before.goneChecks);
 	}
 
 	// A colonist learning a marked thing, or forgetting it, reads that mark's wait the same update and no other; his
@@ -1008,9 +1009,11 @@ namespace ecs::test {
 		EXPECT_EQ(markOn(other).wait, MarkWait::Unseen);
 		EXPECT_EQ(marks->reads().waits, waitsRead + 1) << "only the mark on what he learned";
 
+		waitsRead = marks->reads().waits;
 		memory.forgetWorldEntity(kLanding + tree, id);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree).wait, MarkWait::Unseen);
+		EXPECT_EQ(marks->reads().waits, waitsRead + 1) << "only the mark on what he forgot";
 
 		memory.rememberWorldEntity(kLanding + other, id, registry.getCapabilityMask(id));
 		world->update(0.016F);
@@ -1020,6 +1023,30 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_EQ(markOn(other).wait, MarkWait::Unseen);
 		EXPECT_EQ(marks->reads().waits, waitsRead + 2) << "a cleared memory reads every mark";
+	}
+
+	// More changes to a colonist's memory in one update than its change log holds read every mark.
+	TEST_F(MarkedWorkTest, MoreMemoryChangesThanTheLogHoldsReadEveryMark) {
+		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {8.0F, 0.0F}, {10.0F, 0.0F}};
+		plantTrees(trees);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		for (const glm::vec2& tree : trees) {
+			markTree(tree);
+		}
+		world->update(0.016F);
+		const uint64_t waitsRead = marks->reads().waits;
+
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t id = registry.getDefNameId(kTree);
+		Memory&		   memory = *world->getComponent<Memory>(colonist);
+		for (std::size_t index = 0; index <= PlaceKeyChangeLog::kCapacity; ++index) {
+			const glm::vec2 at{20.0F + static_cast<float>(index % 40) * 0.5F, 20.0F + static_cast<float>(index / 40) * 0.5F};
+			memory.rememberWorldEntity(kLanding + at, id, registry.getCapabilityMask(id));
+		}
+		memory.rememberWorldEntity(kLanding + trees.front(), id, registry.getCapabilityMask(id));
+		world->update(0.016F);
+		EXPECT_EQ(markOn(trees.front()).wait, MarkWait::None);
+		EXPECT_EQ(marks->reads().waits, waitsRead + trees.size());
 	}
 
 	// A colonist first seeing a marked creature reads its mark the update he sees it.
@@ -1056,6 +1083,45 @@ namespace ecs::test {
 		EXPECT_EQ(markOn(tree).wait, MarkWait::None);
 	}
 
+	// A chunk placed again without the marked thing drops its mark; one placed again with it keeps the mark.
+	TEST_F(MarkedWorkTest, AChunkPlacedAgainWithoutItsThingDropsItsMark) {
+		const glm::vec2 felled{6.0F, 0.0F};
+		const glm::vec2 standing{8.0F, 0.0F};
+		plantTrees({felled, standing});
+		markTree(felled);
+		markTree(standing);
+		world->update(0.016F);
+		executor.unloadChunk((kLanding + felled).chunk());
+		world->update(0.016F);
+		ASSERT_TRUE(marks->registry().marked(keyOf(felled))) << "an unplaced chunk says nothing";
+
+		plantTrees({standing});
+		world->update(0.016F);
+		EXPECT_FALSE(marks->registry().marked(keyOf(felled)));
+		EXPECT_TRUE(marks->registry().marked(keyOf(standing)));
+	}
+
+	// A creature's mark stays, its wait unread, while entities with a Location come and go around it: only whether it
+	// still exists is looked at.
+	TEST_F(MarkedWorkTest, ACreatureMarkStaysQuietWhileOtherThingsComeAndGo) {
+		createColonist({0.0F, 0.0F}, {});
+		const EntityID deer = spawnDeer({6.0F, 0.0F});
+		markDeer(deer);
+		world->update(0.016F);
+		const MarkSystem::Reads before = marks->reads();
+		for (int round = 0; round < 5; ++round) {
+			const EntityID passing = world->createEntity();
+			ecs::setPosition(*world, passing, kLanding + glm::vec2(12.0F, 0.0F));
+			world->update(0.016F);
+			world->destroyEntity(passing);
+			world->update(0.016F);
+		}
+		EXPECT_TRUE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		EXPECT_EQ(marks->reads().waits, before.waits);
+		EXPECT_LE(marks->reads().goneChecks - before.goneChecks, 10U) << "one look at the one creature mark per change";
+	}
+
 	// A thing taken out of one chunk's index has its mark dropped that update, looking only at the marks of that chunk.
 	TEST_F(MarkedWorkTest, AThingGoneLooksOnlyAtItsOwnChunksMarks) {
 		std::vector<glm::vec2> near;
@@ -1077,13 +1143,13 @@ namespace ecs::test {
 		}
 		world->update(0.016F);
 		world->update(0.016F);
-		const uint64_t checked = marks->reads().targets;
+		const uint64_t checked = marks->reads().goneChecks;
 
 		executor.removeEntity((kLanding + near.front()).chunk(), kLanding + near.front(), kTree);
 		world->update(0.016F);
 		EXPECT_FALSE(marks->registry().marked(keyOf(near.front())));
 		world->update(0.016F);
-		EXPECT_LE(marks->reads().targets - checked, 2 * near.size()) << "the far chunk's marks were looked at";
+		EXPECT_LE(marks->reads().goneChecks - checked, 2 * near.size()) << "the far chunk's marks were looked at";
 		EXPECT_EQ(marks->registry().size(), near.size() + far.size() - 1);
 	}
 

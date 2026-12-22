@@ -179,7 +179,7 @@ namespace ecs::test {
 		EXPECT_NE(second, first);
 		EXPECT_EQ(registry.goalCount(), 2U);
 		EXPECT_EQ(registry.getGoalByDestination(kInvalidEntity), nullptr);
-		registry.removeGoal(first);
+		registry.removeMarkGoal(first);
 		EXPECT_NE(registry.getGoal(second), nullptr);
 		expectIndexesAgreeWithGoalSet();
 	}

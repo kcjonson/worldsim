@@ -67,7 +67,7 @@ namespace ecs {
 	}
 
 	bool MarkSystem::targetGone(const Mark& mark) {
-		++readCount.targets;
+		++readCount.goneChecks;
 		if (const MoverKey* creature = mark.creature()) {
 			return !world->isAlive(creature->entity);
 		}
@@ -101,7 +101,6 @@ namespace ecs {
 	}
 
 	void MarkSystem::addCreatureMarks(std::vector<MarkTarget>& targets) const {
-		// Creatures' marks follow every placed thing's in the map.
 		for (auto found = marks.all().lower_bound(MarkTarget{MoverKey{}}); found != marks.all().end(); ++found) {
 			targets.push_back(found->first);
 		}
@@ -178,28 +177,56 @@ namespace ecs {
 		return spawned;
 	}
 
-	std::vector<MarkSystem::Member> MarkSystem::gatherColony() const {
-		std::vector<Member> colony;
-		for (auto [entity, memory, inventory] : world->view<Memory, Inventory>()) {
-			if (isColonyMember(*world, entity)) {
-				colony.push_back(
-					{.entity = entity, .memory = &memory, .inventory = &inventory, .reach = world->getComponent<SourceReachMemo>(entity)}
-				);
+	void MarkSystem::gatherColony() {
+		colony.clear();
+		for (auto [entity, membership] : world->view<ColonyMember>()) {
+			auto* memory = world->getComponent<Memory>(entity);
+			auto* inventory = world->getComponent<Inventory>(entity);
+			if (memory == nullptr || inventory == nullptr) {
+				continue;
 			}
+			auto* reach = world->getComponent<SourceReachMemo>(entity);
+			memory->worldEntityChanges.keep();
+			if (reach != nullptr) {
+				reach->keepVerdictChanges();
+			}
+			colony.push_back({.entity = entity, .memory = memory, .inventory = inventory, .reach = reach});
 		}
-		return colony;
+		std::ranges::sort(colony, {}, &Member::entity);
 	}
 
-	bool MarkSystem::colonyHolds(const std::vector<Member>& colony, const std::string& tool) const {
+	const std::string& MarkSystem::toolTypeOf(const std::string& item) {
+		const auto found = std::ranges::find(itemTools, item, &ItemTool::item);
+		if (found != itemTools.end()) {
+			return found->toolType;
+		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		return std::ranges::any_of(colony, [&](const Member& member) { return inventoryHoldsToolType(*member.inventory, registry, tool); });
+		itemTools.push_back({.item = item, .toolType = registry.getToolType(registry.getDefNameId(item))});
+		return itemTools.back().toolType;
 	}
 
-	// Each wait is the decision's own gate, asked of the colony as a whole: the tool gate (holdsToolToCut's toolToCut),
-	// regrowth (worldSourceRegrowingUntil), and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be
-	// seen and for a way to it, its verdict under its own key (creatureVerdictKey); no tool hunts it yet, and it regrows
-	// nothing.
-	MarkWait MarkSystem::waitOf(const Mark& mark, const std::vector<Member>& colony, double now) {
+	void MarkSystem::gatherHeldTools() {
+		heldToolTypes.clear();
+		for (const Member& member : colony) {
+			forEachHeldItem(*member.inventory, [&](const std::string& item) {
+				const std::string& toolType = toolTypeOf(item);
+				if (!toolType.empty() && std::ranges::find(heldToolTypes, toolType) == heldToolTypes.end()) {
+					heldToolTypes.push_back(toolType);
+				}
+				return true;
+			});
+		}
+	}
+
+	bool MarkSystem::colonyHolds(const std::string& tool) const {
+		return std::ranges::find(heldToolTypes, tool) != heldToolTypes.end();
+	}
+
+	// Each wait is the decision's own gate, asked of the colony as a whole: the tool gate (holdsToolToCut's toolToCut, its
+	// held items as forEachHeldItem reads them), regrowth (worldSourceRegrowingUntil), and the reach verdict
+	// (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
+	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing.
+	MarkWait MarkSystem::waitOf(const Mark& mark, double now) {
 		++readCount.waits;
 		if (const MoverKey* creature = mark.creature()) {
 			const PlaceKey verdict = creatureVerdictKey(creature->entity);
@@ -213,10 +240,9 @@ namespace ecs {
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
 		}
-		const PlaceKey&				 target = std::get<PlaceKey>(mark.target);
-		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		bool						 known = false;
-		bool						 wayKnown = false;
+		const PlaceKey& target = std::get<PlaceKey>(mark.target);
+		bool			known = false;
+		bool			wayKnown = false;
 		for (const Member& member : colony) {
 			if (member.memory->getWorldEntity(target) == nullptr) {
 				continue;
@@ -227,13 +253,10 @@ namespace ecs {
 		if (!known) {
 			return MarkWait::Unseen;
 		}
-		const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
+		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));
 		if (!tool.empty()) {
-			auto [held, asked] = toolsHeld.try_emplace(tool, false);
-			if (asked) {
-				held->second = colonyHolds(colony, tool);
-			}
-			if (!held->second) {
+			const bool held = toolsHeld.try_emplace(tool, colonyHolds(tool)).first->second;
+			if (!held) {
 				return MarkWait::NeedsTool;
 			}
 		}
@@ -248,65 +271,63 @@ namespace ecs {
 		return wayKnown ? MarkWait::None : MarkWait::Unreachable;
 	}
 
+	void MarkSystem::queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const {
+		const EntityID	 creature = creatureOfVerdictKey(key);
+		const MarkTarget target = creature != kInvalidEntity ? MarkTarget{MoverKey{creature}} : MarkTarget{key};
+		if (marks.marked(target)) {
+			toRead.push_back(target);
+		}
+	}
+
 	void MarkSystem::readWaits(const std::vector<MarkTarget>& unread) {
-		const std::vector<Member> colony = gatherColony();
-		const double			  now = simulationSeconds(*world);
-		std::vector<MarkTarget>	  toRead = unread;
+		gatherColony();
+		gatherHeldTools();
+		const double			now = simulationSeconds(*world);
+		std::vector<MarkTarget> toRead = unread;
 
 		bool readAll = waitsReadWith != placementExecutor || colony.size() != membersSeen.size();
 		waitsReadWith = placementExecutor;
 		for (std::size_t index = 0; !readAll && index < colony.size(); ++index) {
 			readAll = colony[index].entity != membersSeen[index].entity || (colony[index].reach != nullptr) != membersSeen[index].hasReach;
 		}
-		const auto addVerdict = [&](const PlaceKey& key) {
-			const EntityID	 creature = creatureOfVerdictKey(key);
-			const MarkTarget target = creature != kInvalidEntity ? MarkTarget{MoverKey{creature}} : MarkTarget{key};
-			if (marks.marked(target)) {
-				toRead.push_back(target);
-			}
-		};
 		if (readAll) {
 			membersSeen.clear();
 			for (const Member& member : colony) {
-				MemberSeen& seen = membersSeen.emplace_back(MemberSeen{.entity = member.entity, .hasReach = member.reach != nullptr});
-				seen.memoryVersion = member.memory->worldEntityVersion;
-				seen.sightingsVersion = member.memory->dynamicEntityVersion;
-				if (member.reach != nullptr) {
-					seen.verdictsVersion = member.reach->verdictsChanged();
-					member.reach->forEachVerdict([&](const PlaceKey& key) { seen.verdicts.push_back(key); });
-				}
+				membersSeen.push_back({
+					.entity = member.entity,
+					.hasReach = member.reach != nullptr,
+					.memoryVersion = member.memory->worldEntityChanges.version(),
+					.sightingsVersion = member.memory->dynamicEntityVersion,
+					.verdictsVersion = member.reach != nullptr ? member.reach->verdictChanges().version() : 0,
+				});
 			}
 		} else {
-			bool creaturesAdded = false;
+			bool creaturesQueued = false;
 			for (std::size_t index = 0; index < colony.size(); ++index) {
-				const Member& member = colony[index];
-				MemberSeen&	  seen = membersSeen[index];
-				if (member.memory->worldEntityVersion != seen.memoryVersion) {
-					readAll = readAll || !member.memory->forEachWorldEntityChangeSince(seen.memoryVersion, [&](const PlaceKey& key) {
+				const Member&			 member = colony[index];
+				MemberSeen&				 seen = membersSeen[index];
+				const PlaceKeyChangeLog& remembered = member.memory->worldEntityChanges;
+				if (remembered.version() != seen.memoryVersion) {
+					readAll = readAll || !remembered.forEachChangeSince(seen.memoryVersion, [&](const PlaceKey& key) {
 						if (marks.marked(key)) {
 							toRead.push_back(key);
 						}
 					});
-					seen.memoryVersion = member.memory->worldEntityVersion;
+					seen.memoryVersion = remembered.version();
 				}
 				if (member.memory->dynamicEntityVersion != seen.sightingsVersion) {
 					seen.sightingsVersion = member.memory->dynamicEntityVersion;
-					if (!creaturesAdded) {
+					if (!creaturesQueued) {
 						addCreatureMarks(toRead);
-						creaturesAdded = true;
+						creaturesQueued = true;
 					}
 				}
-				if (member.reach != nullptr && member.reach->verdictsChanged() != seen.verdictsVersion) {
-					seen.verdictsVersion = member.reach->verdictsChanged();
-					// A verdict found or forgotten reads the mark it names.
-					for (const PlaceKey& key : seen.verdicts) {
-						addVerdict(key);
-					}
-					seen.verdicts.clear();
-					member.reach->forEachVerdict([&](const PlaceKey& key) {
-						seen.verdicts.push_back(key);
-						addVerdict(key);
+				if (member.reach != nullptr && member.reach->verdictChanges().version() != seen.verdictsVersion) {
+					const PlaceKeyChangeLog& verdicts = member.reach->verdictChanges();
+					readAll = readAll || !verdicts.forEachChangeSince(seen.verdictsVersion, [&](const PlaceKey& key) {
+						queueVerdictRead(key, toRead);
 					});
+					seen.verdictsVersion = verdicts.version();
 				}
 			}
 		}
@@ -314,7 +335,7 @@ namespace ecs {
 		// A tool the colony took up or put down reads every mark whose cut names it.
 		std::vector<std::string> toolsChanged;
 		for (auto& [tool, held] : toolsHeld) {
-			if (const bool holds = colonyHolds(colony, tool); holds != held) {
+			if (const bool holds = colonyHolds(tool); holds != held) {
 				held = holds;
 				toolsChanged.push_back(tool);
 			}
@@ -337,7 +358,7 @@ namespace ecs {
 		std::vector<std::pair<MarkTarget, MarkWait>> waits;
 		if (readAll) {
 			for (const auto& [target, mark] : marks.all()) {
-				waits.emplace_back(target, waitOf(mark, colony, now));
+				waits.emplace_back(target, waitOf(mark, now));
 			}
 		} else {
 			std::ranges::sort(toRead);
@@ -345,7 +366,7 @@ namespace ecs {
 			toRead.erase(last, end);
 			for (const MarkTarget& target : toRead) {
 				if (const Mark* mark = marks.find(target)) {
-					waits.emplace_back(target, waitOf(*mark, colony, now));
+					waits.emplace_back(target, waitOf(*mark, now));
 				}
 			}
 		}
@@ -356,8 +377,6 @@ namespace ecs {
 
 	void MarkSystem::update(float /*deltaTime*/) {
 		drawMarks();
-		// A mark's goal taken out from under it (the goal registry cleared for a new game: goal ids start over then, so
-		// the goal under its id must be its own) forgets the mark.
 		marks.forgetOrphans();
 		if (marks.empty()) {
 			// Nothing to keep against: the next mark is read from scratch.
@@ -368,8 +387,6 @@ namespace ecs {
 			ripening.clear();
 			return;
 		}
-		// A player's mark goes with its thing (a region's own scan keeps its marks to what stands on its ground, things
-		// spawned outside the placement index included).
 		spawned.refresh(*world, assets::AssetRegistry::Get());
 		const std::vector<MarkTarget> unread = marks.takeUnread();
 		settleGone(unread);

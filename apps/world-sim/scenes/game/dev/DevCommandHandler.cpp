@@ -2489,7 +2489,9 @@ namespace world_sim {
 			out << "]}";
 			first = false;
 		}
-		out << "]}";
+		// How many waits and gone checks the mark system has read so far: two reads with nothing changed between show the same.
+		const ecs::MarkSystem::Reads reads = marks != nullptr ? marks->reads() : ecs::MarkSystem::Reads{};
+		out << "],\"reads\":{\"waits\":" << reads.waits << ",\"goneChecks\":" << reads.goneChecks << "}}";
 	}
 
 	void DevCommandHandler::serializeAnimals(std::ostringstream& out) {

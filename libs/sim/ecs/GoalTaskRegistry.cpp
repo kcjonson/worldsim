@@ -316,13 +316,26 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {
-		auto it = goals.find(goalId);
+		const auto it = goals.find(goalId);
 		if (it == goals.end()) {
 			return;
 		}
+		assert(it->second.owner != GoalOwner::MarkRegistry && "a mark's goal goes with its mark (removeMarkGoal)");
+		eraseGoal(it);
+	}
 
-		removeFromIndices(it->second);
-		goals.erase(it);
+	void GoalTaskRegistry::removeMarkGoal(uint64_t goalId) {
+		const auto it = goals.find(goalId);
+		if (it == goals.end()) {
+			return;
+		}
+		assert(it->second.owner == GoalOwner::MarkRegistry && "removeMarkGoal on a goal no mark owns");
+		eraseGoal(it);
+	}
+
+	void GoalTaskRegistry::eraseGoal(std::unordered_map<uint64_t, GoalTask>::iterator found) {
+		removeFromIndices(found->second);
+		goals.erase(found);
 		++removalCount;
 	}
 
@@ -629,8 +642,14 @@ namespace ecs {
 			}
 		}
 
-		for (uint64_t id : toRemove) {
-			removeGoal(id);
+		assert(
+			(goals.find(goalId) == goals.end() || goals.at(goalId).owner != GoalOwner::MarkRegistry) &&
+			"a mark's goal goes with its mark (removeMarkGoal)"
+		);
+		for (const uint64_t id : toRemove) {
+			if (const auto found = goals.find(id); found != goals.end()) {
+				eraseGoal(found);
+			}
 		}
 	}
 

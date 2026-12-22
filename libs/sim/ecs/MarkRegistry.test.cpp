@@ -233,4 +233,35 @@ namespace ecs::test {
 		marks.clear();
 	}
 
+	// A site's root goal removed with its children takes its marks' goals with it: the marks are forgotten, and the
+	// player's own mark elsewhere, whose goal has no parent, stays.
+	TEST_F(MarkRegistryTest, ASiteRootRemovedWithItsChildrenForgetsItsMarks) {
+		const glm::vec2 own{20.0F, 20.0F};
+		registry.mark(kChop, kBush, kLanding + own, 0.0);
+		const uint64_t root = buildRoot();
+		registry.keepRegion(region(kLowSite, root), bushesAt({{2.0F, 2.0F}, {4.0F, 4.0F}}), 1.0);
+		registry.forgetOrphans();
+		ASSERT_EQ(registry.size(), 3U);
+
+		GoalTaskRegistry::Get().removeGoalWithChildren(root);
+		registry.forgetOrphans();
+		EXPECT_EQ(registry.size(), 1U);
+		EXPECT_NE(markAt(own), nullptr);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 0U);
+	}
+
+	// The goal registry cleared (a new game: goal ids start over) forgets every mark, the player's and a region's.
+	TEST_F(MarkRegistryTest, AGoalRegistryClearForgetsEveryMark) {
+		registry.mark(kChop, kBush, kLanding + glm::vec2(20.0F, 20.0F), 0.0);
+		registry.keepRegion(region(kLowSite, buildRoot()), bushesAt({{2.0F, 2.0F}}), 1.0);
+		registry.forgetOrphans();
+		ASSERT_EQ(registry.size(), 2U);
+
+		GoalTaskRegistry::Get().clear();
+		// A goal made since takes the first id again, which a mark's goal had.
+		buildRoot();
+		registry.forgetOrphans();
+		EXPECT_TRUE(registry.empty());
+	}
+
 } // namespace ecs::test

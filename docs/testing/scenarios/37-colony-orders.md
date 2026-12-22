@@ -106,10 +106,11 @@ A colonist picks the marked tree nearest him however many trees are marked.
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
 
 1. Mark every tree within 150 m of the landing (`/api/dev/mark?kind=chop&box=-150,-150;150,150`): `/api/state?what=marks` lists about 4000 chop marks.
-2. Read `/api/metrics` a few times: the Mark system's `durationMs` stays near 0, as with no marks.
-3. Give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): `what=marks` reads every mark he has seen `ready` at once.
+2. Pause (`/api/dev/time?speed=0`) and read `what=marks` twice, a few seconds apart: `reads.waits` and `reads.goneChecks` are the same both times.
+3. Resume (`speed=1`) and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): `what=marks` reads every mark he has seen `ready` at once.
 4. Watch him: he walks to the marked tree nearest him and chops it.
-5. Once it falls, watch him again: its mark is gone from `what=marks`, and he goes on to the marked tree nearest him then.
+5. The tree falls: its mark is gone from `what=marks`.
+6. Watch him again: he goes on to the marked tree nearest him then.
 
 ---
 

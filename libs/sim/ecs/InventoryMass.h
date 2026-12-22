@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <string>
 
 #include "assets/AssetDefinition.h"
@@ -83,33 +84,38 @@ namespace ecs {
 		return massUnitsThatFit(remaining, registry.getItemMassKg(defName), UINT32_MAX);
 	}
 
-	/// Does the inventory hold an item that provides `toolType` (e.g. "Axe")? Checks the
-	/// hands, belt, and backpack; a held, belted, or stowed tool counts. Empty toolType
-	/// always passes (the work needs no tool).
-	[[nodiscard]] inline bool inventoryHoldsToolType(const Inventory& inv, const assets::AssetRegistry& registry, const std::string& toolType) {
-		if (toolType.empty()) {
-			return true;
-		}
-		auto matches = [&](const std::string& defName) {
-			return registry.getToolType(registry.getDefNameId(defName)) == toolType;
-		};
-		if (inv.leftHand.has_value() && matches(inv.leftHand->defName)) {
-			return true;
-		}
-		if (inv.rightHand.has_value() && matches(inv.rightHand->defName)) {
-			return true;
+	/// Visit the def name of each item the inventory holds, as a tool counts held: in a hand, on the belt, or stowed in
+	/// the backpack (a stack of at least one), until `visit` returns false. Whether it ran to the end.
+	template <typename Visit>
+	bool forEachHeldItem(const Inventory& inv, Visit&& visit) {
+		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
+			if (hand->has_value() && !visit((*hand)->defName)) {
+				return false;
+			}
 		}
 		for (const auto& slot : inv.belt) {
-			if (slot.has_value() && matches(slot->defName)) {
-				return true;
+			if (slot.has_value() && !visit(slot->defName)) {
+				return false;
 			}
 		}
 		for (const auto& stack : inv.items) {
-			if (stack.quantity > 0 && matches(stack.defName)) {
-				return true;
+			if (stack.quantity > 0 && !visit(stack.defName)) {
+				return false;
 			}
 		}
-		return false;
+		return true;
+	}
+
+	/// Does the inventory hold an item that provides `toolType` (e.g. "Axe")? Empty toolType always passes (the work
+	/// needs no tool).
+	[[nodiscard]] inline bool
+	inventoryHoldsToolType(const Inventory& inv, const assets::AssetRegistry& registry, const std::string& toolType) {
+		if (toolType.empty()) {
+			return true;
+		}
+		return !forEachHeldItem(inv, [&](const std::string& defName) {
+			return registry.getToolType(registry.getDefNameId(defName)) != toolType;
+		});
 	}
 
 	/// The tool type a cut of `definition` needs; empty when it needs none or is no harvestable. The one reading of the

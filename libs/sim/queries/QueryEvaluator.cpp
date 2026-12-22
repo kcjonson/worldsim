@@ -1548,12 +1548,12 @@ namespace queries {
 		/// things than they were made for: a walk's order follows where the creature stands and what it remembers alone.
 		CandidateMemo& memoNow() {
 			CandidateMemo& memo = evaluator.memo;
-			if (memo.creature != request.creature || memo.memory != &memory || memo.memoryVersion != memory.worldEntityVersion ||
+			if (memo.creature != request.creature || memo.memory != &memory || memo.memoryVersion != memory.worldEntityChanges.version() ||
 				memo.position != request.position) {
 				evaluator.clearWalks();
 				memo.creature = request.creature;
 				memo.memory = &memory;
-				memo.memoryVersion = memory.worldEntityVersion;
+				memo.memoryVersion = memory.worldEntityChanges.version();
 				memo.position = request.position;
 			}
 			return memo;
@@ -2123,9 +2123,9 @@ namespace queries {
 		/// places or a distance exclusion, else the component it stands on).
 		[[nodiscard]] Wait stampNow() const {
 			Wait wait{
-				.memoryVersion = memory.worldEntityVersion,
+				.memoryVersion = memory.worldEntityChanges.version(),
 				.readyAt = firstReadyAt,
-				.verdictGeneration = request.reach != nullptr ? request.reach->verdictsChanged() : 0,
+				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
 				.requestStamp = requestStamp,
 			};
@@ -2148,9 +2148,10 @@ namespace queries {
 				!wait.connectivityEpoch.has_value() || (haveMesh && world.navigation->connectivityEpoch() == *wait.connectivityEpoch);
 			const bool claimsHold = !wait.claimsFingerprint.has_value() || claimsNow() == *wait.claimsFingerprint;
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
-			return memory.worldEntityVersion == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
-				   (request.reach != nullptr ? request.reach->verdictsChanged() : 0) == wait.verdictGeneration &&
-				   world.storageContainersStamp == wait.storageContainersStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
+			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
+				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
+				   world.storageContainersStamp == wait.storageContainersStamp && requestStamp == wait.requestStamp && epochHolds &&
+				   placeHolds;
 		}
 
 		QueryEvaluator&				  evaluator;

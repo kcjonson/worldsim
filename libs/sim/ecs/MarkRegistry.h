@@ -20,6 +20,7 @@
 #include <map>
 #include <set>
 #include <span>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -79,6 +80,12 @@ namespace ecs {
 		world::WorldPoint					   position;
 	};
 
+	static_assert(
+		std::is_same_v<std::variant_alternative_t<0, MarkTarget>, PlaceKey> &&
+			std::is_same_v<std::variant_alternative_t<1, MarkTarget>, MoverKey>,
+		"a placed thing's mark sorts before every creature's"
+	);
+
 	class MarkRegistry {
 	  public:
 		/// The player marks the thing of `defNameId` at `position` with `kind`. A mark of the same kind already on it stays
@@ -125,7 +132,8 @@ namespace ecs {
 		/// and NoSource while no one knows it.
 		void setWait(const MarkTarget& target, MarkWait wait);
 
-		/// Every mark: the placed things' in place key order, then the creatures'.
+		/// Every mark: the placed things' in place key order, then the creatures' (MarkTarget's alternatives in that order,
+		/// asserted above the class), so the creatures' are the map's tail from MoverKey{}.
 		[[nodiscard]] const std::map<MarkTarget, Mark>& all() const { return marks; }
 		[[nodiscard]] bool								empty() const { return marks.empty(); }
 		[[nodiscard]] std::size_t						size() const { return marks.size(); }
@@ -149,7 +157,9 @@ namespace ecs {
 		[[nodiscard]] std::vector<Change> takeChanges() { return std::exchange(drawChanges, {}); }
 
 		/// The marks placed, or whose owners changed, since the last call, oldest first (one may come twice, or be gone
-		/// since): MarkSystem reads their waits, and whether a player's thing still stands, at once.
+		/// since): MarkSystem reads their waits, and whether a player's thing still stands, at once. MarkSystem owns this
+		/// registry and drains it every update; while the game is paused it holds the marks placed meanwhile, as the draw
+		/// changes do, so it is bounded by what the player marks.
 		[[nodiscard]] std::vector<MarkTarget> takeUnread() { return std::exchange(unread, {}); }
 
 		/// The marked placed things of each chunk they stand in, whoever owns them, so what is kept against a chunk's index
