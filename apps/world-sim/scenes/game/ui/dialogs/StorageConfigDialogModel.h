@@ -43,13 +43,15 @@ struct AvailableItem {
 	bool						 hasRules;		  // True if any rules exist for this item
 };
 
-/// Where a rule's item can come from. Colonists cut for a rule only while its minimum is unmet; past that,
-/// and for a rule with no minimum, they haul in what they know of and nothing is wanting.
+/// Where a rule's item can come from, for a container that takes more of it. Colonists cut for a rule only while
+/// its minimum is unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing is
+/// wanting.
 enum class SourceState : uint8_t {
 	Known,		// Some to haul in, or, short of the minimum, to cut
 	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
 	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they don't carry
-	Unknown,	// Short of the minimum, and nobody knows of any
+	Unknown,	// Short of the minimum, and nobody knows of any it can come from
+	NoRoom,		// The container takes no more: it is full, holds the rule's maximum, or is packaged
 };
 
 struct ItemSource {
@@ -65,7 +67,7 @@ struct DisplayRule {
 	std::string					   defName;	   // Item defName or "*"
 	std::string					   label;	   // Display label
 	ecs::StoragePriority		   priority;
-	uint32_t					   minAmount;
+	uint32_t					   minAmount;  // StorageRule::keptMinimum
 	uint32_t					   maxAmount;  // 0 = unlimited
 	bool						   isWildcard; // defName == "*"
 	assets::ItemCategory category;
@@ -74,7 +76,8 @@ struct DisplayRule {
 	bool operator==(const DisplayRule&) const = default;
 };
 
-/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", or "No known source [X]".
+/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source [X]", or
+/// "No room for more".
 [[nodiscard]] std::string sourceLineText(const ItemSource& source);
 
 /// ViewModel for StorageConfigDialog
@@ -163,8 +166,8 @@ class StorageConfigDialogModel {
 
 	/// The items of specific-item rules short of their minimum that the last refresh() found without a
 	/// source, or waiting on another tool than before, and that have not yet been toasted. The view drains this to
-	/// fire one warning toast per (container, item, reason); an item that recovers a source, or meets its
-	/// minimum, is erased so a future loss re-toasts once.
+	/// fire one warning toast per (container, item, reason); an item that recovers a source, meets its
+	/// minimum, or has no room left is erased so a future loss re-toasts once, and setContainer forgets them all.
 	[[nodiscard]] const std::vector<UnobtainableItem>& newlyUnobtainableItems() const {
 		return newlyUnobtainable;
 	}

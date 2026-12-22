@@ -132,9 +132,10 @@ under "In Progress:". The Harvest goal stays open while a source is known; a col
 tool is not offered it.
 
 The storage dialog reads the same things for an item a rule names, with two differences: stock counts
-only in a storage container of lower priority, and cutting counts only while the rule is short of its
-minimum, since nobody cuts for it otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a
-tool [no Axe]", or "No known source [X]", the last two with a toast
+only in a storage container of lower priority, and cutting counts only while the container has a need to
+cut for, by the function the goals' own need comes from (`ecs::storageNeed`), since nobody cuts for it
+otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source
+[X]", or, when the container takes no more, "No room for more"; the tool and the unknown source raise a toast
 ([storage-system.md](../design/features/storage-system.md)).
 
 In the Tasks list the row of a cut, a craft's, a storage container's, or a construction site's, reads

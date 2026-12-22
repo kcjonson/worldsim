@@ -90,6 +90,7 @@ namespace world_sim {
 				case SourceState::Known:
 					return tokens::color::statusOk;
 				case SourceState::NoneToHaul:
+				case SourceState::NoRoom:
 					return tokens::color::textDim;
 				case SourceState::NeedsTool:
 				case SourceState::Unknown:

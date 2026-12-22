@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (steps 3 to 5, and 12 to 15 without the relaunch and with the game paused; the rest 2026-12-03)
+**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, and 12 to 16; the rest 2026-12-03)
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
@@ -43,9 +43,9 @@ the window.
 9. Press Esc: the panel has no Blocked line.
 10. Wait: Bob cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch.
 11. `ui/lint` reads `"count":0`.
-12. Relaunch, so Bob has no axe, `reveal?on=1`, and `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click it, then Configure, then Wood: the form shows under "Wood". Click Add Rule with Min left at 0: the rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes.
-13. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", and a toast reads "Needs a tool" over "Wood: Axe".
-14. Open the Tasks panel: the "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
+12. Relaunch, so Bob has no axe, `reveal?on=1`, `spawn?def=StorageBox&at=<CX+4>,<CY>&n=1&scatter=0`, and fill it: `give?material=SmallStone&n=2000&where=storage&at=<CX+4>,<CY>` adds 500. Click it, then Configure, then Wood: Small Stone reads "500/~" in the list. Type 10 in Min and click Add Rule: the rule reads a grey "No room for more" and no toast comes. Press Esc.
+13. `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click Tasks, then this box, then Configure, then Wood. (Open Tasks first: a click on it while the dialog is open only closes the dialog. Its rows show, dimmed, beside the dialog.) Click Add Rule with Min left at 0: the rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes.
+14. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", a toast reads "Needs a tool" over "Wood: Axe", and in Tasks one "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
 15. With the dialog open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked". Type 0 in Min and click Add Rule: the rule reads "None to haul yet" again, axe or not.
 16. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
@@ -56,7 +56,7 @@ the window.
 **Pass:** each recipe's work time is its work amount over 100 in game minutes, a minute at least;
 with no axe carried the Workbench reads blocked on Wood for want of an Axe on its material line,
 in the queue, and on the panel, and a Wood minimum on a storage container reads blocked for the
-same reason in its dialog and in the Tasks panel; a loose axe changes none of them; an axe in Bob's pack clears all
+same reason in its dialog and in the Tasks panel; a full storage container asks for nothing; a loose axe changes none of them; an axe in Bob's pack clears all
 three in the open dialog and on the panel, and he crafts the Workbench.
 
 **Fail:** a work time in seconds or under a minute; the Workbench shown as craftable while no

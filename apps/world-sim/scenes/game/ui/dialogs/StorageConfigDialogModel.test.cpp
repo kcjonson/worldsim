@@ -12,6 +12,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
@@ -247,6 +248,62 @@ namespace world_sim {
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
 			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
+		}
+
+		// Nobody cuts or hauls for a container that takes no more, so with no axe about it neither asks for one nor warns.
+		TEST_F(StorageConfigDialogModelTest, AFullContainerSaysNoRoomAndWarnsOfNothing) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			const uint32_t	slots = stored.maxCapacity;
+			stored.maxCapacity = 1; // the stones' own slot
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			stored.maxCapacity = slots;
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "short of the minimum with room for more";
+			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, ACratedContainerWarnsOfNothing) {
+			selectWood(/*treeKnown=*/true);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addRule(world));
+			world.addComponent<ecs::Packaged>(container, ecs::Packaged{});
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, AMinimumAboveTheMaximumCountsAsTheMaximum) {
+			selectWood(/*treeKnown=*/true);
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(stored.addItem(kWood, 2), 2U);
+			model.setMinAmount(10);
+			model.setUnlimited(false);
+			model.setMaxAmount(3);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(model.rulesForSelectedItem().front().minAmount, 3U);
+			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "one short of the maximum";
+
+			ASSERT_EQ(stored.addItem(kWood, 1), 1U);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No room for more") << "at the maximum, though the minimum typed is higher";
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+		}
+
+		TEST_F(StorageConfigDialogModelTest, TheItemListCountsEveryStack) {
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(stored.addItem(kStone, 56), 56U);
+			ASSERT_EQ(stored.items.size(), 2U) << "a stack of 50 and one of 10";
+			(void)refresh();
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 60U);
 		}
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the

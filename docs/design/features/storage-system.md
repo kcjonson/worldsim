@@ -25,14 +25,15 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Rules:** An item has at most one rule in a container, and so does a category. Adding a rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category. In the storage dialog, Add Rule for an item also removes its category's rule, so the container takes only what is named; Add All puts the category's rule back beside the named ones.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it. Any other rule takes what turns up: loose items colonists know of, and stock in containers of lower priority. The storage dialog says under each rule that names an item where the item can come from:
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and stock in containers of lower priority. The storage dialog says under each rule that names an item where the item can come from:
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
 - "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them carries.
-- "No known source [X]": short of the minimum, and nobody knows of any.
+- "No known source [X]": short of the minimum, and nobody knows of any it can come from.
+- "No room for more": the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
 
-The last two also raise a toast, once each time the rule comes to that state.
+"Needs a tool" and "No known source" also raise a toast when the open dialog first shows them, and again each time the dialog is reopened or the rule comes back to that state.
 
 ## Priority Levels
 

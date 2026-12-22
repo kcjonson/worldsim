@@ -1,6 +1,7 @@
 #include "StorageConfigDialogModel.h"
 
 #include <assets/AssetRegistry.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -30,6 +31,8 @@ std::string sourceLineText(const ItemSource& source) {
 			return "None to haul yet";
 		case SourceState::NeedsTool:
 			return "Needs a tool [no " + source.missingTool + "]";
+		case SourceState::NoRoom:
+			return "No room for more";
 		case SourceState::Unknown:
 			break;
 	}
@@ -318,13 +321,8 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	// Update current counts from Inventory
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
-		for (const auto& stack : inventory->items) {
-			for (auto& item : items) {
-				if (item.defName == stack.defName) {
-					item.currentCount = stack.quantity;
-					break;
-				}
-			}
+		for (auto& item : items) {
+			item.currentCount = inventory->getQuantity(item.defName);
 		}
 	}
 
@@ -357,23 +355,25 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	std::optional<std::unordered_set<uint32_t>> looseSources;
 	std::optional<ecs::ColonyHarvest>			harvest;
 	storageKnowledge.invalidate();
-	const auto&			  registry = assets::AssetRegistry::Get();
-	const ecs::Inventory* stored = world.getComponent<ecs::Inventory>(currentContainerId);
+	const auto& registry = assets::AssetRegistry::Get();
 
 	const auto sourceOf = [&](const ecs::StorageRule& rule) -> ItemSource {
+		const uint32_t item = registry.getDefNameId(rule.defName);
+		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Stock) == 0) {
+			return {.state = SourceState::NoRoom};
+		}
 		if (!looseSources.has_value()) {
 			looseSources = collectLooseSources(world);
 		}
 		if (isHaulSourceKnown(world, *looseSources, storageKnowledge, currentContainerId, rule.defName)) {
 			return {.state = SourceState::Known};
 		}
-		if (rule.minAmount <= (stored != nullptr ? stored->getQuantity(rule.defName) : 0U)) {
+		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {
 			return {.state = SourceState::NoneToHaul};
 		}
 		if (!harvest.has_value()) {
 			harvest = ecs::collectColonyHarvest(world, registry);
 		}
-		const uint32_t item = registry.getDefNameId(rule.defName);
 		if (harvest->cuttable.contains(item)) {
 			return {.state = SourceState::Known};
 		}
@@ -389,7 +389,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		const ItemSource source = sourceOf(rule);
 		sourceByDefName.emplace(rule.defName, source);
 
-		if (source.state == SourceState::Known || source.state == SourceState::NoneToHaul) {
+		if (source.state != SourceState::NeedsTool && source.state != SourceState::Unknown) {
 			// Nothing to warn of: erasing lets a future loss toast once.
 			toastedMissingTools.erase(rule.defName);
 		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
@@ -439,7 +439,7 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		display.ruleIndex = i;
 		display.defName = rule.defName;
 		display.priority = rule.priority;
-		display.minAmount = rule.minAmount;
+		display.minAmount = rule.keptMinimum();
 		display.maxAmount = rule.maxAmount;
 		display.isWildcard = rule.isWildcard();
 		display.category = rule.category;
