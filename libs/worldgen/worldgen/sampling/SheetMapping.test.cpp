@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace worldgen {
 
@@ -77,14 +78,52 @@ namespace worldgen {
 	TEST(SheetMapping, MainSheetScaleAndJoinLine) {
 		const SheetMapping mapping = SheetMapping::mainSheet(kEarthRadiusMeters, kEarthWidth);
 		// Life size near 45 degrees, 0.71 at the equator, 1.41 at the join line (section 2.2).
-		EXPECT_NEAR(mapping.localScale(mapping.toSheet({44.99, 0.0}).y), 1.0, 1e-4);
-		EXPECT_NEAR(mapping.localScale(0.0), 0.7071, 1e-3);
+		EXPECT_NEAR(mapping.localScale(0.0, mapping.toSheet({44.99, 0.0}).y), 1.0, 1e-4);
+		EXPECT_NEAR(mapping.localScale(0.0, 0.0), 0.7071, 1e-3);
 		const double joinLine = mapping.toSheet({-60.0, 0.0}).y;
-		EXPECT_NEAR(mapping.localScale(joinLine), 1.4142, 1e-3);
+		EXPECT_NEAR(mapping.localScale(0.0, joinLine), 1.4142, 1e-3);
 		// The rows end at the join line: M = floor(R s j / 512 m).
 		EXPECT_EQ(static_cast<int>(std::floor(joinLine / 512.0)), kEarthRowsEachWay);
 		EXPECT_EQ(mapping.rowsEachWay(), kEarthRowsEachWay);
 		EXPECT_NEAR(mapping.toSheet({60.0, 0.0}).y, -joinLine, 1e-6);
+	}
+
+	// A cap carries the main sheet on: one place, one latitude and longitude, and one scale at the line, then section 2.2's
+	// table to the pole.
+	TEST(SheetMapping, ACapCarriesTheMainSheetOn) {
+		const SheetMapping mapping = SheetMapping::mainSheet(kEarthRadiusMeters, kEarthWidth);
+		const double	   lineY = kEarthRowsEachWay * 512.0;
+		const double	   capRadius = kEarthWidth / (2.0 * 3.14159265358979323846);
+		constexpr double   kDegrees = 5e-8;
+		for (const double way : {1.0, -1.0}) {
+			const SheetMapping cap = way > 0.0 ? mapping.northCap() : mapping.southCap();
+			// Longitude 0 is toward +y on the north cap and -y on the south, and east of it is +x on both.
+			const double lineLat = mapping.toLatLon(0.0, -way * lineY).latDeg;
+			EXPECT_NEAR(cap.toLatLon(0.0, way * capRadius).latDeg, lineLat, kDegrees);
+			EXPECT_NEAR(cap.toLatLon(0.0, way * capRadius).lonDeg, 0.0, kDegrees);
+			EXPECT_NEAR(cap.toLatLon(capRadius, 0.0).lonDeg, 90.0, kDegrees);
+			EXPECT_NEAR(cap.toLatLon(capRadius, 0.0).latDeg, lineLat, kDegrees);
+			EXPECT_NEAR(cap.localScale(capRadius, 0.0), mapping.localScale(0.0, lineY), 1e-8);
+			EXPECT_EQ(cap.toLatLon(0.0, 0.0).latDeg, way * 90.0);
+			EXPECT_EQ(cap.wrapEast(kEarthWidth), kEarthWidth);
+			for (const double lat : {60.5, 75.0, 89.999}) {
+				for (const double lon : {-179.75, -90.0, 0.0, 37.0, 180.0}) {
+					const WorldPos2d at = cap.toSheet({way * lat, lon});
+					const LatLon	 back = cap.toLatLon(at.x, at.y);
+					EXPECT_NEAR(back.latDeg, way * lat, kDegrees);
+					// A degree of longitude is short near the pole.
+					EXPECT_NEAR(std::remainder(back.lonDeg - lon, 360.0), 0.0, kDegrees);
+				}
+			}
+			for (const auto& [lat, scale] : {std::pair{70.0, 1.36}, {80.0, 1.33}, {90.0, 1.32}}) {
+				const WorldPos2d at = cap.toSheet({way * lat, 37.0});
+				EXPECT_NEAR(cap.localScale(at.x, at.y), scale, 0.005);
+				EXPECT_NEAR(
+					mapping.localScaleAtSine(way * std::sin(lat * 3.14159265358979323846 / 180.0)), cap.localScale(at.x, at.y), 1e-8
+				);
+			}
+		}
+		EXPECT_NEAR(mapping.localScaleAtSine(0.5), mapping.localScale(0.0, mapping.toSheet({30.0, 0.0}).y), 1e-8);
 	}
 
 	TEST(SheetMapping, WrapEastTakesTheNearWay) {

@@ -158,7 +158,7 @@ namespace ecs {
 			const double eastward = time.localHoursAt(fromLanding(100000.0F, 0.0F));
 			// 100 km of sheet on the equator of a 6371 km planet, whose sheet is life size at 45 degrees, is 141 km of
 			// ground: 1.27 degrees of longitude, 5.1 minutes.
-			const double groundMeters = 100000.0 / world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters).localScale(0.0);
+			const double groundMeters = 100000.0 / world::WorldGrid::active().sheetMapping(kTestPlanetRadiusMeters).localScale(0.0, 0.0);
 			EXPECT_NEAR(eastward - atLanding, groundMeters / kTestPlanetRadiusMeters / (2.0 * std::numbers::pi) * 24.0, 1e-4);
 			EXPECT_NEAR(time.latLonAt(fromLanding(100000.0F, 0.0F)).lonDeg, groundMeters / kTestPlanetRadiusMeters * 180.0 / std::numbers::pi, 1e-3);
 		}

@@ -115,8 +115,8 @@ struct Coast {
         double lonDeg = 0.0;
         SphereGrid::latLonFromUnitVector(edge, latDeg, lonDeg);
         const SheetMapping sheet = test_support::mainSheetOf(*world);
-        return sheetMeters / sheet.localScale(sheet.toSheet({latDeg, lonDeg}).y);
-    }
+		return sheetMeters / sheet.localScale(0.0, sheet.toSheet({latDeg, lonDeg}).y);
+	}
 
     // A landing origin inlandSheetMeters back from the edge, in sheet metres, where it lies alongMeters along.
     [[nodiscard]] Landing at(double inlandSheetMeters, double alongMeters) const {

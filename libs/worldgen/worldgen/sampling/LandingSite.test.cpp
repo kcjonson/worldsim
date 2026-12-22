@@ -354,8 +354,8 @@ TEST(LandingSiteResolution, NarrowLandIsNotALandingAndTheNextAnchorIsTried) {
     const LatLon            narrowCentre = centreOf(*fixture.world, fixture.narrow);
 
     const SheetMapping sheet = lifeSizeAtNarrow(fixture);
-    ASSERT_NEAR(sheet.localScale(sheet.toSheet(narrowCentre).y), 1.0, 1e-3);
-    const SpawnSite    narrowDrop = findWatersideSpawn(fixture.world, sheet, sheet.toSheet(narrowCentre));
+	ASSERT_NEAR(sheet.localScale(0.0, sheet.toSheet(narrowCentre).y), 1.0, 1e-3);
+	const SpawnSite    narrowDrop = findWatersideSpawn(fixture.world, sheet, sheet.toSheet(narrowCentre));
     ASSERT_TRUE(narrowDrop.water == SpawnWater::River || narrowDrop.water == SpawnWater::Lake);
     ASSERT_FALSE(narrowDrop.clear) << "the narrow tile's best point is " << narrowDrop.waterDistanceMeters << " m from water";
 
