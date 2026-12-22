@@ -6,8 +6,10 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/ItemClearance.h>
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
 #include <ecs/WorkingStation.h>
@@ -18,6 +20,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/WildAnimal.h>
 #include <offset/WallOffset.h>
 #include <world/coordinates/Frame.h>
@@ -59,8 +62,9 @@ namespace world_sim {
 		return {};
 	}
 
-	std::string
-	standingThingRefusal(const ecs::World& world, const assets::AssetRegistry& registry, const world::PointRing& footprint, bool built) {
+	std::string standingThingRefusal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const world::PointRing& footprint, bool skipsClearing
+	) {
 		const ecs::FootprintBounds bounds(footprint);
 		std::string				   refusal;
 		ecs::forEachSpawnedThing(world, [&](ecs::EntityID entity, world::WorldPoint point, const ecs::Appearance& appearance) {
@@ -70,7 +74,7 @@ namespace world_sim {
 			}
 			const bool harvestable = def->capabilities.harvestable.has_value();
 			const bool solid = std::ranges::any_of(def->collisions, [](const auto& shape) { return shape.blocks(); });
-			if (!(harvestable ? built : solid) ||
+			if (!(harvestable ? skipsClearing : solid) ||
 				!bounds.overlappedBy(registry, point, ecs::spawnedPlacement(world, entity, point, appearance))) {
 				return true;
 			}
@@ -86,7 +90,7 @@ namespace world_sim {
 		const assets::AssetRegistry&		  registry,
 		const std::vector<world::WorldPoint>& chain,
 		std::int64_t						  halfThicknessMm,
-		bool								  built
+		bool								  skipsClearing
 	) {
 		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
 			const world::Frame		frame = world::Frame::at(chain[i]);
@@ -99,8 +103,44 @@ namespace world_sim {
 			for (const geometry::Vec2i64& corner : geometry::band(start, end, halfThicknessMm)) {
 				footprint.push_back(frame.point(corner));
 			}
-			if (std::string refusal = standingThingRefusal(world, registry, footprint, built); !refusal.empty()) {
+			if (std::string refusal = standingThingRefusal(world, registry, footprint, skipsClearing); !refusal.empty()) {
 				return refusal;
+			}
+		}
+		return {};
+	}
+
+	bool hostClearsItsGround(const ecs::World& world, construction::FoundationId host) {
+		using BuildPhase = ecs::StructureBlueprint::BuildPhase;
+		bool clears = false;
+		world.visitEach<ecs::Structure>([&](ecs::EntityID entity, const ecs::Structure& structure) {
+			if (structure.kind != ecs::StructureKind::Foundation || structure.graphId != host) {
+				return true;
+			}
+			const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
+			clears = blueprint != nullptr && !blueprint->demolishing &&
+					 (blueprint->phase == BuildPhase::Clearing || blueprint->phase == BuildPhase::AwaitingMaterials);
+			return false;
+		});
+		return clears;
+	}
+
+	std::string wallItemsRefusal(
+		const ecs::PlacedItemIndex&			   items,
+		const construction::ConstructionWorld& constructionWorld,
+		const std::vector<world::WorldPoint>&  chain,
+		std::int64_t						   halfThicknessMm
+	) {
+		if (chain.empty()) {
+			return {};
+		}
+		const world::Frame frame = world::Frame::at(chain.front());
+		geometry::Ring	   drawn;
+		for (const world::WorldPoint& point : chain) {
+			drawn.push_back(frame.millimeters(point));
+			if (construction::wallMeetsItems(items, frame, construction::drawnWallOutline(constructionWorld, frame, drawn, halfThicknessMm))) {
+				return construction::validationReason(construction::ValidationCode::MeetsPlacedItem) + " (segment " +
+					   std::to_string(drawn.size() - 1) + " of the chain)";
 			}
 		}
 		return {};

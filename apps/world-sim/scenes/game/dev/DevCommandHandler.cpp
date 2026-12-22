@@ -1835,11 +1835,17 @@ namespace world_sim {
 		if (const std::string refusal = wallHostRefusal(m_ctx.drawing->world(), pts, *preset, host); !refusal.empty()) {
 			return refuse("walls: " + refusal);
 		}
-		const bool skipsClearing = built || m_ctx.world->getSystem<ecs::ConstructionSystem>().freeBuild();
+		// Free build completes a blueprint before anything is cleared for it, as built=1 does.
+		const bool skipsClearing = built || m_ctx.world->getSystem<ecs::ConstructionSystem>().freeBuild() || !hostClearsItsGround(*m_ctx.world, host);
 		if (const std::string refusal =
 				standingOnWallsRefusal(*m_ctx.world, assets::AssetRegistry::Get(), pts, preset->halfThicknessMm, skipsClearing);
 			!refusal.empty()) {
 			return refuse("walls: " + refusal);
+		}
+		if (const auto* placed = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
+			if (const std::string refusal = wallItemsRefusal(placed->items(), m_ctx.drawing->world(), pts, preset->halfThicknessMm); !refusal.empty()) {
+				return refuse("walls: " + refusal);
+			}
 		}
 
 		const DrawingSystem::DevWallCommit outcome = m_ctx.drawing->devCommitWalls(pts, material, thickness, host, built);

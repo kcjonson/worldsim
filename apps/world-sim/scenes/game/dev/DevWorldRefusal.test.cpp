@@ -2,9 +2,11 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PartsAsset.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
@@ -12,12 +14,14 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
+#include <ecs/components/StructureBlueprint.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -25,6 +29,7 @@ namespace {
 
 	constexpr const char* kRock = "Test_DevRock";
 	constexpr const char* kTree = "Test_DevTree";
+	constexpr const char* kBox = "Test_DevBox";
 
 	std::vector<world::WorldPoint> points(std::initializer_list<glm::dvec2> meters) {
 		std::vector<world::WorldPoint> made;
@@ -48,7 +53,8 @@ namespace {
 
 	class DevWorldRefusalTest : public ::testing::Test {
 	  protected:
-		static void SetUpTestSuite() {
+		void SetUp() override {
+			auto& registry = assets::AssetRegistry::Get();
 			for (const char* name : {kRock, kTree}) {
 				assets::AssetDefinition def;
 				def.defName = name;
@@ -57,17 +63,30 @@ namespace {
 				if (std::string(name) == kTree) {
 					def.capabilities.harvestable = assets::HarvestableCapability{};
 				}
-				assets::AssetRegistry::Get().registerTestDefinition(def);
+				registry.registerTestDefinition(def);
 			}
-		}
-		void SetUp() override {
+			// A box a metre square, which keeps the half metre each side of it clear.
+			assets::AssetDefinition box;
+			box.defName = kBox;
+			box.assetType = assets::AssetType::Parts;
+			assets::PartsAsset parts{.bodyTopMeters = 0.8F};
+			parts.clearance.polygons.push_back({.outer = {{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}});
+			box.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+			box.partsColliders.push_back(
+				{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.5F, -0.5F}, {0.5F, -0.5F}, {0.5F, 0.5F}, {-0.5F, 0.5F}}}
+			);
+			registry.registerTestDefinition(box);
+
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 		}
-		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
+		void TearDown() override {
+			assets::ConstructionRegistry::Get().clear();
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
 
-		std::string standing(const std::vector<world::WorldPoint>& footprint, bool built) {
-			return world_sim::standingThingRefusal(world, assets::AssetRegistry::Get(), footprint, built);
+		std::string standing(const std::vector<world::WorldPoint>& footprint, bool skipsClearing) {
+			return world_sim::standingThingRefusal(world, assets::AssetRegistry::Get(), footprint, skipsClearing);
 		}
 
 		ecs::World world;
@@ -90,8 +109,8 @@ TEST_F(DevWorldRefusalTest, ARockOnTheFootprintOrOverItsEdgeIsInTheWayOfABluepri
 	stand(world, kRock, 30.0, 30.0);
 	EXPECT_EQ(standing(square(), false), "");
 	const ecs::EntityID overTheEdge = stand(world, kRock, 10.3, 5.0);
-	for (const bool built : {false, true}) {
-		EXPECT_NE(standing(square(), built).find("#" + std::to_string(static_cast<unsigned long long>(overTheEdge))), std::string::npos);
+	for (const bool skipsClearing : {false, true}) {
+		EXPECT_NE(standing(square(), skipsClearing).find("#" + std::to_string(static_cast<unsigned long long>(overTheEdge))), std::string::npos);
 	}
 }
 
@@ -114,6 +133,47 @@ TEST_F(DevWorldRefusalTest, AWallIsHeldToItsBandsGround) {
 	EXPECT_EQ(refusal(), "");
 	stand(world, kRock, 5.0, 5.4);
 	EXPECT_NE(refusal().find(kRock), std::string::npos);
+}
+
+// Only a foundation still to be built clears its ground (ConstructionSystem), so only a wall on one may be given a line
+// with a tree on it.
+TEST_F(DevWorldRefusalTest, AWallsHostClearsItsGroundOnlyUntilItIsBuiltOn) {
+	constexpr construction::FoundationId kFoundation = 7;
+	const ecs::EntityID					 foundation = world.createEntity();
+	world.addComponent<ecs::Structure>(foundation, ecs::Structure{ecs::StructureKind::Foundation, kFoundation});
+	EXPECT_FALSE(world_sim::hostClearsItsGround(world, kFoundation)) << "no blueprint";
+	auto& blueprint = world.addComponent<ecs::StructureBlueprint>(foundation, ecs::StructureBlueprint{});
+
+	using BuildPhase = ecs::StructureBlueprint::BuildPhase;
+	const std::pair<BuildPhase, bool> phases[] = {
+		{BuildPhase::Clearing, true},
+		{BuildPhase::AwaitingMaterials, true},
+		{BuildPhase::UnderConstruction, false},
+		{BuildPhase::Complete, false},
+	};
+	for (const auto& [phase, clears] : phases) {
+		blueprint.phase = phase;
+		EXPECT_EQ(world_sim::hostClearsItsGround(world, kFoundation), clears) << static_cast<int>(phase);
+	}
+	blueprint.phase = BuildPhase::Clearing;
+	EXPECT_FALSE(world_sim::hostClearsItsGround(world, construction::kInvalidFoundation)) << "freestanding";
+	EXPECT_FALSE(world_sim::hostClearsItsGround(world, kFoundation + 1));
+	blueprint.demolishing = true;
+	EXPECT_FALSE(world_sim::hostClearsItsGround(world, kFoundation)) << "cancelled";
+}
+
+TEST_F(DevWorldRefusalTest, AWallMayNotCrossAPlacedItemOrItsClearance) {
+	const construction::ConstructionWorld constructionWorld;
+	ecs::PlacedItemIndex				  items;
+	items.hold(kBox, ecs::test::fromLanding(5.0, 5.0), 0.0F, assets::AssetRegistry::Get());
+	const auto refusal = [&](const std::vector<world::WorldPoint>& chain) {
+		return world_sim::wallItemsRefusal(items, constructionWorld, chain, 100);
+	};
+	EXPECT_NE(refusal(points({{0.0, 5.0}, {10.0, 5.0}})).find("segment 1"), std::string::npos) << "through the body";
+	EXPECT_NE(refusal(points({{0.0, 6.05}, {10.0, 6.05}})), "") << "the band in the clearance";
+	EXPECT_EQ(refusal(points({{0.0, 6.2}, {10.0, 6.2}})), "");
+	EXPECT_NE(refusal(points({{0.0, 0.0}, {5.0, 0.0}, {5.0, 10.0}})).find("segment 2"), std::string::npos);
+	EXPECT_EQ(standing(square(), true), "") << "a floor goes under it";
 }
 
 TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {

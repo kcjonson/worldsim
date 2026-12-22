@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace assets {
 	class AssetRegistry;
@@ -21,6 +22,7 @@ namespace construction {
 	class ConstructionWorld;
 }
 namespace ecs {
+	class PlacedItemIndex;
 	class World;
 }
 
@@ -32,10 +34,12 @@ namespace world_sim {
 
 	/// The foundation and walls verbs': a spawned thing (ecs::forEachSpawnedThing) over `footprint` that building
 	/// would never take off it. Such a thing with a collider and no harvest is never cleared from a site; with
-	/// `built`, which skips the clearing, a harvestable one would be built over too. Placed items may stand on a
-	/// floor, and loose items are moved off a site, so neither is in the way. Names the first such thing by its id.
-	std::string
-	standingThingRefusal(const ecs::World& world, const assets::AssetRegistry& registry, const world::PointRing& footprint, bool built);
+	/// `skipsClearing`, for what is built on its ground as it stands, a harvestable one would be built over too. Loose
+	/// items are moved off a site, and placed items may stand on a floor (what a wall may not cross is
+	/// wallItemsRefusal's), so neither is in the way. Names the first such thing by its id.
+	std::string standingThingRefusal(
+		const ecs::World& world, const assets::AssetRegistry& registry, const world::PointRing& footprint, bool skipsClearing
+	);
 
 	/// standingThingRefusal over the band of every segment of the wall chain.
 	std::string standingOnWallsRefusal(
@@ -43,7 +47,20 @@ namespace world_sim {
 		const assets::AssetRegistry&		  registry,
 		const std::vector<world::WorldPoint>& chain,
 		std::int64_t						  halfThicknessMm,
-		bool								  built
+		bool								  skipsClearing
+	);
+
+	/// Whether foundation `host` will clear its ground before a wall on it is built: only a blueprint does, until its own
+	/// building starts. A wall never clears any, so not on a built foundation, and not standing free (host 0).
+	bool hostClearsItsGround(const ecs::World& world, construction::FoundationId host);
+
+	/// The walls verb's: a segment of the chain, resolved among the walls standing and its own earlier segments, that
+	/// meets a placed item or its clearance, by the wall tool's own test (construction::wallMeetsItems).
+	std::string wallItemsRefusal(
+		const ecs::PlacedItemIndex&			   items,
+		const construction::ConstructionWorld& constructionWorld,
+		const std::vector<world::WorldPoint>&  chain,
+		std::int64_t						   halfThicknessMm
 	);
 
 	/// What select?entity= selects: the selection a click on that entity would make. None for one that is not alive or
