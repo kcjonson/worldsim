@@ -137,7 +137,10 @@ TEST(DevCoordinate, ALatitudeAndLongitudeAnchorsWithNorthUp) {
 		  "5,5@chunk:south,-1,3"}) {
 		EXPECT_NE(refusal(text).find("on a polar cap"), std::string::npos) << text;
 	}
-	EXPECT_NE(refusal("0,600000@latlon:61,0").find("too far"), std::string::npos);
+	// The second turns into 495 km along each of the cap's axes, each of them within a frame's reach.
+	for (const char* text : {"0,600000@latlon:61,0", "0,700000@latlon:60.01,45"}) {
+		EXPECT_NE(refusal(text).find("too far"), std::string::npos) << text;
+	}
 	EXPECT_NE(refusal("chunk:north,9000,0").find("not a chunk of the world's grid"), std::string::npos);
 }
 

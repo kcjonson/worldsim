@@ -439,7 +439,7 @@ coordinate: an offset in metres east and south, optionally followed by `@` and t
 | Anchor | Example | Place |
 |--------|---------|-------|
 | `landing` | `at=12,8@landing`, `at=landing` | The landing point, the default |
-| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The north-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
+| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The north-west corner of that chunk; the sheet is `main`, `north`, or `south`. The last two are the polar caps, refused as `latlon` is past a join line |
 | `entity:<id>` | `to=0,5@entity:42`, `to=entity:42` | Where that entity stands now |
 | `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | That place, in degrees. Refused past a join line (60 degrees north or south), where nothing can stand yet, though an offset from there that comes back over the line is good |
 

@@ -7,7 +7,8 @@
 #include <world/coordinates/WorldGrid.h>
 #include <world/planet/PlanetLocator.h>
 
-#include <algorithm>
+#include <glm/geometric.hpp>
+
 #include <cassert>
 #include <cctype>
 #include <cerrno>
@@ -250,7 +251,7 @@ namespace world_sim {
 		}
 		const glm::dvec2 offset = grid.northUpTurn(anchor).applied(coordinate.offsetMeters);
 		const double	 reachMeters = static_cast<double>(grid.homeReachNanometers()) * 1e-9;
-		if (grid.leaves(anchor, offset) && std::max(std::abs(offset.x), std::abs(offset.y)) > reachMeters) {
+		if (grid.leaves(anchor, offset) && glm::length(offset) > reachMeters) {
 			return {.error = devCoordinateText(coordinate) + " crosses a join line too far from its anchor to be measured"};
 		}
 		const world::WorldPoint point = grid.step(anchor, offset).point;

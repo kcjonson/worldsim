@@ -392,6 +392,10 @@ namespace {
 			const worldgen::LatLon origin = startConfig->landing.origin;
 			auto sampler = std::make_unique<world::GeneratedWorldSampler>(startConfig->world, *grid);
 			worldState->landingPoint = world::pointAt(*grid, radius, origin);
+			if (worldState->landingPoint.sheet() != world::Sheet::Main) {
+				fail({"The landing site is too close to a pole for a crew to land."});
+				return;
+			}
 			worldState->planet = startConfig->world;
 			worldState->landing = startConfig->landing;
 			// Until the landing screen has its orbital position slider, a landing comes down a fifth of a year before the
