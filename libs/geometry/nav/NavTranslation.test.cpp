@@ -137,6 +137,25 @@ namespace {
 			}
 			routes.push_back(std::move(route));
 		}
+		// One search from every mover's start to all their goals: each goal's walk, with the start
+		// it is from as `goal`.
+		SearchArgs all{.agentRadiusMm = 250, .seeds = std::vector<SearchStart>{}, .everyGoal = true};
+		for (const Mover& mover : movers) {
+			all.seeds->push_back({geometry::reduce(mover.start + shift, period), 1.0e9 + 10'000.0 * static_cast<double>(all.seeds->size())});
+			for (const Vec2i64& goal : mover.goals) {
+				all.goals.push_back(geometry::reduce(goal + shift, period));
+			}
+		}
+		SearchState search(std::move(all));
+		search.step(mesh.view(), kRunToEnd);
+		for (std::size_t g = 0; g < search.goalCosts().size(); ++g) {
+			const GoalCost& found = search.goalCosts()[g];
+			Route			route{search.progress(), found.stop, found.start, {}, found.cost, search.expansions()};
+			for (const Vec2i64& p : search.walkTo(static_cast<std::int32_t>(g))) {
+				route.points.push_back(geometry::reduce(p - at, kPeriodMm));
+			}
+			routes.push_back(std::move(route));
+		}
 		return routes;
 	}
 
@@ -239,4 +258,14 @@ TEST(NavTranslation, GroundClosedRoundTheSheet) {
 	EXPECT_LT(far.cost, 20'100'000.0);
 	const PathResult beyond = route({1'000, 10'000}, {kPeriodMm / 2, 10'000});
 	EXPECT_EQ(beyond.stop, PathStop::LimitReached);
+
+	// From several starts the reach is a quarter of the period from the first, whatever they cost:
+	// one halfway round is left out though it stands beside a goal, and that goal is past the reach.
+	SearchArgs args{.goals = {{20'000, 10'000}, {kPeriodMm / 2, 10'000}}, .agentRadiusMm = 250, .everyGoal = true};
+	args.seeds = {{{kPeriodMm - 20'000, 10'000}, 1.0e12}, {{kPeriodMm / 2, 11'000}, 0.0}, {{kPeriodMm - 30'000, 10'000}, 1.0e12}};
+	SearchState search(std::move(args));
+	search.step(mesh.view(), kRunToEnd);
+	EXPECT_EQ(search.goalCosts()[0].start, 0);
+	EXPECT_NEAR(search.goalCosts()[0].cost, 1.0e12 + across.cost, 1.0);
+	EXPECT_EQ(search.goalCosts()[1].stop, PathStop::LimitReached);
 }

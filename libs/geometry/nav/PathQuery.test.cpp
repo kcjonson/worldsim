@@ -8,10 +8,13 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <random>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -2166,7 +2169,9 @@ namespace {
 		SearchProgress			  progress = SearchProgress::Running;
 		PathResult				  result;
 		std::int32_t			  goal		 = -1;
+		std::int32_t			  start		 = -1;
 		std::int64_t			  expansions = 0;
+		std::vector<GoalCost>	  costs;
 		std::vector<std::int32_t> touched;
 	};
 
@@ -2181,7 +2186,9 @@ namespace {
 			EXPECT_LE(search.expansions() - before, static_cast<std::int64_t>(slice) + 1);
 		} while (progress == SearchProgress::Running);
 		const std::span<const std::int32_t> touched = search.touchedTriangles();
-		return {progress, search.result(), search.goalIndex(), search.expansions(), {touched.begin(), touched.end()}};
+		const std::span<const GoalCost>		costs	= search.goalCosts();
+		return {progress,			search.result(),				search.goalIndex(),				  search.startIndex(),
+				search.expansions(), {costs.begin(), costs.end()}, {touched.begin(), touched.end()}};
 	}
 
 	void expectSameRun(const SearchRun& a, const SearchRun& b, const std::string& what) {
@@ -2192,6 +2199,8 @@ namespace {
 		EXPECT_EQ(a.result.nodesExpanded, b.result.nodesExpanded) << what;
 		EXPECT_EQ(a.result.peakOpenSet, b.result.peakOpenSet) << what;
 		EXPECT_EQ(a.goal, b.goal) << what;
+		EXPECT_EQ(a.start, b.start) << what;
+		EXPECT_EQ(a.costs, b.costs) << what;
 		EXPECT_EQ(a.expansions, b.expansions) << what;
 		EXPECT_EQ(a.touched, b.touched) << what;
 	}
@@ -2208,7 +2217,8 @@ namespace {
 	};
 
 	// Searches over the fixtures above: found and exhausted, from the start only, from the
-	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated, cost-capped,
+	// goal first, switching between them, nearest-of, from several starts to the nearest goal and to
+	// every one, round a row of obstacles, belief-gated, cost-capped,
 	// and through a gap between walls that the wall clearance passes or refuses.
 	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
 										const NavMesh& wallGap) {
@@ -2227,6 +2237,12 @@ namespace {
 				}
 			}
 			out.push_back({&referee, argsFor(points[i], {points[i + 1], {2600, 200}, {5400, 3000}, {300, 3700}}, 300), "nearest-of " + std::to_string(i)});
+			for (const bool everyGoal : {false, true}) {
+				SearchArgs seeded = argsFor({}, {points[i + 1], {2600, 200}, {5400, 3000}, {300, 3700}}, 150);
+				seeded.seeds	  = {{points[i], 900.0}, {{2600, 1200}, 0.0}, {{5800, 200}, 2000.0}};
+				seeded.everyGoal  = everyGoal;
+				out.push_back({&referee, std::move(seeded), (everyGoal ? "seeded, every goal " : "seeded ") + std::to_string(i)});
+			}
 		}
 		for (const std::uint32_t phase : {0U, 5U, kGoalSidePhase}) {
 			out.push_back({&obstacleRow, argsFor({10100, 4000}, {{10100, 8000}}, 300, {}, phase), "row phase " + std::to_string(phase)});
@@ -2280,6 +2296,286 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 		EXPECT_EQ(search.expansions(), whole.expansions) << c.name;
 	}
 	EXPECT_GT(switched, 5) << "some searches must outrun the goal-side phase and switch to the start";
+}
+
+namespace {
+
+	void digest(std::uint64_t& key, std::uint64_t value) {
+		key = (key ^ value) * 0x9E3779B97F4A7C15ULL;
+		key ^= key >> 29;
+	}
+
+	// Everything a search answers and the order it worked in, as one number.
+	void digestSearch(std::uint64_t& key, const NavView& view, const SearchArgs& args) {
+		const SearchRun run = runInSlices(view, args, kRunToEnd);
+		digest(key, static_cast<std::uint64_t>(run.progress));
+		digest(key, static_cast<std::uint64_t>(run.result.stop));
+		digest(key, static_cast<std::uint64_t>(run.goal));
+		digest(key, static_cast<std::uint64_t>(run.expansions));
+		digest(key, static_cast<std::uint64_t>(run.result.peakOpenSet));
+		digest(key, run.result.work);
+		digest(key, std::bit_cast<std::uint64_t>(run.result.cost));
+		for (const Vec2i64& p : run.result.points) {
+			digest(key, static_cast<std::uint64_t>(p.x));
+			digest(key, static_cast<std::uint64_t>(p.y));
+		}
+		for (const std::int32_t t : run.touched) {
+			digest(key, static_cast<std::uint64_t>(t));
+		}
+	}
+
+	// Searches from one start with no starting cost over layouts of walls and posts: three widths,
+	// the truth and a belief holding half the walls, one goal and four, with and without the
+	// goal-side phase and a cost cap.
+	std::uint64_t digestLayouts(std::uint32_t seeds) {
+		std::uint64_t								  key = 0;
+		static const std::unordered_set<std::uint64_t> noOpenings;
+		for (std::uint32_t seed = 0; seed < seeds; ++seed) {
+			std::mt19937					  rng(seed);
+			const std::vector<Rect>			  rects = wallsAndPosts(rng);
+			const NavMesh					  m		= buildRefereeMesh(rects, /*walls=*/seed % 2 == 0);
+			std::unordered_set<std::uint64_t> held;
+			for (std::size_t i = 0; i < rects.size(); i += 2) {
+				held.insert(40 + i);
+			}
+			const BeliefFilter half{&held, &noOpenings};
+			for (int k = 0; k < 6; ++k) {
+				std::vector<Vec2i64> at;
+				for (int p = 0; p < 5; ++p) {
+					at.push_back({between(rng, 1, 5999), between(rng, 1, 3999)});
+				}
+				const std::vector<Vec2i64> goals(at.begin() + 1, at.end());
+				for (const std::int64_t radius : {0, 150, 300}) {
+					for (const BeliefFilter& belief : {BeliefFilter{}, half}) {
+						digestSearch(key, navView(m), argsFor(at[0], {at[1]}, radius, belief, 0));
+						digestSearch(key, navView(m), argsFor(at[0], {at[1]}, radius, belief, 5));
+						digestSearch(key, navView(m), argsFor(at[0], {at[2]}, radius, belief));
+						digestSearch(key, navView(m), argsFor(at[0], goals, radius, belief));
+						digestSearch(key, navView(m), argsFor(at[0], {at[3]}, radius, belief, 0, 3000.0));
+					}
+				}
+			}
+		}
+		return key;
+	}
+
+} // namespace
+
+// One start with no starting cost answers as it did before a search could take several: the same
+// walks, costs, goals, and work, triangle for triangle. The numbers were recorded from that search;
+// a change meant to alter the plain search records them again.
+TEST(PathQuerySearch, OneStartAnswersAsRecorded) {
+	std::uint64_t fixtures	 = 0;
+	const NavMesh referee	 = buildRefereeMesh(refereeRects());
+	const NavMesh obstacleRow = obstacleRowMesh(200);
+	const NavMesh sealedRoom = buildNavMesh(buildBoxRoom(false));
+	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
+	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
+	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
+		if (!c.args.seeds) {
+			digestSearch(fixtures, navView(*c.mesh), c.args);
+		}
+	}
+	EXPECT_EQ(fixtures, 4111494371874757460ULL);
+	EXPECT_EQ(digestLayouts(40), 590929634982928224ULL);
+}
+
+namespace {
+
+	struct SeededLayout {
+		std::vector<Rect>				  rects;
+		NavMesh							  mesh;
+		std::unordered_set<std::uint64_t> held; // half the walls
+		std::vector<SearchStart>		  starts;
+		std::vector<Vec2i64>			  goals;
+	};
+
+	// Walls and posts with six starts and six goals among them; or, every third, a pair of them
+	// on open ground with the starts in a row down one side, so that several starts each have
+	// the cheapest way to a stretch of one long edge. Every other layout's costs are far larger
+	// than any walk.
+	SeededLayout seededLayout(std::uint32_t seed) {
+		std::mt19937 rng(seed + 77);
+		SeededLayout out;
+		out.rects	   = wallsAndPosts(rng);
+		const bool row = seed % 3 == 0;
+		if (row) {
+			out.rects.resize(std::min<std::size_t>(out.rects.size(), 2));
+		}
+		out.mesh = buildRefereeMesh(out.rects, /*walls=*/true);
+		for (std::size_t i = 0; i < out.rects.size(); i += 2) {
+			out.held.insert(40 + i);
+		}
+		const double base = seed % 2 == 0 ? 0.0 : 1.0e10;
+		for (std::int64_t k = 0; k < 6; ++k) {
+			const Vec2i64 at = row ? Vec2i64{40, 300 + 680 * k} : Vec2i64{between(rng, 1, 5999), between(rng, 1, 3999)};
+			out.starts.push_back({at, base + static_cast<double>(between(rng, 0, row ? 300 : 3000))});
+			out.goals.push_back({between(rng, 1, 5999), between(rng, 1, 3999)});
+		}
+		return out;
+	}
+
+	SearchArgs seededArgs(std::vector<SearchStart> starts, std::vector<Vec2i64> goals, std::int64_t radius, const BeliefFilter& belief = {}, bool everyGoal = false) {
+		SearchArgs args = argsFor({-1, -1}, std::move(goals), radius, belief);
+		args.seeds		= std::move(starts);
+		args.everyGoal	= everyGoal;
+		return args;
+	}
+
+} // namespace
+
+// Several starts with costs, against a search from each start alone with its cost added, the
+// least taken: for every goal, and for the nearest. Never dearer; and since a search from one
+// start keeps two corridors a state and can miss the best by a little, now and then cheaper. At
+// radius 0 the exact referee says the same.
+TEST(PathQuerySearch, SeveralStartsMatchASearchFromEach) {
+	const std::unordered_set<std::uint64_t> noOpenings;
+	int										compared = 0;
+	int										cheaper	 = 0;
+	int										exact	 = 0;
+	std::vector<std::uint32_t> seeds(60);
+	std::iota(seeds.begin(), seeds.end(), 0U);
+	// Where a corridor known only by a bound on its reach put out a cheaper one: 590, 652 and 952
+	// past a bound of its funnel, 68 and 398 where its cone restarted at a bend.
+	seeds.insert(seeds.end(), {68, 398, 590, 652, 952});
+	for (const std::uint32_t seed : seeds) {
+		const SeededLayout layout = seededLayout(seed);
+		const NavView	   view	  = navView(layout.mesh);
+		const bool		   truth  = seed % 4 != 0;
+		const BeliefFilter belief = truth ? BeliefFilter{} : BeliefFilter{&layout.held, &noOpenings};
+		for (const std::int64_t radius : {0, 150, 300}) {
+			const std::string what = "seed " + std::to_string(seed) + " radius " + std::to_string(radius);
+			SearchState		  every(seededArgs(layout.starts, layout.goals, radius, belief, true));
+			every.step(view, kRunToEnd);
+			const SearchRun nearest = runInSlices(view, seededArgs(layout.starts, layout.goals, radius, belief), kRunToEnd);
+			double			least	= std::numeric_limits<double>::infinity();
+			for (std::size_t g = 0; g < layout.goals.size(); ++g) {
+				double alone   = std::numeric_limits<double>::infinity();
+				double referee = std::numeric_limits<double>::infinity();
+				for (const SearchStart& start : layout.starts) {
+					const PathResult one = pathThrough(view, start.at, layout.goals[g], radius, belief);
+					if (one.reachable) {
+						alone = std::min(alone, start.cost + one.cost);
+						if (radius == 0 && truth) {
+							referee = std::min(referee, start.cost + refereeLength(layout.rects, start.at, layout.goals[g]));
+						}
+					}
+				}
+				least				  = std::min(least, alone);
+				const GoalCost& found = every.goalCosts()[g];
+				ASSERT_EQ(found.stop, std::isinf(alone) ? PathStop::NoPath : PathStop::Found) << what << " goal " << g;
+				if (std::isinf(alone)) {
+					continue;
+				}
+				EXPECT_LE(found.cost, alone + 1e-3) << what << " goal " << g;
+				EXPECT_GE(found.cost, alone - 20.0) << what << " goal " << g;
+				cheaper += found.cost < alone - 1e-3 ? 1 : 0;
+				if (std::isfinite(referee)) {
+					EXPECT_NEAR(found.cost, referee, 1e-3) << what << " goal " << g;
+					++exact;
+				}
+				// The walk behind the cost: from the start named to the goal, that long.
+				PathResult walk;
+				walk.points				 = every.walkTo(static_cast<std::int32_t>(g));
+				const SearchStart& start = layout.starts[static_cast<std::size_t>(found.start)];
+				ASSERT_FALSE(walk.points.empty()) << what << " goal " << g;
+				EXPECT_EQ(walk.points.front(), start.at) << what << " goal " << g;
+				EXPECT_EQ(walk.points.back(), layout.goals[g]) << what << " goal " << g;
+				EXPECT_NEAR(start.cost + walkLength(walk), found.cost, 1.5 * static_cast<double>(walk.points.size())) << what << " goal " << g;
+				++compared;
+			}
+			ASSERT_EQ(nearest.progress == SearchProgress::Found, std::isfinite(least)) << what;
+			if (std::isfinite(least)) {
+				EXPECT_NEAR(nearest.result.cost, every.result().cost, 1e-3) << what;
+				EXPECT_NEAR(nearest.result.cost, every.goalCosts()[static_cast<std::size_t>(nearest.goal)].cost, 1e-3) << what;
+				EXPECT_LE(nearest.result.cost, least + 1e-3) << what;
+				EXPECT_EQ(nearest.result.points.front(), layout.starts[static_cast<std::size_t>(nearest.start)].at) << what;
+				EXPECT_EQ(nearest.result.points.back(), layout.goals[static_cast<std::size_t>(nearest.goal)]) << what;
+			}
+		}
+	}
+	EXPECT_GT(compared, 900);
+	EXPECT_GT(exact, 200);
+	EXPECT_LE(cheaper * 100, compared);
+}
+
+// One seed with no cost is the search from `start`, to the bit, and any cost on it only adds.
+TEST(PathQuerySearch, OneSeedIsTheSearchFromAStart) {
+	const NavMesh			   m	  = buildRefereeMesh(refereeRects());
+	const std::vector<Vec2i64> points = refereePoints(40);
+	for (std::size_t i = 0; i + 3 < points.size(); i += 4) {
+		for (const std::vector<Vec2i64>& goals : {std::vector<Vec2i64>{points[i + 1]}, std::vector<Vec2i64>{points[i + 1], points[i + 2], points[i + 3]}}) {
+			const SearchRun plain  = runInSlices(navView(m), argsFor(points[i], goals, 150), kRunToEnd);
+			const SearchRun seeded = runInSlices(navView(m), seededArgs({{points[i], 0.0}}, goals, 150), kRunToEnd);
+			const SearchRun costly = runInSlices(navView(m), seededArgs({{points[i], 4.0e9}}, goals, 150), kRunToEnd);
+			expectSameRun(seeded, plain, "pair " + std::to_string(i));
+			EXPECT_EQ(costly.result.points, plain.result.points) << "pair " << i;
+			EXPECT_EQ(costly.goal, plain.goal) << "pair " << i;
+			EXPECT_NEAR(costly.result.cost, 4.0e9 + plain.result.cost, 1e-3) << "pair " << i;
+		}
+	}
+}
+
+// What has to have one answer: level totals, starts sharing a triangle or standing on the goal,
+// starts and goals nothing joins, no start at all, and a cap below or between the totals.
+TEST(PathQuerySearch, SeveralStartsSettleTiesAndDeadEnds) {
+	// A post midway, so that both walks bend and mirror each other.
+	const NavMesh  posted = buildRefereeMesh({{2800, 1000, 3200, 3000}});
+	const NavView  view	  = navView(posted);
+	const Vec2i64  goal{3000, 3500};
+	const auto	   run = [&](std::vector<SearchStart> starts, std::vector<Vec2i64> goals, bool everyGoal = false) {
+		return runInSlices(view, seededArgs(std::move(starts), std::move(goals), 0, {}, everyGoal), kRunToEnd);
+	};
+	// Level by symmetry and level by cost: the start listed first, whichever way round.
+	const SearchStart west{{1000, 1500}, 7.0e9};
+	const SearchStart east{{5000, 1500}, 7.0e9};
+	const SearchStart near{{3000, 3700}, 300.0};
+	const SearchStart far{{3000, 3900}, 100.0};
+	for (const auto& [a, b] : {std::pair(west, east), std::pair(east, west), std::pair(near, far), std::pair(far, near), std::pair(west, west)}) {
+		for (const bool everyGoal : {false, true}) {
+			const SearchRun level = run({a, b}, {goal}, everyGoal);
+			ASSERT_EQ(level.progress, SearchProgress::Found);
+			EXPECT_EQ(level.start, 0) << "from (" << a.at.x << ", " << a.at.y << ")";
+			EXPECT_EQ(level.result.points.front(), a.at);
+		}
+	}
+	// On the goal at a cost, and 200 mm off it for less: whichever comes to less.
+	EXPECT_EQ(run({{goal, 150.0}, {{3000, 3700}, 0.0}}, {goal}).start, 0);
+	EXPECT_EQ(run({{goal, 250.0}, {{3000, 3700}, 0.0}}, {goal}).start, 1);
+	EXPECT_EQ(run({{goal, 150.0}, {{3000, 3700}, 0.0}}, {goal}).result.cost, 150.0);
+
+	// Left out: in the post, off the mesh, and never reached before. The others answer.
+	constexpr double kNever = std::numeric_limits<double>::infinity();
+	const SearchRun	 usable = run({{{3000, 2000}, 0.0}, {{-500, 0}, 0.0}, {{3000, 3600}, kNever}, west}, {{3000, 2000}, goal}, true);
+	ASSERT_EQ(usable.progress, SearchProgress::Found);
+	EXPECT_EQ(usable.start, 3);
+	EXPECT_EQ(usable.goal, 1);
+	EXPECT_EQ(usable.costs[0].stop, PathStop::NoPath);
+	EXPECT_EQ(usable.costs[1].stop, PathStop::Found);
+	for (const std::vector<SearchStart>& none : {std::vector<SearchStart>{}, std::vector<SearchStart>{{{3000, 2000}, 0.0}, {goal, kNever}}}) {
+		const SearchRun empty = run(none, {goal}, true);
+		EXPECT_EQ(empty.progress, SearchProgress::Exhausted);
+		EXPECT_EQ(empty.result.stop, PathStop::NoPath);
+		EXPECT_EQ(empty.start, -1);
+		EXPECT_EQ(empty.costs[0].stop, PathStop::NoPath);
+	}
+
+	// A start sealed in a room, cheap, and one outside it: each reaches its own side only.
+	const NavMesh	sealed = buildNavMesh(buildBoxRoom(false));
+	const SearchRun apart  = runInSlices(navView(sealed), seededArgs({{kInside, 0.0}, {kOutside, 9.0e9}}, {{kOutside.x + 100, kOutside.y}}, 0), kRunToEnd);
+	EXPECT_EQ(apart.start, 1);
+	EXPECT_EQ(apart.result.cost, 9.0e9 + 100.0);
+
+	// The cap counts the starting cost: between two goals' totals the dearer is stopped by it, and
+	// below every total nothing is found.
+	SearchArgs capped = seededArgs({west, east}, {{1000, 1700}, goal}, 0, {}, true);
+	capped.maxCost	  = 7.0e9 + 1000.0;
+	const SearchRun between = runInSlices(view, capped, kRunToEnd);
+	EXPECT_EQ(between.progress, SearchProgress::Found);
+	EXPECT_EQ(between.costs[0].cost, 7.0e9 + 200.0);
+	EXPECT_EQ(between.costs[1].stop, PathStop::LimitReached);
+	capped.maxCost = 6.0e9;
+	EXPECT_EQ(runInSlices(view, capped, kRunToEnd).result.stop, PathStop::LimitReached);
 }
 
 // A goal sealed in a room the belief knows: from the goal the search runs dry at once;

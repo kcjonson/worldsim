@@ -1022,6 +1022,66 @@ namespace {
 		state.counters["nodes"]		 = static_cast<double>(nodes) / static_cast<double>(shape.starts.size());
 	}
 
+	// A route over a line of places 16 m apart, the side two chunks share: the walks from a start
+	// to each place on it, or from the places with their costs so far to a goal; in one search, or
+	// the first of those a place at a time.
+	enum class LineLeg { ToEach, ToEachAlone, FromAll };
+
+	void BM_LineOfPlaces(benchmark::State& state, Fixture f, LineLeg leg) {
+		RequestShape shape;
+		if (!loadRequestShape(shape, f, Colony::ChunkSide)) {
+			state.SkipWithError("no goals or starts found");
+			return;
+		}
+		const NavView		 view = shape.detail.view();
+		const std::int64_t	 line = chunkPairSide(fixtureRings(f));
+		std::vector<Vec2i64> places;
+		for (std::int64_t y = shape.goals.front().y - 256000; y <= shape.goals.front().y + 256000; y += 16000) {
+			if (standingTriangle(view, {line, y}) >= 0) {
+				places.push_back({line, y});
+			}
+		}
+		std::int64_t nodes = 0;
+		for (auto _ : state) {
+			nodes		 = 0;
+			double total = 0.0;
+			for (const auto& [start, goalIndex] : shape.starts) {
+				SearchArgs args{.start = start, .goals = places, .agentRadiusMm = 300, .everyGoal = true};
+				if (leg == LineLeg::ToEachAlone) {
+					for (const Vec2i64& place : places) {
+						PathResult r;
+						total += secondsOf([&] { r = pathThrough(view, start, place, 300); });
+						nodes += r.nodesExpanded;
+					}
+					continue;
+				}
+				SearchState toEach(args);
+				const double first = secondsOf([&] { toEach.step(view, kRunToEnd); });
+				if (leg == LineLeg::ToEach) {
+					total += first;
+					nodes += toEach.expansions();
+					continue;
+				}
+				args.everyGoal = false;
+				args.goals	   = {shape.goals[static_cast<std::size_t>(goalIndex)]};
+				args.seeds.emplace();
+				for (std::size_t k = 0; k < places.size(); ++k) {
+					if (toEach.goalCosts()[k].stop == PathStop::Found) {
+						args.seeds->push_back({places[k], toEach.goalCosts()[k].cost});
+					}
+				}
+				SearchState fromAll(args);
+				total += secondsOf([&] { fromAll.step(view, kRunToEnd); });
+				nodes += fromAll.expansions();
+			}
+			state.SetIterationTime(total);
+		}
+		state.counters["places"]	 = static_cast<double>(places.size());
+		state.counters["usPerQuery"] = benchmark::Counter(static_cast<double>(shape.starts.size()) * static_cast<double>(state.iterations()),
+														  benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
+		state.counters["nodes"]		 = static_cast<double>(nodes) / static_cast<double>(shape.starts.size());
+	}
+
 	void BM_RequestShape(benchmark::State& state, Fixture f, Colony colony = Colony::Anywhere) {
 		RequestShape shape;
 		if (!loadRequestShape(shape, f, colony)) {
@@ -2592,6 +2652,10 @@ REQUEST_ROW(realRings_middle, Fixture::RealRings, Colony::Middle);
 REQUEST_ROW(realRings_side12, Fixture::RealRings, Colony::NearSide);
 REQUEST_ROW(realRings_chunkMiddle, Fixture::RealRings, Colony::ChunkMiddle);
 REQUEST_ROW(realRings_chunkSide12, Fixture::RealRings, Colony::ChunkSide);
+#define LINE_ROW(name, ...) BENCHMARK_CAPTURE(BM_LineOfPlaces, name, __VA_ARGS__)->UseManualTime()->Unit(benchmark::kMicrosecond)
+LINE_ROW(realRings_toEach, Fixture::RealRings, LineLeg::ToEach);
+LINE_ROW(realRings_toEachAlone, Fixture::RealRings, LineLeg::ToEachAlone);
+LINE_ROW(realRings_fromAll, Fixture::RealRings, LineLeg::FromAll);
 BENCHMARK_CAPTURE(BM_RequestShapeSeam, plane, Sheet::Plane)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK_CAPTURE(BM_RequestShapeSeam, earth, Sheet::Earth)->UseManualTime()->Unit(benchmark::kMicrosecond);
 #define SEAM_PATCH_ROW(name, ...) BENCHMARK_CAPTURE(BM_PatchSeam, name, __VA_ARGS__)->UseManualTime()->Unit(benchmark::kMicrosecond)

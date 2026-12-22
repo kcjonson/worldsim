@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_set>
 #include <vector>
@@ -76,7 +77,8 @@ namespace geometry::nav {
 		std::int64_t clearanceReads	   = 0;
 		std::int64_t clearanceLookups  = 0;
 
-		// The returned walk's length: what PathLimits::maxCost caps.
+		// The returned walk's length, on top of what its start already cost (SearchStart::cost):
+		// what PathLimits::maxCost caps.
 		double cost = 0.0;
 	};
 
@@ -125,6 +127,12 @@ namespace geometry::nav {
 	// step()'s count for "until the search ends".
 	constexpr std::uint32_t kRunToEnd = std::numeric_limits<std::uint32_t>::max();
 
+	// A place a search may start from and what the walk already costs there, in mm.
+	struct SearchStart {
+		Vec2i64 at;
+		double	cost = 0.0;
+	};
+
 	struct SearchArgs {
 		Vec2i64				 start;
 		std::vector<Vec2i64> goals; // the answer is the one with the shortest walk
@@ -136,6 +144,29 @@ namespace geometry::nav {
 		// expansions: running dry there, or meeting the start, answers; otherwise it
 		// searches from the start. 0 searches from the start only.
 		std::uint32_t goalSidePhase = kGoalSidePhase;
+		// When set, the search starts from any of these and `start` is not read: the answer has
+		// the least of starting cost and walk together, which is the cost given and capped. A
+		// cost may be larger than any walk on the mesh. A start off the mesh, on ground the
+		// belief cannot cross, or with a cost that is not finite is left out; with none left
+		// there is no path. Totals that come out equal go to the start listed first. With more
+		// than one, as with everyGoal, there is no goal-side phase, so a goal nothing reaches costs
+		// a search of all the ground there is up to maxCost. With a period, a walk stays within a
+		// quarter of it of the first start.
+		std::optional<std::vector<SearchStart>> seeds = std::nullopt;
+		// Go on past the nearest goal until every goal has its cost or cannot be reached: one
+		// search for the cost from the starts to each of many places. See goalCosts().
+		bool everyGoal = false;
+	};
+
+	// One goal of a search with SearchArgs::everyGoal.
+	struct GoalCost {
+		// NoPath once nothing can reach it; LimitReached while the search runs, and after it
+		// when the cost cap or the period stopped some corridor first.
+		PathStop	 stop  = PathStop::LimitReached;
+		double		 cost  = 0.0; // of the cheapest walk, as PathResult::cost; when Found
+		std::int32_t start = -1;  // the index in SearchArgs::seeds that walk begins at; when Found
+
+		bool operator==(const GoalCost&) const = default;
 	};
 
 	enum class SearchProgress { Running, Found, Exhausted };
@@ -185,6 +216,16 @@ namespace geometry::nav {
 		PathResult result() const;
 		// The index in args().goals of the goal answered; -1 unless Found.
 		std::int32_t goalIndex() const;
+		// The index in args().seeds of the start its walk begins at, 0 with none given; -1
+		// unless Found.
+		std::int32_t startIndex() const;
+		// With args().everyGoal, each goal's cost in the order given, empty before the first
+		// step; one that is Found stays as it is. The search ends Found when it reached any goal,
+		// and result(), goalIndex() and startIndex() are then those of the nearest.
+		std::span<const GoalCost> goalCosts() const;
+		// The walk to a goal that has been reached, as PathResult::points; empty for any other.
+		// Reads no mesh, and belongs to the thread that steps the search.
+		std::vector<Vec2i64> walkTo(std::int32_t goal);
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
 		// Work charged so far, in expansions: an expansion is one, and the wall gate's reads
