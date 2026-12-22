@@ -382,6 +382,7 @@ namespace assets {
 		float	  elevation = 0.0F;
 		float	  reach = 1.0F;
 		glm::vec3 radii{0.0F}; ///< across, front, up, before the body's head scale
+		glm::vec3 eyeLevelRadii{0.0F}; ///< seen at eye level, where one behind the head shows past it at the sides alone
 		float	  lod = 0.0F;
 		bool	  blend = false; ///< it runs into the hair on the skull: no rim where it lies over the head
 	};
@@ -439,7 +440,7 @@ namespace assets {
 		float					 taper = 0.0F; ///< how much narrower it is at the chin, as a share
 		float					 hairShare = 1.0F;
 		float					 lod = 0.0F;
-		std::vector<HairMassDef> masses; ///< hung under the chin, drawn behind the head
+		std::vector<HairMassDef> masses; ///< hung under the chin, drawn behind the head, and not at eye level
 	};
 
 	/// <beards>: how often a rolled body has one, and the two a body can have.

@@ -955,6 +955,18 @@ namespace assets {
 				}
 			}
 			joinHair(inFront);
+			// From above a mass behind the head stands well clear of it. At eye level little of it does, and the rims of the
+			// head and of a mass in front would cover that, so what is past the head is painted again.
+			if (projection.steepCheats < 1.0F && draws(figure.body.headRimLod)) {
+				for (const PlacedLump& placed : lumps) {
+					if (!placed.lump->hair || !behind(placed)) {
+						continue;
+					}
+					for (const Ring& piece : convexDifference(grown(placed.outline, -rimInset), outline)) {
+						fillLump(placed.outline, piece, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
+					}
+				}
+			}
 		}
 
 		void Builder::build() {

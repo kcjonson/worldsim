@@ -377,11 +377,11 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   </style>
   <style name="Bob" label="A bob" beard="false">
     <cover edge="bob"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="whorl" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
   </style>
   <style name="Long" label="Long hair">
     <cover edge="long"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="centre" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
     <fall length="0.36" lod="24">
       <key at="0" width="0.118" depth="0.07"/> <key at="0.5" width="0.125" depth="0.05"/> <key at="1" width="0.1" depth="0.032"/>
     </fall>
@@ -1324,6 +1324,8 @@ What the steep view hides has to be right at eye level. Each of these applies by
 | Feet | turned out 25 degrees: one that points at the viewer is a disc | `eyeLevelOut` on the foot's bone (4.2) |
 | Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own | `eyeLevelFringe` (4.6) |
 | Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
+| A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
+| Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
 | Ears | they reach 1.09 of the head and not 0.97, where only their rims showed | `FigureHead.cpp` |
 | The cover's rows | four times as many: they run along the head's seen edge, and their straight sides cut it short | `FigureMesh.cpp` |
 | The lit tone | it reaches the lit side's edge, or a line of shade draws every joint's outline there | `FigureMesh.cpp` |

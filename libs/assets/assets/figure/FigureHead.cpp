@@ -202,6 +202,8 @@ namespace assets {
 			band.kind = HeadPaintKind::Quads;
 			band.color = beardColor;
 			const float			   dip = beard->dip + beard->eyeLevelDip * (1.0F - args.steepCheats);
+			// At eye level the head's lower edge is the chin itself, so the band runs on to the head's underside.
+			const float			   drop = std::lerp(90.0F + beard->top, beard->drop, args.steepCheats);
 			std::vector<glm::vec2> upper;
 			std::vector<glm::vec2> lower;
 			for (int column = 0; column <= kBeardColumns; ++column) {
@@ -209,7 +211,7 @@ namespace assets {
 				const float bearing = beard->halfWidth * std::cos(angle) * (1.0F + beard->taper * std::sin(angle));
 				const float across = bearing / beard->halfWidth;
 				upper.emplace_back(bearing, beard->top - dip * (1.0F - across * across));
-				lower.emplace_back(bearing, std::min(upper.back().y, beard->top + beard->drop * std::sin(angle)));
+				lower.emplace_back(bearing, std::min(upper.back().y, beard->top + drop * std::sin(angle)));
 			}
 			const auto cell = [&](int column, int row) {
 				const float share = static_cast<float>(row) / static_cast<float>(kBeardRows);
@@ -534,7 +536,7 @@ namespace assets {
 				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
-						.radii = mass.radii * headScale,
+						.radii = glm::mix(mass.eyeLevelRadii, mass.radii, args.steepCheats) * headScale,
 						.color = hair,
 						.showFrom = 0.0F,
 						.rimmed = true,
@@ -545,7 +547,8 @@ namespace assets {
 				}
 			}
 		}
-		if (beard != nullptr) {
+		// At eye level the band is the whole beard: past the chin a mass would show less than its rim and the head's.
+		if (beard != nullptr && args.steepCheats > 0.0F) {
 			for (const HairMassDef& mass : beard->masses) {
 				if (draws(mass.lod)) {
 					head.lumps.push_back({

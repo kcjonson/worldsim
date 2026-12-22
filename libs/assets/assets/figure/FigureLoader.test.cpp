@@ -403,6 +403,9 @@ TEST_F(FigureLoaderTest, AFallsKeysAndTheBeardsSharesAreChecked) {
 	edit("hair.xml", "<style weight=\"-1\" name=\"Crop\"", "<style name=\"Crop\"");
 	edit("hair.xml", "<mass bearing=\"0\" elevation=\"-38\"", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"");
 	expectProblem("a beard's <mass> takes no 'blend'");
+	report = {};
+	edit("hair.xml", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"", "<mass eyeLevelRadii=\"1 1 1\" bearing=\"0\" elevation=\"-38\"");
+	expectProblem("a beard's <mass> takes no 'eyeLevelRadii'");
 }
 
 TEST_F(FigureLoaderTest, AHairFileWhoseStylesAllWeighNothingIsRefused) {

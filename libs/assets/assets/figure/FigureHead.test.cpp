@@ -43,12 +43,13 @@ namespace {
 			return resolveBody(*human->figure, parameters);
 		}
 
-		[[nodiscard]] static FigureHead head(const FigureBody& body, float density, const HeadHelmet* helmet = nullptr) {
+		[[nodiscard]] static FigureHead head(const FigureBody& body, float density, const HeadHelmet* helmet = nullptr, float steepCheats = 1.0F) {
 			return describeHead({
 				.figure = *human->figure,
 				.body = body,
 				.expression = *human->figure->face.expression("content"),
-				.strength = 1.0F,
+				.strength = steepCheats,
+				.steepCheats = steepCheats,
 				.headAxes = {glm::vec3{1.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, 0.0F, 1.0F}},
 				.outlineColor = human->view.outlineColor,
 				.pixelsPerMeter = density,
@@ -112,6 +113,20 @@ TEST_F(FigureHeadTest, AStyleHangsItsMassesFromTheLevelTheirLodNames) {
 	const auto mass = std::ranges::find_if(bob.lumps, [](const HeadLump& lump) { return lump.hair; });
 	EXPECT_TRUE(mass->blend) << "the bob's mass runs into the hair on the skull";
 	EXPECT_LT(mass->direction.y, 0.0F) << "and hangs behind the head";
+}
+
+// Section 5.17: at eye level the rims of the head and of a mass behind it cover any strip between them thinner than both.
+TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsItsBandAlone) {
+	const float rims = 1.5F * human->view.outlineHalfWidthMeters();
+	for (const char* style : {"Bob", "Long"}) {
+		const FigureHead seen = head(person(style, Beard::None), 96.0F, nullptr, 0.0F);
+		const auto		 mass = std::ranges::find_if(seen.lumps, [](const HeadLump& lump) { return lump.hair; });
+		ASSERT_NE(mass, seen.lumps.end());
+		EXPECT_GT(mass->radii.x - seen.radii.x, rims) << style;
+	}
+	const auto underChin = [](const FigureHead& seen) { return std::ranges::any_of(seen.lumps, [](const HeadLump& lump) { return lump.behind; }); };
+	EXPECT_TRUE(underChin(head(person("Short", Beard::Full), 96.0F)));
+	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, nullptr, 0.0F)));
 }
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {

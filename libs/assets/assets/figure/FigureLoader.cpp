@@ -914,10 +914,13 @@ namespace assets {
 			HairDef hair;
 			checkChildren(root, {"edge", "style", "beards"}, problems);
 			const auto readMass = [&](pugi::xml_node massNode, pugi::xml_node owner) {
-				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod", "blend"}, problems);
+				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "eyeLevelRadii", "lod", "blend"}, problems);
 				const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
+				const std::vector<float> eyeLevelRadii =
+					massNode.attribute("eyeLevelRadii") ? numbers(massNode, "eyeLevelRadii", 3, problems) : radii;
 				const float				 reach = number(massNode, "reach", 1.0F, problems);
-				if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
+				const auto				 aboveZero = [](float radius) { return radius > 0.0F; };
+				if (!std::ranges::all_of(radii, aboveZero) || !std::ranges::all_of(eyeLevelRadii, aboveZero)) {
 					problems.add(describe(owner) + ": a <mass>'s three radii are above 0");
 				}
 				if (!(reach > 0.0F)) {
@@ -928,6 +931,7 @@ namespace assets {
 					.elevation = number(massNode, "elevation", std::nullopt, problems),
 					.reach = reach,
 					.radii = {radii[0], radii[1], radii[2]},
+					.eyeLevelRadii = {eyeLevelRadii[0], eyeLevelRadii[1], eyeLevelRadii[2]},
 					.lod = lodTag(massNode, "lod", problems),
 					.blend = flag(massNode, "blend", problems),
 				};
@@ -1080,9 +1084,12 @@ namespace assets {
 					problems.add(describe(node) + ": 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1");
 				}
 				for (const pugi::xml_node massNode : node.children("mass")) {
-					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing.
-					if (massNode.attribute("blend")) {
-						problems.add(describe(node) + ": a beard's <mass> takes no 'blend'");
+					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing, and not at all
+					// at eye level.
+					for (const char* unread : {"blend", "eyeLevelRadii"}) {
+						if (massNode.attribute(unread)) {
+							problems.add(describe(node) + ": a beard's <mass> takes no '" + unread + "'");
+						}
 					}
 					beard.masses.push_back(readMass(massNode, node));
 				}
