@@ -57,10 +57,9 @@ namespace worldgen {
 	}
 
 	LatLon SheetMapping::toLatLon(double xMeters, double yMeters) const {
-		// asin(tanh(u)) is atan(sinh(u)), which atan2 holds closer than asin does near the poles. y runs south, so u is
-		// -y / (R s).
-		const double growth = foundation::det_math::exp(yMeters / scaledRadius);
-		const double latDeg = foundation::det_math::atan2(0.5 * (1.0 / growth - growth), 1.0) * kRadToDeg;
+		// asin(tanh(u)) is atan(sinh(u)), which atan2 holds closer than asin does near the poles.
+		const double rise = foundation::det_math::exp(yMeters / scaledRadius);
+		const double latDeg = foundation::det_math::atan2(0.5 * (rise - 1.0 / rise), 1.0) * kRadToDeg;
 		return {latDeg, normalizeLonDeg(xMeters * 360.0 / width)};
 	}
 
@@ -73,7 +72,7 @@ namespace worldgen {
 			x -= width;
 		}
 		const double sine = std::clamp(foundation::det_math::sin(latLon.latDeg * kDegToRad), -kLargestSine, kLargestSine);
-		return {x, scaledRadius * 0.5 * naturalLog((1.0 - sine) / (1.0 + sine))};
+		return {x, scaledRadius * 0.5 * naturalLog((1.0 + sine) / (1.0 - sine))};
 	}
 
 	Vec3d SheetMapping::toUnitVector(double xMeters, double yMeters) const {
@@ -88,8 +87,8 @@ namespace worldgen {
 
 	double SheetMapping::localScale(double yMeters) const {
 		// s / cos(latitude), and on this cylinder 1 / cos(latitude) is cosh(y / (R s)).
-		const double growth = foundation::det_math::exp(yMeters / scaledRadius);
-		return sheetScale * 0.5 * (growth + 1.0 / growth);
+		const double rise = foundation::det_math::exp(yMeters / scaledRadius);
+		return sheetScale * 0.5 * (rise + 1.0 / rise);
 	}
 
 	std::int32_t SheetMapping::rowsEachWay() const {

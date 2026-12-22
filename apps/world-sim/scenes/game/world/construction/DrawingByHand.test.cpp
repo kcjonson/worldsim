@@ -92,10 +92,10 @@ TEST_F(DrawingByHandAlongAFoundationTest, BothRoomsArePlacedWholeWithTheHelpersO
 		basic(), {28.0F, -40.0F}, std::vector<glm::vec2>{{27.116F, -43.359F}, {31.359F, -39.116F}, {28.884F, -36.641F}, {24.641F, -40.884F}}
 	);
 	const glm::vec2 west{24.70F, -40.88F};
-	const glm::vec2 south{28.88F, -36.73F};
+	const glm::vec2 north{28.88F, -36.73F};
 	const glm::vec2 east{31.27F, -39.116F};
-	const glm::vec2 north{27.079F, -43.1395F};
-	EXPECT_EQ(drawChains({{west, south}, {south, east}, {east, north}, {north, west}}), std::vector<std::string>{});
+	const glm::vec2 south{27.079F, -43.1395F};
+	EXPECT_EQ(drawChains({{west, north}, {north, east}, {east, south}, {south, west}}), std::vector<std::string>{});
 	EXPECT_EQ(drawing->world().segments().size(), 4U) << "the wall by wall room";
 }
 
@@ -167,7 +167,7 @@ TEST_F(DrawingByHandAlongAFoundationTest, APointInsideStaysAndOneOffTheFoundatio
 	EXPECT_EQ(geometry::quantize(landingMeters(shown, proposed->point)), geometry::quantize(cedar::Vec2{inside.x, inside.y}));
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 
-	// 0.15 m off the foundation past the middle of its north-west edge, beyond the edge catch.
+	// 0.15 m off the foundation past the middle of its south-west edge, beyond the edge catch.
 	const glm::vec2 outside{-7.324F, -31.272F};
 	hover(outside);
 	EXPECT_FALSE(drawing->status().valid);

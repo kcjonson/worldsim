@@ -13,7 +13,7 @@ Every colonist is his own person: a body rolled when he is made, from the ranges
 
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Quick Start
-has a clearing from (-60, -22) to (-49, -13), 55 m west of the landing; the steps use it.
+has a clearing from (-27, -72) to (-16, -63), 35 m north of the landing; the steps use it.
 
 `/api/state?what=colonists` lists each colonist's `body`: `height` (metres), `legs`, `shoulders`, `hips`,
 `girth`, `muscle`, `chest`, `head`, and `skin` and `hairColor` as places in their palettes, with `skinHex`
@@ -26,17 +26,17 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 
 ### Six people
 
-1. `/api/dev/time?speed=0`, then spawn six colonists a metre apart: `/api/dev/colonist?at=<x>,-17&name=C<i>` for `x` from -57.5 to -52.5. Each answers `entities` with one id.
+1. `/api/dev/time?speed=0`, then spawn six colonists a metre apart: `/api/dev/colonist?at=<x>,-67&name=C<i>` for `x` from -24.5 to -19.5. Each answers `entities` with one id.
 2. Read `what=colonists`: each of the six has a `body`, no two alike. Every `height` is from 1.52 to 1.92, `girth`, `muscle`, and `chest` from 0 to 1, `skin` from 0 to 5, `hairColor` from 0 to 7, `hairStyle` is one of `Bald`, `Crop`, `Short`, `Bun`, `Bob`, `Long`, and `Crest`, and `beard` is `none`, `stubble`, or `full` (`none` for every `Bun` and `Bob`). Note the six bodies.
 3. Camera on them at zoom 15: six people who differ. The taller ones stand taller, in the order their `height`s say; a high `girth` is wider through the waist and a high `muscle` broader in the shoulders and arms; their skins and hair are the colours `skinHex` and `hairColorHex` name. Each has the hair `hairStyle` names, and a beard where `beard` names one, and is dressed (step 16 says in what), and no part of anyone is missing, apart from the body, or poking through his clothes.
 4. Zoom 3 (the default): they still read as different people by height, skin, and hair.
 
 ### Against a wall
 
-5. Put up a wall along the north of the clearing (`/api/dev/walls?pts=-58,-20;-52,-20&host=0`) and show it at full height (`/api/dev/wall-view?view=full`). A wall is 2.5 m tall.
-6. `/api/dev/reveal?on=1`, since the wall hides the ground north of it from them and unseen ground is shaded, their heads with it. Spawn the two ends of the range against the wall's south face: `/api/dev/colonist?at=-56,-19.85&name=Tall&height=1.92` and `at=-54,-19.85&name=Short&height=1.52`. `what=colonists` reads those heights back.
+5. Put up a wall along the north of the clearing (`/api/dev/walls?pts=-25,-70;-19,-70&host=0`) and show it at full height (`/api/dev/wall-view?view=full`). A wall is 2.5 m tall.
+6. `/api/dev/reveal?on=1`, since the wall hides the ground north of it from them and unseen ground is shaded, their heads with it. Spawn the two ends of the range against the wall's south face: `/api/dev/colonist?at=-23,-69.85&name=Tall&height=1.92` and `at=-21,-69.85&name=Short&height=1.52`. `what=colonists` reads those heights back.
 7. Camera on them at zoom 15: both stand in front of the wall and well under its top. The tall one's crown comes a little past halfway up the wall's face and the short one's about two fifths of the way; the short one's crown is level with the tall one's eyes. Neither reads as tall as the wall, and the tall one reads about a quarter taller than the short one.
-8. `/api/dev/colonist?at=-55,-19&height=2.4` is a 400 that names the range (`1.52 to 1.92`), and nobody is spawned. So is `skin=6`.
+8. `/api/dev/colonist?at=-22,-69&height=2.4` is a 400 that names the range (`1.52 to 1.92`), and nobody is spawned. So is `skin=6`.
 
 ### The outline and the marker
 
@@ -65,7 +65,7 @@ lets them go. To look: `/api/control?action=camera&x=<x>&y=<y>&zoom=15`, then `/
 
 ### Hair and beards
 
-`/api/dev/colonist` takes `hairStyle=<name>`, `beard=none|stubble|full`, and `turn=<degrees>` (0 faces the viewer, 90 shows his left side, 180 his back). A built wood floor is a plain ground to judge hair on: `/api/dev/foundation?pts=-60,-22;-48.5,-22;-48.5,-10.5;-60,-10.5&built=1`.
+`/api/dev/colonist` takes `hairStyle=<name>`, `beard=none|stubble|full`, and `turn=<degrees>` (0 faces the viewer, 90 shows his left side, 180 his back). A built wood floor is a plain ground to judge hair on: `/api/dev/foundation?pts=-27,-72;-15.5,-72;-15.5,-60.5;-27,-60.5&built=1`.
 
 25. `speed=0`. For each of the seven styles spawn a row at `turn` 0, 60, 90, 135, and 180, 1.3 m apart, with `hairColor=2&skin=1`, and look at zoom 20. Bald is bare skin with ears. Crop is a close cap the colour of skin and hair mixed, ears showing. Short has a side parting, the hairline lower on one side. Bun has a ball on the back of the crown. Bob covers the ears and hangs to the jaw, with one rounded shape behind the neck and no line across the back of the head. Long has a centre parting and hair down the back to the shoulder blades, seen from 90 round to 180 and hidden behind him at 0. Crest is one ridge from brow to nape over a head shaved at the sides. Every style is whole at every turn: no gap in the hair, no notch in its edge, no piece apart from the head.
 26. Spawn `hairStyle=Short&beard=stubble` and `beard=full` at `turn` 0, 30, 60, and 90, and a full beard again with `hairColor=0&skin=0` and with `hairColor=4`. Stubble is a shadow on the jaw. A full beard covers the jaw and chin in the hair's colour, hangs a little below the chin, and follows the jaw round as he turns: at 60 it is on the cheek toward you and under the chin, and at 90 it is a strip along the jaw. It never folds, floats off the face, or shows on the back of the head. A mouth shows on it.

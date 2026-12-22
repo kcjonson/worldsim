@@ -349,7 +349,7 @@ TEST(SeenArea, DoorwayPolygonsEqualAFreshBuildUpToTheSkirt) {
 			EXPECT_TRUE(seen.isSeen(viewpoint));
 		}
 	}
-	EXPECT_FALSE(seen.isSeen(metres(-25.0, 25.0))) << "south of the wall, beyond every viewpoint south of it and out of line through the door";
+	EXPECT_FALSE(seen.isSeen(metres(-25.0, 25.0))) << "north of the wall, beyond every viewpoint north of it and out of line through the door";
 }
 
 // A sight polygon that adds ground near its rim queues the sweep back along the walk from the build

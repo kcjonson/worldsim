@@ -68,7 +68,7 @@ namespace ecs {
 		/// Whether a spawned harvestable stands at the place `target` names (its cell and def), as marks and memories key it.
 		[[nodiscard]] bool holds(const PlaceKey& target) const { return places.contains(target); }
 
-		/// The entries whose point lies in the box from `low`, `size` metres east and south, edges included, appended to
+		/// The entries whose point lies in the box from `low`, `size` metres east and north, edges included, appended to
 		/// `out` in pool order.
 		void inBox(world::WorldPoint low, glm::dvec2 size, std::vector<const Entry*>& out) const;
 

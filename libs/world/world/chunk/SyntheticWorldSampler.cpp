@@ -42,13 +42,13 @@ namespace world {
 			} else if (east >= widthMeters / 2.0) {
 				east -= widthMeters;
 			}
-			const double south = map.pond->cy - origin.y;
+			const double north = map.pond->cy - origin.y;
 			const double dx = east - std::clamp(east, 0.0, chunkMeters);
-			const double dy = south - std::clamp(south, 0.0, chunkMeters);
+			const double dy = north - std::clamp(north, 0.0, chunkMeters);
 			if (dx * dx + dy * dy <= pondReachM * pondReachM) {
 				worldgen::PondNetwork2D::Pond inChunk = *map.pond;
 				inChunk.cx = east;
-				inChunk.cy = south;
+				inChunk.cy = north;
 				result.pondBlobs.push_back(inChunk);
 			}
 		}

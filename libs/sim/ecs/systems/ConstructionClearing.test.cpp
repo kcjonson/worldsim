@@ -74,7 +74,7 @@ namespace ecs::test {
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
 
-		/// An 8 m square with its south-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
+		/// An 8 m square with its north-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
 		geometry::Ring lShapedRing() {
 			return {{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}};
 		}
@@ -236,7 +236,7 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(rock));
 			}
 
-			/// Place `things` in the chunk at the origin, and bare ground in the three chunks west and north of it,
+			/// Place `things` in the chunk at the origin, and bare ground in the three chunks west and south of it,
 			/// where a collider reaching a site at the origin could stand.
 			void placeAroundTheOrigin(const std::vector<assets::PlacedEntity>& things) {
 				assets::SpatialIndex index;
