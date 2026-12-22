@@ -38,6 +38,10 @@ The long style's edge was lowered at the brow too: at 62 degrees it left the for
 
 `FigureHead.test.cpp` is new: masses by level, a helmet over a crest, a bun, and long hair, the fall from behind and from the front, the fall's order rule, beards by level, the parted edge, and each style's largest mesh at every level (the crest's 15,157 vertices at 96 px/m is the most, under a quarter of the limit). `FigureLoader.test.cpp` checks the shipped file and three of the new load errors. Scenario 39 gained steps 25 to 31.
 
+### After review
+
+Long hair with the Backpack looped the part order at three-quarter turns, standing and walking. The fall now has an explicit rule against a pack (the pack is worn over the hair), and it and the neck are ordered with the trunk against the arms; a test builds every outfit on four builds in four clips at 24 turns and holds the order free of loops. `Body` holds its hair style's name in place of its position in the file, so a reordered or added style changes nobody; skin and hair colour stay positions in their palettes. The loader refuses a hair file whose styles all weigh nothing, and `blend` on a beard's mass. The vertex test fails on a build error and also measures the crest and a full beard on the heaviest body in every outfit: 16,857 at most.
+
 ### What was seen
 
 Each style at turns 0, 30, 60, 90, 135, 180, 270, and 300 at 160 px/m, on a built wood floor; the beards on four skins and hair colours; Guards with each style; sleepers on the ground and in beds; sitters; twelve rolled colonists from behind; the default zoom.

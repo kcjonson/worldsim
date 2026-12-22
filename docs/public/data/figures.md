@@ -536,7 +536,7 @@ Children: two or more `<at bearing low>` rows in ascending bearing, the first at
 
 #### style
 
-The file has 1 to 255.
+The file has one or more, and at least one has a `weight` above 0. A colonist keeps his style's name, so the styles can be put in any order, and a style can be added anywhere. A colonist whose style is taken out of the file is drawn with no hair, and the log says so.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -556,7 +556,7 @@ Each thing a style is drawn from is its own child element with its own `lod`. On
 | `<shine>` | lod | A highlight on the cover. Needs a cover. |
 | `<marks>` | kind (`radial`, `side`, `centre`, `whorl`), lod | Strand lines: `radial` from the edge all round toward the crown, `side` a side parting, `centre` a centre parting over the crown, `whorl` a spiral at the back of the crown. Needs a cover. |
 | `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), lod | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. Masses that touch are drawn as one shape. `blend="true"` (default false) is for a mass that runs into the hair on the skull: no rim is drawn where it lies over the head. |
-| `<fall>` | length (metres, required), lod; two or more `<key at width depth>` children | Hair down the back: a sheet from the back of the skull to `length` below the top of the neck, lying on whatever the back wears. A key is its half-width and half-depth in metres at `at`, from 0 at the skull to 1 at its end, in ascending order. One a style at most. |
+| `<fall>` | length (metres, required), lod; two or more `<key at width depth>` children | Hair down the back: a sheet from the back of the skull to `length` below the head joint (the top of the neck bone), lying on whatever the back wears. A key is its half-width and half-depth in metres at `at`, from 0 at the skull to 1 at its end, in ascending order. One a style at most. |
 
 A helmet hides the cover and every mass above its edge; a fall shows below it.
 
@@ -569,7 +569,7 @@ Required, once. A new colonist whose style allows a beard has one `chance` of th
 | chance | number | share | - | 0 to 1 | yes | The share of new colonists with a beard, among styles that allow one. |
 | fullShare | number | share | - | 0 to 1 | yes | The share of beards that are full. |
 
-Children: one `<stubble>` and one `<full>`, both required. Each is a band painted across the jaw, and may hold `<mass>` elements as a style does, which hang under the chin and are drawn behind the head.
+Children: one `<stubble>` and one `<full>`, both required. Each is a band painted across the jaw, and may hold `<mass>` elements as a style does, which hang under the chin and are drawn behind the head. A beard's `<mass>` takes no `blend`.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -669,7 +669,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'weight' is 0 or more`, `%s: a <cover>'s 'skinTint' is a share of the hair's colour, 0 to 1` | A style's weight or tint out of range. |
 | `%s: a <marks> 'kind' is radial, side, centre, or whorl (%s)` | An unknown kind of marks. |
 | `%s: a <fall> has two or more <key>s of ascending 'at', the first at 0 and the last at 1`, `%s: a <fall>'s 'length' and its keys' 'width' and 'depth' are above 0` | A fall with too few keys, keys out of order, or no size. |
-| `<Hair> has 255 <style>s at most` | Too many styles. |
+| `<Hair> has a <style> whose 'weight' is above 0, or nobody could be rolled one` | Every style's weight is 0. |
+| `%s: a beard's <mass> takes no 'blend'` | `blend` on a mass of a beard. |
 | `<Hair> has a <beards>`, `<beards> has a <%s>`, `<beards>: 'chance' and 'fullShare' are shares, 0 to 1` | The beards, or one of the two, missing; or a share out of range. |
 | `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
