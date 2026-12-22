@@ -1351,6 +1351,30 @@ TEST_F(WallVsExisting, AWallTooCloseToAFreeEndSaysSo) {
 	EXPECT_EQ(std::string(validationReason(ValidationCode::WallEndTooClose)), "too close to the wall's end");
 }
 
+// A wall landing where a partition already meets a long one, 0.15 m from its free end, and leaning over that end: what ran
+// out is the end past the join. With the partition and the rest of the long wall gone, that end is a short wall by itself.
+TEST_F(WallVsExisting, AWallLeaningOverTheEndPastAnExistingJoinSaysSo) {
+	ConstructionWorld		world;
+	const FoundationId		host = hostFoundation(world);
+	const geometry::Vec2i64 join{7850, 6000};
+	ASSERT_TRUE(world.commitSegment(construction::test::at({2000, 6000}), construction::test::at({8000, 6000}), "Wood", "Standard", host, world.version()).ok());
+	ASSERT_EQ(validateSpan(world, join, {7850, 9000}, host).code, ValidationCode::Ok);
+	ASSERT_TRUE(world.commitSegment(construction::test::at(join), construction::test::at({7850, 9000}), "Wood", "Standard", host, world.version()).ok());
+	EXPECT_EQ(validateSpan(world, join, {9971, 3879}, host).code, ValidationCode::WallEndTooClose);
+
+	std::vector<SegmentId> others;
+	for (const WallSegment& wall : world.segments()) {
+		if (world.getVertex(wall.v0)->point != construction::test::at({8000, 6000}) && world.getVertex(wall.v1)->point != construction::test::at({8000, 6000})) {
+			others.push_back(wall.id);
+		}
+	}
+	ASSERT_EQ(others.size(), 2U);
+	for (const SegmentId wall : others) {
+		world.removeSegment(wall);
+	}
+	EXPECT_EQ(validateSpan(world, join, {9971, 3879}, host).code, ValidationCode::WallTooShortToJoin);
+}
+
 // The point check runs before the span's, and a door near the join is refused by it: the reason is still the joins'.
 TEST_F(WallVsExisting, NoRoomForTheJoinsIsNotBlamedOnADoorNearThem) {
 	ConstructionWorld  world;

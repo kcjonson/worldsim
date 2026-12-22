@@ -244,8 +244,8 @@ namespace construction {
 			return JoinRoom::Enough;
 		}
 
-		const auto joined = [&walls](std::size_t piece, const geometry::Vec2i64& end) {
-			for (std::size_t other = 0; other < walls.size(); ++other) {
+		const auto joined = [&walls](std::size_t piece, const geometry::Vec2i64& end, std::size_t firstOther = 0) {
+			for (std::size_t other = firstOther; other < walls.size(); ++other) {
 				if (other != piece && (walls[other].a == end || walls[other].b == end)) {
 					return true;
 				}
@@ -255,7 +255,10 @@ namespace construction {
 		JoinRoom room = JoinRoom::WallTooShort;
 		for (const std::size_t piece : bands.segmentsWithoutBand) {
 			const bool betweenJoins = joined(piece, walls[piece].a) && joined(piece, walls[piece].b);
-			if (pieces[piece] == Piece::WholeWall || (pieces[piece] == Piece::OfALongerWall && !betweenJoins)) {
+			// The rest of its wall can be gone: with no standing wall on it, what is left is a whole wall.
+			const bool leftAlone = pieces[piece] == Piece::OfALongerWall && !joined(piece, walls[piece].a, newPieces.size()) &&
+								   !joined(piece, walls[piece].b, newPieces.size());
+			if (pieces[piece] == Piece::WholeWall || leftAlone) {
 				return JoinRoom::WallTooShort;
 			}
 			if (betweenJoins) {
