@@ -699,7 +699,7 @@ namespace queries {
 				stamp = combined(stamp, goal.goalId);
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
-				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
+				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority.value_or(0xFFU));
 				if (goal.marked.has_value()) {
 					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
 					stamp = combined(
@@ -880,7 +880,11 @@ namespace queries {
 			}
 			if (factIndex == fact::kBelowDestination) {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
-				return container != nullptr && request.goal != nullptr && container->priority < request.goal->destinationPriority ? 1.0F : 0.0F;
+				// Goods in storage are for use, so anything that is no storage container takes from one of any priority.
+				return container != nullptr && request.goal != nullptr &&
+							   (!request.goal->destinationPriority.has_value() || container->priority < *request.goal->destinationPriority)
+						   ? 1.0F
+						   : 0.0F;
 			}
 			if (factIndex == fact::kMoodSource) {
 				return moodSource(candidate);

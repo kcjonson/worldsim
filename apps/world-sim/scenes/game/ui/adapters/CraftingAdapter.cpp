@@ -3,11 +3,14 @@
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/GoalTaskRegistry.h>
+#include <ecs/WorkServices.h>
 #include <ecs/components/Inventory.h>
-#include <ecs/components/Memory.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ColonyHarvest.h>
+#include <ecs/systems/ColonyStock.h>
 
 #include <algorithm>
 #include <sstream>
@@ -15,134 +18,72 @@
 
 namespace world_sim {
 
-namespace {
+ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station) {
+	const auto&			registry = assets::AssetRegistry::Get();
+	ecs::ColonyHarvest	harvest = ecs::collectColonyHarvest(world, registry);
+	ObtainableMaterials materials{.obtainable = std::move(harvest.cuttable), .staged = {}, .missingTool = std::move(harvest.missingTool)};
+	materials.obtainable.merge(ecs::collectColonyStock(world, registry));
 
-	bool holdsColonyStock(const ecs::World& world, ecs::EntityID holder) {
-		return ecs::isColonyMember(world, holder) || world.hasComponent<ecs::StorageConfiguration>(holder) ||
-			   world.hasComponent<ecs::WorkQueue>(holder);
-	}
-
-} // namespace
-
-std::unordered_set<uint32_t> collectLooseSources(ecs::World& world) {
-	std::unordered_set<uint32_t> loose;
-	for (auto [colonist, memory, member] : ecs::colonyMemories(world)) {
-		const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
-		loose.insert(carryables.begin(), carryables.end());
-	}
-	return loose;
-}
-
-std::unordered_set<uint32_t> collectInventorySources(
-	ecs::World& world, const std::function<bool(ecs::EntityID, const ecs::Inventory&)>& accept
-) {
-	auto&						 registry = assets::AssetRegistry::Get();
-	std::unordered_set<uint32_t> obtainable;
-
-	// Already-held stock: items in any inventory (storage or colonist backpack), plus items
-	// actively held in hand (unless the hands carry a packaged entity, which is furniture in
-	// transit, not a raw material). An inventory only contributes when `accept` admits it.
-	for (auto [entity, inventory] : world.view<ecs::Inventory>()) {
-		if (!accept(entity, inventory)) {
-			continue;
-		}
+	const auto*	   craft = ecs::GoalTaskRegistry::Get().getGoalByDestination(station);
+	const uint64_t root = craft != nullptr ? craft->id : 0U;
+	for (auto [colonist, member, task, inventory] : world.view<ecs::ColonyMember, ecs::Task, ecs::Inventory>()) {
+		const auto note = [&](const ecs::ItemStack& stack) {
+			const uint32_t item = registry.getDefNameId(stack.defName);
+			if (item != 0 && ecs::carriedToward(task, inventory, registry, root, item) > 0) {
+				materials.obtainable.insert(item);
+			}
+		};
 		for (const auto& stack : inventory.items) {
-			if (stack.quantity == 0) {
-				continue;
-			}
-			const uint32_t id = registry.getDefNameId(stack.defName);
-			if (id != 0) {
-				obtainable.insert(id);
-			}
+			note(stack);
 		}
+		// Hands on a packaged thing hold furniture on its way, not a material.
 		if (!inventory.carryingPackagedEntity.has_value()) {
 			for (const ecs::ItemStack* hand : {inventory.getLeftHand(), inventory.getRightHand()}) {
-				if (hand != nullptr && hand->quantity > 0) {
-					const uint32_t id = registry.getDefNameId(hand->defName);
-					if (id != 0) {
-						obtainable.insert(id);
-					}
+				if (hand != nullptr) {
+					note(*hand);
 				}
 			}
 		}
 	}
-
-	return obtainable;
-}
-
-ObtainableMaterials collectObtainableMaterials(ecs::World& world) {
-	ecs::ColonyHarvest	harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
-	ObtainableMaterials materials{.obtainable = std::move(harvest.cuttable), .missingTool = std::move(harvest.missingTool)};
-	materials.obtainable.merge(collectLooseSources(world));
-	materials.obtainable.merge(
-		collectInventorySources(world, [&](ecs::EntityID holder, const ecs::Inventory&) { return holdsColonyStock(world, holder); })
-	);
+	if (const auto* store = world.getComponent<ecs::Inventory>(station); store != nullptr) {
+		for (const auto& stack : store->items) {
+			materials.staged[registry.getDefNameId(stack.defName)] += stack.quantity;
+		}
+	}
 	std::erase_if(materials.missingTool, [&](const auto& entry) { return materials.obtainable.contains(entry.first); });
 	return materials;
 }
 
 bool isHaulSourceKnown(
-	ecs::World& world, const std::unordered_set<uint32_t>& looseSources, ecs::ColonyStorageKnowledge& storageKnowledge,
+	const ecs::World& world, const std::unordered_set<uint32_t>& looseSources, std::span<const queries::KnownStorageContainer> stores,
 	ecs::EntityID destinationContainer, const std::string& itemDefName
 ) {
-	auto&		   registry = assets::AssetRegistry::Get();
+	const auto&	   registry = assets::AssetRegistry::Get();
 	const uint32_t itemId = registry.getDefNameId(itemDefName);
+	const auto*	   itemDef = registry.getDefinition(itemDefName);
+	const auto*	   destination = world.getComponent<ecs::StorageConfiguration>(destinationContainer);
 	if (itemId == 0) {
 		return false;
 	}
-
-	// A loose pile satisfies the pull straight from Memory.
 	if (looseSources.contains(itemId)) {
 		return true;
 	}
-
-	// Otherwise the engine pull only sources from a STRICTLY-lower-priority storage container the colony KNOWS.
-	// Mirror the pull's source gate exactly: same item, strict-< getPriorityFor on the
-	// item's category, ColonyStorageKnowledge. getPriorityFor falls back to Low for an
-	// unconfigured storage container, so an unknown-priority storage container holding the item is a valid lower source.
-	const auto* itemDef = registry.getDefinition(itemDefName);
-	if (itemDef == nullptr) {
+	if (itemDef == nullptr || destination == nullptr) {
 		return false;
 	}
-	const assets::ItemCategory category = itemDef->category;
-
-	const auto* destConfig = world.getComponent<ecs::StorageConfiguration>(destinationContainer);
-	if (destConfig == nullptr) {
-		return false;
-	}
-	const ecs::StoragePriority destPriority = destConfig->getPriorityFor(itemDefName, category);
-
-	const auto known = collectInventorySources(
-		world,
-		[&](ecs::EntityID source, const ecs::Inventory& inv) {
-			if (source == destinationContainer) {
-				return false;
-			}
-			if (inv.getQuantity(itemDefName) == 0) {
-				return false;
-			}
-			const auto* srcConfig = world.getComponent<ecs::StorageConfiguration>(source);
-			if (srcConfig == nullptr) {
-				return false;
-			}
-			const ecs::StoragePriority srcPriority = srcConfig->getPriorityFor(itemDefName, category);
-			if (!(static_cast<uint8_t>(srcPriority) < static_cast<uint8_t>(destPriority))) {
-				return false;
-			}
-			// Mirror the engine's drainable gate: a storage container pinned exactly at its configured
-			// minimum has nothing to give, so it must not show as a valid source.
-			if (inv.getQuantity(itemDefName) <= srcConfig->getMinAmountFor(itemDefName, category)) {
-				return false;
-			}
-			return storageKnowledge.knows(world, registry, source);
-		}
-	);
-	return known.count(itemId) > 0;
+	const auto priority = static_cast<uint8_t>(destination->getPriorityFor(itemDefName, itemDef->category));
+	return std::ranges::any_of(stores, [&](const queries::KnownStorageContainer& stored) {
+		return stored.item == itemId && stored.storageContainer != destinationContainer && stored.priority < priority;
+	});
 }
 
-bool isMaterialObtainable(const ObtainableMaterials& materials, const std::string& itemDefName) {
+bool isMaterialObtainable(const ObtainableMaterials& materials, const std::string& itemDefName, uint32_t count) {
 	const uint32_t id = assets::AssetRegistry::Get().getDefNameId(itemDefName);
-	return id != 0 && materials.obtainable.count(id) > 0;
+	if (id == 0) {
+		return false;
+	}
+	const auto staged = materials.staged.find(id);
+	return materials.obtainable.contains(id) || (staged != materials.staged.end() && staged->second >= count);
 }
 
 const std::string& missingToolFor(const ObtainableMaterials& materials, const std::string& itemDefName) {
@@ -154,7 +95,7 @@ const std::string& missingToolFor(const ObtainableMaterials& materials, const st
 std::vector<UnobtainableItem> unobtainableInputs(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) {
 	std::vector<UnobtainableItem> missing;
 	for (const auto& input : recipe.inputs) {
-		if (!isMaterialObtainable(materials, input.defName)) {
+		if (!isMaterialObtainable(materials, input.defName, input.count)) {
 			missing.push_back({.defName = input.defName, .missingTool = missingToolFor(materials, input.defName)});
 		}
 	}
@@ -245,7 +186,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 	if (const auto* currentJob = workQueue->getNextJob(); currentJob != nullptr) {
 		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(currentJob->recipeDefName);
 		if (recipe != nullptr) {
-			const auto				 missing = unobtainableInputs(collectObtainableMaterials(world), *recipe);
+			const auto				 missing = unobtainableInputs(collectObtainableMaterials(world, entityId), *recipe);
 			std::vector<std::string> unknown;
 			std::vector<std::string> needingTool;
 			for (const auto& input : missing) {

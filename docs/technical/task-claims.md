@@ -116,7 +116,7 @@ A colonist deciding about a target applies, in order:
 
 1. Discovery: the target is in its own Memory ([Memory](../design/game-systems/colonists/memory.md)).
    A colonist never targets something it has not seen. The one exception is storage the colony
-   has placed, as a source for storage-to-storage transfer and as food for a hungry colonist: it is common
+   has placed, as a source for storage-to-storage transfer, for a craft's materials, and as food for a hungry colonist: it is common
    colony knowledge, gated by `ColonyStorageKnowledge` (any colonist remembers the storage container), and any
    colonist may use it. Storage containers are things the colony built, and transfer, driven by the item's
    priority in each storage container, should run reliably rather than wait for a colonist who personally saw the
@@ -219,7 +219,7 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 Built, each by a chain that runs:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
-- Source quantity on loose piles and on storage containers drained by storage-to-storage pulls.
+- Source quantity on loose piles and on storage containers drained by storage-to-storage pulls or by a craft's fetch.
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
 - The craft station slot, from the craft's selection, held while its chain (`craft_at_station`) lives.

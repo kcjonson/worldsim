@@ -204,7 +204,7 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
 			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U) << "another reason, another toast";
 			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Wood: Axe");
-			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kWood, 1)) << "crafting says the same";
 
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::None);
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty()) << "one toast for one reason";
@@ -213,7 +213,7 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
-			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world), kWood)) << "crafting says the same";
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kWood, 1)) << "crafting says the same";
 		}
 
 		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.

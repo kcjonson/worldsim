@@ -7,6 +7,7 @@
 
 #include "ActionSystem.h"
 #include "ChainClaims.h"
+#include "ColonyStock.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
@@ -513,8 +514,8 @@ namespace ecs {
 		};
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
 		const auto* itemDef = registry.getDefinitionById(item);
-		if (config != nullptr && itemDef != nullptr) {
-			query.destinationPriority = static_cast<uint8_t>(config->getPriorityFor(itemDef->defName, itemDef->category));
+		if (config != nullptr) {
+			query.destinationPriority = itemDef != nullptr ? static_cast<uint8_t>(config->getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0};
 		}
 		return query;
 	}
@@ -606,14 +607,12 @@ namespace ecs {
 			uint64_t   mixed = knownStamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
 			for (const queries::KnownStorageContainer& container : known) {
-				const auto*	   config = world->getComponent<StorageConfiguration>(container.storageContainer);
-				const auto*	   itemDef = m_registry.getDefinitionById(container.item);
-				const uint32_t minimum = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(itemDef->defName, itemDef->category) : 0U;
-				if (container.quantity <= minimum) {
+				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container);
+				if (spare == 0) {
 					continue;
 				}
 				storageAboveMinimum.push_back(container);
-				storageAboveMinimum.back().quantity = container.quantity - minimum;
+				storageAboveMinimum.back().quantity = spare;
 				mix(static_cast<uint64_t>(container.storageContainer));
 				mix((uint64_t{container.item} << 32) | storageAboveMinimum.back().quantity);
 			}
@@ -752,8 +751,9 @@ namespace ecs {
 									});
 			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
 			const bool cuts = takes && worksOnHarvestables(entries, acting->action);
-			// A withdraw from a storage container is no leg of a gathering: a pull neither tops a trip up nor holds a cut back.
-			// A source query reading storage containers beside piles may pick either, so it makes no leg either.
+			// A withdraw from a storage container is a leg toward a craft alone (gathersStored): a pull between storage
+			// containers neither tops a trip up nor holds a cut back. A source query reading storage containers beside piles
+			// may pick either, so it is one too.
 			const bool withdraws = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
 									   return row.source == assets::CandidateSource::StorageContainer;
 								   });
@@ -765,7 +765,8 @@ namespace ecs {
 					  : takes && !withdraws ? std::optional(GatheringLeg::Pile)
 												: std::nullopt;
 			}
-			gathersAny = gathersAny || leg.has_value();
+			const bool gathersStored = work.gathers && takes && !cuts && withdraws;
+			gathersAny = gathersAny || leg.has_value() || gathersStored;
 			// Each status's text falls back as WorkChains::Texts says, a `<text>` row's over the entry's.
 			const auto given = [](const std::string& text, WorkChains::Text otherwise) {
 				return text.empty() ? otherwise : WorkChains::Text{text.c_str(), true};
@@ -809,6 +810,7 @@ namespace ecs {
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
+				.gathersStored = gathersStored,
 				.withdraws = withdraws,
 				.texts = texts,
 				.categories = categories,
@@ -1352,8 +1354,14 @@ namespace ecs {
 
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() &&
-			   work.index < workChains.size() && workChains[work.index].gatheringLeg.has_value();
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+			   gatheringLegToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId)).has_value();
+	}
+
+	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
+		const WorkChains& resolved = workChains[workIndex];
+		return resolved.gathersStored && root != nullptr && root->type == GoalType::Craft ? std::optional(GatheringLeg::Pile)
+																						  : resolved.gatheringLeg;
 	}
 
 	bool AIDecisionSystem::onWorkDelivery(const Task& task) const {
@@ -1672,9 +1680,9 @@ namespace ecs {
 		offer.ages = work.ages;
 		// A mark a region holds ranks as the region's own work, the player's too: no mark bonus.
 		offer.marked = earnsMarkBonus(goal);
-		offer.gatheringLeg = resolved.gatheringLeg;
-		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
-		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;
+		offer.gatheringLeg = gatheringLegToward(workIndex, &root);
+		const bool cuts = offer.gatheringLeg == GatheringLeg::Cut;
+		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
 		// carries, or one with no spot, is no work of his. By design this holds for any work goal whose destination is a
@@ -1791,8 +1799,9 @@ namespace ecs {
 			return;
 		}
 		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
-		// pile of the item (a carryable item, something of it remembered as carryable); knowing none, it leaves no row.
-		if (picksUp && carryRoom == 0) {
+		// pile of the item (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
+		// withdraw's sources are few, so it asks them and is sized to no room after (sizeWorkOption).
+		if (picksUp && !resolved.withdraws && carryRoom == 0) {
 			const auto knowsPile = [&] {
 				if (!m_registry.hasCapability(item, assets::CapabilityType::Carryable)) {
 					return false;
