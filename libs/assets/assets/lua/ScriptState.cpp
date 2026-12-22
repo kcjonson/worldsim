@@ -39,12 +39,12 @@ namespace assets {
 		// The longest list a run's memory holds, at the 16 bytes Lua takes for an entry.
 		constexpr size_t kLongestList = ScriptState::kRunBytes / 16;
 
-		// More than any binding holds at once: a table it reads, that table's iterator, and what they hold, three deep.
+		// The most a binding takes at once is 14, in addUseArea.
 		constexpr size_t kFreeReferences = 64;
 
-		// Puts slots on the registry's list of free ones, which luaL_ref takes from before it grows the registry. sol2's
-		// references and table iterators are noexcept, and on Windows a Lua error that leaves noexcept code can end the
-		// process, so taking one must not need memory a run may not have.
+		// Leaves free slots in the registry, so taking a reference in a run needs no memory. sol2 takes them in noexcept
+		// code, and on Windows a memory error that leaves such code can end the process. It covers references only: sol2's
+		// push_type_panic_string is noexcept too and makes a string, which is safe only while it isn't inlined.
 		void reserveReferences(lua_State* state) {
 			std::array<int, kFreeReferences> references{};
 			for (int& reference : references) {
