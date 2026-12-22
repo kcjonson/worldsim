@@ -261,7 +261,7 @@ A room reads as indoors at a glance, overlay on or off. One flat, hard-edged dar
 
 Every closed room is shaded, doors and windows included; a closed room is exactly what room detection calls a room. Roofs add the open-air distinction: a walled space with no roof is open-air ([Roofs](./roofs.md)).
 
-The shade is the same whether the room is in a colonist's sight or not; it knows nothing of player visibility. The out-of-sight darkening draws over it as over any other ground, so a room out of sight reads darker than the out-of-sight open ground beside it by the same small step, and unexplored ground stays hidden, room or not.
+The shade is the same whether the room is in a colonist's sight or not; it knows nothing of player visibility. The out-of-sight darkening draws over it as over any other ground, so a room out of sight reads darker than the out-of-sight open ground beside it by the same small step, and unexplored ground stays hidden, room or not. Night changes nothing about it either: the shade lies over the night's darkening, so a room is darker than the ground outside it by the same step at every hour.
 
 The shade appears the moment the closing wall segment completes, with the "Room formed" notification, and goes the moment the loop breaks. It does not wait for the formation pulse: the pulse is a notification, the shade is the room's light.
 

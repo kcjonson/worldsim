@@ -1,7 +1,7 @@
 # Scenario 16: Rooms inside rooms
 
 **Status:** draft  
-**Last verified:** 2026-12-13: every step, in full, at these points on main. Before that, steps 1 to 6 on 2026-11-20 at 960fb407 and steps 7 to 15 on 2026-11-20 at 5a44ce85
+**Last verified:** 2026-12-22, steps 1 to 6, the areas from `what=rooms` and the panels. 2026-12-13: every step, in full, at these points on main. Before that, steps 1 to 6 on 2026-11-20 at 960fb407 and steps 7 to 15 on 2026-11-20 at 5a44ce85
 
 A closed wall loop standing free inside another is its own room. Each keeps its own name, floor
 tint, outline, label, and click target, whichever loop was built first. It also covers the builder of a
@@ -22,8 +22,8 @@ foundation clears, so stand the loops on a built foundation, 20 x 7 m
 (`/api/dev/foundation?pts=-48,-22;-28,-22;-28,-15;-48,-15&material=Wood&built=1`, no colonist needed), then wait
 two seconds, since a loop stamped the instant it is built is refused. Its inside has room for 5 x 5 m
 twice, 10 m or more apart: the first spot's corner is `X0,Y0` = -46,-21 and the second's `X1,Y1` = -34,-21.
-Frame the spot with `/api/control?action=camera&x=<X0+2.5>&y=<Y0+2.5>&zoom=3`. No state view lists
-rooms; everything is read off the toasts, the overlay, and the room panel.
+Frame the spot with `/api/control?action=camera&x=<X0+2.5>&y=<Y0+2.5>&zoom=3`. `/api/state?what=rooms`
+lists the rooms with their areas; the look is read off the toasts, the overlay, and the room panel.
 
 ---
 
