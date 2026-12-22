@@ -131,19 +131,19 @@ namespace {
 		return r.id;
 	}
 
-	// A 4x3 m room of built walls; the south wall hosts an opening at t=0.5 when
-	// requested. Returns the south wall's segment id so callers can mutate it later.
+	// A 4x3 m room of built walls; the north wall hosts an opening at t=0.5 when
+	// requested. Returns the north wall's segment id so callers can mutate it later.
 	SegmentId buildRoom(ConstructionWorld& cw, bool withOpening, bool pathableOpening) {
-		SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
+		SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
 		buildWall(cw, {4000, 0}, {4000, 3000});
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		if (withOpening) {
-			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
+			OpeningId op = cw.addOpening(north, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
 			EXPECT_NE(op, kInvalidOpening);
 			EXPECT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 		}
-		return south;
+		return north;
 	}
 
 	// Ground the nav mesh holds clear: on it, and neither water nor an obstacle in it (what isValidPosition
@@ -217,7 +217,7 @@ namespace {
 		expectMeshValid(sys);
 	}
 
-	// Standard query endpoints: just outside the south wall, and room center.
+	// Standard query endpoints: just outside the north wall, and room center.
 	const glm::vec2 kOutside{2.0F, -1.0F};
 	const glm::vec2 kInside{2.0F, 1.5F};
 	constexpr float kAgentRadius = 0.3F; // 0.3 m radius fits the 0.9 m door
@@ -473,7 +473,7 @@ TEST_F(NavigationSystemTest, NoOpeningBlocksPath) {
 }
 
 // Open ground routes; a closed room built over the goal blocks it on the next tick; a door
-// cut in the south wall opens it again on the tick after that.
+// cut in the north wall opens it again on the tick after that.
 TEST_F(NavigationSystemTest, WallBuiltBlocksAndDoorOpens) {
 	ConstructionWorld cw;
 
@@ -485,11 +485,11 @@ TEST_F(NavigationSystemTest, WallBuiltBlocksAndDoorOpens) {
 	settle(sys);
 	ASSERT_TRUE(routeBetween(sys, kOutside, kInside).has_value()) << "open ground routes";
 
-	const SegmentId south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	const SegmentId north = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
 	step(world, sys);
 	EXPECT_FALSE(routeBetween(sys, kOutside, kInside).has_value()) << "the walls block in the tick they are seen";
 
-	const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
+	const OpeningId op = cw.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	step(world, sys);
@@ -524,7 +524,7 @@ TEST_F(NavigationSystemTest, RebuildSealsRoomWhenDoorRemoved) {
 
 namespace {
 	// Where a route crosses the line y = 0, by x.
-	std::vector<float> crossingsOfSouthWall(const std::vector<glm::vec2>& route) {
+	std::vector<float> crossingsOfNorthWall(const std::vector<glm::vec2>& route) {
 		std::vector<float> crossings;
 		for (std::size_t i = 1; i < route.size(); ++i) {
 			const glm::vec2 from = route[i - 1];
@@ -541,9 +541,9 @@ namespace {
 // between it and the corner, which stays wall in the mesh as the corner does.
 TEST_F(NavigationSystemTest, DoorBesideCornerRoutesThroughDoorNotFlanks) {
 	ConstructionWorld cw;
-	const SegmentId south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
-	// The gap spans 0.35 to 1.25 m along the south wall, 0.25 m past the corner's 0.1 m trim.
-	const OpeningId op = cw.addOpening(south, 0.2F, "Door", "Wood", "Regular");
+	const SegmentId north = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	// The gap spans 0.35 to 1.25 m along the north wall, 0.25 m past the corner's 0.1 m trim.
+	const OpeningId op = cw.addOpening(north, 0.2F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 
@@ -560,7 +560,7 @@ TEST_F(NavigationSystemTest, DoorBesideCornerRoutesThroughDoorNotFlanks) {
 		ASSERT_TRUE(route.has_value());
 		std::vector<glm::vec2> walked{from};
 		walked.insert(walked.end(), route->begin(), route->end());
-		const std::vector<float> crossings = crossingsOfSouthWall(walked);
+		const std::vector<float> crossings = crossingsOfNorthWall(walked);
 		ASSERT_EQ(crossings.size(), 1u);
 		EXPECT_GE(crossings.front(), 0.35F + kAgentRadius - 0.01F);
 		EXPECT_LE(crossings.front(), 1.25F - kAgentRadius + 0.01F);
@@ -713,14 +713,14 @@ TEST_F(NavigationSystemTest, JunctionTakesItsRebuiltWalls) {
 	EXPECT_FALSE(routeBetween(sys, outside, inside, {&after, &noOpenings}).has_value()) << "the T still lists the old south walls";
 }
 
-// A room's south wall is two walls with a plug between them. Demolishing the plug leaves a 0.3 m
+// A room's north wall is two walls with a plug between them. Demolishing the plug leaves a 0.3 m
 // gap between the two walls' ends, wide enough for a 0.1 m disc and not for a colonist's 0.3 m one,
 // in truth and to a memory that holds every wall; a memory that holds none routes him through.
 TEST_F(NavigationSystemTest, WallGapNarrowerThanAColonistIsRefused) {
 	ConstructionWorld cw;
-	const SegmentId	  westSouth = buildWall(cw, {0, 0}, {1850, 0});
+	const SegmentId	  westNorth = buildWall(cw, {0, 0}, {1850, 0});
 	const SegmentId	  plug		= buildWall(cw, {1850, 0}, {2150, 0});
-	const SegmentId	  eastSouth = buildWall(cw, {2150, 0}, {4000, 0});
+	const SegmentId	  eastNorth = buildWall(cw, {2150, 0}, {4000, 0});
 	buildWall(cw, {4000, 0}, {4000, 3000});
 	buildWall(cw, {4000, 3000}, {0, 3000});
 	buildWall(cw, {0, 3000}, {0, 0});
@@ -742,7 +742,7 @@ TEST_F(NavigationSystemTest, WallGapNarrowerThanAColonistIsRefused) {
 	for (const std::uint64_t id : allSegmentIds(cw)) {
 		knowsEvery.rememberSegment(id);
 	}
-	ASSERT_TRUE(knowsEvery.knowsSegment(westSouth) && knowsEvery.knowsSegment(eastSouth));
+	ASSERT_TRUE(knowsEvery.knowsSegment(westNorth) && knowsEvery.knowsSegment(eastNorth));
 	EXPECT_FALSE(routeBetween(sys, kOutside, kInside, {&knowsEvery.knownSegments, &knowsEvery.knownOpenings}).has_value());
 	const Memory knowsNeither;
 	EXPECT_TRUE(routeBetween(sys, kOutside, kInside, {&knowsNeither.knownSegments, &knowsNeither.knownOpenings}).has_value());
@@ -752,7 +752,7 @@ TEST_F(NavigationSystemTest, WallGapNarrowerThanAColonistIsRefused) {
 // there.
 TEST_F(NavigationSystemTest, GenerationBumpsOnPatch) {
 	ConstructionWorld cw;
-	SegmentId		  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	SegmentId		  north = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
 
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
@@ -766,7 +766,7 @@ TEST_F(NavigationSystemTest, GenerationBumpsOnPatch) {
 	const std::uint64_t afterFirst = sys.generation();
 	EXPECT_GT(afterFirst, 0u);
 
-	OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
+	OpeningId op = cw.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	step(world, sys);
@@ -3263,9 +3263,9 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 	const std::array<std::pair<std::int32_t, std::int32_t>, 4> steps{{{0, 0}, {-1, -1}, {0, -1}, {-1, 0}}};
 	for (std::size_t index = 0; index < steps.size(); ++index) {
 		constexpr float kSide = static_cast<float>(world::kChunkSize);
-		const auto [east, north] = steps[index];
-		round[index] = world::WorldGrid::active().neighbor(kLanding.chunk(), east, north).value();
-		chunks->update(kLanding + glm::vec2((static_cast<float>(east) + 0.5F) * kSide, (static_cast<float>(north) + 0.5F) * kSide));
+		const auto [east, south] = steps[index];
+		round[index] = world::WorldGrid::active().neighbor(kLanding.chunk(), east, south).value();
+		chunks->update(kLanding + glm::vec2((static_cast<float>(east) + 0.5F) * kSide, (static_cast<float>(south) + 0.5F) * kSide));
 	}
 	chunks->finishPendingGeneration();
 	placeEveryChunk(*chunks);
@@ -3943,8 +3943,8 @@ TEST_F(NavigationSystemTest, MeshReadsMeetBlockedFacesAcrossTheSeam) {
 // point; floor the disc does not fit is stood beside where it does, on its side of every wall.
 TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ConstructionWorld cw;
-	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
-	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
+	const SegmentId	  north = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
+	ASSERT_NE(cw.addOpening(north, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const SegmentCommitResult heavy = cw.commitSegment(construction::test::at({0, -6000}), construction::test::at({4000, -6000}), "Wood", "Heavy", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(heavy.ok());
 	for (const SegmentId id : heavy.createdSegments) {
@@ -4011,7 +4011,7 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	const std::vector<glm::vec2> atCorner = standsFromLanding(sys.standPointsBeside(kLanding + inCorner, fromLanding(2.0F, 1.5F), kAgentRadius));
 	ASSERT_EQ(atCorner.size(), 1U);
 	EXPECT_GE(4.0F - 0.10F - atCorner[0].x, kAgentRadius) << "clear of the east wall";
-	EXPECT_GE(3.0F - 0.10F - atCorner[0].y, kAgentRadius) << "clear of the north wall";
+	EXPECT_GE(3.0F - 0.10F - atCorner[0].y, kAgentRadius) << "clear of the south wall";
 	EXPECT_LT(glm::distance(atCorner[0], inCorner), 2.0F * kAgentRadius) << "beside the target";
 
 	// Floor 5 cm past the heavy wall's free end: stood further out past its flat cap, not round on either face.
@@ -4023,7 +4023,7 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	EXPECT_TRUE(sys.discFitsAt(kLanding + atEnd[0], kAgentRadius));
 
 	// discFitsAt is the no-search form of asking whether nearestPathablePoint keeps a point: the same answer on a grid
-	// round the room's north-east corner and the heavy wall's free end.
+	// round the room's south-east corner and the heavy wall's free end.
 	for (const glm::vec2 centre : {glm::vec2{4.0F, 3.0F}, glm::vec2{4.0F, -6.0F}}) {
 		for (int i = -10; i <= 10; ++i) {
 			for (int j = -10; j <= 10; ++j) {
@@ -5971,7 +5971,7 @@ namespace {
 	const glm::vec2 kBarEast{112.0F, 64.0F};
 	const glm::vec2 kBarStart = gapPoint(35, 34);
 	const glm::vec2 kBarGoal  = gapPoint(35, 36);
-	// A 4 x 3 m room of built walls in the field's north-east, no opening; obstacles kept clear of it.
+	// A 4 x 3 m room of built walls in the field's south-east, no opening; obstacles kept clear of it.
 	const glm::vec2				 kRoomLo{96.0F, 96.0F};
 	const glm::vec2				 kRoomHi{100.0F, 99.0F};
 	const std::vector<glm::vec2> kInRoom{{97.0F, 97.5F}, {99.0F, 97.5F}};
@@ -5998,7 +5998,7 @@ namespace {
 		World								world;
 		TimeSystem&							clock;
 		NavigationSystem&					sys;
-		SegmentId							roomSouth = 0;
+		SegmentId							roomNorth = 0;
 
 		RouteField()
 			: clock(world.registerSystem<TimeSystem>(testPlanetClock()))
@@ -6019,7 +6019,7 @@ namespace {
 			}
 			placeObstacles(executor, kFieldObstacle, obstacles);
 			buildWall(cw, mm(kBarWest), mm(kBarEast));
-			roomSouth = buildWall(cw, mm(kRoomLo), mm({kRoomHi.x, kRoomLo.y}));
+			roomNorth = buildWall(cw, mm(kRoomLo), mm({kRoomHi.x, kRoomLo.y}));
 			buildWall(cw, mm({kRoomHi.x, kRoomLo.y}), mm(kRoomHi));
 			buildWall(cw, mm(kRoomHi), mm({kRoomLo.x, kRoomHi.y}));
 			buildWall(cw, mm({kRoomLo.x, kRoomHi.y}), mm(kRoomLo));
@@ -6393,7 +6393,7 @@ TEST_F(NavigationSystemTest, DoorAddedWhileARouteRunsIsSeen) {
 	NavigationSystem&	   sys	  = field.sys;
 	const nav::RouteTicket ticket = test::requestRouteMeters(sys, gapPoint(2, 2), kInRoom, kAgentRadius);
 	field.tick();
-	const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
+	const OpeningId door = field.cw.addOpening(field.roomNorth, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(field.cw.setOpeningState(door, FoundationState::Built));
 	int								 ticks	= 1;
@@ -6544,19 +6544,19 @@ TEST_F(NavigationSystemTest, GoalInQueuedLimitAwaitsMesh) {
 	settle(sys);
 
 	const glm::vec2 east{kColonistRange, 0.0F};
-	const glm::vec2 north{0.0F, kColonistRange};
+	const glm::vec2 south{0.0F, kColonistRange};
 	meshDisc(world, east, kColonistRange);
-	meshDisc(world, north, kColonistRange);
+	meshDisc(world, south, kColonistRange);
 	const glm::vec2 eastGoal  = east + glm::vec2{kColonistRange * 0.75F, 0.0F};
-	const glm::vec2 northGoal = north + glm::vec2{0.0F, kColonistRange * 0.75F};
+	const glm::vec2 southGoal = south + glm::vec2{0.0F, kColonistRange * 0.75F};
 	const glm::vec2 nowhere{-2.0F * kColonistRange, -2.0F * kColonistRange};
-	for (const glm::vec2 p : {eastGoal, northGoal, nowhere}) {
+	for (const glm::vec2 p : {eastGoal, southGoal, nowhere}) {
 		ASSERT_FALSE(sys.inSimArea(kLanding + p)) << p.x << ", " << p.y;
 	}
 
 	sys.update(0.016F);
 	EXPECT_EQ(outcomeAtOnce(sys, home, eastGoal), nav::RouteOutcome::AwaitingMesh);
-	EXPECT_EQ(outcomeAtOnce(sys, home, northGoal), nav::RouteOutcome::AwaitingMesh);
+	EXPECT_EQ(outcomeAtOnce(sys, home, southGoal), nav::RouteOutcome::AwaitingMesh);
 	EXPECT_EQ(outcomeAtOnce(sys, eastGoal, home), nav::RouteOutcome::AwaitingMesh) << "a start in ground on its way";
 	EXPECT_EQ(outcomeAtOnce(sys, home, nowhere), nav::RouteOutcome::NoKnownWay) << "a goal in no limit";
 	EXPECT_EQ(outcomeAtOnce(sys, nowhere, home), nav::RouteOutcome::NoKnownWay) << "a start in no limit";
@@ -6564,7 +6564,7 @@ TEST_F(NavigationSystemTest, GoalInQueuedLimitAwaitsMesh) {
 
 	settle(sys);
 	EXPECT_TRUE(routeBetween(sys, home, eastGoal).has_value());
-	EXPECT_TRUE(routeBetween(sys, home, northGoal).has_value());
+	EXPECT_TRUE(routeBetween(sys, home, southGoal).has_value());
 	EXPECT_EQ(outcomeAtOnce(sys, home, nowhere), nav::RouteOutcome::NoKnownWay);
 }
 
@@ -6742,7 +6742,7 @@ namespace {
 					break;
 				case 2: buildWall(field.cw, mm({40.0F, 30.0F}), mm({40.0F, 34.0F})); break;
 				case 3: {
-					const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
+					const OpeningId door = field.cw.addOpening(field.roomNorth, 0.5F, "Door", "Wood", "Regular");
 					field.cw.setOpeningState(door, FoundationState::Built);
 					tickets.push_back(test::requestRouteMeters(sys, gapPoint(64, 64), std::array{gapPoint(3, 50), gapPoint(50, 3)}, kAgentRadius));
 					break;
@@ -7519,7 +7519,7 @@ namespace {
 	}
 
 	// Obstacles on the sides of a square 6 m across round `centre`, one a metre; `gapAt` leaves out the
-	// east side's obstacle that many metres north of the centre (none when it is outside -2..2).
+	// east side's obstacle that many metres south of the centre (none when it is outside -2..2).
 	std::vector<glm::vec2> obstacleSquare(glm::vec2 centre, int gapAt = 99) {
 		std::vector<glm::vec2> obstacles;
 		for (int k = -3; k <= 3; ++k) {
@@ -7642,13 +7642,13 @@ TEST_F(NavigationSystemTest, ConnectedIsTheSameLabelOnMeshedGround) {
 	meshAround(world, {100.0F, 256.0F}, 30.0F);
 	meshBand(world, {{100.0F, 240.0F}, {300.0F, 100.0F}});
 	settle(sys);
-	const glm::vec2 south{100.0F, 250.0F};
-	const glm::vec2 north{100.0F, 262.0F};
-	ASSERT_TRUE(sys.isValidPosition(kLanding + south));
+	const glm::vec2 north{100.0F, 250.0F};
+	const glm::vec2 south{100.0F, 262.0F};
 	ASSERT_TRUE(sys.isValidPosition(kLanding + north));
+	ASSERT_TRUE(sys.isValidPosition(kLanding + south));
 	ASSERT_FALSE(sys.isValidPosition(fromLanding(100.0F, 256.0F))) << "the river is in";
-	EXPECT_FALSE(sys.connected(kLanding + south, kLanding + north)) << "no meshed ground crosses the river";
-	EXPECT_TRUE(sys.connected(kLanding + south, fromLanding(300.0F, 100.0F)));
+	EXPECT_FALSE(sys.connected(kLanding + north, kLanding + south)) << "no meshed ground crosses the river";
+	EXPECT_TRUE(sys.connected(kLanding + north, fromLanding(300.0F, 100.0F)));
 }
 
 // A fordable creek is water a mover wades across and nothing is built on: it is in the mesh without
@@ -7660,13 +7660,13 @@ TEST_F(NavigationSystemTest, FordableCreekIsWalkableAndNotBuildable) {
 	WalkRig			rig(inCreek, creekAcrossChunks());
 	placeObstacles(rig.executor, "Test_NavFordObstacle", {underObstacle});
 	settle(rig.nav);
-	const glm::vec2 south{100.0F, 250.0F};
-	const glm::vec2 north{100.0F, 262.0F};
+	const glm::vec2 north{100.0F, 250.0F};
+	const glm::vec2 south{100.0F, 262.0F};
 
 	EXPECT_TRUE(rig.nav.isValidPosition(kLanding + inCreek)) << "a mover stands in the creek";
 	ASSERT_TRUE(onFordFace(rig.nav, inCreek)) << "the creek is a ford in the mesh";
-	EXPECT_TRUE(rig.nav.connected(kLanding + south, kLanding + north));
-	const std::optional<std::vector<glm::vec2>> route = routeBetween(rig.nav, south, north);
+	EXPECT_TRUE(rig.nav.connected(kLanding + north, kLanding + south));
+	const std::optional<std::vector<glm::vec2>> route = routeBetween(rig.nav, north, south);
 	ASSERT_TRUE(route.has_value());
 	float length = 0.0F;
 	for (std::size_t k = 1; k < route->size(); ++k) {
@@ -7680,7 +7680,7 @@ TEST_F(NavigationSystemTest, FordableCreekIsWalkableAndNotBuildable) {
 	EXPECT_FALSE(rig.nav.isAreaBuildableNow(test::pointsFromLanding(across)));
 	EXPECT_FALSE(rig.nav.isPointBuildableOnceCleared(kLanding + inCreek));
 	EXPECT_TRUE(rig.nav.isAreaBuildableOnceCleared(test::pointsFromLanding(beside)));
-	EXPECT_TRUE(rig.nav.isPointBuildableOnceCleared(kLanding + south));
+	EXPECT_TRUE(rig.nav.isPointBuildableOnceCleared(kLanding + north));
 
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + underObstacle)) << "the obstacle is in";
 	EXPECT_FALSE(rig.nav.isPointBuildableOnceCleared(kLanding + underObstacle)) << "a creek under a placed obstacle is still a creek";
@@ -7742,12 +7742,12 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmesh
 	wireEmptyPlacement(sys);
 	meshAround(world, {100.0F, 256.0F}, 30.0F);
 	settle(sys);
-	const glm::vec2 south{100.0F, 250.0F};
-	const glm::vec2 north{100.0F, 262.0F};
-	ASSERT_TRUE(sys.isValidPosition(kLanding + south));
+	const glm::vec2 north{100.0F, 250.0F};
+	const glm::vec2 south{100.0F, 262.0F};
 	ASSERT_TRUE(sys.isValidPosition(kLanding + north));
-	EXPECT_FALSE(sys.isLineBuildableOnceCleared(test::pointsFromLanding({south, north}))) << "across open water";
-	EXPECT_TRUE(sys.isLineBuildableOnceCleared(test::pointsFromLanding({south, south + glm::vec2{5.0F, 0.0F}})));
+	ASSERT_TRUE(sys.isValidPosition(kLanding + south));
+	EXPECT_FALSE(sys.isLineBuildableOnceCleared(test::pointsFromLanding({north, south}))) << "across open water";
+	EXPECT_TRUE(sys.isLineBuildableOnceCleared(test::pointsFromLanding({north, north + glm::vec2{5.0F, 0.0F}})));
 }
 
 // The line gate where a line meets the mesh's own sides and vertices exactly, read from the mesh. It
