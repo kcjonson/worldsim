@@ -35,8 +35,17 @@ namespace ecs {
 
 	/// A body from `rng`: one draw a number in kBodyFields order, each in 4096 steps of its range, then the skin and
 	/// the hair colour, which are ecs::drawIndex's and so draw again on a rejected value: ten draws at least, and
-	/// rarely more. The hair style is the base body's and there is no beard.
+	/// rarely more. The hair style is the base body's and there is no beard: rollHair gives him those.
 	[[nodiscard]] Body rollBody(const assets::FigureDef& figure, std::mt19937& rng);
+
+	/// `body`'s hair style and beard from `rng`, three draws whatever comes up: the style by the styles' weights, then
+	/// whether he is bearded and whether that beard is full (the figure's <beards>). A style that allows no beard
+	/// leaves him none. Rolled after everything else of a colonist, so a seed's body and clothes are what they were
+	/// before hair was rolled. A figure whose styles all weigh nothing keeps the style it had.
+	void rollHair(const assets::FigureDef& figure, Body& body, std::mt19937& rng);
+
+	/// As the config and the dev API write a beard.
+	inline constexpr std::array<std::string_view, 3> kBeardNames = {"none", "stubble", "full"};
 
 	/// What the figure is built from for `body`. An index past a palette or the styles takes its last entry.
 	[[nodiscard]] assets::BodyParameters bodyParameters(const Body& body, const assets::FigureDef& figure);

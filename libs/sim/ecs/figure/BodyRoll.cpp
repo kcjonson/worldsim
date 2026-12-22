@@ -40,6 +40,28 @@ namespace ecs {
 		return body;
 	}
 
+	void rollHair(const assets::FigureDef& figure, Body& body, std::mt19937& rng) {
+		const std::vector<assets::HairStyleDef>& styles = figure.hair.styles;
+		double									 total = 0.0;
+		for (const assets::HairStyleDef& style : styles) {
+			total += static_cast<double>(style.weight);
+		}
+		double left = drawUnit(rng) * total;
+		for (size_t style = 0; style < styles.size() && total > 0.0; ++style) {
+			left -= static_cast<double>(styles[style].weight);
+			// The last style that weighs anything takes what rounding leaves.
+			if (styles[style].weight > 0.0F) {
+				body.hairStyle = static_cast<uint8_t>(style);
+			}
+			if (left < 0.0) {
+				break;
+			}
+		}
+		const bool bearded = drawUnit(rng) < static_cast<double>(figure.hair.beards.chance);
+		const bool full = drawUnit(rng) < static_cast<double>(figure.hair.beards.fullShare);
+		body.beard = !bearded || !entryAt(styles, body.hairStyle).beard ? assets::Beard::None : full ? assets::Beard::Full : assets::Beard::Stubble;
+	}
+
 	assets::BodyParameters bodyParameters(const Body& body, const assets::FigureDef& figure) {
 		return {
 			.height = body.height,
