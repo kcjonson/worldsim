@@ -164,7 +164,7 @@ namespace construction {
 						store.setSegmentState(segment.id, FoundationState::Built);
 					}
 				}
-				// A door in the west room's south wall, west of the partition.
+				// A door in the west room's north wall, west of the partition.
 				const SegmentId doorWall = store.segmentAt(point(turned(-kSide * 0.75, in)), 50);
 				built.statuses.push_back(static_cast<std::int64_t>(doorWall != kInvalidSegment));
 				const OpeningId door = store.addOpening(doorWall, 0.5F, "Door", "Wood", registry.defaultOpeningThickness());
@@ -172,7 +172,7 @@ namespace construction {
 				return built;
 			}
 
-			// A cut across the east floor's south-east corner, judged as the tools judge it, in a frame at the chain's
+			// A cut across the east floor's north-east corner, judged as the tools judge it, in a frame at the chain's
 			// first point, and committed as the removal it places on the built floor.
 			static void cut(ConstructionWorld& store, Build& built, Trace& trace) {
 				const world::Frame&	  frame = built.frame;
@@ -189,7 +189,7 @@ namespace construction {
 				trace.add(static_cast<std::int64_t>(removal.status));
 				EXPECT_TRUE(removal.ok());
 
-				// An extension onto the west floor's south side, which commitExtension merges with the floor
+				// An extension onto the west floor's north side, which commitExtension merges with the floor
 				// (unionSharingStretch) in the extension's frame.
 				const CommitResult extension = store.commitExtension(
 					built.west, frame.ring(Ring{turned(-kSide, 0), turned(-kSide, -kSide * 0.5), turned(-kSide * 0.5, -kSide * 0.5), turned(-kSide * 0.5, 0)})
@@ -413,7 +413,7 @@ namespace construction {
 			EXPECT_EQ(shifted.values, base.values);
 		};
 		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km south", {world::Sheet::Main, 6003, -1998});
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
 		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
@@ -425,7 +425,7 @@ namespace construction {
 	// piece, and each commits and reads as the build does alone.
 	TEST_F(ConstructionTranslationGateTest, TwoStructuresFarApartEachReadAsTheBuildAlone) {
 		const world::ChunkCoordinate landing{world::Sheet::Main, 3, 2};
-		const world::ChunkCoordinate farOut{world::Sheet::Main, 3 + 1172, 2 - 40}; // about 600 km east and 20 km south
+		const world::ChunkCoordinate farOut{world::Sheet::Main, 3 + 1172, 2 - 40}; // about 600 km east and 20 km north
 		const Trace					 alone = runScenario(landing);
 
 		for (const bool landingFirst : {true, false}) {
