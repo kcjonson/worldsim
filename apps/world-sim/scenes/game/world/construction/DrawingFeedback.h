@@ -6,7 +6,8 @@
 // and halo, the ring on an existing corner or edge with the foot a squared edge hit moved
 // from, the wall tool's dash from a raw corner to its inset, the pull line and ring of the
 // raw pointer, and the snapped-point marker. The Rectangle tool draws its size label in
-// place of the segment's, and no guides.
+// place of the segment's, and no guides. A refused click's reason is a label of its own,
+// in every tool (planRefusalLabel).
 // One rule: solid is geometry, dotted and part transparent is alignment, small solid
 // markers state a fact. Sizes are window pixels and never scale with zoom; only the
 // label text and its plate are in ui px, following the interface size.
@@ -75,7 +76,7 @@ namespace world_sim {
 		cedar::Color					 invalidColor{};
 		cedar::Color					 accentColor{}; // a length label that matches a kept common length, from the UI theme
 		float								 commonLengthMergeMeters = 0.0F; // a length this close to a kept common length matches it
-		std::optional<FeedbackBox>			 keepClear; // something else the preview draws there (a rejection reason): labels keep off it
+		std::optional<FeedbackBox>			 keepClear; // the refusal label's plate: every other label keeps off it
 		construction::RectangleSnapKind		 rectangleSnap = construction::RectangleSnapKind::None; // the Rectangle tool: what placed the corner
 		std::string							 sizeLabel; // the Rectangle tool: the pending rectangle's size ("4 m x 3 m"), empty while there is none
 	};
@@ -90,6 +91,7 @@ namespace world_sim {
 		CursorOutline, // the dark strokes under the snapped-point marker's ticks
 		Cursor,		   // the snapped-point marker
 		Target,		   // over the marker: the crossing dot
+		Refusal,	   // the refusal label and its plate, over everything
 	};
 
 	/// The renderer's draw-order key `tool`'s feedback draws `layer` at.
@@ -165,9 +167,6 @@ namespace world_sim {
 		std::vector<FeedbackLabel>	labels;
 	};
 
-	/// The renderer's text scale of 1 is this font size.
-	inline constexpr float kRendererFontBaseSizePx = 16.0F;
-
 	/// Width and line height in pixels of `text` at a font size of `sizePx` and `weight`.
 	using MeasureTextSize = std::function<cedar::Vec2(const std::string& text, float sizePx, FeedbackTextWeight weight)>;
 
@@ -181,6 +180,24 @@ namespace world_sim {
 
 	/// Plan the feedback and draw it with the renderer's primitives.
 	void drawSnapFeedback(const DrawingFeedbackInput& input);
+
+	struct RefusalLabelInput {
+		std::string					reason;
+		cedar::Vec2					point; // the snapped point, screen pixels
+		cedar::Color				color;
+		const assets::PreviewStyle& style;
+		int							viewportWidth;
+		int							viewportHeight;
+		float						uiScale; // as DrawingFeedbackInput's
+	};
+
+	/// Why the click is refused, beside the snapped point in every tool: up right of it, else up
+	/// left, else down left, the first whose plate fits the screen. It is placed before the snap
+	/// feedback, whose labels keep off it (`keepClear`).
+	[[nodiscard]] FeedbackLabel planRefusalLabel(const RefusalLabelInput& input, const MeasureTextSize& measure);
+
+	/// Draw `label` over the rest of `tool`'s preview.
+	void drawRefusalLabel(ToolKind tool, const FeedbackLabel& label);
 
 	/// The key guide's legend glyphs (architecture D15): each helper's mark as the preview draws it.
 	enum class LegendGlyph {
@@ -197,7 +214,7 @@ namespace world_sim {
 
 	/// `glyph` in a kLegendGlyphWidth by kLegendGlyphHeight box at the origin, planned with the
 	/// preview's own strokes, markers, and look keys. `geometryColor` is the solid edges', the
-	/// preview's valid color.
+	/// preview's `drawingColor`.
 	[[nodiscard]] DrawingFeedbackPlan
 	planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, cedar::Color geometryColor);
 

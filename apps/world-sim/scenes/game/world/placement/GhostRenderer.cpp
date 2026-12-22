@@ -27,7 +27,7 @@ constexpr float	  kFontBaseSize = 16.0F;
 void GhostRenderer::renderRefusal(
 	std::string_view label, world::WorldPoint point, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale
 ) {
-	// As the drawing tools' reason beside the cursor; its look is the overlays' (rendering.xml, <ItemOverlays>).
+	// The look is the item overlays' (rendering.xml, <ItemOverlays>).
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
 	const cedar::Vec2			pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter);
 	const cedar::Vec2			at{pivot.x + look.refusalOffsetXPx * uiScale, pivot.y + look.refusalOffsetYPx * uiScale};

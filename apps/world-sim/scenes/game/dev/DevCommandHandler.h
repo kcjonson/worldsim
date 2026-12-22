@@ -10,6 +10,7 @@
 
 #include "scenes/game/dev/ChunkDrawMemory.h"
 #include "scenes/game/dev/DevCoordinate.h"
+#include "scenes/game/dev/DevParams.h"
 
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
@@ -116,106 +117,110 @@ namespace world_sim {
 		explicit DevCommandHandler(DevCommandContext context) : m_ctx(std::move(context)) {}
 
 		/// Registers every verb as a route and every view as a state provider, for as long as the
-		/// returned registrations live. Most verbs answer {"status":"ok","verb":...}; spawn, colonist,
-		/// teleport, give, foundation, walls, test-base and opening answer a 400 with {"error":...} when they create
-		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
-		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
-		/// drawing, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// returned registrations live. Every verb answers a 400 with {"error":...} for a parameter it does not take, a
+		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
+		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
+		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
+		/// camera, colonists, construction, drawing, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
 		// --- write verbs ---
-		void devFreeBuild(const app::DevRequest& cmd);
+		DevRefusal devFreeBuild(const DevCall& cmd);
 		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
-		void devReveal(const app::DevRequest& cmd);
+		DevRefusal devReveal(const DevCall& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt: answers ok with
 		// added and asked, and with shortfall (what was in the way) when it added fewer than asked. A give
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give.
-		app::DevResponse devGive(const app::DevRequest& cmd);
+		app::DevResponse devGive(const DevCall& cmd);
 		// spawn?def=&at=x,y&n=&scatter=&turn=: spawnGroundRefusal at the centre and at each scattered spot, which is
 		// snapped off water and skipped when refused; a 400 when nothing is spawned. turn= is degrees clockwise,
 		// the front down the screen at 0 (default), set as each entity's ecs::Rotation rounded to the turn
-		// quantum (rotatable-placed-items 3); it is for a parts def only, and a 400 for another def or a value
-		// that isn't a finite number. Answers ok with the ids of the entities it created, in the order spawned.
-		app::DevResponse devSpawn(const app::DevRequest& cmd);
-		// spawn with a wild creature's def: n animals (at most kMostAnimalsSpawned) around at, scatter metres apart (default
+		// quantum (rotatable-placed-items 3); it is for a parts def only, and a 400 for another def. Answers ok with the ids of the entities it created, in the order spawned.
+		app::DevResponse devSpawn(const DevCall& cmd);
+		// spawn with a wild creature's def: n animals around at, scatter metres apart (default
 		// 1), the centre and each spot refused as spawn refuses a tree (spawnGroundRefusal: meshed clear ground only, since an
 		// animal meshes none). Answers as spawn does.
-		app::DevResponse devSpawnAnimals(const app::DevRequest& cmd, const std::string& creature);
-		static constexpr long kMostAnimalsSpawned = 500;
+		app::DevResponse devSpawnAnimals(const DevCall& cmd, const std::string& creature, long count, float scatter);
+		// The most n= takes of spawn and colonist.
+		static constexpr double kMostSpawned = 500.0;
 		// colonist?at=x,y&n=&name=: refused on water or a placed obstacle (moverGroundRefusal).
-		DevRefusal devColonist(const app::DevRequest& cmd);
-		void devNeed(const app::DevRequest& cmd);
+		DevRefusal devColonist(const DevCall& cmd);
+		DevRefusal devNeed(const DevCall& cmd);
 		/// Sets one attribute (its condition name, e.g. kindness or social_need) on one colonist, 0 to 20.
-		DevRefusal devAttribute(const app::DevRequest& cmd);
+		DevRefusal devAttribute(const DevCall& cmd);
 		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
-		DevRefusal devWear(const app::DevRequest& cmd);
+		DevRefusal devWear(const DevCall& cmd);
 		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.
-		DevRefusal devMood(const app::DevRequest& cmd);
+		DevRefusal devMood(const DevCall& cmd);
 		/// posture?colonist=&posture=: holds one colonist in one of the human's postures whatever his mood, until
 		/// posture=mood gives it back to his mood.
-		DevRefusal devPosture(const app::DevRequest& cmd);
+		DevRefusal devPosture(const DevCall& cmd);
 		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
 		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
 		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).
-		DevRefusal devTime(const app::DevRequest& cmd);
+		DevRefusal devTime(const DevCall& cmd);
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
 		// obstacle (moverGroundRefusal); ground no mover has meshed takes him.
-		DevRefusal devTeleport(const app::DevRequest& cmd);
-		// select?colonist=<id> or at=x,y: a colonist who is no colony member is a 400.
-		DevRefusal devSelect(const app::DevRequest& cmd);
+		DevRefusal devTeleport(const DevCall& cmd);
+		// select?colonist=<id>, at=x,y (the colony member nearest), or entity=<id> (anything with a panel that is an entity:
+		// a colonist, animal, station, piece of furniture, crate, pile, or loose thing): one of the three, else a 400, as is
+		// a colonist who is no colony member. Answers the colonist or the entity it selected.
+		DevRefusal devSelect(const DevCall& cmd);
 		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
-		DevRefusal devPlace(const app::DevRequest& cmd);
+		DevRefusal devPlace(const DevCall& cmd);
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed
 		// at the target, as a crate the player has placed is; the target held to the placement rules. Without a target
 		// it waits for the player to place it, as a crafted crate does, and takes no turn.
-		DevRefusal devPackage(const app::DevRequest& cmd);
+		DevRefusal devPackage(const DevCall& cmd);
 		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
 		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
 		// rebuild is up. Then construction/rendering.xml and the pattern blocks of construction/materials.xml, the same
 		// way (reloadViewConfigs). Answers ok with each file's changed keys and revision; a file that can't be read, has
 		// a bad value, or changes a key a running game takes only at an asset load is a 400 naming why, its running
 		// config kept.
-		DevRefusal devViewConfig(const app::DevRequest& cmd);
+		DevRefusal devViewConfig(const DevCall& cmd);
 		// wall-view?view=short|full: sets the wall view (walls-with-height 10.3), as the GameplayBar's button does. Any
 		// other view is a 400.
-		DevRefusal devWallView(const app::DevRequest& cmd);
-		void devKill(const app::DevRequest& cmd);
+		DevRefusal devWallView(const DevCall& cmd);
+		// kill?colonist=<entity id>: removes it. A 400 for no such entity, and for one with a construction record.
+		DevRefusal devKill(const DevCall& cmd);
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
 		// for an entity that is no colony member.
-		DevRefusal devLeaveColony(const app::DevRequest& cmd);
+		DevRefusal devLeaveColony(const DevCall& cmd);
 		// episode?colonist=<id>&behavior=<full id>[&target=<id>]: starts that low-mood behavior as his episode whatever its
 		// requirements, his roll, and his cooldown (AIDecisionSystem::startEpisode). Refused when no low-mood behavior is
 		// loaded, for one he does not include, while he is in an episode or asleep, for a target given to a behavior with none, and
 		// when its target query finds nothing for him (or not the target given).
-		DevRefusal devEpisode(const app::DevRequest& cmd);
+		DevRefusal devEpisode(const DevCall& cmd);
 		// order?colonist=<id>&order=<order id>&at=x,y: gives him the player's order on the ground at `at`, where he stands
 		// without one, as issueOrder does. Refused for an entity that does not exist or is no colony member, one under direct
 		// control, an order the library lacks, and an order given on a thing.
-		DevRefusal devOrder(const app::DevRequest& cmd);
+		DevRefusal devOrder(const DevCall& cmd);
 		// mark?kind=chop&at=x,y marks the nearest thing of that kind within 2 m (a wild animal where it stands now, for
 		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
 		// optional), or every mark with neither at nor box.
-		DevRefusal devMark(const app::DevRequest& cmd);
-		void devComplete(const app::DevRequest& cmd);
+		DevRefusal devMark(const DevCall& cmd);
+		DevRefusal devComplete(const DevCall& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
 		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is
 		// ordered demolished as its info panel orders it, and its teardown marked begun. With down=1 a blueprint is
 		// ordered taken down again the same way, from the share given. Refused for an entity that is no wall, a share
 		// outside the range, and a wall no demolition order can be given on.
-		DevRefusal devWork(const app::DevRequest& cmd);
-		DevRefusal devFoundation(const app::DevRequest& cmd);
+		DevRefusal devWork(const DevCall& cmd);
+		DevRefusal devFoundation(const DevCall& cmd);
 		// foundation-modify?id=<foundationId>&pts=x0,y0;x1,y1;...&subtract=0|1 runs the Modify
-		// tool's own validate + apply path on a finished chain (FoundationModifyCommand.h);
-		// answers status ok|rejected with its reason, or a 400 for parameters it can't read.
-		app::DevResponse devFoundationModify(const app::DevRequest& cmd);
+		// tool's own validate + apply path on a finished chain, both ends on the foundation's outline (subtract=1 cuts, else it adds);
+		// answers ok with what it changed (the extension of a built foundation, the removal a cut ordered, the entity
+		// carrying the work, and the outline's area), or a 400 with the reason the tool would give.
+		DevRefusal devFoundationModify(const DevCall& cmd);
 		// flora?rect=x0,y0,x1,y1 (world metres, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class
 		// instead (assets::nearestTreesOfAge). A route, not a state view, because a state
 		// provider is given no query parameters.
-		app::DevResponse devFlora(const app::DevRequest& cmd);
+		app::DevResponse devFlora(const DevCall& cmd);
 		// ground?pts=x0,y0;x1,y1;... (world metres): what each point is to the nav mesh (onMesh; valid:
 		// clear to stand on; buildable: a foundation or a wall may go there once a tree or rock on it is
 		// cleared, isPointBuildableOnceCleared; buildableNow: furniture may go there as the ground stands,
@@ -225,34 +230,34 @@ namespace world_sim {
 		// kind, hole (a clockwise ring, an island in its water body), blocksMovement and mean half
 		// width. chunk is false, with no terrain fields, when the point's chunk is not ready.
 		// Read-only. No pts, or a point that is not finite, is a 400.
-		app::DevResponse devGround(const app::DevRequest& cmd);
-		DevRefusal devWalls(const app::DevRequest& cmd);
+		app::DevResponse devGround(const DevCall& cmd);
+		DevRefusal devWalls(const DevCall& cmd);
 		// test-base?at=x,y&buildings=n&colonists=n: built foundations, each with a closed room of built walls and a door, half
 		// square to the screen and half at free angles (TestBase.h), laid out as a pure function of the world, at and buildings, and
 		// colonists set walking through the doors. Answers ok with what was built. buildings is 1 to 200 (default 12); colonists is at
-		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, a number
-		// with trailing characters, or a base that cannot be completed is a 400 (the last leaves it partly built).
-		DevRefusal devTestBase(const app::DevRequest& cmd);
+		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, or a base
+		// that cannot be completed, is a 400 (the last leaves it partly built).
+		DevRefusal devTestBase(const DevCall& cmd);
 		// opening?seg=<id>&t= | pt=x,y&type=&thickness=&built=: refused unless validateOpening accepts the placement.
 		// thickness is an opening thickness preset, the registry's default when left out.
-		DevRefusal	devOpening(const app::DevRequest& cmd);
+		DevRefusal	devOpening(const DevCall& cmd);
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
-		DevRefusal	devCraft(const app::DevRequest& cmd);
+		DevRefusal	devCraft(const DevCall& cmd);
 		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest storage container. A
 		// named item's category comes from its definition (category= may only repeat it); an unknown
 		// item is a 400. category= picks the wildcard's category, RawMaterial by default.
-		app::DevResponse devStorage(const app::DevRequest& cmd);
+		app::DevResponse devStorage(const DevCall& cmd);
 		// thought?colonist=<id>&type=<thought type>&subject=<entity id>: creates the thought the way a source
 		// would, the colonist's feeling and line picked from the type. Answers created (false when none of
 		// the type's feelings applies) with the thought's id, feeling and line. An unknown colonist, type or
 		// subject is a 400.
-		app::DevResponse devThought(const app::DevRequest& cmd);
-		void		devTunable(const app::DevRequest& cmd);
+		app::DevResponse devThought(const DevCall& cmd);
+		DevRefusal	devTunable(const DevCall& cmd);
 		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
 		// their start values) through VisionSystem's clamping setter and answers every tunable with its
 		// range. An unknown name or a value that is not a whole number is a 400.
-		app::DevResponse devSight(const app::DevRequest& cmd);
+		app::DevResponse devSight(const DevCall& cmd);
 		// /api/state?what=sightBodies: each colonist's sight bodies from vision's last pass.
 		std::string sightBodiesView();
 
@@ -291,13 +296,11 @@ namespace world_sim {
 		void serializeLanding(std::ostringstream& out);
 		void serializeSummary(std::ostringstream& out);
 		void serializeThoughtTypes(std::ostringstream& out);
-		// The seen record's totals, and with x and y given, whether that point is seen and visible
+		// The seen record's totals, and with a point (metres from the landing) whether it is seen and visible
 		// (/api/state?what=visibility takes no parameters; /api/dev/visibility?x=&y= answers the point).
-		std::string visibilityJson(const app::DevRequest& cmd);
+		std::string visibilityJson(std::optional<glm::vec2> point);
 
 		// --- pure parsing helpers ---
-		static std::string					 param(const app::DevRequest& cmd, const std::string& key, const std::string& fallback = "");
-		static bool							 hasParam(const app::DevRequest& cmd, const std::string& key);
 		static ecs::EntityID				 parseEntity(const std::string& spec);
 		// The slot of the colonist's need whose id, or else label, is `name`, in any case.
 		static std::optional<std::size_t>	 parseNeed(const ecs::NeedsComponent& needs, const std::string& name);
@@ -308,9 +311,9 @@ namespace world_sim {
 		static std::optional<double>		 parseDuration(const std::string& spec, double solarDaySeconds);
 		// The point a coordinate parameter names (DevCoordinate.h): the landing when it is absent, the 400's message
 		// when it is no coordinate or names no place.
-		DevPoint						pointParam(const app::DevRequest& cmd, const std::string& key) const;
+		DevPoint						pointParam(const DevCall& cmd, const std::string& key) const;
 		// The points of a ';' list parameter; none when it is absent.
-		DevPoints						pointsParam(const app::DevRequest& cmd, const std::string& key) const;
+		DevPoints						pointsParam(const DevCall& cmd, const std::string& key) const;
 		// `,"point":{...}` for a view (devPointJson), empty for an entity with no Location.
 		std::string						pointField(ecs::EntityID entity) const;
 		static cedar::Vec2				 spreadOffset(long i, long n, float radius);

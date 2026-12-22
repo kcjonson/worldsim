@@ -996,7 +996,7 @@ namespace construction {
 			case ValidationCode::ModifyAttachAtTwoPoints:
 				return "must attach to the foundation at two points";
 			case ValidationCode::ModifyAddFromInside:
-				return "must attach to the foundation from outside";
+				return "hold Ctrl to cut";
 			case ValidationCode::ModifyCutFromOutside:
 				return "must attach to the foundation from inside";
 			case ValidationCode::BeingDemolished:
