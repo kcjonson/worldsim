@@ -1292,8 +1292,7 @@ namespace world_sim {
 		if (const std::string refusal = killRefusal(*m_ctx.world, id); !refusal.empty()) {
 			return refuse("kill: " + refusal);
 		}
-		const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_ctx.selection->current());
-		if (colonistSel != nullptr && colonistSel->entityId == id) {
+		if (selectionNames(m_ctx.selection->current(), id)) {
 			m_ctx.selection->clearSelection();
 		}
 		std::string removed = "Entity";

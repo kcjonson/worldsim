@@ -4,6 +4,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
 #include <construction/ConstructionWorld.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/PlacedItemIndex.h>
@@ -15,6 +16,9 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/Transform.h>
+#include <ecs/components/WildAnimal.h>
+#include <ecs/components/WorkQueue.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -193,17 +197,56 @@ TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
 }
 
 TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
+	const auto select = [&](ecs::EntityID entity) {
+		return world_sim::entitySelection(world, entity).value_or(world_sim::NoSelection{});
+	};
+	const auto turned = [&](const char* def) {
+		const ecs::EntityID entity = stand(world, def, 1.0, 1.0);
+		world.addComponent<ecs::Rotation>(entity, ecs::Rotation{});
+		return entity;
+	};
+
+	const ecs::EntityID colonist = turned(kRock);
+	world.addComponent<ecs::ColonyMember>(colonist, ecs::ColonyMember{});
+	EXPECT_TRUE(std::holds_alternative<world_sim::ColonistSelection>(select(colonist)));
+
+	const ecs::EntityID animal = turned(kRock);
+	world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{});
+	world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
+	EXPECT_TRUE(std::holds_alternative<world_sim::AnimalSelection>(select(animal)));
+
+	const ecs::EntityID station = turned(kBox);
+	world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
+	EXPECT_TRUE(std::holds_alternative<world_sim::CraftingStationSelection>(select(station)));
+	auto& crate = world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
+	ASSERT_TRUE(std::holds_alternative<world_sim::FurnitureSelection>(select(station))) << "a station in its crate";
+	EXPECT_TRUE(std::get<world_sim::FurnitureSelection>(select(station)).isPackaged);
+	crate.beingCarried = true;
+	EXPECT_FALSE(world_sim::entitySelection(world, station).has_value()) << "in a colonist's hands";
+
+	const ecs::EntityID furniture = turned(kBox);
+	ASSERT_TRUE(std::holds_alternative<world_sim::FurnitureSelection>(select(furniture)));
+	EXPECT_FALSE(std::get<world_sim::FurnitureSelection>(select(furniture)).isPackaged);
+
 	const ecs::EntityID pile = stand(world, kRock, 1.0, 1.0);
 	world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{});
-	const auto selected = world_sim::entitySelection(world, pile);
-	ASSERT_TRUE(selected.has_value());
-	EXPECT_TRUE(std::holds_alternative<world_sim::ResourcePileSelection>(*selected));
+	EXPECT_TRUE(std::holds_alternative<world_sim::ResourcePileSelection>(select(pile)));
 
-	const ecs::EntityID tree = stand(world, kTree, 2.0, 2.0);
-	EXPECT_TRUE(std::holds_alternative<world_sim::GroundThingSelection>(world_sim::entitySelection(world, tree).value()));
-	EXPECT_FALSE(world_sim::entitySelection(world, stand(world, kRock, 3.0, 3.0)).has_value()) << "no panel";
+	EXPECT_TRUE(std::holds_alternative<world_sim::GroundThingSelection>(select(turned(kTree))));
+	EXPECT_FALSE(world_sim::entitySelection(world, stand(world, kTree, 2.0, 2.0)).has_value()) << "no turn";
+	EXPECT_FALSE(world_sim::entitySelection(world, turned(kRock)).has_value()) << "no panel";
 
 	const ecs::EntityID wall = world.createEntity();
 	world.addComponent<ecs::Structure>(wall, ecs::Structure{ecs::StructureKind::Wall, 1});
 	EXPECT_FALSE(world_sim::entitySelection(world, wall).has_value());
+}
+
+TEST(SelectionNames, OnlyASelectionOfThatEntity) {
+	const ecs::EntityID entity = 5;
+	EXPECT_TRUE(world_sim::selectionNames(world_sim::ColonistSelection{entity}, entity));
+	EXPECT_TRUE(world_sim::selectionNames(world_sim::AnimalSelection{entity}, entity));
+	EXPECT_TRUE(world_sim::selectionNames(world_sim::GroundThingSelection{.entityId = entity}, entity));
+	EXPECT_FALSE(world_sim::selectionNames(world_sim::FurnitureSelection{.entityId = entity + 1}, entity));
+	EXPECT_FALSE(world_sim::selectionNames(world_sim::WallSegmentSelection{.id = 5}, entity)) << "a record's id, not an entity's";
+	EXPECT_FALSE(world_sim::selectionNames(world_sim::NoSelection{}, entity));
 }

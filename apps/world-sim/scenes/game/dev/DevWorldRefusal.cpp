@@ -19,6 +19,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/Transform.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/WildAnimal.h>
@@ -26,6 +27,7 @@
 #include <world/coordinates/Frame.h>
 
 #include <algorithm>
+#include <variant>
 
 namespace world_sim {
 
@@ -147,34 +149,52 @@ namespace world_sim {
 	}
 
 	std::optional<Selection> entitySelection(const ecs::World& world, ecs::EntityID entity) {
-		if (!world.isAlive(entity) || world.hasComponent<ecs::Structure>(entity)) {
+		const auto* location = world.isAlive(entity) ? world.getComponent<ecs::Location>(entity) : nullptr;
+		if (location == nullptr || world.hasComponent<ecs::Structure>(entity)) {
 			return std::nullopt;
 		}
 		if (ecs::isColonyMember(world, entity)) {
 			return ColonistSelection{entity};
 		}
+		const auto* appearance = world.getComponent<ecs::Appearance>(entity);
+		if (appearance == nullptr) {
+			return std::nullopt;
+		}
 		if (world.hasComponent<ecs::WildAnimal>(entity)) {
 			return AnimalSelection{entity};
 		}
-		const auto* location = world.getComponent<ecs::Location>(entity);
-		const auto* appearance = world.getComponent<ecs::Appearance>(entity);
-		if (location == nullptr || appearance == nullptr || world.hasComponent<ecs::AgentRadius>(entity)) {
-			return std::nullopt;
-		}
-		if (world.hasComponent<ecs::ResourceStack>(entity)) {
-			return ResourcePileSelection{entity, appearance->defName, location->point};
-		}
+		const auto* crate = world.getComponent<ecs::Packaged>(entity);
 		if (PlacementSystem::isPartsDef(appearance->defName)) {
 			if (ecs::isWorkingStation(world, entity)) {
 				return CraftingStationSelection{entity, appearance->defName, location->point};
 			}
-			return FurnitureSelection{entity, appearance->defName, location->point, world.hasComponent<ecs::Packaged>(entity)};
+			if (crate != nullptr && crate->beingCarried) {
+				return std::nullopt;
+			}
+			return FurnitureSelection{entity, appearance->defName, location->point, crate != nullptr};
+		}
+		if (world.hasComponent<ecs::ResourceStack>(entity)) {
+			return ResourcePileSelection{entity, appearance->defName, location->point};
 		}
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(appearance->defName);
-		if (def == nullptr || !def->capabilities.hasAny()) {
+		if (crate != nullptr || ecs::isWorkingStation(world, entity) || world.hasComponent<ecs::AgentRadius>(entity) ||
+			!world.hasComponent<ecs::Rotation>(entity) || def == nullptr || !def->capabilities.hasAny()) {
 			return std::nullopt;
 		}
 		return GroundThingSelection{entity, appearance->defName, location->point};
+	}
+
+	bool selectionNames(const Selection& selection, ecs::EntityID entity) {
+		return std::visit(
+			[entity](const auto& selected) {
+				if constexpr (requires { selected.entityId; }) {
+					return selected.entityId == entity;
+				} else {
+					return false;
+				}
+			},
+			selection
+		);
 	}
 
 	std::string wallHostRefusal(

@@ -63,9 +63,13 @@ namespace world_sim {
 		std::int64_t						   halfThicknessMm
 	);
 
-	/// What select?entity= selects: the selection a click on that entity would make. None for one that is not alive or
-	/// has no panel of its own, a construction record's entity included.
+	/// What select?entity= selects: the selection a click on that entity makes (SelectionSystem), whether or not the
+	/// colony has seen its ground. None for one that is not alive or that a click never picks: a construction record's
+	/// entity, a crate in a colonist's hands, a thing with no panel or no turn.
 	std::optional<Selection> entitySelection(const ecs::World& world, ecs::EntityID entity);
+
+	/// Whether `selection` is of that entity, in which case removing it leaves a panel of nothing.
+	bool selectionNames(const Selection& selection, ecs::EntityID entity);
 
 	/// The walls verb's, for a chain hosted on `host`: no such foundation, or a segment whose band is not on it, or
 	/// one too short to be a wall, by the wall tool's own validator. Host 0 is a freestanding chain, and passes.
