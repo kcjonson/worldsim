@@ -10,13 +10,15 @@ A colonist's mood shows in how he stands. Fine, he stands easy; in the Low and V
 
 `clips.xml` has five `<posture>` elements: held drives, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel a posture drives takes the posture's value in place of the clip's. The lean, head, and shoulder channels are taken over every clip; a limb's only over `stand`, so a walker keeps his stride, a worker's hands stay pinned to the surface, and a sitter's legs stay the seat's. A lying clip takes none.
 
-`Human.xml` has the `<postures>` table that says who holds which: asleep none, in an episode upset, Collapsing hurt, Very low and Low tired, Content content. `libs/sim/ecs/figure/MoodPosture.cpp` reads it each frame for each figure.
+`Human.xml` has the `<postures>` table that says who holds which: asleep none, in an episode upset, Collapsing hurt, Very low and Low tired, Content content. `ecs::PostureSystem` settles it once a tick for every creature with a mood and keeps it in `ecs::Posture`; the drawing only reads it. A band the table names that `mood.xml` lacks is refused when the config loads.
 
 ### Faces
 
 `face.xml` has all six expressions, and `FigureHead.cpp` draws the eyes (open, closed, happy, lidded, angry, shut) and mouths (smile, small, open, flat, frown, grimace). A clip's own expression comes first, then the posture's, then `content`.
 
-Head pitch for tired and upset is less than the approved look's numbers (6 and 4 degrees, from 9): at 9 the mouth turned out of sight under this view and the eyes sat at the head's lower edge.
+An eye that is a line has a flat dark mark from the iris's level, so a hurt, joyful, or sleeping face is not eyeless between the levels.
+
+Tired is a deeper slump than the approved look's: more lean, shoulders further down and forward, arms hanging forward, feet together, so it reads at the default zoom. Head pitch for tired and upset is less than the approved look's numbers (5 and 4 degrees, from 9): at 9 the mouth turned out of sight under this view and the eyes sat at the head's lower edge.
 
 ### A band held at its edge
 
@@ -32,11 +34,10 @@ The posture is in the figure key. A stander's mood change is one mesh, built tha
 
 ## Known defects
 
-- At the default zoom tired is slight, and close to content from the side and from behind.
+- At the default zoom tired is weakest from straight behind.
 - Over a walk, work, and a seat a posture is the lean, head, and face only.
 - A lowered head hides most of the mouth; brows and eyes carry the face.
 - A change of posture is instant, as every pose change is.
-- A band name in `<postures>` is not checked against `mood.xml`.
 
 ## Related Documentation
 

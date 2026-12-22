@@ -130,7 +130,7 @@ A `<dye>` gives one colour of one garment a list to be drawn from, whichever out
 
 #### postures
 
-Which posture ([posture](#posture), in the clips file) a figure of this def holds. Optional, one a def; a second is refused. Children: `<when>`, any number. The first row whose conditions all hold gives the posture; a row with no conditions always holds. A figure no row matches holds none, and so does a creature with no mood on every row that names a band.
+Which posture ([posture](#posture), in the clips file) a figure of this def holds. Optional, one a def; a second is refused. Children: `<when>`, any number. The first row whose conditions all hold gives the posture; a row with no conditions always holds, so it goes last. A row that no figure could reach, because a row before it matches whenever it would, is refused. A figure no row matches holds none, and a creature with no mood holds none at all.
 
 ```xml
 <postures>
@@ -147,7 +147,7 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
 |---|---|---|---|---|---|---|
 | asleep | bool | - | either | true, false | no | Whether the creature's action has it asleep. |
 | episode | bool | - | either | true, false | no | Whether it is in a low-mood episode. |
-| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. The name is not checked, so a misspelt one never matches. A posture follows a band only once mood is 2 points past the band's edge, so a mood at an edge does not flip it. |
+| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A posture follows a band only once mood is 2 points past the band's edge, so a mood at an edge does not flip it. |
 | posture | string | - | - | none, or a posture of the clips file | yes | The posture held. |
 
 ### Skeleton file
@@ -436,7 +436,7 @@ The file must have a clip named `stand`, the pose of a figure doing nothing. The
 
 #### posture
 
-A stance a mood gives, laid over whatever clip plays. Children: `<drive>`, with `offset` and `perGirth` only.
+A stance a mood gives, laid over whatever clip plays. Children: `<drive>`, with `channel`, `offset`, `perGirth`, and a `side` of left, right, or both.
 
 ```xml
 <posture name="upset" expression="upset">
@@ -449,7 +449,7 @@ A channel the posture drives takes the posture's value in place of the clip's; o
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| name | string | - | - | unique among postures | yes | What a `<when>` row names. |
+| name | string | - | - | unique among postures; not `none` or `mood` | yes | What a `<when>` row names. |
 | expression | string | - | none | an expression in the face file | no | The face it brings. A clip's own expression comes first. |
 
 #### drive
@@ -702,7 +702,12 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<Clips> has a clip named stand, the pose of a figure doing nothing` | No `stand`. |
 | `<clip name="%s">: '%s' is no expression of the face` | A clip's expression is not in the face file. |
 | `<posture name="%s">: '%s' is no expression of the face` | A posture's expression is not in the face file. |
-| `%s: a posture is a held stance, so its drives have no 'fn'` | A wave on a posture's drive. |
+| `%s: a posture is a held stance, so its drives have no '%s'` | `fn`, `amp`, `freq`, `phase`, or `power` on a posture's drive. |
+| `%s: a posture's drive is for the left, the right, or both, not alternate` | `side="alternate"` on a posture's drive. |
+| `%s: none and mood are not names a posture can have (...)` | A posture named `none` or `mood`. |
+| `<when ...> is never reached: a <when> before it matches whenever it would` | A row repeated, or after a row that covers it. |
+| `<when ...> has a 'posture': none, or a <posture> of the figure's clips` | A row with no `posture`. |
+| `[%s] <postures>: <when band="%s"> names no mood band (%s), so it never matches` | A band `mood.xml` lacks; reported with the config's errors. |
 | `%s: a posture leaves the root to the clip it is laid over` | A posture drives a root channel. |
 | `<when posture="%s"> is none, or a <posture> of the figure's clips` | A row of the def's table names a posture the clips file lacks. |
 | `<figure> has one <postures> at most` | A second table. |
