@@ -24,8 +24,9 @@ TEST(RoomStateJson, ListsEveryRoomWithWhatTheShadeDrew) {
 
 	worldview::RoomFillCache fills;
 	fills.sync(rooms);
+	const world::WorldCamera	 camera;
 	worldview::RoomShadeRenderer shade;
-	shade.render({.rooms = rooms, .fills = fills, .camera = world::WorldCamera{}, .viewportWidth = 800, .viewportHeight = 600, .pixelsPerMeter = 8.0F});
+	shade.render({.rooms = rooms, .fills = fills, .camera = camera, .viewportWidth = 800, .viewportHeight = 600, .pixelsPerMeter = 8.0F});
 
 	const std::string json = world_sim::roomStateJson(rooms, fills, shade);
 	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
