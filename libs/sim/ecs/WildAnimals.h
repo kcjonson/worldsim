@@ -49,7 +49,7 @@ namespace ecs {
 	/// Every animal `library`'s creatures place in `chunk`: for each creature and each herd square of the chunk, the
 	/// first of its <herd> rows whose biome is the square middle's rolls its chance, and a herd that comes up puts its
 	/// animals within kHerdSpreadMeters of a point in the square, leaving out any that would stand where it cannot.
-	/// Pure in the seed and the chunk: the same ones give the same animals, to the bit, with every compiler and standard
+	/// The same seed, chunk, creatures and ground give the same animals, to the bit, with every compiler and standard
 	/// library. Where they finally stand is not: GameScene snaps a point inside the sim area to the mesh of the moment, so a
 	/// spawn point there can differ with mesh timing.
 	[[nodiscard]] std::vector<HerdAnimal>
