@@ -7,6 +7,7 @@
 #include <offset/WallOffset.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
@@ -121,19 +122,15 @@ namespace construction {
 			return graph;
 		}
 
-		// The first wall's trims at its a and b ends, nothing for a graph the offsetter rejects.
-		std::optional<Trims> firstWallTrims(const std::vector<geometry::WallSegment>& walls) {
+		// The first wall's trims at its a and b ends.
+		Trims firstWallTrims(const std::vector<geometry::WallSegment>& walls) {
 			const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands) || bands.trimAtA.empty() || bands.trimAtB.empty()) {
-				return std::nullopt;
-			}
 			return Trims{bands.trimAtA.front(), bands.trimAtB.front()};
 		}
 
 		// The trims of `wall`'s band at its v0 and v1 ends that openingRange measures from
-		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, or the drawn graph's alone where
-		// nav's is rejected, worked in the frame at its v0.
-		std::optional<Trims> openingTrims(const WallIndex& index, const WallSegment& wall) {
+		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in the frame at its v0.
+		Trims openingTrims(const WallIndex& index, const WallSegment& wall) {
 			const Vertex* v0 = index.vertex(wall.v0);
 			if (v0 == nullptr) {
 				return Trims{0, 0};
@@ -143,16 +140,13 @@ namespace construction {
 			if (!own) {
 				return Trims{0, 0};
 			}
-			const WallGraph				drawn = wallGraph(index, frame, wall, *own, false);
-			const std::optional<Trims> drawnTrims = firstWallTrims(drawn.walls);
-			if (!drawnTrims || drawn.othersBuilt) {
+			const WallGraph drawn = wallGraph(index, frame, wall, *own, false);
+			const Trims		drawnTrims = firstWallTrims(drawn.walls);
+			if (drawn.othersBuilt) {
 				return drawnTrims;
 			}
-			const std::optional<Trims> builtTrims = firstWallTrims(wallGraph(index, frame, wall, *own, true).walls);
-			if (!builtTrims) {
-				return drawnTrims;
-			}
-			return Trims{std::max(drawnTrims->first, builtTrims->first), std::max(drawnTrims->second, builtTrims->second)};
+			const Trims builtTrims = firstWallTrims(wallGraph(index, frame, wall, *own, true).walls);
+			return Trims{std::max(drawnTrims.first, builtTrims.first), std::max(drawnTrims.second, builtTrims.second)};
 		}
 	} // namespace
 
@@ -177,15 +171,12 @@ namespace construction {
 		if (lengthMm <= 0.0) {
 			return std::nullopt;
 		}
-		const std::optional<Trims> trims = openingTrims(index, *wall);
-		if (!trims) {
-			return std::nullopt;
-		}
+		const Trims	 trims = openingTrims(index, *wall);
 		const auto	 mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		OpeningRange range;
 		range.lengthMeters = lengthMm / mmPerMeter;
-		range.trimAtV0Meters = static_cast<double>(trims->first) / mmPerMeter;
-		range.trimAtV1Meters = static_cast<double>(trims->second) / mmPerMeter;
+		range.trimAtV0Meters = static_cast<double>(trims.first) / mmPerMeter;
+		range.trimAtV1Meters = static_cast<double>(trims.second) / mmPerMeter;
 		const double halfWidth = widthMeters / 2.0;
 		range.minT = static_cast<float>((range.trimAtV0Meters + marginMeters + halfWidth) / range.lengthMeters);
 		range.maxT = static_cast<float>((range.lengthMeters - range.trimAtV1Meters - marginMeters - halfWidth) / range.lengthMeters);
@@ -232,7 +223,7 @@ namespace construction {
 		}
 
 		const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
-		if (geometry::bandsAccepted(bands)) {
+		if (geometry::everyCornerFits(bands)) {
 			return JoinRoom::Enough;
 		}
 		std::vector<geometry::WallSegment> before;
@@ -240,7 +231,7 @@ namespace construction {
 		for (const DrawnWall& member : standing) {
 			before.push_back(member.drawn);
 		}
-		if (!geometry::bandsAccepted(geometry::resolveWallBands(before, geometry::kDefaultMiterLimit))) {
+		if (!geometry::everyCornerFits(geometry::resolveWallBands(before, geometry::kDefaultMiterLimit))) {
 			return JoinRoom::Enough;
 		}
 
@@ -379,6 +370,21 @@ namespace construction {
 			addGap(opening, lengthOf(world, *segment), filter, result[segment->id]);
 		}
 		return result;
+	}
+
+	geometry::WallBands wallBandsClearOfOpenings(
+		const std::vector<geometry::WallSegment>&		   walls,
+		std::span<const SegmentId>						   ids,
+		const std::unordered_map<SegmentId, OpeningGaps>& openings
+	) {
+		assert(ids.size() == walls.size());
+		std::vector<std::vector<geometry::WallGap>> gaps(walls.size());
+		for (std::size_t index = 0; index < ids.size(); ++index) {
+			if (const auto found = openings.find(ids[index]); found != openings.end()) {
+				gaps[index] = found->second.gaps;
+			}
+		}
+		return geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit, gaps);
 	}
 
 } // namespace construction

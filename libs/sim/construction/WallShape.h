@@ -55,14 +55,11 @@ namespace construction {
 		std::vector<SegmentId>			   segments;		 // ascending
 		std::vector<geometry::WallSegment> geometrySegments; // in step with segments
 		geometry::WallBands				   bands;
-
-		/// False for a graph resolveWallBands rejects.
-		[[nodiscard]] bool accepted() const { return geometry::bandsAccepted(bands); }
 	};
 
-	/// Every set of walls connected through shared vertices, by smallest segment id, rejected ones included, with no
-	/// seam closure read: what a caller needs that asks which walls are accepted and where they stand. The shapes
-	/// are built from these. A segment with a missing vertex or an unknown thickness preset is left out.
+	/// Every set of walls connected through shared vertices, by smallest segment id, with no seam closure read. The
+	/// shapes are built from these. A segment with a missing vertex, no length, or an unknown thickness preset is left
+	/// out.
 	[[nodiscard]] std::vector<WallGraph> wallGraphs(const ConstructionWorld& world, const StructureGroup& structure);
 
 	/// What one call's seam closures cost, for tests: the rings each closure's ground was cut from (section 5.7).
@@ -81,7 +78,7 @@ namespace construction {
 		/// footprint.
 		std::vector<geometry::WallFill> fills;
 		std::vector<WallSeamEnd>		seamEnds;
-		std::vector<geometry::OutlineEdge>	 footprint; // uncut outline loops; empty when the bands are rejected
+		std::vector<geometry::OutlineEdge>	 footprint; // uncut outline loops
 		std::vector<std::int64_t>			 taperMm;	// per segment, taperFraction * thickness
 		std::vector<WallNotchSpec>			 notches;	// its openings, by segment and then in the world's opening order
 		std::vector<std::uint8_t>			 built;		// per segment
@@ -89,16 +86,12 @@ namespace construction {
 		world::WorldPoint					 originPoint; // `origin` as a world point, for a reader in another frame
 		std::uint64_t						 footprintHash = 0;
 		std::uint64_t						 shapeHash = 0; // footprint, tapers, notches, states
-
-		/// False for a graph resolveWallBands rejects: it has no footprint and keeps the rejected-graph drawing.
-		[[nodiscard]] bool accepted() const { return geometry::bandsAccepted(bands); }
 	};
 
-	/// Every wall graph of `structure`, in a stable order (by smallest segment id), rejected ones included: the walls
-	/// connected through shared vertices (wallGraphs), and through the seam closures between accepted graphs, among
-	/// built walls (seamClosures with SeamWalls::Built) and then among every wall (SeamWalls::Every), so walls on two
-	/// foundations that close a seam are one shape with the closure's ground in it. A shape of several graphs is
-	/// accepted: only accepted graphs are joined, and their bands together are each graph's own.
+	/// Every wall graph of `structure`, in a stable order (by smallest segment id): the walls connected through shared
+	/// vertices (wallGraphs), and through the seam closures between graphs, among built walls (seamClosures with
+	/// SeamWalls::Built) and then among every wall (SeamWalls::Every), so walls on two foundations that close a seam are
+	/// one shape with the closure's ground in it. Its bands are each graph's own.
 	[[nodiscard]] std::vector<WallGraphShape>
 	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work = nullptr);
 

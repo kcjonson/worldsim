@@ -131,9 +131,6 @@ namespace worldview {
 			std::vector<Graph> next;
 			next.reserve(shapes.size());
 			for (construction::WallGraphShape& shape : shapes) {
-				if (!shape.accepted()) {
-					continue; // the committed pass draws its centrelines
-				}
 				const auto found = previous.find(shape.shapeHash);
 				if (found != previous.end()) {
 					next.push_back(std::move(graphs[found->second]));

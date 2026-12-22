@@ -1006,8 +1006,8 @@ namespace worldview {
 				return faceColorAlong(member, toDouble(shape.geometrySegments[member].b) - toDouble(shape.geometrySegments[member].a));
 			};
 
-			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: resolveWallBands
-			// leaves a shape that holds one unaccepted, and buildWallView draws accepted shapes alone.
+			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: wallGraphs leaves
+			// one out.
 			const auto awayFrom = [&](std::size_t member, Vec2i64 point) {
 				const geometry::WallSegment& wall = shape.geometrySegments[member];
 				assert(!(wall.a == wall.b));
@@ -3754,7 +3754,7 @@ namespace worldview {
 	WallView buildWallView(const WallBuild& build) {
 		WallView							view;
 		const construction::WallGraphShape& shape = build.shape;
-		if (!shape.accepted() || shape.footprint.empty()) {
+		if (shape.footprint.empty()) {
 			return view;
 		}
 		assert(build.pixelsPerMeter > 0.0F && "a wall view is built at a level's density, and every level is over zero");

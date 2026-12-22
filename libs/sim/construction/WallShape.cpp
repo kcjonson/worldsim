@@ -163,12 +163,7 @@ namespace construction {
 					bands.trimAtB[place] = own.trimAtB[member];
 				}
 				for (std::size_t junction = 0; junction < own.junctions.size(); ++junction) {
-					// A junction's vertex is the end its first two walls share.
-					const std::vector<std::size_t>& meeting = own.junctionSegments[junction];
-					assert(meeting.size() >= 2);
-					const geometry::WallSegment& first = graphs[part].geometrySegments[meeting[0]];
-					const geometry::WallSegment& second = graphs[part].geometrySegments[meeting[1]];
-					junctions.push_back({first.a == second.a || first.a == second.b ? first.a : first.b, part, junction});
+					junctions.push_back({own.junctionVertices[junction].front(), part, junction});
 				}
 			}
 			std::sort(junctions.begin(), junctions.end(), [](const Junction& left, const Junction& right) { return left.vertex < right.vertex; });
@@ -180,6 +175,7 @@ namespace construction {
 					meeting.push_back(memberInShape[junction.graph][member]);
 				}
 				bands.junctionSegments.push_back(std::move(meeting));
+				bands.junctionVertices.push_back(std::move(own.junctionVertices[junction.index]));
 			}
 			return bands;
 		}
@@ -197,10 +193,14 @@ namespace construction {
 			const Vertex*	   end = world.getVertex(record.v1);
 			const std::int64_t half = halfThicknessMm(record);
 			if (start != nullptr && end != nullptr && half > 0 && structure.holdsWall(record.id)) {
-				usable.push_back(index);
-				usableSegments.push_back({frame.millimeters(start->point), frame.millimeters(end->point), half});
+				const geometry::WallSegment wall{frame.millimeters(start->point), frame.millimeters(end->point), half};
+				if (wall.a != wall.b) {
+					usable.push_back(index);
+					usableSegments.push_back(wall);
+				}
 			}
 		}
+		const std::unordered_map<SegmentId, OpeningGaps> openings = openingGapsBySegment(world, {});
 		std::vector<WallGraph> graphs;
 		for (const std::vector<std::size_t>& members : geometry::connectedWallGraphs(usableSegments)) {
 			WallGraph graph;
@@ -208,7 +208,7 @@ namespace construction {
 				graph.segments.push_back(records[usable[member]].id);
 				graph.geometrySegments.push_back(usableSegments[member]);
 			}
-			graph.bands = geometry::resolveWallBands(graph.geometrySegments, geometry::kDefaultMiterLimit);
+			graph.bands = wallBandsClearOfOpenings(graph.geometrySegments, graph.segments, openings);
 			graphs.push_back(std::move(graph));
 		}
 		return graphs;
@@ -246,12 +246,12 @@ namespace construction {
 			std::vector<geometry::TreeBox>					   groundBoxes;
 			std::vector<std::vector<std::vector<std::size_t>>> junctionsAt(graphs.size()); // per graph and segment
 			for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
-				if (!graphs[graph].accepted()) {
-					continue;
-				}
 				const geometry::WallBands& bands = graphs[graph].bands;
 				junctionsAt[graph].resize(bands.bands.size());
 				for (std::size_t band = 0; band < bands.bands.size(); ++band) {
+					if (bands.bands[band].empty()) {
+						continue; // a wall its junction holds whole
+					}
 					ground.push_back({.graph = graph, .junction = false, .index = band});
 					groundBoxes.push_back(boxOf(bands.bands[band]));
 				}
@@ -290,10 +290,14 @@ namespace construction {
 				const std::vector<Place> corner = cornerWalls(closure);
 				const auto				 closing = placeOf.find(closure.wall);
 				const std::optional<geometry::Vec2i64> end = vertexInFrame(frame, world, closure.end);
-				if (corner.empty() || closing == placeOf.end() || !end || !graphs[closing->second.graph].accepted()) {
+				if (corner.empty() || closing == placeOf.end() || !end) {
 					return fill;
 				}
-				geometry::Ring cap = graphs[closing->second.graph].bands.bands[closing->second.member];
+				const geometry::WallSegment& closer = graphs[closing->second.graph].geometrySegments[closing->second.member];
+				geometry::Ring				 cap = graphs[closing->second.graph].bands.bands[closing->second.member];
+				if (cap.empty()) {
+					cap = geometry::band(closer.a, closer.b, closer.halfThicknessMm);
+				}
 				std::sort(cap.begin(), cap.end(), [&](const geometry::Vec2i64& left, const geometry::Vec2i64& right) {
 					return lengthMm(left, *end) < lengthMm(right, *end);
 				});
@@ -303,9 +307,6 @@ namespace construction {
 					const double				 runX = static_cast<double>(across.b.x - across.a.x);
 					const double				 runY = static_cast<double>(across.b.y - across.a.y);
 					const double				 length = std::hypot(runX, runY);
-					if (length <= 0.0) {
-						continue; // a wall of a rejected graph, with nowhere along it for a foot
-					}
 					const double past = static_cast<double>(across.halfThicknessMm + kSeamSlackMm) / length;
 					for (const geometry::Vec2i64& point : cap) {
 						const double share =
@@ -368,9 +369,8 @@ namespace construction {
 					}
 				}
 				std::sort(walls.begin(), walls.end());
-				const bool accepted = std::all_of(walls.begin(), walls.end(), [&](const Place& wall) { return graphs[wall.graph].accepted(); });
-				if (!accepted || closure.fill.size() < 3) {
-					continue; // a rejected graph has no bands to join, and keeps its own drawing
+				if (closure.fill.size() < 3) {
+					continue;
 				}
 				std::vector<std::size_t>	   seen; // the graphs it joins, ascending
 				std::vector<geometry::Vec2i64> between;
@@ -544,7 +544,6 @@ namespace construction {
 				shapeHash = hashText(shapeHash, record.material);
 				shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(shape.taperMm[member]));
 				shapeHash = foundation::hashCombine(shapeHash, shape.built[member]);
-				// A rejected graph has no footprint to hash, and its centrelines come from these.
 				const geometry::WallSegment& segment = shape.geometrySegments[member];
 				shapeHash = hashPoint(hashPoint(shapeHash, segment.a), segment.b);
 				shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(segment.halfThicknessMm));
@@ -567,51 +566,49 @@ namespace construction {
 				shapeHash = hashPoint(shapeHash, end.reachTo);
 			}
 
-			if (shape.accepted()) {
-				shape.footprint = geometry::wallPiecesAndOutline(shape.geometrySegments, {}, shape.bands, shape.fills).outline;
-				// Accepted bands have an outline. Were it ever empty the shape would have no view (buildWallView), and
-				// its origin is a wall's end.
-				shape.origin = shape.footprint.empty() ? shape.geometrySegments.front().a : shape.footprint.front().from;
-				std::uint64_t footprintHash = foundation::kFnvOffset;
-				for (const geometry::OutlineEdge& edge : shape.footprint) {
-					shape.origin = std::min(shape.origin, edge.from);
-					footprintHash = hashPoint(hashPoint(footprintHash, edge.from), edge.to);
-				}
-				shape.originPoint = frame.point(shape.origin);
-				shape.footprintHash = footprintHash;
-				shapeHash = foundation::hashCombine(shapeHash, footprintHash);
+			shape.footprint = geometry::wallPiecesAndOutline(shape.geometrySegments, {}, shape.bands, shape.fills).outline;
+			// Bands have an outline. Were it ever empty the shape would have no view (buildWallView), and its origin is a
+			// wall's end.
+			shape.origin = shape.footprint.empty() ? shape.geometrySegments.front().a : shape.footprint.front().from;
+			std::uint64_t footprintHash = foundation::kFnvOffset;
+			for (const geometry::OutlineEdge& edge : shape.footprint) {
+				shape.origin = std::min(shape.origin, edge.from);
+				footprintHash = hashPoint(hashPoint(footprintHash, edge.from), edge.to);
+			}
+			shape.originPoint = frame.point(shape.origin);
+			shape.footprintHash = footprintHash;
+			shapeHash = foundation::hashCombine(shapeHash, footprintHash);
 
-				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
-					const SegmentId id = shape.segments[member];
-					const auto		gaps = gapsBySegment.find(id);
-					if (gaps == gapsBySegment.end()) {
-						continue;
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				const SegmentId id = shape.segments[member];
+				const auto		gaps = gapsBySegment.find(id);
+				if (gaps == gapsBySegment.end()) {
+					continue;
+				}
+				const OpeningGaps& openings = gaps->second;
+				for (std::size_t index = 0; index < openings.gaps.size(); ++index) {
+					const Opening* opening = world.getOpening(openings.openings[index]);
+					WallNotchSpec  notch;
+					notch.opening = openings.openings[index];
+					notch.segment = id;
+					const geometry::WallSegment& wall = shape.geometrySegments[member];
+					notch.from = pointAlong(wall.a, wall.b, openings.gaps[index].fromMm);
+					notch.to = pointAlong(wall.a, wall.b, openings.gaps[index].toMm);
+					notch.wallHalfMm = shape.geometrySegments[member].halfThicknessMm;
+					notch.openingHalfMm = opening != nullptr ? openingHalfThicknessMm(*opening) : 0;
+					notch.sillMm = openings.types[index]->sillMm;
+					notch.headMm = openings.types[index]->headMm;
+					notch.door = openings.types[index]->pathable;
+					notch.built = opening != nullptr && opening->state == FoundationState::Built;
+					shape.notches.push_back(notch);
+					shapeHash = foundation::hashCombine(shapeHash, notch.opening);
+					shapeHash = hashPoint(hashPoint(shapeHash, notch.from), notch.to);
+					shapeHash = foundation::hashCombine(shapeHash, (notch.door ? 2U : 0U) | (notch.built ? 1U : 0U));
+					for (const std::int64_t value : {notch.openingHalfMm, notch.sillMm, notch.headMm}) {
+						shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(value));
 					}
-					const OpeningGaps& openings = gaps->second;
-					for (std::size_t index = 0; index < openings.gaps.size(); ++index) {
-						const Opening* opening = world.getOpening(openings.openings[index]);
-						WallNotchSpec  notch;
-						notch.opening = openings.openings[index];
-						notch.segment = id;
-						const geometry::WallSegment& wall = shape.geometrySegments[member];
-						notch.from = pointAlong(wall.a, wall.b, openings.gaps[index].fromMm);
-						notch.to = pointAlong(wall.a, wall.b, openings.gaps[index].toMm);
-						notch.wallHalfMm = shape.geometrySegments[member].halfThicknessMm;
-						notch.openingHalfMm = opening != nullptr ? openingHalfThicknessMm(*opening) : 0;
-						notch.sillMm = openings.types[index]->sillMm;
-						notch.headMm = openings.types[index]->headMm;
-						notch.door = openings.types[index]->pathable;
-						notch.built = opening != nullptr && opening->state == FoundationState::Built;
-						shape.notches.push_back(notch);
-						shapeHash = foundation::hashCombine(shapeHash, notch.opening);
-						shapeHash = hashPoint(hashPoint(shapeHash, notch.from), notch.to);
-						shapeHash = foundation::hashCombine(shapeHash, (notch.door ? 2U : 0U) | (notch.built ? 1U : 0U));
-						for (const std::int64_t value : {notch.openingHalfMm, notch.sillMm, notch.headMm}) {
-							shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(value));
-						}
-						if (opening != nullptr) {
-							shapeHash = hashText(hashText(shapeHash, opening->type), opening->material);
-						}
+					if (opening != nullptr) {
+						shapeHash = hashText(hashText(shapeHash, opening->type), opening->material);
 					}
 				}
 			}

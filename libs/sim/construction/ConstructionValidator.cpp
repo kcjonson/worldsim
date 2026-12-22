@@ -825,16 +825,12 @@ namespace construction {
 			double atStart = 0.0;
 			double atEnd = 0.0;
 		};
-		std::optional<EndClearances>
-		endClearances(const ConstructionWorld& world, const Opening& opening, double halfWidthMeters, double marginMeters) {
-			const std::optional<OpeningRange> range = openingRange(world, opening.segment, halfWidthMeters * 2.0, marginMeters);
-			if (!range) {
-				return std::nullopt;
-			}
-			const double centre = static_cast<double>(opening.t) * range->lengthMeters;
+		EndClearances endClearances(const ConstructionWorld& world, const Opening& opening, double halfWidthMeters, double marginMeters) {
+			const OpeningRange range = *openingRange(world, opening.segment, halfWidthMeters * 2.0, marginMeters);
+			const double	   centre = static_cast<double>(opening.t) * range.lengthMeters;
 			return EndClearances{
-				.atStart = centre - halfWidthMeters - range->trimAtV0Meters,
-				.atEnd = range->lengthMeters - centre - halfWidthMeters - range->trimAtV1Meters,
+				.atStart = centre - halfWidthMeters - range.trimAtV0Meters,
+				.atEnd = range.lengthMeters - centre - halfWidthMeters - range.trimAtV1Meters,
 			};
 		}
 
@@ -951,8 +947,6 @@ namespace construction {
 				return "too close to the wall's end";
 			case ValidationCode::OpeningSegmentInvalid:
 				return "no wall here";
-			case ValidationCode::OpeningWallUnresolved:
-				return "a joined wall is too short";
 			case ValidationCode::OpeningTypeInvalid:
 				return "unknown opening type";
 			case ValidationCode::OpeningMaterialInvalid:
@@ -2028,6 +2022,10 @@ namespace construction {
 		if (touched.empty()) {
 			return {};
 		}
+		// No room for the joins themselves: that is the reason, not the opening they happen near.
+		if (const ValidationCode room = checkRoomForJoins(spanStart, spanEnd, thickness, contacts); room != ValidationCode::Ok) {
+			return {room, 0, 0, 0.0};
+		}
 
 		// A refused commit means a hard topology rule the wall validators check on their own (the segment validator's
 		// loops cover every commitSegment refusal; the point validator defers to the commit), so it is not an opening's.
@@ -2059,12 +2057,6 @@ namespace construction {
 			if (withinTolerance(result)) {
 				continue;
 			}
-			// No room for the joins themselves: that is the reason, not the opening they happen near.
-			if (result.code == ValidationCode::OpeningWallUnresolved) {
-				if (const ValidationCode room = checkRoomForJoins(spanStart, spanEnd, thickness, contacts); room != ValidationCode::Ok) {
-					return {room, 0, 0, 0.0};
-				}
-			}
 			if (withinTolerance(before.validateOpening(
 					standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id
 				))) {
@@ -2073,19 +2065,11 @@ namespace construction {
 			// Already wrong where it stands, so not this wall's doing; but the new junction must not take any more of
 			// its room. At each end of the piece it now sits on that the span touches, its clearance after must be at
 			// least the margin, or, where it was already short of that, no less than it was; a new end, made by a split,
-			// had no clearance before and takes the margin. A trial graph the offsetter cannot resolve refuses it, unless
-			// the graph as it stands could not be resolved either (nothing got worse).
+			// had no clearance before and takes the margin.
 			const assets::OpeningTypeDef* type = registry.getOpeningType(standing->type);
 			const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
-			const std::optional<EndClearances> afterClearances = endClearances(trial, *rehosted, halfWidthMeters, marginMeters);
-			const std::optional<EndClearances> standingClearances = endClearances(*world_, *standing, halfWidthMeters, marginMeters);
-			if (!afterClearances) {
-				// Unresolvable after: worse than before only if it could be resolved before.
-				if (standingClearances) {
-					return {ValidationCode::WallEndsOnOpening, 0, 0, result.measuredValue};
-				}
-				continue;
-			}
+			const EndClearances			  afterClearances = endClearances(trial, *rehosted, halfWidthMeters, marginMeters);
+			const EndClearances			  standingClearances = endClearances(*world_, *standing, halfWidthMeters, marginMeters);
 			const WallSegment*				   oldWall = world_->getSegment(standing->segment);
 			const WallSegment*				   newWall = trial.getSegment(rehosted->segment);
 			const std::optional<geometry::Vec2i64> oldStart = vertexInFrame(frame_, *world_, oldWall->v0);
@@ -2096,12 +2080,12 @@ namespace construction {
 					continue;
 				}
 				double wanted = marginMeters;
-				if (standingClearances && endPos == oldStart) {
-					wanted = std::min(wanted, standingClearances->atStart);
-				} else if (standingClearances && endPos == oldEnd) {
-					wanted = std::min(wanted, standingClearances->atEnd);
+				if (endPos == oldStart) {
+					wanted = std::min(wanted, standingClearances.atStart);
+				} else if (endPos == oldEnd) {
+					wanted = std::min(wanted, standingClearances.atEnd);
 				}
-				const double room = atStart ? afterClearances->atStart : afterClearances->atEnd;
+				const double room = atStart ? afterClearances.atStart : afterClearances.atEnd;
 				if (room < wanted - kMarginToleranceMeters) {
 					return {ValidationCode::WallEndsOnOpening, 0, 0, room};
 				}
@@ -2156,7 +2140,7 @@ namespace construction {
 		const double marginM = static_cast<double>(constraints_->openingMarginMeters);
 		const std::optional<OpeningRange> range = openingRange(*world_, segment, typeDef->widthMeters, marginM);
 		if (!range) {
-			return {ValidationCode::OpeningWallUnresolved, 0, 0, 0.0};
+			return {ValidationCode::OpeningSegmentInvalid, 0, 0, 0.0};
 		}
 		const double lengthM = range->lengthMeters;
 

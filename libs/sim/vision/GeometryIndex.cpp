@@ -298,6 +298,7 @@ namespace ecs {
 		// openings leave open, and the id of each.
 		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> openingsByWall =
 			construction::openingGapsBySegment(world, {.builtOnly = true});
+		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> allOpenings = construction::openingGapsBySegment(world, {});
 		const construction::OpeningGaps							 noOpenings;
 		std::vector<geometry::WallSegment>						 walls;
 		std::vector<std::vector<geometry::WallGap>> sightGaps;
@@ -351,32 +352,20 @@ namespace ecs {
 			};
 			std::vector<geometry::WallSegment>			members;
 			std::vector<std::vector<geometry::WallGap>> memberGaps;
+			std::vector<construction::SegmentId>		memberIds;
 			members.reserve(graph.size());
 			memberGaps.reserve(graph.size());
+			memberIds.reserve(graph.size());
 			for (const std::size_t index : graph) {
 				members.push_back(walls[index]);
 				memberGaps.push_back(sightGaps[index]);
+				memberIds.push_back(wallIds[index]);
 			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				// Rejected as nav rejects it: each wall is its raw band, untrimmed, outlined as a
-				// lone wall's, so its transparent openings still pass sight. The graph is still one body.
-				for (const std::size_t index : graph) {
-					const geometry::WallSegment& wall = walls[index];
-					const geometry::WallBands	 rawBand{
-						   .bands = {geometry::band(wall.a, wall.b, wall.halfThicknessMm)}, .trimAtA = {0}, .trimAtB = {0}
-					   };
-					for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline({wall}, {sightGaps[index]}, rawBand).outline) {
-						add(wallIds[index], edge.from, edge.to);
-					}
-					++loops;
-				}
-			} else {
-				for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(members, memberGaps, bands).outline) {
-					add(wallIds[graph[edge.index]], edge.from, edge.to);
-				}
-				++loops;
+			const geometry::WallBands bands = construction::wallBandsClearOfOpenings(members, memberIds, allOpenings);
+			for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(members, memberGaps, bands).outline) {
+				add(memberIds[edge.index], edge.from, edge.to);
 			}
+			++loops;
 			if (outline.edges.empty()) {
 				wallBodies.pop_back();
 				continue;

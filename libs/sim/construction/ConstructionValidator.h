@@ -97,7 +97,6 @@ namespace construction {
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
 		OpeningSegmentInvalid,	// target segment is missing
-		OpeningWallUnresolved,	// a wall in the target's wall graph is too short for its corners, so the graph has no bands (openingRange)
 		OpeningTypeInvalid,		// opening type name is not a known opening type
 		OpeningMaterialInvalid, // opening material name is not a known material
 		OpeningThicknessInvalid, // opening thickness preset name is not a known opening thickness
@@ -356,9 +355,9 @@ namespace construction {
 		// would stand after the commit; one that fails after (beyond a tenth of a millimetre of float round-off
 		// in the split) and was valid before refuses the span. One already wrong refuses a span that takes more of
 		// the room it has left at an end the span touches (at least its margin, or what it had; a new end made by a
-		// split had none and takes the margin; a trial graph the offsetter cannot resolve refuses it, unless the
-		// graph as it stands could not be resolved either). An opening far enough from every contact for any trim to
-		// miss it is not revalidated, and a span touching no opening costs only a scan of the openings. The result
+		// split had none and takes the margin). A span whose joins have no room (checkRoomForJoins) is refused for
+		// that first. An opening far enough from every contact for any trim to miss it is not revalidated, and a span
+		// touching no opening costs only a scan of the openings. The result
 		// carries validateOpening's `measuredValue`. Called by both wall validators with the span's ends known, so a
 		// split's real band trim at the junction is the one the opening tool uses.
 		[[nodiscard]] ValidationResult
