@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (steps 3, 4, 8 and 12 to 15; the rest 2026-12-03)
+**Last verified:** 2026-12-22 (step 3, and 12 to 15 without the relaunch and with a Min of 800; the rest 2026-12-03)
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 that need a tool nobody is carrying reads as blocked with the tool's name, here and in the storage
