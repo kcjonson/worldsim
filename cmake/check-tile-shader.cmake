@@ -5,6 +5,9 @@
 # ShaderPreprocessor does at run time (from the folder of the file that includes it). The
 # assembled stages are written to <DIR>. An error or a warning fails the build.
 
+# A script has no policies of its own: without this, CMake before 4 reads while(TRUE) as a variable
+cmake_minimum_required(VERSION 3.25)
+
 foreach(required GLSLANG SHADERS DIR)
     if(NOT ${required})
         message(FATAL_ERROR "check-tile-shader: ${required} is not set")
