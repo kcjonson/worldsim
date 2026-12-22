@@ -93,6 +93,14 @@ namespace assets {
 		/// Thread-safe; generation and tessellation run outside the cache lock.
 		uint32_t templateId(const std::string& defName, TreeTraits traits, std::string_view mark = {});
 
+		/// The template of a parts def at `scalePermille` thousandths of its size: what it wrote, every length scaled, is
+		/// resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's are and
+		/// their outlines are the width every item's are. It has layouts, views, and a silhouette as any parts template
+		/// has; its def is a copy the registry keeps, named `<defName>@<scalePermille>`, with no areas and no use pose.
+		/// At 1000 it is the def's own template. Built on first ask and kept until the definitions are cleared. 0 for a
+		/// def that is not parts, or whose parts do not resolve at that size (logged). Main thread only.
+		uint32_t scaledPartsTemplate(const std::string& defName, uint32_t scalePermille);
+
 		/// The kind of mark a template is drawn with; empty for an unmarked one, 0, or an id not handed out.
 		[[nodiscard]] std::string templateMark(uint32_t templateId) const;
 
@@ -148,6 +156,13 @@ namespace assets {
 		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so a layout
 		/// stays exactly while an item stands at its template and turn.
 		void releaseUnaskedLayouts();
+
+		/// How many strip layouts were worked out since the registry was made: each first ask of a template at a turn,
+		/// and each ask after its layout was released.
+		[[nodiscard]] uint64_t stripLayoutsMade() const {
+			std::lock_guard<std::mutex> lock(layoutMutex);
+			return layoutsMade;
+		}
 
 		/// Whether a strip layout is kept for the template at the turn, without asking for it.
 		[[nodiscard]] bool keepsStripLayout(uint32_t templateId, uint32_t turnQuanta) const;
@@ -565,6 +580,16 @@ namespace assets {
 
 		std::unordered_map<std::string, AssetDefinition> definitions;
 
+		/// What each parts def wrote, after its parts script, and the folder its drawings are read from: what
+		/// scaledPartsTemplate resolves again at another size.
+		struct PartsSource {
+			PartsAuthored		  authored;
+			std::filesystem::path folder;
+		};
+		std::unordered_map<std::string, PartsSource> partsSources;
+		/// The defs scaledPartsTemplate made, by their names; null for one that did not resolve.
+		std::unordered_map<std::string, std::unique_ptr<AssetDefinition>> scaledPartsDefs;
+
 		// Templates by id - 1. unique_ptr keeps each entry's address stable while the vector grows,
 		// so getTemplate's pointer outlives the lock. Guarded by templateCacheMutex, which getTemplate
 		// holds only to look up or insert: chunk workers and the render thread both ask.
@@ -588,6 +613,7 @@ namespace assets {
 		std::unordered_map<uint64_t, uint32_t>	 layoutIds; // into layouts
 		std::vector<std::unique_ptr<KeptLayout>> layouts;	// null where an id was released
 		std::vector<uint32_t>					 freeLayoutIds;
+		uint64_t								 layoutsMade = 0;
 		mutable std::mutex						 layoutMutex;
 
 		/// The kept layout of (template, turn), made the first time and marked asked; null for a template that isn't
