@@ -34,6 +34,12 @@ The player can give anything ownable to any colonist, and take it back, at any t
 
 This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-forbidden-state) rules out. The player never has to mark or unmark anything to keep hauling going, and an owned thing is still in use by its owner.
 
+## A shared tool somebody is carrying
+
+Carrying a shared tool doesn't make it yours. A colonist whose work needs an axe can fetch one that's lying about or in storage, and keeps it on the belt afterwards, still shared. Another colonist who needs it can get it from them while they're awake and not using it. Nobody takes a tool from someone asleep.
+
+When a shared tool goes back to storage from a belt isn't decided.
+
 ## Owned storage
 
 Any storage container can have an owner. A Storage Box given to Bo is Bo's personal storage box: only Bo's things go in, and only Bo puts them in and takes them out. No special container is needed. A wardrobe is a piece of furniture that suits clothes, and follows the same rule.
@@ -96,5 +102,7 @@ Kevin, 2026-12-11: "sleeping spots need owners (we need to design a system of it
 Kevin, 2026-12-22: "I want clothes (and other tools) to have a concept of an owner. so when things are automatically unequipped, they're not moved to public storage or equipped by other colonists".
 
 Kevin, 2026-12-22: "we'll need the concept of owned storage. for instance a personal storage box."
+
+Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if bob falls asleep with the axe, you can't take it. later we should have a system for unequipping things."
 
 Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
