@@ -1099,7 +1099,7 @@ namespace world_sim {
 		PreviewVerdict	   verdict{.valid = click.valid};
 		// The opening tool with no wall in reach has nothing to refuse: the strip asks for a wall.
 		if (!click.valid && (activeTool_ != ToolKind::Opening || openingSnap_.valid)) {
-			verdict.modifyReason = click.reason;
+			verdict.refusalReason = click.reason;
 		}
 		if (willClose_) {
 			// Modify's trial outline can be valid and its commit still refused, for the ground
@@ -3825,7 +3825,7 @@ namespace world_sim {
 		if (camera_ == nullptr) {
 			return std::nullopt;
 		}
-		std::string reason = previewVerdict().modifyReason;
+		std::string reason = previewVerdict().refusalReason;
 		if (reason.empty()) {
 			return std::nullopt;
 		}

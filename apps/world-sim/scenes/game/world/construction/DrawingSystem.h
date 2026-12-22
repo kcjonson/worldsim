@@ -440,7 +440,7 @@ namespace world_sim {
 			bool		closeHalo = false;
 			bool		markerInvalid = false;	  // the snapped-point marker's dot takes the invalid color
 			bool		trialOutlineValid = true; // the outline a Modify commit would leave
-			std::string modifyReason;			  // why the click is refused, in any tool, drawn beside the pointer; empty when it isn't
+			std::string refusalReason;			  // why the click is refused, in any tool, drawn beside the pointer; empty when it isn't
 		};
 		[[nodiscard]] PreviewVerdict previewVerdict() const;
 

@@ -543,7 +543,7 @@ TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
 		EXPECT_FALSE(drawing->previewVerdict().valid);
 		EXPECT_FALSE(drawing->status().valid);
 		EXPECT_EQ(drawing->status().message, reason);
-		EXPECT_EQ(drawing->previewVerdict().modifyReason, reason) << "beside the pointer";
+		EXPECT_EQ(drawing->previewVerdict().refusalReason, reason) << "beside the pointer";
 		clickFreeform(round.end);
 		EXPECT_EQ(drawing->status().pointCount, 1);
 		EXPECT_EQ(lastToast(), "Invalid point: " + reason);
@@ -1219,7 +1219,7 @@ TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefused) {
 	EXPECT_FALSE(verdict.closeHalo);
 	EXPECT_FALSE(verdict.valid);
 	EXPECT_FALSE(verdict.trialOutlineValid);
-	EXPECT_EQ(verdict.modifyReason, "not on buildable ground");
+	EXPECT_EQ(verdict.refusalReason, "not on buildable ground");
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_EQ(drawing->status().message, "not on buildable ground");
 	click({14.0F, kCreekY - 2.0F});
@@ -1388,7 +1388,7 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	hoverFreeform({8.0F, 6.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_TRUE(drawing->previewVerdict().valid);
-	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty());
+	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty());
 	EXPECT_TRUE(drawing->pointerPreview().trialOutline);
 	EXPECT_NEAR(drawing->status().areaSquareMeters, 80.0F, 1e-3F);
 	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, 16.0F, 1e-3F);
@@ -1494,7 +1494,7 @@ TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
 	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hoverFreeform({8.0F, 6.0F});
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "too close to another foundation");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "too close to another foundation");
 }
 
 // After an addition changes an edge, a chain starts on the new edge and the outline it judges is the
@@ -1507,7 +1507,7 @@ TEST_F(DrawingCloseTest, AChainOnAnEdgeAnEarlierCommitMadeIsJudgedOnTheNewOutlin
 	place({{12.0F, 3.0F}, {14.0F, 3.0F}, {14.0F, 5.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hoverFreeform({12.0F, 5.0F});
-	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	place({{12.0F, 5.0F}});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
 
@@ -1544,7 +1544,7 @@ TEST_F(DrawingCloseTest, TheLabelsKeepOffTheRefusalLabelsPlate) {
 	drawing->setSubtractToggle(true);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	hoverFreeform({8.0F, 6.0F});
-	ASSERT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
+	ASSERT_EQ(drawing->previewVerdict().refusalReason, "must attach to the foundation from inside");
 
 	constexpr float kUiScale = 2.0F;
 	const auto		measure = [](const std::string& text, float sizePx, world_sim::FeedbackTextWeight /*weight*/) {
@@ -1581,7 +1581,7 @@ TEST_F(DrawingCloseTest, AnAdditionOntoUnexploredGroundIsRefused) {
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->previewVerdict().valid);
 	EXPECT_FALSE(drawing->previewVerdict().trialOutlineValid);
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "the area is unexplored");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "the area is unexplored");
 	click({30.0F, 2.0F});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_EQ(lastToast(), "Can't modify foundation: the area is unexplored");
@@ -1621,7 +1621,7 @@ TEST_F(DrawingCloseTest, TheCommitClickRefusesAChainOnTheSideTheModeDoesNotTake)
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << "points inside, in Add: " << lastToast();
 	hoverFreeform({8.0F, 4.0F});
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "hold Ctrl to cut");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "hold Ctrl to cut");
 	place({{8.0F, 4.0F}});
 	EXPECT_EQ(lastToast(), "Can't modify foundation: hold Ctrl to cut");
 	EXPECT_EQ(drawing->status().pointCount, 2);
@@ -1632,7 +1632,7 @@ TEST_F(DrawingCloseTest, TheCommitClickRefusesAChainOnTheSideTheModeDoesNotTake)
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << "points outside, in Subtract: " << lastToast();
 	hoverFreeform({8.0F, 6.0F});
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "must attach to the foundation from inside");
 }
 
 // A chain that meets the outline anywhere but its two ends never gets the point that would: a
@@ -1651,7 +1651,7 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 
 	hoverFreeform({8.0F, 2.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo) << "no close on the first point";
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation at two points");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "must attach to the foundation at two points");
 	place({{8.0F, 2.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
@@ -1772,7 +1772,7 @@ TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hover({8.0F, 4.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	EXPECT_NEAR(drawing->status().areaSquareMeters, 48.0F, 1e-3F);
 	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, -16.0F, 1e-3F);
 	click({8.0F, 4.0F});
@@ -1792,11 +1792,11 @@ TEST_F(DrawingCloseTest, CtrlAtTheCommitClickDecides) {
 	clickHolding({4.0F, 4.0F}, true);
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hoverHolding({8.0F, 4.0F}, true);
-	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 
 	hoverHolding({8.0F, 4.0F}, false);
 	EXPECT_FALSE(drawing->status().modifySubtract) << "a Ctrl release with the mouse still";
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "hold Ctrl to cut");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "hold Ctrl to cut");
 	clickHolding({8.0F, 4.0F}, false);
 	EXPECT_EQ(lastToast(), "Can't modify foundation: hold Ctrl to cut");
 	EXPECT_EQ(drawing->status().pointCount, 2);
@@ -1826,9 +1826,9 @@ TEST_F(DrawingCloseTest, TheToggleSubtractsAndResetsOnEachEntry) {
 	drawing->setSubtractToggle(false);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
 	hoverFreeform({8.0F, 6.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	drawing->setSubtractToggle(true);
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "must attach to the foundation from inside");
 	drawing->setSubtractToggle(false);
 	EXPECT_TRUE(drawing->previewVerdict().valid);
 
@@ -1926,7 +1926,7 @@ TEST_F(DrawingCloseTest, WorkOnTheBlueprintAfterAMoveReachesThePictureOnTheNext)
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	hoverFreeform({8.0F, 6.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	const std::uint64_t evaluations = drawing->snapEvaluationCount();
 	auto* blueprint = seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().get(target)->entity);
 	ASSERT_NE(blueprint, nullptr);
@@ -1987,7 +1987,7 @@ TEST_F(DrawingCloseTest, ARefusedCommitIsNeverPlacedAsAPoint) {
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	hoverFreeform({8.0F, 6.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	auto* blueprint = seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().get(target)->entity);
 	ASSERT_NE(blueprint, nullptr);
 	blueprint->workDone = 1.0F;
@@ -2092,7 +2092,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hover({8.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	EXPECT_EQ(drawing->status().modifyTakes, "Cancels 2 wall blueprints, 1 door");
 	const world_sim::StatusHint hint = world_sim::statusHint(drawing->status());
 	EXPECT_EQ(hint.text, "Cancels 2 wall blueprints, 1 door");
@@ -2122,7 +2122,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	// A cut that takes no wall lists nothing and keeps the invariant too.
 	place({{2.0F, 0.0F}, {2.0F, 2.0F}});
 	hover({0.0F, 2.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	EXPECT_TRUE(drawing->status().modifyTakes.empty());
 	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Click the edge to finish");
 	click({0.0F, 2.0F});
@@ -2161,7 +2161,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	hover({8.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	EXPECT_EQ(drawing->status().modifyTakes, "Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint");
 
 	click({8.0F, 4.0F});
@@ -2324,7 +2324,7 @@ TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
 	drawing->setSubtractToggle(true);
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	hover({8.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	ASSERT_TRUE(drawing->world().commitExtension(target, construction::test::points({{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}})).ok());
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending extension first");
@@ -3174,7 +3174,7 @@ TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesARemoval)
 	drawing->setSubtractToggle(true);
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	hover({8.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 
 	site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
 	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
@@ -3196,7 +3196,7 @@ TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
 	drawing->setSubtractToggle(true);
 	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
 	hoverFreeform({8.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
 	const std::uint64_t evaluations = drawing->snapEvaluationCount();
 
 	siteOf(target).demolishing = true;
@@ -3644,7 +3644,7 @@ TEST_F(DrawingRectangleTest, ARefusedRectanglePreviewsRedAndDoesNotCommit) {
 		EXPECT_FALSE(drawing->status().valid);
 		const std::string shown = drawing->status().message;
 		EXPECT_FALSE(shown.empty());
-		EXPECT_EQ(drawing->previewVerdict().modifyReason, shown) << "beside the pointer";
+		EXPECT_EQ(drawing->previewVerdict().refusalReason, shown) << "beside the pointer";
 		const std::size_t toastsBefore = toasts.size();
 		clickCorner(rectangle.second);
 		EXPECT_EQ(drawing->world().foundations().size(), 1U);
@@ -3776,7 +3776,7 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerOnThePointJustPlacedProposesNothin
 			const int placed = drawing->status().pointCount;
 			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			expectTheStripReadsThePreview();
-			EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << drawing->previewVerdict().modifyReason;
+			EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty()) << drawing->previewVerdict().refusalReason;
 			EXPECT_FALSE(drawing->snapshot().verdict.proposed);
 			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			EXPECT_EQ(drawing->status().pointCount, placed);
@@ -3807,14 +3807,14 @@ TEST_F(DrawingStripVerdictTest, AModifyPointerRestingWhereItPlacedAnExtensionPro
 
 	hoverFreeform({8.0F, 6.0F});
 	expectTheStripReadsThePreview();
-	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << drawing->previewVerdict().modifyReason;
+	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty()) << drawing->previewVerdict().refusalReason;
 	EXPECT_FALSE(drawing->snapshot().verdict.proposed);
 	click({8.0F, 6.0F});
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_EQ(lastToast(), placed);
 
 	hoverFreeform({8.0F, 6.2F});
-	EXPECT_EQ(drawing->previewVerdict().modifyReason, "finish the pending extension first");
+	EXPECT_EQ(drawing->previewVerdict().refusalReason, "finish the pending extension first");
 	EXPECT_EQ(drawing->status().message, "finish the pending extension first");
 	EXPECT_TRUE(drawing->snapshot().verdict.proposed);
 }
@@ -3939,7 +3939,7 @@ namespace {
 			EXPECT_TRUE(verdict.valid);
 			EXPECT_FALSE(verdict.closeHalo);
 			EXPECT_FALSE(verdict.markerInvalid);
-			EXPECT_TRUE(verdict.modifyReason.empty()) << verdict.modifyReason;
+			EXPECT_TRUE(verdict.refusalReason.empty()) << verdict.refusalReason;
 			const world_sim::DrawingSystem::PointerPreview preview = drawing->pointerPreview();
 			EXPECT_FALSE(preview.snapFeedback);
 			EXPECT_FALSE(preview.trialOutline);
@@ -3956,7 +3956,7 @@ namespace {
 			out << "strip " << status.valid << " '" << status.message << "' points " << status.pointCount << " area "
 				<< status.areaSquareMeters << " delta " << status.areaDeltaSquareMeters << " segment " << status.segmentLengthMeters
 				<< " total " << status.totalLengthMeters << "; preview " << verdict.valid << verdict.closeHalo << verdict.markerInvalid
-				<< verdict.trialOutlineValid << " '" << verdict.modifyReason << "' drawn " << preview.snapFeedback << preview.trialOutline
+				<< verdict.trialOutlineValid << " '" << verdict.refusalReason << "' drawn " << preview.snapFeedback << preview.trialOutline
 				<< preview.openingGhost;
 			return out.str();
 		}
@@ -4591,7 +4591,7 @@ TEST_F(DrawingSnapshotTest, ARefusedPointReportsTheReasonTheStripShows) {
 	EXPECT_FALSE(shot.verdict.reason.empty());
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
 	EXPECT_EQ(shot.status.message, drawing->status().message);
-	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason) << "beside the pointer";
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().refusalReason) << "beside the pointer";
 	EXPECT_NE(shot.verdict.reason.find("unexplored"), std::string::npos) << shot.verdict.reason;
 }
 
@@ -4777,7 +4777,7 @@ TEST_F(DrawingOpeningSnapshotTest, OffAnyWallThereIsNoSnapAndTheStripsReason) {
 	EXPECT_TRUE(shot.verdict.proposed);
 	EXPECT_EQ(shot.verdict.reason, "no wall in range");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
-	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << "nothing to refuse, so nothing beside the pointer";
+	EXPECT_TRUE(drawing->previewVerdict().refusalReason.empty()) << "nothing to refuse, so nothing beside the pointer";
 }
 
 // The pointer moved a little along the wall from the door it just placed, still over it.
@@ -4792,7 +4792,7 @@ TEST_F(DrawingOpeningSnapshotTest, OnASpotAnOpeningOccupiesTheVerdictIsRefusedWi
 	EXPECT_TRUE(shot.verdict.proposed);
 	EXPECT_EQ(shot.verdict.reason, "openings overlap");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
-	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason) << "beside the pointer";
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().refusalReason) << "beside the pointer";
 	EXPECT_TRUE(drawing->pointerPreview().openingGhost);
 	click({4.3F, -26.0F});
 	EXPECT_EQ(drawing->world().openings().size(), 1U);
@@ -4959,7 +4959,7 @@ TEST_F(DrawingSnapshotTest, AModifyChainEndingOnItsFirstPointReportsTheReasonItI
 	EXPECT_TRUE(shot.snap->closesShape);
 	EXPECT_FALSE(shot.verdict.valid);
 	EXPECT_EQ(shot.verdict.reason, "must attach to the foundation at two points");
-	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason);
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().refusalReason);
 }
 
 TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
