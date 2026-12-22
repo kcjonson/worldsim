@@ -601,7 +601,7 @@ namespace ecs::test {
 			return blueprint;
 		}
 
-		// The three built walls of the square (0, 0) to (4, 4) other than its north side, the wall from
+		// The three built walls of the square (0, 0) to (4, 4) other than its south side, the wall from
 		// (0, 0) to (4, 0) that closes it.
 		construction::SegmentId closingWallOfASquare() {
 			wall({4.0F, 0.0F}, {4.0F, 4.0F}, true);

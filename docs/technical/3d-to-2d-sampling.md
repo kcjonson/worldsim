@@ -20,15 +20,15 @@ The code today names the first two `world::ChunkCoordinate` and `world::WorldPoi
 class ChunkCoordinate {
     Sheet sheet() const;    // which sheet the chunk is on
     int32_t column() const; // chunks east
-    int32_t row() const;    // chunks south
+    int32_t row() const;    // chunks north
 };
-// Example: chunk (Main, 5, -3) is 5 chunks east and 3 chunks north of the sheet's zero
+// Example: chunk (Main, 5, -3) is 5 chunks east and 3 chunks south of the sheet's zero
 ```
 
 **2. World Coordinates** (2D, exact):
 ```cpp
 class WorldPoint;  // a sheet and whole nanometres on it
-// Example: WorldPoint{} + glm::dvec2(2560.0, -1536.0) is 2.56 km east and 1.536 km north of the sheet's zero
+// Example: WorldPoint{} + glm::dvec2(2560.0, -1536.0) is 2.56 km east and 1.536 km south of the sheet's zero
 ```
 
 **3. Spherical Coordinates** (3D surface, lat/lon):
@@ -49,7 +49,7 @@ constexpr int kChunkSize = 512;        // Tiles per chunk
 constexpr float kTileSize = 1.0f;      // Meters per tile
 constexpr std::int64_t kChunkMillimeters = std::int64_t{kChunkSize} * 1000;  // 512 m
 
-// A chunk's north-west corner, exact.
+// A chunk's south-west corner, exact.
 WorldPoint corner = WorldPoint(chunk, glm::dvec2(0.0));
 
 // The chunk a point is in, the one the chunk manager holds it in: the column wrapped on a sheet that wraps.
@@ -638,7 +638,7 @@ SphericalCoordinate WorldToSphericalNearPole(WorldPosition world, float latitude
     float lonScale = cos(latitude * kDegToRad);
 
     SphericalCoordinate result;
-    result.latitude = latitude - (world.y / m_planetRadius) * kRadToDeg;
+    result.latitude = latitude + (world.y / m_planetRadius) * kRadToDeg;
     result.longitude = m_originLon + (world.x / (m_planetRadius * lonScale)) * kRadToDeg;
 
     return result;

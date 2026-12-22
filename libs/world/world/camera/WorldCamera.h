@@ -22,7 +22,7 @@ inline constexpr std::array<float, 13> kZoomLevels = {
 };
 inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
 
-/// The ground on the screen: its low corner (the screen's top left) and its size in metres east and south.
+/// The ground on the screen: its low corner (the screen's top left) and its size in metres east and north.
 struct VisibleArea {
 	WorldPoint low;
 	glm::dvec2 sizeMeters{0.0};

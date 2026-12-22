@@ -415,12 +415,12 @@ namespace world_sim {
 		const auto				count = [&](world::WorldPoint corner, world::WorldPoint opposite) {
 			 return orderThingsIn(from(), OrderBox::between(corner, opposite)).size();
 		};
-		const world::WorldPoint southWest = ecs::test::pointFromLanding({0.0F, 4.0F});
-		const world::WorldPoint northEast = ecs::test::pointFromLanding({4.0F, 0.0F});
+		const world::WorldPoint northWest = ecs::test::pointFromLanding({0.0F, 4.0F});
+		const world::WorldPoint southEast = ecs::test::pointFromLanding({4.0F, 0.0F});
 		EXPECT_EQ(count(low, high), 3U);
-		EXPECT_EQ(count(high, low), 3U) << "dragged from the south-east corner back to the north-west";
-		EXPECT_EQ(count(southWest, northEast), 3U);
-		EXPECT_EQ(count(northEast, southWest), 3U);
+		EXPECT_EQ(count(high, low), 3U) << "dragged from the north-east corner back to the south-west";
+		EXPECT_EQ(count(northWest, southEast), 3U);
+		EXPECT_EQ(count(southEast, northWest), 3U);
 	}
 
 	// A harvestable spawned at runtime is in the box as a placed one is; a loose pile of the same def and a spawned thing

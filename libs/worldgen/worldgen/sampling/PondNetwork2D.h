@@ -12,9 +12,9 @@
 // identical across chunk seams with nothing stored.
 //
 // Unit contract matches RiverNetwork2D/PlanetSampler: 2D positions are meters (+x
-// east, +y south) from a gather's frame (GatherFrame.h), the sheet's zero unless the
+// east, +y north) from a gather's frame (GatherFrame.h), the sheet's zero unless the
 // caller names one. On a sheet that wraps the lattice closes round it, and a pond is
-// worked out relative to the whole metre at its cell's north-west corner and moved
+// worked out relative to the whole metre at its cell's south-west corner and moved
 // into the frame by whole metres, so every frame that gathers it holds it to the bit.
 
 #include "worldgen/data/GeneratedWorld.h"
@@ -81,7 +81,7 @@ class PondNetwork2D {
     [[nodiscard]] double nearestWaterMeters(TileId from, PondWaterSearch& scratch) const;
     // Decide and build the pond for lattice cell (i,j); false if no pond there. i is reduced, the cell
     // starts cellWestMeters east of the sheet's zero and is cellEastMeters wide, and the pond's center
-    // is measured from the cell's north-west corner.
+    // is measured from the cell's south-west corner.
     [[nodiscard]] bool   cellPond(long i, long j, double cellWestMeters, double cellEastMeters, Pond& out,
                                   PondWaterSearch& scratch) const;
 

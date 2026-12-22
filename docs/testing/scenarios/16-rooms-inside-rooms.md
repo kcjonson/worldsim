@@ -42,7 +42,7 @@ lists the rooms with their areas; the look is read off the toasts, the overlay, 
 
 The builder of a closing wall. The colonist's id and position come from `?what=colonists`, the foundations' ids (FOUND_ID) and the walls from `?what=construction`. A 5 m Standard wall is 5 game hours of work for one builder, 5 real minutes at speed 1.
 
-7. Stamp a second built foundation, south of Setup's, `foundation?pts=-48,-13;-28,-13;-28,-6;-48,-6&material=Wood&built=1`: it lists `Built`.
+7. Stamp a second built foundation, north of Setup's, `foundation?pts=-48,-13;-28,-13;-28,-6;-48,-6&material=Wood&built=1`: it lists `Built`.
 8. Set `time?speed=0`, then stamp three built walls of a square on it, `walls?pts=-46,-7;-46,-12;-41,-12;-41,-7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: three walls list `Built`.
 9. Blueprint the fourth, `walls?pts=-41,-7;-46,-7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`: it lists `Blueprint`.
 10. Teleport the colonist inside the square, `teleport?colonist=<ID>&to=-43.5,-9.5`: they read (-43.5, -9.5).

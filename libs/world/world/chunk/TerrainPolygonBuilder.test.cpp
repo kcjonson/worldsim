@@ -531,8 +531,8 @@ TEST(TerrainPolygonBuilderTest, BoundaryTouchingLakeClosesSyntheticallyOutsideTh
 // Shore profiles (D15)
 // ============================================================================
 
-// A lake filling the west half, its east shore sandy in the north and rocky in
-// the south: profiles read the land side of each vertex.
+// A lake filling the west half, its east shore sandy in the south and rocky in
+// the north: profiles read the land side of each vertex.
 TEST(TerrainPolygonBuilderTest, ShoreProfilesReadTheLandSide) {
 	const ChunkCoordinate coord{Sheet::Main, 0, 0};
 	HandTiles			  tiles(coord, Biome::TemperateGrassland);
@@ -641,15 +641,15 @@ TEST(TerrainPolygonBuilderTest, HorizontalNeighborsMeetAtIdenticalBorderVertices
 }
 
 TEST(TerrainPolygonBuilderTest, VerticalNeighborsMeetAtIdenticalBorderVertices) {
-	const Chunk& north = cornerLakeChunk({Sheet::Main, 0, 0});
-	const Chunk& south = cornerLakeChunk({Sheet::Main, 0, 1});
-	expectAllSimple(north.terrainPolygons(), "north");
+	const Chunk& south = cornerLakeChunk({Sheet::Main, 0, 0});
+	const Chunk& north = cornerLakeChunk({Sheet::Main, 0, 1});
 	expectAllSimple(south.terrainPolygons(), "south");
+	expectAllSimple(north.terrainPolygons(), "north");
 
-	expectBorderVerticesMatch(north, south, false);
+	expectBorderVerticesMatch(south, north, false);
 
-	const SeamSide				 a	  = seamChunk(north);
-	const SeamSide				 b	  = seamChunk(south);
+	const SeamSide				 a	  = seamChunk(south);
+	const SeamSide				 b	  = seamChunk(north);
 	const geometry::nav::NavMesh mesh = buildSeamMesh({a, b});
 	ASSERT_FALSE(mesh.triangles.empty());
 	expectSeamClassificationAgrees(mesh, a, b, false);

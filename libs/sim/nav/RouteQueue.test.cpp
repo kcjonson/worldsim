@@ -496,7 +496,7 @@ TEST(RouteQueue, NearestOfReturnsTheNearestByWalk) {
 namespace {
 
 	// A 20 x 12 m floor split by wall segment kWallSegment at x = 10 m, open for 1 m at the
-	// north end and 2 m at the south, so from mid-room the way round is the south end; and a pen of solid
+	// south end and 2 m at the north, so from mid-room the way round is the north end; and a pen of solid
 	// obstacle round (16, 6) m.
 	PatchableMesh wallRoom() {
 		PatchableMesh mesh;

@@ -97,15 +97,15 @@ namespace ecs {
 		constexpr const char*	kBoulderDefName = "Test_GameGateBoulder";
 		constexpr const char*	kRecipeDefName = "Recipe_GameGateBerries";
 
-		// The scenario, in metres from its origin, a chunk's north-west corner. The harvest lies across the chunk's west
-		// edge, the build across its north edge.
+		// The scenario, in metres from its origin, a chunk's south-west corner. The harvest lies across the chunk's west
+		// edge, the build across its south edge.
 		constexpr glm::vec2 kHarvesterAt{-9.0F, 6.0F};
 		constexpr glm::vec2 kBoulder{-3.0F, 6.0F};
 		constexpr float		kBoulderHalfExtent = 1.0F;
 		constexpr glm::vec2 kTree{3.0F, 6.0F};
 		constexpr glm::vec2 kBuilderAt{2.0F, -14.0F};
-		constexpr glm::vec2 kWallNorth{8.0F, -18.0F};
-		constexpr glm::vec2 kWallSouth{8.0F, -10.0F};
+		constexpr glm::vec2 kWallSouth{8.0F, -18.0F};
+		constexpr glm::vec2 kWallNorth{8.0F, -10.0F};
 		constexpr glm::vec2 kDoorAt{8.0F, -14.0F};
 
 		// Every observable, each as bits measured from the scenario's origin.
@@ -197,7 +197,7 @@ namespace ecs {
 			// A built wall north to south, its door not built yet.
 			construction::ConstructionWorld			construction;
 			const construction::SegmentCommitResult wall =
-				construction.commitSegment(point(kWallNorth), point(kWallSouth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				construction.commitSegment(point(kWallSouth), point(kWallNorth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			EXPECT_TRUE(wall.ok());
 			for (const construction::SegmentId id : wall.createdSegments) {
 				construction.setSegmentState(id, construction::FoundationState::Built);
@@ -464,7 +464,7 @@ namespace ecs {
 
 	} // namespace
 
-	// The scenario lies across its origin chunk's west edge (the harvest) and its north edge (the build).
+	// The scenario lies across its origin chunk's west edge (the harvest) and its south edge (the build).
 	TEST_F(GameTranslationGateTest, TenThousandKilometresOutPlaysTheSame) {
 		expectSameAsInterior("Earth-sized main sheet, just over 10,000 km east of the sheet's zero", {world::Sheet::Main, 19532, 0});
 	}
@@ -475,11 +475,11 @@ namespace ecs {
 	TEST_F(GameTranslationGateTest, AstrideTheSeamMeridianPlaysTheSame) {
 		std::size_t seamReads = 0;
 		const Probe millimetersAtTheSeam = [&](const Ended& ended) {
-			for (double south = -20.0; south <= 10.0; south += 0.25) {
-				const world::WorldPoint atSeam = ended.at(0.0, south);
+			for (double north = -20.0; north <= 10.0; north += 0.25) {
+				const world::WorldPoint atSeam = ended.at(0.0, north);
 				for (const double west : {0.0000004, 0.0004, 0.0005}) {
-					const world::WorldPoint justWest = ended.at(-west, south);
-					SCOPED_TRACE(::testing::Message() << west * 1000.0 << " mm west of the seam, " << south << " m south");
+					const world::WorldPoint justWest = ended.at(-west, north);
+					SCOPED_TRACE(::testing::Message() << west * 1000.0 << " mm west of the seam, " << north << " m north");
 					EXPECT_EQ(justWest.chunk().column(), world::WorldGrid::active().columnsAround() - 1) << "the place is west of the seam";
 					// Nav and sight are handed the seam's own millimetre. Every read below lifts what it compares to
 					// its own reference (section 6), so they would answer alike for the copy a period east too.
@@ -517,7 +517,7 @@ namespace ecs {
 	}
 
 	// Against the highest row, its outer edge the join line, where the chunks the scenario loads round it stop: the
-	// harvest in that row, the build in the row north of it.
+	// harvest in that row, the build in the row below.
 	TEST_F(GameTranslationGateTest, AgainstTheHighestRowPlaysTheSame) {
 		expectSameAsInterior(
 			"Earth-sized main sheet, against the highest row",
@@ -525,7 +525,7 @@ namespace ecs {
 		);
 	}
 
-	// Against the lowest row, the sheet's other join line: the build in that row, the harvest in the row south of it.
+	// Against the lowest row, the sheet's other join line: the build in that row, the harvest in the row above.
 	TEST_F(GameTranslationGateTest, AgainstTheLowestRowPlaysTheSame) {
 		expectSameAsInterior(
 			"Earth-sized main sheet, against the lowest row",
