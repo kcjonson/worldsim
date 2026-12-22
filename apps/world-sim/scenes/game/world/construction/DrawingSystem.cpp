@@ -3362,14 +3362,16 @@ namespace world_sim {
 		constexpr float			 kCullMarginMeters = 2.0F;
 		const world::VisibleArea visible = camera_->visibleArea(viewportW, viewportH, kPixelsPerMeter);
 
-		const auto& fs = ConstructionRegistry::Get().rendering().foundation;
+		const auto&				fs = ConstructionRegistry::Get().rendering().foundation;
+		const auto&				blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
+		const cedar::Color blueprintLine = toColor(blueprintStyle.lineColor, blueprintStyle.lineAlpha);
 
 		// --- Unbuilt foundations: the wireframe of the slab, with a fill (D8) ----------
 		// Each renders in three layers over its floor: a faint translucent "blueprint"
 		// base fill always, then a fill in the floor's colour whose alpha ramps with
 		// build progress (workDone/workTotal from the blueprint entity), then its outline
-		// and the lines of the step it will have when built, which firm up as it
-		// approaches Built. A built foundation is drawn by the floor views.
+		// and the lines of the step it will have when built, in the line every blueprint
+		// wears. A built foundation is drawn by the floor views.
 		std::vector<cedar::Vec2> screen;
 		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
@@ -3418,15 +3420,13 @@ namespace world_sim {
 				});
 			}
 
-			// Layer 3: the cool outline, and the step's lines in the same line, firming up
-			// toward Built. The fills cover the floor and never the step's face.
-			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const cedar::Color outline = toColor(fs.outlineColor, outlineAlpha);
+			// Layer 3: the outline and the step's lines. The fills cover the floor and never
+			// the step's face.
 			for (std::size_t i = 0; i < screen.size(); ++i) {
 				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % screen.size()],
-					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.style = {.color = blueprintLine, .width = blueprintStyle.lineWidth},
 					.id = "committed_foundation_edge",
 					.key = 52,
 				});
@@ -3435,7 +3435,7 @@ namespace world_sim {
 				cedar::Primitives::drawLine({
 					.start = toScreen(line[0]),
 					.end = toScreen(line[1]),
-					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.style = {.color = blueprintLine, .width = blueprintStyle.lineWidth},
 					.id = "committed_foundation_step",
 					.key = 52,
 				});
@@ -3677,6 +3677,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedWalls(int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
+		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 
 		// Reject-don't-repair: resolveWallBands refused these graphs at rebuild time;
 		// bare centerlines still show the walls exist, never garbage bands.
@@ -3684,7 +3685,7 @@ namespace world_sim {
 			cedar::Primitives::drawLine({
 				.start = camera_->worldToScreen(line.frame.point(line.start), viewportW, viewportH, kPixelsPerMeter),
 				.end = camera_->worldToScreen(line.frame.point(line.end), viewportW, viewportH, kPixelsPerMeter),
-				.style = {.color = toColor(ws.outlineColor, 0.8F), .width = ws.outlineWidthBuilt},
+				.style = {.color = toColor(blueprintStyle.lineColor, 0.8F), .width = ws.outlineWidthBuilt},
 				.id = "committed_wall_fallback",
 				.key = 60,
 			});
@@ -3720,7 +3721,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
-		const auto& ws = ConstructionRegistry::Get().rendering().wall;
+		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 
 		const float pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter);
 
@@ -3737,7 +3738,7 @@ namespace world_sim {
 					cedar::Primitives::drawLine({
 						.start = toScreen(g.footprint[corner]),
 						.end = toScreen(g.footprint[(corner + 1) % g.footprint.size()]),
-						.style = {.color = toColor(ws.outlineColor, ws.outlineAlpha), .width = ws.outlineWidthBlueprint},
+						.style = {.color = toColor(blueprintStyle.lineColor, blueprintStyle.lineAlpha), .width = blueprintStyle.lineWidth},
 						.id = "committed_opening_blueprint",
 						.key = 63,
 					});
