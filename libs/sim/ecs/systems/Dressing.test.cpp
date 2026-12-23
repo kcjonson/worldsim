@@ -1062,7 +1062,7 @@ namespace ecs {
 			chair.defName = "Chair";
 			chair.capabilities.sittable = assets::SittableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(chair));
-			remember(ada, {25.0F, 0.0F}, "Chair", assets::CapabilityType::Sittable);
+			remember(ada, {13.0F, 0.0F}, "Chair", assets::CapabilityType::Sittable);
 			makeBed({5.0F, 0.0F});
 			fallAsleep();
 			setNeed(ada, "hunger", 45.0F);
