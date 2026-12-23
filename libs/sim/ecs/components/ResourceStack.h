@@ -12,6 +12,7 @@
 // without Packaged: it is immediately haulable, not a ghost the player must site.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -156,6 +157,7 @@ struct PileDropPlan {
 ///  3. off walls and bodies, kStackedPileSpacing from every centre, then without the spacing;
 ///  4. off walls and that far from every centre, the spot least over a body, then only off walls;
 ///  5. across a wall, in the same order: no spot on the ground holds the whole of it.
+/// A last pile drawn smaller than the one before it starts these again, so it takes the best spot it fits.
 /// Only then is the rest laid by clearance alone, spiralling from the fallback, so a drop where no ground is known still
 /// lands. An `until` that stops sooner leaves what it found no spot for out of the plan. A spot that is `kept` is never used.
 ///
@@ -341,13 +343,19 @@ struct PileDropPlan {
 		return spot.offWalls->second;
 	};
 
+	// While `mayStartOver`, a pile laid that leaves a rest drawn otherwise asks for the passes again: the rest may fit where
+	// that one did not.
+	bool	   mayStartOver = false;
+	bool	   startOver = false;
 	const auto lay = [&](glm::vec2 position) {
+		const GroundBox laid = drawn;
 		plan.spawns.emplace_back(frame.point(position), quantity);
 		for (SearchedGround* searched : {&closeGround, &wideGround, &allGround}) {
 			searched->occupants.push_back(occupied.size());
 		}
 		occupied.push_back({position, drawn, dropped.fullest, fullestReach, false});
 		take(quantity);
+		startOver = mayStartOver && remaining > 0 && drawn != laid;
 	};
 	// Lays a pile on `spot` when it will do.
 	const auto layAt = [&](Spot wanted, bool keepOffBuilt, SearchedSpot& spot, const std::vector<std::size_t>& occupants) {
@@ -409,12 +417,12 @@ struct PileDropPlan {
 		}
 	};
 	const auto search = [&](SearchedGround& searched, Spot wanted, bool keepOffBuilt) {
-		for (std::size_t i = 0; remaining > 0 && i < searched.spots.size(); ++i) {
+		for (std::size_t i = 0; remaining > 0 && !startOver && i < searched.spots.size(); ++i) {
 			layAt(wanted, keepOffBuilt, searched.spots[i], searched.occupants);
 		}
 	};
 	const auto layLeastOverBodies = [&](bool keepOffBuilt) {
-		while (remaining > 0) {
+		while (remaining > 0 && !startOver) {
 			const SearchedSpot* best = nullptr;
 			float				least = std::numeric_limits<float>::max();
 			for (SearchedSpot& spot : closeGround.spots) {
@@ -458,30 +466,44 @@ struct PileDropPlan {
 	search(closeGround, Spot::ClearFullest, true);
 
 	const auto drawnAtFullest = [&] {
-		return drawn == dropped.fullest &&
-			   std::ranges::all_of(wideGround.occupants, [&](std::size_t index) { return occupied[index].drawn == occupied[index].fullest; });
+		const auto atFullest = [&](std::size_t index) { return occupied[index].drawn == occupied[index].fullest; };
+		return drawn == dropped.fullest && std::ranges::all_of(closeGround.occupants, atFullest) &&
+			   std::ranges::all_of(wideGround.occupants, atFullest);
 	};
-	const auto searchBoth = [&](Spot wanted, bool keepOffBuilt) {
-		search(closeGround, wanted, keepOffBuilt);
-		search(wideGround, wanted, keepOffBuilt);
+	struct Pass {
+		Spot wanted;
+		bool keepOffBuilt;
 	};
-	if (!drawnAtFullest()) {
-		searchBoth(Spot::Clear, true);
-	}
-	searchBoth(Spot::Touching, true);
-	if (remaining == 0 || until == DropSearch::Clear) {
-		return plan;
-	}
-	for (const bool keepOffBuilt : {true, false}) {
-		for (const Spot wanted : {Spot::OverInstalled, Spot::OffBodiesApart, Spot::OffBodies, Spot::LeastOverBodies, Spot::OnAnything}) {
-			if (wanted == Spot::LeastOverBodies) {
-				layLeastOverBodies(keepOffBuilt);
-			} else {
-				searchBoth(wanted, keepOffBuilt);
-			}
-			if (remaining == 0) {
-				return plan;
-			}
+	constexpr std::array<Pass, 12> kPasses{{
+		{Spot::Clear, true},
+		{Spot::Touching, true},
+		{Spot::OverInstalled, true},
+		{Spot::OffBodiesApart, true},
+		{Spot::OffBodies, true},
+		{Spot::LeastOverBodies, true},
+		{Spot::OnAnything, true},
+		{Spot::OverInstalled, false},
+		{Spot::OffBodiesApart, false},
+		{Spot::OffBodies, false},
+		{Spot::LeastOverBodies, false},
+		{Spot::OnAnything, false},
+	}};
+	mayStartOver = true;
+	for (std::size_t next = 0; remaining > 0 && next < kPasses.size();) {
+		const auto [wanted, keepOffBuilt] = kPasses[next++];
+		if (wanted > Spot::Touching && until == DropSearch::Clear) {
+			return plan;
+		}
+		if (wanted == Spot::LeastOverBodies) {
+			layLeastOverBodies(keepOffBuilt);
+		} else if (wanted != Spot::Clear || !drawnAtFullest()) {
+			search(closeGround, wanted, keepOffBuilt);
+			search(wideGround, wanted, keepOffBuilt);
+		}
+		if (startOver) {
+			mayStartOver = false;
+			startOver = false;
+			next = 0;
 		}
 	}
 	if (until == DropSearch::Anywhere) {

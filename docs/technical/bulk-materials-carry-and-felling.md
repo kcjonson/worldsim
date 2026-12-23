@@ -217,7 +217,8 @@ first). Not code — engine touch-points are named so the work is concrete.
   them it is used, first over an item's clearance, then on top of what lies there, off every sleeper
   and 0.3 m from every other centre so that no two are drawn as one, then off every sleeper without
   that spacing, then least over a sleeper, then
-  anywhere. A pile crosses a wall's line only where the space is too small to hold it. One laid where
+  anywhere. A pile crosses a wall's line only where the space is too small to hold it, and the smaller
+  last pile of a split drop looks again from the start. One laid where
   only its present size fits takes no top-up that would grow it into a wall, furniture, or another
   thing, or further over a sleeper.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is

@@ -364,6 +364,21 @@ TEST(ResourcePileDropsTests, NeverGrowsAPileIntoWhatItIsOff) {
 	EXPECT_EQ(topUps(20, 9.0F, {crateOverIt}), 1U) << "it is on the crate already";
 }
 
+// The full pile fits nowhere off the walls and crosses one; the small rest of the drop goes in the strip between them.
+TEST(ResourcePileDropsTests, TheSmallRestOfADropKeepsOffTheWallsTheFullPileCrosses) {
+	const PileDropPlan plan = resourcePileDrops(
+		40, 44, kLanding + glm::vec2{0.0F, 1.0F}, growing, {},
+		{.isGround = [](world::WorldPoint) { return true; },
+		 .kept = {},
+		 .offWalls = [](world::WorldPoint point,
+						const GroundBox& box) { return std::abs(world::offset(kLanding, point).y) + box.half.y < 0.4F; },
+		 .offThings = {}}
+	);
+	ASSERT_EQ(plan.spawns.size(), 2U);
+	EXPECT_EQ(plan.spawns[1].second, 4U);
+	EXPECT_LT(std::abs(world::offset(kLanding, plan.spawns[1].first).y), 0.2F) << "it is across a wall";
+}
+
 // What is left after a top-up keeps clear of the pile as it is drawn now, not as it was.
 TEST(ResourcePileDropsTests, TheRestLiesClearOfThePileItToppedUp) {
 	const auto		 inStrip = [](world::WorldPoint point) {
