@@ -50,12 +50,24 @@ namespace ecs {
 	}
 
 	ColonyHarvest collectColonyHarvest(World& world, const assets::AssetRegistry& registry) {
+		std::vector<EntityID> members;
+		for (auto [colonist, memory, member] : colonyMemories(world)) {
+			members.push_back(colonist);
+		}
+		return collectHarvestOf(world, registry, members);
+	}
+
+	ColonyHarvest collectHarvestOf(const World& world, const assets::AssetRegistry& registry, std::span<const EntityID> colonists) {
 		ColonyHarvest											harvest;
 		std::vector<std::pair<uint32_t, const std::string*>> needingTool;
-		for (auto [colonist, memory, member] : colonyMemories(world)) {
+		for (const EntityID colonist : colonists) {
+			const auto* memory = world.getComponent<Memory>(colonist);
+			if (memory == nullptr) {
+				continue;
+			}
 			HeldTools tools(world.getComponent<Inventory>(colonist), registry);
 			// Memory keeps the definitions per capability, so no remembered entity is visited.
-			for (const uint32_t harvestable : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
+			for (const uint32_t harvestable : memory->definitionsWith(assets::CapabilityType::Harvestable)) {
 				const assets::AssetDefinition* definition = registry.getDefinitionById(harvestable);
 				const uint32_t				   yield = registry.harvestYieldId(harvestable);
 				if (definition == nullptr || yield == 0) {

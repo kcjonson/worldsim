@@ -1,0 +1,120 @@
+#pragma once
+
+// WorkHistorySystem - what the player's work table says of the colony's work besides its settings: the hours put into each
+// row over the last game day, when each colonist last did it, how much of it was open over the last days, and why open
+// work isn't moving. It samples what every colonist is on once a game minute, and counts the open work (countOpenWork)
+// every half a game hour; table() counts it afresh.
+//
+// Rows are named by index in the loaded config, so all of it is forgotten when that is replaced (setEntries).
+//
+// See /docs/design/game-systems/colonists/work-priorities.md (Row headings: demand and supply; Why a row isn't moving).
+
+#include "../EntityID.h"
+#include "../ISystem.h"
+#include "../WorkRowStats.h"
+#include "../components/WorkHistory.h"
+
+#include <assets/Entries.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <vector>
+
+namespace ecs {
+
+	struct Task;
+
+	/// Why a colonist with nothing to do has nothing to do.
+	enum class NoWorkReason : uint8_t {
+		NothingOpen,
+		NothingAllowedWithinReach, // there is work, and none of it is both allowed him and within his reach
+		UnderControl			   // the player has him, and has ordered nothing
+	};
+
+	/// The colony's side of the work table, as of one moment.
+	struct WorkTable {
+		struct Row {
+			uint32_t open = 0;
+			/// Colonist-hours over the last game day.
+			float hoursDone = 0.0F;
+			/// Colonists not forbidden all of it, and how many of those are idle (isIdle).
+			uint32_t allowed = 0;
+			uint32_t idle = 0;
+			/// Set once it has been open with nobody on it for kStalledAfterSeconds.
+			WorkStallReason stalled;
+			/// How much of it was open at each game hour, the oldest first, up to kOpenHistoryHours of them.
+			std::vector<uint32_t> openByHour;
+		};
+		struct Colonist {
+			EntityID entity = kInvalidEntity;
+			bool	 idle = false;
+			/// Set while his last decision found him nothing to do (foundNoWork), or he is idle and makes none.
+			std::optional<NoWorkReason> noWork;
+			/// The row he is on; none for a need outside the table, an order, or nothing.
+			assets::EntryHandle<assets::WorkRow> row;
+			/// When he last did each row or one under it, by index, on the simulation clock.
+			std::vector<std::optional<double>> lastDoneAt;
+		};
+		std::vector<Row>	  rows;
+		std::vector<Colonist> colonists;
+		/// Every piece of open work, whatever its row.
+		uint32_t			 open = 0;
+		uint32_t			 idle = 0;
+		OpenWorkCount::Reads reads;
+	};
+
+	/// Priority 370: after the actions, so a sample is of what each colonist did with the frame.
+	class WorkHistorySystem : public ISystem {
+	  public:
+		/// Game hours open work stands with nobody on it before its row says why.
+		static constexpr double		 kStalledAfterSeconds = 2.0 * 3600.0;
+		static constexpr std::size_t kHoursADay = 24;
+		static constexpr std::size_t kOpenHistoryHours = 5 * kHoursADay;
+
+		void update(float deltaTime) override;
+
+		[[nodiscard]] int		  priority() const override { return 370; }
+		[[nodiscard]] const char* name() const override { return "WorkHistory"; }
+
+		/// The config whose rows these are, as it is wired. All that was kept is forgotten: it names rows of the one before.
+		/// With none nothing is kept.
+		void setEntries(const assets::EntryLibrary* library);
+
+		/// The table now. It counts the open work, so it is for a screen that asks now and then, not for every frame.
+		[[nodiscard]] WorkTable table();
+
+	  private:
+		using HourOfWork = std::vector<float>; // colonist-hours by row
+
+		/// The row `task` is on, a row of these entries; none when its chain is none's or was picked under the ones before.
+		[[nodiscard]] assets::EntryHandle<assets::WorkRow> rowOf(const Task& task) const;
+		/// Credit each colonist's row with `hours`.
+		void sample(float hours);
+		/// Count the open work, and restart the wait of each row with none.
+		void recount();
+		void startHour(std::int64_t hour);
+		/// Set `rows[index]` for a row and every row above it.
+		template <typename Visit>
+		void upward(assets::EntryHandle<assets::WorkRow> row, Visit&& visit) const;
+
+		const assets::EntryLibrary* entries = nullptr;
+		std::vector<bool>			takesWork;
+
+		/// The game minute and hour last sampled, and the count's; none before the first.
+		std::optional<std::int64_t> minuteSampled;
+		std::optional<std::int64_t> hourSampled;
+
+		/// The last day's hours, the one under way last.
+		std::deque<HourOfWork>			  done;
+		std::deque<std::vector<uint32_t>> openHours;
+		/// How much was open at the last count, by row.
+		std::vector<uint32_t> open;
+		/// Since when each row has been open with nobody on it.
+		std::vector<std::optional<double>> untouchedSince;
+		/// The tasks under way as the entries were replaced, by instance: their rows are of the ones before.
+		std::vector<uint64_t> tasksBefore;
+	};
+
+} // namespace ecs

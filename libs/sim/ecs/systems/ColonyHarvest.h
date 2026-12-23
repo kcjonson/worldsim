@@ -4,7 +4,10 @@
 // storage dialogs read it. A row of the Tasks list speaks of its cut alone, where the dialogs also count loose piles and
 // stock, so a cut can read blocked while the dialog finds its item elsewhere.
 
+#include "../EntityID.h"
+
 #include <cstdint>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -37,5 +40,8 @@ namespace ecs {
 
 	/// One pass over each member's harvestable definitions: build it once per poll or refresh and ask it about every item.
 	[[nodiscard]] ColonyHarvest collectColonyHarvest(World& world, const assets::AssetRegistry& registry);
+
+	/// The same of `colonists` alone, as though they were the whole colony.
+	[[nodiscard]] ColonyHarvest collectHarvestOf(const World& world, const assets::AssetRegistry& registry, std::span<const EntityID> colonists);
 
 } // namespace ecs
