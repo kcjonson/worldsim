@@ -1475,7 +1475,7 @@ namespace ecs {
 				 .goal = *goals.getGoal(offer.goal.goalId),
 				 .root = *goals.getGoal(offer.goal.rootGoalId),
 				 .item = offer.goal.item,
-				 .source = option.targetDefNameId.value_or(offer.source.resolved() ? offer.source.defNameId : 0U)}
+				 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 			);
 		}
 	}
