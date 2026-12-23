@@ -7518,6 +7518,10 @@ namespace ecs::test {
 		set(chopper, "supply", kWorkForbidden);
 		remember(chopper, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}, {"Wood", 0, 2}}, 1);
+		// The bench asks before he has the wood in hand: with nobody asking he would set it down as unwanted.
+		set(chopper, "gathering", kWorkForbidden);
+		runLanding([] { return false; }, 120);
+		set(chopper, "gathering", workPriorityOn());
 		auto& inventory = *world->getComponent<Inventory>(chopper);
 		inventory.addItem("Stick", 1);
 		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 2), 2U);
