@@ -71,7 +71,7 @@ Everything about colonist behavior, needs, and mechanics.
 | [Schedules](./game-systems/colonists/schedules.md) | Time-of-day blocks working through work priorities |
 | [Preferences](./game-systems/colonists/preferences.md) | Likes and dislikes, how they form and change |
 | [Heads](./game-systems/colonists/heads.md) | Head shapes: jaws, chins, and face length, and how colonists get them |
-| [Clothing](./game-systems/colonists/clothing/README.md) | Eight docs: slots, how colonists dress themselves, outfits, conditions, the screens, garments, drawing them, and the proofs |
+| [Clothing](./game-systems/colonists/clothing/README.md) | Slots, how colonists dress themselves, outfits, conditions, player scenarios, the screens, garments, drawing them, and the proofs |
 | [Ownership](./game-systems/colonists/ownership.md) | Whose clothes, tools, beds, and storage a thing is, and what that changes |
 | [Equipment & Inventory](./game-systems/colonists/equipment.md) | Hands, belt slots, weight-based pack, item size |
 

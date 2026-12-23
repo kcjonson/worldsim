@@ -13,6 +13,7 @@ Colonists wear real clothes. A shirt is woven, sewn, carried home, put on, taken
 | [Dressing](./dressing.md) | what colonists do by themselves: too cold, too hot, swapping, putting away |
 | [Outfits](./outfits.md) | named sets of clothing the player makes |
 | [Conditions](./conditions.md) | what triggers an outfit, for everyone or for one colonist |
+| [Scenarios](./scenarios.md) | what a player sets out to do, basic to advanced |
 | [Screens](./screens.md) | what the player can do, and where |
 | [Garments](./garments.md) | a garment as a thing, its material and colour, making it, and starting clothes |
 | [Drawing garments](./garment-art.md) | how an artist or a modder makes one |
