@@ -2346,6 +2346,38 @@ namespace {
 		}
 	}
 
+	// A Heavy wall running on from a stub of itself, where a planned wall joins, is an edge both of the stub's narrow part,
+	// which stands straight, and of the outline that keeps its taper. A door lying flat across its cap spans the cap as the
+	// second draws it, as it does on that wall alone.
+	TEST_F(WallViewTest, ADoorOnAWallBesideANarrowPartSpansItsCap) {
+		config.walls.notchMinimumPixels = 100.0F;
+		const auto doorTops = [&](bool besideANarrowPart) {
+			world = construction::ConstructionWorld();
+			const SegmentId				  doored = wall({0, -111}, {0, -3092}, "Heavy");
+			const construction::OpeningId door = world.addOpening(doored, 0.5F, "Door", "Wood", "Regular");
+			EXPECT_TRUE(world.setOpeningState(door, FoundationState::Built));
+			if (besideANarrowPart) {
+				wall({0, 0}, {0, -111}, "Heavy");
+				wall({0, 0}, {-113, -741}, "Light", FoundationState::Blueprint);
+			}
+			std::vector<Box> tops;
+			for (const float level : {24.0F, 48.0F, 96.0F, 160.0F}) {
+				pixelsPerMeter = level;
+				const worldview::WallView drawn = view();
+				EXPECT_TRUE(drawn.error.empty()) << level << ": " << drawn.error;
+				tops.push_back(reachOf(drawn, openingColor));
+				EXPECT_FALSE(tops.back().empty()) << level;
+			}
+			return tops;
+		};
+		const std::vector<Box> alone = doorTops(false);
+		const std::vector<Box> beside = doorTops(true);
+		for (std::size_t level = 0; level < alone.size(); ++level) {
+			EXPECT_NEAR(beside[level].minX, alone[level].minX, 0.002F) << level;
+			EXPECT_NEAR(beside[level].maxX, alone[level].maxX, 0.002F) << level;
+		}
+	}
+
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
 	// is 0.02 m wide, under a 0.2 m top stroke.
 	TEST_F(WallViewTest, CapKeepsItsTopStrokeAtAnyTuning) {
