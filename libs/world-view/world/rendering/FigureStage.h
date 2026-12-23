@@ -55,8 +55,8 @@ namespace worldview {
 		bool		operator==(const FigurePicks&) const = default;
 	};
 
-	/// The def's base body standing in its first outfit, facing the viewer and seen from the front. A base skin or hair colour that is not in the
-	/// def's palette is the palette's nearest.
+	/// The def's base body standing in its first outfit, facing the viewer and seen from the front. A base skin or hair
+	/// colour that is not in the def's palette is the palette's nearest.
 	[[nodiscard]] FigurePicks openingPicks(const assets::FigureDef& figure);
 
 	/// `picks` as `figure` can show them: a name it does not have, a level past its last, or a number outside its range
@@ -154,14 +154,15 @@ namespace worldview {
 	inline constexpr int kEveryTurn = 8;
 
 	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, seen from `viewpoint`,
-	/// from the middle of the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in the first outfit and
-	/// the base body's hair, with a margin for the others.
+	/// from the middle of the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in
+	/// the first outfit and the base body's hair, with a margin for the others.
 	struct StageBox {
 		glm::vec2 low{0.0F};
 		glm::vec2 high{0.0F};
 	};
 	[[nodiscard]] StageBox stageBox(
-		const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, assets::Viewpoint viewpoint, int turns = kEveryTurn
+		const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, assets::Viewpoint viewpoint,
+		int turns = kEveryTurn
 	);
 
 	/// The skeleton's lines: pairs of joints of a FigurePose, the limbs' mount points joined to the spine.

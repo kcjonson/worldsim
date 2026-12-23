@@ -191,7 +191,8 @@ namespace worldview {
 	}
 
 	glm::vec2 carriedGroundFromFigure(const assets::FigureCarry& carry, const assets::FigureCarried& box) {
-		return carry.point - assets::projectToView({0.0F, 0.0F, box.halfHeight}, assets::gameProjection(assets::GameViewConfig::Get().config()));
+		return carry.point -
+			   assets::projectToView({0.0F, 0.0F, box.halfHeight}, assets::gameProjection(assets::GameViewConfig::Get().config()));
 	}
 
 	float figureSliceKey(const assets::FigureSlice& slice, float seatY, float figureY) {

@@ -117,7 +117,9 @@ namespace world_sim::test {
 	TEST_F(ColonistDetailsGearTest, AWornPackIsInTheBackSlotAndNotInTheList) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clear();
-		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments").string(), assets::AssetChecks::Authoring);
+		registry.loadDefinitionsFromFolder(
+			(test_support::repoRoot() / "assets" / "world" / "garments").string(), assets::AssetChecks::Authoring
+		);
 		ASSERT_NE(registry.getDefinition("Backpack"), nullptr);
 		world.addComponent<ecs::Worn>(colonist, ecs::Worn{{{.defName = "Shirt", .colors = {}}}});
 		refresh();

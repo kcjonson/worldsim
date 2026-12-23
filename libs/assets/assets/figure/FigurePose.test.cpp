@@ -111,7 +111,9 @@ TEST_F(FigurePoseTest, FaceCheatsAreFullFacingAndGoneFromBehind) {
 TEST_F(FigurePoseTest, AtEyeLevelTheJointsAreTrueAndTheFaceIsWhereTheHeadPutsIt) {
 	const ClipDef& clip = *human->figure->clip("walk");
 	const auto	   seen = [&](float steepCheats) {
-		return poseFigure(*human->figure, human->body, clip, evaluateClip(*human->figure, clip, 0.25F, human->body.girth), {}, 0.0F, steepCheats);
+		return poseFigure(
+			*human->figure, human->body, clip, evaluateClip(*human->figure, clip, 0.25F, human->body.girth), {}, 0.0F, steepCheats
+		);
 	};
 	const FigurePose level = seen(0.0F);
 	for (size_t joint = 0; joint < level.joints.size(); ++joint) {

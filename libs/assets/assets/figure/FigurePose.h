@@ -89,8 +89,13 @@ namespace assets {
 	/// The pose `channels` give `body`, turned by `turnRadians`. `clip` says which pins and reach exceptions apply, and
 	/// `steepCheats` how much of the reach rule and the face cheats does (ViewProjection's).
 	[[nodiscard]] FigurePose poseFigure(
-		const FigureDef& figure, const FigureBody& body, const ClipDef& clip, const FigureChannels& channels, const FigurePins& pins, float turnRadians,
-		float steepCheats = 1.0F
+		const FigureDef&	  figure,
+		const FigureBody&	  body,
+		const ClipDef&		  clip,
+		const FigureChannels& channels,
+		const FigurePins&	  pins,
+		float				  turnRadians,
+		float				  steepCheats = 1.0F
 	);
 
 	/// A bone's part between two drawn joints.

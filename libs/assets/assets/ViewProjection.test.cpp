@@ -17,7 +17,8 @@ TEST(ViewProjectionTest, TheGameViewKeepsTheGroundPlanAndForeshortensHeight) {
 TEST(ViewProjectionTest, TheFrontViewDrawsHeightUnscaledAndDepthNotAtAll) {
 	const ViewProjection view = viewProjection(Viewpoint::Front, ViewConfig{});
 	EXPECT_EQ(projectToView({0.4F, 0.0F, 1.7F}, view), glm::vec2(0.4F, -1.7F));
-	EXPECT_EQ(projectToView({0.4F, 3.0F, 1.7F}, view), projectToView({0.4F, -3.0F, 1.7F}, view)) << "a step toward the viewer moves nothing";
+	EXPECT_EQ(projectToView({0.4F, 3.0F, 1.7F}, view), projectToView({0.4F, -3.0F, 1.7F}, view))
+		<< "a step toward the viewer moves nothing";
 	EXPECT_GT(viewDepth({0.0F, 1.0F, 0.0F}, view), viewDepth({0.0F, 0.0F, 2.0F}, view)) << "only the ground plan says what is nearer";
 }
 

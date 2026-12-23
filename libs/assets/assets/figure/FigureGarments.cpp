@@ -102,7 +102,8 @@ namespace assets {
 			hang.limb = limb;
 			hang.coversSecond = def.hem > 1.0F;
 			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
-			hang.start = pose.joints[kRootJoint] + pose.up * (kHangRise + std::max(hips[0].radius, hips[1].radius) * (1.0F - args.steepCheats));
+			hang.start =
+				pose.joints[kRootJoint] + pose.up * (kHangRise + std::max(hips[0].radius, hips[1].radius) * (1.0F - args.steepCheats));
 			const std::array<LimbPoint, 2> knees = {limbAt(kLeftSide, 1.0F), limbAt(kRightSide, 1.0F)};
 			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, def.hem), limbAt(kRightSide, def.hem)};
 			// Over a seated lap a hang past the knees lies along the thighs and falls from the knees, whatever the

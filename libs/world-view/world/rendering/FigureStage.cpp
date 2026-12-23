@@ -406,7 +406,13 @@ namespace worldview {
 		return counts;
 	}
 
-	StageBox stageBox(const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, assets::Viewpoint viewpoint, int turns) {
+	StageBox stageBox(
+		const assets::AssetDefinition& def,
+		const std::string&			   clip,
+		const std::string&			   posture,
+		assets::Viewpoint			   viewpoint,
+		int							   turns
+	) {
 		const assets::FigureDef& figure = *def.figure;
 		FigurePicks				 picks = openingPicks(figure);
 		picks.clip = clip;

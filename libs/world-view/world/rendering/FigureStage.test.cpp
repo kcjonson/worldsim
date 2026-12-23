@@ -264,8 +264,13 @@ namespace {
 	TEST_F(FigureStageTest, TheStageHoldsTheSmallestAndLargestBodyAtEveryTurn) {
 		using enum assets::Viewpoint;
 		for (const auto& [clip, posture, viewpoint] :
-			 {std::tuple{"stand", "", Game}, std::tuple{"stand", "joyful", Game}, std::tuple{"walk", "", Game}, std::tuple{"sleep", "", Game},
-			  std::tuple{"stand", "joyful", Front}, std::tuple{"walk", "", Front}, std::tuple{"sleep", "", Front}}) {
+			 {std::tuple{"stand", "", Game},
+			  std::tuple{"stand", "joyful", Game},
+			  std::tuple{"walk", "", Game},
+			  std::tuple{"sleep", "", Game},
+			  std::tuple{"stand", "joyful", Front},
+			  std::tuple{"walk", "", Front},
+			  std::tuple{"sleep", "", Front}}) {
 			const worldview::StageBox box = worldview::stageBox(*human, clip, posture, viewpoint);
 			ecs::Body				  smallest = worldview::largestBody(*human->figure);
 			for (const ecs::BodyField& field : ecs::kBodyFields) {

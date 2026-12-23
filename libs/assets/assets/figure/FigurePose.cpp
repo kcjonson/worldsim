@@ -215,8 +215,13 @@ namespace assets {
 		}
 
 		FigurePose posed(
-			const FigureDef& figure, const FigureBody& body, const ClipDef& clip, const FigureChannels& channels, const FigurePins& pins, float turnRadians,
-			float steepCheats
+			const FigureDef&	  figure,
+			const FigureBody&	  body,
+			const ClipDef&		  clip,
+			const FigureChannels& channels,
+			const FigurePins&	  pins,
+			float				  turnRadians,
+			float				  steepCheats
 		) {
 			const SkeletonDef& skeleton = figure.skeleton;
 			const size_t	   jointCount = limbJoint(skeleton.limbs.size(), 0, 0);
@@ -264,7 +269,8 @@ namespace assets {
 				const bool			   arm = isArm(limb);
 				glm::vec3			   mount = left * (sign * body.value(limb.across));
 				if (arm) {
-					mount += local[kSpineTopJoint] + up * (mountUp(limb, steepCheats) - channels.shoulderDrop) + front * channels.shoulderForward;
+					mount += local[kSpineTopJoint] + up * (mountUp(limb, steepCheats) - channels.shoulderDrop) +
+							 front * channels.shoulderForward;
 				} else {
 					mount += up * limb.up;
 				}
@@ -394,7 +400,10 @@ namespace assets {
 		/// The lean, in degrees, at which every pinned arm of `body` reaches its hand's place with the root at
 		/// `rootHeight`: the clip's own for a body that reaches already, and otherwise the least lean past it that
 		/// brings the shoulders near enough, up to kMostPinnedLean.
-		float pinnedLean(const SkeletonDef& skeleton, const FigureBody& body, const FigureChannels& channels, const FigurePins& pins, float rootHeight, float steepCheats) {
+		float pinnedLean(
+			const SkeletonDef& skeleton, const FigureBody& body, const FigureChannels& channels, const FigurePins& pins, float rootHeight,
+			float steepCheats
+		) {
 			const glm::vec2 target{pins.handForward, *pins.handSurface + kHandOverSurface - rootHeight};
 			const auto		reaches = [&](float leanDegrees) {
 				 const float	 lean = glm::radians(leanDegrees);
@@ -404,8 +413,9 @@ namespace assets {
 					 if (skeleton.limbs[limb].mount != skeleton.spineTopJoint) {
 						 continue;
 					 }
-					 const glm::vec2 shoulder =
-						 up * (body.boneLengths[SkeletonDef::kSpineBone] + mountUp(skeleton.limbs[limb], steepCheats) - channels.shoulderDrop) + front * channels.shoulderForward;
+					 const glm::vec2 shoulder = up * (body.boneLengths[SkeletonDef::kSpineBone] +
+													  mountUp(skeleton.limbs[limb], steepCheats) - channels.shoulderDrop) +
+												front * channels.shoulderForward;
 					 const float arm = body.boneLengths[SkeletonDef::limbBone(limb, 0)] + body.boneLengths[SkeletonDef::limbBone(limb, 1)] +
 									   kReachingHandShare * body.boneLengths[SkeletonDef::limbBone(limb, 2)];
 					 if (glm::distance(shoulder, target) > arm * kPinnedReachShare) {
@@ -430,8 +440,13 @@ namespace assets {
 	} // namespace
 
 	FigurePose poseFigure(
-		const FigureDef& figure, const FigureBody& body, const ClipDef& clip, const FigureChannels& channels, const FigurePins& pins, float turnRadians,
-			float steepCheats
+		const FigureDef&	  figure,
+		const FigureBody&	  body,
+		const ClipDef&		  clip,
+		const FigureChannels& channels,
+		const FigurePins&	  pins,
+		float				  turnRadians,
+		float				  steepCheats
 	) {
 		FigurePose pose = posed(figure, body, clip, channels, pins, turnRadians, steepCheats);
 		if (clip.hands != ClipHands::Pinned || !pins.handSurface.has_value()) {
