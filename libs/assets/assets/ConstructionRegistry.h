@@ -158,20 +158,16 @@ namespace assets {
 		/// Fixed work units to build the opening (constant per type, drives build time).
 		float workUnits = 0.0F;
 		/// Where the opening starts and ends up its wall, in metres above the ground: a door's sill is the ground.
-		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters. Every type states both,
-		/// a door its sill of 0 too: one left out is refused, not read as the ground.
+		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters.
 		float sillMeters = 0.0F;
 		float headMeters = 0.0F;
-		bool  statesSill = false;
-		bool  statesHead = false;
 		/// Pre-quantized: round(meters * 1000). Integer mm.
 		int64_t sillMm = 0;
 		int64_t headMm = 0;
 	};
 
-	/// A config value the loader could not use (an enum token naming no listed value).
-	/// The loader keeps the default and records it here; ConfigValidator turns each
-	/// into a validation error.
+	/// What is wrong in rendering.xml or in materials.xml's pattern blocks, the two a running game reads again;
+	/// ConfigValidator turns each into a validation error.
 	struct ConfigParseError {
 		std::string message;
 		std::string context;
@@ -180,7 +176,11 @@ namespace assets {
 	/// Shape and gameplay constraints for all foundations and walls.
 	/// Float members are in meters/degrees/percent (UI-layer friendly).
 	/// Int64 members are pre-quantized to millimeters (geometry/validator layer).
+	/// The initializers here and in SnappingConfig are the shipped values, for a config built in code (a snap input's
+	/// limits, the engine's tests). A loaded one takes every value from its file.
 	struct ConstraintConfig {
+		bool operator==(const ConstraintConfig&) const = default;
+
 		// Pathing
 		float	pathingClearanceMeters = 0.7F;
 		int64_t pathingClearanceMm = 700;
@@ -263,6 +263,8 @@ namespace assets {
 	/// new player meets, every helper on, Round lengths and Show key guide on,
 	/// and the Rectangle tool behind Build > Foundation.
 	struct DrawingSettingsDefaults {
+		bool operator==(const DrawingSettingsDefaults&) const = default;
+
 		bool		   angleSteps = true;
 		bool		   guidesFromShape = true;
 		bool		   alignToExistingBuildings = true;
@@ -292,6 +294,8 @@ namespace assets {
 	/// One length rounding band: lengths round to incrementMeters while the screen shows at least
 	/// fromPixelsPerMeter (and less than the next band's).
 	struct LengthIncrementBand {
+		bool operator==(const LengthIncrementBand&) const = default;
+
 		float incrementMeters = 0.1F;
 		float fromPixelsPerMeter = 0.0F;
 	};
@@ -302,6 +306,8 @@ namespace assets {
 	/// the snap engine reads, and picks the length increment from the rounding bands. Every other
 	/// float member is in meters or degrees, the same at every zoom.
 	struct SnappingConfig {
+		bool operator==(const SnappingConfig&) const = default;
+
 		float angleIncrementDegrees = 15.0F;
 
 		// Catch distances, window logical pixels.
@@ -409,9 +415,9 @@ namespace assets {
 	// openings with cedar::Primitives, NOT the SVG/vector asset pipeline. These
 	// structs make the whole committed look data-driven: every color, alpha ramp,
 	// outline weight, and door/window detail dimension comes from rendering.xml.
-	// Defaults below mirror the values the renderer shipped with, so a missing or
-	// partial file degrades to the original look rather than breaking. Material FILL
-	// color still comes from each material's palette in materials.xml; these styles
+	// The file states every one; the initializers below are for a style built in code
+	// (a test's, or the asset manager's overlays when it refuses the file). Material FILL
+	// color comes from each material's palette in materials.xml; these styles
 	// govern the treatment around it (blueprint tint, progress ramp, edges, detail).
 	// z-order stays in code: it is structural layering, not look-and-feel.
 
@@ -437,8 +443,8 @@ namespace assets {
 	/// views.
 	struct FoundationStyle {
 		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
-		float	   progressAlphaMin = 0.15F;
-		float	   progressAlphaMax = 0.85F;
+		float	   progressAlphaMin = 0.4F;
+		float	   progressAlphaMax = 0.9F;
 	};
 
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
@@ -573,8 +579,8 @@ namespace assets {
 		ItemOverlayStyle itemOverlays;
 	};
 
-	/// What reading rendering.xml gave: a candidate config (the built-in defaults where the file is silent), what
-	/// in the file it could not use, and every key's value as read, "Wall fallbackColor" to "#80A6E6FF", for telling
+	/// What reading rendering.xml gave: a candidate config, whole only when there are no problems, what in the file
+	/// it could not use, and every key's value as read, "Wall fallbackColor" to "#80A6E6FF", for telling
 	/// two reads apart.
 	struct RenderingRead {
 		RenderingConfig									 config;
@@ -631,20 +637,24 @@ namespace assets {
 
 		// --- Loading ---
 
-		/// Load all three construction config files from a folder.
-		/// Expects materials.xml, constraints.xml, snapping.xml in folderPath.
-		/// @return true if all three loaded successfully
+		/// Load the four construction config files from a folder: materials.xml, constraints.xml, snapping.xml,
+		/// and rendering.xml. Every value must be stated, and nothing unread may stand beside them
+		/// (docs/technical/config-loading.md); a file with any problem loads nothing.
+		/// @return true if the first three loaded; problems() says why not. What is wrong with rendering.xml, or
+		/// with the materials' patterns, is in renderingProblems() and patternProblems() either way, and is
+		/// validateConstruction's to report when the load is true.
 		bool load(const std::string& folderPath);
 
 		/// Load materials.xml from path: every material's rates, presets, the opening types and their thickness
-		/// presets, then its pattern blocks through loadPatterns.
+		/// presets, then its pattern blocks through loadPatterns. Replaces what an earlier load held. A refused file
+		/// loads no pattern, and patternProblems() still says what is wrong with them.
 		bool loadMaterials(const std::string& xmlPath);
 
-		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing key, a
-		/// malformed colour or number, or a seed that is not a whole number from 0 to 4294967295 is a problem.
+		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing or malformed
+		/// value, one given twice, or an unknown element, attribute, or emitter is a problem.
 		[[nodiscard]] static PatternsRead readPatterns(const std::string& xmlPath);
 
-		/// readPatterns, then ConfigValidator::validatePatterns on the candidates; they run only if both pass, on the
+		/// readPatterns, then, when it found nothing, ConfigValidator::validatePatterns; the candidates run only if both pass, on the
 		/// materials already loaded, moving renderingRevision() when a value changed. Otherwise the running patterns
 		/// stay and patternProblems() holds each problem, which validateConstruction reports. Look only: nothing in
 		/// the sim reads a pattern, so a running game takes them (walls-with-height 17.2).
@@ -656,8 +666,8 @@ namespace assets {
 		/// Load snapping.xml from path.
 		bool loadSnapping(const std::string& xmlPath);
 
-		/// Reads rendering.xml into a candidate, touching nothing running. A missing or unreadable file reads as the
-		/// built-in defaults; a file without the root element, a malformed colour, or an unknown enum token is a problem.
+		/// Reads rendering.xml into a candidate, touching nothing running. A file that is missing or can't be read, or
+		/// a value that is missing, malformed, or unknown, is a problem.
 		[[nodiscard]] static RenderingRead readRendering(const std::string& xmlPath);
 
 		/// readRendering, then ConfigValidator::validateRendering on the candidate; the candidate runs only if both
@@ -715,12 +725,12 @@ namespace assets {
 		[[nodiscard]] const SnappingConfig&	  snapping() const;
 		[[nodiscard]] const RenderingConfig&  rendering() const;
 
-		/// Enum tokens the last loadSnapping could not match.
-		[[nodiscard]] const std::vector<ConfigParseError>& snappingParseErrors() const;
+		/// What kept the last materials.xml, constraints.xml, or snapping.xml out; empty when they loaded.
+		[[nodiscard]] std::vector<std::string> problems() const;
 		/// What kept the last loadRendering's candidate out; empty when it ran.
 		[[nodiscard]] const std::vector<ConfigParseError>& renderingProblems() const;
 
-		/// What kept the last loadPatterns' candidates out; empty when they ran.
+		/// What is wrong with the pattern blocks last read, by loadPatterns or loadMaterials; empty when nothing is.
 		[[nodiscard]] const std::vector<ConfigParseError>& patternProblems() const;
 
 		/// Moves each time the running rendering config or a material's pattern changes, clear() included.
@@ -740,15 +750,6 @@ namespace assets {
 	  private:
 		ConstructionRegistry() = default;
 
-		/// Parse a hex RGBA string like "#C8915AFF" into a PatternColor.
-		static PatternColor parseColor(const std::string& hex);
-
-		/// Parse a hex RGBA string into a float StyleColor (parseColor / 255).
-		static StyleColor parseStyleColor(const std::string& hex);
-
-		/// Quantize a float meters value to int64 millimeters.
-		static int64_t toMm(float meters);
-
 		std::unordered_map<std::string, MaterialDef> materials;
 		std::vector<OpeningTypeDef>					 openingTypeList; // load order, stable for determinism
 		std::vector<OpeningThickness>				 openingThicknessList; // file order
@@ -759,7 +760,9 @@ namespace assets {
 		std::vector<std::pair<std::string, std::string>> renderingValues; // the running config's, as RenderingRead's
 		std::uint64_t									 renderingRevisionNumber = 0;
 		std::uint64_t									 floorPatternRevisionNumber = 0;
-		std::vector<ConfigParseError>				 snappingErrors;
+		std::vector<std::string>						 materialProblems;
+		std::vector<std::string>						 constraintProblems;
+		std::vector<std::string>						 snappingProblems;
 		std::vector<ConfigParseError>				 renderingErrors;
 		std::vector<std::pair<std::string, std::string>> patternValues; // the running patterns', as PatternsRead's
 		std::vector<ConfigParseError>				 patternErrors;

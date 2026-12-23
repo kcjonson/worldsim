@@ -214,10 +214,14 @@ namespace assets {
 		};
 
 		const pugi::xml_node bandsNode = root.child("Bands");
-		attributesOnly(bandsNode, "Bands", {"quietGameHours"}, source, elementProblems);
+		attributesOnly(bandsNode, "Bands", {"quietGameHours", "edgeHold"}, source, elementProblems);
 		bandQuiet = reader.attributeNumber(bandsNode, "Bands", "quietGameHours");
 		if (bandQuiet < 0.0F) {
 			reader.refuseAttribute("<Bands>", bandsNode, "quietGameHours", "0 or more");
+		}
+		edgeHold = reader.attributeNumber(bandsNode, "Bands", "edgeHold");
+		if (edgeHold < 0.0F) {
+			reader.refuseAttribute("<Bands>", bandsNode, "edgeHold", "0 or more");
 		}
 		for (const pugi::xml_node bandNode : bandsNode.children("Band")) {
 			attributesOnly(bandNode, "Band", {"name", "from", "toast"}, source, elementProblems);
@@ -256,23 +260,27 @@ namespace assets {
 		penaltyCurve = {};
 		bandList.clear();
 		bandQuiet = 0.0F;
+		edgeHold = 0.0F;
 		episodeTuning = {};
 		problemList.clear();
 	}
 
-	const MoodBand& MoodConfig::bandFor(float mood) const {
-		return bandList[bandIndexFor(mood)];
-	}
-
 	std::size_t MoodConfig::bandIndexFor(float mood) const {
 		// ConfigValidator::validateMood rejects a config with no bands, so the last index always names one.
-		assert(!bandList.empty() && "bandFor on a mood config that isn't loaded");
+		assert(!bandList.empty() && "bandIndexFor on a mood config that isn't loaded");
 		for (std::size_t index = 0; index < bandList.size(); ++index) {
 			if (mood >= bandList[index].from) {
 				return index;
 			}
 		}
 		return bandList.size() - 1;
+	}
+
+	std::size_t MoodConfig::heldBandIndex(float mood, std::size_t held) const {
+		// Bands run from the highest mood down, so a higher mood is a lower index.
+		const std::size_t best = bandIndexFor(mood + edgeHold);
+		const std::size_t worst = bandIndexFor(mood - edgeHold);
+		return held >= best && held <= worst ? held : bandIndexFor(mood);
 	}
 
 } // namespace assets

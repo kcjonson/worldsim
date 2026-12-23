@@ -108,9 +108,9 @@ add_custom_command(
         -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
         -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
         -DDIR=${WORLD_VIEW_GENERATED_DIR}/tile-shader
-        -P ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake
+        -P ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake
     COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_CHECKED}
-    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake "${CEDAR_GLSLANG_VALIDATOR}"
+    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
     COMMENT "Checking the ground pass shader"
     VERBATIM
 )
@@ -172,6 +172,7 @@ if(BUILD_TESTING)
             set_tests_properties(world-view-tests-${shard} PROPERTIES
                 TIMEOUT 720
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLD_VIEW_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
+            worldsim_test_data(world-view-tests-${shard} assets)
         endforeach()
     endif()
 

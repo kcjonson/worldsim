@@ -47,6 +47,8 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 | Very low | 12 to 29 | regular episodes, refusing work |
 | Collapsing | under 12 | dangerous behaviors, refusing food |
 
+A colonist keeps the band he is in until his mood is 2 points past its edge, either way: Content becomes Low under 53, and Low becomes Content at 57. A mood that sits at an edge would otherwise cross it back and forth. His panel, his toasts, and his stance all read that one band, so for those two points the panel can name the band he is leaving beside a number that is just past it ("54% Content"). The roll for episodes goes by the number, not the band.
+
 ### The episode cycle
 
 1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode that makes him act takes him from the player: direct control ends and he does the behavior.

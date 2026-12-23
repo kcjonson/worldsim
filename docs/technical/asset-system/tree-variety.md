@@ -329,7 +329,7 @@ Left for later: open-grown form (a lone tree's crown is about twice as wide as t
 
 No tool reported trees per area, canopy cover, or wood per area, and R9 and the yield rules are all stated in those terms.
 
-- A view, `/api/dev/flora?rect=x0,y0,x1,y1` (defaulting to the camera's view): per def, the count and count per 1,000 m2, and an age histogram, the count in each tenth of the age fraction (0 to 0.1, 0.1 to 0.2, and so on); canopy cover as the rasterised union of the trees' silhouettes over the rect; expected wood per 1,000 m2 from each tree's own yield (R8). It is a dev route rather than a state view because salal's state providers take no query parameters. Built with counts per age class under each def; the histogram replaces them.
+- A view, `/api/dev/flora?rect=x0,y0,x1,y1` (defaulting to the camera's view): per def, the count and count per 1,000 m2, and an age histogram, the count in each tenth of the age fraction (0 to 0.1, 0.1 to 0.2, and so on); canopy cover as the area of the union of the trees' silhouettes, clipped to the rect; expected wood per 1,000 m2 from each tree's own yield (R8). It is a dev route rather than a state view because salal's state providers take no query parameters. Built with counts per age class under each def; the histogram replaces them.
 - With `age=<min>-<max>&near=x,y` it lists the nearest trees whose age fraction is in that range, with each one's age in years and fraction, so a test scenario can find a young and an old tree without spawning one. Today it takes `age=<name>`.
 - The baseline on main at the quickstart landing is in "Where it stands today". It was taken before age or growth existed.
 - `asset-cli inspect` gains triangle and vertex counts per def, growth step, and individual, for R5's budget.

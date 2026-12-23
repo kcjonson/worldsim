@@ -61,13 +61,13 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 7. `/api/dev/time?skip=13h`: his mood reads 30 to 40, band Low, and no toast names him.
 8. His panel: "Mood cause: Bottled up" under the bar.
 9. `/api/dev/time?skip=2h`: his mood is under 30; a warning toast reads "Bob" over "Very low".
-10. `/api/dev/time?skip=1h`: no second toast.
+10. `/api/dev/time?skip=30m`: no second toast.
 11. Move the camera away: `/api/control?action=camera&x=100&y=100`.
 12. Press his toast (Preconditions, Pressing a toast), with the game running or paused: Bob is selected.
 13. The camera is centred on him.
 14. His panel: the bar reads his percent (20 to 29) and "Very low"; under it, "Mood cause: Bottled up".
 15. `/api/dev/thought?colonist=ID&type=ate_good_meal`, then `type=talked_with_friend`, then `type=slept_in_bed`: his target reads 34.
-16. `/api/dev/time?skip=2h`: his band is Low again.
+16. `/api/dev/time?skip=150m`: his band is Low again.
 17. `/api/dev/thought?colonist=ID&type=slept_on_ground`: his target falls under 30.
 18. `/api/dev/time?skip=2h`: his band is Very low again, within six game hours of the first toast: no new toast.
 19. Spawn a colonist (`/api/dev/colonist?at=<x,y near Bob>&name=Mara`) and give her `accident_in_public` alone:
@@ -213,7 +213,7 @@ Close it before each dev call and open it again to read it, or leave it open: it
 
 ### His stance
 
-The stance a mood gives is the figure's `<postures>` table (`docs/technical/rendering/skeleton-figures.md`, 4.10). `what=colonists` names the one held as `posture`. Use a colonist standing idle for the stance steps: over a walk or work the limbs are the clip's and only the lean, head, and face change. Steps 130 to 133 put his mood under his roll line, where he may roll an episode of his own: run them on step 127's colonist straight after his episode ends, inside its cooldown, with no skip between. Whenever `what=colonists` shows him an `episode`, his `posture` is `upset` and not his band's, and the step is read again once it ends.
+The stance a mood gives is the figure's `<postures>` table (`docs/technical/rendering/skeleton-figures.md`, 4.10). `what=colonists` names the one held as `posture`. Use a colonist standing idle for the stance steps: over work or a load in the arms the limbs are the clip's and only the lean, head, and face change, and each mood but Content has a walk of its own (step 133). Steps 130 to 133 put his mood under his roll line, where he may roll an episode of his own: run them on step 127's colonist straight after his episode ends, inside its cooldown, with no skip between. Whenever `what=colonists` shows him an `episode`, his `posture` is `upset` and not his band's, and the step is read again once it ends.
 
 126. A fresh colonist, `/api/dev/colonist?at=<x>,<y>`, mood Content, camera at the default zoom (`zoom=3`): `posture` is `content`; he stands easy, head a little to one side, one forearm slightly raised.
 127. `/api/dev/episode?colonist=<id>&behavior=human/vent` at speed 1, default zoom, and look at him before looking for the marker: once he stops to vent, his stance alone says upset, hands on his hips with the elbows out and feet apart, clearest from the front and from behind. `posture` is `upset`. Then the marker is over his head as before.
@@ -221,8 +221,9 @@ The stance a mood gives is the figure's `<postures>` table (`docs/technical/rend
 129. When the episode ends his `posture` goes back to his band's.
 130. `/api/dev/mood?colonist=<id>&value=40`: `posture` is `tired`; he slumps, head hung and tilted, eyes half shut zoomed in. `value=20` (Very low): still `tired`.
 131. `value=5`, with `"episode":null`: `posture` is `hurt`; he is doubled over with his arms across his middle and his knees bent, eyes screwed shut zoomed in. It reads as an ache, not an injury.
-132. `value=70`, then `value=54`: `posture` stays `content` though his mood panel reads Low. `value=52`: `tired`. `value=56`: still `tired` though the panel reads Content. `value=58`: `content`. A mood at a band's edge does not flip his stance.
-133. With his mood at 40, order him across the foundation and watch him walk, then let him work at a Workbench and eat on a Wooden Chair: he walks hunched with his stride as ever, his hands stay on the bench, and seated his hands stay on his thighs and his feet on the ground. No limb snaps or pokes through him.
+132. `value=70`, then `value=54`: his panel reads "54% Content" and `posture` is `content`. `value=52`: "Low" and `tired`. `value=56`: still "Low" and `tired`. `value=58`: "Content" and `content`. A mood at a band's edge flips neither, and the two never disagree.
+133. With his mood at 40, order him across the foundation and watch him walk, then let him work at a Workbench and eat on a Wooden Chair: he trudges, bent over with his arms hanging, his feet low, and his head lolling, and no planted foot slides; his hands stay on the bench, and seated his hands stay on his thighs and his feet on the ground. No limb snaps or pokes through him. Then walk him the same way with `/api/dev/posture?colonist=<id>&posture=` `upset` (a stomp, knees high and arms stiff), `hurt` (a limp, arms across his middle, lurching to one side at every other step, which tells it from tired from behind too), `joyful` (knees up, arms swinging wide), and `content` (the plain walk): at the default zoom the five are told apart, and each covers the distance in the same time.
 134. Asleep (`need=energy&value=2`, speed 3 until he sleeps): `posture` is `null` and his face is the sleeping one.
 135. `/api/dev/posture?colonist=<id>&posture=joyful`: arms flung up and out, laughing; `postureForced` is true. `posture=mood` gives his stance back to his mood. `posture=limp` is a 400 naming the five.
-136. `/api/state?what=uprights` across step 130 on a colonist standing still: `figures.meshBuildsTotal` rises by one for a posture he has not held and by none for one he has, and `meshesDeferred` stays 0.
+136. A moment of joy: a fresh colonist standing idle, mood Content, speed 1, `/api/dev/thought?colonist=<id>&type=learned_recipe`: `posture` is `joyful` at once and his arms go up, and about half a minute later it is `content` again. The same thought while he walks to an order: he walks on and arrives as he would have. While he is asleep: `posture` stays `null` and he sleeps on.
+137. `/api/state?what=uprights` across step 130 on a colonist standing still: `figures.meshBuildsTotal` rises by one for a posture he has not held and by none for one he has, and `meshesDeferred` stays 0.

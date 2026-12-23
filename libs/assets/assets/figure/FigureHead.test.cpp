@@ -138,7 +138,7 @@ TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsIts
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {
 	const std::vector<FigureWorn>	guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F);
+	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F, *human->figure->clip("stand"));
 	ASSERT_TRUE(worn.has_value());
 	const HeadHelmet& helmet = *worn;
 	// The crest stands on the crown, all of it above the helmet's edge; the long style's mass hangs below the edge.
@@ -327,7 +327,8 @@ TEST_F(FigureHeadTest, ACoverReachesTheSeenEdgeOfTheHead) {
 
 // Section 5.8: a fall has explicit rules against the trunk, the arms, and a pack, and none of them may chase another
 // round: every style with a fall, in every outfit on the ends of the body, standing, walking, at a surface, asleep, and
-// seated, and in every posture standing and at a surface.
+// seated, in every posture standing and at a surface, and in each mood's walk. A mood's walk moves its phase with the
+// turn, so every eighth of the cycle is met at six turns.
 TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 	struct Posed {
 		const char*		  clip;
@@ -338,6 +339,9 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 	for (const PostureDef& posture : human->figure->postures) {
 		poses.push_back({"stand", 1, &posture});
 		poses.push_back({"workAtSurface", 1, &posture});
+		if (!posture.walk.empty()) {
+			poses.push_back({posture.walk.c_str(), 2, &posture});
+		}
 	}
 	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
 	for (const HairStyleDef& style : human->figure->hair.styles) {
@@ -360,7 +364,7 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 								.body = body,
 								.outfit = worn,
 								.clip = *human->figure->clip(posed.clip),
-								.phase = static_cast<float>(frame) / static_cast<float>(posed.frames),
+								.phase = static_cast<float>((frame * 8 / posed.frames + (posed.frames > 1 ? turn : 0)) % 8) / 8.0F,
 								.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
 								.pins = {.restTop = 0.34F, .handSurface = 0.85F},
 								.posture = posed.posture,
@@ -417,10 +421,16 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 				parameters.hairStyle = style->name;
 				const FigureBody body = resolveBody(*human->figure, parameters);
 				for (const ClipDef& clip : human->figure->clips) {
-					const int frames = clip.name == "walk" ? 4 : 1;
+					const bool moodWalk = std::ranges::any_of(human->figure->postures, [&](const PostureDef& mood) { return mood.walk == clip.name; });
+					const int  frames = clip.name == "walk" ? 4 : moodWalk ? 2 : 1;
 					for (const PostureDef* posture : postures) {
 						// A posture is not laid over a lying clip.
 						if (posture != nullptr && (clip.lying || girth != muscle || std::ranges::find(ordered, &outfit) == ordered.end())) {
+							continue;
+						}
+						// A mood's walk is played whole: its posture lays nothing over it. Its phase moves with the turn, so every
+						// eighth of the cycle is met at six turns.
+						if (moodWalk && posture != nullptr) {
 							continue;
 						}
 						std::string looped;
@@ -431,7 +441,7 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 									.body = body,
 									.outfit = worn,
 									.clip = clip,
-									.phase = static_cast<float>(frame) / static_cast<float>(frames),
+									.phase = static_cast<float>((frame * 8 / frames + (moodWalk ? turn / 15 : 0)) % 8) / 8.0F,
 									.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
 									.pins = {.restTop = 0.34F, .handSurface = 0.85F},
 									.posture = posture,

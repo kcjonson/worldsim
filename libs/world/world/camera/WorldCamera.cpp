@@ -24,6 +24,12 @@ namespace world {
 		constexpr float kSmoothFactor = 10.0F;
 		const float		t = std::min(1.0F, kSmoothFactor * dt);
 		m_center = lerp(m_center, m_targetCenter, static_cast<double>(t));
+		// The easing alone never arrives, so what is keyed on the point under a still pointer would keep changing.
+		// A sixth of a pixel at the closest zoom level.
+		constexpr double kSettledMeters = 1e-3;
+		if (distanceMeters(m_center, m_targetCenter) < kSettledMeters) {
+			m_center = m_targetCenter;
+		}
 	}
 
 	WorldPoint WorldCamera::screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {

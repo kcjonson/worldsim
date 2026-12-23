@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <span>
 #include <string_view>
 
 namespace assets {
@@ -688,8 +689,9 @@ namespace assets {
 			FigureChannel	 channel;
 		};
 
-		constexpr std::array<ChannelName, 9> kBodyChannels = {{
+		constexpr std::array<ChannelName, 10> kBodyChannels = {{
 			{"lean", FigureChannel::Lean},
+			{"sway", FigureChannel::Sway},
 			{"rootHeight", FigureChannel::RootHeight},
 			{"rootForward", FigureChannel::RootForward},
 			{"rootPitch", FigureChannel::RootPitch},
@@ -802,7 +804,11 @@ namespace assets {
 				clip.hands = hands == "pinned" ? ClipHands::Pinned : hands == "holding" ? ClipHands::Holding : ClipHands::Free;
 				clip.expression = node.attribute("expression").as_string();
 				for (const pugi::xml_node driveNode : node.children("drive")) {
-					clip.drives.push_back(readDrive(driveNode, skeleton, where, problems));
+					const ClipDrive drive = readDrive(driveNode, skeleton, where, problems);
+					if (drive.channel == FigureChannel::Sway && clip.hands == ClipHands::Pinned) {
+						problems.add(where + ": a clip with its hands pinned has no sway, which would take them off the worktop");
+					}
+					clip.drives.push_back(drive);
 				}
 				if (std::ranges::any_of(clips, [&](const ClipDef& other) { return other.name == clip.name; })) {
 					problems.add(where + " is named twice");
@@ -815,18 +821,26 @@ namespace assets {
 			return clips;
 		}
 
-		std::vector<PostureDef> readPostures(pugi::xml_node root, const SkeletonDef& skeleton, Problems& problems) {
+		std::vector<PostureDef>
+		readPostures(pugi::xml_node root, const SkeletonDef& skeleton, std::span<const ClipDef> clips, Problems& problems) {
 			std::vector<PostureDef> postures;
 			for (const pugi::xml_node node : root.children("posture")) {
 				PostureDef posture;
-				checkAttributes(node, {"name", "expression"}, problems);
+				checkAttributes(node, {"name", "expression", "walk"}, problems);
 				checkChildren(node, {"drive"}, problems);
 				posture.name = text(node, "name", problems);
+				posture.walk = node.attribute("walk").as_string();
 				posture.expression = node.attribute("expression").as_string();
 				const std::string where = describe(node);
 				// A <when> row says none for no posture, and a forced posture is given back by the word mood.
 				if (posture.name == "none" || posture.name == "mood") {
 					problems.add(where + ": none and mood are not names a posture can have (none is a <when> row's no posture, mood gives a forced one back)");
+				}
+				const bool walks = std::ranges::any_of(clips, [&](const ClipDef& clip) {
+					return clip.name == posture.walk && clip.stride > 0.0F && clip.hands == ClipHands::Free && !clip.lying && !clip.seated;
+				});
+				if (node.attribute("walk") && !walks) {
+					problems.add(where + ": 'walk' is a clip with a stride, on its feet and its hands free (" + posture.walk + ")");
 				}
 				for (const pugi::xml_node driveNode : node.children("drive")) {
 					// A posture is held: a wave has nothing to run on, and alternate is a wave's half cycle between the sides.
@@ -848,6 +862,9 @@ namespace assets {
 					// What places the figure is the clip's: a posture that set the root would lift a sitter off his seat.
 					if (drive.channel == FigureChannel::RootHeight || drive.channel == FigureChannel::RootForward || drive.channel == FigureChannel::RootPitch) {
 						problems.add(where + ": a posture leaves the root to the clip it is laid over");
+					}
+					if (drive.channel == FigureChannel::Sway) {
+						problems.add(where + ": a posture has no sway, which would take the hands off a worktop; its walk may have");
 					}
 					posture.drives.push_back(drive);
 				}
@@ -1416,7 +1433,7 @@ namespace assets {
 			return nullptr;
 		}
 		figure->clips = readClips(readFile(2), figure->skeleton, problems);
-		figure->postures = readPostures(readFile(2), figure->skeleton, problems);
+		figure->postures = readPostures(readFile(2), figure->skeleton, figure->clips, problems);
 		figure->face = readFace(readFile(3), problems);
 		figure->hair = readHair(readFile(4), problems);
 		problems.file.clear();
@@ -1428,9 +1445,13 @@ namespace assets {
 		problems.field = "outfit";
 		for (const pugi::xml_node outfitNode : defNode.children("outfit")) {
 			OutfitDef outfit;
-			checkAttributes(outfitNode, {"name"}, problems);
+			checkAttributes(outfitNode, {"name", "under"}, problems);
 			checkChildren(outfitNode, {"wear"}, problems);
 			outfit.name = text(outfitNode, "name", problems);
+			outfit.under = flag(outfitNode, "under", problems);
+			if (outfit.under && std::ranges::any_of(figure->outfits, &OutfitDef::under)) {
+				problems.add(describe(outfitNode) + ": one outfit has 'under' at most");
+			}
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);
@@ -1454,13 +1475,21 @@ namespace assets {
 			checkAttributes(table, {}, problems);
 			checkChildren(table, {"when"}, problems);
 			for (const pugi::xml_node node : table.children("when")) {
-				checkAttributes(node, {"asleep", "episode", "band", "posture"}, problems);
+				checkAttributes(node, {"asleep", "episode", "band", "feeling", "withinGameMinutes", "posture"}, problems);
 				std::string row = "<when";
 				for (const pugi::xml_attribute attribute : node.attributes()) {
 					row += std::string(" ") + attribute.name() + "=\"" + attribute.value() + "\"";
 				}
 				row += ">";
-				PostureRuleDef rule{.band = node.attribute("band").as_string(), .posture = node.attribute("posture").as_string()};
+				PostureRuleDef rule{
+					.band = node.attribute("band").as_string(),
+					.feeling = node.attribute("feeling").as_string(),
+					.withinGameMinutes = number(node, "withinGameMinutes", 0.0F, problems),
+					.posture = node.attribute("posture").as_string(),
+				};
+				if (rule.feeling.empty() ? static_cast<bool>(node.attribute("withinGameMinutes")) : !(rule.withinGameMinutes > 0.0F)) {
+					problems.add(row + " has a 'feeling' and a 'withinGameMinutes' above 0, or neither");
+				}
 				if (node.attribute("asleep")) {
 					rule.asleep = flag(node, "asleep", problems);
 				}
@@ -1478,7 +1507,8 @@ namespace assets {
 				// row again, or any row after one with no condition.
 				const bool reached = std::ranges::none_of(figure->postureRules, [&](const PostureRuleDef& before) {
 					return (!before.asleep.has_value() || before.asleep == rule.asleep) && (!before.episode.has_value() || before.episode == rule.episode) &&
-						   (before.band.empty() || before.band == rule.band);
+						   (before.band.empty() || before.band == rule.band) &&
+						   (before.feeling.empty() || (before.feeling == rule.feeling && before.withinGameMinutes >= rule.withinGameMinutes));
 				});
 				if (!reached) {
 					problems.add(row + " is never reached: a <when> before it matches whenever it would");
@@ -1545,9 +1575,10 @@ namespace assets {
 			return nullptr;
 		}
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits"}, problems);
+		checkAttributes(garmentNode, {"fits", "armor"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
+		garment->armor = flag(garmentNode, "armor", problems);
 		garment->colors = readColors(garmentNode, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
 			problems.add("<garment> has colours, the first named main");
