@@ -40,6 +40,7 @@
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
 #include "../WorkPriorities.h"
+#include "../WorkRowStats.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -6344,7 +6345,7 @@ namespace ecs::test {
 	}
 
 	// The player's order is no row of the work table: he follows it with every row switched off, the craft he would have
-	// supplied not offered to him.
+	// supplied not offered to him. The decision says which rows were off.
 	TEST_F(PlayerOrderTest, AnOrderRunsWithEveryRowOfTheWorkTableOff) {
 		const auto colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
@@ -6355,6 +6356,8 @@ namespace ecs::test {
 		}
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "carry_in"));
+		ASSERT_TRUE(getTrace(colonist)->rowsOff.has_value());
+		EXPECT_EQ(getTrace(colonist)->rowsOff->size(), rows.size());
 		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "relieve_at_target"));
@@ -7071,6 +7074,56 @@ namespace ecs::test {
 			ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep")) << "woken at tick " << tick;
 		}
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"}) << "no relief started while he slept";
+	}
+
+	// Rested past the level he lay down at, a sleeper is not woken for a Recreation he would see to only for its number in
+	// the work table, and looks for no spot to go to.
+	TEST_F(NeedActionInPlaceTest, RecreationWantedOnlyForItsNumberWaitsForASleeper) {
+		const auto	colonist = createActingColonist({0.0F, 0.0F});
+		const auto& rows = ecs::testing::shippedEntries();
+		setWorkPriority(*world, rows.workRows, colonist, rows.findWorkRow("recreation"), workPriorityAt(1));
+		getNeeds(colonist)->get("energy").value = 25.0F;
+		getNeeds(colonist)->get("recreation").value = 50.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		getNeeds(colonist)->get("energy").value = 35.0F;
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(performing(colonist, "human/sleep")) << "woken at tick " << tick;
+			const auto recreation = std::ranges::find(getTrace(colonist)->options, ecs::testing::shippedNeedSlot("recreation"), &EvaluatedOption::needSlot);
+			ASSERT_NE(recreation, getTrace(colonist)->options.end());
+			ASSERT_EQ(recreation->status, OptionStatus::Satisfied) << "a spot was asked for at tick " << tick;
+		}
+		world->getComponent<Action>(colonist)->clear();
+		getTask(colonist)->clear();
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "human/enjoy_nature")) << "awake, he goes";
+	}
+
+	// Recreation at 1 keeps nobody asleep: an ordinary thirst wakes him as it would with nothing set, its water farther off
+	// than any spot he could enjoy. Awake, Recreation is on offer and takes nothing off the thirst's score.
+	TEST_F(NeedActionInPlaceTest, RecreationAtOneDoesNotKeepASleeperFromWakingToDrink) {
+		const auto	colonist = createActingColonist({0.0F, 0.0F});
+		const auto& rows = ecs::testing::shippedEntries();
+		setWorkPriority(*world, rows.workRows, colonist, rows.findWorkRow("recreation"), workPriorityAt(1));
+		getNeeds(colonist)->get("energy").value = 25.0F;
+		getNeeds(colonist)->get("recreation").value = 50.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		getNeeds(colonist)->get("energy").value = 35.0F;
+		getNeeds(colonist)->get("thirst").value = 40.0F;
+		addKnownEntity(colonist, {-31.0F, 0.0F}, 7777, assets::CapabilityType::Drinkable);
+		world->update(kTick);
+		EXPECT_FALSE(performing(colonist, "human/sleep"));
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+
+		getTask(colonist)->clear();
+		world->update(kTick);
+		const auto optionFor = [&](std::string_view need) {
+			return *std::ranges::find(getTrace(colonist)->options, ecs::testing::shippedNeedSlot(need), &EvaluatedOption::needSlot);
+		};
+		EXPECT_NE(optionFor("recreation").status, OptionStatus::Satisfied);
+		EXPECT_EQ(optionFor("thirst").workPriorityBonus, 0.0F);
 	}
 
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it
@@ -10209,6 +10262,19 @@ namespace ecs::test {
 
 		[[nodiscard]] float recreation(EntityID colonist) { return getNeeds(colonist)->get("recreation").value; }
 
+		void setRecreationRow(EntityID colonist, WorkPrioritySetting setting) {
+			setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("recreation"), setting);
+		}
+
+		/// Runs until his next decision, so the one after it is an interval off.
+		void letHimDecide(EntityID colonist) {
+			const float before = getTrace(colonist)->lastEvaluationTime;
+			for (int i = 0; i < 20 && getTrace(colonist)->lastEvaluationTime == before; ++i) {
+				world->update(kTick);
+			}
+			EXPECT_NE(getTrace(colonist)->lastEvaluationTime, before) << "he never decided";
+		}
+
 		/// Runs until the colonist enjoys nature, and answers where he went.
 		std::optional<glm::vec2> walkOutToEnjoyNature(EntityID colonist) {
 			std::optional<glm::vec2> spot;
@@ -10247,6 +10313,59 @@ namespace ecs::test {
 		EXPECT_FALSE(enjoyingNature(colonist)) << "still at it past two game hours";
 		EXPECT_GE(ticks, 1190) << "stopped before two game hours";
 		EXPECT_NEAR(recreation(colonist) - atStart, 8.8F, 0.15F) << "two game hours paid other than 10 less the drain";
+	}
+
+	// His number for Recreation moves the level he goes at, 8 points a step from 30: below 62 at 1, and at 9 not before it
+	// is urgent, at 20. Out at 1, he is not turned back where his walk ends for a need that is over 30.
+	TEST_F(EnjoyNatureTest, HisNumberForRecreationMovesTheLevelHeGoesAt) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setRecreationRow(colonist, workPriorityAt(9));
+		letHimDecide(colonist);
+		EXPECT_FALSE(goingOutForNature(colonist)) << "at 9 he went at 25";
+		EXPECT_EQ(recreationOption(colonist)->threshold, 20.0F) << "his trace shows the level he goes at";
+		setNeedValue(colonist, "recreation", 19.0F);
+		letHimDecide(colonist);
+		EXPECT_TRUE(goingOutForNature(colonist)) << "at 9 he stayed away from an urgent need";
+
+		const EntityID other = createTester(kStart + glm::vec2{6.0F, 0.0F});
+		setNeedValue(other, "recreation", 60.0F);
+		setRecreationRow(other, workPriorityOn());
+		letHimDecide(other);
+		EXPECT_FALSE(goingOutForNature(other)) << "on, he went at 60";
+		setRecreationRow(other, workPriorityAt(1));
+		EXPECT_TRUE(walkOutToEnjoyNature(other).has_value()) << "at 1 he never enjoyed nature at 60";
+		EXPECT_EQ(recreationOption(other)->threshold, 62.0F);
+	}
+
+	// Recreation forbidden is not offered however low it falls, and falling does not send him to decide; he counts as out
+	// of work, since it is no need he looks to meet. Allowed again he goes at once; forbidden again on the way, he doesn't start.
+	TEST_F(EnjoyNatureTest, ForbiddenRecreationIsNeverOffered) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setNeedValue(colonist, "recreation", 60.0F);
+		setRecreationRow(colonist, kWorkForbidden);
+		letHimDecide(colonist);
+		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		setNeedValue(colonist, "recreation", 0.0F);
+		world->update(kTick);
+		EXPECT_EQ(getTrace(colonist)->lastEvaluationTime, decidedAt) << "a need he may not see to had him decide";
+		letHimDecide(colonist);
+		EXPECT_FALSE(goingOutForNature(colonist));
+		ASSERT_NE(recreationOption(colonist), nullptr);
+		EXPECT_EQ(recreationOption(colonist)->status, OptionStatus::Satisfied);
+
+		setRecreationRow(colonist, workPriorityOn());
+		world->update(kTick);
+		EXPECT_TRUE(goingOutForNature(colonist));
+		setRecreationRow(colonist, kWorkForbidden);
+		EXPECT_FALSE(walkOutToEnjoyNature(colonist).has_value()) << "he began it with it forbidden";
+		EXPECT_FALSE(goingOutForNature(colonist));
+		getTask(colonist)->clear();
+		EXPECT_TRUE(isIdle(*world, library, colonist)) << "a need he may not see to counted as one he can't meet";
+		leaveColony(*world, colonist);
+		world->update(kTick);
+		EXPECT_TRUE(goingOutForNature(colonist)) << "the table still held one who left the colony";
 	}
 
 	// While he acts, the decision's option for his Recreation is the spot he stands on, at every decision: the place
@@ -10334,6 +10453,88 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get("hunger").value, 5.0F) << "never ate";
 		EXPECT_GE(recreation(colonist), gained - 0.4F) << "lost the Recreation he gained, less what drains over the 25-minute meal";
+	}
+
+	// Two kinds of recreation, one right by him and one a walk away.
+	class KindsOfRecreationTest : public EnjoyNatureTest {
+	  protected:
+		static constexpr const char* kKinds = R"(<behavior id="playing" label="Playing">
+  <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/>
+    <satisfiedBy chain="juggle"/><satisfiedBy chain="stroll"/></need>
+  <query id="far_spot" pick="weighted">
+    <from place="around" minRadius="20" radius="30" count="8"/>
+    <exclude fact="distance" above="30"/>
+  </query>
+  <chain id="juggle"><do action="human/enjoy_nature"/></chain>
+  <chain id="stroll"><go query="far_spot"/><do action="human/enjoy_nature"/></chain>
+</behavior>)";
+		static constexpr const char* kPlayer = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/playing"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			written.write("behaviors/test/playing.xml", kKinds);
+			written.write("creatures/Tester/Tester.xml", kPlayer);
+			written.write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="recreation" label="Recreation"><match need="recreation"/>)"
+				R"(<row id="juggle" label="Juggle"><match chain="test/juggle"/></row>)"
+				R"(<row id="stroll" label="Stroll"><match chain="test/stroll"/></row></row></colonyWork>)"
+			);
+		}
+	};
+
+	// He takes the kind right by him, and the one a walk away once the player favors it. The favorite scores what it would
+	// with nothing set, so Recreation ranks no higher against a need that isn't in the table.
+	TEST_F(KindsOfRecreationTest, TheNumbersPickTheKindOfRecreation) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/juggle"));
+
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("stroll"), workPriorityAt(1));
+		letHimDecide(colonist);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll"));
+		for (const EvaluatedOption& option : getTrace(colonist)->options) {
+			const bool favorite = option.row == library.findWorkRow("stroll");
+			EXPECT_EQ(option.workPriorityBonus, favorite ? 0.0F : -workPriorityPoints(workPriorityAt(1)));
+		}
+	}
+
+	// One kind of recreation forbidden and another allowed, the need is still his to meet: turning critical, it has him
+	// decide at once, and he goes for the kind he may.
+	TEST_F(KindsOfRecreationTest, OneKindForbiddenLeavesTheNeedToTheOther) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setNeedValue(colonist, "recreation", 60.0F);
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("juggle"), kWorkForbidden);
+		letHimDecide(colonist);
+		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		setNeedValue(colonist, "recreation", 5.0F);
+		world->update(kTick);
+		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "not sent to decide at once";
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll"));
+		EXPECT_EQ(needsForbiddenTo(*world, colonist), 0);
+	}
+
+	// Two kinds of recreation, the work table listing only the one a walk away.
+	class UnlistedKindOfRecreationTest : public KindsOfRecreationTest {
+	  protected:
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			KindsOfRecreationTest::writeEntries(written);
+			written.write("work/rows.xml", R"(<colonyWork><row id="stroll" label="Stroll"><match chain="test/stroll"/></row></colonyWork>)");
+		}
+	};
+
+	// A kind the table doesn't list counts as on, so the number of the one it does list picks between them.
+	TEST_F(UnlistedKindOfRecreationTest, TheNumberOfTheListedKindWeighsAgainstTheUnlistedOne) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/juggle")) << "the one right by him";
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("stroll"), workPriorityAt(1));
+		letHimDecide(colonist);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll")) << "the one the player favors";
 	}
 
 	// A need whose place query turns to answering nothing while he walks (every place excluded once he is cold): the

@@ -15,7 +15,6 @@ namespace assets {
 		// The reference level: the cloth is one shape whatever level draws it.
 		const uint8_t		 level = referenceDetailLevel(figure.detailLevels);
 		const LoftDetail	 detail{
-				.ringPoints = figure.tessellation.ringPoints[level],
 				.roundEndRings = figure.tessellation.roundEndRings[level],
 				.midStations = figure.tessellation.midStations[level],
 		};
@@ -29,6 +28,7 @@ namespace assets {
 			.head = pose.joints[kHeadJoint],
 			.restTop = pins.restTop,
 		};
+		RingShares						  shares(figure.tessellation.ringPoints[level]);
 		const std::vector<FigurePartSpan> spans = figurePartSpans(skeleton, pose);
 		for (size_t index = 0; index < spans.size(); ++index) {
 			const FigurePartSpan& span = spans[index];
@@ -54,7 +54,7 @@ namespace assets {
 				}
 			}
 			const float worn = dressed[index].wornBetween(0.0F, 1.0F);
-			const LoftGeometry geometry = loftGeometry(spec, 0.0F, 1.0F, {.from = 0.0F, .to = 1.0F, .start = worn, .end = worn}, detail);
+			const LoftGeometry geometry = loftGeometry(spec, 0.0F, 1.0F, {.from = 0.0F, .to = 1.0F, .start = worn, .end = worn}, detail, shares);
 			for (size_t ring = 0; ring < geometry.rings.size(); ++ring) {
 				CoverSection& section = part.sections.emplace_back();
 				section.centre = geometry.centres[ring];

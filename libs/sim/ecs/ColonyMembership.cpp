@@ -13,6 +13,7 @@ namespace ecs {
 
 	void joinColony(World& world, EntityID human) {
 		if (!world.hasComponent<ColonyMember>(human)) {
+			settleWorkPriorities(world, kEveryone);
 			world.addComponent<ColonyMember>(human);
 			copyWorkPriorities(world, kEveryone, human);
 		}

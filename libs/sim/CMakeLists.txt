@@ -31,6 +31,7 @@ add_library(sim
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
     ecs/systems/MarkSystem.cpp
+    ecs/systems/ObtainableTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
@@ -70,6 +71,7 @@ add_library(sim
     ecs/Wearing.cpp
     ecs/WildAnimals.cpp
     ecs/WorkPriorities.cpp
+    ecs/WorkRowNeeds.cpp
     ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp

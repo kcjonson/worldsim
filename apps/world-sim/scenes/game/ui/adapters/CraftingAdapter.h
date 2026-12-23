@@ -37,7 +37,7 @@ struct ObtainableMaterials {
 	/// What the station's own store holds: enough for an input that asks no more.
 	std::unordered_map<uint32_t, uint32_t> staged;
 	/// Items not obtainable though a colonist knows a harvestable that yields them: the tool type
-	/// ("Axe") the colonists who know one would have to carry, by item.
+	/// ("Axe") none of the colonists who know one holds or could get, by item.
 	std::unordered_map<uint32_t, std::string> missingTool;
 };
 
@@ -66,11 +66,11 @@ struct ObtainableMaterials {
 /// An item the colony can't source: a recipe's input, or one a storage container's rule names.
 struct UnobtainableItem {
 	std::string defName;
-	/// The tool type the colonists who know a source of it would have to carry; empty when no source is known.
+	/// The tool type none of the colonists who know a source of it could have; empty when no source is known.
 	std::string missingTool;
 };
 
-/// The tool type the colonists who know a source of itemDefName would have to carry; empty when a
+/// The tool type none of the colonists who know a source of itemDefName could have; empty when a
 /// colonist could bring it, or no source is known.
 [[nodiscard]] const std::string& missingToolFor(const ObtainableMaterials& materials, const std::string& itemDefName);
 
@@ -93,7 +93,7 @@ inline constexpr const char* kMissingToolHeading = "Needs a tool";
 
 /// Adapt crafting station status to panel content
 /// Shows: station name, current job, progress, pending work count, and a "Blocked" line when the
-/// current job's materials have no known source or need a tool no colonist who knows one carries.
+/// current job's materials have no known source or need a tool no colonist who knows one could have.
 PanelContent adaptCraftingStatus(
 	ecs::World& world,
 	ecs::EntityID entityId,

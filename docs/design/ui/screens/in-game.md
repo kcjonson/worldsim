@@ -6,7 +6,7 @@ HUD anatomy:
 
 ![In-game HUD regions](../mocks/in-game-anatomy.svg)
 
-The colony management HUD. Everything the player reads and does during a session lives here: the world view, colonist roster, selected-entity panel, minimap, storage readout, task queue, and command bar. A modal dossier dialog covers the screen when the player double-clicks a colonist.
+The colony management HUD. Everything the player reads and does during a session lives here: the world view, colonist roster, selected-entity panel, minimap, storage readout, task queue, and command bar. A modal dossier dialog covers the screen when the player presses the eye button in a colonist's panel.
 
 Reached from [Main Menu](./main-menu.md) via "Continue," or from [Landing site](./landing-site.md) after "Begin Descent." The "Menu" button in the HUD top-right returns to [Main Menu](./main-menu.md).
 
@@ -18,7 +18,7 @@ The HUD is an absolute-positioned overlay on top of the faux 2D world canvas. Ev
 
 ```
 [TOP BAR]                              52px, full width
-[ROSTER]          ← 208px wide, top: 64px, left     (stacks vertically)
+[ROSTER]          ← 224px wide, top: 64px, left     (stacks vertically, scrolls above the info panel)
 [INFO PANEL]      ← 320px wide, bottom-left corner
                   [MINIMAP]            232px wide, top-right column
                   [STORAGE]            "
@@ -70,7 +70,13 @@ Below (or beside) the clock sits a speed control strip: four `<button>` elements
 
 ## Colonist roster (left strip)
 
-Positioned 64px from the top, 12px from the left, `--z-panel`, 208px wide. A vertical stack of colonist cards with `var(--space-2)` gap.
+Positioned 64px from the top, 12px from the left, `--z-panel`, 224px wide. A vertical stack of colonist cards with `var(--space-2)` gap, one for every colonist.
+
+The roster is as tall as its cards until it reaches the room kept for a colonist's info panel (380px at the bottom of the window), then its cards scroll, with the kit's scrollbar in a 10px strip beside them. The room is kept whether or not anyone is selected, so selecting and deselecting move nothing in the roster, and the second press of a double-click lands on the same card. At 100% that is about 8 cards at 1280x720 and 10 at 1920x1080. A panel taller than that room, or the task list over it, takes more from the roster, down to two cards.
+
+- The wheel over the cards, their gaps, or the scrollbar is the roster's, at its ends too, and never zooms the camera. Beside the roster, and in the empty room under it, the wheel and clicks are the world's.
+- Selecting a colonist anywhere else (in the world, say) scrolls their card wholly into view, by the least that does it. Clicking a card scrolls nothing, even one the roster's end cuts through.
+- A colonist joining, leaving or dying leaves the cards in view where they are. The rest keep their order, and a newcomer goes last.
 
 Each card is a `<button>` with a 2px amber left border when active (transparent otherwise), `--bg-panel` base → `--bg-panel-raised` when active.
 
@@ -82,9 +88,7 @@ Card interior — horizontal flex:
 
 **Single click** — selects the colonist, updating the Info Panel.
 
-**Double-click** — selects the colonist and opens the Colonist Details Dialog.
-
-The tooltip on each card reads "Double-click for full dossier."
+**Double-click** — selects the colonist and centers the camera on them.
 
 `moodColor()`: crit (< 0.3), warn (0.3–0.54), ok (≥ 0.55).
 
@@ -190,7 +194,7 @@ Each row is two lines, both wrapping to the row's width:
 - `Waiting (all known sources claimed)` — a colonist knows a source, but another colonist holds every one known; not shown while any colonist found one free (even if his own load keeps him from it) or regrowing.
 - `Waiting (no source found)` — more is needed than is on its way, and no source of it is known; the detail names whoever is bringing part of it.
 - `Blocked` — a craft waiting on its materials; the detail reads "2/5 materials".
-- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source carries the tool it takes; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
+- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source holds the tool it takes or could go and get one; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
 - A build site reads `Needs materials` (the detail names whoever delivers), `Building` ("Mara (40%)"), or `Ready to build` ("40%").
 
 **Detail**, its parts joined with "; ":
@@ -255,7 +259,7 @@ Dossier anatomy:
 
 ![Colonist dossier regions](../mocks/colonist-dossier-anatomy.svg)
 
-Opened by double-clicking a colonist card (roster or info panel eye button). A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
+Opened by the info panel's eye button. A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
 
 > **Implementation status (in-game C++ dossier).** The dialog shell, persistent header, kicker/footer, tab bar, and the Bio / Health / Memory / Tasks tab layouts are built and match the prototype at the element level. Remaining gaps are tracked in Specboard under WOR-674, In-game dossier fidelity (remaining tabs and footer):
 > - **Gear tab — not implemented to the prototype.** The in-game tab is a sparse hands + inventory readout; the full paper-doll (3-column worn slots + figure + hand slots, weight-based pack, belt slots, carry meter) is **not built**. This is the biggest remaining gap.
@@ -365,6 +369,22 @@ Durations read in whole units: "45 min", "1 hour 15 min", "6 hours", "1 day". Ev
 ### Dialog footer
 
 Three buttons: Close (ghost, sm), Work Priorities (secondary, sm, icon `list`), Draft (primary, sm, icon `bolt`).
+
+---
+
+## Work table
+
+A dialog over the running game, opened with P, the bottom bar's Work, or the Priorities buttons above: a row per kind of work and a column per colonist, Everyone first. What it holds and why is in [Work priorities](../../game-systems/colonists/work-priorities.md); this is how it is laid out.
+
+- **Header:** the title, and at the right the colony's idle count, "3 idle", whose hover names them.
+- **Above the rows:** Simple and Detailed, the **Show all work** checkbox, the search field (132 ui px), and the filter button (152), all within the width of the labels and the numbers, so they fit at every window and interface size. With a filter on, the button has an accent border and says what it is ("Open work, Ann"); more than it has room for is cut short, with all of it on hover. Its menu is checkboxes, rows with open work and rows changed from the default over a line, the colonists under it, and stays open while they are checked and as colonists come and go: the name under the pointer stays where it is, or with the pointer elsewhere the one with the keyboard's place, or the first in view. Past nine colonists they scroll.
+- **Each row, left to right:** the label with its fold arrow (190 ui px), its numbers (424), then the cells: Everyone (72) and 64 a colonist.
+- **The numbers:** Open, Done/day in hours, Trend, Allowed, Idle, Status. Zeros are dim (textDisabled), and so are Allowed and Idle on a row with nothing open. The trend is a line of the open count over five days with a dot at now, halfway up while it hasn't changed, and a row that has had nothing open in that time has none. Status is empty while the row moves; Nobody allowed is a red badge, a group's names of the rows nobody may do are red text, trouble the player can act on is orange text, and what is only waiting its turn is quiet text. A status too long for its column is cut short, and its hover has all of it, over each colonist's own reason, one line a colonist. An open hover follows the numbers.
+- **Hovers:** a colonist's cell has his name and the row, then a line each for Last done, Tool, Skill, and Why not, as they apply; his head has his name and what he is doing, or why he is idle. None opens while a menu or the number strip is open, as it would lie over it.
+- **A cell he can't use** is dimmed: its fill is under half as strong, a check, a "~", and a number up to 5 are textDim, and a cross, a higher number, and the skill are textDisabled.
+- **The row under the pointer** is marked across its label, its numbers, and its cells with the kit's hover colour, which is faint. It lies over the cells, so it shows on the black of a forbidden one. The other rows have no colour of their own.
+- **Scrolling:** the labels, the numbers, and the column heads stay put; the cells go both ways. Moving by the keys keeps the column and the row beside the focused one in view. Rows that join by the colony's work scroll the table so the one under the pointer stays put.
+- **Size:** measured from the rows listed and the colonists as it opens, with room for twelve rows at least, and held until it closes, up to 92% x 86% of the window. At 1280 x 720 that is all but the last of the 27 rows, and eleven colonists.
 
 ---
 

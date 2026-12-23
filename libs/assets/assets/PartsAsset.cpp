@@ -316,13 +316,19 @@ namespace assets {
 	} // namespace
 
 	std::vector<glm::vec2> convexHull(std::vector<glm::vec2> points) {
-		std::sort(points.begin(), points.end(), [](glm::vec2 left, glm::vec2 right) { return left.x != right.x ? left.x < right.x : left.y < right.y; });
+		std::ranges::sort(points, beforeInHull);
 		points.erase(std::unique(points.begin(), points.end()), points.end());
-		if (points.size() < 3) {
-			return points;
-		}
 		std::vector<glm::vec2> hull(points.size() * 2);
-		size_t				   count = 0;
+		hull.resize(hullOfSorted(points, hull));
+		return hull;
+	}
+
+	size_t hullOfSorted(std::span<const glm::vec2> points, std::span<glm::vec2> hull) {
+		if (points.size() < 3) {
+			std::ranges::copy(points, hull.begin());
+			return points.size();
+		}
+		size_t count = 0;
 		for (const glm::vec2& point : points) {
 			while (count >= 2 && crossOf(hull[count - 2], hull[count - 1], point) <= 0.0F) {
 				--count;
@@ -336,8 +342,7 @@ namespace assets {
 			}
 			hull[count++] = points[i];
 		}
-		hull.resize(count - 1);
-		return hull;
+		return count - 1;
 	}
 
 	namespace {

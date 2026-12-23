@@ -7,7 +7,7 @@
 // - critical_need: a need below its critical threshold
 // - player_order: the order the player gave the colonist
 // - committed_work: a queued craft or build and its provisioning chain - STICKY
-// - ordinary_need: a need below its seek threshold
+// - ordinary_need: a need below its seek threshold, as the colonist's work table moves it (rowSeekLevel)
 // - opportunistic_work: loose hauls, stocking, undirected harvest
 // - idle: gather food, wander
 // See /docs/technical/colonist-task-arbitration.md for the (tier, score) design.
@@ -207,7 +207,7 @@ struct ChainOffer {
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 	/// A work entry whose take draws from its source (a cut, a pickup, a withdraw) found no source its query knows of (it
-	/// remembers none, or every one is excluded or needs a tool he does not hold): no option and no row, since a goal he
+	/// remembers none, or every one is excluded or needs a tool he neither holds nor could get): no option and no row, since a goal he
 	/// knows nothing to fetch or cut for is no work of his and would fill every colonist's trace with a row for each goal.
 	bool knowsNoSource = false;
 	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
@@ -583,21 +583,31 @@ public:
 
 private:
 	/// Check if entity should re-evaluate its current task
+	/// @param entity Whose task it is
 	/// @param task Current task
 	/// @param needs Current needs component
 	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
 	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
 	///        periodic throttle
 	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
-	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+	[[nodiscard]] bool
+	shouldReEvaluate(EntityID entity, const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
 	[[nodiscard]] bool walksToADrawnPlace(const struct Task& task) const;
 
 	/// The needs of `needs`' list that some creature's chains meet, a bit per slot: a need of these crossing into
-	/// critical decides at once. Integers only, so it may run every tick.
-	[[nodiscard]] NeedMask chainedNeedsOf(const struct NeedsComponent& needs) const;
+	/// critical decides at once. One the player forbids `entity` every way of meeting is left out, so he isn't sent to
+	/// decide over what he won't be offered. Allocates nothing, so it may run every tick.
+	[[nodiscard]] NeedMask chainedNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
+
+	/// The needs of `needs`' list the player forbids `entity` every way of meeting, by his work table. Never one with a
+	/// chain the table doesn't list, nor one no chain of his meets.
+	[[nodiscard]] NeedMask forbiddenNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
+
+	/// Keep `entity`'s forbidden needs in his trace, for the conditions about to be asked of him (needsForbiddenTo).
+	void noteForbiddenNeeds(EntityID entity, const struct NeedsComponent& needs, struct DecisionTrace& trace) const;
 
 	/// Build the decision trace: every need, work, and idle option the colonist has, sorted by the
 	/// (tier, score) key, with the best reachable one marked Selected
@@ -832,8 +842,7 @@ private:
 		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
 		assets::EntryHandle<assets::ActionEntry> acting;
 		std::optional<assets::StepTarget>		 actingOn;
-		/// The skill its option scores with: the entry's `skill`, else the acting action's (its `<work>`'s rate, else its
-		/// duration's); none when neither names one.
+		/// The skill its option scores with (scoredSkillOf); none for work no skill is used in.
 		const std::string* skill = nullptr;
 		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
 		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.
@@ -913,6 +922,32 @@ private:
 		const struct WorkPriorities* priorities = nullptr;
 	};
 
+	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
+	/// type and fetch chain (lookForTool).
+	struct ToolToGet {
+		std::string_view						toolType;
+		assets::EntryHandle<assets::ChainEntry> fetch;
+		/// What he takes it from; unresolved when there is none for him, or nowhere on him to carry it.
+		ChainTarget source;
+		/// Where it lies and how far that is: every distance to a source that takes it is by way of there.
+		queries::WayPoint through;
+		/// It is among the goods he carries, which other work has him let go of: he keeps it, and walks nowhere for it
+		/// (ActionSystem::startChain).
+		bool carried = false;
+	};
+	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has: the one place that lists
+	/// where a tool may come from, which is what that chain's query names. It runs a query, so it is asked before another
+	/// query's result is read, and may move every ToolToGet.
+	void lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType);
+	/// lookForTool for each definition `offer`'s cut could take that he remembers and holds no tool for. A stamp of the
+	/// answers, for QueryRequest::gateStamp; 0 when its chain fetches no tool.
+	uint64_t lookForTools(const ChainDecision& decision, const ChainOffer& offer);
+	/// The tool `chain` goes for before a cut of `definition`, as lookForTool found it; null when he holds one, the cut
+	/// takes none, the chain fetches none, or there is none to get.
+	[[nodiscard]] const ToolToGet* toolFirst(
+		const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain, const struct assets::AssetDefinition* definition
+	) const;
+
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
 	/// it), for the order a colony member holds, for each work entry, goal, and item the colony's goals offer a colony
 	/// member, and for each of its idle rows,
@@ -935,9 +970,20 @@ private:
 
 	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
 	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
+	/// The same of a chain that goes for `tool` first with the fetch chain `fetch`, whatever goal it was for.
+	[[nodiscard]] bool toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const;
 
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
+
+	/// `entity`'s column of the player's work table, good until the table is next written; null while nothing is set in it,
+	/// and for one who is no colony member.
+	[[nodiscard]] const struct WorkPriorities* prioritiesOf(EntityID entity) const;
+
+	/// The level of `need` below which one with `priorities` goes to meet it by `row`: the need's own seek level, but for a
+	/// row the work table lists what its priority makes of it (seekLevelOf).
+	[[nodiscard]] static float
+	rowSeekLevel(const struct WorkPriorities* priorities, const CreatureChains::NeedChain& row, const struct Need& need);
 
 	/// The rung a need's option is on, by its level: critical_need, urgent_need, or ordinary_need.
 	[[nodiscard]] uint8_t rungOf(const struct Need& need) const;
@@ -1052,8 +1098,8 @@ private:
 	) const;
 
 	/// Into markGroups, the groups of the marks of work `workIndex`'s kind on placed things that he could take one of: he
-	/// remembers such a thing, holds the tool a cut of it needs, and has its row switched on. The ones the player's priority
-	/// adds most to come first.
+	/// remembers such a thing, holds the tool a cut of it needs or could get one, and has its row switched on. The ones the
+	/// player's priority adds most to come first, and those he goes for one tool for together.
 	void readMarkGroups(const ChainDecision& decision, std::size_t workIndex);
 
 	/// The player switched the work `task` runs off since he took it: no hold keeps it and no action. What he is bringing
@@ -1111,7 +1157,7 @@ private:
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
-	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
+	/// The most an option of marked work `workIndex` on a placed thing `meters` of walk from him scores, his skill bonus `skill`:
 	/// for `goal`, or with `goal` null, for any mark of the work's kind that the player's priority adds `priority` to.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
 
@@ -1172,7 +1218,8 @@ private:
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
 	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
-	/// source query is gated on what each definition its take cuts asks (the tool, and the room its cut needs), and notes
+	/// source query is gated on what each definition its take cuts asks (the tool, held or to be got, and the room its cut
+	/// needs), and notes
 	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
@@ -1182,6 +1229,9 @@ private:
 			std::optional<uint16_t>					keepSpot,
 			std::optional<float>					mealShortfall
 	);
+
+	/// The world a query of `decision` reads, its storage containers left for the caller to list.
+	[[nodiscard]] queries::QueryWorld queryWorldOf(const ChainDecision& decision);
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
 	[[nodiscard]] std::optional<world::WorldPoint> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
@@ -1218,6 +1268,11 @@ private:
 	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
 	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// A haul into storage of the very tool a cut offered him would fetch comes after that cut: the tool goes with him to the
+	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers
+	/// for the two, keeps its place.
+	void rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace) const;
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
 	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.
@@ -1301,6 +1356,9 @@ private:
 	std::vector<NamedChain> namedChains;
 	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.
 	std::vector<uint8_t> needChainSlots;
+	/// The level below which he goes to meet that need by each of those rows (rowSeekLevel, and asleep never above the need's
+	/// own seek level); reused.
+	std::vector<float> needChainLevels;
 	/// The wired library's need ids in each colonist's need list.
 	NeedSlots chainNeedSlots;
 	/// Every need some creature's chains meet, by its id in the wired library: one of these crossing into critical
@@ -1329,11 +1387,14 @@ private:
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
-	/// The groups of marks he could take one of (readMarkGroups), and what the player's priority for each adds; reused
-	/// across work entries.
+	/// The tools the deciding colonist's work has looked for (lookForTool); reused across colonists.
+	std::vector<ToolToGet> toolsToGet;
+	/// The groups of marks he could take one of (readMarkGroups), what the player's priority for each adds, and the tool he
+	/// goes for first, by its place in toolsToGet; reused across work entries.
 	struct TakenMarkGroup {
-		MarkedPlaceGroup group;
-		float			 priority = 0.0F;
+		MarkedPlaceGroup		   group;
+		float					   priority = 0.0F;
+		std::optional<std::size_t> tool;
 
 		friend bool operator==(const TakenMarkGroup&, const TakenMarkGroup&) = default;
 	};

@@ -9,9 +9,11 @@
 
 #include <cedar/graphics/Color.h>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <deque>
 #include <span>
 #include <vector>
 
@@ -48,7 +50,6 @@ namespace assets {
 
 	/// How finely one detail level cuts a part (FigureTessellation).
 	struct LoftDetail {
-		int ringPoints = 16;
 		int roundEndRings = 2;
 		int midStations = 1;
 	};
@@ -68,8 +69,27 @@ namespace assets {
 		std::vector<glm::vec3>				centres;
 	};
 
+	/// Where a ring's points are round its section, in shares of its half-sizes: `ringPoints` of them, worked out once
+	/// for each exponent.
+	class RingShares {
+	  public:
+		explicit RingShares(int newRingPoints)
+			: ringPoints(newRingPoints) {}
+
+		[[nodiscard]] std::span<const glm::vec2> of(float exponent);
+
+	  private:
+		struct Entry {
+			float				   exponent = 0.0F;
+			std::vector<glm::vec2> shares;
+		};
+		int				  ringPoints;
+		std::deque<Entry> entries;
+	};
+
 	/// The rings of `spec` between two fractions of its bone, its sections grown by `standOff`.
-	[[nodiscard]] LoftGeometry loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail);
+	[[nodiscard]] LoftGeometry
+	loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail, RingShares& shares);
 
 	struct SurfacePoint {
 		glm::vec3 point{0.0F};
