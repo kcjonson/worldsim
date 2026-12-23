@@ -18,9 +18,10 @@ namespace ecs {
 
 	class World;
 
-	/// How many units of its item colony work may take from `stored`: what the storage container holds beyond the minimum its
-	/// own rules keep.
-	[[nodiscard]] uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, const queries::KnownStorageContainer& stored);
+	/// How many of the `held` units of `item` in `storageContainer` colony work may take: those beyond the minimum its own
+	/// rules keep.
+	[[nodiscard]] uint32_t
+	unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held);
 
 	/// Every storage container and item a colonist could fetch for colony work now, each with the units it may give up: one the
 	/// colony knows, set up, with room to stand at it, holding more than its own minimum.

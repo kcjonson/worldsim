@@ -12,19 +12,21 @@
 
 namespace ecs {
 
-	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, const queries::KnownStorageContainer& stored) {
-		const auto*	   config = world.getComponent<StorageConfiguration>(stored.storageContainer);
-		const auto*	   item = registry.getDefinitionById(stored.item);
-		const uint32_t minimum = config != nullptr && item != nullptr ? config->getMinAmountFor(item->defName, item->category) : 0U;
-		return stored.quantity > minimum ? stored.quantity - minimum : 0U;
+	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
+		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto*	   definition = registry.getDefinitionById(item);
+		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
+		return held > minimum ? held - minimum : 0U;
 	}
 
 	std::vector<queries::KnownStorageContainer> collectFetchableStores(World& world, const assets::AssetRegistry& registry) {
 		ColonyStorageKnowledge						knowledge;
 		std::vector<queries::KnownStorageContainer> stores;
 		listStorageContainers(world, registry, knowledge, stores);
-		std::erase_if(stores, [&](queries::KnownStorageContainer& stored) {
-			stored.quantity = unitsAboveMinimum(world, registry, stored);
+		for (queries::KnownStorageContainer& stored : stores) {
+			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
+		}
+		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) {
 			return stored.packaged || stored.nowhereToStand || stored.quantity == 0;
 		});
 		return stores;

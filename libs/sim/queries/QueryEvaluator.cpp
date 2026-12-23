@@ -952,6 +952,9 @@ namespace queries {
 			if (candidate.kind() != CandidateKind::StorageContainer) {
 				return nullptr;
 			}
+			if (consideredStorage != nullptr) {
+				return consideredStorage;
+			}
 			for (const KnownStorageContainer& container : world.storageContainers) {
 				if (container.storageContainer == candidate.entity() && container.item == candidate.item) {
 					return &container;
@@ -1856,7 +1859,7 @@ namespace queries {
 									 : std::ranges::binary_search(source.items, container.item);
 		}
 
-		bool considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
+		void considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
 			QueryCandidate candidate = directCandidate(
 				ecs::StorageContainerKey{.place = container.key, .container = container.storageContainer},
 				source,
@@ -1865,7 +1868,9 @@ namespace queries {
 			);
 			candidate.item = container.item;
 			candidate.defNameId = container.item;
-			return considerDefined(candidate, fallbackPhase);
+			consideredStorage = &container;
+			considerDefined(candidate, fallbackPhase);
+			consideredStorage = nullptr;
 		}
 
 		/// A foundation's builder spot `index`, at the spot itself, which its distance is measured to: a numbered slot on
@@ -2212,6 +2217,8 @@ namespace queries {
 			}
 		};
 		std::optional<KeptTarget>	  keptConsidered;
+		/// The row of the storage container candidate being considered, so its facts and claims need no search for it.
+		const KnownStorageContainer*  consideredStorage = nullptr;
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestClaimed;

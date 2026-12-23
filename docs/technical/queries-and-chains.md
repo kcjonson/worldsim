@@ -1847,9 +1847,11 @@ delivery reads loose piles alone.
 
 A work entry's queries read each storage container's stock of an item above the minimum its own rules
 keep of it, one holding no more being no source, and others' source claims count against that stock,
-so two pulls never drain a storage container below its minimum together. A pull between storage
-containers is no leg of a gathering: it takes no gathering rank and holds no cut back. A pull's withdraw commits what it lifted, no
-more than its claims named, without reading the destination's need again, as the pull was sized to
+so two pulls never drain a storage container below its minimum together. A work withdraw takes no more than
+stands above the minimum as it starts and again as it lands, so one raised, or stock taken, since the
+fetch was planned holds; left with nothing it lifts nothing, and he goes on with what he already carries.
+A pull between storage containers is no leg of a gathering: it takes no gathering rank and holds no cut
+back. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
 which the carry-in takes on.
@@ -3427,7 +3429,7 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 
 Made in closing the gathering's and the pull's engine pieces before their entries ship, each matching what the hand-written gathering and pull do:
 
-- 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone.
+- 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone. Changed 2026-12-22: toward a craft it is a pile pickup's leg, beside piles or not.
 - 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock.
 - 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
 - 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.

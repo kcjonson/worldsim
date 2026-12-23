@@ -5,6 +5,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
@@ -97,6 +98,7 @@ namespace world_sim {
 			}
 
 			void TearDown() override {
+				ecs::GoalTaskRegistry::Get().clear();
 				assets::RecipeRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
 			}
@@ -155,6 +157,24 @@ namespace world_sim {
 			ecs::EntityID store(const char* defName, uint32_t quantity) {
 				remember(colonist, kStorageContainer, kStorageAt);
 				return storeUnseen(defName, quantity);
+			}
+
+			/// `who` carries `quantity` of `defName` toward `crafter`'s craft, and nothing else.
+			void carryToward(ecs::EntityID who, ecs::EntityID crafter, const char* defName, uint32_t quantity) {
+				auto& goals = ecs::GoalTaskRegistry::Get();
+				if (goals.getGoalByDestination(crafter) == nullptr) {
+					ecs::GoalTask craft;
+					craft.type = ecs::GoalType::Craft;
+					craft.owner = ecs::GoalOwner::CraftingGoalSystem;
+					craft.destinationEntity = crafter;
+					goals.createGoal(std::move(craft));
+				}
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(defName);
+				world.getComponent<ecs::Inventory>(who)->addItem(defName, quantity);
+				ecs::ClaimList& claims = world.getComponent<ecs::Task>(who)->claims;
+				claims.clear();
+				ASSERT_TRUE(claims.push(ecs::Claim::inbound(static_cast<uint64_t>(crafter), item, quantity)));
+				ASSERT_TRUE(claims.push(ecs::Claim::inFlight(goals.getGoalByDestination(crafter)->id, item, quantity)));
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
@@ -402,11 +422,11 @@ namespace world_sim {
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		// Stock is also what the colony's members carry.
-		TEST_F(CraftingDialogModelTest, WoodCarriedOutsideTheColonyIsNoStock) {
+		// What a colonist is bringing to this station is there to be had; what he brings to another one is not.
+		TEST_F(CraftingDialogModelTest, CarriedWoodCountsOnlyInAColonistsPackOnItsWayHere) {
 			queueWoodRecipe(90.0F);
 			const ecs::EntityID stranger = addHuman();
-			world.getComponent<ecs::Inventory>(stranger)->addItem(kWood, kWoodNeeded);
+			carryToward(stranger, station, kWood, kWoodNeeded);
 			const ecs::EntityID animal = world.createEntity();
 			world.addComponent<ecs::Inventory>(animal, ecs::Inventory{}).addItem(kWood, 1);
 			EXPECT_FALSE(details().canCraft);
@@ -417,6 +437,10 @@ namespace world_sim {
 			EXPECT_TRUE(details().canCraft) << "a member's pack";
 			ecs::leaveColony(world, stranger);
 			EXPECT_FALSE(details().canCraft) << "he took it with him";
+
+			carryToward(colonist, world.createEntity(), kWood, kWoodNeeded);
+			EXPECT_FALSE(details().canCraft) << "bound for another station";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
 		}
 
 		TEST_F(CraftingDialogModelTest, WoodNobodyHasSeenASourceOfNamesNoTool) {

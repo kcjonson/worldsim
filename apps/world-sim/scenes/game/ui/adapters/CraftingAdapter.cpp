@@ -4,11 +4,11 @@
 #include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
-#include <ecs/WorkServices.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/ChainClaims.h>
 #include <ecs/systems/ColonyHarvest.h>
 #include <ecs/systems/ColonyStock.h>
 
@@ -26,23 +26,17 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 
 	const auto*	   craft = ecs::GoalTaskRegistry::Get().getGoalByDestination(station);
 	const uint64_t root = craft != nullptr ? craft->id : 0U;
-	for (auto [colonist, member, task, inventory] : world.view<ecs::ColonyMember, ecs::Task, ecs::Inventory>()) {
-		const auto note = [&](const ecs::ItemStack& stack) {
-			const uint32_t item = registry.getDefNameId(stack.defName);
-			if (item != 0 && ecs::carriedToward(task, inventory, registry, root, item) > 0) {
-				materials.obtainable.insert(item);
-			}
-		};
-		for (const auto& stack : inventory.items) {
-			note(stack);
-		}
-		// Hands on a packaged thing hold furniture on its way, not a material.
-		if (!inventory.carryingPackagedEntity.has_value()) {
-			for (const ecs::ItemStack* hand : {inventory.getLeftHand(), inventory.getRightHand()}) {
-				if (hand != nullptr) {
-					note(*hand);
+	for (auto [colonist, member, task] : world.view<ecs::ColonyMember, ecs::Task>()) {
+		const auto noteCargo = [&](const auto& claims) {
+			for (const ecs::Claim& claim : claims) {
+				if (ecs::claimedCargo(task, root, claim.itemDefNameId()) > 0) {
+					materials.obtainable.insert(claim.itemDefNameId());
 				}
 			}
+		};
+		noteCargo(task.claims);
+		if (task.suspended.has_value()) {
+			noteCargo(task.suspended->claims);
 		}
 	}
 	if (const auto* store = world.getComponent<ecs::Inventory>(station); store != nullptr) {

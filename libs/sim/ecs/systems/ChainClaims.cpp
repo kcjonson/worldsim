@@ -1,5 +1,7 @@
 #include "ChainClaims.h"
 
+#include "ColonyStock.h"
+
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -7,7 +9,6 @@
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/ResourceStack.h"
-#include "../components/StorageConfiguration.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -228,12 +229,8 @@ namespace ecs {
 			if (store == nullptr) {
 				return std::nullopt;
 			}
-			const std::string& item = registry.getDefName(target.item);
-			const auto*		   config = work ? world.getComponent<StorageConfiguration>(target.entity()) : nullptr;
-			const auto*		   itemDef = registry.getDefinitionById(target.item);
-			const uint32_t	   kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
-			const uint32_t	   held = store->getQuantity(item);
-			return held > kept ? held - kept : 0U;
+			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
+			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
 		const EntityID pile = piles.find(world, target.item, target.position);
 		if (pile == kInvalidEntity) {
