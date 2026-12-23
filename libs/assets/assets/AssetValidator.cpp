@@ -405,6 +405,18 @@ namespace assets {
 		// reports those as it reads the def.
 		NamedFiles files;
 
+		// A file whose name can't be opened or shown is one error of the nearest folder whose name can.
+		std::set<fs::path> foldersWithUnencodable;
+		const auto		   reportUnencodable = [&](const fs::path& file) {
+			fs::path folder = file.parent_path();
+			while (!systemEncodes(folder)) {
+				folder = folder.parent_path();
+			}
+			if (foldersWithUnencodable.insert(folder).second) {
+				report.add(Severity::Error, "", "", std::string("A file or folder in this folder ") + kUnencodableName, folder.string());
+			}
+		};
+
 		// defName -> file it was first declared in, for cross-library duplicate detection.
 		std::unordered_map<std::string, std::string> defNameToFile;
 
@@ -424,7 +436,10 @@ namespace assets {
 		if (fs::is_directory(creaturesRoot, creaturesEc)) {
 			fs::directory_iterator creatures(creaturesRoot, creaturesEc);
 			for (const fs::directory_iterator creaturesEnd; !creaturesEc && creatures != creaturesEnd; creatures.increment(creaturesEc)) {
-				const fs::path	folder = creatures->path().lexically_normal();
+				const fs::path folder = creatures->path().lexically_normal();
+				if (!systemEncodes(folder)) {
+					continue; // the walk below reports its definition
+				}
 				std::error_code folderEc;
 				const bool		isFolder = creatures->is_directory(folderEc);
 				if (folderEc) {
@@ -470,6 +485,14 @@ namespace assets {
 			const fs::directory_entry& entry = *it;
 			std::error_code			   entryEc;
 			if (!entry.is_regular_file(entryEc) || entry.path().extension() != ".xml") {
+				continue;
+			}
+
+			if (!systemEncodes(entry.path())) {
+				// A creature folder's own were reported above, by the config loading's finder.
+				if (!isUnderCreatureFolder(entry.path())) {
+					reportUnencodable(entry.path());
+				}
 				continue;
 			}
 
@@ -619,6 +642,10 @@ namespace assets {
 				const fs::directory_entry& f = *dit;
 				std::error_code			   fEc;
 				if (!f.is_regular_file(fEc) || f.path().extension() != ".svg") {
+					continue;
+				}
+				if (!systemEncodes(f.path())) {
+					reportUnencodable(f.path());
 					continue;
 				}
 				const std::string canon = f.path().lexically_normal().string();

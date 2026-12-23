@@ -57,6 +57,15 @@ namespace assets {
 		}
 	}
 
+	bool systemEncodes(const std::filesystem::path& path) {
+		try {
+			static_cast<void>(path.string());
+			return true;
+		} catch (const std::system_error&) {
+			return false;
+		}
+	}
+
 	bool NamedFiles::staysInside(const std::filesystem::path& file, const std::filesystem::path& folder) {
 		std::error_code failed;
 		auto			followed = followedFolders.find(folder);

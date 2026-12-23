@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -437,6 +438,40 @@ TEST(AssetValidatorTest, AShapeOfTheMostPointsIsRead) {
 	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
 	registry.clearDefinitions();
 }
+
+#ifdef _WIN32
+// Half a surrogate pair, which no code page holds, stands for a name this machine's doesn't: each folder with one is one
+// error of the load, and the other defs load. A file no def names of a kind the load never reads is left alone.
+TEST(AssetValidatorTest, ANameTheSystemsEncodingCantHoldIsAnErrorOfTheLoadNamingItsFolder) {
+	const std::wstring half = L"\xD83C";
+	TempAssets		   t;
+	const auto		   simple = [](const std::string& name) {
+		return oneDef("<defName>" + name + "</defName><assetType>simple</assetType><svgPath>a.svg</svgPath>");
+	};
+	for (const std::string name : {"Bark", "Moss", "Reed", "Stone"}) {
+		t.writeXml(name, simple(name));
+		t.writeFile(name + "/a.svg", tileSvg());
+	}
+	std::ofstream(t.root / "Bark" / (half + L".svg")) << tileSvg();
+	std::ofstream(t.root / "Moss" / (half + L".xml")) << simple("Extra");
+	std::ofstream(t.root / "Reed" / (half + L".txt")) << "notes";
+	fs::create_directories(t.root / half / half);
+	std::ofstream(t.root / half / half / (half + L".xml")) << simple("Extra");
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	EXPECT_EQ(registry.loadDefinitionsFromFolder(t.root.string(), AssetChecks::Game), 4U);
+	std::set<std::string> folders;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		EXPECT_EQ(issue.severity, Severity::Error);
+		EXPECT_NE(issue.message.find("has a name the system's encoding can't hold"), std::string::npos) << issue.message;
+		folders.insert(issue.context);
+	}
+	EXPECT_EQ(registry.getValidationReport().issues.size(), 3U);
+	EXPECT_EQ(folders, (std::set<std::string>{t.root.string(), (t.root / "Bark").string(), (t.root / "Moss").string()}));
+	registry.clearDefinitions();
+}
+#endif
 
 namespace {
 

@@ -405,6 +405,8 @@ For shared SVG components, the `@components/` prefix is planned but not yet impl
 - It names no Windows device in any of its folders or its file: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, `CONIN$`, `CONOUT$`, in any case and with any extension or trailing dots and spaces. Opening one can wait forever. The rule is the same on every platform, so a mod that loads on one loads on all.
 - It stays inside the asset's folder, or for `@shared/` the shared one: no absolute path, no `..` anywhere in the name, even one that comes back inside (after a link, where it leads differs by platform), and no junction or symlink that leads out. Both ends are compared with their links followed, so an assets folder that is itself reached through a link works, as does a link from one place in an asset's folder to another.
 
+On Windows, an `.xml` or `.svg` beside a def whose own name the system's encoding can't hold (a Japanese name where the code page is 1252) is an error of the load naming its folder, whether or not a def names it. The rest of the folder loads.
+
 ### In XML Definitions
 
 ```xml

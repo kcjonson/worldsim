@@ -43,6 +43,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <unordered_set>
 
 namespace assets {
@@ -1711,6 +1712,9 @@ namespace assets {
 				if (entry.path().extension() != ".xml") {
 					continue;
 				}
+				if (!systemEncodes(entry.path())) {
+					continue; // AssetValidator reports it
+				}
 
 				// Check if this is a primary XML file (FolderName/FolderName.xml pattern)
 				// This prevents loading helper XMLs or non-primary definition files
@@ -1739,7 +1743,7 @@ namespace assets {
 					}
 				}
 			}
-		} catch (const fs::filesystem_error& e) {
+		} catch (const std::system_error& e) { // a filesystem_error, or a path the system's encoding can't hold
 			LOG_ERROR(Engine, "Filesystem error scanning '%s': %s", folderPath.c_str(), e.what());
 			m_validationReport.issues.clear();
 			m_validationReport.add(Severity::Error, "", "", std::string("Filesystem error scanning assets: ") + e.what(), folderPath);

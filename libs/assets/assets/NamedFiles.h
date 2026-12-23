@@ -18,6 +18,13 @@ namespace assets {
 	/// The same on every platform, so a mod that loads on one loads on all.
 	[[nodiscard]] bool namesWindowsDevice(const std::string& name);
 
+	/// Whether the system's encoding holds every character of the path. `string()` throws for one it doesn't, which only
+	/// Windows has: a Japanese name where the code page is 1252.
+	[[nodiscard]] bool systemEncodes(const std::filesystem::path& path);
+
+	/// What a load says of a file or folder systemEncodes is false for, worded to follow what it is.
+	inline constexpr const char* kUnencodableName = "has a name the system's encoding can't hold, so the game can't open it; rename it";
+
 	/// Resolves names for one load, each folder once.
 	class NamedFiles {
 	  public:
