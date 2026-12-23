@@ -16,13 +16,13 @@ The colonist stands in the middle with the slots on either side, and a sidebar s
 
 What's in their hands, the tools hanging on the belt, and the backpack aren't here. They're on the [Inventory tab](../equipment.md#inventory-tab).
 
-The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
+The tree is types, with Nothing above them: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 
 ## Outfits
 
 - See the list of [outfits](./outfits.md), each one an item in it.
 - Make, name, copy, and delete them.
-- Open one and tick types, slot by slot, from the same tree. A slot with nothing ticked is one the outfit has no say in.
+- Open one and tick types, slot by slot, from the same tree. A slot with no box ticked is one the outfit has no say in; Nothing is a box of its own.
 
 Laid out like the Equipped tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
 
