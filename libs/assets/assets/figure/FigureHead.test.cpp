@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -43,7 +44,8 @@ namespace {
 			return resolveBody(*human->figure, parameters);
 		}
 
-		[[nodiscard]] static FigureHead head(const FigureBody& body, float density, const HeadHelmet* helmet = nullptr, float steepCheats = 1.0F) {
+		[[nodiscard]] static FigureHead
+		head(const FigureBody& body, float density, const HeadHelmet* helmet = nullptr, float steepCheats = 1.0F) {
 			return describeHead({
 				.figure = *human->figure,
 				.body = body,
@@ -99,6 +101,9 @@ namespace {
 		static HumanFigure* human;
 	};
 
+	/// Girth and muscle at the ends of their ranges.
+	constexpr std::array<std::pair<float, float>, 4> kBodyEnds{{{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}}};
+
 	HumanFigure* FigureHeadTest::human = nullptr;
 
 } // namespace
@@ -124,7 +129,9 @@ TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsIts
 		ASSERT_NE(mass, seen.lumps.end());
 		EXPECT_GT(mass->radii.x - seen.radii.x, rims) << style;
 	}
-	const auto underChin = [](const FigureHead& seen) { return std::ranges::any_of(seen.lumps, [](const HeadLump& lump) { return lump.behind; }); };
+	const auto underChin = [](const FigureHead& seen) {
+		return std::ranges::any_of(seen.lumps, [](const HeadLump& lump) { return lump.behind; });
+	};
 	EXPECT_TRUE(underChin(head(person("Short", Beard::Full), 96.0F)));
 	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, nullptr, 0.0F)));
 }
@@ -319,12 +326,19 @@ TEST_F(FigureHeadTest, ACoverReachesTheSeenEdgeOfTheHead) {
 }
 
 // Section 5.8: a fall has explicit rules against the trunk, the arms, and a pack, and none of them may chase another
-// round: every style with a fall, in every outfit on the ends of the body, standing, walking, asleep, and seated.
+// round: every style with a fall, in every outfit on the ends of the body, standing, walking, at a surface, asleep, and
+// seated, and in every posture standing and at a surface.
 TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 	struct Posed {
-		const char* clip;
-		int			frames;
+		const char*		  clip;
+		int				  frames;
+		const PostureDef* posture = nullptr;
 	};
+	std::vector<Posed> poses{{"stand", 1}, {"walk", 8}, {"workAtSurface", 1}, {"sleep", 1}, {"sit", 1}};
+	for (const PostureDef& posture : human->figure->postures) {
+		poses.push_back({"stand", 1, &posture});
+		poses.push_back({"workAtSurface", 1, &posture});
+	}
 	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
 	for (const HairStyleDef& style : human->figure->hair.styles) {
 		if (!style.fall.has_value()) {
@@ -333,76 +347,106 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 		ASSERT_LE(style.fall->lod, 24.0F) << "the fall is built at the level this test orders";
 		for (const OutfitDef& outfit : human->figure->outfits) {
 			const std::vector<FigureWorn> worn = human->wearing(outfit.name);
-			for (const auto& [girth, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{0.0F, 1.0F}, std::pair{1.0F, 1.0F}}) {
+			for (const auto& [girth, muscle] : kBodyEnds) {
 				BodyParameters parameters = human->built(girth, muscle).parameters;
 				parameters.hairStyle = style.name;
 				const FigureBody body = resolveBody(*human->figure, parameters);
-				for (const Posed& posed : {Posed{"stand", 1}, Posed{"walk", 8}, Posed{"sleep", 1}, Posed{"sit", 1}}) {
+				for (const Posed& posed : poses) {
 					int loops = 0;
 					for (int turn = 0; turn < 24; ++turn) {
 						for (int frame = 0; frame < posed.frames; ++frame) {
-							const FigureMesh built = buildFigureMesh({
+							loops += figureOrderLoops({
 								.figure = *human->figure,
 								.body = body,
 								.outfit = worn,
 								.clip = *human->figure->clip(posed.clip),
 								.phase = static_cast<float>(frame) / static_cast<float>(posed.frames),
 								.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
-								.pins = {.restTop = 0.34F},
+								.pins = {.restTop = 0.34F, .handSurface = 0.85F},
+								.posture = posed.posture,
 								.level = level,
 								.view = human->view,
 							});
-							ASSERT_TRUE(built.error.empty()) << built.error;
-							loops += built.orderLoops;
 						}
 					}
-					EXPECT_EQ(loops, 0) << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << posed.clip;
+					EXPECT_EQ(loops, 0) << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << posed.clip
+										<< ", " << (posed.posture != nullptr ? posed.posture->name : "no posture");
 				}
 			}
 		}
 	}
 }
 
-// Section 5.17: seen at eye level no part is over another by its height, so the order leans on the rules more. A style
-// changes the order only by its fall, so those with none but the first are built standing alone.
-TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitAndStyleAtAnyTurn) {
+// Section 5.17: seen at eye level no part is over another by its height, so the order leans on the rules more. Of what is
+// worn only a hang and a pack are parts, and of a style only its fall, so one outfit and one style with none stand for
+// the rest; under a fall, which stands off what the back wears, every outfit is met. The postures are met on the
+// leanest and the largest build.
+TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAnyTurn) {
 	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
-	bool walked = false;
+	std::vector<const HairStyleDef*> styles;
+	bool							 bare = false;
 	for (const HairStyleDef& style : human->figure->hair.styles) {
-		const bool standingOnly = !style.fall.has_value() && walked;
-		walked = true;
+		if (style.fall.has_value() || !bare) {
+			styles.push_back(&style);
+		}
+		bare = bare || !style.fall.has_value();
+	}
+	std::vector<const OutfitDef*> ordered;
+	bool						  plain = false;
+	for (const OutfitDef& outfit : human->figure->outfits) {
+		const bool adds = std::ranges::any_of(human->wearing(outfit.name), [](const FigureWorn& worn) {
+			return !worn.garment->hangs.empty() || !worn.garment->packs.empty();
+		});
+		if (adds || !plain) {
+			ordered.push_back(&outfit);
+		}
+		plain = plain || !adds;
+	}
+	std::vector<const PostureDef*> postures{nullptr};
+	for (const PostureDef& posture : human->figure->postures) {
+		postures.push_back(&posture);
+	}
+	for (const HairStyleDef* style : styles) {
 		for (const OutfitDef& outfit : human->figure->outfits) {
+			if (!style->fall.has_value() && std::ranges::find(ordered, &outfit) == ordered.end()) {
+				continue;
+			}
 			const std::vector<FigureWorn> worn = human->wearing(outfit.name);
-			for (const auto& [girth, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{0.0F, 1.0F}, std::pair{1.0F, 1.0F}}) {
+			for (const auto& [girth, muscle] : kBodyEnds) {
 				BodyParameters parameters = human->built(girth, muscle).parameters;
-				parameters.hairStyle = style.name;
+				parameters.hairStyle = style->name;
 				const FigureBody body = resolveBody(*human->figure, parameters);
-				for (const auto& [clip, frames] : {std::pair{"stand", 1}, std::pair{"walk", 4}, std::pair{"work", 1}, std::pair{"sit", 1}, std::pair{"sleep", 1}, std::pair{"carry", 1}, std::pair{"hold", 1}}) {
-					if (standingOnly && std::string_view(clip) != "stand") {
-						continue;
-					}
-					std::string looped;
-					for (int turn = 0; turn < 360; turn += 15) {
-						for (int frame = 0; frame < frames; ++frame) {
-							const FigureMesh built = buildFigureMesh({
-								.figure = *human->figure,
-								.body = body,
-								.outfit = worn,
-								.clip = *human->figure->clip(clip),
-								.phase = static_cast<float>(frame) / static_cast<float>(frames),
-								.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
-								.pins = {.restTop = 0.34F},
-								.level = level,
-								.viewpoint = Viewpoint::Front,
-								.view = human->view,
-							});
-							ASSERT_TRUE(built.error.empty()) << built.error;
-							if (built.orderLoops > 0) {
-								looped += " " + std::to_string(turn);
+				for (const ClipDef& clip : human->figure->clips) {
+					const int frames = clip.name == "walk" ? 4 : 1;
+					for (const PostureDef* posture : postures) {
+						// A posture is not laid over a lying clip.
+						if (posture != nullptr && (clip.lying || girth != muscle || std::ranges::find(ordered, &outfit) == ordered.end())) {
+							continue;
+						}
+						std::string looped;
+						for (int turn = 0; turn < 360; turn += 15) {
+							for (int frame = 0; frame < frames; ++frame) {
+								const int loops = figureOrderLoops({
+									.figure = *human->figure,
+									.body = body,
+									.outfit = worn,
+									.clip = clip,
+									.phase = static_cast<float>(frame) / static_cast<float>(frames),
+									.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
+									.pins = {.restTop = 0.34F, .handSurface = 0.85F},
+									.posture = posture,
+									.level = level,
+									.viewpoint = Viewpoint::Front,
+									.view = human->view,
+								});
+								if (loops > 0) {
+									looped += " " + std::to_string(turn);
+								}
 							}
 						}
+						EXPECT_EQ(looped, "") << style->name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle
+											  << ", " << clip.name << ", " << (posture != nullptr ? posture->name : "no posture");
 					}
-					EXPECT_EQ(looped, "") << style.name << " in " << outfit.name << ", girth " << girth << ", muscle " << muscle << ", " << clip;
 				}
 			}
 		}

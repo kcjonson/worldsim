@@ -40,7 +40,10 @@ namespace assets {
 		}
 
 		/// 1 when `first` is nearer the viewer than `second`, -1 when further, 0 when the pair is not ordered.
-		int nearer(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const Extent& firstExtent, const Extent& secondExtent, const ViewProjection& view) {
+		int nearer(
+			std::span<const OrderProxy> first, std::span<const OrderProxy> second, const Extent& firstExtent, const Extent& secondExtent,
+			const ViewProjection& view
+		) {
 			if (firstExtent.high.x < secondExtent.low.x || secondExtent.high.x < firstExtent.low.x || firstExtent.high.y < secondExtent.low.y ||
 				secondExtent.high.y < firstExtent.low.y) {
 				return 0;
@@ -182,7 +185,7 @@ namespace assets {
 			}
 		}
 
-		// after[i][j]: part i is drawn after part j.
+		// after[i][j]: part i is drawn after part j. ruled[i][j]: by a rule, so the trunk does not turn it.
 		std::vector<std::vector<bool>> after(count, std::vector<bool>(count, false));
 		std::vector<std::vector<bool>> ruled = after;
 		for (size_t first = 0; first < count; ++first) {
@@ -197,9 +200,12 @@ namespace assets {
 					side = -1;
 					ruled[second][first] = true;
 				} else if (one.trunk && other.arm && armSide.contains(other.group)) {
+					// One part of an arm turned alone would split it round the trunk.
 					side = -armSide[other.group];
+					ruled[first][second] = ruled[second][first] = true;
 				} else if (other.trunk && one.arm && armSide.contains(one.group)) {
 					side = armSide[one.group];
+					ruled[first][second] = ruled[second][first] = true;
 				} else {
 					side = nearer(one.proxies, other.proxies, extents[first], extents[second], view);
 				}
@@ -211,13 +217,13 @@ namespace assets {
 			}
 		}
 
-		for (size_t spine = 0; spine < count; ++spine) {
-			if (!parts[spine].spine) {
+		for (size_t between = 0; between < count; ++between) {
+			if (!parts[between].spine && !parts[between].trunk) {
 				continue;
 			}
 			for (size_t over = 0; over < count; ++over) {
 				for (size_t under = 0; under < count; ++under) {
-					if (after[over][spine] && after[spine][under] && after[under][over] && !ruled[under][over]) {
+					if (after[over][between] && after[between][under] && after[under][over] && !ruled[under][over]) {
 						after[under][over] = false;
 						after[over][under] = true;
 					}

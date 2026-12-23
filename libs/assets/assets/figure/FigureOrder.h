@@ -25,10 +25,10 @@ namespace assets {
 		int group = -1;
 		/// The trunk part every whole arm is judged against.
 		bool torso = false;
-		/// The torso or the neck. Of two parts it lies between, the one over it is over the other, whatever their own
-		/// spheres say.
+		/// The torso or the neck. Of two parts it or a part of the trunk lies between, the one over it is over the
+		/// other, whatever their own spheres say.
 		bool spine = false;
-		/// A part of the trunk: an arm takes one side of all of them together.
+		/// A part of the trunk, a thigh too: an arm takes one side of all of them together.
 		bool trunk = false;
 		/// A part of an arm: its group goes in front of the trunk or behind it as one.
 		bool arm = false;

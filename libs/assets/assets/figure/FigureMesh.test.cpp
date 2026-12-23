@@ -52,11 +52,11 @@ namespace {
 		}
 
 		/// Walking with something in both arms.
-		[[nodiscard]] static FigureMesh carrying(
+		[[nodiscard]] static FigureMeshArgs carryingArgs(
 			const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit, const FigureBody* body = nullptr,
 			const PostureDef* posture = nullptr, const char* clip = "carry"
 		) {
-			return buildFigureMesh({
+			return {
 				.figure = *human->figure,
 				.body = body != nullptr ? *body : human->body,
 				.outfit = outfit,
@@ -67,7 +67,12 @@ namespace {
 				.posture = posture,
 				.level = detailLevelFor(human->figure->detailLevels, 4.0F),
 				.view = human->view,
-			});
+			};
+		}
+
+		[[nodiscard]] static FigureMesh
+		carrying(const FigureCarried* carried, float phase, float turnDegrees, const std::vector<FigureWorn>& outfit) {
+			return buildFigureMesh(carryingArgs(carried, phase, turnDegrees, outfit));
 		}
 
 		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) { return hasColor(built, *parseRgbHexColor(hex)); }
@@ -185,7 +190,13 @@ TEST_F(FigureMeshTest, TheFrontViewDrawsHisHeightUnscaledAndHisFaceBeforeHim) {
 
 	const cedar::Color mouth = human->figure->face.mouthColor;
 	const FigurePose   pose = poseFigure(
-		*human->figure, human->body, *human->figure->clip("stand"), evaluateClip(*human->figure, *human->figure->clip("stand"), 0.0F, human->body.girth), {}, 0.0F, 0.0F
+		*human->figure,
+		human->body,
+		*human->figure->clip("stand"),
+		evaluateClip(*human->figure, *human->figure->clip("stand"), 0.0F, human->body.girth),
+		{},
+		0.0F,
+		0.0F
 	);
 	const glm::vec2 head = projectToView(pose.joints[kHeadJoint], viewProjection(Viewpoint::Front, human->view));
 	glm::vec2		middle{0.0F};
@@ -571,7 +582,8 @@ TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
 	for (int turn = 0; turn < 24; ++turn) {
 		const float		 turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F;
 		const FigurePose pose = poseFigure(*human->figure, human->body, sleep, evaluateClip(*human->figure, sleep, 0.0F, human->body.girth), {}, turnRadians);
-		const glm::vec2	 underChin = projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), gameProjection(human->view));
+		const glm::vec2 underChin =
+			projectToView(glm::mix(pose.joints[kHeadJoint], pose.joints[kSpineTopJoint], 0.6F), gameProjection(human->view));
 		const FigureMesh sleeper = buildFigureMesh({
 			.figure = *human->figure,
 			.body = human->body,
@@ -739,9 +751,10 @@ TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
 		for (int turn = 0; turn < 24; ++turn) {
 			const float degrees = static_cast<float>(turn) * 15.0F;
 			for (int phase = 0; phase < phases; ++phase) {
-				count += carrying(&carried, static_cast<float>((turn + 4 * phase) % 8) / 8.0F, degrees, worn, &body, posture).orderLoops;
+				const float cycle = static_cast<float>((turn + 4 * phase) % 8) / 8.0F;
+				count += figureOrderLoops(carryingArgs(&carried, cycle, degrees, worn, &body, posture));
 			}
-			count += carrying(&carried, 0.0F, degrees, worn, &body, posture, "hold").orderLoops;
+			count += figureOrderLoops(carryingArgs(&carried, 0.0F, degrees, worn, &body, posture, "hold"));
 		}
 		return count;
 	};

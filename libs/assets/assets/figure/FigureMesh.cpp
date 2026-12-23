@@ -277,6 +277,10 @@ namespace assets {
 			bool			   hidden = false; ///< a cover says it is not drawn under it
 			/// The bone's layers, for a bone's part: its shells are drawn over it.
 			const DressedBone* dressed = nullptr;
+			/// The one layer of a hang, a pack, or a hair fall, and the stretch of the part it is on.
+			const PartLayer* whole = nullptr;
+			float			 from = 0.0F;
+			float			 to = 1.0F;
 			/// A hang's: the parts under it, which leave the order and are drawn just before it.
 			std::vector<size_t> covers;
 			bool				covered = false; ///< under a hang
@@ -305,7 +309,10 @@ namespace assets {
 				  level(newLevel),
 				  ray(viewRay(projection)) {}
 
-			void build();
+			/// Poses and dresses him and orders his parts, and draws nothing.
+			void arrange();
+			/// Draws what arrange() ordered.
+			void draw();
 
 			TriangleWork	  work;
 			std::vector<Ring> hulls;
@@ -342,7 +349,7 @@ namespace assets {
 			[[nodiscard]] Chunk*  chunkAt(Part& part, glm::vec3 point) const;
 			void				  drawPart(size_t index);
 			void				  drawDecals(const Part& part, const PartLayer& layer, float from, float to);
-			void				  drawHead(const FigurePose& pose);
+			void				  drawHead();
 			void				  drawLump(
 								 const Ring& outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod, const Ring* rimOutside = nullptr
 							 );
@@ -365,6 +372,15 @@ namespace assets {
 			BodyPartDef			  hairPart;
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
+			FigurePose			  pose;
+			std::vector<DressedBone> dressed;
+			std::vector<OrderPart> order; ///< the parts, then the head, a cover, and what he carries
+			std::vector<size_t>	  drawOrder; ///< of `order`, back to front, without the parts under a hang
+			size_t				  headIndex = 0;
+			std::optional<size_t> coverIndex;
+			std::optional<size_t> carriedIndex;
+			glm::vec2			  carriedPoint{0.0F};
+			bool				  carriedHandsOver = false;
 			/// How far a rim reaches past its shape: as far as the outline round a placed part or a wall does, and no less
 			/// than the view's least line width where the level holds it.
 			float				  rimWidth = 0.0F;
@@ -804,7 +820,7 @@ namespace assets {
 			}
 		}
 
-		void Builder::drawHead(const FigurePose& pose) {
+		void Builder::drawHead() {
 			const FigureDef&	 figure = args.figure;
 			const ExpressionDef* expression = args.expression;
 			if (expression == nullptr) {
@@ -823,9 +839,9 @@ namespace assets {
 				.outlineColor = view.outlineColor,
 				.pixelsPerMeter = pixelsPerMeter,
 				.coverColumns = figure.tessellation.coverColumns[level],
-				.coverRows = static_cast<int>(
-					std::lround(static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats))
-				),
+				.coverRows = static_cast<int>(std::lround(
+					static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats)
+				)),
 				.helmet = helmet.has_value() ? &*helmet : nullptr,
 			});
 			const int		lumpPoints = figure.tessellation.lumpPoints[level];
@@ -969,19 +985,12 @@ namespace assets {
 			}
 		}
 
-		void Builder::build() {
+		void Builder::arrange() {
 			const FigureDef&   figure = args.figure;
 			const FigureBody&  body = args.body;
 			const SkeletonDef& skeleton = figure.skeleton;
-			detail = {
-				.ringPoints = figure.tessellation.ringPoints[level],
-				.roundEndRings = figure.tessellation.roundEndRings[level],
-				.midStations = figure.tessellation.midStations[level],
-			};
-			rimWidth = lineWidth(view.outlineHalfWidthMeters());
-
-			const FigurePose	 pose = poseOf(args);
-			const std::vector<DressedBone> dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
+			pose = poseOf(args);
+			dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
@@ -1004,8 +1013,7 @@ namespace assets {
 				return nullptr;
 			};
 
-			std::vector<OrderPart> order;
-			const auto			   addPart = [&](size_t bone, glm::vec3 start, glm::vec3 end, bool trunk) -> OrderPart& {
+			const auto addPart = [&](size_t bone, glm::vec3 start, glm::vec3 end, bool trunk) -> OrderPart& {
 				Part& part = parts.emplace_back();
 				part.bone = bone;
 				part.def = partDef(bone);
@@ -1069,14 +1077,14 @@ namespace assets {
 						.first = span.limbBone == 0 ? kTorsoPart : index - 1,
 						.second = index,
 						.point = span.start,
-						.radius = body.seamRadii[span.bone] * (span.limbBone == 0 ? std::lerp(kEyeLevelSeam, 1.0F, projection.steepCheats) : 1.0F),
+						.radius = body.seamRadii[span.bone] *
+								  (span.limbBone == 0 ? std::lerp(kEyeLevelSeam, 1.0F, projection.steepCheats) : 1.0F),
 						.masked = span.limbBone == 0,
 					});
 				}
 			}
 			for (Part& part : parts) {
 				part.dressed = &dressed[part.bone];
-				cutPart(part, dressed[part.bone]);
 			}
 
 			// What the outfit adds to the parts: caps on joints, a pack on the back, a hang over the legs.
@@ -1096,8 +1104,6 @@ namespace assets {
 				parts[garments.caps[cap].part].caps.push_back(cap);
 			}
 			const BodyPartDef* torsoDef = parts[kTorsoPart].def;
-			// `parts` grows no more once the first of these is cut, and their keys and layers stay where they are.
-			parts.reserve(parts.size() + garments.packs.size() + garments.hangs.size() + 1);
 			const auto addGarmentPart = [&](LoftSpec spec, std::span<const SectionKey> partKeys, float exponent, cedar::Color color, const FigureWorn* worn,
 											const std::vector<GarmentDecalDef>* decals, float from, float to, std::span<const OrderProxy> proxies,
 											const BodyPartDef* def = nullptr, bool roundEnds = false) -> size_t {
@@ -1109,7 +1115,10 @@ namespace assets {
 				part.spec.exponent = exponent;
 				part.spec.roundStart = roundEnds;
 				part.spec.roundEnd = roundEnds;
-				cutWhole(part, garmentLayers.emplace_back(PartLayer{.standOff = {}, .color = color, .rank = 0, .worn = worn, .decals = decals}), from, to);
+				part.whole =
+					&garmentLayers.emplace_back(PartLayer{.standOff = {}, .color = color, .rank = 0, .worn = worn, .decals = decals});
+				part.from = from;
+				part.to = to;
 				OrderPart& proxied = order.emplace_back();
 				proxied.proxies.assign(proxies.begin(), proxies.end());
 				return parts.size() - 1;
@@ -1145,7 +1154,8 @@ namespace assets {
 						.first = kTorsoPart,
 						.second = index,
 						.point = hang.start,
-						.radius = hang.keys.front().width * kHangSeamReach + glm::distance(hang.start, hips) * (1.0F - projection.steepCheats),
+						.radius =
+							hang.keys.front().width * kHangSeamReach + glm::distance(hang.start, hips) * (1.0F - projection.steepCheats),
 						.masked = true,
 					});
 				}
@@ -1173,20 +1183,27 @@ namespace assets {
 					makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false), fall->keys, 2.0F, fall->color, nullptr, nullptr, 0.0F, 1.0F, proxies, &hairPart,
 					true
 				);
-				orderHairFall(order, *fallPart, kNeckPart, hangParts, packParts, glm::dot(pose.front, ray) < -kEdgeOn * (1.0F - projection.steepCheats));
+				orderHairFall(
+					order,
+					*fallPart,
+					kNeckPart,
+					hangParts,
+					packParts,
+					glm::dot(pose.front, ray) < -kEdgeOn * (1.0F - projection.steepCheats)
+				);
 			}
 
-			const size_t headIndex = order.size();
+			headIndex = order.size();
 			// The neck's top is inside the head, so the head is over it at any pose: judged by their spheres, a sleeper with
 			// his head up the screen had his neck drawn over his chin. A fall leaves the skull inside the head too.
 			order.push_back({.proxies = {{pose.joints[kHeadJoint], 0.13F * body.headScale}}, .after = {kNeckPart}});
 			if (fallPart.has_value()) {
 				order[headIndex].after.push_back(*fallPart);
 			}
-			const size_t coverIndex = order.size();
 			if (args.cloth != nullptr && args.clip.lying && !args.cloth->shapes.empty()) {
 				// A cover is over every part but the neck, and the head is over it. Against the neck it stands as its
 				// shapes' middles do.
+				coverIndex = order.size();
 				OrderPart& over = order.emplace_back();
 				for (const CoverShape& shape : args.cloth->shapes) {
 					std::vector<glm::vec3> points = shape.points;
@@ -1208,7 +1225,7 @@ namespace assets {
 						over.after.push_back(index);
 					}
 				}
-				order[headIndex].after.push_back(coverIndex);
+				order[headIndex].after.push_back(*coverIndex);
 				for (const size_t hidden : args.cloth->hides) {
 					if (hidden < parts.size()) {
 						parts[hidden].hidden = true;
@@ -1223,9 +1240,6 @@ namespace assets {
 			}
 
 			// What he carries is no part of the mesh, but it has a place in the order: the mesh is cut in two there.
-			std::optional<size_t> carriedIndex;
-			glm::vec2			  carriedPoint{0.0F};
-			bool				  carriedHandsOver = false;
 			if (args.carried != nullptr && args.clip.hands == ClipHands::Holding) {
 				const FigureCarried&  carried = *args.carried;
 				const FigurePartSpan& torso = spans[kTorsoPart];
@@ -1282,7 +1296,7 @@ namespace assets {
 				entries.push_back(index);
 			}
 			for (const size_t index : entries) {
-				OrderPart& entry = sorting.emplace_back(std::move(order[index]));
+				OrderPart& entry = sorting.emplace_back(order[index]);
 				std::vector<size_t> after;
 				for (const size_t other : entry.after) {
 					if (sortedAs[other] != kUnsorted) {
@@ -1293,6 +1307,22 @@ namespace assets {
 			}
 			const PartOrder sorted = orderParts(sorting, projection);
 			loops = sorted.loops;
+			for (const size_t entry : sorted.order) {
+				drawOrder.push_back(entries[entry]);
+			}
+		}
+
+		void Builder::draw() {
+			const FigureTessellation& tessellation = args.figure.tessellation;
+			detail = {
+				.ringPoints = tessellation.ringPoints[level],
+				.roundEndRings = tessellation.roundEndRings[level],
+				.midStations = tessellation.midStations[level],
+			};
+			rimWidth = lineWidth(view.outlineHalfWidthMeters());
+			for (Part& part : parts) {
+				part.dressed != nullptr ? cutPart(part, *part.dressed) : cutWhole(part, *part.whole, part.from, part.to);
+			}
 			const auto drawn = [&](const std::vector<OrderProxy>& proxies, const auto& draw) {
 				const size_t firstIndex = work.indices.size();
 				const size_t firstHull = hulls.size();
@@ -1305,8 +1335,7 @@ namespace assets {
 					.hullCount = hulls.size() - firstHull,
 				});
 			};
-			for (const size_t entry : sorted.order) {
-				const size_t index = entries[entry];
+			for (const size_t index : drawOrder) {
 				if (index == carriedIndex) {
 					carry = FigureCarry{
 						.point = carriedPoint,
@@ -1315,16 +1344,16 @@ namespace assets {
 						.handsOver = carriedHandsOver,
 					};
 				} else if (index == headIndex) {
-					drawn(sorting[entry].proxies, [&] { drawHead(pose); });
+					drawn(order[index].proxies, [&] { drawHead(); });
 				} else if (index == coverIndex) {
-					drawn(sorting[entry].proxies, [&] { drawCover(); });
+					drawn(order[index].proxies, [&] { drawCover(); });
 				} else if (!parts[index].hidden) {
 					for (const size_t under : parts[index].covers) {
 						if (!parts[under].hidden) {
 							drawn(order[under].proxies, [&] { drawPart(under); });
 						}
 					}
-					drawn(sorting[entry].proxies, [&] { drawPart(index); });
+					drawn(order[index].proxies, [&] { drawPart(index); });
 				}
 			}
 		}
@@ -1337,7 +1366,15 @@ namespace assets {
 		if (args.posture != nullptr) {
 			channels = layPosture(args.clip, std::move(channels), *args.posture, girth);
 		}
-		return poseFigure(args.figure, args.body, args.clip, channels, args.pins, args.turnRadians, viewProjection(args.viewpoint, args.view).steepCheats);
+		return poseFigure(
+			args.figure, args.body, args.clip, channels, args.pins, args.turnRadians, viewProjection(args.viewpoint, args.view).steepCheats
+		);
+	}
+
+	int figureOrderLoops(const FigureMeshArgs& args) {
+		Builder builder(args, args.level);
+		builder.arrange();
+		return builder.loops;
 	}
 
 	FigureMesh buildFigureMesh(const FigureMeshArgs& args) {
@@ -1347,11 +1384,13 @@ namespace assets {
 			return result;
 		}
 		Builder builder(args, args.level);
-		builder.build();
+		builder.arrange();
+		builder.draw();
 		// A figure seated in an item is cut among its strips, his outline with him.
 		const bool sliced = args.clip.seated && args.seat != nullptr && !args.seat->strips.empty();
 		if (sliced) {
-			SlicedFigure cut = sliceFigure(builder.work, builder.hulls, builder.pieces, *args.seat, viewProjection(args.viewpoint, args.view));
+			SlicedFigure cut =
+				sliceFigure(builder.work, builder.hulls, builder.pieces, *args.seat, viewProjection(args.viewpoint, args.view));
 			builder.work = std::move(cut.work);
 			builder.hulls = std::move(cut.hulls);
 			result.slices = std::move(cut.slices);
@@ -1387,13 +1426,16 @@ namespace assets {
 				result.outlineHulls = std::move(builder.hulls);
 			} else {
 				Builder outline(args, reference);
-				outline.build();
+				outline.arrange();
+				outline.draw();
 				result.outlineHulls = std::move(outline.hulls);
 				if (sliced) {
 					// The reference level's hulls, each in the slice of this level's mesh that is keyed as its own is. A
 					// part this level leaves out may be alone at its place: its hull goes with the last slice this
 					// level draws no later than there, or with the first.
-					SlicedFigure cut = sliceFigure(outline.work, result.outlineHulls, outline.pieces, *args.seat, viewProjection(args.viewpoint, args.view));
+					SlicedFigure cut = sliceFigure(
+						outline.work, result.outlineHulls, outline.pieces, *args.seat, viewProjection(args.viewpoint, args.view)
+					);
 					result.outlineHulls = std::move(cut.hulls);
 					result.hullSlices.clear();
 					for (const uint32_t slice : cut.hullSlices) {

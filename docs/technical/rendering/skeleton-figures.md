@@ -1049,7 +1049,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 4. The one of that pair further along the view ray is nearer, when their depths differ by more than 0.015 m.
 5. Otherwise the parts' keys decide: the mean depth of their proxies along the view ray, when they differ by more than 0.01. Otherwise unordered.
 
-**The spine settles a pair.** When the torso or the neck (`OrderPart::spine`) is over one part and under another, the second is over the first whatever steps 2 to 5 said of the two, unless an explicit rule names them. Each pair is judged by its own closest spheres, so beside the hips of a man walking half turned the torso could be over one thigh and under the other while the thighs' own spheres said the reverse. It changes only orders that were loops.
+**The trunk settles a pair.** When the neck (`OrderPart::spine`) or a part of the trunk (the torso, a thigh, a hang, a pack, a fall) is over one part and under another, the second is over the first whatever steps 2 to 5 said of the two, unless an explicit rule names them, or one is a part of an arm and the other of the trunk, whose side the whole arm took. Each pair is judged by its own closest spheres, so beside the hips of a man walking half turned the torso could be over one thigh and under the other while the thighs' own spheres said the reverse, and beside a seated man leaning forward the forearm on his thigh was over the thigh and under its shin. It changes only orders that were loops.
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
@@ -1322,7 +1322,7 @@ What the steep view hides has to be right at eye level. Each of these applies by
 |---|---|---|
 | Shoulders | the arms hang from 0.085 below the neck and not 0.055, where their round tops stood level with the chin | `eyeLevelUp` on the arm (4.2) |
 | Feet | turned out 25 degrees: one that points at the viewer is a disc | `eyeLevelOut` on the foot's bone (4.2) |
-| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own | `eyeLevelFringe` (4.6) |
+| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own. Unset, no edge moves | `eyeLevelFringe` (4.6) |
 | Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
 | A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
 | Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
@@ -1333,7 +1333,7 @@ What the steep view hides has to be right at eye level. Each of these applies by
 | Thighs | the trunk is after one that points down by more than 0.8 of its length (`OrderPart::after`), or its round top stands over a jacket's hem from behind | `FigureMesh.cpp` |
 | A coat's skirt | starts above the thighs' round tops and not at the hips, where they stood over it | `FigureGarments.cpp` |
 
-In the order (5.8) no part is over another for being higher, so ties are more common and the spine's rule settles them. A back turned to the viewer by less than 0.02 counts as facing (standing edge on, or lying), so a hair fall and a pack take one side. `FigureHead.test.cpp` holds the front view free of loops at 24 turns: every outfit and every hair style on four builds standing, and with the styles that change the order walking, working, seated, asleep, carrying, and holding too.
+In the order (5.8) no part is over another for being higher, so ties are more common and the spine's rule settles them. A back turned to the viewer by less than 0.02 counts as facing (standing edge on, or lying), so a hair fall and a pack take one side. `FigureHead.test.cpp` holds the front view free of loops at 24 turns: on four builds, in every clip and every posture, with a style that has a fall and one that has none, in an outfit of each kind the order tells apart: nothing added, a hang, and a pack.
 
 An item is drawn by the game's view and by no other (its parts are painted in strips made for it), so the front view shows no chair, bench, or crate. He holds the pose the item gives him, on a seat at the seat's height or with his arms round a crate, alone in the picture.
 

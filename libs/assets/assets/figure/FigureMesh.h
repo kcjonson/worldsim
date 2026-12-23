@@ -109,6 +109,9 @@ namespace assets {
 	/// The pose the mesh of `args` is built on: its clip at its phase under its posture, turned and pinned.
 	[[nodiscard]] FigurePose poseOf(const FigureMeshArgs& args);
 
+	/// The mesh's `orderLoops` alone, without the work of drawing it. `level` must be one of the figure's.
+	[[nodiscard]] int figureOrderLoops(const FigureMeshArgs& args);
+
 	/// The mesh of the figure `args` describe, or the error that says why there is none.
 	[[nodiscard]] FigureMesh buildFigureMesh(const FigureMeshArgs& args);
 

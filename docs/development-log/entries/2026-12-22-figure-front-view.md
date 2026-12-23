@@ -18,11 +18,13 @@ The head's tip, the face's lift, the hair edge's raise, and the reach rule's sho
 
 Shoulders level with the chin, feet as discs end-on, hair as a sliver along the crown, brows under a bob, a beard with a ruled upper edge, ears that were only rims, a line of shade round every joint, and thighs above a coat's skirt or a jacket's hem. The table in 5.17 of the design has each and its fix. All apply from the front alone.
 
+A mass of hair behind the head, and a full beard's under the chin, showed past the head by less than the two rims there, so what showed was all rim: dark hair beside a blond bob's jaw and a dark blot on the neck. The masses are wider from the front, and the beard is its band alone.
+
 ### Order
 
-With height out of the ordering, legs and torso closed loops at some turns. Two parts with the torso or neck between them now take their order from it. The rule only ever changes an order that was a loop.
+With height out of the ordering, legs and torso closed loops at some turns. Two parts with the neck or a part of the trunk between them now take their order from it. The rule only ever changes an order that was a loop.
 
-The game's own meshes were compared with those built before the change, over clips, turns, outfits, hair, beards, bodies, and detail levels, with seats, crates, and covers: every one the same.
+The game's own meshes were compared with those built before the change, over clips, turns, outfits, hair, beards, bodies, and detail levels, with seats, crates, and covers. They are the same but where the game's order had a loop too, which the rule settles there as well: mostly long hair over a pack, walking nearly side on or bent over a bench, where a tip of the hair lay over the pack's edge or the arm and is now under it.
 
 ## Related Documentation
 
