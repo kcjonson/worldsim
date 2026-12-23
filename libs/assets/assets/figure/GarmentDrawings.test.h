@@ -199,9 +199,9 @@ namespace assets {
 					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
 			},
-			// In Face, so that it goes under the helmet.
+			// Knitted, over the crown and open at the face.
 			{
-				"SlotCap",
+				"SlotMask",
 				"#5E4A78",
 				R"(<garment fits="Human" wornIn="Face" materialGroup="cloth">
 					<color name="main"/><color name="cuff" shade="1.35"/><color name="rib" shade="0.75"/><slot name="head" loose="0.005"/></garment>)",

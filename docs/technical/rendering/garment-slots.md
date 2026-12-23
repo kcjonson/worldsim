@@ -257,7 +257,7 @@ A second layer clears the first by 0.005 as on any part, so a mask under a helme
 
 - A lump of hair (a bun, a crest, a beard's mass) and an ear go when the direction they grow from is covered with the drawing level, not tipped (`underHeadCloth`). The tip goes as the head turns away, and a bob under a cap came and went with it.
 - An ear is on the seam, so it goes when the front and the back both cover it there.
-- Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a cap or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
+- Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a mask or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
 - The fall stays. When the head at bearing 180, elevation -30 is covered, it leaves the skull lower and further back, as it does under today's helmet (`HairFallArgs::helmeted`, renamed `covered`).
 - The face is always drawn. A visor covers it by being painted later.
 
@@ -284,9 +284,9 @@ On the head, with nothing else worn, the most at eight headings, walking, with a
 | Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
 | Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
 | Drawn headband | 141 | 169 | 1,875 | 10,511 | 13,661 |
-| Drawn cap | 136 | 170 | 1,956 | 10,969 | 14,258 |
+| Drawn mask, over the crown | 136 | 170 | 1,956 | 10,969 | 14,258 |
 | Drawn helmet | 149 | 194 | 2,080 | 11,162 | 14,271 |
-| Drawn cap under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
+| Drawn mask under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
 
 Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
 
@@ -364,7 +364,7 @@ Each with the smallest check. A failed check changes this doc before the work go
 | Interpolating inside a cell flattens curves that the proof bent point by point. | The tuxedo at 24 and 48, at eight headings, beside the proof's pictures. If it shows, raise `clothColumns` one step. | The body slice's first picture |
 | The torso is painted over the near side of hanging cloth. The proof left that to `FigureOrder`'s spheres. Seated and facing the viewer, the body's lower edge could cut into the lap. | A dress on a chair, and one walking, at eight headings, before anything else in the slice. Done: both are right at all eight with the torso always over the near side, on lean and heavy bodies too, so sitting has no order of its own. | The hanging slice's first picture |
 | A slot leg above the knee and a hand were never drawn. | Trousers and gloves as test garments, walking, sitting, and working. | The body slice |
-| A cap under a helmet was never drawn. | A cap that reaches the ears under the helmet, at eight headings. Done: the cap shows in the helmet's opening and nowhere else. | The head slice |
+| A mask under a helmet was never drawn. | A mask that reaches the ears under the helmet, at eight headings. Done: the mask shows in the helmet's opening and nowhere else. | The head slice |
 | The cost at 24. | Fifty dressed figures against `main` on an idle machine. | The timing |
 | A cape on a chair. | One picture at eight headings. | The script slice |
 | Walking diagonally away, the proof's outline has a nick on the far side, cause unknown. | Look for it in the first tuxedo sheet. | The body slice |
@@ -392,7 +392,7 @@ Until that change a figure can wear both kinds. Slot cloth paints over measured 
 
 In this order. Each builds and passes by itself, and the shipped garments look as they do today until the redraw.
 
-Test garments are SVG and XML text in `GarmentDrawings.test.h`, written to a temporary folder and loaded from it: the tuxedo (jacket and shirt), a striped shirt with one sleeve, trousers, gloves, a boot, a dress, an open coat, a helmet, a cap, and a headband. They aren't shipped. To see one on a colonist, put it in the `assets/` staged beside the built game, with an outfit in the staged `Human.xml`, and wear it with `/api/dev/wear`.
+Test garments are SVG and XML text in `GarmentDrawings.test.h`, written to a temporary folder and loaded from it: the tuxedo (jacket and shirt), a striped shirt with one sleeve, trousers, gloves, a boot, a dress, an open coat, a helmet, a mask that comes up over the crown, and a headband. They aren't shipped. To see one on a colonist, put it in the `assets/` staged beside the built game, with an outfit in the staged `Human.xml`, and wear it with `/api/dev/wear`.
 
 ### The body slice
 
@@ -423,7 +423,7 @@ Tests: `GarmentSlots.test` (the cloth is on the trunk at the waist and on each r
 
 Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `underHeadCloth`, and the map between the template and directions from the head's middle). Today's `<cover>` works beside it until the redraw.
 
-Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a cap shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
+Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a mask shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
 
 ### The timing, then the redraw
 

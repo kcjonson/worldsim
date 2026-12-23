@@ -2,7 +2,8 @@
 <!-- Shirt - a loose shirt, open at the collar and buttoned down the front, its sleeves ending below the
      elbow. A piece covers a bone between two fractions along it, standing off the body by metres; a lod is the
      screen density, in pixels a metre, a piece or a mark on it is first drawn at. It can't be worn with another
-     garment for the same slot, and a player finds it under Shirts among all tops. -->
+     garment for the same slot. type is its branch in that slot's tree of types, which nothing shows yet: a branch is
+     there because some garment names it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Shirt</defName>

@@ -1319,9 +1319,10 @@ namespace assets {
 			return list;
 		}
 
-		/// Whether `written` can name a branch of the tree of garment types: a capital first, and one space between two words.
+		/// Whether `written` can name a branch of the tree of garment types: no small letter first, and one space between two
+		/// words. An alphabet that isn't a to z is let be.
 		bool isTypeName(std::string_view written) {
-			return !written.empty() && written.front() >= 'A' && written.front() <= 'Z' && written.back() != ' ' &&
+			return !written.empty() && !(written.front() >= 'a' && written.front() <= 'z') && written.front() != ' ' && written.back() != ' ' &&
 				   written.find("  ") == std::string_view::npos;
 		}
 
@@ -2121,6 +2122,9 @@ namespace assets {
 				}
 			}
 			garment->packs.push_back(std::move(pack));
+		}
+		if (!garment->packs.empty() && !garment->onBack) {
+			problems.add("<garment> with a <pack> is worn on the back: it needs onBack=\"true\"");
 		}
 		for (const pugi::xml_node node : garmentNode.children("shell")) {
 			GarmentShellDef shell;

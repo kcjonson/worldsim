@@ -270,6 +270,10 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 	ASSERT_NE(coat, nullptr);
 	EXPECT_TRUE(coat->armour);
 	EXPECT_EQ(coat->type, (std::vector<std::string>{"Coats", "Bulletproof Coats"}));
+	const std::string coats = "\xE5\xA4\x96\xE5\xA5\x97"; // in Chinese, which has no capitals
+	const std::shared_ptr<const GarmentDef> translated = worn("wornIn=\"Outerwear\" type=\"" + coats + "\"");
+	ASSERT_NE(translated, nullptr);
+	EXPECT_EQ(translated->type, std::vector<std::string>{coats});
 
 	for (const auto& [attributes, message] : std::initializer_list<std::pair<const char*, const char*>>{
 			 {"type=\"Coats\"", "<garment> needs a 'wornIn', or onBack=\"true\""},
@@ -330,7 +334,7 @@ TEST_F(FigureLoaderTest, AGarmentThatIsNoOneHandItemOfClothingIsNotLoaded) {
 
 // What a garment has beyond pieces (section 4.7): each is read with its lod, and each fault is a problem.
 TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
-	const std::string colors = "<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/><color name=\"trim\" value=\"#445566\"/>";
+	const std::string colors = "<garment fits=\"Human\" wornIn=\"Tops\" onBack=\"true\" materialGroup=\"cloth\"><color name=\"main\"/><color name=\"trim\" value=\"#445566\"/>";
 	const std::shared_ptr<const GarmentDef> all = garment(
 		colors +
 			"<hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\" flare=\"1.1\" lod=\"8\"><line color=\"trim\" width=\"0.01\" points=\"0.1,0 0.9,0\"/></hang>"
@@ -368,6 +372,14 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	ASSERT_NE(armour, nullptr);
 	EXPECT_TRUE(armour->wornDuring(standing) && armour->wornDuring(seated));
 	EXPECT_FALSE(armour->wornDuring(lying)) << "armour comes off to sleep";
+
+	report = {};
+	const std::string pack = "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"/></garment>";
+	EXPECT_NE(garment(colors + pack, report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Outerwear\" materialGroup=\"cloth\">" + colors.substr(colors.find("<color")) + pack, report), nullptr);
+	ASSERT_EQ(report.issues.size(), 1U);
+	EXPECT_EQ(report.issues[0].message, "<garment> with a <pack> is worn on the back: it needs onBack=\"true\"");
+	EXPECT_NE(report.issues[0].context.find("Vest.xml"), std::string::npos) << "it names the file";
 
 	for (const char* fault : {
 			 "<hang from=\"hips\" hem=\"2.5\" standOff=\"0.03\"/>",

@@ -284,15 +284,6 @@ namespace assets {
 			return pack;
 		}
 
-		/// Whether a garment outside `worn` covers the start of a part, where a cap sits.
-		bool coveredOver(const DressedPart& part, const FigureWorn& worn) {
-			const auto covers = [&worn](const FigureWorn* other, const StandOff& standOff) {
-				return other != nullptr && standOff.from <= kCapReach && wornInside(*worn.garment, *other->garment);
-			};
-			return std::ranges::any_of(part.layers, [&](const PartLayer& layer) { return covers(layer.worn, layer.standOff); }) ||
-				   std::ranges::any_of(part.cloth, [&](const ClothLayer& cloth) { return covers(cloth.worn, cloth.standOff); });
-		}
-
 	} // namespace
 
 	LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent) {
@@ -364,7 +355,7 @@ namespace assets {
 				}
 				for (size_t part = 0; part < args.spans.size(); ++part) {
 					const FigurePartSpan& span = args.spans[part];
-					if (span.bone != *bone || coveredOver(args.dressed[part], worn)) {
+					if (span.bone != *bone || args.dressed[part].coveredOver(garment, kCapReach, kCapReach)) {
 						continue;
 					}
 					// As wide at least as the bone is at the joint with what it wears, its shape kept.
