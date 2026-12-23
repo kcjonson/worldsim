@@ -6,6 +6,7 @@
 #include "InventoryMass.h"
 #include "LoosePileIndex.h"
 #include "WorkPriorities.h"
+#include "WorkServices.h"
 #include "World.h"
 #include "components/DecisionTrace.h"
 #include "components/Inventory.h"
@@ -26,6 +27,7 @@
 #include <assets/WorkRows.h>
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <unordered_set>
@@ -100,18 +102,16 @@ namespace ecs {
 				countGoals(GoalType::Deconstruct, assets::WorkGoal::Deconstruct);
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
 				// What a craft or a build needs of the stock is theirs before a storage container's.
-				for (const GoalTask* goal : rootsOf(GoalType::Haul)) {
-					if (goal->status != GoalStatus::NowhereToStand) {
-						stock(*goal);
-					}
-				}
+				stockContainers();
 				return std::move(count);
 			}
 
 		  private:
 			struct Stored {
+				EntityID storageContainer = kInvalidEntity;
 				PlaceKey key;
 				uint8_t	 priority = 0;
+				/// What is left of all it holds, its minimum included.
 				uint32_t units = 0;
 			};
 			/// Goods in one colonist's hands or pack, and the row he brings them under; none for goods an order left him with.
@@ -128,6 +128,15 @@ namespace ecs {
 				std::vector<PlaceKey> stores;
 				/// In hand and taken together, no more than was wanted.
 				uint32_t units = 0;
+			};
+			/// An item a storage container may be brought.
+			struct Stocking {
+				const GoalTask* root = nullptr;
+				uint32_t		item = 0;
+				const GoalTask* cut = nullptr;
+				/// The units it has room for, asked only once some could come.
+				std::optional<uint32_t> room;
+				Coming					coming;
 			};
 
 			void open(WorkHandle work, const GoalTask& goal, const GoalTask& root) {
@@ -266,7 +275,8 @@ namespace ecs {
 				}
 				for (const auto& [item, ways] : wanted) {
 					const uint32_t need = goals.remainingNeed(world, root.id, item, NeedBasis::Stock);
-					Coming		   coming = comingTo(root, item, need);
+					Coming		   coming = inHandFor(root, item, need);
+					takeStock(coming, root, item, need, std::nullopt);
 					const bool	   lacking = coming.units < need;
 					if (lacking) {
 						count.missing[root.id].push_back(item);
@@ -275,8 +285,53 @@ namespace ecs {
 				}
 			}
 
-			/// What the storage container of `root` has room for.
-			void stock(const GoalTask& root) {
+			/// What the storage containers have room for. Stock is dealt in the order the sim fills them (destinationRank): what
+			/// each is short of its minimum first, then what else they take, the highest level first.
+			void stockContainers() {
+				std::vector<Stocking> stockings;
+				for (const GoalTask* root : rootsOf(GoalType::Haul)) {
+					if (root->status != GoalStatus::NowhereToStand) {
+						gatherStockings(*root, stockings);
+					}
+				}
+				struct Turn {
+					Stocking* stocking = nullptr;
+					uint8_t	  rank = 0;
+					/// The units it is for; none for as many as there is room for.
+					std::optional<uint32_t> shortage;
+				};
+				std::vector<Turn> turns;
+				for (Stocking& each : stockings) {
+					const EntityID		  container = each.root->destinationEntity;
+					const StoragePriority level = priorityOf(container, each.item);
+					const uint32_t		  below = unitsBelowMinimum(world, definitions, container, each.item);
+					if (below > each.coming.units) {
+						turns.push_back({.stocking = &each, .rank = destinationRank(level, true), .shortage = below - each.coming.units});
+					}
+					turns.push_back({.stocking = &each, .rank = destinationRank(level, false)});
+				}
+				std::ranges::stable_sort(turns, std::ranges::greater{}, &Turn::rank);
+				for (const Turn& turn : turns) {
+					Stocking& stocking = *turn.stocking;
+					if (!available(*stocking.root, stocking.item, turn.rank)) {
+						continue;
+					}
+					const uint32_t room = roomFor(stocking);
+					const uint32_t wanted = turn.shortage.has_value() ? std::min(room, stocking.coming.units + *turn.shortage) : room;
+					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
+				}
+				for (Stocking& each : stockings) {
+					const GoalTask* wantsCut = nullptr;
+					if (each.cut != nullptr) {
+						++count.reads.roomChecks;
+						wantsCut = goals.remainingNeed(world, each.root->id, each.item, NeedBasis::Harvest) > each.coming.units ? each.cut : nullptr;
+					}
+					openGoods(*each.root, each.item, std::move(each.coming), *each.root, wantsCut);
+				}
+			}
+
+			/// Each item there is any of, or any to cut, that the storage container of `root` takes, with what is in hand for it.
+			void gatherStockings(const GoalTask& root, std::vector<Stocking>& stockings) {
 				std::vector<uint32_t> items = root.acceptedDefNameIds;
 				for (const uint32_t item : looseItems()) {
 					const assets::AssetDefinition* definition = definitions.getDefinitionById(item);
@@ -301,19 +356,24 @@ namespace ecs {
 					if (!asked.insert(item).second) {
 						continue;
 					}
-					Coming coming;
-					if (carried.contains({root.id, item}) || available(root, item)) {
-						++count.reads.roomChecks;
-						coming = comingTo(root, item, goals.remainingNeed(world, root.id, item, NeedBasis::Stock));
+					const auto cut = cuts.find(item);
+					const bool inHand = carried.contains({root.id, item});
+					if (cut == cuts.end() && !inHand && looseUnits(item) == 0 && !stored.contains(item)) {
+						continue;
 					}
-					const auto		cut = cuts.find(item);
-					const GoalTask* wantsCut = nullptr;
-					if (cut != cuts.end()) {
-						++count.reads.roomChecks;
-						wantsCut = goals.remainingNeed(world, root.id, item, NeedBasis::Harvest) > coming.units ? cut->second : nullptr;
+					Stocking& stocking = stockings.emplace_back(Stocking{.root = &root, .item = item, .cut = cut != cuts.end() ? cut->second : nullptr});
+					if (inHand) {
+						stocking.coming = inHandFor(root, item, roomFor(stocking));
 					}
-					openGoods(root, item, std::move(coming), root, wantsCut);
 				}
+			}
+
+			[[nodiscard]] uint32_t roomFor(Stocking& stocking) {
+				if (!stocking.room.has_value()) {
+					++count.reads.roomChecks;
+					stocking.room = goals.remainingNeed(world, stocking.root->id, stocking.item, NeedBasis::Stock);
+				}
+				return *stocking.room;
 			}
 
 			/// Goods on their way in a colonist's arms or pack, by the root they are for. A sleeper's are not coming, as the
@@ -338,8 +398,8 @@ namespace ecs {
 				}
 			}
 
-			/// Speak for up to `wanted` units of `item` for `root`: what is in hand for it, then loose ones, then stored ones.
-			[[nodiscard]] Coming comingTo(const GoalTask& root, uint32_t item, uint32_t wanted) {
+			/// What of `item` is in hand for `root`, up to `wanted` units.
+			[[nodiscard]] Coming inHandFor(const GoalTask& root, uint32_t item, uint32_t wanted) const {
 				Coming coming;
 				if (const auto loads = carried.find({root.id, item}); loads != carried.end()) {
 					for (const Load& load : loads->second) {
@@ -353,27 +413,36 @@ namespace ecs {
 						}
 					}
 				}
-				if (coming.units == wanted) {
-					return coming;
+				return coming;
+			}
+
+			/// Speak for stock of `item` for `root` until `wanted` units are coming: loose ones, then stored ones. `rank` is a
+			/// storage container's (destinationRank), none for any other destination.
+			void takeStock(Coming& coming, const GoalTask& root, uint32_t item, uint32_t wanted, std::optional<uint8_t> rank) {
+				if (coming.units >= wanted) {
+					return;
 				}
 				uint32_t&	   lying = looseUnits(item);
 				const uint32_t picked = std::min(wanted - coming.units, lying);
 				lying -= picked;
-				coming.taken = picked;
+				coming.taken += picked;
 				coming.units += picked;
 				if (const auto held = stored.find(item); held != stored.end()) {
 					for (Stored& each : held->second) {
-						const uint32_t units = std::min(wanted - coming.units, unitsToPull(each, root, item));
+						const uint32_t units = std::min(wanted - coming.units, unitsToPull(each, root, item, rank));
 						if (units > 0) {
 							each.units -= units;
 							coming.taken += units;
 							coming.units += units;
-							coming.stores.push_back(each.key);
+							if (std::ranges::find(coming.stores, each.key) == coming.stores.end()) {
+								coming.stores.push_back(each.key);
+							}
 						}
 					}
 				}
-				coming.haul = kinds.haulFrom(picked > 0 ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
-				return coming;
+				if (picked > 0 || !coming.haul.valid()) {
+					coming.haul = kinds.haulFrom(picked > 0 ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
+				}
 			}
 
 			/// The row a load is brought in under. An order's chain has none, and one from before a config was replaced may not be
@@ -388,9 +457,11 @@ namespace ecs {
 
 			void gatherStored() {
 				count.reads.storageContainers = static_cast<uint32_t>(world.count<StorageConfiguration>());
-				for (const queries::KnownStorageContainer& known : collectPullableStores(world, definitions)) {
+				for (const queries::KnownStorageContainer& known : collectReachableStores(world, definitions)) {
 					if (definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
-						stored[known.item].push_back({.key = known.key, .priority = known.priority, .units = known.quantity});
+						stored[known.item].push_back(
+							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = known.quantity}
+						);
 					}
 				}
 			}
@@ -428,30 +499,32 @@ namespace ecs {
 			}
 
 			/// Whether any of `item` that work for `root` would take is left, lying loose or in a storage container.
-			[[nodiscard]] bool available(const GoalTask& root, uint32_t item) {
+			[[nodiscard]] bool available(const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) {
 				const auto held = stored.find(item);
 				return looseUnits(item) > 0 || (held != stored.end() && std::ranges::any_of(held->second, [&](const Stored& each) {
-						   return unitsToPull(each, root, item) > 0;
+						   return unitsToPull(each, root, item, rank) > 0;
 					   }));
 			}
 
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
-			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any; a storage
-			/// container only an item one of its rules names, from one of lower priority for it.
-			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item) const {
-				if (root.type != GoalType::Haul) {
-					return from.units;
+			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
+			/// nothing; a storage container only an item one of its rules names, from one of a level below its rank, which keeps its
+			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
+			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
+				if (rank.has_value()) {
+					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
+					if (!named || from.priority >= *rank) {
+						return 0;
+					}
 				}
-				const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
-				return named && from.priority < priorityOf(root.destinationEntity, item) ? from.units : 0U;
+				return leavesMinimum(root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units) : from.units;
 			}
 
-			[[nodiscard]] uint8_t priorityOf(EntityID container, uint32_t item) const {
+			[[nodiscard]] StoragePriority priorityOf(EntityID container, uint32_t item) const {
 				const auto* config = world.getComponent<StorageConfiguration>(container);
 				const auto* definition = definitions.getDefinitionById(item);
-				return config != nullptr && definition != nullptr
-						   ? static_cast<uint8_t>(config->getPriorityFor(definition->defName, definition->category))
-						   : uint8_t{0};
+				return config != nullptr && definition != nullptr ? config->getPriorityFor(definition->defName, definition->category)
+																  : StoragePriority::Low;
 			}
 
 			/// What a cut for `item` would be of, which its row goes by: a harvestable some member can cut, or failing that one a

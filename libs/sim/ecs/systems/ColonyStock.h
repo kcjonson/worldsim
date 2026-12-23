@@ -29,6 +29,10 @@ namespace ecs {
 	[[nodiscard]] uint32_t
 	unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held);
 
+	/// Every storage container a colonist could take goods from now, with each item it holds and how many, its minimum
+	/// included: one the colony knows, set up, with room to stand at it.
+	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry);
+
 	/// Every storage container and item a colonist could fetch for another storage container now, whatever the two's
 	/// priorities, each with the units it may give up: one the colony knows, set up, with room to stand at it, holding more
 	/// than its own minimum.

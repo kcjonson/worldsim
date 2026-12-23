@@ -45,6 +45,10 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 		.stalled = {.stall = ecs::WorkStall::Missing, .missing = {{.tool = "Pick"}, {.item = definitions.getDefNameId("Wood")}}},
 		.openByHour = {2, 3}
 	};
+	const auto fellTrees = library.findWorkRow("fell_trees");
+	const auto foraging = library.findWorkRow("foraging");
+	table.rows[fellTrees.index].stalled.stall = ecs::WorkStall::NoRoom;
+	table.rows[foraging.index].stalled.stall = ecs::WorkStall::Unseen;
 	ecs::WorkTable::Colonist her{.entity = ann, .idle = true, .noWork = ecs::NoWorkReason::NothingAllowedWithinReach, .row = mine};
 	her.lastDoneAt.resize(library.workRows.size());
 	her.lastDoneAt[mine.index] = 3600.0;
@@ -65,6 +69,8 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 	EXPECT_EQ(row.at("stalled").at("missing"), nlohmann::json::parse(R"([{"tool":"Pick"},{"item":"Wood"}])"));
 	EXPECT_EQ(row.at("openByHour"), nlohmann::json::parse("[2,3]"));
 	EXPECT_TRUE(view.at("rows").at(0).at("stalled").is_null());
+	EXPECT_EQ(view.at("rows").at(fellTrees.index).at("stalled"), nlohmann::json::parse(R"({"why":"no_room","missing":[]})"));
+	EXPECT_EQ(view.at("rows").at(foraging.index).at("stalled"), nlohmann::json::parse(R"({"why":"unseen","missing":[]})"));
 	const nlohmann::json& hers = view.at("colonists").at(0);
 	EXPECT_EQ(hers.at("colonist"), ann);
 	EXPECT_EQ(hers.at("name"), "Ann \"Axe\"");

@@ -88,7 +88,8 @@ namespace ecs {
 	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
 	///     from, and one cut while it is short of its minimum after that
-	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work. Goods in
+	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work: a craft or a
+	/// build before a storage container, and those by destinationRank, one short of its minimum before the rest. Goods in
 	/// hand come off what is wanted and are the work of whoever holds them, in his row: a feller carrying in what he cut is
 	/// still on the one cut. Nothing is brought to a station or a container nobody can stand at.
 	[[nodiscard]] OpenWorkCount countOpenWork(World& world, const assets::EntryLibrary& library);

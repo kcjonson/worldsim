@@ -168,13 +168,14 @@ namespace ecs::test {
 				return entity;
 			}
 
-			/// One with Wood in it that `who` has seen, which is what makes its stock the colony's.
-			void containerOfWood(EntityID who, uint32_t quantity, StorageRule rule) {
+			/// One for Wood that `who` has seen, which is what makes its stock the colony's.
+			EntityID containerOfWood(EntityID who, uint32_t quantity, StorageRule rule) {
 				const EntityID entity = container({std::move(rule)});
 				setPosition(world, entity, fromLanding(0.0F, 14.0F));
 				world.addComponent<Appearance>(entity, Appearance{"Box"});
 				world.getComponent<Inventory>(entity)->addItem("Wood", quantity);
 				knows(who, "Box", {0.0F, 14.0F});
+				return entity;
 			}
 
 			/// A blueprint waiting on four Wood, with its goals as ConstructionSystem raises them, its supply held as it holds it
@@ -251,6 +252,17 @@ namespace ecs::test {
 			}
 
 			void forbid(EntityID column, const char* rowId) { setWorkPriority(world, library().workRows, column, row(rowId), kWorkForbidden); }
+
+			/// The storage containers there is Wood to bring to, in the order counted, which is the order they were made in.
+			std::vector<EntityID> stockedWithWood() {
+				std::vector<EntityID> containers;
+				for (const OpenWork& work : countOpenWork(world, library()).work) {
+					if (work.row == row("stock_materials")) {
+						containers.push_back(GoalTaskRegistry::Get().getGoal(work.rootGoalId)->destinationEntity);
+					}
+				}
+				return containers;
+			}
 
 			/// Run the goal systems, which look every sixtieth frame, over one game minute.
 			void raiseGoals() {
@@ -407,22 +419,13 @@ namespace ecs::test {
 			const uint64_t supply = heldSite();
 			raiseGoals();
 			setStatus(goalOf(blocked), GoalStatus::NowhereToStand);
-			const auto stocked = [&] {
-				std::vector<uint64_t> roots;
-				for (const OpenWork& work : countOpenWork(world, library()).work) {
-					if (work.row == row("stock_materials")) {
-						roots.push_back(work.rootGoalId);
-					}
-				}
-				return roots;
-			};
-			EXPECT_EQ(stocked(), std::vector{goalOf(usable)});
+			EXPECT_EQ(stockedWithWood(), std::vector{usable});
 			EXPECT_EQ(at(history->table(), "supply_build_sites").open, 0U);
 			EXPECT_EQ(why("raise_structures").stall, WorkStall::NotReady);
 			world.getComponent<StorageConfiguration>(usable)->rules.front().maxAmount = 2;
 			setStatus(supply, GoalStatus::Available);
 			EXPECT_EQ(at(history->table(), "supply_build_sites").open, 1U);
-			EXPECT_EQ(stocked(), std::vector{goalOf(usable)}) << "the two the site leaves";
+			EXPECT_EQ(stockedWithWood(), std::vector{usable}) << "the two the site leaves";
 
 			// The four go to the bench somebody can work at, so it waits on nothing the colony hasn't got.
 			const EntityID shut = station();
@@ -435,6 +438,45 @@ namespace ecs::test {
 			setStatus(goalOf(bench), GoalStatus::NowhereToStand);
 			EXPECT_EQ(at(history->table(), "supply_workbenches").open, 0U);
 			EXPECT_EQ(why("woodworking").stall, WorkStall::Unreachable);
+		}
+
+		// One short of its minimum comes before every other, and takes from one of any level what it is short of; one that has its
+		// minimum takes from lower levels alone. Neither takes the minimum of another.
+		TEST_F(WorkHistoryTest, AContainerShortOfItsMinimumIsDealtToFirst) {
+			using enum assets::ItemCategory;
+			using enum StoragePriority;
+			using Containers = std::vector<EntityID>;
+			const EntityID ann = colonist();
+			knows(ann, "Tree", {20.0F, 0.0F});
+			const EntityID critical = container({{.defName = "Wood", .category = RawMaterial, .priority = Critical}});
+			const EntityID high = containerOfWood(ann, 3, {.defName = "Wood", .category = RawMaterial, .priority = High});
+			const EntityID low = containerOfWood(ann, 0, {.defName = "Wood", .category = RawMaterial, .priority = Low, .minAmount = 3});
+			raiseGoals();
+			EXPECT_EQ(stockedWithWood(), Containers{low});
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 0U) << "the shortage is in the higher one";
+			world.getComponent<Inventory>(high)->addItem("Wood", 2);
+			EXPECT_EQ(stockedWithWood(), (Containers{critical, low})) << "it is short of three, and two are left";
+
+			auto& highRule = world.getComponent<StorageConfiguration>(high)->rules.front();
+			highRule.minAmount = 5;
+			EXPECT_EQ(stockedWithWood(), Containers{});
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 1U);
+
+			// Loose Wood too: what is short takes it, and nobody need fell a tree.
+			knows(ann, "Wood", {4.0F, 0.0F});
+			pile("Wood", {4.0F, 0.0F}, 3);
+			EXPECT_EQ(stockedWithWood(), Containers{low});
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 0U);
+			carries(ann, "carry_in", "stock_materials", "Wood", 2, low);
+			EXPECT_EQ(stockedWithWood(), (Containers{critical, low})) << "with two in hand it wants one of the three";
+			*world.getComponent<Task>(ann) = Task{};
+
+			world.getComponent<Inventory>(low)->addItem("Wood", 5);
+			highRule.minAmount = 0;
+			world.getComponent<StorageConfiguration>(critical)->rules.front().maxAmount = 3;
+			EXPECT_EQ(stockedWithWood(), (Containers{critical, high})) << "the pile, and the two the low one can spare";
+			world.getComponent<Inventory>(low)->removeItem("Wood", 2);
+			EXPECT_EQ(stockedWithWood(), Containers{critical}) << "the low one has its minimum, so it neither gives nor takes";
 		}
 
 		// Out of work is standing or wandering for want of it: not drafted, not doing anything for a need, not with a need he
@@ -627,9 +669,9 @@ namespace ecs::test {
 			station();
 			raiseGoals();
 			EXPECT_EQ(why("woodworking").missing, (std::vector<MissingForWork>{{.item = wood()}}));
-			containerOfWood(ann, 2, {.defName = "Wood", .category = RawMaterial});
+			containerOfWood(ann, 2, {.defName = "Wood", .category = RawMaterial, .minAmount = 2});
 			forbid(bob, "hauling");
-			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady) << "the colony has it, and nobody may bring it";
+			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady) << "the colony has it, a container's whole minimum, and nobody may bring it";
 			EXPECT_EQ(why("supply").stall, WorkStall::NobodyAllowed);
 			// Nobody need see the container himself.
 			*world.getComponent<Memory>(bob) = Memory{};
