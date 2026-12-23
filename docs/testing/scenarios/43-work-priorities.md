@@ -29,13 +29,13 @@ On a fresh launch. Stop the time to read `what=work-rows`, and let it run betwee
 
 12. Two more colonists (`/api/dev/colonist?at=-20,-28&name=Ann`, `at=-13,-27&name=Cid`), a StorageBox at -16,-28 with `item=Wood&min=20&max=40`, 8 loose Wood at -24,-34, a Workbench at -46,-28 with `/api/dev/craft?recipe=Chair&n=5&at=-46,-28`, and `hauling` and `gathering` forbidden for Cid. Run five game minutes: `supply_workbench`, `stock_materials`, and `woodworking` each have one open, `hauling` is their sum of two, and its `allowed` is 2.
 13. As they work, `hoursDone` grows in the row of the one working and every row above it, and his `lastDone` has it. The bench takes the box's Wood to the last, though it is under its minimum, and `woodworking` is never `missing` any while the box holds some. Two hours on with no axe anywhere `fell_trees` is stalled `missing` an `Axe`, and two hours after the fourth chair took the last Wood `woodworking` is `missing` `Wood`.
-14. Everyone with no work to do wanders: his card says "Wandering", his `idle` is true, `noWork` says why, and the table's `idle` counts him. Select Bob and click Draft: his card says "Idle", his `idle` is false, `noWork` is `under_control`, and the table's `idle` is one fewer. Click Draft again.
+14. Everyone with no work to do wanders: his card says "Wandering", his `idle` is true, `noWork` says why, and the table's `idle` counts him. Select Bob and click Draft: his card says "Idle", his `idle` is false, `noWork` is `under_control`, and the table's `idle` is one fewer. Click Release.
 15. `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=<Bob's spot>`: he goes to fell a tree, and `fell_trees` is no longer stalled.
 16. `colonist=everyone&row=fell_trees&set=forbid`, then `/api/dev/mark?kind=chop&box=-150,-150;150,150`: `fell_trees` has as many open as `what=marks` has `ready`, and one more each for the bench and the box, with none allowed. Two hours on it is stalled `nobody_allowed`.
 
 On another fresh launch, set up as in step 12, with 10 Wood in the box and no crafts ordered.
 
-17. Give the box `min=40&max=40`, set `gathering` back to `inherit` for Cid, whose `hauling` stays forbidden, and give him an axe. While he brings his Wood in ("Delivering Wood"), `fell_trees` has one open and what he holds opens nothing under `hauling`; only Wood left lying by the stump does, while the box has room for it.
+17. Give the box `min=40&max=40`, set `gathering` back to `inherit` for Cid, whose `hauling` stays forbidden, and give him an axe. He leaves all the Wood he cuts at the stump and holds none. `fell_trees` has one open while the box is short by more than what lies about, then none. `stock_materials` has one for what lies there while the box has room, and Ann or Bob carries it in.
 18. Give the box `min=0&max=200` and wait until all the Wood is in. Teleport Bob and Ann to the bench and Cid to 30,10, and give 10 loose Wood at 31,11. Three hours on, `stock_materials` is stalled `unseen`. Teleport Bob to 29,10: it turns `unreachable`, as the box is further than he will walk for work.
 
 ## A chopper, a hauler, and a crafter
