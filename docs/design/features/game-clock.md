@@ -29,9 +29,9 @@ Sun and weather are both functions of position and time, and nothing about them 
 - The sun's values (its position, daylight, season) are a formula of the position's latitude and longitude and the planet time.
 - [Weather](../game-systems/world/weather.md) is computed at the position from the planet's climate there (read from the resident planet data, the same planet chunk generation reads its terrain from), the season and the sun's position there, and deterministic noise in space and time. Two plants a few metres apart get slightly different weather, and nothing steps at a chunk edge, because chunks play no part in it.
 
-A position's latitude and longitude come from where it is on the planet, never from chunk indices, and must stay true however far colonists go. The 2D world's projection around the landing site distorts with distance and is meant only for distances near it, so the build keeps latitude and longitude accurate anywhere a colonist can walk. A chunk is a unit of storage and streaming, 512 m across, much finer than the planet's climate (a climate cell is several kilometres), so it has nothing to hold.
+A position's latitude and longitude come from where it is on the planet, never from chunk indices, and must stay true however far colonists go. The build keeps latitude and longitude accurate anywhere a colonist can walk ([World coordinates](../../technical/world-coordinates.md)). A chunk is a unit of storage and streaming, 512 m across, much finer than the planet's climate (a climate cell is several kilometres), so it has nothing to hold.
 
-Ground close together still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows. What weather leaves behind and builds up over days (snow on the ground, wet soil, groundwater) is not weather and is kept per tile with the ground; [Weather](../game-systems/world/weather.md#what-it-leaves-behind) says where.
+Ground close together still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows. What weather leaves behind and builds up over days (snow on the ground, wet soil, groundwater) is not weather and is kept with the ground, point by point; [Weather](../game-systems/world/weather.md#what-it-leaves-behind) says where.
 
 ### Two places it is read
 
@@ -42,8 +42,8 @@ At its own position in the world, whether or not it is on screen:
 - Plants and crop stands: growth through the season, the daily crop tick, thermal time, frost and heat damage, dormancy, regrowth.
 - Colonists: cold and heat on the body, sleeping in light, working in the dark, getting wet in rain.
 - Items left outside: getting wet, snow on them.
-- Tiles: every 1 m tile is affected by weather, read at the tile's centre: its wetness, lying snow, groundwater recharge and soil temperature.
-- Fire and smell, which run over the tiles, their centres taken as a mesh: each tile's dryness, heat, wind and rain set how fire catches and spreads across it and how smell drifts over it.
+- The ground: weather is read at each point of the ground mesh, about a metre apart ([World coordinates](../../technical/world-coordinates.md) section 2.1): its wetness, lying snow, groundwater recharge and soil temperature.
+- Fire and smell, which run over the same mesh: the dryness, heat, wind and rain at each point set how fire catches and spreads there and how smell drifts over it.
 - How each of these is drawn: a frost-bitten seedling, a wet patch of ground, snow on a roof, shown as that thing's own state. A thing's own lighting (a lamp's pool, a shadow) comes from its own position too.
 
 At the point at the centre of the view, as one value for the whole screen:

@@ -2161,7 +2161,7 @@ class FellingTest : public ::testing::Test {
 	void fell(EntityID colonist, uint32_t yield) {
 		Action harvest = shippedTake("harvest", "Wood", yield, {1.0F, 1.0F}, "Flora_TreeOak", /*destroySource=*/true);
 		harvest.duration = 1.0F;
-		runAsDo(*world, placing, colonist, "cut_and_carry_in", 1, std::move(harvest));
+		runAsDo(*world, placing, colonist, "cut_and_carry_in", 2, std::move(harvest));
 
 		world->update(0.1F); // start
 		world->update(2.0F); // complete (duration 1s)
@@ -3335,12 +3335,9 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 6U) << "4 Wood consumed (10 - 4)";
 }
 
-// Regression: a non-furniture craft (an AxePrimitive tool) STILL routes through the
-// give-to-colonist cascade and lands in the colonist's hand/belt/pack -- the furniture branch
-// must not change tool output. Also proves the predicate keys on category, not handsRequired
-// (a one-hand tool would never have hit the two-hand drop path anyway, but this pins the
-// category gate: a Tool is not treated as furniture).
-TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
+// The tools a craft makes are nobody's: all three are set down where he stands at the station, loose and not crated, and
+// none is on the crafter.
+TEST_F(HandMaterialActionTest, CraftedToolsAreSetDownByTheStation) {
 	assets::AssetDefinition axeDef;
 	axeDef.defName = "AxePrimitive";
 	axeDef.label = "Primitive Axe";
@@ -3357,7 +3354,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
 	recipe.inputs.push_back({"Wood", 0, 4});
-	recipe.outputs.push_back({"AxePrimitive", 0, 1});
+	recipe.outputs.push_back({"AxePrimitive", 0, 3});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	// Wire the spawn-packaged callback too, to PROVE it does NOT fire for a tool.
@@ -3366,6 +3363,12 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 		[&](const std::string&, world::WorldPoint) { ++spawnFires; });
 	std::optional<bool> craftedCrated;
 	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
+	uint32_t setDown = 0;
+	world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+		EXPECT_EQ(item, "AxePrimitive");
+		EXPECT_EQ(at, fromLanding(0.0F, 0.0F));
+		setDown += quantity;
+	}));
 
 	EntityID station = world->createEntity();
 	ecs::setPosition(*world, station, fromLanding(0.0F, 0.0F));
@@ -3384,8 +3387,8 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 
 	EXPECT_EQ(spawnFires, 0) << "a tool output must NOT fire the furniture spawn-packaged callback";
 	EXPECT_EQ(craftedCrated, std::optional<bool>{false}) << "a tool is not crated";
-	EXPECT_EQ(ecs::availableQuantity(*inventory, "AxePrimitive"), 1U) << "the tool landed in the colonist's inventory";
-	EXPECT_TRUE(inventory->isHolding("AxePrimitive")) << "a one-hand tool seats in an empty hand";
+	EXPECT_EQ(setDown, 3U);
+	EXPECT_TRUE(forEachHeldItem(*inventory, [](const std::string& held) { return held != "AxePrimitive"; }));
 }
 
 // =============================================================================

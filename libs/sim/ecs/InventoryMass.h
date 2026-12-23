@@ -76,6 +76,28 @@ namespace ecs {
 		return total;
 	}
 
+	/// Mass of everything in the hands, on the belt, and in the pack, tools too, kilograms: what a player is shown. What
+	/// limits a haul is carriedCargoMassKg.
+	[[nodiscard]] inline float carriedMassKg(const Inventory& inv, const assets::AssetRegistry& registry) {
+		float	   total = 0.0F;
+		const auto add = [&](const ItemStack& stack) {
+			total += registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
+		};
+		if (inv.leftHand.has_value()) {
+			add(*inv.leftHand);
+		}
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem()) {
+			add(*inv.rightHand);
+		}
+		for (const std::optional<ItemStack>& tool : inv.belt) {
+			if (tool.has_value()) {
+				add(*tool);
+			}
+		}
+		std::ranges::for_each(inv.items, add);
+		return total;
+	}
+
 	/// How many more units of `defName` fit before hitting the cargo weight cap. Weight is the
 	/// only bound here; per-stack count limits live in Inventory (addableCount), and a hand
 	/// armful is weight-limited by design, so a massless item is unbounded.
@@ -84,26 +106,32 @@ namespace ecs {
 		return massUnitsThatFit(remaining, registry.getItemMassKg(defName), UINT32_MAX);
 	}
 
-	/// Visit the def name of each item the inventory holds, as a tool counts held: in a hand, on the belt, or stowed in
-	/// the backpack (a stack of at least one), until `visit` returns false. Whether it ran to the end.
+	/// Visit each stack the inventory holds, as a tool counts held: in a hand, on the belt, or stowed in the backpack (a
+	/// stack of at least one), until `visit` returns false. Whether it ran to the end.
 	template <typename Visit>
-	bool forEachHeldItem(const Inventory& inv, Visit&& visit) {
+	bool forEachHeldStack(const Inventory& inv, Visit&& visit) {
 		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
-			if (hand->has_value() && !visit((*hand)->defName)) {
+			if (hand->has_value() && !visit(**hand)) {
 				return false;
 			}
 		}
 		for (const auto& slot : inv.belt) {
-			if (slot.has_value() && !visit(slot->defName)) {
+			if (slot.has_value() && !visit(*slot)) {
 				return false;
 			}
 		}
 		for (const auto& stack : inv.items) {
-			if (stack.quantity > 0 && !visit(stack.defName)) {
+			if (stack.quantity > 0 && !visit(stack)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/// forEachHeldStack by the item def name.
+	template <typename Visit>
+	bool forEachHeldItem(const Inventory& inv, Visit&& visit) {
+		return forEachHeldStack(inv, [&visit](const ItemStack& stack) { return visit(stack.defName); });
 	}
 
 	/// Does the inventory hold an item that provides `toolType` (e.g. "Axe")? Empty toolType always passes (the work
@@ -126,7 +154,7 @@ namespace ecs {
 																						   : kNone;
 	}
 
-	/// Whether `inv` holds the tool a cut of `definition` needs: colonists never fetch tools.
+	/// Whether `inv` holds the tool a cut of `definition` needs.
 	[[nodiscard]] inline bool holdsToolToCut(const Inventory& inv, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition) {
 		return inventoryHoldsToolType(inv, registry, toolToCut(definition));
 	}
@@ -278,7 +306,7 @@ namespace ecs {
 	}
 
 	/// Stow any ONE-hand items held in the hands out of the way so both hands are free for a
-	/// two-hand armful. Stow order per slot: belt (if a slot is free) -> pack (by weight) -> drop.
+	/// two-hand armful. Stow order per slot: belt (if a slot is free) -> pack (a tool whatever is in it weighs) -> drop.
 	/// A two-hand item already in the hands (an existing armful mirrored across both hands) is left
 	/// alone -- it can't be stowed anywhere, and a fresh two-hand pickup grows it rather than needing
 	/// free hands. A stowed tool (an axe) stays valid for the harvest tool-check once belted/packed, so
@@ -297,13 +325,15 @@ namespace ecs {
 			}
 			// Read while the hand still holds them, so they count against the cap they have to fit under.
 			const uint32_t fits = ecs::cargoUnitsThatFit(inv, registry, hand->defName);
+			const auto*	   def = registry.getDefinition(hand->defName);
+			const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
 			Goods		   held = liftFrom(hand, hand->quantity);
 			// 1. Belt: one one-hand item per slot, quantity 1 (the common held-tool case).
 			if (held.quantity() == 1) {
 				held = inv.stowToBelt(std::move(held));
 			}
-			// 2. Pack: weight-respecting, only as many units as fit under the cargo cap.
-			held.join(inv.addItem(held.split(fits)));
+			// 2. Pack: only as many units as fit under the cargo cap, which a tool, being equipment, is no part of.
+			held.join(inv.addItem(held.split(tool ? held.quantity() : fits)));
 			// 3. Ground: whatever the belt and pack couldn't take drops at the colonist's feet.
 			if (!held.empty()) {
 				onDrop(std::move(held));
@@ -313,10 +343,25 @@ namespace ecs {
 		stowOne(inv.rightHand);
 	}
 
+	/// Whether a colonist could take `item`, a tool, for himself: a hand, a belt slot, or room in the pack for it. No weight
+	/// counts, as tools are equipment. A two-hand tool has nowhere to go while he works, so there is none.
+	[[nodiscard]] inline bool roomForTool(const Inventory& inv, const assets::AssetRegistry& registry, uint32_t item) {
+		const std::string& defName = registry.getDefName(item);
+		return !itemIsTwoHand(registry, defName) && (inv.freeHandCount() > 0 || inv.beltHasFreeSlot() || inv.addableCount(defName) > 0);
+	}
+
+	/// Seat `goods`, a one-hand item, where a colonist keeps what he is given, whatever they weigh: an empty hand, then a free
+	/// belt slot, then the pack. Returns what didn't fit.
+	inline Goods seatOneHandItem(Inventory& inv, Goods goods) {
+		goods = inv.pickUp(std::move(goods));
+		goods = inv.stowToBelt(std::move(goods));
+		return inv.addItem(std::move(goods));
+	}
+
 	/// Canonical "give an item to a colonist" cascade, weight-respecting at every step.
-	/// A fresh output (a crafted tool, a gift) lands somewhere sensible instead of being
+	/// A fresh output (a crafted good, a gift) lands somewhere sensible instead of being
 	/// force-stuffed into one slot. Seating order for a ONE-hand item:
-	///   1. an empty hand           (so a just-made axe is actually held)
+	///   1. an empty hand
 	///   2. a free belt slot        (quick-draw stow when hands are full)
 	///   3. the backpack            (stack/slot limited)
 	///   4. drop on the ground      (nothing fits) -- via onDrop, at the colonist's position
@@ -336,17 +381,9 @@ namespace ecs {
 			// Two-hand bulk goods live in the hands only; whatever weight/hands can't take drops.
 			goods = ecs::addArmful(inv, registry, std::move(goods));
 		} else {
-			// One-hand item: weight is the first gate. Anything over the carry-weight cap drops.
-			Goods toCarry = goods.split(ecs::cargoUnitsThatFit(inv, registry, goods.defName()));
-			// 1. Empty hand(s): one unit per free hand (a hand stack is quantity 1).
-			toCarry = inv.pickUp(std::move(toCarry));
-			// 2. Free belt slots: one one-hand item each.
-			toCarry = inv.stowToBelt(std::move(toCarry));
-			// 3. Backpack: stack/slot limited.
-			goods.join(inv.addItem(std::move(toCarry)));
+			goods.join(ecs::seatOneHandItem(inv, goods.split(ecs::cargoUnitsThatFit(inv, registry, goods.defName()))));
 		}
 
-		// 4. Anything that didn't fit (weight cap or no slot anywhere) drops on the ground.
 		const uint32_t carried = given - goods.quantity();
 		if (!goods.empty()) {
 			onDrop(std::move(goods));

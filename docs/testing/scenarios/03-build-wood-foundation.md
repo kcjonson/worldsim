@@ -13,7 +13,7 @@ for materials, and builds a `Wood` foundation to completion, unaided, without fr
 Launch with `--no-settings`: the drawing steps expect the Drawing Settings at their defaults (see the note before step 12).
 
 Colonist has an `AxePrimitive`. Either run [01-craft-axe-and-box.md](./01-craft-axe-and-box.md)
-first, or give the axe directly:
+first, which leaves one by the Crafting Area for him to take when he goes to fell, or give the axe directly:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"

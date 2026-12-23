@@ -88,11 +88,14 @@
          is within-rung score for one step, 60 being 12 m of the distance factor, and it is worth that same walk where a
          colonist weighs a cut against a pile or stored goods. Behind the number the sim keeps a value from 0 to 1000,
          valuePerStep to a step (at most 111, so 9 has one). onLevel is what a row nobody has set has, and what "on" sets
-         where the table shows only on and off; it adds nothing to any score. -->
+         where the table shows only on and off; it adds nothing to any score. For a need in the table (Recreation),
+         seekPerStep is how much sooner he goes for one step: recreation has him go below 30, so at 1 he goes below 62.
+         It never moves a need's urgent level, which he goes at whatever the number. -->
     <WorkPriority>
       <pointsPerStep>60</pointsPerStep>
       <valuePerStep>100</valuePerStep>
       <onLevel>5</onLevel>
+      <seekPerStep>8</seekPerStep>
     </WorkPriority>
   </Bonuses>
 </arbitration>

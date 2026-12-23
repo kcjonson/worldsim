@@ -21,6 +21,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace ecs {
 
@@ -46,6 +47,11 @@ namespace ecs {
 	/// only work he is finishing still has.
 	[[nodiscard]] float workPriorityPoints(const WorkPrioritySetting& setting);
 
+	/// The level below which a colonist goes to meet `need` by a row of the table set to `setting`: the need's seek level at
+	/// the middle value, moved by the priority, never below its urgent one and never more than halfway from its seek level to
+	/// full. 0, which no need falls below, for a forbidden row.
+	[[nodiscard]] float seekLevelOf(const struct Need& need, const WorkPrioritySetting& setting);
+
 	// --- Reading ---
 
 	/// A cell.
@@ -59,6 +65,9 @@ namespace ecs {
 	/// sharedWorkPriority.
 	[[nodiscard]] WorkPriority workPriorityOf(const World& world, EntityID column, assets::EntryHandle<assets::WorkRow> row);
 
+	/// The rows forbidden in `column`, by index, in the table's order.
+	[[nodiscard]] std::vector<uint32_t> forbiddenWorkRows(const World& world, EntityID column);
+
 	/// Whether the rows under `row` differ from it in `column`: a parent cell's mixed marker. Never for a row with none
 	/// under it.
 	[[nodiscard]] bool
@@ -67,7 +76,7 @@ namespace ecs {
 	/// What the Everyone column shows: the setting every colonist has in `row` and in all the rows under it, or none where
 	/// two of them differ, which is its mixed marker. With no colonists it is Everyone's own. A write to a colonist's column
 	/// leaves Everyone's as it is, so after each is switched off this is off and workPriorityOf(kEveryone), a newcomer's
-	/// start, is not: the table the player edits keeps the two in step.
+	/// start, is not, until settleWorkPriorities puts the two in step.
 	[[nodiscard]] std::optional<WorkPrioritySetting>
 	sharedWorkPriority(const World& world, std::span<const assets::WorkRow> rows, assets::EntryHandle<assets::WorkRow> row);
 
@@ -94,6 +103,12 @@ namespace ecs {
 
 	/// Make column `to` the same as column `from`, forgetting what `to` had.
 	void copyWorkPriorities(World& world, EntityID from, EntityID to);
+
+	/// Make what is stored what the table shows: a row whose rows under it agree is set as they are, the deepest first, in
+	/// `column` and in every colonist's when that is Everyone's; and Everyone's own column, which a newcomer starts from,
+	/// takes each row the colonists agree on. The table does it after each change of the player's, and the colony as somebody
+	/// joins it (joinColony), since those left may agree where one who has gone did not. Nothing while no row was ever set.
+	void settleWorkPriorities(World& world, EntityID column);
 
 	/// Forget every column, Everyone's too: the rows they name are of a config being replaced.
 	void forgetWorkPriorities(World& world);

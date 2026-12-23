@@ -5,7 +5,7 @@
 
 ## Overview
 
-An orbital position slider on world generation and landing sets where in its orbit the globe shows the planet. The slider is a fraction of the year, linear in time, with 0 at perihelion (the orbit's closest approach to the star). It is a planet-scale view of world data only, and it sets no date and changes nothing but the view's orbital position, the one driver of seasons: from that position and the planet's orbit, tilt and spin follow the sun's angle at each place, then per-tile sunlight and temperature, then the seasonal snow the globe shows. Moving the slider must not trigger a planet regeneration.
+An orbital position slider on the landing screen sets where in its orbit the globe shows the planet. The slider is a fraction of the year, linear in time, with 0 at perihelion (the orbit's closest approach to the star). It is a planet-scale view of world data only, and it sets no date and changes nothing but the view's orbital position, the one driver of seasons: from that position and the planet's orbit, tilt and spin follow the sun's angle at each place, then per-tile sunlight and temperature, then the seasonal snow the globe shows. Moving the slider must not trigger a planet regeneration.
 
 The orbit, the sun and the seasons are worked out in [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md): the full eccentric orbit, any axial tilt from 0 to 180 degrees, the planet's spin after the star's tides have braked it, the true sun, and seasons read from each place's own sunlight (where it is between its yearly peak and low, and no seasonal swing where it barely changes). Seasons have no names. This spec reads that model; it doesn't repeat it.
 
@@ -19,7 +19,7 @@ The season system owns the thin, see-through layer on top for the slider: how mu
 
 ## Player experience
 
-- An orbital position slider on the world generation and landing screens, beside the globe.
+- An orbital position slider on the landing screen, beside the globe.
 - Dragging it moves the planet along its orbit; the globe updates to show the seasonal snow and, where surfaced, temperature at that position.
 - The change is cheap and immediate. No loading, no regen.
 

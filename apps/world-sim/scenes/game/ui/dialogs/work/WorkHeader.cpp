@@ -60,13 +60,18 @@ namespace world_sim {
 			.justifyContent = sitka::JustifyContent::End,
 		};
 		const sitka::Style press{.backgroundColor = kClear, .borderRadius = theme.get(tokens::radius::rSm)};
+		// The heads are clipped at their own height, so what is pressed leaves room for its ring above and below.
+		const float		  ring = focusRingReach(theme);
+		const cedar::Vec2 bodyAt{0.0F, ring};
+		const sitka::Size bodySize{sitka::percent(100.0F), kHeight - (2.0F * ring)};
 		sitka::Ref<sitka::Component> body;
 		if (everyone) {
-			body = addChild<sitka::Component>({.size = {sitka::percent(100.0F), sitka::percent(100.0F)}, .layout = stack});
+			body = addChild<sitka::Component>({.position = bodyAt, .size = bodySize, .layout = stack});
 		} else {
 			body = addChild<HeaderPress>({
 				.id = "dossier",
-				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
+				.position = bodyAt,
+				.size = bodySize,
 				.layout = stack,
 				.style = press,
 				.onPointerUp =
@@ -122,7 +127,7 @@ namespace world_sim {
 				 .alignItems = sitka::AlignItems::Center,
 				 .justifyContent = sitka::JustifyContent::Center,
 				 .position = sitka::Position::Absolute,
-				 .inset = {.right = 0.0F, .bottom = kNameHeight}},
+				 .inset = {.right = 0.0F, .bottom = kNameHeight + ring}},
 			.style = press,
 			.zIndex = 1,
 			.onActivate = [this](HeaderPress& pressed) { onMenu(pressed, {0.0F, pressed.getSize().y}); },

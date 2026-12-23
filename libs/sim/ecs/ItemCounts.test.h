@@ -29,7 +29,11 @@ namespace ecs {
 
 	/// How many units `goods` holds, which end here.
 	inline uint32_t unitsOf(Goods goods) {
-		return goods.handOver(goods.quantity()).quantity;
+		const uint32_t units = goods.quantity();
+		while (!goods.empty()) {
+			(void)goods.handOver(goods.quantity());
+		}
+		return units;
 	}
 
 	inline uint32_t addItem(Inventory& inventory, const std::string& defName, uint32_t quantity) {

@@ -39,8 +39,8 @@ public:
     /// game sets it before the update, as it sets the origin.
     void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
 
-    /// The ground the camera shows, in metres from the origin's corner: skeleton figures off it are built no mesh.
-    /// Everywhere until the game sets it, before the update, as it sets the origin.
+    /// The ground the camera shows, in metres from the origin's corner: skeleton figures far off it hold no mesh, and
+    /// one near it has a mesh built ahead. Everywhere until the game sets it, before the update, as it sets the origin.
     void setVisibleGround(glm::vec2 low, glm::vec2 high) {
         visibleLow = low;
         visibleHigh = high;
@@ -64,7 +64,6 @@ private:
     FigureDrawing                     figures;
     TemplateBoundsCache               spriteBoxes; // a still or cutout sprite's template bounds, read for each of its records
 
-    std::vector<FigureDrawing::Drawn> figureRecords; // the figures' records, to key once every item is in
     std::vector<assets::GroundSpan> groundSpans; // this frame's item strips, pile sprites, and still sprites with no footprint
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back

@@ -540,6 +540,12 @@ namespace ecs {
 	) {
 		lowMoodCandidates.clear();
 		ensureClaimIndex();
+		// He may have decided nothing since the table last changed, or at all while the player controls him.
+		if (auto* trace = world->getComponent<DecisionTrace>(entity)) {
+			if (const auto* needs = world->getComponent<NeedsComponent>(entity)) {
+				noteForbiddenNeeds(entity, *needs, *trace);
+			}
+		}
 		evaluator->beginDecision();
 		const auto*					tendencies = world->getComponent<MoodTendencies>(entity);
 		const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;

@@ -10,6 +10,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
@@ -100,13 +101,19 @@ namespace conditions {
 				const ecs::Need* need = needOf(call);
 				return need != nullptr ? TermValue::fromTruth(need->needsAttention()) : TermValue::unknown();
 			}));
-			// Any need of his list, whatever behavior brings it, so an end on "an urgent need" names none of them.
+			// Any need of his list, whatever behavior brings it, so an end on "an urgent need" names none of them. One the
+			// player forbids him every way of meeting is left out: he can do nothing about it, and it would stay urgent.
 			record(errors, vocabulary.provide("any_need_urgent", ValueType::Truth, {}, [](const TermCall& call) {
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
 				if (component == nullptr) {
 					return TermValue::unknown();
 				}
-				return TermValue::fromTruth(std::ranges::any_of(component->all(), [](const ecs::Need& need) { return need.value < need.urgentThreshold; }));
+				const ecs::NeedMask forbidden = ecs::needsForbiddenTo(call.context.world, call.context.colonist);
+				bool				urgent = false;
+				for (std::size_t slot = 0; slot < component->all().size(); ++slot) {
+					urgent = urgent || (component->at(slot).isUrgent() && (forbidden & ecs::slotBit(slot)) == 0);
+				}
+				return TermValue::fromTruth(urgent);
 			}));
 		}
 

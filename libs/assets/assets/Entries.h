@@ -107,10 +107,11 @@ namespace assets {
 
 	// --- Queries -----------------------------------------------------------------------------------------
 
-	/// An item argument of a query row or a `have` step: one asset definition, any item with a capability, or
-	/// the item the work option is for (`goal`, in a work entry's queries).
+	/// An item argument of a query row or a `have` step: one asset definition, any item with a capability, the item the
+	/// work option is for (`goal`, in a work entry's queries), or any tool of the type the option's source takes to cut
+	/// (`tool`, in the query of a `have` step's tool fetch).
 	struct ItemArgument {
-		enum class Kind : uint8_t { Definition, Capability, Goal };
+		enum class Kind : uint8_t { Definition, Capability, Goal, Tool };
 		Kind		   kind = Kind::Definition;
 		uint32_t	   defNameId = 0;
 		CapabilityType capability = CapabilityType::Edible;
@@ -143,6 +144,9 @@ namespace assets {
 		bool		fallback = false;
 		/// The row's position among the query's rows, for messages.
 		uint16_t row = 0;
+
+		/// `pile="tool"` or `container="tool"`: it asks for a tool of the type the source takes to cut.
+		[[nodiscard]] bool asksForTool() const { return item.kind == ItemArgument::Kind::Tool; }
 	};
 
 	enum class FactRowKind : uint8_t { Weigh, Exclude, Prefer };
@@ -338,6 +342,9 @@ namespace assets {
 	struct HaveStep {
 		std::optional<ItemArgument>	  item;
 		std::optional<CapabilityType> capability;
+		/// `tool="source"`: the tool the option's source takes to cut, had on his belt, in a hand, or in his pack, and had
+		/// by anyone for a source that takes none.
+		bool						  sourceTool = false;
 		EntryReference<ChainEntry>	  fetch;
 	};
 
@@ -782,6 +789,15 @@ namespace assets {
 
 	/// A `do` of `chain`, or of a chain it runs or fetches with, takes a `meal`.
 	[[nodiscard]] bool takesMeal(const EntryLibrary& library, EntryHandle<ChainEntry> chain);
+
+	/// The `have tool="source"` step `chain` begins with, the only place a chain has one; null for a chain with none.
+	[[nodiscard]] inline const HaveStep* toolStepOf(const EntryLibrary& library, EntryHandle<ChainEntry> chain) {
+		if (!chain.valid() || library.chains[chain.index].steps.empty()) {
+			return nullptr;
+		}
+		const auto* have = std::get_if<HaveStep>(&library.chains[chain.index].steps.front().step);
+		return have != nullptr && have->sourceTool ? have : nullptr;
+	}
 
 	/// The chain a step runs as part of its own: a `run`'s chain, or a `have`'s fetch; none for any other step.
 	[[nodiscard]] inline EntryHandle<ChainEntry> nestedChain(const ChainStep& step) {

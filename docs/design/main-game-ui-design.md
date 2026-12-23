@@ -470,7 +470,7 @@ A full-screen modal dialog showing comprehensive information about a colonist. O
 │                        Sarah Chen                                   [X] │
 │ ═══════════════════════════════════════════════════════════════════════ │
 │                                                                         │
-│  [Bio]  [Health]  [Social]  [Gear]  [Memory]                           │
+│  [Bio]  [Health]  [Social]  [Equipped]  [Inventory]  [Memory]           │
 │ ─────────────────────────────────────────────────────────────────────── │
 │                                                                         │
 │  ┌─────────────┐                          │ Current Mood: 65% (Content) │
@@ -513,10 +513,7 @@ A full-screen modal dialog showing comprehensive information about a colonist. O
 - Recent social interactions
 - Family connections (if any)
 
-**Gear Tab:**
-- Currently equipped items (detailed)
-- Inventory contents
-- Equipment quality and condition
+**Equipped and Inventory Tabs:** what they wear, and what they carry and own ([in-game.md](./ui/screens/in-game.md#equipped-tab)).
 
 **Memory Tab (worldsim-specific):**
 - Full list of known entities
@@ -883,7 +880,7 @@ These are the fundamental building blocks:
 | **Panel** | Rectangular container with optional border/background | Inspect panel, resources panel, debug info |
 | **Dialog** | Full-screen overlay with centered content, blocks input behind | Colonist Details, management screens |
 | **Scrollable Container** | Container with vertical scrollbar when content overflows | Colonist list, resources tree, bill lists |
-| **Tab Container** | Container with tab buttons that switch visible content | Colonist modal tabs (Bio/Health/Social/Gear/Memory) |
+| **Tab Container** | Container with tab buttons that switch visible content | Colonist modal tabs (Bio/Health/Social/Equipped/Inventory/Memory) |
 
 ### 17.4 Layout Components
 
@@ -1048,7 +1045,7 @@ Components need to handle:
 - The ui's implementation: salal's [ui-design.md](https://github.com/kcjonson/salal/blob/main/docs/ui-design.md) and [ui-plan.md](https://github.com/kcjonson/salal/blob/main/docs/ui-plan.md), the record of the ui every app is built on
 - [Colonist Memory System](/docs/design/systems/colonist-memory.md) — Memory mechanics
 - [Needs System](/docs/design/systems/needs-system.md) — Colonist needs affecting UI
-- [Game Start Experience](/docs/design/features/game-start-experience.md) — Pre-gameplay UI flow
+- [Game Start](/docs/design/features/game-start/README.md) — Pre-gameplay flow, story scenes, and tutorial
 - [Entity Placement System](/docs/technical/entity-placement-system.md) — How entities are placed in world
 
 ---

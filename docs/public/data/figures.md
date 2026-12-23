@@ -29,7 +29,7 @@ A figure is loaded whole or not at all. An element or attribute this page does n
 
 - A figure's own frame: `+x` is its left, `+y` its front, `+z` up. The origin is the point on the ground under its root joint.
 - Bearing, on the head and round a bone: degrees from the front toward the figure's left. Elevation, on the head: degrees above the head's equator.
-- In the game a point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by. The Gear tab, and the asset manager unless told otherwise, draw the same figure in the front view: level from eye height, a metre of height a metre up the screen. The attributes named `eyeLevel...` are read for the front view only, where some of what the steep view hides has to be right. None is required.
+- In the game a point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by. The Equipped tab of a colonist's details, and the asset manager unless told otherwise, draw the same figure in the front view: level from eye height, a metre of height a metre up the screen. The attributes named `eyeLevel...` are read for the front view only, where some of what the steep view hides has to be right. None is required.
 
 ### Level of detail
 

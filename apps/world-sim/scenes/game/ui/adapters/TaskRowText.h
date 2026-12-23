@@ -33,7 +33,7 @@ namespace world_sim::adapters {
 		bool  noSource = false;			 // goal status NoSource
 		bool  nowhereToStand = false;	 // goal status NowhereToStand: its item has no room in any use area
 		bool  allSourcesClaimed = false;
-		std::string missingTool;		 // the tool type a cut waits on, "" when a colonist can cut for it
+		std::string missingTool;		 // the tool type a cut waits on, "" when a colonist could cut for it
 		float distance = 0.0F;					   // meters from the reference point
 		std::optional<CraftMaterials> materials; // a blocked craft's
 		uint32_t					  needed = 0;	   // beyond what is on its way

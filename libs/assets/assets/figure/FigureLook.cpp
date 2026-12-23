@@ -12,8 +12,6 @@
 #include <set>
 #include <utility>
 
-#include <algorithm>
-
 namespace assets {
 
 	namespace {

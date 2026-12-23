@@ -7,7 +7,8 @@
 // Supports per-frame refresh with change detection for live updates.
 
 #include "tabs/BioTabView.h"
-#include "tabs/GearTabView.h"
+#include "tabs/EquippedTabView.h"
+#include "tabs/InventoryTabView.h"
 #include "tabs/NeedsTabView.h"
 #include "tabs/MemoryTabView.h"
 #include "tabs/SocialTabView.h"
@@ -58,7 +59,8 @@ namespace world_sim {
 		[[nodiscard]] const BioData&	 bio() const { return bioData; }
 		[[nodiscard]] const NeedsData&	 needs() const { return needsData; }
 		[[nodiscard]] const SocialData&  social() const { return socialData; }
-		[[nodiscard]] const GearData&	 gear() const { return gearData; }
+		[[nodiscard]] const EquippedData&  equipped() const { return equippedData; }
+		[[nodiscard]] const InventoryData& inventory() const { return inventoryData; }
 		[[nodiscard]] const MemoryData&  memory() const { return memoryData; }
 		[[nodiscard]] const TasksTabData& tasks() const { return tasksData; }
 
@@ -76,8 +78,11 @@ namespace world_sim {
 		/// Extract Social tab data (placeholder for now)
 		void extractSocialData();
 
-		/// Extract Gear tab data. True when his figure, his body, or what he wears changed: those are copied only then.
-		[[nodiscard]] bool extractGearData(const ecs::World& world, ecs::EntityID colonistId);
+		/// Extract Equipped tab data; true when it changed. The person's body and looks are copied only when they did.
+		[[nodiscard]] bool extractEquippedData(const ecs::World& world, ecs::EntityID colonistId);
+
+		/// Extract Inventory tab data, but for what is owned elsewhere (OwnedElsewhereModel); true when it changed.
+		[[nodiscard]] bool extractInventoryData(const ecs::World& world, ecs::EntityID colonistId);
 
 		/// Extract Memory tab data
 		void extractMemoryData(const ecs::World& world, ecs::EntityID colonistId);
@@ -97,8 +102,9 @@ namespace world_sim {
 		BioData		 bioData;
 		NeedsData	 needsData;
 		SocialData	 socialData;
-		GearData	 gearData;
-		std::vector<ecs::EntityID> wornIds; // the garments gearData's person was read from
+		EquippedData equippedData;
+		std::vector<ecs::EntityID> wornIds; // the garments equippedData's person was read from
+		InventoryData inventoryData;
 		MemoryData	 memoryData;
 		TasksTabData tasksData;
 
@@ -106,7 +112,6 @@ namespace world_sim {
 		std::vector<NeedRow> prevNeeds;
 		float				 prevMood = 0.0F;
 		MoodBreakdown		 prevMoodBreakdown;
-		std::string			 prevGearSig;
 		size_t				 prevMemoryCount = 0;
 		// The bio "Current:" line is derived from the chain, state, navState, and labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.

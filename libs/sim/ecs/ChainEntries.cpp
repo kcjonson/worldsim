@@ -265,6 +265,9 @@ namespace ecs {
 					if (!library.actions[doStep->action.handle.index].group) {
 						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
 					}
+				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && have->sourceTool) {
+					// Getting the tool is on the way to the work.
+					continue;
 				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
 					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
 					// A `go` in a chain it runs (or a `have` may run) moves what a later `do` with no `on` acts on, to
@@ -284,6 +287,34 @@ namespace ecs {
 
 	std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
 		return actingStepWithin(library, chain, 0);
+	}
+
+	const std::string* scoredSkillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work) {
+		if (!work.skill.empty()) {
+			return &work.skill;
+		}
+		const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
+		if (!acting.has_value()) {
+			return nullptr;
+		}
+		const assets::ActionEntry& action = library.actions[acting->action.index];
+		const std::string*		   skill = &action.skill;
+		for (const assets::EffectRow& effect : action.effects) {
+			if (const auto* worked = std::get_if<assets::WorkEffect>(&effect)) {
+				skill = &worked->rate;
+				break;
+			}
+		}
+		return skill->empty() ? nullptr : skill;
+	}
+
+	const assets::HaveStep* toolFetchOf(const assets::EntryLibrary& library, const ChainProgress& running) {
+		if (running.depth < 2) {
+			return nullptr;
+		}
+		const ChainFrame& caller = running.frames[running.depth - 2];
+		const auto*		  have = std::get_if<assets::HaveStep>(&library.chains[caller.chain.index].steps[caller.step].step);
+		return have != nullptr && have->sourceTool ? have : nullptr;
 	}
 
 	ChainEntriesLoad resolveChainEntries(const assets::EntryLibrary& library, const ActionEntries& actions, const ThoughtTypes* thoughts) {
