@@ -63,7 +63,7 @@ The player can see the expected year for a place, the normals by month, beside w
 ## Requirements
 
 - Weather is a continuous function of world position and time, computed from world data, the date, and the seed. It holds no state and nothing of it is kept per chunk.
-- A position's latitude and longitude come from the world's projection around the landing site, never from chunk indices.
+- A position's latitude and longitude come from where it is on the planet, never from the landing site or chunk indices ([Game clock](../../features/game-clock.md)).
 - What weather builds up over time (snow on the ground, ground wetness) is saved with the ground, and a planting's thermal time with the planting.
 - Anything that reads weather asks for it at a point and a time, or over a polygon and a span of time.
 - Where water is comes from the terrain polygons. Weather supplies the water that falls; [Groundwater](./groundwater.md) and the terrain polygons say where it sits.

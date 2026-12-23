@@ -21,9 +21,9 @@ How to read it:
 3. **The ground has no grid, no joins, and no special latitudes.** (Stated) It is one mesh over the whole planet. A player finds no line where the ground changes.
 4. **Chunks are only a way to group memory.** (Stated: "chunks are just a memory optimization".) Nothing in play can tell where one ends.
 5. **Things have fixed real sizes.** (Stated: "doors are fixed sizes".) A door, a wall, a tree, and a colonist are the same size at the equator and beside the pole.
-6. **A colonist who walks off one side of the screen does not come back on the other.** (Stated) The screen shows the real ground round the camera, once.
+6. **A colonist who walks off one side of the screen does not come back on the other.** (Stated: "its pretty immersion breaking to see a walker do what old school video games do, off one edge of the screen, back on the other.") The screen shows the real ground round the camera, once.
 7. **Nothing can be built within 50 km of either pole.** (Stated: "the ground is unbuildable", and "50km is fine".) Furniture and fields count, the player can't land there, and colonists can walk there and drop things. (Agreed)
-8. **A Polar Rock, slightly funny, stands at each exact pole.** (Stated) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is about 2 m across, plain grey so that its name is the joke, solid, and there for good. (Ours)
+8. **A Polar Rock stands at each exact pole.** (Stated) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is solid, about 2 m across, plain grey, and there for good. (Ours; section 14)
 9. **What the planet has at a pole is what is there.** (Stated: "sample it at the exact top and bottom of the globe".) It may be ice, tundra, a lake, or open sea.
 10. **There is one time for the whole planet.** (Stated) Walking east never changes the clock.
 11. **The planet decides the ground.** (Agreed) A valley is the same valley whichever landing reaches it.
@@ -63,7 +63,7 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - Each mesh point holds nine amounts, one for each land surface: mud, sand, dirt, four grasses, rock, and snow. Mud needs one of its own. Worked out as whatever the others leave, slivers of it show between two other grounds.
 - The sea is an amount too, and its shore is traced where the amount passes its threshold.
 - **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
-- Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 6.
+- Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
 - Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Wide waves are sampled every 2 or 4 m and blended. Fine ones are worked out only near an edge. That took a chunk from 7.1 to 7.7 million samples down to 1.1 to 2.1 million. (Proof)
 
@@ -100,7 +100,7 @@ The CPU gives the shader a table of the chunk's rows, because a shader's floats 
 
 Sizes don't depend on load. What a chunk hands the renderer is 2.6 MB on dry land and 7.6 to 8.5 MB with water. Today's is 0.8 MB, and 5.5 to 6.1 MB with water.
 
-**Stop rule:** if a chunk of new ground takes over 5 times as long to make as today's, and there is no clear way down, stop and rethink the ground. Section 13, step 3 settles it before anything is switched.
+How much slower it may be comes from the budget for the whole game (section 13.1). Step 5 settles it before the lanes start.
 
 ## 3. Places
 
@@ -146,14 +146,7 @@ On the largest planet the worst case takes 121 bits for places up to 1 km apart 
 A frame is a flat patch that touches the globe at one place. Measuring happens there, in metres: lengths, widths, areas, steering, and collision.
 
 - A straight wall or sight line on the ground is a straight line in the frame, so ordinary flat maths works there. That comes from how a place is brought in: along the line from the planet's centre through it.
-- Lengths are true where it touches and grow slightly too long farther out:
-
-| Distance from the middle | Earth size | Smallest planet |
-|---|---|---|
-| 100 m | under 0.001 mm | 0.001 mm |
-| 1 km | 0.01 mm | 0.8 mm |
-| 10 km | 8 mm | 0.82 m |
-
+- Lengths are true where it touches and grow slightly too long farther out. On the smallest planet they are 0.8 mm out at 1 km, and 0.82 m at 10 km. On an Earth-size one, 8 mm at 10 km.
 - So a frame is for near things. It is put at its subject: the mover, the pointer, the mesh patch, the building.
 - The simulation picks its frames from the simulation, never from the camera.
 - A frame has its own axes. A direction (a push, a facing, an item's turn) belongs to a frame, and is turned when it moves to another.
@@ -161,7 +154,7 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 
 Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
-**Open:** how far one structure may stretch.
+**Open:** how far one structure may stretch (section 13, step 7).
 
 ## 5. Buildings
 
@@ -175,7 +168,7 @@ Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanomete
 
 Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
 
-**Open:** how their two frames become one without leaving gaps. Nobody has tested it.
+**Open:** how the join is made without leaving gaps. Nobody has tested it, so section 13, step 7 does before any lane starts.
 
 ### 5.1 What each system stores
 
@@ -209,7 +202,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 
 **Proof:** the game's own mesh building, corridor widths, and route search, moved to places, gave the same routes as today's flat mesh on the same ground, from 60 degrees to the pole, on 0.1 and 1 Earth. A colonist walked them round trunks, walls, and through doors.
 
-**Not proven:** a mesh that grows chunk by chunk and is patched as things change (the proof built each one whole), ground outlines that overlap, routing by what a colonist believes, connected-area labels, sight in the game's code, and speed. The first is the biggest, so it comes early (section 13, step 4).
+**Not proven:** a mesh that grows chunk by chunk and is patched as things change (the proof built each one whole), ground outlines that overlap, routing by what a colonist believes, connected-area labels, sight in the game's code, and speed. The first is the biggest, so it comes early (section 13, step 6).
 
 **What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `BoxGrid.h`, `CorridorWidth.h`, and `PathQuery.cpp`. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
@@ -221,27 +214,15 @@ The screen shows the true picture from straight above the camera. A metre is the
 
 North stays up, so the ground has to turn a little under the camera as it pans east or west. Picture walking round a pole with north always ahead of you: the ground swings round as you go. Far from a pole it is the same thing, only too slow to see. (The turn is the distance panned, divided by the planet's radius, times the tangent of the latitude.)
 
-| Camera at | Turn for each km panned, Earth size | Smallest planet |
-|---|---|---|
-| 30 degrees | 0.005 degrees | 0.05 degrees |
-| 60 degrees | 0.016 degrees | 0.16 degrees |
-| 80 degrees | 0.05 degrees | 0.5 degrees |
-| 50 km from a pole | 1.1 degrees | 1.1 degrees |
-| 1 km from a pole, inside the unbuildable ground | 57 degrees | 57 degrees |
+For each kilometre panned on an Earth-size planet that is 0.016 degrees at 60 degrees, and 0.05 at 80. On the smallest planet it is ten times as much. At 50 km from a pole it is 1.1 degrees on either, and at 1 km, inside the unbuildable ground, 57.
 
 **Accepted by eye** (Agreed, 2026-12-22 and 2026-12-23). Kevin's plan had been that "I wasn't planning on rotating the camera or view at any point." On the prototype page he said of the turn beside the rock: "looks good. i certainly notice the percieved rotation up by the pole, but that makes sense logically". After the walkable proof, with example buildings and stand-in trees: "wow, that looked better than I thought." So the rock stays on screen, and the ground swings round it.
 
-**North is up at the middle of the screen only.** Every line north runs to the pole, so toward the left and right edges north leans in:
-
-| Camera at | North at the left and right edges leans by |
-|---|---|
-| The pan's stop, with the rock 48 px from the top of a 16:9 screen | About 62 degrees, at any zoom |
-| 50 km from a pole, zoomed all the way out (2 px per metre, 768 m to the edge) | 0.9 degrees |
-| 50 km from a pole, at the default zoom (24 px per metre) | 0.07 degrees |
+**North is up at the middle of the screen only.** Every line north runs to the pole, so toward the left and right edges north leans in. At the pan's stop that is about 62 degrees, at any zoom. At 50 km from a pole it is 0.9 degrees zoomed all the way out, and 0.07 at the default zoom.
 
 **What turns and what doesn't.** Trees, plants, and people stand upright on the screen, with their feet fixed to the ground, and are drawn in order of height on the screen. The ground's painted texture turns with the ground, and so does anything built square.
 
-**What the player notices:** at most latitudes, nothing. Nearer a pole than 50 km the turn is plain to see, but no base can be there to swing about. Following a colonist who walks close past the rock spins the view about 145 degrees or more within 18 m of walking.
+**What the player notices:** at most latitudes, nothing. Nearer a pole than 50 km the turn is plain to see, but no base can be there to swing about. The camera goes to a colonist once, when he is double-clicked, and doesn't follow him. So a walk past the rock doesn't spin the view. Going to him again on the far side turns it at once.
 
 ### 7.2 What has to change to draw it
 
@@ -256,7 +237,7 @@ This code assumes no turn:
 
 The cedar renderer has a camera turn from its v0.2.0, and a way to keep baked plants upright under it. salal brings that cedar from its v0.46.0, and main is already past it.
 
-Wall drawings are built for one direction of the screen, so they are rebuilt once the view has turned too far from it. The proof rebuilt them every quarter of a degree. How far is too far is judged on screen in section 13, step 8.
+Wall drawings are built for one direction of the screen, so they are rebuilt once the view has turned too far from it. The proof rebuilt them every quarter of a degree. How far is too far is judged on screen in section 13, step 11.
 
 What stays true of the renderer: it is handed small numbers. Each frame is drawn from an anchor near the camera, and cached chunk data is measured from its own chunk.
 
@@ -266,6 +247,17 @@ What stays true of the renderer: it is handed small numbers. Each frame is drawn
 - Zooming in at the stop lets the player pan a little closer. Zooming out there moves the camera back.
 - The view never crosses the pole, so the stop hides the ground beyond the rock, all but a strip. To see it, the player pans round or jumps to a colonist there.
 
+### 7.4 Panels that show a place
+
+These assume a flat map today. All of them take the shortest line on the ground: its length, and the way it sets off, measured against north where it starts.
+
+- **The region minimap** (`RegionMinimapPanel`) stays a flat picture 256 m wide round the crash site, with north up at the middle of the panel. The camera's view on it is a four-cornered outline, because the view may be turned against the panel. A colonist outside it gets an arrow at the edge, along the shortest line to him.
+- **A place in words** (`RelativePlaceText`, in the task list and the memory tab) says how far and which way: "13 m NE", to eight compass points. "12 m E, 4 m N" stops meaning anything far away or near a pole. The task list shows the distance once, not twice.
+- **The debug overlay and log lines** (`DebugOverlay`, `PointText.h`) print the chunk's band and number in place of its column and row. Dev views follow section 10.4.
+- **Badges and dragged boxes.** Order badges merge in cells of the flat map (`BadgeClusters`), and these become cells tied to the place. An order box (`OrderTool`) is square to north where the drag began.
+
+The world creator's globe and its markers already work from latitude and longitude, and the day dial from the sun at a place, so neither changes.
+
 ## 8. World features and the poles
 
 ### 8.1 Features
@@ -273,6 +265,7 @@ What stays true of the renderer: it is handed small numbers. Each frame is drawn
 - No feature knows a pole exists. Rivers, ponds, woods, and plant density are laid out in true metres on the globe.
 - A river 20 m wide is 20 m wide everywhere. A wood has as many trees to the hectare at 70 degrees as at 10.
 - What a chunk holds is a function of the planet and the seed. It never depends on which neighbours are loaded. Each candidate tree has its own random draws, so removing one moves no other. A rule that reaches over a border is tested against what the neighbour would try to place, which the chunk works out for itself. This is built today; the border strips have to take any number of neighbours.
+- **Herds.** They are laid today in squares of 128 m, four by four in a square chunk (`WildAnimals.cpp`). Instead a chunk is cut into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. The callers' step of section 13 does it.
 
 Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNetwork2D.h`), and noise reads lattices fitted to its width (`Lattice.h`).
 
@@ -282,7 +275,7 @@ Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNe
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole. In open sea the ground round the pole stays unexplored, so the player never sees the rock unless someone gets close enough to. Nobody can today, because colonists don't cross deep water.
 - **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Floors, walls, furniture, and fields are all refused. (Agreed) Anything the world makes that looks built stays out of it too.
 - **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock, and can drop things. (Agreed) A crate can be put down there like anything else a colonist carries. Setting it up is refused.
-- **Landing there.** The player can't. (Agreed) This takes the place of today's refusal near 60 degrees, which goes with the edge there (section 13, steps 12 and 13).
+- **Landing there.** The player can't. (Agreed) This takes the place of today's refusal near 60 degrees, which goes with the edge there (section 13, steps 15 and 16).
 
 **What the player notices:** a colonist beside the pole walks round it in a few steps, and the picture shows exactly that.
 
@@ -334,7 +327,7 @@ Memory for each held chunk with no camera on it, in MB. Medians of five, on Quic
 | Grassland | 148,589 | 22.39 | 27.9 |
 | Desert | 4,374 | 3.17 | 3.8 |
 
-Every one has 2.51 MB of ground in it. The switch in section 13 changes that part, so the table is measured again in step 14.
+Every one has 2.51 MB of ground in it. The switch in section 13 changes that part, so the table is measured again in step 17.
 
 A colonist holds up to four chunks today. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
 
@@ -361,14 +354,15 @@ A place only means something with its planet's radius. The radius and the row an
 
 ### 10.4 Dev tools
 
-- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and north today, and east and south from step 1 of section 13.
+- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and north today, and east and south from step 1 of section 13. On the globe it is a direction and a distance along the shortest line, so it works at any length.
 - The chunk anchor becomes a band and a number. `latlon` starts to work.
 - State views print a place as its chunk, its metres in that chunk, and its offset from the landing.
 - Test scenarios keep reading the same, because they measure from the landing.
 
 ## 11. Options weighed
 
-- **An equal-width map, with separate maps for the poles.** Rejected. (Stated: "thats completely broken and wrong. unacceptable.") On a map with equal-width rows every lap round the planet is the same length, so a short walk round a pole becomes as long as one round the equator. The separate maps move that problem and add join lines.
+- **One map of the planet with every row the same width.** Rejected. (Stated: "thats completely broken and wrong. unacceptable.") Every lap round the planet is the same length on it, so a short walk round a pole becomes as long as one round the equator.
+- **That map, with separate maps for the poles.** Not chosen. They move the problem to where the maps meet, and add join lines.
 - **One kind of ground under each pole, made so by world generation.** Obsolete. Kevin asked about it for a layout that squeezed the ground at a pole. This one doesn't, and rule 9 says the planet decides.
 - **A square grid of samples for each chunk, on its own flat patch, with shared borders pinned.** Not chosen. It would keep more of today's code. But nobody tested whether lines kink at the borders, and it breaks the no-grid rule.
 - **A cube's six faces.** Not chosen. It has edges and corners where the ground's layout changes, which is what the rules forbid.
@@ -412,168 +406,193 @@ The "anywhere" test exists today as the translation gate (`GameTranslationGate.t
 
 ## 13. Order of work
 
-The proofs answered whether the design works. What is left is cost, chunk-by-chunk nav, real world generation, and a lot of files.
+The proofs answered whether the design works. What is left is cost, a few joins nobody has tested, real world generation, and a lot of files.
 
 Kevin, 2026-12-22: "The game is pre release. There are no saves and it's never run off my computer. You can break main if it's the fastest path forward. Things do not need to look the same at all, so long as they don't look worse." So no step exists to carry the old map along or to keep the picture the same.
 
-1. **First, what could still sink it** (steps 1 to 5), ending with a colonist walking round a pole in the real game.
-2. **Then the lanes, side by side** (steps 6 to 11), each building its final form.
-3. **Then one switch** (steps 12 to 14) on a shared branch, `round-planet`. Kevin looks as soon as the game runs, before it is tidied.
+**First, what could still sink it** (steps 1 to 8), ending with a colonist walking round a pole in a test scene. **Then the lanes, side by side** (steps 9 to 14), each building its final form. **Then one switch** (steps 15 to 17) on a shared branch, `round-planet`. Kevin looks as soon as the game runs, before it is tidied.
 
-Steps 1 to 11 merge to main as they are done. New code goes into `globe` folders that the game doesn't call yet, and what changes in place is already in its final form. The switch gets a branch because it leaves the game not building for a while, and other sessions and the nightly timing run on main.
+Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders that the game doesn't call yet, and what changes in place is already in its final form. The switch gets a branch because it leaves the game not building for a while, and other sessions and the nightly timing run on main.
 
-### 13.1 Who does what, side by side
+### 13.1 The budget
 
-A file belongs to one lane, and no two lanes write the same file. The tests beside a file go with it. A lane that needs a change in another's file asks for it. Steps 1 to 5 are finished before the lanes start, so they are free to touch any of these.
+**Proposed,** for Kevin to accept with this document. It is for the finished game, against main on the same idle machine.
 
-| Lane | Steps | Files it owns |
+| What | Limit |
+|---|---|
+| Frame time in play | No slower than main, beyond the usual noise (what `scripts/perf.mjs compare` calls no regression) |
+| Routes, from asking to the first step | The same |
+| Memory, the process's and the graphics card's | At most a quarter more |
+| Loading Quick Start | At most one and a half times main |
+| Panning at full speed | No more unmade ground on screen than main |
+
+Step 17 merges on this table and nothing looser. Every earlier gate is worked out from it:
+
+- **A part is judged inside the whole game.** Time the new part and today's on the same work: the same chunks, mesh patches, or routes. Then pad a throwaway copy of main, so that wherever it does that work it also takes the extra time and holds the extra memory. If the padded game keeps the budget, the part passes, however slow it is alone. That is how its share of the whole is measured.
+- **Drawing is added up instead.** Take today's ground pass out of the frame's GPU time and put the new one in.
+- **The pads stay in.** Each new part is tried on top of the ones before it, so two parts can't spend the same room. A part that turns out faster counts as equal.
+- **Steps 1 to 8 may use four fifths of the room:** 1.4 times main's loading, and a fifth more memory. The rest is for the lanes.
+- **Frame time and routes have no room.** A part that slows them wins it back in its own step.
+- A part that misses gets one round of tuning. Then work stops, and Kevin gets the choice.
+
+A gate that passes what step 17 would fail is a mistake in the gate. What pads can't show is parts that are slower together than apart, so step 15 measures the whole budget as soon as the game runs.
+
+### 13.2 Who does what, side by side
+
+A file belongs to one lane, and no two lanes write the same file. The tests beside a file go with it. A lane that needs a change in another's file, such as a line in a `CMakeLists.txt`, asks for it. Steps 1 to 8 are finished before the lanes start, so they are free to touch any of these.
+
+| Lane | Step | Files it owns |
 |---|---|---|
-| Ground | 6 | `libs/world/world/globe/`, `libs/world-view/world/rendering/globe/`, and `libs/world/CMakeLists.txt` |
-| Water | 7 | `libs/worldgen/worldgen/globe/`, and `libs/worldgen/CMakeLists.txt` |
-| View | 8 | `libs/world/world/camera/`, the rest of `libs/world-view`, `RenderFrame`, `RenderContext.h` and `WorldDepthSort` (`libs/assets/assets/placement/`), `SelectionSystem`, `WorldPointer`, `TerrainPolygonOverlay`, `CameraCommand`, `GameScene.cpp`, and the walking scene of step 5 |
-| Buildings | 9 | `libs/sim/construction`, and `apps/world-sim/scenes/game/world/construction/` |
-| Callers | 10 | `libs/world/world/coordinates/`, `Chunk`, `ChunkHold`, `ChunkManager`, `libs/sim/ecs`, `libs/sim/queries`, and the rest of `libs/assets` and `apps/world-sim` |
-| Geometry | 11 | `libs/geometry` |
+| Ground | 9 | `libs/world/world/globe/`, `libs/world-view/world/rendering/globe/`, and `libs/world/CMakeLists.txt` |
+| Water | 10 | `libs/worldgen/worldgen/globe/`, and `libs/worldgen/CMakeLists.txt` |
+| View | 11 | `libs/world/world/camera/`, the rest of `libs/world-view`, `RenderFrame`, `RenderContext.h` and `WorldDepthSort` (`libs/assets/assets/placement/`), `SelectionSystem`, `WorldPointer`, `TerrainPolygonOverlay`, `CameraCommand`, `GameScene.cpp`, and the walking scene of step 8 |
+| Buildings | 12 | `libs/sim/construction`, and `apps/world-sim/scenes/game/world/construction/` |
+| Callers | 13 | `libs/world/world/coordinates/`, `Chunk`, `ChunkHold`, `ChunkManager`, `libs/sim/ecs`, `libs/sim/queries`, `libs/sim/conditions`, `libs/sim/CMakeLists.txt`, and the rest of `libs/assets` and `apps/world-sim` |
+| Geometry | 14 | `libs/geometry`, and `libs/sim/nav/globe/` |
 
-Nobody writes `libs/sim/nav`, `libs/sim/vision`, or the rest of `libs/world` and `libs/worldgen/worldgen/sampling` before step 12. Other work stays out of those, and out of the mesh, route, and sight folders of `libs/geometry`, from step 4 on, because their copies in `globe` would miss it. A fix that can't wait goes into both.
+**The View lane owns the walking scene.** The Ground and Water lanes hand it finished pieces, and it puts them in. No lane's own tests wait for that.
 
-**Agreed before the lanes start,** in step 2:
+Nobody writes the rest of `libs/sim/nav`, `libs/sim/vision`, or the rest of `libs/world` and `libs/worldgen/worldgen/sampling` before step 15. Other work stays out of those, and out of the mesh, route, and sight folders of `libs/geometry`, from step 6 on, because their copies in `globe` would miss it. A fix that can't wait goes into both.
+
+**Agreed before the lanes start,** in step 3. Any call here that a lane needs from another's file is added to main then, answering for today's map, so nobody waits for it.
 
 - **Places.** The one form, the one function that makes it, and what a mover carries.
 - **Axes.** In every frame x runs east and y runs south, as the screen does.
 - **What the ground answers.** At a place: the surface, the biome, whether it is water, and how far the water is. Only three files outside `libs/world` read a chunk's tiles today: `GameScene.cpp`, `AsyncChunkProcessor.h`, and `ChunkRenderer.cpp`.
-- **What the map answers.** The chunk a place is in, the chunks near a place, a chunk's neighbours as a list, a chunk's own frame, and the cube of space a place is in. Nobody outside `libs/world` reads a chunk's column or row.
+- **What the map answers.** The chunk a place is in, the chunks near a place, a chunk's neighbours as a list, a chunk's own frame, a chunk cut into pieces of about a given size (section 8.1), the cube of space a place is in, and the distance and direction from one place to another. Nobody outside `libs/world` reads a chunk's column or row.
+- **What the view answers.** The four corners of the ground it shows, as places. The minimap, the drawing tools, and the dev views read an upright box today.
 - **What buildings answer.** `ConstructionWorld` keeps handing out corners as places, whatever it stores. Its readers outside `libs/sim/construction` don't change.
 - **One door each for nav and sight.** `NavCoords.h` and `SightPoints.h` stay the only way a place reaches them.
 
-### 13.2 How much changes
+### 13.3 How much changes
 
-- About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests. Most only pass a place along or take the gap between two.
-- About 85 source files outside `libs/world` and `libs/worldgen` read the map's shape (a chunk's column or row, millimetres on the map, the wrap) and are changed by hand. Most of `libs/world` and `libs/worldgen` that does is replaced or deleted.
-- The proof's nav maths on places is about 4,200 lines without its tests, mostly copied from today's. It left out patching, sight, and labels.
+About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, and most only pass a place along. About 85 source files outside `libs/world` and `libs/worldgen` read the map's shape and are changed by hand. These counts come from searching for the names; the compiler gives the true list in step 15.
 
-These come from searching for the names. The compiler gives the true list in step 12.
-
-### 13.3 First: what could still sink it
+### 13.4 First: what could still sink it
 
 1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down. This was merged once and reverted (`9cbf8b22f`); bring it back.
    - Why first: it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
-   - **Kevin sees:** Quick Start with north at the top, matching the globe.
-   - Needs: this document approved.
-2. **Places.** Places, frames, and the side, circle, and crossing tests, written properly from the proof's. The agreements above are written out as function names.
-   - Files: `libs/geometry/globe/`.
-   - Proof: rounding, equality, and the exact tests of section 12, on every machine the checks run on.
-   - Perf: the circle test over the calls of a real mesh build, against today's.
-   - **Stop rule:** one wrong answer, or over twice today's time. Then step 4 waits for a better sum.
-   - Needs: this document approved. It can run beside step 1.
-3. **Time the new ground.** First the proof's ground as it stands, on an idle machine. Then a chunk whose amounts come from a real generated planet.
-   - Files: `libs/world/world/globe/`, `libs/world-view/world/rendering/globe/`, and the part of `libs/worldgen/worldgen/globe/` that reads the planet at a place.
+   - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: this document approved.
+2. **What main does now.** Main measured against each line of the budget on an idle machine, and the throwaway copy that can be padded. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
+   - Proof: padding by nothing changes nothing, and a known pad shows up as itself.
+   - Needs: 1.
+3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly from the proof's. `Arrangement` is made to work on flat points and on places, because buildings use it too, and its proof is done again for places. The agreements above are written out as function names.
+   - Proof: rounding, equality, and the exact tests of section 12, on every machine the checks run on. Cutting random lines always ends, with nothing left crossing.
+   - Perf: how many of each test a real mesh build and a real route make, times the extra time for each, as a pad.
+   - **Stop rule:** one wrong answer, or the padded game misses the budget. Steps 4, 6, and 7 wait for a better sum.
+   - Needs: this document approved; 2 for the pad. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, and the agreed calls.
+4. **One outline for all water.** Rivers, ponds, and the sea joined into one outline that every chunk rounds the same way. The proof used one shared local frame, which a whole planet doesn't have.
+   - Try first: each new corner is worked out from the two input lines that cross there, never from one already cut, in an order that depends only on their places.
+   - Proof, on water laid out by hand: a river that joins another, a pond on a river, and a mouth, each across a border and where three chunks meet, at 60 degrees and 51 km from a pole. Every chunk gets the same outline to the last bit, whichever other water it was given and in whatever order.
+   - **Stop rule:** any case where two chunks differ. Then the lanes don't start, and Kevin gets the choice.
+   - Needs: 3. Files: `libs/geometry/globe/`.
+5. **Time the new ground.** First the proof's ground as it stands. Then a chunk whose amounts come from a real generated planet.
+   - Its river chunk uses step 4's real outline, on a river laid by hand. The planet's own rivers come in step 10, and are timed there.
    - Proof: the ground and edge tests of section 12.
-   - Perf: time and memory of an open land, a river, and a shore chunk, against the same three today (`BM_ChunkGenerate`, `BM_ChunkSampleAndGenerate`, `BM_TerrainPolygonBuilder`, `BM_TerrainDistanceField`, and `BM_ChunkMemory`); finding a place's chunk; and the ground's shader at every zoom.
-   - **Stop rule:** over 5 times today's chunk cost with no clear way down, or over twice the 2.51 MB of ground a chunk holds today. Try once with the amounts held at points two metres apart. If that fails too, stop. Kevin chooses between paying the cost and the square samples of section 11.
-   - Needs: nothing for the first timing; 2 for the rest.
-4. **Nav, chunk by chunk, on places.** The patched mesh, corridor widths, routes, and labels.
-   - Files: `libs/geometry/globe/`. `Arrangement` serves buildings too (`RoomDetection.cpp`, `RingBoolean.cpp`), so it works on flat points and on places, and its proof is done again for places. The rest is places only.
-   - Proof: a mesh grown and patched chunk by chunk gives the routes of one built whole, at the equator, at 80 degrees, and across a pole, where several chunks meet. Outlines that overlap work.
-   - Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
-   - **Stop rule:** any case that can't be made right, or, after one round of tuning, over twice main's time or one and a half times its memory. Then the lanes don't start, and Kevin gets the choice.
-   - Needs: 2.
-5. **Walk round a pole in the real game.** A scene in world-sim, on a planet the game generated. Chunks load and nav grows round the colonist as he walks. The rock is there, the pan stops short of it, and trees stand upright.
-   - Files: a new folder, `apps/world-sim/scenes/walk/`. It is scaffolding, and step 12 deletes it.
-   - Left out: rivers, buildings, needs, tasks, sight, and the HUD. If that planet's poles are open sea, use one with land there.
-   - Proof: the walked-distance test of section 12, run on today's map first to see it fail.
-   - Perf: walking and panning, with chunks loading.
-   - **Kevin sees:** he starts the game, walks a colonist round the pole and over the top, and pans round the rock.
-   - Needs: 1, and 3 and 4 passed.
+   - Perf: an open land, a river, and a shore chunk, against the same three today (`BM_ChunkGenerate`, `BM_ChunkSampleAndGenerate`, `BM_TerrainPolygonBuilder`, `BM_TerrainDistanceField`, and `BM_ChunkMemory`); finding a place's chunk; and the ground's shader at every zoom.
+   - **Stop rule:** the padded game misses the budget on loading, memory, panning, or frame time. Frame time is the likeliest to miss: the proof's shader looked about twice as slow as today's, under load. The one round of tuning tries the amounts at points two metres apart. If that fails too, Kevin chooses between paying the cost and the square samples of section 11.
+   - Needs: nothing for the first timing; 2, 3, and 4 for the rest. Files: the `globe` folders of the Ground lane, and the part of the Water lane's that reads the planet at a place.
+6. **Nav, chunk by chunk, on places.** The patched mesh, corridor widths, routes, and labels.
+   - Proof: a mesh grown and patched chunk by chunk gives the routes of one built whole, at the equator, at 80 degrees, and across a pole, where several chunks meet. Outlines that overlap work. Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
+   - **Stop rule:** any case that can't be made right, or the padded game, with the ground's pads in it, misses the budget. A mesh patch a colonist waits for counts as part of his route. Then the lanes don't start, and Kevin gets the choice.
+   - Needs: 2 and 3. Its last check needs 5. Files: `libs/geometry/globe/`.
+7. **Join two structures.** Two begun apart, one turned a hair from the other, joined with no gap for walking or for sight. It is a unit test on flat numbers and places, with no game round it. It also settles how far one structure may stretch.
+   - Try first: each keeps its own frame, and each touching corner is put into the edge it touches before rounding. If sight still finds a gap, fill the seam.
+   - Proof: turns from a thousandth of a degree to one degree, walls from 1 to 100 m, meeting end to end and end to middle. No route and no sight line gets through, and each building's own numbers don't change. Sight is tested with today's code, in one flat frame.
+   - **Stop rule:** neither way closes every case. Then the lanes don't start. Kevin hears, because he agreed that a join is never refused.
+   - Needs: 3. Files: `libs/geometry/globe/`.
+8. **Walk round a pole, in a test scene.** It is a scene in the game's program, on a planet the game generated. It is not the whole game: `ChunkManager`, `PlacementExecutor`, `NavigationSystem`, and `MovementSystem` stay on the flat map until step 15.
+   - **Kept by the switch:** the code that loads chunks round a mover (`libs/world/world/globe/`), and the code that turns their ground into nav patches (`libs/sim/nav/globe/`). Step 15 puts them behind `ChunkManager` and `NavigationSystem`.
+   - **Thrown away in step 15:** the scene itself, `apps/world-sim/scenes/walk/`.
+   - Faked: he walks his route by a simple loop, with step 3's sum for what rounding leaves out. Trees are stand-ins, scattered by the scene. The rock is a plain shape. The camera and its stop are the scene's own. There are no rivers, buildings, needs, tasks, sight, saving, or HUD. If that planet's poles are open sea, use one with land there.
+   - The camera does what the game's does: it goes to a colonist when he is double-clicked, once, and doesn't follow him (`onColonistFollowed` in `GameScene.cpp`). So he walks over the pole and away from it. Double-click him again and the view jumps to his side, turned to put north up, no closer to the rock than the stop.
+   - Proof: the walked-distance test of section 12, run on today's map first to see it fail. Perf: walking and panning, with chunks loading. No more unmade ground than main shows at the same speed.
+   - **Kevin sees:** a test scene, not the game. He walks a colonist round the pole and over the top, on ground the game generated, and pans round the rock.
+   - **Stop rule:** a lap or a route that is wrong, or ground that can't be loaded ahead of a walk.
+   - Needs: 1, 5, and 6.
 
-Steps 3 and 4 run side by side.
+Steps 4, 6, and 7 run side by side, and 5 starts with its first timing.
 
-### 13.4 Then: the lanes
+### 13.5 Then: the lanes
 
-All six run at once. Each starts when step 5 is done, and needs nothing from another lane.
+All six run at once. They start when steps 1 to 8 are done and no stop rule has fired. None needs anything from another.
 
-6. **The rest of the ground.** Everything else a chunk holds or answers: its ground at a place, the amounts of every biome, plant density, walking speeds, distance to shore, and the large-scale colour.
-   - Proof: a chunk made alone and one made with its neighbours are the same; plant density is the same at 10 and 70 degrees.
-   - Perf: as step 3, for the whole chunk.
+9. **The rest of the ground.** Everything else a chunk holds or answers: its ground at a place, the amounts of every biome, plant density, walking speeds, distance to shore, and the large-scale colour.
+   - Proof: a chunk made alone and one made with its neighbours are the same; plant density is the same at 10 and 70 degrees. Perf: step 5's gate again, for the whole chunk.
    - **Kevin sees:** the new ground in the walking scene beside today's, at a shore, a wood's edge, and a desert, close up and far out.
-7. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 12 deletes.
-   - Proof: river widths and pond sizes measured on the globe at several latitudes; no line where two rivers join or meet the sea; landings at several latitudes come down beside water.
-   - Perf: gathering a chunk's rivers and ponds, against today.
-   - **Kevin sees:** a river joining another and running into the sea, in the walking scene.
-8. **The view can turn.** Drawing, sorting, clipping, and selecting follow the camera's turn, and each chunk is drawn turned from its own frame.
-   - Proof: walls, light, order, and box selection are right at several turns.
-   - Perf: the game's views with no turn and with a small one, against main.
-   - **Kevin sees:** real walls, doors, and trees while the view turns, and picks how far a wall may turn before it is redrawn if any of it shows.
-9. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before rounding, and two structures can join when one is turned a hair from the other.
-   - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
-   - Proof: the construction suite, and joins at several small turns that leave no gap; scenarios 3, 4, 16, 20, 26, and 30.
-   - **Kevin sees:** two houses begun apart at 51 km from the pole, joined.
-   - Needs also: how far a structure may stretch.
-10. **Callers stop reading the map's shape.** They ask the questions agreed in step 2, and tests take places from the helper in `WorldPointTestSupport.h`. This is what keeps the switch short.
+10. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones, and joined by step 4's outline. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 15 deletes.
+    - Proof: river widths and pond sizes measured on the globe at several latitudes; no line where two rivers join or meet the sea; landings at several latitudes come down beside water. Perf: step 5's gate again, with the planet's own rivers and ponds.
+    - **Kevin sees:** a river joining another and running into the sea, in the walking scene.
+11. **The view can turn.** Drawing, sorting, clipping, and selecting follow the camera's turn, and each chunk is drawn turned from its own frame.
+    - Proof: walls, light, order, and box selection are right at several turns.
+    - Perf: the game's views with no turn and with a small one, against main. This changes the game itself, so the budget holds it directly.
+    - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
+12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls and joined structures use step 7's way.
+    - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
+    - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
+    - Kevin sees nothing new until the switch. Two houses at 51 km need the whole game on the globe.
+13. **Callers stop reading the map's shape.** They ask the questions agreed in step 3, and tests take places from the helper in `WorldPointTestSupport.h`. This is what keeps the switch short.
     - Files: about 45 source files, among them `PlacementExecutor`, `SpatialIndex`, `TreeTraits`, `PointIndex`, `AgentSpatialHash`, `PlaceKey.h`, `Memory.h`, and `ChunkHold`, and most of the 85 test files that lay out a map. It can go in as several pull requests, one folder each.
-    - Proof: the suites, and scenario 38.
-    - Perf: chunk holds and placement, against main.
-11. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes.
-    - Proof: the prototype's cases, and the existing suites moved to places. No sight through a join of two walls.
-    - Perf: `SeenRecord.bench.cpp` and `Visibility.bench.cpp`, against main. Step 4's stop rule holds here too.
+    - The panels and dev views of section 7.4, and the herds of section 8.1 (`WildAnimals.cpp`).
+    - Proof: the suites, and scenario 38. A herd's animals to the hectare don't change. Perf: chunk holds and placement, against main. The budget holds these directly too.
+    - **Kevin sees:** the task list and the memory tab with a distance and a direction.
+14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes.
+    - Proof: the prototype's cases, and the existing suites moved to places. No sight through step 7's joins. Perf: `SeenRecord.bench.cpp` and `Visibility.bench.cpp`, against main.
+    - **Stop rule:** step 6's, with every pad so far in the game and the whole budget's room.
 
-### 13.5 Then: the switch
+### 13.6 Then: the switch
 
-The branch opens when steps 6 to 11 are on main and no stop rule has fired.
+The branch opens when steps 9 to 14 are on main and no stop rule has fired.
 
-12. **The switch.** One person does the core: the inside of `WorldPoint`, `Frame`, `WorldGrid`, `ChunkCoordinate`, and `Chunk`, and of `NavCoords.h` and `SightPoints.h`, becomes the new code. Then three people fix what no longer compiles.
+15. **The switch.** One person does the core: the inside of `WorldPoint`, `Frame`, `WorldGrid`, `ChunkCoordinate`, and `Chunk`, and of `NavCoords.h` and `SightPoints.h`, becomes the new code. Then three people fix what no longer compiles.
     - Core files: `libs/world`, `libs/worldgen`, `libs/geometry`, `NavCoords.h`, and `SightPoints.h`. Deleted: `Sheet`, `SheetMapping`, `Lattice`, `LatticeNoise`, `NoiseLattice`, `ApronField`, `Period.h`, the flat nav and sight, the tile arrays, the old samplers, rivers, ponds, and landing code, the map's life-size latitude, the 60 degree edge, and the walking scene.
-    - Things and movement: `libs/assets`, `libs/sim/construction`, `libs/sim/ecs`, `libs/sim/queries`, and `apps/world-sim`, but for the files named next.
+    - Things and movement: `libs/assets`, `libs/sim/construction`, `libs/sim/ecs`, `libs/sim/queries`, `libs/sim/conditions`, and `apps/world-sim`, but for the files named next.
     - Nav and sight in the game: the rest of `libs/sim/nav` and `libs/sim/vision`, `NavigationSystem`, `VisionSystem`, `PlayerVisibilitySystem`, `PlacedObstacleCollisionSystem`, `UseRoom`, `StoreOrDrop`, `GoalTaskRegistry`, and the nav and sight overlays.
-    - Drawing: the View lane's files of 13.1 (the walking scene is gone), and the `globe` folder in `libs/world-view`.
-    - Proof: the game builds, Quick Start loads, and the walked-distance test passes in it.
-    - **Kevin sees:** the whole game on the round planet, the day it runs. Colonists live, build, and walk to a pole. Rough edges are expected, and what he says goes into steps 13 and 14.
-    - Needs: 6 to 11.
-13. **The poles.** The unbuildable ground, the landing refusal, the pan's stop, and the Polar Rock as an asset.
+    - Drawing: the View lane's files of 13.2 (the walking scene is gone), and the `globe` folder in `libs/world-view`.
+    - Proof: the game builds, Quick Start loads, and the walked-distance test passes in it. Perf: the whole budget, once, the day it runs.
+    - **Kevin sees:** the whole game on the round planet, the day it runs. Colonists live, build, and walk to a pole, and two houses begun apart at 51 km are joined. Rough edges are expected, and what he says goes into steps 16 and 17.
+16. **The poles.** The unbuildable ground, the landing refusal, the pan's stop, and the Polar Rock as an asset.
     - Files: `ConstructionValidator` and the placing checks, the landing code, `WorldCamera`, scenario 27, and a new pole scenario.
-    - Proof: the pole tests and the pole scenario.
-    - Perf: the view at the pan's stop.
+    - Proof: the pole tests and the pole scenario. Perf: the view at the pan's stop.
     - **Kevin sees:** the rock, and "the ground is unbuildable" at 49 km.
-    - Needs: 12.
-14. **Put it right and merge.** One person.
+17. **Put it right and merge.** One person.
     - Files: whatever the full run turns up; the scenarios' and `scripts/perf.mjs`'s recorded places, taken again because the world has changed; the table in section 9.4.
-    - Proof: every suite, the "anywhere" test, and the full set of scenarios. Where a scenario judges looks, it asks whether they are worse than main's.
-    - Perf: frame time in the game's views, Quick Start loading, routes, and memory. No slower than main, or fixed before merging.
+    - Proof: every suite, the "anywhere" test, and the full set of scenarios. Where a scenario judges looks, it asks whether they are worse than main's. Perf: every line of the budget, or it isn't merged.
     - **Kevin sees:** the finished game, and says merge.
-    - Needs: 13.
 
-### 13.6 What doesn't work, and when
+**The branch's stop rule.** Work stops and Kevin is told when any of these happens:
 
-| Where | When | What doesn't work |
-|---|---|---|
-| Main | Steps 1 to 11 | Nothing. The new code sits beside the old, with its tests |
-| `round-planet` | The first part of step 12 | The game doesn't build. The library tests come back from the bottom up |
-| `round-planet` | From the end of step 12 to step 14 | The game runs. Some suites and scenarios fail, and until step 13 the poles have no rules |
+- Every file has been through one pass of compile fixes, and the game still doesn't build, load Quick Start, and let a colonist walk.
+- A suite can only pass if the design in this document changes.
+- The budget is missed, and one round of tuning doesn't mend it.
 
-If a stop rule fires, main still has a working game. The unused code goes, unless the answer Kevin picks still needs it.
+**Its limit** is steps 15 to 17 and nothing else, and two rounds of fixes after Kevin first sees it run. What is still wrong then is listed, and he picks: merge, go on, or drop it.
 
-Perf checks follow the rules in [Testing](../testing/README.md). The bar for merging is step 14's.
+### 13.7 What doesn't work, and when
+
+- **Main** works throughout. The new code sits beside the old, with its tests.
+- **`round-planet`** doesn't build in the first part of step 15. After that the game runs, but some suites and scenarios fail until step 17, and the poles have no rules until step 16.
+
+If a stop rule fires, main still has a working game. The unused code goes, unless the answer Kevin picks still needs it. Perf checks follow the rules in [Testing](../testing/README.md).
 
 ## 14. Open questions
 
 **For Kevin**
 
-1. Approving this document. No code is written until he does.
+1. Approving this document, with its budget (section 13.1). No code is written until he does.
 2. When a pole is open sea, nobody can walk there, so the player never sees that rock (section 8.2). Is that fine?
-3. The rock's look: about 2 m across and plain grey.
+3. The rock's look. He asked for something "maybe slightly funny", and then just "rock." We read that as a plain grey rock about 2 m across. Is that it?
 
 A stop rule that fires, or a look that may be worse, goes to him too.
 
 **For the build to answer**
 
-1. How long a chunk of the new ground takes to make and to draw. Step 3.
-2. Whether nav and sight on places are fast enough, chunk by chunk. Steps 4 and 11.
-3. That cutting lines at rounded crossings still always ends, on places. Step 4.
-4. How to join rivers, ponds, and sea into one outline that every chunk rounds the same way. The proof used one shared local frame, which a whole planet doesn't have. Step 7.
-5. Whether touching walls are joined before rounding, or the seam is filled, for sight. Steps 9 and 11.
-6. How far one structure may stretch. Before step 9.
-7. How two structures' frames become one without leaving gaps, when one is turned a hair from the other. Step 9.
+- That cutting lines at rounded crossings always ends, on places. Step 3.
+- How all water becomes one outline that every chunk rounds the same way. Step 4.
+- What the new ground costs to make and to draw. Step 5.
+- Whether nav and sight on places are fast enough. Steps 6 and 14.
+- How two structures join without a gap, and how far one may stretch. Step 7.
 
 ## 15. Historical addendum
 
@@ -584,11 +603,10 @@ The earlier version of this document is in this file's history. The development 
 Those with a quote are in his words. The rest are short forms of what he said or agreed to.
 
 - **1.** "We need to handle a building or a player controlled entity on the other side of the world. So we need a system that scales globally with no precision drop." Where gameplay happens, the chunk is made, loaded, and simulated.
-- **4.** Two far colonies are both fully alive at once.
+- **4** and **8.** Two far colonies are both fully alive at once. Ruling 1's last sentence keeps far ground alive.
 - **5.** One continuous world that a colonist could cross on foot.
 - **6.** Walking east brings you back from the west: "Yes, from the start".
 - **7.** The same valley whichever landing reaches it: "Yes, the planet decides".
-- **8.** What keeps far ground alive is ruling 1's last sentence.
 - **10.** "But the goal is to eventually have poles covered".
 - **26.** "Memory management and paging to disk can come later." No limit on far places.
 - **30.** Sight takes the outlines of placed things from nav, exactly as nav has them.
@@ -602,28 +620,13 @@ Those with a quote are in his words. The rest are short forms of what he said or
 
 Number 11 was a question of his, not a ruling: "so this plan has no skew. a 100x100 box will render the exact same pixels everywhere, even up close to the poles?" The answer now is that the box keeps its size and shape everywhere, and near a pole it turns on the screen as the view does (section 7.1).
 
-Ruling 28, "Keep 45 for now", ends with the map (section 13, step 12). Rulings 9, 14, 27, 29, and 43 were about the old layout. Ruling 42's north always up stays; its slowed turn near the pole doesn't. Build choices 19, 21, 34, 36, 39, and 40 still hold, in sections 5.1, 8.1, 9, and 10.4.
+Ruling 28, "Keep 45 for now", ends with the map (section 13, step 15). Rulings 9, 14, 27, 29, and 43 were about the old layout. Ruling 42's north always up stays; its slowed turn near the pole doesn't. Build choices 19, 21, 34, 36, 39, and 40 still hold, in sections 5.1, 8.1, 9, and 10.4.
 
 ### 15.2 Old section numbers
 
-| Old | Now |
-|---|---|
-| 1 | 1; its rule 11, square chunks, is replaced by 2.2 |
-| 2, 2.1 to 2.4 | Nothing. The built map goes in section 13, step 12 |
-| 2.5 | 2.2 |
-| 2.6 | 5 |
-| 2.7, 2.8 | 2.4 |
-| 3, 3.1 | 3, 3.2 |
-| 4 | 4 |
-| 5 | 5.1 |
-| 6, 6.1, 6.2 | 6 |
-| 7, 7.1 | 7 |
-| 8 | 8.1 |
-| 9 | 9 |
-| 9.1 | 10.1 |
-| 10 | 10.4, and 12 for the tests |
-| 11 | 10.2, 10.3 |
-| 12 | 11 |
-| 13 | Nothing. Its steps 1 to 18 are built, and 19 is replaced by section 13 |
-| 13.1 | 6 |
-| Decisions | 15.1 |
+Old number first, then where it is now.
+
+- 1 is 1, but its rule 11, square chunks, is replaced by 2.2. 2.5 is 2.2, 2.6 is 5, and 2.7 and 2.8 are 2.4.
+- 3 and 3.1 are 3 and 3.2. 4 is 4. 5 is 5.1. 6 to 6.2 and 13.1 are 6. 7 and 7.1 are 7. 8 is 8.1. 9 is 9.
+- 9.1 is 10.1. 10 is 10.4, and 12 for the tests. 11 is 10.2 and 10.3. 12 is 11. Decisions is 15.1.
+- 2 and 2.1 to 2.4 are gone, and the built map goes in section 13, step 15. The old 13 is gone too: its steps 1 to 18 are built, and 19 is replaced by section 13.
