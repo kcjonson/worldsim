@@ -340,7 +340,7 @@ TEST(FigureSlices, APlacePastASlicesVerticesIsMoreThanOneSlice) {
 		}
 	}
 	const std::vector<SlicePiece> pieces = {{.proxies = {{.point = {0.0F, 0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = work.indices.size()}};
-	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, oneStripSeat(), loadHumanFigure().view, 50);
+	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, oneStripSeat(), gameProjection(loadHumanFigure().view), 50);
 	ASSERT_EQ(sliced.slices.size(), 7U) << "sixteen triangles a slice, 48 vertices";
 	size_t triangles = 0;
 	for (const FigureSlice& slice : sliced.slices) {
@@ -372,7 +372,7 @@ TEST(FigureSlices, APieceThatPaintsNowhereRaisesNothing) {
 		{.proxies = {{.point = {0.0F, 0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = 3, .firstHull = 0, .hullCount = 1},
 		{.proxies = {{.point = {0.0F, -0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 3, .indexCount = 3},
 	};
-	const SlicedFigure sliced = sliceFigure(work, hulls, pieces, oneStripSeat(), loadHumanFigure().view);
+	const SlicedFigure sliced = sliceFigure(work, hulls, pieces, oneStripSeat(), gameProjection(loadHumanFigure().view));
 	ASSERT_EQ(sliced.slices.size(), 1U);
 	EXPECT_TRUE(sliced.slices.front().before) << "the piece behind the strip is drawn before it";
 	EXPECT_EQ(sliced.slices.front().indexCount, 3U);
@@ -392,7 +392,7 @@ TEST(FigureSlices, TheSideOfACutPaintedLaterOverlapsTheOther) {
 		}
 	}
 	const std::vector<SlicePiece> pieces = {{.proxies = {{.point = {0.0F, -0.1F, 0.2F}, .radius = 0.1F}}, .firstIndex = 0, .indexCount = work.indices.size()}};
-	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, seat, loadHumanFigure().view);
+	const SlicedFigure			  sliced = sliceFigure(work, {}, pieces, seat, gameProjection(loadHumanFigure().view));
 	ASSERT_EQ(sliced.slices.size(), 2U) << "behind the strip where there is one";
 	const auto positionsOf = [&](const FigureSlice& slice) {
 		return std::span(sliced.work.positions).subspan(slice.firstVertex, slice.vertexCount);

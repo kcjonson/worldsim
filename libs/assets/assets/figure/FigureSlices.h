@@ -11,7 +11,7 @@
 #include "assets/ConvexFill.h"
 #include "assets/ItemView.h"
 #include "assets/PartsAsset.h"
-#include "assets/ViewConfig.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/FigureOrder.h"
 
 #include <glm/vec2.hpp>
@@ -95,7 +95,7 @@ namespace assets {
 	/// has a strip.
 	[[nodiscard]] SlicedFigure sliceFigure(
 		const TriangleWork& work, std::span<const std::vector<glm::vec2>> hulls, std::span<const SlicePiece> pieces, const FigureSeat& seat,
-		const ViewConfig& view, size_t mostSliceVertices = kMostSliceVertices
+		const ViewProjection& view, size_t mostSliceVertices = kMostSliceVertices
 	);
 
 	/// The outline of a sliced figure, cut so each slice has the lines that lie on its own hulls: `rings` is the union

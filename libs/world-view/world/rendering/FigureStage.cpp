@@ -7,6 +7,7 @@
 #include <assets/PartsAsset.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
+#include <assets/ViewProjection.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
@@ -235,6 +236,7 @@ namespace worldview {
 						  .posture = picks.posture.empty() || clip.lying ? nullptr : figure.posture(picks.posture),
 						  .phaseStep = holdsOnePose(clip) ? uint16_t{0} : figureStep(phase, figurePhaseSteps(density)),
 						  .turnStep = figureStep(picks.turnRadians / kFullTurn, figureTurnSteps(density)),
+						  .viewpoint = picks.viewpoint,
 						  .level = level,
 				  },
 				  .item = stageItem(clip),
@@ -245,6 +247,9 @@ namespace worldview {
 		FigureKey&	key = staging.key;
 		const float turn = figureTurn(key);
 		if (staging.item->use == StageItem::Use::Carried) {
+			if (!staging.drawsItem()) {
+				return staging;
+			}
 			const assets::FigureCarried box = crateBox(cratedItem(staging.item->def->defName));
 			staging.itemTurnQuanta = assets::turnQuantaFromRadians(turn);
 			key.carriedHalfWidthMillimeters = std::max(1, keyMillimeters(box.halfWidth));
@@ -267,6 +272,9 @@ namespace worldview {
 		key.turnStep = 0;
 		key.restTurnRadians = itemTurn + facing;
 		key.restTopMillimeters = keyMillimeters(*use.restTopMeters);
+		if (!staging.drawsItem()) {
+			return staging;
+		}
 		key.seat = staging.item->def;
 		key.seatTurnQuanta = staging.itemTurnQuanta;
 		key.seatAcrossMillimeters = keyMillimeters(staging.itemFromFigure.x);
@@ -302,13 +310,16 @@ namespace worldview {
 		const float			   turn = figureTurn(key);
 		const float			   density = key.figure->detailLevels[key.level];
 		StagedFigure		   staged{.pose = figurePose(key, look)};
+		glm::vec2			   fromStage{0.0F}; // his origin over the ground
 		if (key.clip->lying) {
 			// The mesh is about his head: his hips are in the middle, as they stay where he stood when he lies down.
 			const float toHips = look.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.body.boneLengths[assets::SkeletonDef::kNeckBone];
-			staged.figureOrigin = -turned({0.0F, toHips}, turn);
-		} else if (staging.item.has_value() && staging.item->use == StageItem::Use::Surface) {
-			staged.figureOrigin = -staging.itemFromFigure / 2.0F;
+			fromStage = -turned({0.0F, toHips}, turn);
+		} else if (staging.drawsItem() && staging.item->use == StageItem::Use::Surface) {
+			fromStage = -staging.itemFromFigure / 2.0F;
 		}
+		staged.figureOrigin =
+			assets::projectToView({fromStage, 0.0F}, assets::viewProjection(key.viewpoint, assets::GameViewConfig::Get().config()));
 		const assets::FigureMesh mesh = buildFigureMesh(key, look);
 		staged.vertices = mesh.mesh.vertices.size();
 		staged.triangles = mesh.mesh.getTriangleCount();
@@ -325,7 +336,7 @@ namespace worldview {
 			 return strip < view.strips.size() ? runOf(view.mesh, view.strips[strip].firstIndex, view.strips[strip].indexCount, 0, origin + position)
 											   : cedar::TessellatedMesh{};
 		};
-		if (!staging.item.has_value()) {
+		if (!staging.drawsItem()) {
 			staged.pieces.push_back(runOf(mesh.mesh, 0, mesh.mesh.indices.size(), 0, origin));
 		} else if (staging.item->use == StageItem::Use::Carried) {
 			// Under the thing, the thing, over it.
@@ -395,11 +406,18 @@ namespace worldview {
 		return counts;
 	}
 
-	StageBox stageBox(const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, int turns) {
+	StageBox stageBox(
+		const assets::AssetDefinition& def,
+		const std::string&			   clip,
+		const std::string&			   posture,
+		assets::Viewpoint			   viewpoint,
+		int							   turns
+	) {
 		const assets::FigureDef& figure = *def.figure;
 		FigurePicks				 picks = openingPicks(figure);
 		picks.clip = clip;
 		picks.posture = posture;
+		picks.viewpoint = viewpoint;
 		picks.body = largestBody(figure);
 		picks.level = assets::referenceDetailLevel(figure.detailLevels);
 		const assets::FigureLook look = personLook(def, &picks.body, nullptr);

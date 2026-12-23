@@ -338,7 +338,7 @@ namespace assets {
 			// The top: drawn over the footprint's bounding box, turned with the placement and the item, lifted, and clipped
 			// to the lifted footprint, as a side's art is clipped to its face.
 			const std::vector<glm::vec2> footprint = turnedFootprint(parts, placementIndex, turnRadians);
-			const glm::vec2				 lift = projectToView({0.0F, 0.0F, part.topMeters}, config);
+			const glm::vec2				 lift = projectToView({0.0F, 0.0F, part.topMeters}, gameProjection(config));
 			std::vector<glm::vec2>		 top;
 			for (const glm::vec2& point : footprint) {
 				top.push_back(point + lift);
@@ -366,7 +366,7 @@ namespace assets {
 			}
 			std::vector<glm::vec2> projected;
 			for (const glm::vec2& point : footprint) {
-				projected.push_back(projectToView({point, part.bottomMeters}, config));
+				projected.push_back(projectToView({point, part.bottomMeters}, gameProjection(config)));
 				projected.push_back(point + lift);
 			}
 			appendClosedStroke(convexHull(std::move(projected)), config.outlineColor, config.lineWidthMeters(config.outlineWidthMeters, pixelsPerMeter), out);
@@ -583,8 +583,8 @@ namespace assets {
 			std::vector<glm::vec2> lifted;
 			lifted.reserve(ring.size() * 2);
 			for (const glm::vec2& point : ring) {
-				lifted.push_back(projectToView({point, part.bottomMeters}, config));
-				lifted.push_back(projectToView({point, part.topMeters}, config));
+				lifted.push_back(projectToView({point, part.bottomMeters}, gameProjection(config)));
+				lifted.push_back(projectToView({point, part.topMeters}, gameProjection(config)));
 			}
 			return convexHull(std::move(lifted));
 		}
@@ -637,7 +637,7 @@ namespace assets {
 				const glm::vec2 left = end;
 				const glm::vec2 right = start;
 				const glm::vec2 unit = (right - left) / length;
-				const glm::vec2 leftTop = projectToView({left, part.topMeters}, config);
+				const glm::vec2 leftTop = projectToView({left, part.topMeters}, gameProjection(config));
 				VisibleFace		face;
 				face.placement = placementIndex;
 				face.face = index;
@@ -890,8 +890,8 @@ namespace assets {
 			const PartDefinition&  part = parts.parts[parts.placements[placement].part];
 			std::vector<geometry::Vec2i64> lifted;
 			for (const glm::vec2& point : footprint) {
-				lifted.push_back(geometry::quantize(projectToView({point, part.bottomMeters}, config)));
-				lifted.push_back(geometry::quantize(projectToView({point, part.topMeters}, config)));
+				lifted.push_back(geometry::quantize(projectToView({point, part.bottomMeters}, gameProjection(config))));
+				lifted.push_back(geometry::quantize(projectToView({point, part.topMeters}, gameProjection(config))));
 			}
 			shapes.push_back(geometry::dilateConvex(geometry::convexHull(std::move(lifted)), pad));
 		}
