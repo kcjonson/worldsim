@@ -6,12 +6,16 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/Ownership.h>
 #include <ecs/PlacedItemIndex.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Thoughts.h>
@@ -157,16 +161,18 @@ namespace queries {
 		[[nodiscard]] int tellingness(PassOverReason reason) {
 			switch (reason) {
 				case PassOverReason::Claimed:
-					return 6;
+					return 7;
 				case PassOverReason::Regrowing:
-					return 5;
+					return 6;
 				case PassOverReason::Exhausted:
-					return 4;
+					return 5;
 				case PassOverReason::Packaged:
-					return 3;
+					return 4;
 				case PassOverReason::Verdict:
-					return 2;
+					return 3;
 				case PassOverReason::Unreachable:
+					return 2;
+				case PassOverReason::Owned:
 					return 1;
 				case PassOverReason::None:
 					break;
@@ -702,9 +708,13 @@ namespace queries {
 				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
 						   weight != 0.0F) {
 					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
-					// does a fact nothing answers. `marked` reaches only the definitions the colony has marks on (boundOf).
+					// does a fact nothing answers. `marked` reaches only the definitions the colony has marks on, and an owner only
+					// what can have one (boundOf).
 					const FactSpec& spec = kFactSpecs[row.fact];
-					(row.fact == fact::kMarked ? markedBound : itemBound) += std::max(weight * spec.low, weight * spec.high);
+					float& bound = row.fact == fact::kMarked ? markedBound
+								   : row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf ? ownedBound
+																								  : itemBound;
+					bound += std::max(weight * spec.low, weight * spec.high);
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
@@ -738,7 +748,10 @@ namespace queries {
 			if (!request.toolType.empty()) {
 				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
 			}
-			// A mark placed or taken off moves what `marked` reads.
+			// A thing given or taken back moves what the owner facts read, and a mark placed or taken off what `marked` does.
+			const bool readsOwner =
+				std::ranges::any_of(rows, [](const FactRowPlan& row) { return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf; });
+			stamp = combined(stamp, readsOwner && world.world != nullptr ? world.world->revisionOf<ecs::Owner>() : 0U);
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
 		}
 
@@ -767,7 +780,7 @@ namespace queries {
 			if (factIndex == fact::kColonyStock) {
 				float stock = 0.0F;
 				for (const KnownStorageContainer& container : world.storageContainers) {
-					stock += container.item == subject ? static_cast<float>(container.quantity) : 0.0F;
+					stock += container.item == subject && container.owner == ecs::kInvalidEntity ? static_cast<float>(container.quantity) : 0.0F;
 				}
 				return stock;
 			}
@@ -980,6 +993,10 @@ namespace queries {
 						   ? 1.0F
 						   : 0.0F;
 			}
+			if (factIndex == fact::kHasOwner || factIndex == fact::kOwnedBySelf) {
+				const ecs::EntityID owner = ownerOf(candidate);
+				return owner != ecs::kInvalidEntity && (factIndex == fact::kHasOwner || owner == request.creature) ? 1.0F : 0.0F;
+			}
 			if (factIndex == fact::kMoodSource) {
 				return moodSource(candidate);
 			}
@@ -1007,6 +1024,44 @@ namespace queries {
 				return holds ? 1.0F : 0.0F;
 			}
 			return 0.0F;
+		}
+
+		[[nodiscard]] bool canHaveOwner(uint32_t definition) const {
+			return ecs::canHaveOwner(evaluator.registry.getDefinitionById(definition));
+		}
+
+		[[nodiscard]] ecs::ItemsClaimed claimedByOthers() const { return {.index = world.claims, .self = request.claims.self}; }
+
+		/// The pile a remembered carryable thing is, as the creature may take it: his own before a shared one, then one another
+		/// has claimed by its id, or somebody else's when nothing there is his to take. kInvalidEntity when none stands there.
+		[[nodiscard]] ecs::EntityID pileOf(const QueryCandidate& candidate) const {
+			if (candidate.kind() != CandidateKind::Thing || world.piles == nullptr || world.world == nullptr) {
+				return ecs::kInvalidEntity;
+			}
+			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
+			for (const ecs::ItemsClaimed& claimed : {claimedByOthers(), ecs::ItemsClaimed{}}) {
+				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker, claimed);
+				if (pile != ecs::kInvalidEntity) {
+					return pile;
+				}
+			}
+			return world.piles->any(*world.world, candidate.item, candidate.position);
+		}
+
+		/// Whose the item at a pile or in a storage container's row is, or a placed thing; kInvalidEntity when it is shared.
+		[[nodiscard]] ecs::EntityID ownerOf(const QueryCandidate& candidate) const {
+			if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
+				return container->owner;
+			}
+			if (candidate.kind() != CandidateKind::Thing || world.world == nullptr || !canHaveOwner(candidate.defNameId)) {
+				return ecs::kInvalidEntity;
+			}
+			if (isPile(candidate)) {
+				const ecs::EntityID pile = pileOf(candidate);
+				return pile != ecs::kInvalidEntity ? ecs::ownerOf(*world.world, pile) : ecs::kInvalidEntity;
+			}
+			const ecs::PlacedItemIndex::Entry* placed = world.placedItems != nullptr ? world.placedItems->installedAt(candidate.position) : nullptr;
+			return placed != nullptr ? ecs::ownerOf(*world.world, placed->entity) : ecs::kInvalidEntity;
 		}
 
 		/// A human candidate's mood over its 100 points; none for any other candidate, or one with no mood.
@@ -1047,7 +1102,8 @@ namespace queries {
 				return nullptr;
 			}
 			const auto isOf = [&candidate](const KnownStorageContainer& container) {
-				return container.storageContainer == candidate.entity() && container.item == candidate.item;
+				return container.storageContainer == candidate.entity() && container.item == candidate.item &&
+					   container.uniqueItem == candidate.uniqueItem;
 			};
 			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
@@ -1141,15 +1197,35 @@ namespace queries {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
 				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
 																	 : ecs::ClaimTarget::entity(candidate.entity());
-				std::optional<uint32_t> live;
+				std::optional<uint32_t>			live;
+				std::optional<ecs::ClaimHolder> byId;		 // of a shared item there, claimed as itself
+				uint32_t						claimedById = 0; // units
 				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
 					live = container->quantity;
-				} else if (candidate.kind() == CandidateKind::Thing && world.piles != nullptr && world.world != nullptr) {
-					const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position);
-					if (pile != ecs::kInvalidEntity) {
-						live = world.world->getComponent<ecs::ResourceStack>(pile)->quantity;
-						liveCountRead = true;
+					if (candidate.uniqueItem == ecs::kInvalidEntity) {
+						claimedById = unitsClaimedById(candidate, byId);
 					}
+				} else if (const ecs::EntityID pile = pileOf(candidate); pile != ecs::kInvalidEntity) {
+					const auto* stack = world.world->getComponent<ecs::ResourceStack>(pile);
+					liveCountRead = true;
+					candidate.uniqueItem = ecs::ownerOf(*world.world, pile) != ecs::kInvalidEntity ? stack->uniqueItem : ecs::kInvalidEntity;
+					byId = claimedByOthers().holderOf(stack->uniqueItem);
+					live = stack->quantity;
+					claimedById = byId.has_value() ? stack->quantity : 0U;
+				}
+				if (candidate.uniqueItem != ecs::kInvalidEntity) {
+					return readOwned(candidate, holder);
+				}
+				if (byId.has_value() && *live > 0 && claimedById >= *live) {
+					candidate.held = 1.0F;
+					if (reading.kinds != 0) {
+						holder = byId;
+						return PassOverReason::Claimed;
+					}
+					return PassOverReason::None;
+				}
+				if (live.has_value()) {
+					*live -= claimedById;
 				}
 				ecs::ClaimIndex::SourceShare taken;
 				uint32_t					 claimed = 0;
@@ -1200,6 +1276,44 @@ namespace queries {
 			}
 			candidate.held = anyHolder.has_value() ? 1.0F : 0.0F;
 			return PassOverReason::None;
+		}
+
+		/// How many shared units of a storage container's row are claimed by their ids, and by whom.
+		[[nodiscard]] uint32_t unitsClaimedById(const QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
+			const assets::AssetDefinition* definition = evaluator.registry.getDefinitionById(candidate.item);
+			const auto* store = world.world != nullptr && world.claims != nullptr && definition != nullptr && definition->isUniqueItem()
+									? world.world->getComponent<ecs::Inventory>(candidate.entity())
+									: nullptr;
+			uint32_t	units = 0;
+			if (store == nullptr) {
+				return units;
+			}
+			for (const ecs::ItemStack& stack : store->items) {
+				if (stack.defName != definition->defName || !ecs::mayTake(*world.world, ecs::kInvalidEntity, stack.uniqueItem)) {
+					continue;
+				}
+				if (const std::optional<ecs::ClaimHolder> found = claimedByOthers().holderOf(stack.uniqueItem)) {
+					holder = found;
+					++units;
+				}
+			}
+			return units;
+		}
+
+		/// An item somebody owns is only its owner's to take, whole and by its id, so its claim is on the item and not on a
+		/// share of what the pile or the storage container holds.
+		[[nodiscard]] PassOverReason readOwned(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
+			candidate.claimKind = assets::ClaimKind::Use;
+			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
+			candidate.wanted = 1;
+			candidate.left = 1;
+			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
+			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
+				return PassOverReason::Owned;
+			}
+			holder = world.claims != nullptr ? world.claims->useHolder(*candidate.claimTarget, request.claims.self) : std::nullopt;
+			candidate.held = holder.has_value() ? 1.0F : 0.0F;
+			return holder.has_value() && request.claims.kinds != 0 ? PassOverReason::Claimed : PassOverReason::None;
 		}
 
 		[[nodiscard]] const SourcePlan& sourceOf(const QueryCandidate& candidate) const {
@@ -2044,6 +2158,7 @@ namespace queries {
 			);
 			candidate.item = container.item;
 			candidate.defNameId = container.item;
+			candidate.uniqueItem = container.uniqueItem;
 			consideredStorage = &container;
 			considerDefined(candidate, fallbackPhase);
 			consideredStorage = nullptr;
@@ -2095,10 +2210,11 @@ namespace queries {
 		}
 
 		/// The best a remembered thing of `definition` could add apart from distance: `marked` only while some thing of it is
-		/// marked, so a query weighing marks searches no farther for a definition with none.
+		/// marked, so a query weighing marks searches no farther for a definition with none, and an owner only for what can
+		/// have one.
 		[[nodiscard]] float boundOf(uint32_t definition) const {
 			const bool marked = markedBound != 0.0F && world.marks != nullptr && world.marks->markedOf(definition) > 0;
-			return itemBound + (marked ? markedBound : 0.0F);
+			return itemBound + (marked ? markedBound : 0.0F) + (ownedBound != 0.0F && canHaveOwner(definition) ? ownedBound : 0.0F);
 		}
 
 		/// The best `trip_seconds` could score a thing of the seed's definition, as its bound and what a metre adds to it. A
@@ -2282,8 +2398,7 @@ namespace queries {
 				return false;
 			}
 			std::optional<ecs::ClaimHolder> unused;
-			(void)readClaims(candidate, unused);
-			return !excludedBy(candidate, true);
+			return readClaims(candidate, unused) != PassOverReason::Owned && !excludedBy(candidate, true);
 		}
 
 		uint32_t countPhase(bool fallbackPhase) {
@@ -2416,6 +2531,7 @@ namespace queries {
 		float						  tripWeight = 0.0F;
 		float						  itemBound = 0.0F;
 		float						  markedBound = 0.0F;
+		float						  ownedBound = 0.0F;
 		uint64_t					  requestStamp = 0;
 		std::size_t					  capacity = 1;
 		bool						  itemPreferRows = false;

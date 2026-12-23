@@ -736,7 +736,7 @@ private:
 	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
-	/// its goods, a need's or an order's chain what it took, and he his own food and tools. True when he set any down: they
+	/// its goods, a need's or an order's chain what it took, and he his food, his tools, and anything he owns. True when he set any down: they
 	/// land at the end of the update, so a decision in this one would take them for goods still wanted.
 	bool setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position);
 
@@ -756,14 +756,20 @@ private:
 	/// `trace` offers him carrying `item` in somewhere he can now.
 	[[nodiscard]] bool isCarriedIn(const struct DecisionTrace& trace, uint32_t item) const;
 
-	/// What he holds of `item` beyond what his claims carry, and beyond what a need's or an order's chain took.
+	/// The shared units of `item` he holds beyond what his claims carry, and beyond what a need's or an order's chain took.
+	/// What somebody owns, he or another, is never counted.
 	[[nodiscard]] uint32_t heldBeyondClaims(const struct Task& task, const struct Inventory& inventory, uint32_t item) const;
 
-	/// Take `quantity` of `item` off him, into storage within reach or onto the ground where he stands (storeOrDrop), and
-	/// log it with `why`. True when he had any.
+	/// Take `quantity` shared units of `item` off him, into storage within reach or onto the ground where he stands
+	/// (storeOrDrop), and log it with `why`. True when he had any.
 	bool putAway(
 		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
 	);
+
+	/// A thing he holds that was given to somebody else goes to the ground where he stands once he is awake and between
+	/// actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
+	/// it, and so does the haul when it was the last of them.
+	void setDownOthersThings(EntityID entity, struct Task& task, struct Inventory& inventory);
 
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
@@ -1463,7 +1469,8 @@ private:
 	/// The storage containers the colony knows, and what they were listed from: listed again only when one of these has
 	/// moved. A storage container written in place (storageChanged), a storage container's components added or removed,
 	/// its room to stand worked out again, an asset reload, any memory of a storage container gained or lost
-	/// (Memory::storageChanges), or a Memory or a colony membership added or removed. Each is one compare, so a read with
+	/// (Memory::storageChanges), a Memory or a colony membership added or removed, or a thing given to somebody or shared
+	/// again. Each is one compare, so a read with
 	/// nothing changed costs no walk.
 	struct StorageContainerListInputs {
 		uint64_t storage = 0;
@@ -1475,6 +1482,7 @@ private:
 		uint64_t memoriesOfStorageContainers = 0;
 		uint64_t memories = 0;
 		uint64_t members = 0;
+		uint64_t owners = 0;
 	};
 	/// Records the inputs as they stand now in knownStorageContainersFrom; true when the list was built from these same
 	/// ones.
@@ -1484,7 +1492,7 @@ private:
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
 	/// knownStorageContainers with each one's quantity above the minimum its own rules set for the item, those with none
-	/// above it left out (storageContainersFor); listed again whenever knownStorageContainers is.
+	/// above it and somebody's own left out (storageContainersFor); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;

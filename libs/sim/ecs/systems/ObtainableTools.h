@@ -37,10 +37,10 @@ namespace ecs {
 			  registry(assetRegistry) {}
 
 		/// Whether `colonist`, a member of the colony whose memory this is, holds a tool of `toolType`, in a hand, on the belt,
-		/// or in the pack, or could get one: lying loose where he himself remembers it, or in a storage container the colony
-		/// knows, set up and with room to stand at it, whatever minimum it keeps. One another colonist holds is that
-		/// colonist's, unless he only carries it as goods; one of two hands counts only for whoever holds it. Always so for no
-		/// tool; never for one with no inventory.
+		/// or in the pack, or could get one: a shared one lying loose where he himself remembers it, or in a storage container
+		/// the colony knows, set up and with room to stand at it, whatever minimum it keeps. One another colonist holds is that
+		/// colonist's, unless he only carries it as goods, and one that belongs to somebody is fetched by nobody; one of two
+		/// hands counts only for whoever holds it. Always so for no tool; never for one with no inventory.
 		///
 		/// Left out, as they change from one decision to the next: whether another is on his way to it, whether he has a hand,
 		/// belt slot, or pack slot for it, how far off it is, and whether he has a way to it.
@@ -76,6 +76,8 @@ namespace ecs {
 		/// Null for a type the colony has none of but what may lie loose.
 		[[nodiscard]] const Kind* kindOf(const std::string& toolType);
 		void					  gather();
+		/// Whether `memory` has a loose `item` that is shared, or has gone and nobody has seen that yet.
+		[[nodiscard]] bool knowsLoose(uint32_t item, const Memory& memory);
 
 		World&						 world;
 		const assets::AssetRegistry& registry;

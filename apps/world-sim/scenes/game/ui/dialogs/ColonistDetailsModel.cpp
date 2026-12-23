@@ -2,10 +2,12 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/figure/FigureDef.h>
 #include <cassert>
 #include <format>
 #include <ecs/components/Appearance.h>
@@ -19,13 +21,13 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
-#include <ecs/components/Worn.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <ecs/InventoryMass.h>
+#include <ecs/Wearing.h>
 
 #include <algorithm>
 #include <bit>
@@ -106,19 +108,24 @@ namespace world_sim {
 		extractMemoryData(world, colonistId);
 		const bool tasksChanged = extractTasksData(world, colonistId, deltaTime, colonistChanged);
 
-		// Gear signature: hands, belt, and pack contents. Catches quantity-only
+		// Gear signature: hands, belt, clothes, and pack contents. Catches quantity-only
 		// changes (a growing armful) that a stack-count diff would miss.
 		std::string gearSig;
-		auto		appendSlot = [&gearSig](const std::optional<GearItem>& item) {
-			   gearSig += item.has_value() ? item->name + ":" + std::to_string(item->quantity) : "-";
-			   gearSig += "|";
+		auto		appendName = [&gearSig](const ItemName& name) { gearSig += name.kind + name.owner + "|"; };
+		auto		appendSlot = [&](const std::optional<GearItem>& item) {
+			   appendName(item.has_value() ? item->name : ItemName{});
+			   gearSig += std::to_string(item.has_value() ? item->quantity : 0U) + "|";
 		};
 		appendSlot(gearData.leftHand);
 		appendSlot(gearData.rightHand);
 		appendSlot(gearData.belt[0]);
 		appendSlot(gearData.belt[1]);
-		for (const auto& item : gearData.items) {
-			gearSig += item.name + ":" + std::to_string(item.quantity) + "|";
+		for (const ItemName& garment : gearData.worn) {
+			appendName(garment);
+		}
+		appendName(gearData.back.value_or(ItemName{}));
+		for (const GearItem& item : gearData.items) {
+			appendSlot(item);
 		}
 
 		// Detect what changed
@@ -320,42 +327,43 @@ namespace world_sim {
 	bool ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto& registry = assets::AssetRegistry::Get();
 		// Compared where they are: the dialog refreshes every frame, whatever tab it shows.
-		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn), .back = std::move(gearData.back)};
+		gearData = GearData{.person = std::move(gearData.person)};
 		GearPerson&				 person = gearData.person;
 		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
-		const auto*				 worn = world.getComponent<ecs::Worn>(colonistId);
+		const auto*				 inventory = world.getComponent<ecs::Inventory>(colonistId);
 		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
 		bool					 personChanged = person.defName != defName;
 		if (personChanged) {
 			person.defName = defName;
 		}
 		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
-		if (copyIfChanged(person.worn, worn)) {
+		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsExactly(*inventory, wornIds))) {
 			personChanged = true;
-			gearData.worn.clear();
-			gearData.back.reset();
-			if (worn != nullptr) {
-				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
-					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
-					const bool					   isPack = def != nullptr && def->garment != nullptr && !def->garment->packs.empty();
-					if (isPack && !gearData.back.has_value()) {
-						gearData.back = registry.labelOf(garment.defName);
-					} else {
-						gearData.worn.push_back(registry.labelOf(garment.defName));
-					}
-				}
+			person.worn.reset();
+			if (inventory != nullptr) {
+				wornIds = ecs::wornItems(*inventory);
+				person.worn = ecs::wornLooks(world, *inventory);
 			}
 		}
 
-		const auto* inventory = world.getComponent<ecs::Inventory>(colonistId);
 		if (inventory == nullptr) {
 			return personChanged;
 		}
 
+		for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
+			const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
+			const bool					   onBack = def != nullptr && def->garment != nullptr &&
+								std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();
+			if (onBack && !gearData.back.has_value()) {
+				gearData.back = itemName(world, registry, garment);
+			} else {
+				gearData.worn.push_back(itemName(world, registry, garment));
+			}
+		}
+
 		auto		toItem = [&](const ecs::ItemStack& stack) {
-			   std::string name = registry.labelOf(stack.defName);
 			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
-			   return GearItem{std::move(name), stack.quantity, kg};
+			   return GearItem{itemName(world, registry, stack), stack.quantity, kg};
 		};
 
 		// Hands: a two-hand item mirrors identically across both hands; collapse the

@@ -88,10 +88,11 @@ A **claim** is a short-lived commitment by one task: "this task will take 14 woo
 "this task will deposit 14 wood into that storage container". It lives exactly as long as the task, or the part
 of the task that needs it.
 
-**Ownership** is a long-lived stored permission: a bed or room owner, a work order restricted to a
-named colonist. It filters what a colonist may target at all. Ownership's design stays in
-[Rooms](../design/game-systems/world/rooms.md) and is out of scope here; this spec only fixes the
-boundary and the query order (below).
+**Ownership** is a long-lived stored permission: whose coat, axe, or bed a thing is, a work order
+restricted to a named colonist. It filters what a colonist may target at all. What it means is in
+[Ownership](../design/game-systems/colonists/ownership.md), and how an item keeps its owner in
+[Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing); this
+spec only fixes the boundary and the query order (below).
 
 **Possession** means goods carried by a colonist: hands, belt, or pack. Nobody else can take them,
 so they need no claim on themselves; what they carry is a claim on where they are going (inbound,
@@ -122,8 +123,9 @@ A colonist deciding about a target applies, in order:
    priority in each storage container, should run reliably rather than wait for a colonist who personally saw the
    source storage container. The exception covers colony-placed storage only. Its cost is handled by the per-update
    memo under performance requirements.
-2. Permission: ownership filters (not this colonist's bed, a work order restricted to someone
-   else). Stored, long-lived, out of scope.
+2. Permission: `mayTake` (`libs/sim/ecs/Ownership.h`). An item somebody else owns is passed over, and
+   counts by name leave out every owned item. Bed owners and work orders restricted to someone are
+   planned.
 3. Claims: what is left after other tasks' claims.
 4. Scoring: (tier, score) arbitration.
 
@@ -219,6 +221,8 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 Built, each by a chain that runs:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
+- Use on one exact item, by its id, wherever it is. It claims no source quantity: counts and takes by name
+  leave out an item claimed this way.
 - Source quantity on loose piles and on storage containers drained by storage-to-storage pulls or by a craft's fetch.
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
@@ -346,6 +350,10 @@ decision, which is what knows whether anything takes them:
   from the belt, and never units the task's claims or its record carry, so the colonist's own tool
   stays with it.
 
+What is somebody's own is no cargo: a thing he or another colonist owns is never counted, noted, or set down here, nor is
+anything he wears ([Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing)). A thing
+with an id that is set down is the same thing where it lies.
+
 So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
 stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
 
@@ -370,9 +378,8 @@ part a root no longer wants is settled like any other. A carry-in chain, which o
 (`AIDecisionSystem::startChainOption`), and holds that amount from then on. A record kept across a
 need holds the cargo while the task it came from is cleared.
 
-A deposit never takes goods out of the world. What its target does not take goes back to the hands it
-left, then the pack, then any free hand, and what fits nowhere on the colonist goes through
-`storeOrDrop` where he stands.
+A deposit never takes goods out of the world. It takes from the colonist only what its target has room
+for, and the rest never leaves the hand or slot it is in.
 
 ---
 
@@ -1272,19 +1279,27 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   while the goal still stands. It reads "Blocked" while something still stands on it (the cascade gate), "Deconstructing"
   with its workers and how much is torn down ("Alice (25%)"), or "Ready to deconstruct" with the
   percent. A site demolished before any build work was done is removed at once and never shows one.
-- The panel lists only goals with something to do (`ColonyGoalWork::hasWork`): a storage umbrella or
-  stocking cut shows only while some colonist was offered work toward it or is working it, and a
-  stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
-  after "Working"), unless its storage container has nowhere to stand. A full storage container, a storage container that wants
-  an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
-  stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
+- The panel lists only goals with something to do: a storage umbrella or stocking cut shows while some
+  colonist was offered work toward it or is working it (`ColonyGoalWork::hasWork`), and a
+  storage container short of a minimum, net of what is on its way, shows whether or not anybody was, with what waits
+  (`refillWaits`, `WorkRowStats.h`). Each item it is short of is judged by itself, as the work table judges it
+  (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
+  were the only one, or "no known source" when no member knows of any. The umbrella speaks for goods in stock and for goods
+  nobody knows of, the cut for what is short beyond the stock, so a cut the stock would do for is no row unless somebody
+  who could have the tool was offered it. A cut nobody could have the tool for reads "Blocked: needs a tool", after "Working". An item somebody is
+  offered or at work on (`ColonyGoalWork::hasWorkOn`) doesn't wait. With work for the goal the row's status is that work's,
+  and with none the first item's reason; every other waiting item is in the detail with its own. One with nowhere to stand
+  has its umbrella's row alone, "Blocked: nowhere to stand". The waits are read once a pass, when there is a storage goal to
+  list, and the stock only once a container is short, or has a minimum for a category. A
+  full storage container short of nothing, a storage container with room for goods it has no minimum of that nobody was
+  offered, and a stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
   cut nobody could have the tool for, while its open Haul of the same item has more of it known, loose or stored, or
   all that is still needed is on its way (`haulServesInstead`).
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
   goal, and none held a Selected, Available, NoRoom (a free source exists, his own load is in the
-  way), or Regrowing (the wait is regrowth) one. It comes after "Blocked", "Waiting (no source found)",
-  and "Working", and before "Available" and "Unassigned". The other statuses are "Blocked" (with
-  landed/required materials for a craft), "Waiting (no source found)", "Needs materials", "Building",
+  way), or Regrowing (the wait is regrowth) one. It comes after "Blocked", "Waiting (no known source)",
+  "Working", and a storage container's waits, and before "Available" and "Unassigned". The other statuses are "Blocked" (with
+  landed/required materials for a craft), "Waiting (no known source)", "Needs materials", "Building",
   and "Ready to build" for a site, "Deconstructing" and "Ready to deconstruct" for a teardown, "Working", "Available" (detail "far"), and "Unassigned".
 - Per-colonist task list: the dossier's Known work tab shows the panel's rows for the goals that
   colonist works or its last decision offered work toward, measured from the colonist, refreshed on the
@@ -1300,7 +1315,7 @@ A colonist whose target a mood episode takes is shown nothing about it (the owne
 
 A count of available sources per root ("N available") was dropped: Memory stores no yields, and
 counting sources would walk every colonist's memory on each refresh. A "destination full" reason is not
-planned either; a full storage container leaves the panel.
+planned either; a full storage container leaves the panel, unless it is short of a minimum ("no room").
 
 ---
 
@@ -1420,8 +1435,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   had no use for, and what a marked cut gives with no taker, beside the thing cut. A resumed delivery its
   storage container wants less of sets the rest down; a tool an interruption drops from his hand is the cargo, and his own
   is not set down after it; a carry-in chain that ends holding a tool sets it down.
-- A deposit that takes fewer than were brought, at a storage container or a crafting station, gives the
-  rest back to the hands they left with the pack full, and no unit is lost.
+- A deposit that takes fewer than were brought, at a storage container or a crafting station, leaves the
+  rest in the hands they are in, and no unit is lost.
 - A tool carried for a root is never stowed on the belt by an interruption; making room to eat moves
   it to a free hand, and sets it down when none is; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
@@ -1492,7 +1507,7 @@ Done, each deleted in the same change that replaced it, per the no-legacy rule:
   chain table changes rows, not kinds.
 - Multi-colonist crafting UI and station policy beyond the claim and binding (WOR-383).
 - Door slot queues. Pathfinding owns them.
-- Ownership's own design. Only the query order above is fixed here.
+- Ownership's own design, in [Ownership](../design/game-systems/colonists/ownership.md). Only the query order above is fixed here.
 
 The need-option source selection bugs this spec once assumed fixed (WOR-605: the Hunger option picked
 the nearest harvestable of any kind; WOR-607: an unreachable nearest source gave NoSource instead of

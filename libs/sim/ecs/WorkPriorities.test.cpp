@@ -102,25 +102,25 @@ namespace ecs {
 		EXPECT_EQ(sharedWorkPriority(world, rows, kFellTrees), workPriorityAt(1)) << "what the colonists have";
 		const EntityID newcomer = colonist();
 		EXPECT_EQ(read(newcomer, kStock), kWorkForbidden);
-		EXPECT_EQ(read(newcomer, kFellTrees), workPriorityAt(1)) << "though only theirs were set there";
+		EXPECT_EQ(read(newcomer, kFellTrees), workPriorityOn()) << "only theirs were set there";
 	}
 
-	TEST_F(WorkPrioritiesTest, ANewcomerStartsFromWhatThoseLeftAgreeOn) {
+	TEST_F(WorkPrioritiesTest, ANewcomerStartsFromWhatEveryoneWasSetToWhoeverIsLeft) {
+		set(kEveryone, kStock, workPriorityAt(3));
 		set(ann, kSupply, kWorkForbidden);
-		const EntityID cid = colonist();
-		EXPECT_EQ(read(cid, kSupply), workPriorityOn()) << "Ann and Bob differ";
-
+		set(ann, kStock, workPriorityAt(8));
 		world.destroyEntity(bob);
-		world.destroyEntity(cid);
-		const EntityID dee = colonist();
-		EXPECT_EQ(read(dee, kWorkbenches), kWorkForbidden);
-		EXPECT_EQ(read(dee, kStock), workPriorityOn());
-		EXPECT_EQ(sharedWorkPriority(world, rows, kSupply), kWorkForbidden);
-
-		// With nobody left it is what the last one had.
+		EXPECT_EQ(sharedWorkPriority(world, rows, kSupply), kWorkForbidden) << "hers is all there is";
+		const auto startsAsSet = [&] {
+			const EntityID newcomer = colonist();
+			EXPECT_EQ(read(newcomer, kWorkbenches), workPriorityOn());
+			EXPECT_EQ(read(newcomer, kStock), workPriorityAt(3));
+			world.destroyEntity(newcomer);
+		};
+		startsAsSet();
 		world.destroyEntity(ann);
-		world.destroyEntity(dee);
-		EXPECT_EQ(read(colonist(), kSupply), kWorkForbidden);
+		EXPECT_EQ(sharedWorkPriority(world, rows, kSupply), workPriorityOn()) << "with nobody left, Everyone's own";
+		startsAsSet();
 	}
 
 	TEST_F(WorkPrioritiesTest, ACopyReplacesTheWholeColumn) {

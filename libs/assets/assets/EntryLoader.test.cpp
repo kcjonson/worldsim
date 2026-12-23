@@ -1590,7 +1590,7 @@ TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 		{R"(<row id="b" label=" "/>)", "<row id=\"b\"> label must be a label, got \" \""},
 		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
 		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
-		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, got \"Wood\""},
+		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, got \"Wood\""},
 		{R"(<row id="b" label="B"><match work="w" chain="c"/></row>)",
 		 "<row id=\"b\"> <match> work must be left out; a match naming a need or its chain names no work, got \"w\""},
 		{R"(<row id="b" label="B"><match need="thirst"/></row>)",
@@ -2215,6 +2215,8 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 
 	RecipeDef woodwork;
 	woodwork.skillDefName = "Woodworking";
+	RecipeDef weaving;
+	weaving.skillDefName = "Tailoring";
 	const RecipeDef unskilled;
 	const auto		chop = library.findMark("chop");
 	const auto		mine = library.findMark("mine");
@@ -2231,6 +2233,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
+		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &weaving}, "tailoring"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &unskilled}, "crafting"},
 		{{"chop_marked"}, {.itemCategory = ItemCategory::RawMaterial, .cut = chop}, "fell_trees"},
 		{{"mine_marked"}, {.itemCategory = ItemCategory::RawMaterial, .cut = mine}, "mine"},
@@ -2242,10 +2245,12 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},
+		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Clothing}, "stock_clothing"},
 		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Furniture}, "stock"},
 		{hauls, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial}, "supply_build_sites"},
 		{hauls, {.root = WorkRoot::Craft, .station = station("CraftingArea"), .itemCategory = ItemCategory::RawMaterial}, "supply_crafting_area"},
 		{hauls, {.root = WorkRoot::Craft, .station = station("Workbench"), .itemCategory = ItemCategory::RawMaterial}, "supply_workbench"},
+		{hauls, {.root = WorkRoot::Craft, .station = station("Loom"), .itemCategory = ItemCategory::RawMaterial}, "supply_loom"},
 		{hauls, {.root = WorkRoot::Craft, .station = station("TestPartsStation"), .itemCategory = ItemCategory::RawMaterial}, "supply_workbenches"},
 	};
 	std::set<std::string> listed = {"cut_for_goal"};

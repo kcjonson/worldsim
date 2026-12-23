@@ -1,5 +1,6 @@
 #include "GoalTaskRegistry.h"
 
+#include "Ownership.h"
 #include "StoreOrDrop.h"
 #include "World.h"
 #include "components/Inventory.h"
@@ -52,7 +53,7 @@ namespace ecs {
 		for (const auto& input : recipe->inputs) {
 			if (input.defNameId == itemDefNameId) {
 				const auto*	   store = world.getComponent<Inventory>(station);
-				const uint32_t inStore = store != nullptr ? store->getQuantity(assets::AssetRegistry::Get().getDefName(itemDefNameId)) : 0U;
+				const uint32_t inStore = store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(itemDefNameId)) : 0U;
 				return input.count > inStore ? input.count - inStore : 0U;
 			}
 		}
@@ -69,10 +70,10 @@ namespace ecs {
 		}
 		const std::string& item = def->defName;
 		if (basis == NeedBasis::Stock) {
-			return storageRoomFor(*config, *inventory, item, def->category);
+			return storageRoomFor(world, *config, *inventory, item, def->category);
 		}
 		const uint32_t minimum = config->getNamedMinAmountFor(item, def->category);
-		const uint32_t held = inventory->getQuantity(item);
+		const uint32_t held = sharedQuantity(world, *inventory, item);
 		return minimum > held ? std::min(minimum - held, inventory->addableCount(item)) : 0U;
 	}
 

@@ -8,7 +8,9 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
+#include "../Ownership.h"
 #include "../StoreOrDrop.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "TimeSystem.h"
@@ -31,6 +33,7 @@
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 
 #include "assets/AssetRegistry.h"
@@ -53,6 +56,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -603,7 +608,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	setNeedValue(colonist, "hunger", 20.0F);
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 4);
+	addItem(*inventory, "Berry", 4);
 
 	world->update(0.1F);
 
@@ -634,11 +639,11 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	setNeedValue(colonist, "hunger", 20.0F);
 	setNeedValue(colonist, "digestion", 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 1);
+	addItem(*inventory, "Berry", 1);
 
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
-	inventory->removeItem("Berry", 1);
+	removeItem(*inventory, "Berry", 1);
 	world->update(25.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
@@ -656,7 +661,7 @@ TEST_F(ActionSystemTest, AMealLeavesTheBerriesAnEpisodeSetAside) {
 	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
 	setNeedValue(colonist, "hunger", 20.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 3);
+	addItem(*inventory, "Berry", 3);
 	LowMoodEpisode episode;
 	episode.setsDownTaken = true;
 	episode.takenItem = assets::AssetRegistry::Get().getDefNameId("Berry");
@@ -1145,7 +1150,7 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 	const EntityID sourceContainer = world->createEntity();
 	ecs::setPosition(*world, sourceContainer, kLanding + srcPos);
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
-	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
+	addItem(*world->getComponent<Inventory>(sourceContainer), item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
@@ -1241,7 +1246,7 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	const EntityID sourceContainer = world->createEntity();
 	ecs::setPosition(*world, sourceContainer, kLanding + srcPos);
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
-	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
+	addItem(*world->getComponent<Inventory>(sourceContainer), item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
@@ -1362,7 +1367,7 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 
 	// Colonist carries 3 PlantFiber (over-cut a Reed), standing at the station, delivering.
 	auto colonist = createColonist(stationPos);
-	world->getComponent<Inventory>(colonist)->addItem("PlantFiber", 3);
+	addItem(*world->getComponent<Inventory>(colonist), "PlantFiber", 3);
 	ASSERT_EQ(
 		startShippedWork(
 			*world, shippedChains, colonist, "carry_in",
@@ -1860,7 +1865,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	// (the leftover from chopping -- simulating the at-carry-cap state).
 	auto  colonist = createColonist(sourcePos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	const uint32_t carried = ecs::addArmful(*inventory, assets::AssetRegistry::Get(), "Wood", 14);
+	const uint32_t carried = ecs::liftArmful(*inventory, assets::AssetRegistry::Get(), "Wood", 14);
 	ASSERT_GT(carried, 0U) << "Colonist must actually be holding a Wood armful for this repro";
 	ASSERT_TRUE(inventory->isHolding("Wood"));
 
@@ -2116,13 +2121,13 @@ class FellingTest : public ::testing::Test {
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
-		action.setDropResourceCallback(
+		action.setDropResourceCallback(countedDrops(
 			[this](const std::string& defName, world::WorldPoint /*at*/, uint32_t quantity, world::WorldPoint) {
 				++dropCalls;
 				lastDropDef = defName;
 				lastDropQty = quantity;
 			}
-		);
+		));
 		action.setTakeSourceCallback(
 			[this](const std::string& defName, world::WorldPoint /*at*/, ActionSystem::SourceTake take, float /*seconds*/) {
 				if (take == ActionSystem::SourceTake::Remove) {
@@ -2257,7 +2262,7 @@ TEST_F(FellingTest, HeldAxeStowedToBeltFreeingHandsForWoodArmful) {
 	auto  colonist = createColonist({1.0F, 1.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	// Simulate the crafted axe seated in a hand (giveItemToColonist's hand-first cascade).
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	ASSERT_TRUE(inventory->isHolding("Axe"));
 	ASSERT_FALSE(inventory->hasHandsFree(2)) << "Axe in hand: only one hand free, an armful would otherwise drop";
 
@@ -2299,7 +2304,7 @@ TEST_F(FellingTest, HeldAxeFallsBackToPackWhenBeltFull) {
 
 	auto  colonist = createColonist({1.0F, 1.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	// Fill both belt slots with junk one-hand items so the axe has nowhere to belt.
 	inventory->belt[0] = ItemStack{"Filler", 1};
 	inventory->belt[1] = ItemStack{"Filler", 1};
@@ -2346,7 +2351,7 @@ TEST_F(FellingTest, FreedArmfulGoesIntoStorageContainerWithinReach) {
 TEST_F(FellingTest, FullOrNonAcceptingStorageContainerInReachStillDrops) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
 	EntityID full = createStorageContainer({1.5F, 1.0F}, 1);
-	world->getComponent<Inventory>(full)->addItem("Wood", 40);
+	addItem(*world->getComponent<Inventory>(full), "Wood", 40);
 	EntityID picky = createStorageContainer({1.0F, 1.5F}, 4);
 	*world->getComponent<StorageConfiguration>(picky) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Food});
 	pickUpPackagedHoldingWood(colonist);
@@ -2425,7 +2430,7 @@ TEST_F(FellingTest, StowedAxeGoesIntoStorageContainerNearColonistNotNearTree) {
 
 	auto  colonist = createColonist({5.0F, 5.0F}); // fell() puts the tree at (1, 1)
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	inventory->belt[0] = ItemStack{"Filler", 1};
 	inventory->belt[1] = ItemStack{"Filler", 1};
 	inventory->maxCapacity = 0; // no pack room: the axe has to be put away or dropped
@@ -2458,7 +2463,7 @@ TEST_F(FellingTest, StorageContainerOutOfReachIsIgnored) {
 TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
 	EntityID container = createStorageContainer({1.5F, 1.0F}, 1);
-	world->getComponent<Inventory>(container)->addItem("Wood", 30);
+	addItem(*world->getComponent<Inventory>(container), "Wood", 30);
 	EntityID packagedContainer = createStorageContainer({1.0F, 1.0F}, 4);
 	world->addComponent<Packaged>(packagedContainer, Packaged{});
 	pickUpPackagedHoldingWood(colonist);
@@ -2597,7 +2602,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	auto&		   registry = assets::AssetRegistry::Get();
 	const auto fillPack = [](Inventory& inventory) {
 		for (uint32_t slot = 0; slot < inventory.maxCapacity; ++slot) {
-			ASSERT_EQ(inventory.addItem("PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
+			ASSERT_EQ(addItem(inventory, "PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
 		}
 		ASSERT_EQ(inventory.getSlotCount(), inventory.maxCapacity);
 		ASSERT_EQ(inventory.addableCount("Wood"), 0U) << "precondition: no pack slot takes Wood";
@@ -2609,7 +2614,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	const EntityID	container = world->createEntity();
 	ecs::setPosition(*world, container, kLanding + containerPos);
 	world->addComponent<Inventory>(container, Inventory::createForStorage());
-	world->getComponent<Inventory>(container)->addItem("Wood", 30);
+	addItem(*world->getComponent<Inventory>(container), "Wood", 30);
 
 	const EntityID puller = createColonist(containerPos);
 	auto*		   pullerInventory = world->getComponent<Inventory>(puller);
@@ -2633,6 +2638,61 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	pickUpPile(hauler, pilePos);
 	EXPECT_EQ(handHeldQuantity(*haulerInventory, "Wood"), kArmful) << "the Pickup lifts the armful the gate promised";
 	EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 16U - kArmful);
+}
+
+// Withdrawing an armful with a tool in the hand, no room for it on the belt or in the pack, and every slot of the
+// container taken: the tool goes into the slot the wood leaves, or on the ground when the wood leaves none, and all the
+// wood is in the hands or still in the container.
+TEST_F(LoosePileHaulTest, WithdrawFromAFullContainerWithAToolInHandLosesNothing) {
+	assets::AssetDefinition mallet;
+	mallet.defName = "Mallet";
+	mallet.label = "Mallet";
+	mallet.handsRequired = 1;
+	mallet.category = assets::ItemCategory::Tool;
+	mallet.itemProperties = assets::ItemProperties{};
+	mallet.itemProperties->stackSize = 5;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(mallet));
+	uint32_t dropped = 0;
+	world->getSystem<ActionSystem>().setDropResourceCallback(
+		countedDrops([&dropped](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			EXPECT_EQ(defName, "Mallet");
+			dropped += quantity;
+		})
+	);
+	constexpr uint32_t kArmful = 10; // (35 kg - 10 kg in the pack) / 2.5 kg
+	glm::vec2		   at{1.0F, 1.0F};
+	for (const uint32_t stored : {kArmful, 40U}) {
+		dropped = 0;
+		at.x += 10.0F;
+		const EntityID container = world->createEntity();
+		ecs::setPosition(*world, container, kLanding + at);
+		Inventory store;
+		store.maxCapacity = 1;
+		ASSERT_EQ(addItem(store, "Wood", stored), stored);
+		world->addComponent<Inventory>(container, std::move(store));
+		world->addComponent<StorageConfiguration>(
+			container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial, assets::ItemCategory::Tool})
+		);
+
+		const EntityID colonist = createColonist(at);
+		auto*		   inventory = world->getComponent<Inventory>(colonist);
+		for (uint32_t slot = 0; slot < inventory->maxCapacity; ++slot) {
+			ASSERT_EQ(addItem(*inventory, "PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
+		}
+		ASSERT_TRUE(stowToBelt(*inventory, "Mallet"));
+		ASSERT_TRUE(stowToBelt(*inventory, "Mallet"));
+		ASSERT_TRUE(pickUp(*inventory, "Mallet"));
+
+		runAsDo(*world, chains, colonist, "withdraw_for_goal", 1, shippedWithdraw("Wood", UINT32_MAX, container, at));
+		world->update(0.1F);
+		world->update(1.0F);
+
+		const auto* left = world->getComponent<Inventory>(container);
+		EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), kArmful);
+		EXPECT_EQ(left->getQuantity("Wood"), stored - kArmful);
+		EXPECT_EQ(left->getQuantity("Mallet") + dropped, 1U) << stored << " stored";
+		EXPECT_EQ(left->getQuantity("Mallet"), stored == kArmful ? 1U : 0U);
+	}
 }
 
 // A 16-unit pile, colonist cap 35: the first Pickup lifts 14 (floor(35/2.5)) into the hands and
@@ -2791,8 +2851,8 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 // Hand-aware deposit and craft seams for two-hand bulk material (Wood)
 // =============================================================================
 // Wood rides in BOTH hands as a mirrored armful, never the backpack. A deposit must
-// pull from the hands, bounce any storage-full or destroyed-storage remainder back to
-// the hands (mirror intact), and credit the haul goal only by what actually landed in
+// pull from the hands, leave any storage-full or destroyed-storage remainder in them
+// (mirror intact), and credit the haul goal only by what actually landed in
 // storage. A craft consumes its Wood input from the station's store.
 
 class HandMaterialActionTest : public ::testing::Test {
@@ -2865,15 +2925,15 @@ class HandMaterialActionTest : public ::testing::Test {
 };
 
 // 14-Wood armful deposited into a single-slot storage already holding 32 Wood (Wood's stack
-// size is 40, so only 8 headroom remains): 8 land, the other 6 bounce back mirrored across both
+// size is 40, so only 8 headroom remains): 8 land, the other 6 stay mirrored across both
 // hands, and no wood is lost. This drives the slot-cap
-// overflow path: addItem tops the lone stack to 40 and returns 8, the rest bounces.
-TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBothHands) {
+// overflow path: addItem tops the lone stack to 40 and the rest stays.
+TEST_F(HandMaterialActionTest, DepositFromHandsLeavesWhatTheStorageHasNoRoomForInBothHands) {
 	// One slot, pre-seeded to 8-below Wood's 40 stack cap, so it can take exactly 8 more.
 	auto storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 1;
-	storageInv.addItem("Wood", 32);
+	addItem(storageInv, "Wood", 32);
 	world->addComponent<Inventory>(storage, storageInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -2888,13 +2948,13 @@ TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBoth
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 40U) << "Storage's lone slot filled to Wood's 40 stack cap (32 + 8)";
 
-	// The 6-unit remainder bounced back as a mirrored armful.
+	// The 6-unit remainder stays a mirrored armful.
 	ASSERT_TRUE(inventory->leftHand.has_value());
 	ASSERT_TRUE(inventory->rightHand.has_value());
 	EXPECT_EQ(inventory->leftHand->quantity, 6U);
 	EXPECT_EQ(inventory->rightHand->quantity, 6U) << "Remainder stays mirrored across both hands";
 	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 6U);
-	EXPECT_EQ(inventory->getQuantity("Wood"), 0U) << "Two-hand Wood never bounces into the backpack";
+	EXPECT_EQ(inventory->getQuantity("Wood"), 0U) << "Two-hand Wood never goes into the backpack";
 
 
 	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U - 8U) << "No wood lost: 8 landed + 6 held == the original 14";
@@ -2909,7 +2969,7 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	auto	  storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 1;
-	storageInv.addItem("Wood", 40);
+	addItem(storageInv, "Wood", 40);
 	world->addComponent<Inventory>(storage, storageInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -2928,7 +2988,7 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	}
 }
 
-// Deposit targeting a non-existent storage entity: all 14 bounce back to the hands
+// Deposit targeting a non-existent storage entity: all 14 stay in the hands
 // (mirrored), and nothing is lost.
 TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothHands) {
 	std::vector<ActionEvent> heard;
@@ -2958,8 +3018,8 @@ TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothH
 
 // A build site holds NO Inventory: a deposit records straight onto the blueprint's delivered[]
 // manifest, capped at its requirement. A 14-Wood armful onto a site needing only 10 records 10,
-// bounces the 4-unit surplus back mirrored across both hands, and credits the haul goal 10.
-TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOverDelivery) {
+// leaves the 4-unit surplus mirrored across both hands, and credits the haul goal 10.
+TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndLeavesTheSurplusInHand) {
 	auto& registry = GoalTaskRegistry::Get();
 
 	// A build site: Structure + StructureBlueprint requiring 10 Wood, no Inventory component.
@@ -2993,7 +3053,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOver
 	EXPECT_EQ(recorded->remaining("Wood"), 0U) << "manifest filled to its 10 requirement";
 	EXPECT_TRUE(recorded->materialsComplete()) << "10 recorded >= 10 required";
 
-	// The 4-unit surplus bounced back as a mirrored armful (two-hand Wood never enters the backpack).
+	// The 4-unit surplus stays a mirrored armful (two-hand Wood never enters the backpack).
 	ASSERT_TRUE(inventory->leftHand.has_value());
 	ASSERT_TRUE(inventory->rightHand.has_value());
 	EXPECT_EQ(inventory->leftHand->quantity, 4U);
@@ -3038,18 +3098,18 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 50U) << "All 50 landed -- item capacity, not a 5-item slot cap";
 	EXPECT_EQ(storedInv->getSlotCount(), 2U) << "50 Wood spilled across two slots (40 + 10)";
-	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 0U) << "Nothing bounced -- the storage had room";
+	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 0U) << "the storage had room for all of it";
 	ASSERT_NE(registry.getGoal(haulId), nullptr) << "Goal stays open: three slots are still free";
 }
 
 // A genuinely full storage accepts nothing more. The last slot here is filled to Wood's 40 cap
-// (5 slots x 40 = 200 already stored), so addItem accepts 0 and the whole armful bounces back.
+// (5 slots x 40 = 200 already stored), so it takes none and the whole armful stays.
 // StorageGoalSystem, not the deposit, retires the storage container's goal.
 TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	auto	  storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 5;
-	storageInv.addItem("Wood", 200); // 5 slots x 40 = exactly full, no headroom
+	addItem(storageInv, "Wood", 200); // 5 slots x 40 = exactly full, no headroom
 	ASSERT_FALSE(storageInv.hasSpace());
 	world->addComponent<Inventory>(storage, storageInv);
 
@@ -3064,7 +3124,7 @@ TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 200U) << "Full storage took nothing";
-	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U) << "The whole armful bounced back, nothing lost";
+	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U) << "The whole armful stays, nothing lost";
 }
 
 // A craft consumes its inputs from the STATION's store (where provisioning hauled them), not
@@ -3087,7 +3147,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 	queue.addJob("Recipe_Plank", 2);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	std::vector<ActionEvent> heard;
@@ -3146,7 +3206,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 3);
+	addItem(stationInv, "Wood", 3);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto colonist = createColonist({0.0F, 0.0F});
@@ -3156,11 +3216,11 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->isActive()) << "a craft with nothing to make ends";
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->decideAtInterval) << "with no refusal: he decides again at once";
 
-	world->getComponent<Inventory>(station)->addItem("Wood", 1);
+	addItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
-	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
+	removeItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	world->update(1.0F);
 
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 3U) << "nothing spent";
@@ -3185,7 +3245,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 4);
+	addItem(stationInv, "Wood", 4);
 	world->addComponent<Inventory>(station, stationInv);
 
 	std::vector<ActionEvent> heard;
@@ -3196,7 +3256,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
 
-	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
+	removeItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	world->update(1.0F);
 
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 3U) << "nothing spent";
@@ -3248,7 +3308,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	ecs::setPosition(*world, station, kLanding + stationPos);
 	world->addComponent<WorkQueue>(station).addJob("StorageBox", 1);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto  colonist = createColonist(stationPos);
@@ -3304,17 +3364,17 @@ TEST_F(HandMaterialActionTest, CraftedToolsAreSetDownByTheStation) {
 	std::optional<bool> craftedCrated;
 	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
 	uint32_t setDown = 0;
-	world->getSystem<ActionSystem>().setDropResourceCallback([&](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+	world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 		EXPECT_EQ(item, "AxePrimitive");
 		EXPECT_EQ(at, fromLanding(0.0F, 0.0F));
 		setDown += quantity;
-	});
+	}));
 
 	EntityID station = world->createEntity();
 	ecs::setPosition(*world, station, fromLanding(0.0F, 0.0F));
 	world->addComponent<WorkQueue>(station).addJob("Recipe_AxePrimitive", 1);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -3329,6 +3389,237 @@ TEST_F(HandMaterialActionTest, CraftedToolsAreSetDownByTheStation) {
 	EXPECT_EQ(craftedCrated, std::optional<bool>{false}) << "a tool is not crated";
 	EXPECT_EQ(setDown, 3U);
 	EXPECT_TRUE(forEachHeldItem(*inventory, [](const std::string& held) { return held != "AxePrimitive"; }));
+}
+
+// =============================================================================
+// An item that is its own thing, by the real actions
+// =============================================================================
+
+class UniqueItemActionTest : public HandMaterialActionTest {
+  protected:
+	void SetUp() override {
+		HandMaterialActionTest::SetUp();
+		registerItem("Coat", 1);
+		registerItem("Rag", 40);
+		followDestroyedHoldersAndOwners(*world);
+		auto& actions = world->getSystem<ActionSystem>();
+		actions.setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+			dropped.push_back({std::move(goods), at});
+		});
+		actions.setRemoveEntityByIdCallback([this](EntityID entity) { drained.push_back(entity); });
+	}
+
+	static void registerItem(const char* name, uint32_t stackSize) {
+		assets::AssetDefinition definition;
+		definition.defName = name;
+		definition.label = name;
+		definition.handsRequired = 1;
+		definition.itemProperties = assets::ItemProperties{};
+		definition.itemProperties->stackSize = stackSize;
+		definition.itemProperties->massKg = 1.0F;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+	}
+
+	/// The action under way, to its end, and then what the game's deferred edits do: drained piles go, drops land.
+	void finish() {
+		world->update(0.1F);
+		world->update(1.0F);
+		for (const EntityID pile : std::exchange(drained, {})) {
+			destroyWorldEntity(*world, pile);
+		}
+		for (auto& [goods, at] : std::exchange(dropped, {})) {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, at);
+			world->addComponent<Appearance>(pile, Appearance{goods.defName(), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			makeLoosePile(*world, pile, at, std::move(goods));
+		}
+	}
+
+	EntityID container(uint32_t slots) {
+		const EntityID made = world->createEntity();
+		ecs::setPosition(*world, made, kLanding);
+		Inventory store = Inventory::createForStorage();
+		store.maxCapacity = slots;
+		world->addComponent<Inventory>(made, std::move(store));
+		return made;
+	}
+
+	EntityID station(const char* input, uint32_t count, const char* output) {
+		assets::RecipeDef recipe;
+		recipe.defName = std::string("Recipe_") + output;
+		recipe.label = output;
+		recipe.stationDefName = "CraftingArea";
+		recipe.workAmount = 50.0F;
+		recipe.inputs.push_back({input, 0, count});
+		recipe.outputs.push_back({output, 0, 1});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const EntityID made = container(10);
+		world->addComponent<WorkQueue>(made).addJob(recipe.defName, 1);
+		return made;
+	}
+
+	Inventory& held(EntityID holder) { return *world->getComponent<Inventory>(holder); }
+
+	void craftAt(EntityID colonist, EntityID at) {
+		startCraft(*world, chains, colonist, at);
+		finish();
+	}
+	void withdraw(EntityID colonist, const char* item, uint32_t quantity, EntityID from) {
+		runAsDo(*world, chains, colonist, "withdraw_for_goal", 1, shippedWithdraw(item, quantity, from, {0.0F, 0.0F}));
+		finish();
+	}
+	void put(EntityID colonist, const char* item, uint32_t quantity, EntityID into) {
+		runAsDo(*world, chains, colonist, "carry_in", 1, shippedDeposit(item, quantity, static_cast<uint64_t>(into), {0.0F, 0.0F}));
+		finish();
+	}
+	void pickUpFromGround(EntityID colonist, const char* item) {
+		runAsDo(
+			*world, chains, colonist, "pick_up_for_goal", 1,
+			shippedTake("pickup", item, UINT32_MAX, {0.0F, 0.0F}, item, /*destroySource=*/true)
+		);
+		finish();
+	}
+
+	/// Where `item` is, with every rule holding and what it is made of and whose it is as they were.
+	std::string placeOf(EntityID item, EntityID owner) {
+		EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
+		const auto* data = world->getComponent<UniqueItem>(item);
+		EXPECT_TRUE(data != nullptr && data->material == "Wool");
+		EXPECT_EQ(ownerOf(*world, item), owner);
+		std::string place = "nowhere";
+		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				place = itemPlaceName(stack.place);
+			}
+		});
+		return place;
+	}
+
+	/// A coat of wool in a pile at the landing point: the pile.
+	EntityID coatOnTheGround() {
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, kLanding);
+		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		makeLoosePile(*world, pile, kLanding, makeGoods(*world, "Coat", 1, "Wool"));
+		return pile;
+	}
+
+	struct Dropped {
+		Goods			  goods;
+		world::WorldPoint at;
+	};
+	std::vector<Dropped>  dropped;
+	std::vector<EntityID> drained;
+};
+
+// One coat from the craft that makes it to the craft that uses it up, the same coat all the way.
+TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
+	const EntityID tailor = station("Wood", 4, "Coat");
+	addItem(held(tailor), "Wood", 4);
+	const EntityID ragPicker = station("Coat", 1, "Rag");
+	const EntityID box = container(1);
+	const EntityID woodpile = container(4);
+	addItem(held(woodpile), "Wood", 80);
+	const EntityID colonist = createColonist();
+	const EntityID owner = createColonist({9.0F, 9.0F});
+
+	craftAt(colonist, tailor);
+	ASSERT_TRUE(held(colonist).rightHand.has_value());
+	const EntityID coat = held(colonist).rightHand->uniqueItem;
+	ASSERT_TRUE(world->isAlive(coat));
+	world->getComponent<UniqueItem>(coat)->material = "Wool";
+	setOwner(*world, coat, owner);
+	EXPECT_EQ(placeOf(coat, owner), "right hand");
+
+	// Wood needs both hands, so the coat goes to the belt, and with the belt full, to the pack.
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, owner), "belt");
+	put(colonist, "Wood", 4, woodpile);
+	ASSERT_TRUE(held(colonist).pickUp(liftFrom(held(colonist).belt[0], 1)).empty()) << "no action takes from the belt";
+	ASSERT_TRUE(stowToBelt(held(colonist), "Rag"));
+	ASSERT_TRUE(stowToBelt(held(colonist), "Rag"));
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, owner), "pack");
+
+	// By name it goes nowhere while it is somebody's, and is taken once it is shared.
+	put(colonist, "Coat", 1, box);
+	EXPECT_EQ(held(box).getQuantity("Coat"), 0U);
+	setOwner(*world, coat, kInvalidEntity);
+	put(colonist, "Coat", 1, box);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
+	EXPECT_EQ(held(box).getQuantity("Coat"), 1U);
+
+	// A put into a full container leaves it in the pack, and a withdraw with no room leaves it.
+	const EntityID other = createColonist();
+	ASSERT_EQ(addItem(*world, held(other), "Coat", 1), 1U);
+	const EntityID spare = held(other).items[0].uniqueItem;
+	put(other, "Coat", 1, box);
+	ASSERT_EQ(held(other).getQuantity("Coat"), 1U);
+	EXPECT_EQ(held(other).items[0].uniqueItem, spare);
+	held(other).maxCapacity = 1;
+	withdraw(other, "Coat", 1, box);
+	EXPECT_EQ(held(other).items[0].uniqueItem, spare);
+	EXPECT_EQ(held(box).items[0].uniqueItem, coat);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
+
+	// Out of the box, onto the ground because the pack has no room and the belt is full, and up again.
+	withdraw(colonist, "Coat", 1, box);
+	EXPECT_EQ(held(colonist).items[0].uniqueItem, coat);
+	put(colonist, "Wood", 4, woodpile);
+	held(colonist).pickUp(held(colonist).removeItem("Coat", 1));
+	held(colonist).maxCapacity = 0;
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pile");
+	put(colonist, "Wood", 4, woodpile);
+	held(colonist).maxCapacity = 10;
+	pickUpFromGround(colonist, "Coat");
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
+
+	// Into the station, and used up by its craft.
+	put(colonist, "Coat", 1, ragPicker);
+	EXPECT_EQ(held(ragPicker).items[0].uniqueItem, coat);
+	craftAt(colonist, ragPicker);
+	EXPECT_FALSE(world->isAlive(coat));
+	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
+}
+
+TEST_F(UniqueItemActionTest, APickupWithNoRoomLeavesTheItemInItsPile) {
+	const EntityID colonist = createColonist();
+	held(colonist).maxCapacity = 0;
+	const EntityID pile = coatOnTheGround();
+	const EntityID coat = world->getComponent<ResourceStack>(pile)->uniqueItem;
+	pickUpFromGround(colonist, "Coat");
+	ASSERT_TRUE(world->isAlive(pile));
+	EXPECT_EQ(world->getComponent<ResourceStack>(pile)->uniqueItem, coat);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pile");
+}
+
+// What the target has no room for never leaves the hand or the pack it is in.
+TEST_F(UniqueItemActionTest, APutNothingTakesLeavesEachItemWhereItIs) {
+	const EntityID full = container(0);
+	const EntityID gone = container(1);
+	world->destroyEntity(gone);
+	const EntityID colonist = createColonist();
+	for (const EntityID target : {full, gone}) {
+		for (const bool rightHand : {true, false}) {
+			Inventory& inventory = held(colonist);
+			inventory = Inventory::createForColonist();
+			std::optional<ItemStack>& hand = rightHand ? inventory.rightHand : inventory.leftHand;
+			Goods					  coats = makeGoods(*world, "Coat", 2, "Wool");
+			hand = stackFrom(coats, 1);
+			ASSERT_TRUE(inventory.addItem(std::move(coats)).empty());
+			const EntityID inHand = hand->uniqueItem;
+			const EntityID inPack = inventory.items[0].uniqueItem;
+
+			put(colonist, "Coat", 2, target);
+			ASSERT_TRUE(hand.has_value());
+			EXPECT_EQ(hand->uniqueItem, inHand);
+			ASSERT_EQ(inventory.items.size(), 1U);
+			EXPECT_EQ(inventory.items[0].uniqueItem, inPack);
+			spend(*world, removeShared(*world, inventory, "Coat", 2));
+		}
+	}
+	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
 }
 
 // =============================================================================
@@ -3383,7 +3674,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 	/// to start its eat.
 	EntityID createHungryEater(float hungerValue) {
 		auto colonist = createColonist();
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 3);
 		auto* needs = world->getComponent<NeedsComponent>(colonist);
 		needs->get("hunger").value = hungerValue;
 		ChainTarget here;
@@ -3797,10 +4088,10 @@ class ClearHarvestTest : public ::testing::Test {
 				return was;
 			}
 		);
-		action.setDropResourceCallback([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t qty, world::WorldPoint) {
+		action.setDropResourceCallback(countedDrops([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t qty, world::WorldPoint) {
 			++dropCalls;
 			droppedQuantity += qty;
-		});
+		}));
 	}
 
 	void TearDown() override {
@@ -3997,7 +4288,7 @@ TEST_F(ClearHarvestTest, ClearHarvestOfRegrowingBushRemovesItOnce) {
 TEST_F(ClearHarvestTest, ClearWithFullPackRemovesBushAndDropsTheYield) {
 	auto  colonist = createClearingColonist();
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("TestBerry", ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"));
+	addItem(*inventory, "TestBerry", ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"));
 	ASSERT_EQ(ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"), 0U) << "precondition: pack full";
 	harvest();
 

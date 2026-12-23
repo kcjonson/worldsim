@@ -62,13 +62,17 @@ namespace ecs {
 
 namespace queries {
 
-	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
+	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row. The
+	/// shared units of an item are one row, and each item somebody owns is a row of its own.
 	struct KnownStorageContainer {
 		ecs::EntityID storageContainer = ecs::kInvalidEntity;
 		ecs::PlaceKey	  key; // the storage container's place key, as Memory files it
 		world::WorldPoint position;
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
+		/// The one item of an owned row, and whose it is; kInvalidEntity on a shared one.
+		ecs::EntityID uniqueItem = ecs::kInvalidEntity;
+		ecs::EntityID owner = ecs::kInvalidEntity;
 		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
 		uint8_t priority = 0;
 		/// A packaged storage container is no source.
@@ -225,6 +229,8 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
+		/// Only shared goods will do, the creature's own left out too: the colony's work, and a low-mood behavior.
+		bool sharedOnly = false;
 		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
 		std::string_view toolType;
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
@@ -294,7 +300,7 @@ namespace queries {
 	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };
 
 	/// Why a candidate that survived the rows was passed over.
-	enum class PassOverReason : uint8_t { None, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
+	enum class PassOverReason : uint8_t { None, Owned, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
 
 	struct QueryCandidate {
 		/// Which one it is, and so its kind: a thing's place key as Memory files it, a storage container's, a mover, a
@@ -311,6 +317,8 @@ namespace queries {
 		uint32_t defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
+		/// The creature's own item there, which a take lifts by its id; kInvalidEntity for shared goods, taken by name.
+		ecs::EntityID uniqueItem = ecs::kInvalidEntity;
 		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		world::WorldPoint goal;
@@ -327,7 +335,7 @@ namespace queries {
 		uint32_t wanted = 1;
 		/// What a pile or a storage container has left for this creature once the holders that take it are counted.
 		uint32_t left = 0;
-		/// The claim the target takes when its step names it: use for a thing taken whole, source quantity for
+		/// The claim the target takes when its step names it: use for a thing taken whole or an item of his own, source quantity for
 		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot. A
 		/// thing cut for a meal carries the meal as its quantity.
 		std::optional<ecs::ClaimTarget> claimTarget;
@@ -369,7 +377,7 @@ namespace queries {
 		/// Every candidate was removed by an exclusion or a definition gate.
 		AllExcluded,
 		/// Every candidate that survived the exclusions was passed over (a route verdict, regrowing, not
-		/// joined, a packaged storage container, nothing left, taken by a claim): the spec's wait.
+		/// joined, a packaged storage container, nothing left, taken by a claim, somebody else's): the spec's wait.
 		AllPassedOver,
 		/// An `exclude` or `prefer` row reads a fact nothing answers, so its line would decide on a value the
 		/// sim does not have; nothing was walked. A row's condition does not change this.
@@ -387,7 +395,7 @@ namespace queries {
 		ecs::EntityID				  reservedBy = ecs::kInvalidEntity;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
-		/// joined), and that reason.
+		/// joined, somebody else's), and that reason.
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		/// With FactNotAnswered: the row, by its position among the query's rows.

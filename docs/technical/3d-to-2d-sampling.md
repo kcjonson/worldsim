@@ -13,7 +13,7 @@ The 3D to 2D sampling system converts data from the spherical world model into 2
 
 ### Three Coordinate Spaces
 
-The code today names the first two `world::ChunkCoordinate` and `world::WorldPoint`, defined in [World Coordinates](./world-coordinates.md); the `WorldPosition` in this document's later pseudocode is the float position they replaced.
+The first two below are the code today, `world::ChunkCoordinate` and `world::WorldPoint` on a flat map. [World Coordinates](./world-coordinates.md) replaces both: a chunk becomes a band and a number in it, and a place becomes three whole numbers from the planet's centre. The `WorldPosition` in this document's later pseudocode is the float position they replaced.
 
 **1. Chunk Coordinates** (2D integer grid):
 ```cpp
@@ -58,7 +58,7 @@ ChunkCoordinate chunk = point.chunk();
 
 #### World ↔ Spherical
 
-The sheet mapping (`worldgen::SheetMapping`, built by `WorldGrid::sheetMapping`) takes a place on the planet-fixed main sheet to its latitude and longitude and back. [World Coordinates](./world-coordinates.md) defines the sheet, its wrap, and its poles. The rest of this document names it `mapping` where a sampler reads the planet.
+The sheet mapping (`worldgen::SheetMapping`, built by `WorldGrid::sheetMapping`) takes a place on the planet-fixed main sheet to its latitude and longitude and back. It goes when [World Coordinates](./world-coordinates.md) is built, since a place there gives its latitude and longitude directly. The rest of this document names it `mapping` where a sampler reads the planet.
 
 ## Spherical World Queries
 
@@ -628,7 +628,7 @@ assert(server == client);  // Critical for multiplayer!
 
 ### Polar Regions
 
-> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape and its poles; what follows in this section is kept for its history only.
 
 Near poles, longitude lines converge:
 
@@ -647,7 +647,7 @@ SphericalCoordinate WorldToSphericalNearPole(WorldPosition world, float latitude
 
 ### Date Line Crossing
 
-> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape and its poles; what follows in this section is kept for its history only.
 
 Longitude wraps at ±180°:
 

@@ -195,6 +195,8 @@ struct SourceChoice {
 	/// What a pile or storage container had left for him when the round was asked (SourceAvailability::left), which a
 	/// meal sized again at the route's answer is capped by; 0 for a cut.
 	std::uint32_t left = 0;
+	/// The one item it is, taken by its id; kInvalidEntity for goods taken by name.
+	EntityID uniqueItem = kInvalidEntity;
 };
 
 /// The sources a need's nearest-of route request names, nearest by straight line first; the route's

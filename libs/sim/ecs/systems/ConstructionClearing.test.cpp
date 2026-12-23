@@ -16,6 +16,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -50,6 +51,8 @@
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+
+#include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
 
@@ -165,9 +168,9 @@ namespace ecs::test {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, kLanding + glm::vec2{x, y}, take, seconds);
 					}
 				);
-				action.setDropResourceCallback([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t /*qty*/, world::WorldPoint) {
+				action.setDropResourceCallback(countedDrops([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t /*qty*/, world::WorldPoint) {
 					++piles;
-				});
+				}));
 				construction = &world->registerSystem<ConstructionSystem>();
 				construction->setConstructionWorld(&topology);
 				construction->setPlacementData(&executor, &chunks);
@@ -595,7 +598,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(bush, Appearance{kBush});
 		auto colonist = createColonist({1.0F, 1.0F}, {});
 		remember(*world->getComponent<Memory>(colonist), at, kBush);
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 5); // fed: he takes the bush only to clear it
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 5); // fed: he takes the bush only to clear it
 
 		ASSERT_TRUE(runUntil([&] { return siteMark(at, kBush) != nullptr; }))
 			<< "the spawned bush blocks the footprint and the site marks it";
@@ -693,7 +696,7 @@ namespace ecs::test {
 		createColonist({1.0F, 1.0F}, {tree});
 		auto stripper = createColonist({30.0F, 30.0F}, {});
 		remember(*world->getComponent<Memory>(stripper), bush, kBush);
-		world->getComponent<Inventory>(stripper)->addItem("Berry", 5); // fed: he strips the bush only to clear it
+		addItem(*world->getComponent<Inventory>(stripper), "Berry", 5); // fed: he strips the bush only to clear it
 
 		ASSERT_TRUE(runUntil([&] { return !treeStands(tree); }, 3000, stripper)) << "precondition: the tree is felled first";
 		auto* task = world->getComponent<Task>(stripper);
@@ -796,7 +799,7 @@ namespace ecs::test {
 
 		auto colonist = createColonist({1.0F, 1.0F}, {});
 		remember(*world->getComponent<Memory>(colonist), at, kBush);
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 5); // fed: he takes the bush only to clear it
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 5); // fed: he takes the bush only to clear it
 		EXPECT_TRUE(runUntil([&] { return !world->isAlive(bush); })) << "cleared";
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials);
 	}
@@ -851,10 +854,10 @@ namespace ecs::test {
 	// What a clear can't carry drops just outside the footprint, not on the ground the site will stand on.
 	TEST_F(FootprintClearingTest, AClearsSurplusDropsOutsideTheFootprint) {
 		std::vector<glm::vec2> drops;
-		world->getSystem<ActionSystem>().setDropResourceCallback([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
+		world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); });
+				const float		y = landed.y; drops.emplace_back(x, y); }));
 		const std::vector<glm::vec2> trees{{2.0F, 2.0F}};
 		plantTrees(trees);
 		createColonist({1.0F, 1.0F}, trees);
@@ -875,12 +878,12 @@ namespace ecs::test {
 			glm::vec2 fallback;
 		};
 		std::vector<Drop> drops;
-		construction->setDropResourceCallback([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
+		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 			drops.push_back({{x, y}, quantity, world::offset(kLanding, fallback)});
-		});
+		}));
 		placeBareChunk({4.0F, 4.0F});
 		const EntityID pile = world->createEntity();
 		ecs::setPosition(*world, pile, fromLanding(5.0F, 4.0F));
@@ -896,6 +899,36 @@ namespace ecs::test {
 		EXPECT_EQ(drops.front().fallback, glm::vec2(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
 	}
 
+	// An item that is its own thing is the same one after its pile is moved, and still its owner's.
+	TEST_F(FootprintClearingTest, AUniqueItemOnTheFootprintIsMovedOffAsItself) {
+		assets::AssetDefinition coat;
+		coat.defName = "Coat";
+		coat.itemProperties = assets::ItemProperties{};
+		coat.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+		followDestroyedHoldersAndOwners(*world);
+		const EntityID		  owner = world->createEntity();
+		std::vector<EntityID> moved;
+		construction->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			moved.insert(moved.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+			EXPECT_TRUE(goods.uniqueItems().size() == 1U && world->isAlive(goods.uniqueItems().front()));
+			EXPECT_EQ(ownerOf(*world, goods.uniqueItems().front()), owner);
+			spend(*world, std::move(goods));
+		});
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(5.0F, 4.0F));
+		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Coat"), fromLanding(5.0F, 4.0F), 1);
+		const EntityID item = world->getComponent<ResourceStack>(pile)->uniqueItem;
+		setOwner(*world, item, owner);
+		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		EXPECT_FALSE(world->isAlive(pile));
+		EXPECT_EQ(moved, std::vector<EntityID>{item});
+	}
+
 	// A foundation is built on bare ground. Grass is not harvestable, so it never holds the site in
 	// Clearing; as building starts it is gone from the footprint, a placed thing to carry is dropped
 	// again just outside as a pile is, and what grows outside the footprint is left alone.
@@ -903,14 +936,14 @@ namespace ecs::test {
 		registerGrass();
 
 		std::vector<glm::vec2> drops;
-		construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+		construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 			EXPECT_EQ(defName, "Berry");
 			EXPECT_EQ(quantity, 1U);
 			drops.emplace_back(x, y);
-		});
+		}));
 
 		const glm::vec2				 tuft{3.0F, 3.0F};
 		const glm::vec2				 berry{5.0F, 4.0F};
@@ -951,10 +984,10 @@ namespace ecs::test {
 	TEST_F(FootprintClearingTest, AnLShapedSiteClearsItsFloorAndLeavesItsNotch) {
 		reshapeSite(lShapedRing());
 		std::vector<glm::vec2> drops;
-		world->getSystem<ActionSystem>().setDropResourceCallback([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
+		world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); });
+				const float		y = landed.y; drops.emplace_back(x, y); }));
 		const glm::vec2 floor{3.0F, 6.5F};
 		const glm::vec2 notch{6.0F, 6.0F};
 		plantTrees({floor, notch});
@@ -976,10 +1009,10 @@ namespace ecs::test {
 		registerGrass();
 		reshapeSite(lShapedRing());
 		std::vector<glm::vec2> drops;
-		construction->setDropResourceCallback([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
+		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); });
+				const float		y = landed.y; drops.emplace_back(x, y); }));
 
 		const glm::vec2				 floorTuft{2.0F, 6.0F};
 		const glm::vec2				 notchTuft{6.0F, 6.0F};
@@ -1101,7 +1134,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, container, kLanding + from);
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer_ClearTest"});
 		Inventory goods = Inventory::createForStorage();
-		goods.addItem("Berry", 3);
+		addItem(goods, "Berry", 3);
 		world->addComponent<Inventory>(container, std::move(goods));
 		world->addComponent<StorageConfiguration>(container, StorageConfiguration{});
 		world->addComponent<Packaged>(container, Packaged{});
@@ -1167,7 +1200,7 @@ namespace ecs::test {
 			return option.chainGoalId != 0 && isSiteMarkGoal(GoalTaskRegistry::Get().getGoal(option.chainGoalId));
 		})) << "a row stands for a clear he cannot make";
 
-		world->getComponent<Inventory>(colonist)->addItem("Axe_ClearTest", 1);
+		addItem(*world, *world->getComponent<Inventory>(colonist), "Axe_ClearTest", 1);
 		EXPECT_TRUE(runUntil([&] { return !treeStands(tree); })) << "the axe in his pack lets him clear it";
 	}
 
@@ -1296,7 +1329,7 @@ namespace ecs::test {
 		stock.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(stock));
 		const EntityID colonist = createColonist({10.0F, 4.0F}, {});
-		ASSERT_GT(ecs::addArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
+		ASSERT_GT(ecs::liftArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
 		const auto delivering = [&] {
 			const Task& task = *world->getComponent<Task>(colonist);
 			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;

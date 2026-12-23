@@ -210,7 +210,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 157. Click the Shelf crate where it is drawn: the panel reads Shelf, "Packaged (ready to place)", with a Place button.
 158. Click Place and move the pointer to `<CX+5>,<CY+6>`: a see-through Shelf, `what=placement` `valid` true.
 159. Click: Bob carries the crate there and sets the Shelf up; `what=placement` lists it with its `useAreas`.
-160. Click the bench, then Open Crafting Menu: the recipes are Shelf (10 Stick and 5 Plant Fiber, work time "40 min") and Straw Bed.
+160. Click the bench, then Open Crafting Menu: the recipes are Shelf (10 Stick and 5 Plant Fiber, work time "40 min"), Straw Bed, Wooden Chair, and Loom.
 161. Press Esc: the dialog closes.
 162. `give?material=Wood&n=6&where=loose&at=<CX-1>,<CY-2>`: a pile beside the Crafting Area.
 163. `give?material=Stick&n=4&where=loose&at=<CX-1>,<CY-2>`: a second pile.

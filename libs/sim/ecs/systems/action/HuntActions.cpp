@@ -65,7 +65,7 @@ namespace ecs {
 		}
 		const world::WorldPoint fell = location->point;
 		if (m_onDropResource) {
-			m_onDropResource(killing->yieldDefName, fell, 1, fell);
+			m_onDropResource(makeGoods(*world, killing->yieldDefName, 1), fell, fell);
 		} else {
 			LOG_WARNING(Engine, "[Action] No drop callback: the %s a kill leaves is lost", killing->yieldDefName.c_str());
 		}

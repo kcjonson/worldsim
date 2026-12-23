@@ -26,6 +26,9 @@
     <row id="woodworking" label="Woodworking">
       <match work="craft" skill="Woodworking"/>
     </row>
+    <row id="tailoring" label="Tailoring">
+      <match work="craft" skill="Tailoring"/>
+    </row>
   </row>
 
   <row id="construction" label="Construction">
@@ -71,6 +74,9 @@
       <row id="stock_tools" label="Tools">
         <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Tool"/>
       </row>
+      <row id="stock_clothing" label="Clothing">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Clothing"/>
+      </row>
     </row>
     <row id="supply" label="Supply">
       <row id="supply_build_sites" label="Build sites">
@@ -83,6 +89,9 @@
         </row>
         <row id="supply_workbench" label="Workbench">
           <match work="haul_pile carry_in pull_from_container" root="craft" station="Workbench"/>
+        </row>
+        <row id="supply_loom" label="Loom">
+          <match work="haul_pile carry_in pull_from_container" root="craft" station="Loom"/>
         </row>
       </row>
     </row>

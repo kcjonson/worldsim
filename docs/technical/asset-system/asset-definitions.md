@@ -297,6 +297,8 @@ Gradients, stops, and drawn elements are counted in the text NanoSVG is given: f
 | Reader | `SimpleSvg.h` | `GroundSvg.h` | `PartsAsset.h`, [rule 13](../rendering/rotatable-placed-items.md#5-validation) |
 | Points lie within | 100,000 SVG units of zero, and 100 m of the pivot at the def's `worldHeight` | 100 m of the tile | 100 m of what the drawing covers |
 
+A garment's slot drawings are held to the first table too; how far they may reach is in [garment-slots.md](../rendering/garment-slots.md).
+
 The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points.
 
 The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate.
@@ -385,7 +387,7 @@ The reference level is the one the default view (24 px/m) picks. The load prewar
 | `spawnChance` | Spawn probability (0-1) |
 | `distribution` | `uniform`, `clumped`, or `spaced` |
 | `scale/@min`, `scale/@max` | This def's placement scale range, with 0 < min <= max; default 0.8 to 1.2 for every def. A def that sets it moves only its own scales. |
-| `groups/group` | Groups this asset belongs to. An item with no biome rules can still declare groups here; `wood` marks an item as timber, so flora that yield it give their biomes wood for a landing site |
+| `groups/group` | Groups this asset belongs to. An item with no biome rules can still declare groups here; `wood` marks an item as timber, so flora that yield it give their biomes wood for a landing site, and `cloth` marks an item as cloth to make garments from |
 | `relationships/*` | Entity relationship rules |
 
 ### Animation Elements

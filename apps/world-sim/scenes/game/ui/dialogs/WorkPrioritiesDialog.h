@@ -70,18 +70,18 @@ namespace world_sim {
 		void showIdle();
 		void showCells();
 
-		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a colonist's cell in a
-		// row; his head; or the filter, with more in force than its button has room for.
+		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a column's cell in a
+		// row; a colonist's head; or the filter, with more in force than its button has room for.
 		struct HoverOf {
 			enum class Kind : uint8_t { Status, Idle, Cell, Head, Filter };
 			Kind										  kind = Kind::Status;
 			std::optional<WorkPrioritiesModel::RowHandle> row;
-			ecs::EntityID								  colonist = 0;
+			ecs::EntityID								  colonist = 0; // or ecs::kEveryone, for a cell
 		};
 		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
 		[[nodiscard]] WorkPrioritiesModel::Hover	  hoverText(HoverOf what) const;
 		static void									  fillHover(sitka::Tooltip& tip, const WorkPrioritiesModel::Hover& text);
-		// The one open says what the numbers beside it now do, once they have been read since it was filled.
+		// The one open says what the table now does, once the numbers have been read or the mode changed since it was filled.
 		void refillHover();
 
 		void sizeToContent();
@@ -130,6 +130,7 @@ namespace world_sim {
 		HoverOf						 hoverIsOf;
 		WorkPrioritiesModel::Hover	 hoverSays;
 		uint32_t					 hoverReading = 0;	  // the reading it was filled from
+		WorkPrioritiesModel::Mode	 hoverMode = WorkPrioritiesModel::Mode::Simple; // and the mode
 
 		sitka::Ref<sitka::Dialog>	 dialog;
 		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header

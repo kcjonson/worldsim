@@ -58,7 +58,7 @@ namespace ecs {
 	/// carry as his own; of his food and tools, only what his task or suspended record carries toward that root
 	/// (cargoToward).
 	[[nodiscard]] uint32_t
-	carriedToward(const Task& task, const Inventory& inventory, const assets::AssetRegistry& registry, uint64_t root, uint32_t item);
+	carriedToward(const World& world, const Task& task, const Inventory& inventory, const assets::AssetRegistry& registry, uint64_t root, uint32_t item);
 
 	/// The `carried` amount a carry-in delivers: his `cargo` toward the root (carriedToward), no more than the root
 	/// still wants net of others' in-flight (`available`), and, toward a storage container, no more than

@@ -12,6 +12,7 @@
 #include <assets/ViewConfig.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
@@ -30,10 +31,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <numbers>
 #include <optional>
 #include <tuple>
+#include <utility>
 
 namespace worldview {
 
@@ -42,7 +45,7 @@ namespace worldview {
 		constexpr float kMovingSpeed = 0.05F; // m/s; slower is standing
 		constexpr float kTurnRadiansPerSecond = 540.0F * std::numbers::pi_v<float> / 180.0F;
 		constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
-		// Trimming lets go of this share of the bound, so a full cache is not trimmed every frame.
+		// Trimming lets go of this share of the bound, so what is full is not trimmed every frame.
 		constexpr size_t kTrimDivisor = 4;
 		// Shapes kept before the least lately asked for are let go: a selected walker's cycle at the default zoom is
 		// 16 of them a heading.
@@ -50,6 +53,9 @@ namespace worldview {
 		// A figure is in view while its origin is within this many of its heights of the ground the camera shows:
 		// lying, a figure and the cloth over it reach a height from its origin, and standing it rises less up the screen.
 		constexpr float kReachHeights = 1.5F;
+		// This share of the ground the camera shows, on every side of it, is where a figure has a mesh built before it is
+		// seen, and keeps the last it had: a pan crosses it in some frames, and a build takes one.
+		constexpr float kAheadShare = 0.25F;
 		// Cloths kept before the least lately worn are let go. A cloth is a few dozen shapes, and one let go while its
 		// sleeper still lies off the screen costs a run of its script when the camera comes back to him, so the bound
 		// is by count, far above a colony's beds, and not by time.
@@ -58,18 +64,26 @@ namespace worldview {
 		// so this is far above a colony's people and only stops the table growing without end as they come and go.
 		constexpr size_t kLooksKept = 256;
 
-		/// Whether two keys' meshes are cut among the strips of one seat alike: neither seated in an item, or both in
-		/// the same one at the same turn and place.
-		bool sameSeat(const FigureKey& one, const FigureKey& other) {
-			return one.seat == other.seat &&
-				   (one.seat == nullptr || (one.seatTurnQuanta == other.seatTurnQuanta && one.seatAcrossMillimeters == other.seatAcrossMillimeters &&
-											one.seatAlongMillimeters == other.seatAlongMillimeters && one.restTurnRadians == other.restTurnRadians));
+		// How far off a surface's reach a worker's hands may be for a frame: a pixel at the nearest zoom. Another agent
+		// walking into him shoves him, a little every frame, and his reach changes with where he stands.
+		constexpr int32_t kReachToleranceMillimeters = 5;
+
+		/// Whether two keys' figures touch the world alike: whether they stand, sit, or lie, the bed or the chair they
+		/// are in and how it is turned, what their hands rest on, and what fills their arms. A mesh is drawn for another
+		/// pose only where they do.
+		bool touchesAlike(const FigureKey& one, const FigureKey& other) {
+			return one.clip->lying == other.clip->lying && one.clip->seated == other.clip->seated &&
+				   one.restTopMillimeters == other.restTopMillimeters && one.restTurnRadians == other.restTurnRadians &&
+				   one.handSurfaceMillimeters == other.handSurfaceMillimeters &&
+				   std::abs(one.handForwardMillimeters - other.handForwardMillimeters) <= kReachToleranceMillimeters &&
+				   one.seat == other.seat && one.seatTurnQuanta == other.seatTurnQuanta && one.seatAcrossMillimeters == other.seatAcrossMillimeters &&
+				   one.seatAlongMillimeters == other.seatAlongMillimeters && one.carriedHalfWidthMillimeters == other.carriedHalfWidthMillimeters &&
+				   one.carriedHalfDepthMillimeters == other.carriedHalfDepthMillimeters && one.carriedHalfHeightMillimeters == other.carriedHalfHeightMillimeters;
 		}
 
-		/// Whether two keys' meshes are cut about one carried thing alike: neither carrying, or both the same box.
-		bool sameCarried(const FigureKey& one, const FigureKey& other) {
-			return one.carriedHalfWidthMillimeters == other.carriedHalfWidthMillimeters && one.carriedHalfDepthMillimeters == other.carriedHalfDepthMillimeters &&
-				   one.carriedHalfHeightMillimeters == other.carriedHalfHeightMillimeters;
+		size_t meshBytes(const assets::FigureMesh& mesh) {
+			return sizeof(assets::FigureMesh) + mesh.mesh.vertices.capacity() * sizeof(cedar::Vec2) + mesh.mesh.colors.capacity() * sizeof(cedar::Color) +
+				   mesh.mesh.indices.capacity() * sizeof(uint16_t) + mesh.slices.capacity() * sizeof(assets::FigureSlice);
 		}
 
 		// How far before a body the near edge of what he has and does not hold in his arms is.
@@ -162,11 +176,9 @@ namespace worldview {
 			mix(std::hash<std::string>{}(body.hairStyle));
 		}
 		if (person.worn.has_value()) {
-			for (const ecs::Worn::Garment& garment : person.worn->garments) {
+			for (const ecs::WornLooks::Garment& garment : person.worn->garments) {
 				mix(std::hash<std::string>{}(garment.defName));
-				for (const cedar::Color& color : garment.colors) {
-					mix(std::hash<float>{}(color.r + 2.0F * color.g + 4.0F * color.b));
-				}
+				mix(std::hash<std::string>{}(garment.material));
 			}
 		}
 		return hash;
@@ -175,7 +187,8 @@ namespace worldview {
 	void FigureDrawing::beginFrame(const Frame& newFrame) {
 		frame = newFrame;
 		++frameIndex;
-		frameCounters = {.meshBuildsTotal = meshBuilds, .coverScriptRunsTotal = coverScriptRuns};
+		figures.clear();
+		frameCounters = {.meshBuildsTotal = meshBuilds, .posesTotal = posesAsked, .posesDrawnTotal = posesDrawn, .coverScriptRunsTotal = coverScriptRuns};
 		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
 		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
 		const uint64_t generation = assets::AssetRegistry::Get().generation();
@@ -185,6 +198,7 @@ namespace worldview {
 			carriedLooks.clear();
 			crateTurns.clear();
 			refused.clear();
+			coarsened.clear();
 			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
 			// drawn, not its shapes, so the cloths outlive that.
 			cloths.clear();
@@ -195,50 +209,59 @@ namespace worldview {
 		if (generation != registryGeneration || revision != viewRevision) {
 			registryGeneration = generation;
 			viewRevision = revision;
-			cache.clear();
 			failed.clear();
 			held.clear();
 			shapes.clear();
-			cacheBytes = 0;
+			builder.dropAll();
+		}
+		for (FigureBuilder::Finished& done : builder.takeFinished()) {
+			if (const auto mine = held.find(done.job.figure); tookBuild(done) && mine != held.end()) {
+				mine->second.arrived = {.key = done.job.build.key, .mesh = std::move(done.mesh), .look = std::move(done.job.look)};
+			}
 		}
 	}
 
-	const FigureDrawing::Look* FigureDrawing::lookOf(ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn) {
-		// Nearly always who he was last frame, which is told without copying what he wears.
-		const auto same = [](const auto& kept, const auto* now) { return kept.has_value() ? now != nullptr && *kept == *now : now == nullptr; };
-		if (const auto mine = held.find(entity); mine != held.end() && mine->second.look != nullptr) {
-			const Look&	  last = *mine->second.look;
-			const Person& who = *last.who;
-			if (who.figure == def.figure.get() && same(who.body, body) && same(who.worn, worn)) {
-				last.usedFrame = frameIndex;
-				return &last;
+	const FigureDrawing::Look* FigureDrawing::lookOf(const ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, Held& mine) {
+		const auto* body = world.getComponent<ecs::Body>(entity);
+		const auto* inventory = world.getComponent<ecs::Inventory>(entity);
+		// Nearly always who he was last frame in the same garments, which is told without reading how they look.
+		if (mine.look != nullptr) {
+			const Person& who = *mine.look->who;
+			const bool	  sameBody = who.body.has_value() ? body != nullptr && *who.body == *body : body == nullptr;
+			const bool	  sameWorn = who.worn.has_value() ? inventory != nullptr && ecs::wearsExactly(*inventory, mine.worn) : inventory == nullptr;
+			if (who.figure == def.figure.get() && sameBody && sameWorn) {
+				mine.look->usedFrame = frameIndex;
+				return mine.look;
 			}
 		}
+		mine.worn = inventory != nullptr ? ecs::wornItems(*inventory) : std::vector<ecs::EntityID>{};
 		Person person{
 			.figure = def.figure.get(),
 			.body = body != nullptr ? std::optional<ecs::Body>(*body) : std::nullopt,
-			.worn = worn != nullptr ? std::optional<ecs::Worn>(*worn) : std::nullopt,
+			.worn = inventory != nullptr ? std::optional<ecs::WornLooks>(ecs::wornLooks(world, *inventory)) : std::nullopt,
 		};
 		if (const auto found = looks.find(person); found != looks.end()) {
 			found->second.usedFrame = frameIndex;
 			return &found->second;
 		}
 		// Once a person, when his look is made, so a hair style the data no longer has is logged once.
-		Look look{.drawn = personLook(def, body, worn), .usedFrame = frameIndex};
-		if (body != nullptr || worn != nullptr) {
+		Look look{
+			.drawn = std::make_shared<const assets::FigureLook>(personLook(def, body, person.worn.has_value() ? &*person.worn : nullptr)), .usedFrame = frameIndex
+		};
+		if (body != nullptr || person.worn.has_value()) {
 			look.person = ++peopleNumbered;
 		}
 		if (!def.figure->skeleton.limbs.empty()) {
-			look.legLength = look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn.body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
+			look.legLength = look.drawn->body.boneLengths[assets::SkeletonDef::limbBone(0, 0)] + look.drawn->body.boneLengths[assets::SkeletonDef::limbBone(0, 1)];
 		}
-		look.lyingLength = look.drawn.body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn.body.boneLengths[assets::SkeletonDef::kNeckBone];
-		look.reach = kReachHeights * look.drawn.body.parameters.height;
+		look.lyingLength = look.drawn->body.boneLengths[assets::SkeletonDef::kSpineBone] + look.drawn->body.boneLengths[assets::SkeletonDef::kNeckBone];
+		look.reach = kReachHeights * look.drawn->body.parameters.height;
 		const auto kept = looks.emplace(std::move(person), std::move(look)).first;
 		kept->second.who = &kept->first;
 		return &kept->second;
 	}
 
-	const assets::CoverCloth* FigureDrawing::clothOf(const FigureKey& key) {
+	std::shared_ptr<const assets::CoverCloth> FigureDrawing::clothOf(const FigureKey& key) {
 		if (key.cover == nullptr) {
 			return nullptr;
 		}
@@ -249,7 +272,7 @@ namespace worldview {
 			return nullptr;
 		}
 		found->second.usedFrame = frameIndex;
-		return found->second.cloth.get();
+		return found->second.cloth;
 	}
 
 	bool FigureDrawing::clothReady(const ClothKey& key, const Look& look) {
@@ -271,7 +294,7 @@ namespace worldview {
 		}
 		const auto					began = std::chrono::steady_clock::now();
 		const assets::CoverSleeper	sleeper = assets::coverSleeper(
-			 *key.figure, look.drawn.body, look.drawn.outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
+			 *key.figure, look.drawn->body, look.drawn->outfit, *key.clip, {.restTop = static_cast<float>(key.restTopMillimeters) / 1000.0F}
 		 );
 		assets::CoverScript& script = coverScripts.try_emplace(key.cover, *key.cover).first->second;
 		assets::CoverSpread	 spread = script.spread(sleeper, key.seed);
@@ -281,7 +304,7 @@ namespace worldview {
 		frameCounters.coverScriptRunsTotal = ++coverScriptRuns;
 		Spread kept{.cloth = nullptr, .usedFrame = frameIndex};
 		if (spread.error.empty()) {
-			kept.cloth = std::make_unique<const assets::CoverCloth>(std::move(spread.cloth));
+			kept.cloth = std::make_shared<const assets::CoverCloth>(std::move(spread.cloth));
 		} else if (std::ranges::find(failedCovers, key.cover) == failedCovers.end()) {
 			failedCovers.push_back(key.cover);
 			LOG_ERROR(Engine, "A cover's script failed, so its sleeper has no cover: %s", spread.error.c_str());
@@ -291,45 +314,49 @@ namespace worldview {
 		return true;
 	}
 
-	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
-		const assets::CoverCloth*			   cloth = clothOf(key);
-		const auto							   began = std::chrono::steady_clock::now();
-		const assets::FigureMesh			   whole = buildFigureMesh(key, look.drawn, cloth);
-		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
-		frameCounters.buildMicroseconds +=
-			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-		if (!packed.has_value()) {
-			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
-			failed.insert(failureOf(key));
-			const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.person};
-			if (std::ranges::find(refused, whose) == refused.end()) {
-				refused.push_back(whose);
-				LOG_ERROR(
-					Engine, "A figure's mesh was not built (person %u, clip %s): %s", key.person, key.clip->name.c_str(),
-					whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
-				);
-			}
-			return nullptr;
-		}
-		++frameCounters.meshesRebuilt;
-		frameCounters.meshBuildsTotal = ++meshBuilds;
-		const auto	 mesh = std::make_shared<const assets::PackedFigureMesh>(std::move(*packed));
-		const size_t bytes = mesh->bytes();
-		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
-			cacheBytes += bytes;
-		}
-		return mesh;
+	FigureBuilder::Job FigureDrawing::jobFor(ecs::EntityID entity, const Held& mine) {
+		return {.figure = entity, .build = figureBuild(mine.pose), .look = mine.look->drawn, .cloth = clothOf(mine.pose)};
 	}
 
-	size_t FigureDrawing::record(
-		ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose, std::vector<assets::EntitySprite>& records
-	) {
-		const auto* location = world.getComponent<ecs::Location>(entity);
-		const Look* look = def.figure != nullptr ? lookOf(entity, def, world.getComponent<ecs::Body>(entity), world.getComponent<ecs::Worn>(entity)) : nullptr;
-		if (look == nullptr || location == nullptr) {
-			return 0;
+	bool FigureDrawing::tookBuild(const FigureBuilder::Finished& done) {
+		const FigureKey& key = done.job.build.key;
+		frameCounters.buildMicroseconds += done.microseconds;
+		const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.person};
+		if (done.mesh->error.empty()) {
+			++frameCounters.meshesBuilt;
+			frameCounters.meshBuildsTotal = ++meshBuilds;
+			if (done.mesh->level != key.level && std::ranges::find(coarsened, whose) == coarsened.end()) {
+				coarsened.push_back(whose);
+				LOG_WARNING(
+					Engine, "Person %u has more vertices than one mesh holds at %g pixels a metre (clip %s), so is drawn as at %g", key.person,
+					key.figure->detailLevels[key.level], key.clip->name.c_str(), key.figure->detailLevels[done.mesh->level]
+				);
+			}
+			return true;
 		}
-		const assets::FigureDef& figure = *look->drawn.figure;
+		failed.insert(failureOf(key));
+		if (std::ranges::find(refused, whose) == refused.end()) {
+			refused.push_back(whose);
+			LOG_ERROR(Engine, "A figure's mesh was not built (person %u, clip %s): %s", key.person, key.clip->name.c_str(), done.mesh->error.c_str());
+		}
+		return false;
+	}
+
+	void FigureDrawing::draw(Held& mine, Built mesh) {
+		mine.drawn = std::move(mesh);
+		if (mine.inView) {
+			frameCounters.posesDrawnTotal = ++posesDrawn;
+		}
+	}
+
+	void FigureDrawing::add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose) {
+		const auto* location = world.getComponent<ecs::Location>(entity);
+		if (def.figure == nullptr || location == nullptr) {
+			return;
+		}
+		Held&					 mine = held[entity];
+		const Look*				 look = lookOf(world, entity, def, mine);
+		const assets::FigureDef& figure = *look->drawn->figure;
 
 		// The clip: the walk while it moves, else the clip of what it is doing, else standing (section 5.1).
 		float speed = 0.0F;
@@ -346,12 +373,16 @@ namespace worldview {
 		}
 		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Seated he
 		// has no arms for it: it is drawn on the ground before him (finish). A sleeper has put it down.
-		// What he carries is read only for a figure in view: out of view he walks as with empty arms.
-		Held& mine = held[entity];
+		// What he carries is read only for a figure near the view, as far as one is built for.
 		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
-		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
-					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;
-		if (mine.inView) {
+		const auto within = [&](float reach) {
+			return mine.ground.x + reach >= frame.visibleLow.x && mine.ground.x - reach <= frame.visibleHigh.x && mine.ground.y + reach >= frame.visibleLow.y &&
+				   mine.ground.y - reach <= frame.visibleHigh.y;
+		};
+		const glm::vec2 shown = frame.visibleHigh - frame.visibleLow;
+		mine.inView = within(look->reach);
+		const bool near = mine.inView || within(look->reach + kAheadShare * std::max(shown.x, shown.y));
+		if (near) {
 			readCarried(world, entity, mine);
 		} else {
 			mine.carried.reset();
@@ -468,72 +499,56 @@ namespace worldview {
 		if (seat != nullptr) {
 			mine.seatY = world::offset(frame.origin, pose.restsOn->position).y;
 		}
-		// A mesh a figure out of view draws is not marked used, so the table can let it go.
-		const auto take = [&](const FigureKey& at, Cached& cached) {
-			if (mine.inView) {
-				cached.usedFrame = frameIndex;
+		if (mine.inView && mine.pose != key) {
+			frameCounters.posesTotal = ++posesAsked;
+		}
+		mine.pose = key;
+		mine.needed = false;
+		figures.emplace_back(entity, &mine);
+
+		if (Built arrived = std::exchange(mine.arrived, {}); arrived.mesh != nullptr && near && mine.drawn.key != key && touchesAlike(arrived.key, key)) {
+			draw(mine, std::move(arrived));
+		}
+		const bool holds = mine.drawn.mesh != nullptr && touchesAlike(mine.drawn.key, key);
+		if (!near) {
+			mine.drawn = {};
+			builder.drop(entity);
+		} else if ((holds && mine.drawn.key == key) || failed.contains(failureOf(key))) {
+			// A mesh that cannot be built leaves him the one he holds.
+			builder.drop(entity);
+		} else if (!mine.inView) {
+			// One to come into view with is enough: his steps are not followed until he does.
+			if (!holds) {
+				builder.ask(jobFor(entity, mine));
 			}
-			mine.mesh = cached.mesh;
-			mine.key = at;
-			mine.meshLook = look;
-		};
-		if (const auto found = cache.find(key); found != cache.end()) {
-			take(key, found->second);
-			mine.waitingSince = 0;
-		} else if (!mine.inView || (mine.mesh != nullptr && mine.key == key) || failed.contains(failureOf(key))) {
-			// Out of view, or holding its own mesh though the table let it go, or wanting one that cannot be built:
-			// it keeps what it holds.
-			mine.waitingSince = 0;
-		} else if (mine.mesh == nullptr || mine.key.clip->lying != clip->lying || !sameSeat(mine.key, key) || !sameCarried(mine.key, key)) {
-			// Nothing to draw meanwhile, or a mesh that stands where this one lies, or one cut among the strips of a
-			// seat he is not in as this one is, or one that holds another thing than he does, or none, so what he
-			// picks up or puts down is drawn in his arms or out of them from that frame: built whatever the frame has built. A mesh that cannot be built
-			// leaves him the one he holds.
-			if (std::shared_ptr<const assets::PackedFigureMesh> mesh = built(key, *look)) {
-				mine.mesh = std::move(mesh);
-				mine.key = key;
-				mine.meshLook = look;
-			}
-			mine.waitingSince = 0;
+		} else if (holds) {
+			builder.ask(jobFor(entity, mine));
+			++frameCounters.meshesBehind;
 		} else {
-			mine.wanted = key;
-			if (mine.waitingSince == 0) {
-				mine.waitingSince = frameIndex;
-			}
-			// A step of the cycle either side of his is nearer his pose than the mesh he holds.
-			if (const uint16_t phases = figurePhaseSteps(density); !holdsOnePose(*clip)) {
-				for (const uint16_t step : {static_cast<uint16_t>((key.phaseStep + 1) % phases), static_cast<uint16_t>((key.phaseStep + phases - 1) % phases)}) {
-					FigureKey beside = key;
-					beside.phaseStep = step;
-					if (const auto found = cache.find(beside); found != cache.end()) {
-						take(beside, found->second);
-						break;
-					}
-				}
+			builder.drop(entity);
+			mine.needed = true;
+		}
+	}
+
+	void FigureDrawing::buildNeeded() {
+		std::vector<FigureBuilder::Job> jobs;
+		for (const auto& [entity, mine] : figures) {
+			if (mine->needed) {
+				jobs.push_back(jobFor(entity, *mine));
 			}
 		}
-		if (mine.mesh == nullptr) {
-			mine.position = mine.ground;
-			return 0;
+		if (jobs.empty()) {
+			return;
 		}
-		place(mine);
-		// The records are finished once every figure is in (finish): a seated figure has one a slice, and a figure
-		// carrying something the two runs of his mesh with the thing's records between. He has it in his arms only
-		// in a mesh cut for its box: one he holds from before he picked it up, or cut for another thing, has no place
-		// for it, and it is drawn on the ground by him until his own is built.
-		mine.carriedInArms = carried != nullptr && mine.mesh->carry.has_value() && sameCarried(mine.key, key);
-		if (mine.carriedInArms) {
-			mine.carriedTurn = figureTurn(mine.key);
-			mine.carriedRecords = carriedPieces(*carried, mine.carriedTurn);
+		const auto began = std::chrono::steady_clock::now();
+		for (FigureBuilder::Finished& done : builder.buildNow(std::move(jobs))) {
+			if (tookBuild(done)) {
+				++frameCounters.meshesWaited;
+				draw(held.find(done.job.figure)->second, {.key = done.job.build.key, .mesh = std::move(done.mesh), .look = std::move(done.job.look)});
+			}
 		}
-		const size_t count = mine.carriedInArms ? 2 + mine.carriedRecords : std::max<size_t>(1, mine.mesh->slices.size());
-		for (size_t slice = 0; slice < count; ++slice) {
-			assets::EntitySprite& placed = records.emplace_back();
-			placed.position = mine.position;
-			placed.anchorY = mine.anchorY;
-			placed.figureMesh = mine.mesh.get();
-		}
-		return count;
+		frameCounters.waitMicroseconds =
+			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
 	}
 
 	float FigureDrawing::sliceKey(const Held& mine, const assets::FigureSlice& slice) {
@@ -541,8 +556,8 @@ namespace worldview {
 	}
 
 	float FigureDrawing::drawnKey(const Held& mine, const assets::FigureSlice& slice) {
-		const auto same = std::ranges::find_if(mine.mesh->slices, [&](const assets::FigureSlice& drawn) { return drawn.sameKey(slice); });
-		const auto index = static_cast<size_t>(same - mine.mesh->slices.begin());
+		const auto same = std::ranges::find_if(mine.drawn.mesh->slices, [&](const assets::FigureSlice& drawn) { return drawn.sameKey(slice); });
+		const auto index = static_cast<size_t>(same - mine.drawn.mesh->slices.begin());
 		return index < mine.sliceKeys.size() ? mine.sliceKeys[index] : sliceKey(mine, slice);
 	}
 
@@ -649,7 +664,7 @@ namespace worldview {
 	glm::vec2 FigureDrawing::carriedGround(const Held& mine) {
 		const assets::FigureCarried& box = mine.carried->box;
 		if (mine.carriedInArms) {
-			return mine.position + carriedGroundFromFigure(*mine.mesh->carry, box);
+			return mine.position + carriedGroundFromFigure(*mine.drawn.mesh->carry, box);
 		}
 		const glm::vec2 ahead{-std::sin(mine.turn), std::cos(mine.turn)};
 		// On his feet or seated with no arms for it: on the ground before him.
@@ -696,7 +711,7 @@ namespace worldview {
 	}
 
 	void FigureDrawing::place(Held& mine) const {
-		const FigureKey& drawn = mine.key;
+		const FigureKey& drawn = mine.drawn.key;
 		const bool		 lying = drawn.clip->lying;
 		mine.position = mine.ground;
 		if (lying && !mine.atPosePoint) {
@@ -704,57 +719,25 @@ namespace worldview {
 			const float turn = figureTurn(drawn);
 			mine.position -= glm::vec2{-std::sin(turn), std::cos(turn)} * mine.look->lyingLength;
 		}
-		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.mesh->frontGroundY));
+		mine.anchorY = mine.restingKey.value_or(assets::figureAnchorY(mine.position.y, lying, mine.drawn.mesh->frontGroundY));
 		mine.standing = !lying && !mine.restingKey.has_value();
 	}
 
-	void FigureDrawing::buildWaiting() {
-		const auto waits = [this](const Held& mine) { return mine.frame == frameIndex && mine.waitingSince != 0; };
-		while (frameCounters.meshesRebuilt < kBuildsPerFrame) {
-			Held* longest = nullptr;
-			for (auto& [entity, mine] : held) {
-				if (waits(mine) && (longest == nullptr || mine.waitingSince < longest->waitingSince)) {
-					longest = &mine;
-				}
-			}
-			if (longest == nullptr) {
-				break;
-			}
-			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
-			std::shared_ptr<const assets::PackedFigureMesh> mesh =
-				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
-			longest->waitingSince = 0;
-			if (mesh == nullptr) {
+	void FigureDrawing::finish(std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans) {
+		for (const auto& [entity, mine] : figures) {
+			if (mine->drawn.mesh == nullptr) {
+				mine->position = mine->ground;
 				continue;
 			}
-			// Every figure waiting at that key has it now.
-			for (auto& [entity, mine] : held) {
-				if ((&mine == longest || waits(mine)) && mine.wanted == longest->wanted) {
-					mine.waitingSince = 0;
-					// His records of this frame are one a slice of the mesh he holds, so a mesh cut into another
-					// number of them is his from the next frame, out of the table.
-					if (mine.mesh->slices.size() != mesh->slices.size() || mine.carriedInArms || mesh->carry.has_value()) {
-						continue;
-					}
-					mine.mesh = mesh;
-					mine.key = mine.wanted;
-					mine.meshLook = mine.look;
-					mine.waitingSince = 0;
-					place(mine);
-				}
+			place(*mine);
+			// He has a thing in his arms only in a mesh cut for its box: one whose own could not be built has no place for
+			// it, and it is drawn on the ground by him.
+			mine->carriedInArms = mine->drawn.mesh->carry.has_value() && mine->pose.carriedHalfWidthMillimeters != 0 && touchesAlike(mine->drawn.key, mine->pose);
+			if (mine->carriedInArms) {
+				mine->carriedTurn = figureTurn(mine->drawn.key);
+				mine->carriedRecords = carriedPieces(*mine->carried, mine->carriedTurn);
 			}
 		}
-		for (auto& [entity, mine] : held) {
-			if (waits(mine)) {
-				++frameCounters.meshesDeferred;
-				if (const auto kept = cache.find(mine.key); kept != cache.end()) {
-					kept->second.usedFrame = frameIndex;
-				}
-			}
-		}
-	}
-
-	void FigureDrawing::finish(std::span<const Drawn> figures, std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans) {
 		// Figures keyed off their own origins, after an item: these can be left at one key.
 		struct AfterAnItem {
 			Held*		  figure = nullptr;
@@ -770,25 +753,24 @@ namespace worldview {
 			size_t		  slice = 0;
 		};
 		std::vector<SliceAt> slicesAt;
-		for (const Drawn& drawn : figures) {
-			const auto found = held.find(drawn.entity);
-			if (found == held.end() || found->second.mesh == nullptr) {
+		for (const auto& [entity, figure] : figures) {
+			Held& mine = *figure;
+			if (mine.drawn.mesh == nullptr) {
 				continue;
 			}
-			Held& mine = found->second;
-			frameCounters.orderLoops += static_cast<uint32_t>(mine.mesh->orderLoops);
-			mine.sliceKeys.assign(mine.mesh->slices.size(), 0.0F);
-			if (!mine.mesh->slices.empty()) {
-				for (size_t slice = 0; slice < mine.mesh->slices.size(); ++slice) {
-					slicesAt.push_back({.key = sliceKey(mine, mine.mesh->slices[slice]), .entity = drawn.entity, .figure = &mine, .slice = slice});
+			frameCounters.orderLoops += static_cast<uint32_t>(mine.drawn.mesh->orderLoops);
+			mine.sliceKeys.assign(mine.drawn.mesh->slices.size(), 0.0F);
+			if (!mine.drawn.mesh->slices.empty()) {
+				for (size_t slice = 0; slice < mine.drawn.mesh->slices.size(); ++slice) {
+					slicesAt.push_back({.key = sliceKey(mine, mine.drawn.mesh->slices[slice]), .entity = entity, .figure = &mine, .slice = slice});
 				}
 				continue;
 			}
 			if (mine.standing) {
-				mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.mesh->minX, mine.position.x + mine.mesh->maxX, spans);
+				mine.anchorY = assets::figureKeyBeside(mine.position.y, mine.position.x + mine.drawn.mesh->minX, mine.position.x + mine.drawn.mesh->maxX, spans);
 			}
 			if (mine.restingKey.has_value() || (mine.standing && mine.anchorY != mine.position.y)) {
-				afterItems.push_back({&mine, drawn.entity});
+				afterItems.push_back({&mine, entity});
 			}
 		}
 		// The stream's sort keeps equal keys in the order the entities came, which is no order of depth. Whoever
@@ -830,40 +812,35 @@ namespace worldview {
 			}
 			last = after.figure->anchorY;
 		}
-		for (const Drawn& drawn : figures) {
-			const auto found = held.find(drawn.entity);
-			if (found == held.end() || found->second.mesh == nullptr) {
+		for (const auto& [entity, figure] : figures) {
+			const Held& mine = *figure;
+			if (mine.drawn.mesh == nullptr) {
 				continue;
 			}
-			const Held& mine = found->second;
+			const auto append = [&](uint32_t slice, float anchorY) {
+				assets::EntitySprite& record = records.emplace_back();
+				record.position = mine.position;
+				record.anchorY = anchorY;
+				record.figureMesh = mine.drawn.mesh.get();
+				record.figureSlice = slice;
+			};
 			if (mine.carriedInArms) {
 				// Under the thing, the thing, over it: at one key, which the stream's sort keeps in this order.
-				for (const size_t index : {size_t{0}, drawn.count - 1}) {
-					assets::EntitySprite& record = records[drawn.record + index];
-					record.position = mine.position;
-					record.figureMesh = mine.mesh.get();
-					record.anchorY = mine.anchorY;
-					record.figureSlice = index == 0 ? assets::EntitySprite::kUnderCarried : assets::EntitySprite::kOverCarried;
-				}
-				writeCarried(mine, std::span(records).subspan(drawn.record + 1, drawn.count - 2));
-				continue;
+				append(assets::EntitySprite::kUnderCarried, mine.anchorY);
+				const size_t first = records.size();
+				records.resize(first + mine.carriedRecords);
+				writeCarried(mine, std::span(records).subspan(first));
+				append(assets::EntitySprite::kOverCarried, mine.anchorY);
+			} else if (mine.drawn.mesh->slices.empty()) {
+				append(assets::EntitySprite::kWholeFigure, mine.anchorY);
 			}
-			for (size_t slice = 0; slice < drawn.count; ++slice) {
-				assets::EntitySprite& record = records[drawn.record + slice];
-				record.position = mine.position;
-				record.figureMesh = mine.mesh.get();
-				if (slice < mine.mesh->slices.size()) {
-					record.anchorY = mine.sliceKeys[slice];
-					record.figureSlice = static_cast<uint32_t>(slice);
-				} else {
-					record.anchorY = mine.anchorY;
-					record.figureSlice = assets::EntitySprite::kWholeFigure;
-				}
+			for (size_t slice = 0; slice < mine.sliceKeys.size(); ++slice) {
+				append(static_cast<uint32_t>(slice), mine.sliceKeys[slice]);
 			}
 		}
 		// What a figure in view has and does not hold in his arms is never left undrawn: it stands on the ground
 		// before him, keyed where it stands, as a thing of its own. Seated he has no arms
-		// for it; on his feet it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
+		// for it; on his feet it is a figure with no carry and hold clips, or a mesh that could not be built.
 		// In the order of their ids, so two things at one key are drawn in the same order every frame.
 		std::vector<ecs::EntityID> setDown;
 		for (const auto& [entity, mine] : held) {
@@ -883,33 +860,33 @@ namespace worldview {
 
 	std::optional<FigureDrawing::Placed> FigureDrawing::placed(ecs::EntityID entity) const {
 		const auto found = held.find(entity);
-		if (found == held.end() || found->second.mesh == nullptr) {
+		if (found == held.end() || found->second.drawn.mesh == nullptr) {
 			return std::nullopt;
 		}
 		const Held& mine = found->second;
-		float		anchorY = mine.mesh->slices.empty() ? mine.anchorY : std::numeric_limits<float>::lowest();
-		for (const assets::FigureSlice& slice : mine.mesh->slices) {
+		float		anchorY = mine.drawn.mesh->slices.empty() ? mine.anchorY : std::numeric_limits<float>::lowest();
+		for (const assets::FigureSlice& slice : mine.drawn.mesh->slices) {
 			anchorY = std::max(anchorY, drawnKey(mine, slice));
 		}
 		return Placed{
 			.origin = frame.origin + mine.position,
 			.position = mine.position,
 			.anchorY = anchorY,
-			.crown = mine.mesh->crown,
-			.paintsPastOutline = mine.mesh->paintsPastOutline,
+			.crown = mine.drawn.mesh->crown,
+			.paintsPastOutline = mine.drawn.mesh->paintsPastOutline,
 		};
 	}
 
 	FigureDrawing::Shape* FigureDrawing::shapeOf(ecs::EntityID entity) {
 		const auto mine = held.find(entity);
-		if (mine == held.end() || mine->second.mesh == nullptr) {
+		if (mine == held.end() || mine->second.drawn.mesh == nullptr) {
 			return nullptr;
 		}
-		const FigureKey& key = mine->second.key;
+		const FigureKey& key = mine->second.drawn.key;
 		auto			 found = shapes.find(key);
 		if (found == shapes.end()) {
 			// The hulls are the reference level's whatever is drawn, so that level is built and nothing else.
-			assets::FigureMesh built = buildFigureOutline(key, mine->second.meshLook->drawn, clothOf(key));
+			assets::FigureMesh built = buildFigureOutline(figureBuild(key), *mine->second.drawn.look, clothOf(key).get());
 			found = shapes
 						.emplace(key, Shape{.hulls = std::move(built.outlineHulls), .slices = std::move(built.slices), .hullSlices = std::move(built.hullSlices)})
 						.first;
@@ -965,7 +942,7 @@ namespace worldview {
 				last = std::max(last.value_or(0), shape->hullSlices[hull]);
 			}
 		}
-		return last.has_value() && !seatDrawnOver(mine.key, shape->slices[*last], local);
+		return last.has_value() && !seatDrawnOver(mine.drawn.key, shape->slices[*last], local);
 	}
 
 	const assets::AssetSilhouette* FigureDrawing::outlineOf(ecs::EntityID entity) {
@@ -1019,7 +996,14 @@ namespace worldview {
 	}
 
 	void FigureDrawing::endFrame() {
-		std::erase_if(held, [this](const auto& entry) { return entry.second.frame != frameIndex; });
+		figures.clear();
+		std::erase_if(held, [this](const auto& entry) {
+			if (entry.second.frame == frameIndex) {
+				return false;
+			}
+			builder.drop(entry.first);
+			return true;
+		});
 		// A carrier walking a curve comes back through the turns he left: their layouts are asked for while they are
 		// in recent use, so the registry does not work them out again nor the renderer build their views again.
 		if (crateTurns.size() > kCrateTurnsKept) {
@@ -1035,38 +1019,19 @@ namespace worldview {
 			}
 		}
 		std::erase_if(coverWaits, [this](const auto& entry) { return entry.second.asked + 1 < frameIndex; });
-		if (cacheBytes > kCacheBytes) {
-			// The least lately drawn go first, down to under the bound by a margin; what a figure holds stays its own.
-			std::vector<std::pair<uint64_t, FigureKey>> idle;
-			for (const auto& [key, cached] : cache) {
-				if (cached.usedFrame != frameIndex) {
-					idle.emplace_back(cached.usedFrame, key);
-				}
-			}
-			std::ranges::sort(idle, [](const auto& first, const auto& second) { return first.first < second.first; });
-			const size_t target = kCacheBytes - kCacheBytes / kTrimDivisor;
-			for (const auto& [usedFrame, key] : idle) {
-				if (cacheBytes <= target) {
-					break;
-				}
-				const auto found = cache.find(key);
-				cacheBytes -= found->second.bytes;
-				cache.erase(found);
-			}
-		}
-		// What a figure of this frame holds points at its look and at its mesh's, so only the others go.
 		if (looks.size() > kLooksKept) {
-			std::erase_if(looks, [this](const auto& entry) {
-				return entry.second.usedFrame != frameIndex &&
-					   std::ranges::none_of(held, [&](const auto& figure) { return figure.second.meshLook == &entry.second; });
-			});
+			std::erase_if(looks, [this](const auto& entry) { return entry.second.usedFrame != frameIndex; });
 		}
 		frameCounters.people = static_cast<uint32_t>(std::ranges::count_if(looks, [this](const auto& entry) { return entry.second.usedFrame == frameIndex; }));
 		trimLeastUsed(shapes, kShapesKept);
 		trimLeastUsed(cloths, kClothsKept);
 		frameCounters.cachedCloths = static_cast<uint32_t>(cloths.size());
-		frameCounters.cachedMeshes = static_cast<uint32_t>(cache.size());
-		frameCounters.cachedBytes = cacheBytes;
+		for (const auto& [entity, mine] : held) {
+			if (mine.drawn.mesh != nullptr) {
+				++frameCounters.heldMeshes;
+				frameCounters.heldBytes += meshBytes(*mine.drawn.mesh);
+			}
+		}
 	}
 
 } // namespace worldview

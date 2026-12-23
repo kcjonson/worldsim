@@ -15,6 +15,8 @@ Colonists have physical and emotional needs. Some needs drive behavior (actionab
 
 A need is a data entry: its name, how its level moves (draining with time, or set by the colonist's surroundings), its seek, urgent, and critical levels, and what meets it, a chain of steps the colonist carries out or work another colonist does for it. Each kind of creature lists the needs it has, so a cow can need milking and a colonist cannot, and a mod adds a need with a file. The entries and the chains behind them are specified in [Queries and chains](../../../technical/queries-and-chains.md#needs).
 
+A new colony's needs fall more slowly while its player is learning ([Learning my surroundings](../../features/game-start/tutorial.md#learning-my-surroundings)).
+
 ## Actionable Needs
 
 These create tasks. When they drop below threshold, colonist seeks fulfillment.
@@ -122,7 +124,7 @@ Drains at a steady rate while the colonist is awake, and not at all while he sle
 | Effects | Outside band increases Energy decay, reduces sleep recovery, and can apply mood/health penalties when extreme |
 | Fulfilled By | Warmer/colder locations, shelter/indoors, fires, clothing (future) |
 
-Temperature is a need: a colonist needs to be neither freezing nor too hot. It does not drain with time the way hunger does. Its level is set by where the colonist is and what the weather and the hour are doing, so it falls when they are outside their comfort band and recovers when they are back inside it. A colonist meets it by going somewhere warmer or cooler: shelter, a fire, shade, and later clothing, which widens the band ([Clothing](./clothing.md)).
+Temperature is a need: a colonist needs to be neither freezing nor too hot. It does not drain with time the way hunger does. Its level is set by where the colonist is and what the weather and the hour are doing, so it falls when they are outside their comfort band and recovers when they are back inside it. A colonist meets it by going somewhere warmer or cooler: shelter, a fire, shade, and later clothing, which widens the band ([Clothing](./clothing/README.md)).
 
 ### Flee
 

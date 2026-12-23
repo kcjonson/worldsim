@@ -82,6 +82,8 @@
 #include <tuple>
 #include <vector>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
@@ -271,7 +273,7 @@ namespace ecs {
 
 			const EntityID harvester = addColonist(world, point(kHarvesterAt), "Harvester");
 			const EntityID builder = addColonist(world, point(kBuilderAt), "Builder");
-			world.getComponent<Inventory>(builder)->addItem("Wood", 3);
+			addItem(*world.getComponent<Inventory>(builder), "Wood", 3);
 			Skills skills;
 			skills.setLevel("Construction", 5.0F);
 			world.addComponent<Skills>(builder, std::move(skills));

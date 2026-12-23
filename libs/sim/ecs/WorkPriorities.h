@@ -4,8 +4,8 @@
 // favoured. Only what the player set is kept; a row with nothing set reads the nearest row above it that has something,
 // and with nothing set there either it is on, at the middle value.
 //
-// A column is named by its colonist, or kEveryone. Everyone's holds what a newcomer starts from, and every write to it is
-// made to each colonist's too.
+// A column is named by its colonist, or kEveryone. Everyone's holds what the player set in it, which is what a newcomer
+// starts from, and every write to it is made to each colonist's too. Nothing else changes it.
 //
 // `rows` is EntryLibrary::workRows. A row's handle is good for one load of the config, as the world is: anything that
 // outlives it (a save, a url) names the row by its id (EntryLibrary::findWorkRow).
@@ -76,7 +76,7 @@ namespace ecs {
 	/// What the Everyone column shows: the setting every colonist has in `row` and in all the rows under it, or none where
 	/// two of them differ, which is its mixed marker. With no colonists it is Everyone's own. A write to a colonist's column
 	/// leaves Everyone's as it is, so after each is switched off this is off and workPriorityOf(kEveryone), a newcomer's
-	/// start, is not, until settleWorkPriorities puts the two in step.
+	/// start, is not.
 	[[nodiscard]] std::optional<WorkPrioritySetting>
 	sharedWorkPriority(const World& world, std::span<const assets::WorkRow> rows, assets::EntryHandle<assets::WorkRow> row);
 
@@ -104,11 +104,10 @@ namespace ecs {
 	/// Make column `to` the same as column `from`, forgetting what `to` had.
 	void copyWorkPriorities(World& world, EntityID from, EntityID to);
 
-	/// Make what is stored what the table shows: a row whose rows under it agree is set as they are, the deepest first, in
-	/// `column` and in every colonist's when that is Everyone's; and Everyone's own column, which a newcomer starts from,
-	/// takes each row the colonists agree on. The table does it after each change of the player's, and the colony as somebody
-	/// joins it (joinColony), since those left may agree where one who has gone did not. Nothing while no row was ever set.
-	void settleWorkPriorities(World& world, EntityID column);
+	/// Set each row whose rows under it agree as they are, the deepest first, in `column`, and in every colonist's too when
+	/// that is Everyone's. The table does it after each change of the player's, so that work with no row of its own goes the
+	/// way of the group he has switched off row by row.
+	void matchGroupsToRows(World& world, std::span<const assets::WorkRow> rows, EntityID column);
 
 	/// Forget every column, Everyone's too: the rows they name are of a config being replaced.
 	void forgetWorkPriorities(World& world);

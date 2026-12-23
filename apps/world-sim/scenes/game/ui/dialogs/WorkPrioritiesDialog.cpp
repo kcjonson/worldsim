@@ -378,6 +378,7 @@ namespace world_sim {
 			}
 			showWhatIsInForce();
 			keepMenusToTheColony();
+			refillHover(); // the mode may be another, with no new reading
 		}
 		if (readingShown != model.readings()) {
 			showNumbers();
@@ -544,18 +545,21 @@ namespace world_sim {
 			if (isMenuOpen()) {
 				return {}; // it would lie over the menu
 			}
-			if (what.kind == HoverOf::Kind::Status || what.kind == HoverOf::Kind::Cell || what.kind == HoverOf::Kind::Head) {
+			// Everyone's cell says nothing of the colony's work, and sitka asks again for as long as it gets no hover.
+			const bool ofColonistCell = what.kind == HoverOf::Kind::Cell && what.colonist != ecs::kEveryone;
+			if (what.kind == HoverOf::Kind::Status || what.kind == HoverOf::Kind::Head || ofColonistCell) {
 				// What keeps a colonist from a row is asked of the world now, so what is said beside it is too.
 				model.readNumbers(*world);
 			}
 			WorkPrioritiesModel::Hover text = hoverText(what);
 			if (text == WorkPrioritiesModel::Hover{}) {
-				return {}; // the row moves again, and shows it from the next update
+				return {}; // nothing to say: a newcomer's is what Everyone shows, or the row moves again, as it will from the next update
 			}
 			hover = sitka::Tooltip::open(owner, at, {.maxWidth = kStatusHoverWidth}, [&](sitka::Tooltip& tip) { fillHover(tip, text); });
 			hoverIsOf = what;
 			hoverSays = std::move(text);
 			hoverReading = model.readings();
+			hoverMode = model.mode();
 			return hover;
 		};
 	}
@@ -614,10 +618,11 @@ namespace world_sim {
 
 	void WorkPrioritiesDialog::refillHover() {
 		sitka::Tooltip* tip = hover.get();
-		if (tip == nullptr || hoverReading == model.readings()) {
+		if (tip == nullptr || (hoverReading == model.readings() && hoverMode == model.mode())) {
 			return;
 		}
 		hoverReading = model.readings();
+		hoverMode = model.mode();
 		WorkPrioritiesModel::Hover now = hoverText(hoverIsOf);
 		if (now == hoverSays) {
 			return;
@@ -657,9 +662,7 @@ namespace world_sim {
 						},
 					});
 					made.get()->show(model.cell(*world, column.id, row.handle), model.mode());
-					if (column.id != ecs::kEveryone) {
-						made.get()->setTooltip(hoverOf({.kind = HoverOf::Kind::Cell, .row = row.handle, .colonist = column.id}));
-					}
+					made.get()->setTooltip(hoverOf({.kind = HoverOf::Kind::Cell, .row = row.handle, .colonist = column.id}));
 					return made;
 				},
 				[&](sitka::Component& each, const Column& column) {

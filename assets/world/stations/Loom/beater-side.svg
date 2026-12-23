@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 20">
+  <rect x="0" y="0" width="128" height="20" fill="#a0703c"/>
+  <rect x="19" y="6" width="90" height="10" fill="#d9cda4"/>
+  <g data-lod="24">
+    <path fill="none" d="M19 6 L109 6 M19 16 L109 16 M19 6 L19 16 M109 6 L109 16" stroke="#5e3b1e" stroke-width="1.2"/>
+  </g>
+  <g data-lod="60">
+    <path fill="none" d="M22 6.6 L22 15.4 M25 6.6 L25 15.4 M28 6.6 L28 15.4 M31 6.6 L31 15.4 M34 6.6 L34 15.4 M37 6.6 L37 15.4 M40 6.6 L40 15.4 M43 6.6 L43 15.4 M46 6.6 L46 15.4 M49 6.6 L49 15.4 M52 6.6 L52 15.4 M55 6.6 L55 15.4 M58 6.6 L58 15.4 M61 6.6 L61 15.4 M64 6.6 L64 15.4 M67 6.6 L67 15.4 M70 6.6 L70 15.4 M73 6.6 L73 15.4 M76 6.6 L76 15.4 M79 6.6 L79 15.4 M82 6.6 L82 15.4 M85 6.6 L85 15.4 M88 6.6 L88 15.4 M91 6.6 L91 15.4 M94 6.6 L94 15.4 M97 6.6 L97 15.4 M100 6.6 L100 15.4 M103 6.6 L103 15.4 M106 6.6 L106 15.4" stroke="#7d6a45" stroke-width="0.8"/>
+    <path fill="none" d="M7 9 L16 8.6 M112 11 L121 11.4 M28 2.8 L64 3.2 M78 3 L102 2.6" stroke="#6e4522" stroke-width="0.8"/>
+  </g>
+</svg>

@@ -8,6 +8,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
@@ -260,7 +261,8 @@ namespace world_sim {
 		EXPECT_EQ(level(ann, "hunting"), 7);
 	}
 
-	TEST_F(WorkPrioritiesModelTest, ANewcomerGetsWhatEveryoneShows) {
+	// A chopper, a hauler and a crafter, set up one by one: nobody builds, and the player never touched Everyone.
+	TEST_F(WorkPrioritiesModelTest, ANewcomerStartsWithWhatThePlayerSetInEveryoneAndNotWithWhatTheColonistsShare) {
 		const auto settings = [&](ecs::EntityID column) {
 			std::vector<ecs::WorkPrioritySetting> each;
 			for (uint32_t index = 0; index < entries.workRows.size(); ++index) {
@@ -268,46 +270,103 @@ namespace world_sim {
 			}
 			return each;
 		};
-		press(ann, "mine");
-		press(ann, "stock");
-		model.setLevel(world, ann, row("construction"), 3);
-		press(ann, "deconstruct");
-		EXPECT_FALSE(ecs::workPriorityOf(world, ecs::kEveryone, row("mine")).setting.forbidden) << "Bob still mines";
-		const auto anns = settings(ann);
-		press(bob, "mine");
-		press(bob, "hunting");
-		model.setLevel(world, bob, row("construction"), 3);
-		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off);
-		EXPECT_EQ(settings(ann), anns) << "nothing in Bob's column changes hers";
-		EXPECT_TRUE(ecs::workPriorityOf(world, bob, row("hunting")).setting.forbidden);
-		EXPECT_FALSE(ecs::workPriorityOf(world, bob, row("stock")).setting.forbidden);
-
-		const ecs::EntityID dee = colonist("Dee Park");
+		const std::vector<ecs::WorkPrioritySetting> untouched = settings(ecs::kEveryone);
+		const ecs::EntityID							cid = colonist("Cid Moss");
+		for (const auto& [who, job] : {std::pair(ann, "gathering"), std::pair(bob, "hauling"), std::pair(cid, "crafting")}) {
+			for (const char* top : {"food", "crafting", "construction", "gathering", "hauling"}) {
+				if (std::string_view(top) != job) {
+					press(who, top);
+				}
+			}
+		}
+		const uint64_t before = ecs::workPrioritiesRevision(world);
 		(void)model.refresh(world);
-		EXPECT_EQ(mark(dee, "mine"), Mark::Off);
-		EXPECT_EQ(mark(dee, "gathering"), Mark::Mixed);
-		EXPECT_EQ(mark(dee, "stock"), Mark::On) << "they differ, so it is as it was";
-		EXPECT_EQ(mark(dee, "hunting"), Mark::On);
-		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off) << "and still shows it";
+		EXPECT_EQ(ecs::workPrioritiesRevision(world), before) << "reading the table sets nothing";
+		EXPECT_EQ(mark(ecs::kEveryone, "construction"), Mark::Off);
+		EXPECT_EQ(mark(ecs::kEveryone, "hauling"), Mark::Mixed);
+		const ecs::EntityID dee = colonist("Dee Park");
+		EXPECT_EQ(settings(dee), untouched);
+		(void)model.refresh(world);
+		EXPECT_EQ(mark(ecs::kEveryone, "construction"), Mark::Mixed);
 
-		model.copy(world, ann, bob);
-		EXPECT_EQ(settings(bob), anns);
-		model.copy(world, ann, dee);
-		EXPECT_EQ(settings(ecs::kEveryone), anns) << "all three are the same now";
+		// Set in Everyone it is everybody's, and the next one's, whatever each is given after.
+		const auto switchOffForAll = [&](const char* id) {
+			while (mark(ecs::kEveryone, id) != Mark::Off) {
+				press(ecs::kEveryone, id);
+			}
+		};
+		switchOffForAll("mine");
+		for (const ecs::EntityID who : {ann, bob, cid, dee}) {
+			EXPECT_EQ(mark(who, "mine"), Mark::Off);
+			press(who, "mine");
+		}
+		const ecs::EntityID eve = colonist("Eve Stone");
+		EXPECT_EQ(mark(eve, "mine"), Mark::Off);
+		EXPECT_EQ(mark(eve, "gathering"), Mark::Mixed);
+		EXPECT_EQ(mark(eve, "construction"), Mark::On);
+
+		// A group switched off row by row is off for him too, by its own setting.
+		(void)model.refresh(world);
+		for (const char* id : {"fell_trees", "gather_plants", "mine"}) {
+			switchOffForAll(id);
+		}
+		EXPECT_TRUE(ecs::workPriorityOf(world, colonist("Flo Reed"), row("gathering")).setting.forbidden);
+		EXPECT_TRUE(ecs::workPriorityOf(world, ann, row("gathering")).setting.forbidden) << "and Ann's own";
+
+		// A column copied to Everyone is what the next one gets, whole; one copied to a colonist is his alone.
+		const auto everyones = settings(ecs::kEveryone);
+		model.copy(world, bob, dee);
+		EXPECT_EQ(settings(ecs::kEveryone), everyones);
+		model.copy(world, bob, ecs::kEveryone);
+		EXPECT_EQ(settings(colonist("Gus Hale")), settings(bob));
 	}
 
-	TEST_F(WorkPrioritiesModelTest, ANewcomerGetsWhatEveryoneShowsOnceTheOneWhoDifferedIsGone) {
-		press(ann, "mine");
-		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Mixed);
-		world.destroyEntity(bob);
-		EXPECT_TRUE(model.refresh(world));
-		EXPECT_FALSE(model.refresh(world)) << "what it settled is read already";
-		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off);
+	TEST_F(WorkPrioritiesModelTest, EveryonesHoverSaysWhatANewcomerStartsWithWhereTheCellShowsOtherwise) {
+		const auto says = [&](const char* id) {
+			(void)model.refresh(world);
+			const Model::Hover hover = model.cellHover(world, ecs::kEveryone, row(id));
+			return hover.lines.empty() ? std::string{} : hover.lines.front().says;
+		};
+		const auto quiet = [&] {
+			return std::ranges::all_of(entries.workRows, [&](const assets::WorkRow& each) { return says(each.id.c_str()).empty(); });
+		};
+		EXPECT_TRUE(quiet()) << "all as it began";
 
-		const ecs::EntityID dee = colonist("Dee Park");
-		(void)model.refresh(world);
-		EXPECT_EQ(mark(dee, "mine"), Mark::Off);
-		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off) << "and still shows it";
+		press(ann, "mine");
+		EXPECT_EQ(
+			model.cellHover(world, ecs::kEveryone, row("mine")),
+			(Model::Hover{"Everyone: Mine", {{"A newcomer", "Starts with it on"}}})
+		) << "it shows ~";
+		EXPECT_EQ(says("gathering"), "Starts with it on");
+		EXPECT_EQ(says("fell_trees"), "");
+		press(bob, "mine");
+		ASSERT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off);
+		EXPECT_EQ(says("mine"), "Starts with it on") << "both are off";
+		press(ecs::kEveryone, "mine");
+		press(ecs::kEveryone, "mine");
+		EXPECT_TRUE(quiet()) << "set in Everyone itself";
+		press(ann, "mine");
+		press(bob, "mine");
+		EXPECT_EQ(says("mine"), "Starts with it off");
+		EXPECT_EQ(says("gathering"), "Starts with a mix");
+
+		// A number is no difference in Simple, where the cell shows none.
+		model.setLevel(world, ecs::kEveryone, row("hauling"), 3);
+		model.setLevel(world, ann, row("hauling"), 7);
+		EXPECT_EQ(says("hauling"), "");
+		model.setMode(Model::Mode::Detailed);
+		EXPECT_EQ(says("hauling"), "Starts with it at 3");
+		EXPECT_EQ(says("mine"), "Starts with it off");
+		EXPECT_EQ(says("food"), "");
+		model.setLevel(world, ann, row("hauling"), 3);
+		EXPECT_EQ(says("hauling"), "");
+
+		// With nobody left the cell shows the column itself.
+		world.destroyEntity(ann);
+		world.destroyEntity(bob);
+		EXPECT_TRUE(quiet());
+		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off);
+		EXPECT_EQ(level(ecs::kEveryone, "stock_food"), 3);
 	}
 
 	TEST_F(WorkPrioritiesModelTest, WithNobodyInTheColonyEveryoneShowsItsOwnColumn) {
@@ -585,7 +644,7 @@ namespace world_sim {
 			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
 			world.addComponent<ecs::Memory>(who, ecs::Memory{.owner = who});
 			if (who != ann) {
-				world.getComponent<ecs::Inventory>(who)->addItem("TableFlintAxe", 1);
+				addItem(world, *world.getComponent<ecs::Inventory>(who), "TableFlintAxe", 1);
 			}
 			if (who != bob) {
 				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(kThere, tree, assets::AssetRegistry::Get().getCapabilityMask(tree));
@@ -692,7 +751,7 @@ namespace world_sim {
 		for (const ecs::EntityID who : {ann, bob}) {
 			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
 		}
-		world.getComponent<ecs::Inventory>(ann)->addItem("TableFlintAxe", 1);
+		addItem(world, *world.getComponent<ecs::Inventory>(ann), "TableFlintAxe", 1);
 		ecs::Skills skills;
 		skills.setLevel("Farming", 3.9F);
 		world.addComponent<ecs::Skills>(ann, std::move(skills));
@@ -721,7 +780,7 @@ namespace world_sim {
 		EXPECT_TRUE(dimmed(bob, "fell_trees")) << "Ann's axe is hers";
 		EXPECT_FALSE(dimmed(bob, "clear_site")) << "a rock on the site he can clear";
 		EXPECT_FALSE(dimmed(bob, "gathering"));
-		world.getComponent<ecs::Inventory>(bob)->addItem("TableFlintAxe", 1);
+		addItem(world, *world.getComponent<ecs::Inventory>(bob), "TableFlintAxe", 1);
 		passMinutes(1);
 		EXPECT_TRUE(model.refresh(world)) << "drawn again";
 		EXPECT_FALSE(dimmed(bob, "fell_trees"));
@@ -747,7 +806,7 @@ namespace world_sim {
 		const uint32_t			axe = assets::AssetRegistry::Get().getDefNameId("TableFlintAxe");
 		const world::WorldPoint axeSpot = ecs::test::fromLanding(4.0F, 0.0F);
 		const world::WorldPoint shelfSpot = ecs::test::fromLanding(0.0F, 6.0F);
-		const auto				gives = [&](ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem("TableFlintAxe", 1); };
+		const auto				gives = [&](ecs::EntityID who) { addItem(world, *world.getComponent<ecs::Inventory>(who), "TableFlintAxe", 1); };
 		const auto				claims = [&](ecs::EntityID who, std::initializer_list<ecs::Claim> held) {
 			 ecs::Task& task = *world.getComponent<ecs::Task>(who);
 			 task.instanceId = ecs::GoalTaskRegistry::Get().allocateClaimSeq();
@@ -765,7 +824,7 @@ namespace world_sim {
 			const ecs::EntityID shelf = world.createEntity();
 			ecs::setPosition(world, shelf, shelfSpot);
 			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{"TableShelf"});
-			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage()).addItem("TableFlintAxe", 1);
+			addItem(world, world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage()), "TableFlintAxe", 1);
 			world.addComponent<ecs::StorageConfiguration>(shelf);
 			remembers(ann, "TableShelf", shelfSpot);
 			ecs::storageChanged(world);
@@ -883,7 +942,14 @@ namespace world_sim {
 		using Ids = std::vector<std::string>;
 		structureToTakeDown();
 		press(ecs::kEveryone, "mine");
-		press(bob, "mine"); // Everyone's own is off still
+		press(ann, "mine");
+		press(bob, "mine");
+		(void)model.refresh(world);
+		narrowTo({.changed = true});
+		EXPECT_EQ(rowIds(), (Ids{"gathering", "mine"})) << "for a newcomer's sake alone";
+		narrowTo({.changed = true, .colonists = {ann, bob}});
+		EXPECT_TRUE(model.rows().empty()) << "neither differs";
+		press(ann, "mine");
 		(void)model.refresh(world);
 		narrowTo({.openWork = true});
 		EXPECT_TRUE(model.refresh(world));
@@ -924,7 +990,7 @@ namespace world_sim {
 		model.setShowsAll(false);
 		reopen();
 		EXPECT_EQ(model.filterText(), "");
-		EXPECT_EQ(rowIds(), (Ids{"food", "crafting", "construction", "gathering", "hauling", "recreation"}));
+		EXPECT_EQ(rowIds(), (Ids{"food", "crafting", "construction", "gathering", "mine", "hauling", "recreation"})) << "Everyone's is off still";
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheStatusNamesWhatIsMissing) {

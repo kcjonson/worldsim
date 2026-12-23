@@ -3,9 +3,10 @@
 // The memory a figure build's hundreds of small rings are cut in: a thread's own block handed out from its start, so
 // they cost no heap calls and threads building at once don't wait on one another in the heap.
 
+#include <memory/Arena.h>
+
 #include <cassert>
 #include <cstddef>
-#include <memory>
 #include <memory_resource>
 #include <vector>
 
@@ -24,7 +25,7 @@ namespace assets {
 			~Use() {
 				FigureScratch& scratch = mine();
 				if (--scratch.uses == 0) {
-					scratch.used = 0;
+					scratch.kept.reset();
 					scratch.beyond.release();
 				}
 			}
@@ -35,12 +36,11 @@ namespace assets {
 		[[nodiscard]] static void* take(size_t bytes, size_t alignment) {
 			FigureScratch& scratch = mine();
 			assert(scratch.uses > 0);
-			const size_t at = (scratch.used + alignment - 1) & ~(alignment - 1);
-			if (at + bytes > kKeptBytes) {
+			// The most the arena can lose to alignment, since it asserts rather than refuses.
+			if (bytes + alignment > scratch.kept.getRemaining()) {
 				return scratch.beyond.allocate(bytes, alignment);
 			}
-			scratch.used = at + bytes;
-			return scratch.kept.get() + at;
+			return scratch.kept.allocate(bytes, alignment);
 		}
 
 	  private:
@@ -49,8 +49,7 @@ namespace assets {
 			return scratch;
 		}
 
-		std::unique_ptr<std::byte[]>		kept = std::make_unique_for_overwrite<std::byte[]>(kKeptBytes);
-		size_t								used = 0;
+		foundation::Arena					kept{kKeptBytes};
 		std::pmr::monotonic_buffer_resource beyond{std::pmr::new_delete_resource()};
 		int									uses = 0;
 	};

@@ -1,10 +1,12 @@
 #include "WorkRowStats.h"
 
+#include "ClaimIndex.h"
 #include "ColonyMembership.h"
 #include "GoalTaskRegistry.h"
 #include "GoalWorkRow.h"
 #include "InventoryMass.h"
 #include "LoosePileIndex.h"
+#include "Ownership.h"
 #include "WorkPriorities.h"
 #include "WorkServices.h"
 #include "World.h"
@@ -92,6 +94,7 @@ namespace ecs {
 				  kinds(entryLibrary),
 				  reading{.world = countedWorld, .library = entryLibrary, .definitions = definitions, .recipes = assets::RecipeRegistry::Get()} {
 				count.open.assign(library.workRows.size(), 0U);
+				claims.rebuild(world);
 			}
 
 			OpenWorkCount take() {
@@ -106,6 +109,81 @@ namespace ecs {
 				stockContainers();
 				return std::move(count);
 			}
+
+			/// An item a storage container is short of its minimum of.
+			struct Shortage {
+				const GoalTask* root = nullptr;
+				uint32_t		item = 0;
+				uint32_t		units = 0;
+				/// Those of them it has room for that the stock doesn't make up.
+				uint32_t toCut = 0;
+				/// What keeps any from being brought, whatever there is of it; None when nothing does.
+				WorkStall stall = WorkStall::None;
+			};
+
+			/// The shortages no goods on their way make up, and in `count` what would bring each (refillWaits).
+			std::vector<Shortage> takeRefills(const ClaimIndex& claims) {
+				std::vector<Shortage> shortages;
+				bool				  gathered = false;
+				for (const GoalTask* root : rootsOf(GoalType::Haul)) {
+					const auto* config = world.getComponent<StorageConfiguration>(root->destinationEntity);
+					const auto	lacks = [&](uint32_t item) { return refillLeft(world, definitions, claims, ClaimExclusion{}, *root, item); };
+					// What a category's minimum is short of is only known from what there is of it.
+					if (config == nullptr ||
+						(std::ranges::none_of(config->rules, [](const StorageRule& rule) { return rule.isWildcard() && rule.keptMinimum() > 0; }) &&
+						 std::ranges::none_of(root->acceptedDefNameIds, [&](uint32_t item) { return lacks(item) > 0; }))) {
+						continue;
+					}
+					if (!gathered) {
+						gatherCarried();
+						gatherPromised();
+						gatherStored();
+						gathered = true;
+					}
+					std::vector<Stocking> stockings;
+					gatherStockings(*root, stockings);
+					// An item a rule names is short whether or not anybody knows of any.
+					for (const uint32_t item : root->acceptedDefNameIds) {
+						if (std::ranges::find(stockings, item, &Stocking::item) == stockings.end()) {
+							stockings.push_back({.root = root, .item = item});
+						}
+					}
+					for (Stocking& each : stockings) {
+						const uint32_t units = lacks(each.item);
+						if (units == 0) {
+							continue;
+						}
+						Shortage& shortage = shortages.emplace_back(Shortage{.root = root, .item = each.item, .units = units});
+						if (root->status == GoalStatus::NowhereToStand) {
+							shortage.stall = WorkStall::Unreachable;
+							continue;
+						}
+						const uint32_t onTheWay = claims.inFlight(root->id, each.item, ClaimExclusion{});
+						const uint32_t room = roomFor(each);
+						if (room <= onTheWay) {
+							shortage.stall = WorkStall::NoRoom;
+							continue;
+						}
+						const uint32_t wanted = std::min(room - onTheWay, units);
+						const uint32_t lying = looseUnits(each.item);
+						const auto	   held = stored.find(each.item);
+						const auto	   storedBefore = held != stored.end() ? held->second : std::vector<Stored>{};
+						const uint8_t  rank = destinationRank(priorityOf(root->destinationEntity, each.item), true);
+						takePromised(*root, each.item);
+						Coming coming;
+						takeStock(coming, *root, each.item, wanted, rank);
+						shortage.toCut = wanted - coming.units;
+						openGoods(*root, each.item, std::move(coming), *root, shortage.toCut > 0 ? each.cut : nullptr);
+						looseUnits(each.item) = lying;
+						if (held != stored.end()) {
+							held->second = storedBefore;
+						}
+					}
+				}
+				return shortages;
+			}
+
+			[[nodiscard]] const OpenWorkCount& counted() const { return count; }
 
 		  private:
 			struct Stored {
@@ -334,6 +412,7 @@ namespace ecs {
 			/// Each item there is any of, or any to cut, that the storage container of `root` takes, with what is in hand for it.
 			void gatherStockings(const GoalTask& root, std::vector<Stocking>& stockings) {
 				std::vector<uint32_t> items = root.acceptedDefNameIds;
+				const auto			  named = static_cast<std::ptrdiff_t>(items.size());
 				for (const uint32_t item : looseItems()) {
 					const assets::AssetDefinition* definition = definitions.getDefinitionById(item);
 					if (definition != nullptr && std::ranges::find(root.acceptedCategories, definition->category) != root.acceptedCategories.end()) {
@@ -352,6 +431,10 @@ namespace ecs {
 				for (auto held = carried.lower_bound({root.id, 0U}); held != carried.end() && held->first.first == root.id; ++held) {
 					items.push_back(held->first.second);
 				}
+				// Ids follow the order the assets were loaded in, which isn't the same on every machine.
+				std::sort(items.begin() + named, items.end(), [this](uint32_t first, uint32_t second) {
+					return definitions.getDefName(first) < definitions.getDefName(second);
+				});
 				std::unordered_set<uint32_t> asked;
 				for (const uint32_t item : items) {
 					if (!asked.insert(item).second) {
@@ -395,6 +478,46 @@ namespace ecs {
 					note(task.claims, task.chain.row);
 					if (task.suspendedHoldsGoods()) {
 						note(task.suspended->claims, task.suspended->row);
+					}
+				}
+			}
+
+			/// What colonists have set out for and not yet lifted, by the root it is for. One whose way there failed holds none
+			/// of it, as the claims read him.
+			void gatherPromised() {
+				for (auto [colonist, task] : world.view<Task>()) {
+					if (task.navState == NavState::CantFindWayTo) {
+						continue;
+					}
+					for (const Claim& toward : task.claims) {
+						if (toward.kind() != ClaimKind::InFlight) {
+							continue;
+						}
+						for (const Claim& share : task.claims) {
+							if (share.kind() == ClaimKind::SourceQuantity && share.itemDefNameId() == toward.itemDefNameId()) {
+								promised[{toward.target().goalId(), share.itemDefNameId()}].push_back(share);
+							}
+						}
+					}
+				}
+			}
+
+			/// Take out of the stock the `item` colonists have set out for to bring to `root`.
+			void takePromised(const GoalTask& root, uint32_t item) {
+				const auto shares = promised.find({root.id, item});
+				if (shares == promised.end()) {
+					return;
+				}
+				for (const Claim& share : shares->second) {
+					uint32_t* left = nullptr;
+					if (share.target().place() != nullptr) {
+						left = &looseUnits(item);
+					} else if (const auto held = stored.find(item); held != stored.end()) {
+						const auto from = std::ranges::find(held->second, share.target().entityId(), &Stored::storageContainer);
+						left = from != held->second.end() ? &from->units : nullptr;
+					}
+					if (left != nullptr) {
+						*left -= std::min(*left, share.quantity());
 					}
 				}
 			}
@@ -459,9 +582,14 @@ namespace ecs {
 			void gatherStored() {
 				count.reads.storageContainers = static_cast<uint32_t>(world.count<StorageConfiguration>());
 				for (const queries::KnownStorageContainer& known : collectReachableStores(world, definitions)) {
-					if (definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
+					if (!definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
+						continue;
+					}
+					const auto&	   store = *world.getComponent<Inventory>(known.storageContainer);
+					const uint32_t units = sharedQuantity(world, store, definitions.getDefName(known.item), claimedById);
+					if (units > 0) {
 						stored[known.item].push_back(
-							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = known.quantity}
+							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = units}
 						);
 					}
 				}
@@ -477,8 +605,9 @@ namespace ecs {
 				return *looseKnown;
 			}
 
-			/// Units of `item` lying in the piles the colony remembers, less what is already spoken for. A pile gone since it was
-			/// seen is one unit: the colony still believes in it, and somebody will go to look.
+			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for and what somebody
+			/// is on their way for by its id. A pile gone since it was seen is one unit: the colony still believes in it, and
+			/// somebody will go to look.
 			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
 				const auto [found, asked] = loose.try_emplace(item, 0U);
 				if (asked && std::ranges::binary_search(looseItems(), item)) {
@@ -490,9 +619,12 @@ namespace ecs {
 								continue;
 							}
 							++count.reads.piles;
-							const EntityID pile =
-								actions != nullptr ? actions->loosePiles().find(world, item, memory.getWorldEntity(key)->position) : kInvalidEntity;
-							found->second += pile != kInvalidEntity ? world.getComponent<ResourceStack>(pile)->quantity : 1U;
+							const world::WorldPoint at = memory.getWorldEntity(key)->position;
+							if (actions == nullptr || actions->loosePiles().any(world, item, at) == kInvalidEntity) {
+								++found->second;
+							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
+								found->second += world.getComponent<ResourceStack>(pile)->quantity;
+							}
 						}
 					}
 				}
@@ -558,12 +690,15 @@ namespace ecs {
 			WorkKinds					 kinds;
 			GoalWorkReading				 reading;
 			OpenWorkCount				 count;
+			ClaimIndex					 claims;
+			const ItemsClaimed			 claimedById{.index = &claims, .self = {}};
 
-			std::map<std::pair<uint64_t, uint32_t>, std::vector<Load>> carried;
-			std::unordered_map<uint32_t, std::vector<Stored>>		   stored;
-			std::unordered_map<uint32_t, uint32_t>					   loose;
-			std::optional<std::vector<uint32_t>>					   looseKnown;
-			std::unordered_map<uint32_t, uint32_t>					   sources;
+			std::map<std::pair<uint64_t, uint32_t>, std::vector<Load>>	carried;
+			std::map<std::pair<uint64_t, uint32_t>, std::vector<Claim>> promised;
+			std::unordered_map<uint32_t, std::vector<Stored>>			stored;
+			std::unordered_map<uint32_t, uint32_t>						loose;
+			std::optional<std::vector<uint32_t>>						looseKnown;
+			std::unordered_map<uint32_t, uint32_t>						sources;
 		};
 
 		/// The definition work on `goal` cuts, whose tool it takes: the marked thing's, or `source`; 0 for work that cuts
@@ -610,6 +745,36 @@ namespace ecs {
 
 	OpenWorkCount countOpenWork(World& world, const assets::EntryLibrary& library) {
 		return OpenWorkCounter(world, library).take();
+	}
+
+	RefillWaits refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims) {
+		RefillWaits							   waits;
+		OpenWorkCounter						   counter(world, library);
+		const auto							   shortages = counter.takeRefills(claims);
+		const OpenWorkCount&				   count = counter.counted();
+		WorkStalls							   stalls(world, library, count);
+		std::vector<OpenWorkCounter::Shortage> notComing;
+		for (const OpenWorkCounter::Shortage& each : shortages) {
+			bool comes = false;
+			for (std::size_t index = 0; index < count.work.size(); ++index) {
+				const OpenWork& work = count.work[index];
+				if (work.rootGoalId == each.root->id && work.item == each.item) {
+					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
+					waits[work.goalId].push_back({.item = each.item, .units = units, .reason = stalls.ofPiece(index)});
+					comes = true;
+				}
+			}
+			if (!comes) {
+				notComing.push_back(each);
+			}
+		}
+		for (const OpenWorkCounter::Shortage& each : notComing) {
+			RefillWait& wait = waits[each.root->id].emplace_back(RefillWait{.item = each.item, .units = each.units});
+			if (each.stall != WorkStall::None) {
+				wait.reason = WorkStallReason{.stall = each.stall};
+			}
+		}
+		return waits;
 	}
 
 	std::vector<bool> rowsTakingWork(const assets::EntryLibrary& library) {
@@ -716,16 +881,18 @@ namespace ecs {
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row) {
-		return firstOf(row, [this](std::size_t index) {
-			if (!judged[index].has_value()) {
-				judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
-			}
-			return *judged[index];
-		});
+		return firstOf(row, [this](std::size_t index) { return ofPiece(index); });
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
 		return firstOf(row, [&](std::size_t index) { return reasonFor(index, colonist); });
+	}
+
+	const WorkStallReason& WorkStalls::ofPiece(std::size_t index) {
+		if (!judged[index].has_value()) {
+			judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
+		}
+		return *judged[index];
 	}
 
 	std::vector<std::string> WorkStalls::onlyToolsMissingFor(EntityID colonist) {
@@ -915,11 +1082,16 @@ namespace ecs {
 				}
 			} else if (work.item != 0) {
 				// What a storage container holds the whole colony knows.
-				const auto piles = who.memory != nullptr ? who.memory->worldEntitiesOfDef(work.item) : std::span<const PlaceKey>{};
-				if (piles.empty() && work.stores.empty()) {
+				const auto	piles = who.memory != nullptr ? who.memory->worldEntitiesOfDef(work.item) : std::span<const PlaceKey>{};
+				const auto* actions = canHaveOwner(definitions.getDefinitionById(work.item)) ? world.tryGetSystem<ActionSystem>() : nullptr;
+				// Somebody's own thing lying there is not what the work takes.
+				const auto shared = [&](const PlaceKey& key) {
+					return actions == nullptr || actions->loosePiles().mayHoldShared(world, work.item, who.memory->getWorldEntity(key)->position);
+				};
+				if (std::ranges::none_of(piles, shared) && work.stores.empty()) {
 					return {};
 				}
-				way = std::ranges::any_of(work.stores, hasWay) || std::ranges::any_of(piles, hasWay);
+				way = std::ranges::any_of(work.stores, hasWay) || std::ranges::any_of(piles, [&](const PlaceKey& key) { return shared(key) && hasWay(key); });
 			} else {
 				way = true;
 			}
