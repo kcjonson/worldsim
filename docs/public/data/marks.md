@@ -46,4 +46,4 @@ A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it
 </colonyWork>
 ```
 
-The `marked` query fact is 1 for a thing the player marked and 0 otherwise, so a query can weigh marked sources up: `cut_for_goal` has `<weigh fact="marked" by="300"/>`, so a marked tree wins over an unmarked one up to 300 m farther. `<MarkBonus><bonus>` in `assets/config/arbitration/priority-tuning.xml` is the score marked work gains within its rung (60).
+The `marked` query fact is 1 for a thing the player marked and 0 otherwise, so a query can weigh marked sources up: `cut_for_goal` has `<weigh fact="marked" by="9000"/>` beside `<weigh fact="trip_seconds" by="-1"/>`, so a marked tree wins over an unmarked one whose trip is up to 9,000 game seconds shorter, which is 300 m of walk. `<MarkBonus><bonus>` in `assets/config/arbitration/priority-tuning.xml` is the score marked work gains within its rung (60).

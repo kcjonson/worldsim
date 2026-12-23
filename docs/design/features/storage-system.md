@@ -64,7 +64,7 @@ Higher priority containers "pull" items from lower priority ones.
 4. Only 5 wood moves (hits max of 15)
 5. Remaining 5 stays in Crate A
 
-**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. For now goods already gathered, loose or stored, go before a fresh cut, however far off, the shorter trip first; weighing the walk against the harvest time will replace that order ([follow-up](../../technical/crafting-provisioning-architecture.md#6-open-follow-ups)).
+**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
 ## Allowed vs Not Allowed
 
