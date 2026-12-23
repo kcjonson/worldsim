@@ -322,6 +322,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 40 | Colonists sit | [scenarios/40-colonists-sit.md](./scenarios/40-colonists-sit.md) |
 | 41 | Enclosed room shade | [scenarios/41-enclosed-room-shade.md](./scenarios/41-enclosed-room-shade.md) |
 | 42 | Selected things that go | [scenarios/42-selected-things-that-go.md](./scenarios/42-selected-things-that-go.md) |
+| 43 | Colonists weave cloth | [scenarios/43-colonists-weave-cloth.md](./scenarios/43-colonists-weave-cloth.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

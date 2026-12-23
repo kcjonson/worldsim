@@ -43,7 +43,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
 		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
-		{"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
+		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {
@@ -71,6 +71,14 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_TRUE(spotQuality.has_value() && bedQuality.has_value());
 	EXPECT_EQ(qualityTier(*spotQuality), QualityTier::Normal);
 	EXPECT_EQ(qualityTier(*bedQuality), QualityTier::Good);
+	// Cloth is woven at the Loom, has the colour garments take, and is in the group every cloth is in.
+	const RecipeDef* cloth = recipes.getRecipe("ReedCloth");
+	EXPECT_EQ(cloth->stationDefName, "Loom");
+	ASSERT_EQ(cloth->outputs.size(), 1U);
+	const AssetDefinition* woven = reg.getDefinition(cloth->outputs[0].defName);
+	ASSERT_TRUE(woven != nullptr && woven->itemProperties.has_value());
+	EXPECT_TRUE(woven->itemProperties->color.has_value());
+	EXPECT_EQ(reg.getGroupMembers("cloth"), std::vector<std::string>{"ReedCloth"});
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;
 		for (const RecipeInput& input : recipe.inputs) {

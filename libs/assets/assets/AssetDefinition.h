@@ -24,6 +24,8 @@
 #include "Quality.h"
 #include "placement/PlacementTypes.h"
 
+#include <cedar/graphics/Color.h>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -248,6 +250,9 @@ namespace assets {
 	struct ItemProperties {
 		uint32_t stackSize = 1;	   // Max stack size in inventory
 		float	 massKg = 1.0F;	   // Mass of one unit, kilograms (drives carry-weight limits)
+
+		/// The colour of what is made from it (a cloth's garments); unset for an item that gives none.
+		std::optional<cedar::Color> color;
 
 		/// Edible properties (if item can be eaten from inventory)
 		std::optional<EdibleCapability> edible;

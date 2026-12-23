@@ -146,6 +146,7 @@ Properties of the asset when it is carried or stored.
 |---|---|---|---|---|---|---|
 | stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
+| color | color | - | none | `#RRGGBB` | no | Child element `<color>`: the colour of what is made from it. A cloth gives one, and a garment made from the cloth takes it. It does not colour the item's own drawing: draw that to match. Any other text is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities
@@ -446,7 +447,7 @@ for number, part in ipairs(sleeper.parts) do
 end
 ```
 
-`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
+`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. Use poses the game ships:
 
 ```xml
 <!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end, under a
@@ -461,6 +462,9 @@ end
 <!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide
      at the middle of its front, so that is where he stands. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
+
+<!-- Loom: as at the Workbench, hands on the woven cloth. -->
+<usePose motion="workAtSurface" facing="180" hands="cloth"/>
 
 <!-- Wooden Chair: seated on the seat, hips over its middle, facing the chair's front. -->
 <usePose motion="sit" x="0" y="0.06" facing="0" on="seat"/>
@@ -532,6 +536,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <acceptedCategories> lists no <category>; a <storage> without the element holds every category` | acceptedCategories is there with no category in it. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture)` | A storage `<category>` is not one of the four values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
+| `AssetDef '%s' <item> <color> must be #RRGGBB, got "%s", in %s` | An item's color is written any other way. Logged as an error and listed in the validation report, naming the file; the item then has no color. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |
