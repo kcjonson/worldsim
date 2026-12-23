@@ -10,6 +10,23 @@
 
 using namespace assets;
 
+// Two thighs beside the torso, each judged against it and against the other by different spheres: the torso is over one
+// and under the other, so that is their order, though their own spheres say the reverse.
+TEST(FigureOrderTest, PartsEitherSideOfTheSpineTakeTheirOrderFromIt) {
+	std::vector<OrderPart> parts(3);
+	parts[0].spine = true;
+	parts[0].proxies = {{{0.0F, 0.0F, 0.0F}, 0.1F}, {{1.0F, 0.0F, 0.0F}, 0.1F}};
+	parts[1].proxies = {{{0.0F, 0.05F, 0.0F}, 0.1F}, {{0.5F, 0.0F, 1.0F}, 0.1F}};
+	parts[2].proxies = {{{1.0F, -0.05F, 0.0F}, 0.1F}, {{0.5F, 0.05F, 1.0F}, 0.1F}};
+	const ViewProjection front = viewProjection(Viewpoint::Front, ViewConfig{});
+	ASSERT_EQ(nearerPart(parts[1].proxies, parts[0].proxies, front), 1);
+	ASSERT_EQ(nearerPart(parts[2].proxies, parts[0].proxies, front), -1);
+	ASSERT_EQ(nearerPart(parts[2].proxies, parts[1].proxies, front), 1);
+	const PartOrder sorted = orderParts(parts, front);
+	EXPECT_EQ(sorted.loops, 0);
+	EXPECT_EQ(sorted.order, (std::vector<size_t>{2, 0, 1}));
+}
+
 TEST(FigureOrderTest, ACarriedThingIsOverTheChestFromTheFrontAndUnderTheBodyFromBehind) {
 	// torso, then each arm's upper arm, forearm, and hand, then the thing, a pack, the neck, and the head.
 	const size_t				  torso = 0;
@@ -65,7 +82,7 @@ TEST(FigureOrderTest, ACarriedThingIsOverTheChestFromTheFrontAndUnderTheBodyFrom
 		for (const bool over : {false, true}) {
 			fresh();
 			orderCarried(parts, thing, arms, neck, head, back, over);
-			EXPECT_EQ(orderParts(parts, ViewConfig{}).loops, 0) << back << over;
+			EXPECT_EQ(orderParts(parts, gameProjection(ViewConfig{})).loops, 0) << back << over;
 		}
 	}
 }

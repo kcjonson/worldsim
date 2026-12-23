@@ -3,7 +3,7 @@
 // A figure's head (docs/technical/rendering/skeleton-figures.md, sections 4.5, 4.6, and 5.6): one ellipsoid, the face
 // and hair painted on its surface, and the lumps hung on it, all as functions of how far the head faces the viewer.
 
-#include "assets/ViewConfig.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigurePose.h"
@@ -28,13 +28,13 @@ namespace assets {
 
 	/// The viewer's direction in the ellipsoid's own unit-sphere frame: a surface direction `q` is seen when
 	/// `dot(q, seenNormal) >= 0`.
-	[[nodiscard]] glm::vec3 seenNormal(const Ellipsoid& volume, const ViewConfig& view);
+	[[nodiscard]] glm::vec3 seenNormal(const Ellipsoid& volume, const ViewProjection& view);
 
 	/// The point of the surface in direction `direction` (a unit vector on the axes; longer reaches beyond it).
 	[[nodiscard]] glm::vec3 surfacePoint(const Ellipsoid& volume, glm::vec3 direction);
 
 	/// The ellipsoid's outline on the screen, `count` points, in view metres.
-	[[nodiscard]] std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewConfig& view);
+	[[nodiscard]] std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewProjection& view);
 
 	/// A direction on a head: bearing from its front toward its left, and elevation above its equator, in degrees.
 	[[nodiscard]] glm::vec3 headDirection(float bearingDegrees, float elevationDegrees);
@@ -92,7 +92,9 @@ namespace assets {
 		const ExpressionDef& expression;
 		float				 strength = 0.0F; ///< FigurePose's
 		float				 away = 0.0F;
+		float				 steepCheats = 1.0F; ///< ViewProjection's
 		std::array<glm::vec3, 3> headAxes{}; ///< FigurePose's, for the hair's shine, which stays where the light is
+		glm::vec3			 light{0.0F, 0.0F, 1.0F}; ///< ViewProjection's
 		cedar::Color		 outlineColor; ///< the view's part outline colour: the lashes, lid lines, and a helmet's edge
 		float				 pixelsPerMeter = 0.0F; ///< the detail level's density: what its lod tags are read against
 		int					 coverColumns = 60;

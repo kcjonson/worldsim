@@ -21,6 +21,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -66,10 +67,13 @@ namespace {
 			std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
 		}
 
-		[[nodiscard]] worldview::FigureStaging staged(const std::string& clip, float turn = 0.0F) const {
+		[[nodiscard]] worldview::FigureStaging staged(
+			const std::string& clip, float turn = 0.0F, assets::Viewpoint viewpoint = assets::Viewpoint::Game
+		) const {
 			worldview::FigurePicks picks = worldview::openingPicks(*human->figure);
 			picks.clip = clip;
 			picks.turnRadians = turn;
+			picks.viewpoint = viewpoint;
 			picks.posture = "tired";
 			return worldview::stageFigure(*human->figure, picks, 0.0F);
 		}
@@ -177,6 +181,7 @@ namespace {
 	TEST_F(FigureStageTest, AKeyChangesWithWhatIsPickedAndOnlyThen) {
 		EXPECT_EQ(staged("stand").key, staged("stand").key);
 		EXPECT_NE(staged("stand").key, staged("walk").key);
+		EXPECT_NE(staged("stand").key, staged("stand", 0.0F, assets::Viewpoint::Front).key);
 		EXPECT_NE(staged("stand").key, staged("stand", kPi / 2.0F).key);
 		// A turn smaller than a step of the figure's own is no new mesh.
 		EXPECT_EQ(staged("stand").key, staged("stand", 0.01F).key);
@@ -233,10 +238,40 @@ namespace {
 		EXPECT_GT(built(staging).pieces.size(), 2U);
 	}
 
+	// No item can be drawn from the front, so he holds the pose it gives him and stands alone in the picture.
+	TEST_F(FigureStageTest, SeenFromTheFrontHeHoldsAnItemsPoseWithoutTheItem) {
+		bring("furniture", "Chair");
+		bring("stations", "Workbench");
+		bring("ui", "PackagingCrate");
+		load();
+		for (const char* clip : {"sit", "workAtSurface", "carry", "hold"}) {
+			const worldview::FigureStaging inGame = staged(clip);
+			const worldview::FigureStaging front = staged(clip, 0.0F, assets::Viewpoint::Front);
+			ASSERT_TRUE(front.item.has_value()) << clip;
+			EXPECT_TRUE(inGame.drawsItem()) << clip;
+			EXPECT_FALSE(front.drawsItem()) << clip;
+			EXPECT_EQ(front.key.restTopMillimeters, inGame.key.restTopMillimeters) << clip;
+			EXPECT_EQ(front.key.handSurfaceMillimeters, inGame.key.handSurfaceMillimeters) << clip;
+			const worldview::StagedFigure drawn = built(front);
+			EXPECT_TRUE(drawn.error.empty()) << clip << ": " << drawn.error;
+			EXPECT_EQ(drawn.pieces.size(), 1U) << clip;
+			EXPECT_EQ(drawn.orderLoops, 0) << clip;
+			EXPECT_NEAR(drawn.high.y, 0.0F, 0.06F) << clip << ": his feet are on the ground";
+		}
+	}
+
 	// One box for every body and turn is what keeps him from changing size as the sliders move.
 	TEST_F(FigureStageTest, TheStageHoldsTheSmallestAndLargestBodyAtEveryTurn) {
-		for (const auto& [clip, posture] : {std::pair{"stand", ""}, std::pair{"stand", "joyful"}, std::pair{"walk", ""}, std::pair{"sleep", ""}}) {
-			const worldview::StageBox box = worldview::stageBox(*human, clip, posture);
+		using enum assets::Viewpoint;
+		for (const auto& [clip, posture, viewpoint] :
+			 {std::tuple{"stand", "", Game},
+			  std::tuple{"stand", "joyful", Game},
+			  std::tuple{"walk", "", Game},
+			  std::tuple{"sleep", "", Game},
+			  std::tuple{"stand", "joyful", Front},
+			  std::tuple{"walk", "", Front},
+			  std::tuple{"sleep", "", Front}}) {
+			const worldview::StageBox box = worldview::stageBox(*human, clip, posture, viewpoint);
 			ecs::Body				  smallest = worldview::largestBody(*human->figure);
 			for (const ecs::BodyField& field : ecs::kBodyFields) {
 				smallest.*field.value = worldview::bodyLimits(*human->figure, field).least;
@@ -247,6 +282,7 @@ namespace {
 				worldview::FigurePicks picks = worldview::openingPicks(*human->figure);
 				picks.clip = clip;
 				picks.posture = posture;
+				picks.viewpoint = viewpoint;
 				picks.turnRadians = kPi * static_cast<float>(turn) / 8.0F;
 				const worldview::StagedFigure drawn = stager.build(worldview::stageFigure(*human->figure, picks, 0.0F), look);
 				EXPECT_GE(drawn.low.x, box.low.x) << clip << turn;
@@ -257,10 +293,10 @@ namespace {
 		}
 	}
 
-	// The Gear tab's box: facing the viewer, whoever he is and whatever he wears.
+	// The Gear tab's box: from the front, facing the viewer, whoever he is and whatever he wears.
 	TEST_F(FigureStageTest, TheStageHoldsEveryOutfitAndHairStyleOnTheLargestBody) {
 		const assets::FigureDef&	   figure = *human->figure;
-		const worldview::StageBox	   box = worldview::stageBox(*human, "stand", "", 1);
+		const worldview::StageBox	   box = worldview::stageBox(*human, "stand", "", assets::Viewpoint::Front, 1);
 		const worldview::FigureStaging staging = worldview::stageFigure(figure, worldview::openingPicks(figure), 0.0F);
 		worldview::FigureStager		   stager;
 		for (const assets::OutfitDef& outfit : figure.outfits) {

@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), steps 54 to 73 in one pass by injected input, all pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and step 73 at 1280 by 750 with step 72's picks. Steps 1 to 53 never
+**Last verified:** 2026-12-22 (Debug), the front view: steps 54 to 56, 69, 70, and `carry` and `sit` of step 66 by injected input, and 71 at turn 0, all pass; the other steps have not been run since the preview opened from the front. Before it, all of the figure steps in one pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and the lint step at 1280 by 750 with the Jacket and both skeletons on. Steps 1 to 53 never
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -74,23 +74,25 @@ Preconditions: asset-manager running with World selected and the search box empt
 
 Preconditions: asset-manager running with World selected, a fresh launch, and the search box empty.
 
-54. Search `Human` and click it: the badge reads FIGURE, and he stands in the middle of the view facing you, in a shirt, trousers, and shoes, hair in a bun.
+54. Search `Human` and click it: the badge reads FIGURE, the view picker reads `Front`, and he stands in the middle of the view facing you, seen level from head to feet, in a shirt, trousers, and shoes, hair in a bun.
 55. Read the right column: LOOK with outfit, hair, and beard, BODY with eight sliders, each its value beside it, and FIGURE with triangles, vertices, and `order loops  0`.
-56. Drag the turn slider from end to end: he turns clockwise through a full turn, the same size at every heading and never past the view's edge.
-57. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
-58. Drag every body slider to its right end: he is broad and tall, and still inside the view.
-59. Click Base body: he is as he was in step 54.
-60. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps down his chest with the pack behind him.
-61. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
-62. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
-63. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.
-64. Pick clip `walk`: he walks on the spot. Untick Play: he stops mid-stride. Tick it: he goes on.
-65. Pick `workAtSurface`: he leans over a Workbench. Set turn to about 135: his hands are on its top. Set it back to 0.
-66. Pick `sit` and turn him through a full turn: he sits on a Wooden Chair that turns with him, its back before him when he faces away, with no line down his body.
-67. Pick `carry`, then `hold`: he has a crated chair against his chest, walking, then standing.
-68. Pick `sleep`: he lies on his back, and the posture picker is greyed.
-69. Pick `stand`, set turn to about 45, and tick True joints and Drawn joints: a cyan and a pink skeleton lie over him, a little apart at the hands and feet.
-70. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
-71. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
-72. Select LongCoat, then Human again: the coat is on a bare figure under a GARMENT badge, and Human comes back as step 71 left him.
-73. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.
+56. Pick `In game`: he is seen from above, big-headed and short-legged, as a colonist in the game is. Pick `Front`: he is as he was in step 54.
+57. Drag the turn slider from end to end: he turns clockwise through a full turn, the same size at every heading and never past the view's edge.
+58. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
+59. Drag every body slider to its right end: he is broad and tall, and still inside the view.
+60. Click Base body: he is as he was in step 54.
+61. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps at his shoulders with the pack behind him.
+62. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
+63. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
+64. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.
+65. Pick clip `walk`: he walks on the spot. Untick Play: he stops mid-stride. Tick it: he goes on.
+66. Pick `workAtSurface`, then `sit`, `carry`, and `hold`: he takes each pose alone, and `shown with` names the item and says it is drawn in the in-game view only. Pick `In game` for the next three steps.
+67. Pick `workAtSurface`: he leans over a Workbench. Set turn to about 135: his hands are on its top. Set it back to 0.
+68. Pick `sit` and turn him through a full turn: he sits on a Wooden Chair that turns with him, its back before him when he faces away, with no line down his body.
+69. Pick `carry`, then `hold`: he has a crated chair against his chest, walking, then standing.
+70. Pick `Front`, then `sleep`: he lies on his back, and the posture picker is greyed.
+71. Pick `stand`, set turn to about 45, and tick True joints and Drawn joints: a pink skeleton lies over him, on top of the cyan one. Pick `In game`: the two are a little apart at the hands and feet. Pick `Front`.
+72. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
+73. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
+74. Select LongCoat, then Human again: the coat is on a bare figure under a GARMENT badge, and Human comes back as step 73 left him.
+75. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.

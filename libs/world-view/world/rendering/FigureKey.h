@@ -45,6 +45,7 @@ namespace worldview {
 		const assets::PostureDef* posture = nullptr;
 		uint16_t				 phaseStep = 0; ///< 0 for a clip that holds one pose
 		uint16_t				 turnStep = 0;
+		assets::Viewpoint		 viewpoint = assets::Viewpoint::Game;
 		int32_t					 restTopMillimeters = 0;
 		int32_t					 handSurfaceMillimeters = kNoHandSurface;
 		int32_t					 handForwardMillimeters = 0;

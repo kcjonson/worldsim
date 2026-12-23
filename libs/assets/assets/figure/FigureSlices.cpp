@@ -269,7 +269,7 @@ namespace assets {
 
 	SlicedFigure sliceFigure(
 		const TriangleWork& work, std::span<const std::vector<glm::vec2>> hulls, std::span<const SlicePiece> pieces, const FigureSeat& seat,
-		const ViewConfig& view, size_t mostSliceVertices
+		const ViewProjection& view, size_t mostSliceVertices
 	) {
 		const std::vector<float> cuts = cutsOf(seat);
 		const size_t			 stretches = cuts.size() + 1;
