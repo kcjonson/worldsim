@@ -31,7 +31,7 @@ class ColonistListModel {
 	/// @return true if data changed since last refresh
 	bool refresh(ecs::World& world);
 
-	/// Get the cached colonist data
+	/// Get the cached colonist data: in the order they joined the list, whatever order the world has them in
 	[[nodiscard]] const std::vector<ColonistData>& colonists() const { return colonistsData; }
 
 	/// Get the currently selected colonist ID

@@ -6,7 +6,7 @@ HUD anatomy:
 
 ![In-game HUD regions](../mocks/in-game-anatomy.svg)
 
-The colony management HUD. Everything the player reads and does during a session lives here: the world view, colonist roster, selected-entity panel, minimap, storage readout, task queue, and command bar. A modal dossier dialog covers the screen when the player double-clicks a colonist.
+The colony management HUD. Everything the player reads and does during a session lives here: the world view, colonist roster, selected-entity panel, minimap, storage readout, task queue, and command bar. A modal dossier dialog covers the screen when the player presses the eye button in a colonist's panel.
 
 Reached from [Main Menu](./main-menu.md) via "Continue," or from [Landing site](./landing-site.md) after "Begin Descent." The "Menu" button in the HUD top-right returns to [Main Menu](./main-menu.md).
 
@@ -18,7 +18,7 @@ The HUD is an absolute-positioned overlay on top of the faux 2D world canvas. Ev
 
 ```
 [TOP BAR]                              52px, full width
-[ROSTER]          ← 208px wide, top: 64px, left     (stacks vertically)
+[ROSTER]          ← 224px wide, top: 64px, left     (stacks vertically, scrolls above the info panel)
 [INFO PANEL]      ← 320px wide, bottom-left corner
                   [MINIMAP]            232px wide, top-right column
                   [STORAGE]            "
@@ -70,7 +70,13 @@ Below (or beside) the clock sits a speed control strip: four `<button>` elements
 
 ## Colonist roster (left strip)
 
-Positioned 64px from the top, 12px from the left, `--z-panel`, 208px wide. A vertical stack of colonist cards with `var(--space-2)` gap.
+Positioned 64px from the top, 12px from the left, `--z-panel`, 224px wide. A vertical stack of colonist cards with `var(--space-2)` gap, one for every colonist.
+
+The roster is as tall as its cards until it reaches the room kept for a colonist's info panel (380px at the bottom of the window), then its cards scroll, with the kit's scrollbar in a 10px strip beside them. The room is kept whether or not anyone is selected, so selecting and deselecting move nothing in the roster, and the second press of a double-click lands on the same card. At 100% that is about 8 cards at 1280x720 and 10 at 1920x1080. A panel taller than that room, or the task list over it, takes more from the roster, down to two cards.
+
+- The wheel over the cards, their gaps, or the scrollbar is the roster's, at its ends too, and never zooms the camera. Beside the roster, and in the empty room under it, the wheel and clicks are the world's.
+- Selecting a colonist anywhere else (in the world, say) scrolls their card wholly into view, by the least that does it. Clicking a card scrolls nothing, even one the roster's end cuts through.
+- A colonist joining, leaving or dying leaves the cards in view where they are. The rest keep their order, and a newcomer goes last.
 
 Each card is a `<button>` with a 2px amber left border when active (transparent otherwise), `--bg-panel` base → `--bg-panel-raised` when active.
 
@@ -82,9 +88,7 @@ Card interior — horizontal flex:
 
 **Single click** — selects the colonist, updating the Info Panel.
 
-**Double-click** — selects the colonist and opens the Colonist Details Dialog.
-
-The tooltip on each card reads "Double-click for full dossier."
+**Double-click** — selects the colonist and centers the camera on them.
 
 `moodColor()`: crit (< 0.3), warn (0.3–0.54), ok (≥ 0.55).
 
@@ -255,7 +259,7 @@ Dossier anatomy:
 
 ![Colonist dossier regions](../mocks/colonist-dossier-anatomy.svg)
 
-Opened by double-clicking a colonist card (roster or info panel eye button). A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
+Opened by the info panel's eye button. A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
 
 > **Implementation status (in-game C++ dossier).** The dialog shell, persistent header, kicker/footer, 8-tab bar, and the Bio / Health / Memory / Tasks tab layouts are built and match the prototype at the element level. Remaining gaps are tracked in Specboard under WOR-674, In-game dossier fidelity (remaining tabs and footer):
 > - **Gear tab — not implemented to the prototype.** The in-game tab is a sparse hands + inventory readout; the full paper-doll (3-column worn slots + figure + hand slots, weight-based pack, belt slots, carry meter) is **not built**. This is the biggest remaining gap.

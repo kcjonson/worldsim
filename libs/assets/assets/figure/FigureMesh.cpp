@@ -864,15 +864,18 @@ namespace assets {
 			std::vector<PlacedLump> lumps;
 			for (const HeadLump& lump : head.lumps) {
 				const Ellipsoid lumpVolume{.centre = surfacePoint(volume, lump.direction), .radii = lump.radii, .axes = pose.headAxes};
+				const float		toward = glm::dot(glm::normalize(lump.direction), normal);
 				lumps.push_back({
 					.lump = &lump,
-					.outline = outlineOf(lumpVolume, lumpPoints, projection),
-					.show = smoothStep(lump.showFrom, lump.showFrom + 0.2F, glm::dot(glm::normalize(lump.direction), normal)),
+					.outline = lump.rooted ? outlineOutside(volume, lump.direction, lump.radii, lumpPoints, projection)
+										   : outlineOf(lumpVolume, lumpPoints, projection),
+					.show = !lump.rooted ? smoothStep(0.0F, 0.2F, toward) : toward < 0.0F ? 0.0F : 1.0F,
 				});
 				noteOutline(lumps.back().outline);
 				hulls.push_back(lumps.back().outline);
 			}
-			// Lumps behind the head, the head, then lumps in front, fading in as they come round: nothing pops.
+			// Lumps behind the head, the head, then lumps in front, so nothing pops as they come round: a rooted one is past the
+			// head's outline when it changes sides, and any other fades in.
 			const auto drawPlaced = [&](const PlacedLump& placed, float opacity, bool rimmed) {
 				drawLump(placed.outline, placed.lump->color, placed.lump->flat, opacity, rimmed, figure.body.headToneLod, figure.body.headRimLod);
 			};

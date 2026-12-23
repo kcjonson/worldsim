@@ -6,6 +6,7 @@ add_library(world-sim-game STATIC
     NewGameSetup.cpp
     GameBootstrap.cpp
     UserSettings.cpp
+    WorldSaver.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
@@ -197,6 +198,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp

@@ -169,7 +169,7 @@ namespace world_sim::testing {
 			}
 			// What the strip's tool picker asked for, in order.
 			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
-			// What the gameplay bar's menus and the selection panel's demolish buttons called, in order.
+			// What the gameplay bar's menus, the selection panel's demolish buttons and a double click on a colonist's card called, in order.
 			std::vector<std::string> calls;
 			// What the panel shows; the colonist when unset.
 			std::optional<Selection> selection;
@@ -180,6 +180,8 @@ namespace world_sim::testing {
 					.root = root(),
 					.traits = traits,
 					.entries = ecs::testing::shippedEntries(),
+					.onColonistSelected = [this](ecs::EntityID colonist) { selection = ColonistSelection{.entityId = colonist}; },
+					.onColonistFollowed = [this](ecs::EntityID colonist) { calls.push_back("follow " + std::to_string(colonist)); },
 					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
 					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
 					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
@@ -2310,6 +2312,297 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isPauseMenuVisible());
+	}
+
+	// --- The colonist list ---
+
+	namespace {
+
+		// Colonists joining the HUD's two until there are `count`; every one's id, in the order the list has them.
+		std::vector<ecs::EntityID> growColony(HudScene& scene, int count) {
+			ecs::World&				   world = scene.ecsWorld();
+			std::vector<ecs::EntityID> colony{scene.entities().colonist, scene.entities().newcomer};
+			while (std::ssize(colony) < count) {
+				const ecs::EntityID joining = world.createEntity();
+				const auto			index = static_cast<float>(colony.size());
+				ecs::setPosition(world, joining, ecs::test::pointFromLanding(glm::vec2{index, 2.0F}));
+				world.addComponent<ecs::Colonist>(joining, ecs::Colonist{std::format("Settler{} Smith", colony.size())});
+				ecs::joinColony(world, joining);
+				world.addComponent<ecs::NeedsComponent>(joining, ecs::testing::shippedNeeds());
+				world.getSystem<ecs::MoodSystem>().startMood(joining);
+				world.addComponent<ecs::Inventory>(joining, ecs::Inventory::createForColonist());
+				colony.push_back(joining);
+			}
+			return colony;
+		}
+
+		std::string cardId(ecs::EntityID colonist) {
+			return "colonist_" + std::to_string(colonist);
+		}
+
+		// A card's place in the window, held against the list's: what the player sees of it.
+		bool whollyIn(const sitka::Component& list, const sitka::Component& card) {
+			const cedar::Rect view = list.screenBounds();
+			const cedar::Rect box = card.screenBounds();
+			return box.y >= view.y - kOverlapTolerance && box.bottom() <= view.bottom() + kOverlapTolerance;
+		}
+
+	} // namespace
+
+	// Every window size and interface size the lint tries, a big colony and a bigger one, with nobody selected, with a
+	// colonist's panel up and with his task list on it: a card for each colonist, inside the window, and nothing of the HUD on another part of it.
+	TEST_F(SceneLayout, TheHudHoldsTogetherWithABigColony) {
+		HudScene& scene = openHud();
+		for (const int count : {24, 40}) {
+			const std::vector<ecs::EntityID> colony = growColony(scene, count);
+			for (const char* open : {"nothing", "his panel", "his panel and task list"}) {
+				SCOPED_TRACE(std::format("{} colonists, {} open", count, open));
+				const bool selected = std::string_view(open) != "nothing";
+				const bool inspected = std::string_view(open) == "his panel and task list";
+				scene.selection = selected ? Selection{ColonistSelection{.entityId = colony.front()}} : Selection{NoSelection{}};
+				frame();
+				if (inspected) {
+					scene.hud().toggleTaskList();
+				}
+				frame();
+				ASSERT_EQ(shown("entity_panel") != nullptr, selected);
+				ASSERT_EQ(shown("task_list") != nullptr, inspected);
+				for (const ecs::EntityID colonist : colony) {
+					ASSERT_NE(shown(cardId(colonist)), nullptr) << cardId(colonist);
+				}
+				EXPECT_EQ(lintEverywhere(), "");
+				EXPECT_EQ(unexpectedScrollbars({{.id = "colonist_list"}}), "");
+				EXPECT_EQ(debugReadoutCrowding(), "");
+				EXPECT_EQ(
+					everywhere([this](const WindowSize& window) {
+						(void)app::lintAt(*app, *platform, window.width, window.height);
+						std::vector<std::string> found;
+						overlaps(
+							*shown("colonist_list"),
+							{"top_bar", "entity_panel", "task_list", "right_stack", "gameplay_bar", "zoom_panel", "construction_config_strip"},
+							found
+						);
+						return found;
+					}),
+					""
+				);
+			}
+		}
+	}
+
+	// The list's place is the same whoever is selected, so a click opens the panel without moving the card under the
+	// pointer, and with few colonists it is only as tall as their cards.
+	TEST_F(SceneLayout, SelectingAColonistMovesNothingInTheList) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		frame();
+		const sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		EXPECT_FALSE(list->showsScrollbar());
+		const sitka::Component* cards = shown("colonist_cards");
+		ASSERT_NE(cards, nullptr);
+		EXPECT_EQ(list->getSize().y, cards->getSize().y);
+
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		frame();
+		const cedar::Rect before = list->screenBounds();
+		EXPECT_TRUE(list->showsScrollbar());
+		scene.selection = ColonistSelection{.entityId = colony.front()};
+		frame();
+		frame();
+		ASSERT_NE(shown("entity_panel"), nullptr);
+		EXPECT_EQ(list->screenBounds().height, before.height);
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+
+		// Somebody with a tall header: his name wraps, his mood has a cause, and his task takes two lines.
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID wordy = colony[3];
+		world.getComponent<ecs::Colonist>(wordy)->name = "Bartholomew Featherstonehaugh";
+		const auto thirst = world.getComponent<ecs::NeedsComponent>(wordy)->slotOf("thirst").value();
+		world.addComponent<ecs::Mood>(
+			wordy, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(thirst)}, .band = 1}
+		);
+		world.addComponent<ecs::Task>(wordy, ecs::Task{.reason = "Fetching Plant Fiber from storage for a build site"});
+		scene.selection = ColonistSelection{.entityId = wordy};
+		frame();
+		frame();
+		const auto linesOf = [this](const char* id) { return shown(id)->getSize().y / shown("entity_info_mood_cause")->getSize().y; };
+		ASSERT_NE(shown("entity_info_mood_cause"), nullptr);
+		EXPECT_GE(linesOf("entity_info_task_name"), 1.9F);
+		EXPECT_GE(linesOf("entity_info_name"), 1.9F);
+		EXPECT_EQ(list->screenBounds().height, before.height) << "the panel is " << shown("entity_panel")->getSize().y;
+	}
+
+	// Someone selected elsewhere (in the world, say) comes into view by the least scroll that does it; a card the
+	// player pressed stays under the pointer for the second press of a double click.
+	TEST_F(SceneLayout, TheColonistListFollowsTheSelectionButNotAClickOnACard) {
+		HudScene&						 scene = openHud();
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		frame();
+		const sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		const auto select = [&](ecs::EntityID colonist) {
+			scene.selection = ColonistSelection{.entityId = colonist};
+			frame();
+		};
+
+		ASSERT_NE(shown(cardId(colony.back())), nullptr);
+		EXPECT_FALSE(whollyIn(*list, *shown(cardId(colony.back()))));
+		select(colony.back());
+		EXPECT_TRUE(whollyIn(*list, *shown(cardId(colony.back()))));
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		// The one above him is in view already.
+		select(colony[22]);
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		select(colony[2]);
+		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[2]))->getBounds().y);
+		// The task list closes as the selection moves off its colonist, and the scroll is the least for the room that leaves.
+		scene.hud().toggleTaskList();
+		frame();
+		frame();
+		const float beforeRoom = list->getSize().y;
+		select(colony[20]);
+		ASSERT_GT(list->getSize().y, beforeRoom);
+		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[20]))->getBounds().bottom() - list->getSize().y);
+
+		// The player's own scroll stands while the selection does.
+		shown("colonist_list")->scrollTo({0.0F, 0.0F});
+		frame();
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+
+		// The card the list's end cuts through, pressed and so selected.
+		const auto cut = std::ranges::find_if(colony, [&](ecs::EntityID each) { return !whollyIn(*list, *shown(cardId(each))); });
+		ASSERT_NE(cut, colony.end());
+		const float scroll = shown(cardId(*cut))->getBounds().bottom() - list->getSize().y - 10.0F;
+		shown("colonist_list")->scrollTo({0.0F, scroll});
+		frame();
+		ASSERT_FALSE(whollyIn(*list, *shown(cardId(*cut))));
+		press(cardId(*cut));
+		EXPECT_EQ(scene.selection, Selection{ColonistSelection{.entityId = *cut}});
+		EXPECT_EQ(list->getScroll().y, scroll);
+		press(cardId(*cut));
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(*cut)});
+	}
+
+	// Whoever joins, leaves or dies, the cards the player is looking at stay where they are, at the list's end too.
+	TEST_F(SceneLayout, AColonistJoiningOrLeavingDoesNotMoveTheListUnderThePlayer) {
+		for (const float fromEnd : {500.0F, 20.0F, 0.0F}) {
+			SCOPED_TRACE(std::format("{} px from the end", fromEnd));
+			HudScene&						 scene = openHud();
+			const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+			scene.selection = NoSelection{};
+			frame();
+			sitka::Component* list = shown("colonist_list");
+			ASSERT_NE(list, nullptr);
+			const auto scrollFromEnd = [&] {
+				list->scrollTo({0.0F, list->getScrollMax().y - fromEnd});
+				frame();
+			};
+			scrollFromEnd();
+			const auto watched = std::ranges::find_if(colony, [&](ecs::EntityID each) { return whollyIn(*list, *shown(cardId(each))); });
+			ASSERT_NE(watched, colony.end());
+			const auto place = [&] { return shown(cardId(*watched))->screenBounds().y; };
+
+			// One above the view leaves the colony and the rest close up over him.
+			float before = place();
+			ecs::leaveColony(scene.ecsWorld(), colony[1]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[1])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+			// One above the view dies, and the last takes his place in the world's order but not in the list's.
+			scrollFromEnd();
+			before = place();
+			scene.ecsWorld().destroyEntity(colony[2]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[2])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+
+			growColony(scene, 25);
+			frame();
+			EXPECT_FLOAT_EQ(place(), before);
+		}
+	}
+
+	// A click that closes the task list gives the list its room back only once a double click's second press is past, so
+	// the card stays under the pointer for it.
+	TEST_F(SceneLayout, TheColonistListKeepsItsSizeUntilADoubleClickIsOver) {
+		HudScene&						 scene = openHud();
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		scene.selection = ColonistSelection{.entityId = colony.front()};
+		frame();
+		sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		const float full = list->getSize().y;
+		scene.hud().toggleTaskList();
+		frame();
+		frame();
+		const float room = list->getSize().y;
+		ASSERT_LT(room, full);
+		list->scrollTo(list->getScrollMax());
+		frame();
+		const std::string last = cardId(colony.back());
+		const float		  before = shown(last)->screenBounds().y;
+
+		press(last);
+		frame();
+		ASSERT_EQ(shown("task_list"), nullptr);
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		press(last);
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(colony.back())});
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		// The window resized meanwhile still fits it.
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(list->getSize().y, room);
+		for (int tick = 0; tick < 60; ++tick) {
+			frame();
+		}
+		EXPECT_EQ(list->getSize().y, full);
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+	}
+
+	// Over the list, its gaps and its bar the wheel and the presses are the ui's, at the list's ends too; beside the cards
+	// they are the world's, and with few colonists the strip the bar would be in is as well.
+	TEST_F(SceneLayout, TheWheelIsTheColonistListsOverItAndTheWorldsBesideIt) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		frame();
+		const float scale = app->uiLayoutScale();
+		// False where the scene gets the wheel, to zoom with. The clock moves on past the kit's wheel latch.
+		const auto wheelAt = [&](cedar::Vec2 uiPoint, float notches) {
+			for (int tick = 0; tick < kModelFillFrames; ++tick) {
+				frame();
+			}
+			const glm::vec2 point{uiPoint.x * scale, uiPoint.y * scale};
+			sitka::Context& top = app->scenes().top()->ui();
+			const double	time = platform->clock().now();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			return top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .position = point, .scroll = {0.0F, notches}});
+		};
+		const auto worldAt = [&](cedar::Vec2 uiPoint) { return !app->scenes().top()->ui().hitTest(uiPoint).valid(); };
+		const sitka::Component* list = shown("colonist_list");
+		const sitka::Component* cards = shown("colonist_cards");
+		ASSERT_NE(cards, nullptr);
+		const float				barAt = cards->screenBounds().right() + 5.0F;
+		const cedar::Vec2		card{cards->screenBounds().x + 20.0F, cards->screenBounds().y + 20.0F};
+		EXPECT_TRUE(wheelAt(card, 1.0F));
+		EXPECT_FALSE(wheelAt({barAt, card.y}, 1.0F));
+		EXPECT_TRUE(worldAt({barAt, card.y}));
+		EXPECT_TRUE(worldAt({card.x, cards->screenBounds().bottom() + 5.0F}));
+
+		growColony(scene, 24);
+		frame();
+		frame();
+		EXPECT_TRUE(wheelAt(card, 1.0F)) << "at the top already";
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+		EXPECT_TRUE(wheelAt(card, -1.0F));
+		EXPECT_GT(list->getScroll().y, 0.0F);
+		EXPECT_TRUE(wheelAt({barAt, card.y}, -100.0F));
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		EXPECT_TRUE(wheelAt(card, -1.0F)) << "at the end already";
+		const cedar::Vec2 beside{list->screenBounds().right() + 2.0F, list->screenBounds().bottom() - 20.0F};
+		EXPECT_FALSE(wheelAt(beside, 1.0F));
+		EXPECT_TRUE(worldAt(beside));
+		EXPECT_TRUE(worldAt({card.x, list->screenBounds().bottom() + 5.0F}));
 	}
 
 } // namespace world_sim::testing
