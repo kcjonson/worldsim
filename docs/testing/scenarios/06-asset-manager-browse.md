@@ -17,7 +17,7 @@ Launch `asset-manager`; the dev server is on its usual port.
 4. Click an asset row: the row shows selected and the right pane fills with its kicker, name, badge, preview and XML. The preview shows the asset, not an empty frame, with the collider outlined in cyan over it, or "no collider" in its corner.
 5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
-7. Type part of a name in search: the tree narrows to matching assets.
+7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
 8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too, since its lines don't wrap.
 9. Click Reload: the summary and tree rebuild, the selection kept when it still exists.
 10. Close asset-manager, delete `%LOCALAPPDATA%\kcjonson\world-sim\cache\ground\` (the game's ground bake cache, which asset-manager shares) and launch it again. Select Ground_Grass and pick Bake: the log says `no bake of Ground_Grass under its current key`, the status counts through generating and baking the variants, then the pane shows the mips, the zoom strip and the report; the log's `Ground bake Ground_Grass` line gives the time and the paths, render and filter split.

@@ -250,6 +250,16 @@ namespace {
 				groups[categoryOf(name)].push_back(name);
 			}
 
+			// Says why the tree is blank, and gives the list a size when nothing else heads it.
+			if (groups.empty()) {
+				list.addChild<sitka::Text>({
+					.id = "am_no_assets",
+					.layout = {.flexShrink = 0.0F},
+					.style = sitka::styles::text::secondary,
+					.text = needle.empty() ? "No assets" : "No assets match",
+				});
+			}
+
 			for (auto& [category, names] : groups) {
 				const bool expanded = !collapsed.contains(category);
 				list.addChild<asset_manager::GroupHeaderRow>({.label = category, .expanded = expanded, .onToggle = [this, category]() {
