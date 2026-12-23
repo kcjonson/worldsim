@@ -6,6 +6,7 @@
 #include "SnapGuidesDetail.h"
 #include "SnapLengthsDetail.h"
 #include "StructureFrame.h"
+#include "WallJoin.h"
 #include "WallStand.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -652,8 +653,9 @@ namespace construction {
 		// same foundation can't be meant: its band overlaps that wall's, or leaves a crack the clearance refuses. So
 		// where the two bands would touch, or miss by no more than an edge catches from, it goes onto that vertex.
 		// Never from past the clearance, beyond which the end may stand on its own: zoomed out, an edge catches from
-		// farther than that. An end resting on a wall joins it, so only a vertex inside the new wall's own band takes
-		// it. The previous point is never the one.
+		// farther than that. Two cases take a vertex only inside the new wall's own band: an end resting on a wall, which
+		// joins it, and a vertex the new wall could reach only by crossing a wall or lying along one, where it is always
+		// refused (the far end of the wall it starts from). The previous point is never the one.
 		SnapResult ontoNearbyWallEnd(const ConstructionWorld& world, SnapResult result, const BandLimits& limits) {
 			if (limits.halfThicknessMm <= 0) {
 				return result;
@@ -674,6 +676,11 @@ namespace construction {
 				 }
 				 return std::min(ownHalf + millimetersToMeters(thickestHalfMm) + limits.edgeCatchMeters, limits.clearanceMeters);
 			};
+			const auto reachesCleanly = [&](const Vec2i64& position) {
+				return !previous || std::ranges::none_of(meetWalls(world, frame, *previous, position), [](const WallContact& contact) {
+					return contact.meeting == WallMeeting::Overlapping || contact.meeting == WallMeeting::Crossing;
+				});
+			};
 			double		  best = std::numeric_limits<double>::max();
 			const Vertex* nearest = nullptr;
 			Vec2i64		  nearestPosition;
@@ -683,7 +690,8 @@ namespace construction {
 					continue;
 				}
 				const double distance = snap_guides::distanceBetween(metersOf(*position), point);
-				if (distance < best && distance < (joinsAWall ? ownHalf : reachOf(vertex)) && world.vertexOnFoundation(vertex, foundation)) {
+				if (distance < best && distance < (joinsAWall ? ownHalf : reachOf(vertex)) && world.vertexOnFoundation(vertex, foundation) &&
+					(distance < ownHalf || reachesCleanly(*position))) {
 					best = distance;
 					nearest = &vertex;
 					nearestPosition = *position;
