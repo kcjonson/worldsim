@@ -1,5 +1,6 @@
 #include "ItemClearance.h"
 
+#include "OpeningGeometry.h"
 #include "SeamClosure.h"
 #include "StructureFrame.h"
 
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_map>
 
 namespace construction {
 
@@ -135,10 +137,30 @@ namespace construction {
 			return ring;
 		}
 
+		/// Walls as the offsetter takes them, the id of each, and the world's openings.
+		struct StandingWalls {
+			std::vector<geometry::WallSegment>		   segments;
+			std::vector<SegmentId>					   ids;
+			std::unordered_map<SegmentId, OpeningGaps> openings;
+
+			/// The bands of the walls `graph` indexes, connected through shared ends.
+			[[nodiscard]] geometry::WallBands bandsOf(const std::vector<std::size_t>& graph) const {
+				std::vector<geometry::WallSegment> members;
+				std::vector<SegmentId>			   memberIds;
+				members.reserve(graph.size());
+				memberIds.reserve(graph.size());
+				for (const std::size_t index : graph) {
+					members.push_back(segments[index]);
+					memberIds.push_back(ids[index]);
+				}
+				return wallBandsClearOfOpenings(members, memberIds, openings);
+			}
+		};
+
 		// Every wall segment of `structure` with a thickness that `which` takes, as the offsetter takes it, in its
 		// frame's millimetres.
-		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world, const StructureGroup& structure, WallsOf which) {
-			std::vector<geometry::WallSegment> segments;
+		StandingWalls wallSegmentsOf(const ConstructionWorld& world, const StructureGroup& structure, WallsOf which) {
+			StandingWalls walls{.segments = {}, .ids = {}, .openings = openingGapsBySegment(world, {})};
 			for (const WallSegment& segment : world.segments()) {
 				if ((which == WallsOf::Built && !isBuilt(segment)) || !structure.holdsWall(segment.id)) {
 					continue;
@@ -149,9 +171,10 @@ namespace construction {
 				if (!first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
 					continue;
 				}
-				segments.push_back({*first, *second, preset->halfThicknessMm});
+				walls.segments.push_back({*first, *second, preset->halfThicknessMm});
+				walls.ids.push_back(segment.id);
 			}
-			return segments;
+			return walls;
 		}
 
 		// What moves millimetres in `from` into `to`'s: whole chunks, exact. Nothing when `to` does not reach `from`'s anchor.
@@ -311,23 +334,14 @@ namespace construction {
 			return;
 		}
 		const geometry::Vec2i64					 offset = *shift;
-		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, structure, which);
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
-			std::vector<geometry::WallSegment> members;
-			members.reserve(graph.size());
-			for (const std::size_t index : graph) {
-				members.push_back(segments[index]);
-			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				for (const geometry::WallSegment& member : members) {
-					outlines.push_back(millimetersToMeters(geometry::band(member.a, member.b, member.halfThicknessMm), offset));
-				}
-				continue;
-			}
+		const StandingWalls walls = wallSegmentsOf(world, structure, which);
+		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
+			const geometry::WallBands bands = walls.bandsOf(graph);
 			for (const std::vector<geometry::Ring>* rings : {&bands.bands, &bands.junctions}) {
 				for (const geometry::Ring& ring : *rings) {
-					outlines.push_back(millimetersToMeters(ring, offset));
+					if (!ring.empty()) {
+						outlines.push_back(millimetersToMeters(ring, offset));
+					}
 				}
 			}
 		}
@@ -342,31 +356,27 @@ namespace construction {
 		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
-		std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
+		StandingWalls walls = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 			const geometry::Vec2i64 from = chain[index];
 			const geometry::Vec2i64 to = chain[index + 1];
 			if (from != to) {
-				segments.push_back({from, to, halfThicknessMm});
+				walls.segments.push_back({from, to, halfThicknessMm});
+				walls.ids.push_back(kInvalidSegment);
 			}
 		}
-		const std::size_t drawn = segments.size() - 1;
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
+		const std::size_t drawn = walls.segments.size() - 1;
+		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
 			const auto found = std::ranges::find(graph, drawn);
 			if (found == graph.end()) {
 				continue;
 			}
-			const auto						   position = static_cast<std::size_t>(found - graph.begin());
-			std::vector<geometry::WallSegment> members;
-			members.reserve(graph.size());
-			for (const std::size_t index : graph) {
-				members.push_back(segments[index]);
+			const auto							position = static_cast<std::size_t>(found - graph.begin());
+			const geometry::WallBands			bands = walls.bandsOf(graph);
+			std::vector<std::vector<glm::vec2>> outline;
+			if (!bands.bands[position].empty()) {
+				outline.push_back(millimetersToMeters(bands.bands[position]));
 			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				return {millimetersToMeters(geometry::band(segments[drawn].a, segments[drawn].b, segments[drawn].halfThicknessMm))};
-			}
-			std::vector<std::vector<glm::vec2>> outline{millimetersToMeters(bands.bands[position])};
 			for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
 				if (std::ranges::find(bands.junctionSegments[junction], position) != bands.junctionSegments[junction].end()) {
 					outline.push_back(millimetersToMeters(bands.junctions[junction]));

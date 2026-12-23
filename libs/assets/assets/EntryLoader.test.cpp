@@ -1359,6 +1359,7 @@ TEST_F(WorkLoaderTest, RowsNestInTheOrderWrittenAndAnotherFilesRowGoesUnderItsPa
 }
 
 TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCategory) {
+	write("config/orders/marks.xml", R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/></orders>)");
 	write("config/work/w.xml", R"(<colonyWork>
   <row id="hauling" label="Hauling"/>
   <row id="crafting" label="Crafting"/>
@@ -1366,7 +1367,9 @@ TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCa
   <row id="stock" label="Stock"><match work="haul" root="storage"/></row>
   <row id="stock_food" label="Food"><match work="haul" root="storage" itemCategory="Food"/></row>
   <row id="supply" label="Supply"><match work="haul" root="craft"/></row>
-  <row id="berries" label="Berries"><match work="haul" item="Berry"/></row>
+  <row id="berries" label="Berries"><match work="haul craft" item="Berry"/></row>
+  <row id="milk" label="Milk"><match work="haul" item="Milk"/></row>
+  <row id="chopped" label="Chopped"><match work="haul" cut="chop"/></row>
   <row id="to_piles" label="Bio pile"><match work="haul craft" station="Misc_BioPile"/></row>
   <row id="woodworking" label="Woodworking"><match work="craft" skill="Woodworking"/></row>
   <row id="axes" label="Axes"><match work="craft" recipe="Axe"/></row>
@@ -1381,7 +1384,13 @@ TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCa
 	};
 	constexpr uint32_t kBerry = 11;
 	constexpr uint32_t kBioPile = 12;
+	constexpr uint32_t kMilk = 13;
+	const auto		   chop = library.findMark("chop");
 	EXPECT_EQ(rowOf("haul", {}), "hauling") << "nothing fits";
+	EXPECT_EQ(rowOf("haul", {.item = kMilk}), "milk") << "told from Berries by the item alone";
+	EXPECT_EQ(rowOf("haul", {.cut = chop}), "chopped");
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = chop}), "any_food")
+		<< "item category before cut";
 	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Build, .itemCategory = ItemCategory::Tool}), "hauling") << "nothing fits";
 	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food}), "any_food");
 	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Craft, .itemCategory = ItemCategory::Food}), "supply") << "root before item category";
@@ -1395,6 +1404,7 @@ TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCa
 	RecipeDef chair = axe;
 	chair.defName = "Chair";
 	EXPECT_EQ(rowOf("craft", {.recipe = &chair}), "woodworking");
+	EXPECT_EQ(rowOf("craft", {.recipe = &chair, .item = kBerry}), "berries") << "item before skill";
 	EXPECT_EQ(rowOf("craft", {.station = kBioPile, .recipe = &chair}), "to_piles") << "station before skill";
 	EXPECT_EQ(rowOf("craft", {.station = kBioPile, .recipe = &axe}), "axes") << "recipe before station";
 	EXPECT_EQ(rowOf("craft", {}), "crafting");
@@ -1411,6 +1421,10 @@ TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 		 "<row id=\"b\"> is under itself: \"b\" -> \"c\" -> \"a\" -> \"b\""},
 		{R"(<row id="b" label="B"><match root="craft"/></row>)", "<row id=\"b\"> <match> work is missing"},
 		{R"(<row id="b" label="B"><match work="w x"/></row>)", "<row id=\"b\"> <match> work \"x\" names no work entry"},
+		{R"(<row id="b" label="B"><match work="w w"/></row>)", "<row id=\"b\"> <match> work names \"w\" twice"},
+		{R"(<row id="b" label="B"><match work="  "/></row>)",
+		 "<row id=\"b\"> <match> work must be a work entry's id, or several, got \"  \""},
+		{R"(<row id="b" label=" "/>)", "<row id=\"b\"> label must be a label, got \" \""},
 		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
 		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
 		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, got \"Wood\""},

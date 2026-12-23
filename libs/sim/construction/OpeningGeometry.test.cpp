@@ -381,9 +381,9 @@ TEST_F(OpeningRangeTest, FootprintsAndGapShareOneSpanAtAWallsEnd) {
 	EXPECT_EQ(alongOf(openingLeafFootprint(world, construction::test::landingFrame(), *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
 }
 
-// The renderer draws a graph the offsetter rejects as bare centerlines, so no opening may
-// go on any wall of it, and the reason says why.
-TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
+// A wall too short for its corners holds no opening, and the walls it joins hold theirs clear of the join as it
+// is drawn (WOR-1544).
+TEST_F(OpeningRangeTest, AWallTooShortForItsCornersLeavesTheWallsItJoinsTheirRange) {
 	ConstructionWorld world;
 	// A 0.4 m Heavy wall between two 30 degree corners: its trims overrun it even stepped.
 	const Vec2i64	left{0, 0};
@@ -397,18 +397,25 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 	}
 	ASSERT_NE(geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
 
-	EXPECT_FALSE(openingRange(world, longWall, kDoorWidthMeters, marginMeters()).has_value());
-	EXPECT_FALSE(openingRange(world, shortWall, kDoorWidthMeters, marginMeters()).has_value());
+	const std::optional<OpeningRange> onLong = openingRange(world, longWall, kDoorWidthMeters, marginMeters());
+	const std::optional<OpeningRange> onShort = openingRange(world, shortWall, kDoorWidthMeters, marginMeters());
+	ASSERT_TRUE(onLong.has_value());
+	ASSERT_TRUE(onShort.has_value());
+	EXPECT_TRUE(onLong->fits());
+	EXPECT_FALSE(onShort->fits());
+	const std::int64_t corner = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit).trimAtA.front();
+	EXPECT_GT(corner, 0);
+	EXPECT_NEAR(onLong->minT * 4000.0F, static_cast<double>(corner) + 1000.0 * (marginMeters() + kDoorWidthMeters / 2.0), 2.0);
 	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
-	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallUnresolved);
+	EXPECT_TRUE(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").ok());
+	EXPECT_EQ(validator.validateOpening(shortWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallTooShort);
 }
 
 // A 0.15 m Light stub off a Standard wall at 60 degrees: the acute corner's trims overrun
-// the stub, so the offsetter rejects the two. A third wall at 55 degrees splits that
-// corner and the three resolve. With the third wall a blueprint the drawn graph is
-// accepted but nav's built graph is rejected; nav cuts its doors from the untrimmed bands
-// then, so the drawn trims are the range, the same as once the third wall is built.
-TEST_F(OpeningRangeTest, TheDrawnTrimsAreTheRangeWhileNavsBuiltGraphIsRejected) {
+// the stub, so the two are joined plainly. A third wall at 55 degrees splits that
+// corner and the three have room. With the third wall a blueprint, the door must clear
+// both: the corner drawn now, and the plain one the built walls make until it is built.
+TEST_F(OpeningRangeTest, TheRangeClearsTheBuiltWallsPlainJoinAsWellAsTheDrawnCorner) {
 	const Vec2i64 corner{0, 0};
 	const auto	  rangeOnLongWall = [&](std::optional<FoundationState> thirdState) {
 		   ConstructionWorld world;
@@ -429,12 +436,13 @@ TEST_F(OpeningRangeTest, TheDrawnTrimsAreTheRangeWhileNavsBuiltGraphIsRejected) 
 	ASSERT_FALSE(resolves(false));
 	ASSERT_TRUE(resolves(true));
 
-	EXPECT_FALSE(rangeOnLongWall(std::nullopt).has_value());
+	const std::optional<OpeningRange> withoutThird = rangeOnLongWall(std::nullopt);
 	const std::optional<OpeningRange> thirdDrawn = rangeOnLongWall(FoundationState::Blueprint);
 	const std::optional<OpeningRange> thirdBuilt = rangeOnLongWall(FoundationState::Built);
+	ASSERT_TRUE(withoutThird.has_value());
 	ASSERT_TRUE(thirdDrawn.has_value());
 	ASSERT_TRUE(thirdBuilt.has_value());
-	EXPECT_TRUE(thirdBuilt->fits());
-	EXPECT_EQ(thirdDrawn->minT, thirdBuilt->minT);
-	EXPECT_EQ(thirdDrawn->maxT, thirdBuilt->maxT);
+	EXPECT_TRUE(thirdDrawn->fits());
+	EXPECT_EQ(thirdDrawn->minT, std::max(withoutThird->minT, thirdBuilt->minT));
+	EXPECT_EQ(thirdDrawn->maxT, std::min(withoutThird->maxT, thirdBuilt->maxT));
 }

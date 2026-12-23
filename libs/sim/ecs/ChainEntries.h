@@ -16,7 +16,9 @@
 //   used on what its `<go>`'s query never returns (a harvest after a query of piles);
 // - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`;
 // - a work entry whose acting step (actingStepOf) performs a `<work>` acts on its option's `target` or `destination`,
-//   which the decision reads the `<work>`'s guards on before it offers the work.
+//   which the decision reads the `<work>`'s guards on before it offers the work;
+// - a work entry's source query reads `trip_seconds` only when its acting step takes from the source, as nothing else has
+//   a trip to cost.
 //
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 

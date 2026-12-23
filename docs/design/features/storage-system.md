@@ -103,9 +103,13 @@ A colonist who has to put down what it's holding (to free its hands, or because 
 
 ## No Forbidden State
 
-Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling.
+Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling, except things that belong to somebody ([Owned containers](#owned-containers)).
 
 **Rationale:** Simplifies the system. If you don't want something hauled, don't have storage that accepts it.
+
+## Owned Containers
+
+A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling. See [Ownership](../game-systems/colonists/ownership.md).
 
 ## Storage Types
 
@@ -117,6 +121,7 @@ Different containers hold different item categories:
 | Crate | General goods | Enclosed, protected |
 | Food Storage | Edibles | May have preservation |
 | Textile Bin | Cloth, leather | |
+| Wardrobe | Clothing | A Storage Box takes clothing too |
 | Material Rack | Wood, stone, metal | |
 
 ## MVP Scope

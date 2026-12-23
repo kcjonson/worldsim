@@ -22,6 +22,7 @@
 #include <ecs/systems/TimeSystem.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <optional>
 #include <string>
@@ -85,7 +86,10 @@ namespace world_sim::test {
 			world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{"Human"});
 		}
 
-		void TearDown() override { assets::MoodConfig::Get().clear(); }
+		void TearDown() override {
+			assets::MoodConfig::Get().clear();
+			assets::AssetRegistry::Get().clear();
+		}
 
 		UpdateType refresh() { return model.refresh(world, colonist, 0.0F); }
 
@@ -107,6 +111,32 @@ namespace world_sim::test {
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = body, .worn = worn}));
 		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"LongCoat", "Shirt"})) << "outermost first";
+	}
+
+	// A worn pack is on his back and nowhere else, and goes when his clothes do.
+	TEST_F(ColonistDetailsGearTest, AWornPackIsInTheBackSlotAndNotInTheList) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		registry.clear();
+		registry.loadDefinitionsFromFolder(
+			(test_support::repoRoot() / "assets" / "world" / "garments").string(), assets::AssetChecks::Authoring
+		);
+		ASSERT_NE(registry.getDefinition("Backpack"), nullptr);
+		world.addComponent<ecs::Worn>(colonist, ecs::Worn{{{.defName = "Shirt", .colors = {}}}});
+		refresh();
+		EXPECT_FALSE(model.gear().back.has_value());
+
+		world.getComponent<ecs::Worn>(colonist)->garments = {
+			{.defName = "Backpack", .colors = {}}, {.defName = "Shirt", .colors = {}}, {.defName = "Boots", .colors = {}}
+		};
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_EQ(model.gear().back, registry.labelOf("Backpack"));
+		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{registry.labelOf("Boots"), registry.labelOf("Shirt")}));
+		EXPECT_EQ(refresh(), UpdateType::None);
+		EXPECT_EQ(model.gear().back, registry.labelOf("Backpack")) << "kept while his clothes are the same";
+
+		world.getComponent<ecs::Worn>(colonist)->garments.erase(world.getComponent<ecs::Worn>(colonist)->garments.begin());
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_FALSE(model.gear().back.has_value());
 	}
 
 	// The same garments in another colour read the same in the list, so only the person tells the figure to be drawn again.

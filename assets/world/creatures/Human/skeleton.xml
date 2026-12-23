@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The human's skeleton (docs/technical/rendering/skeleton-figures.md, section 4.2): a spine, a head, and two
      limbs a side. Lengths are names the body derives (body.xml). A bone's seam is the radius round the joint it
-     starts at inside which a neighbour of the same colour hides the rim between them. -->
+     starts at inside which a neighbour of the same colour hides the rim between them. What is eyeLevel is for the front
+     view alone (section 5.17): lower shoulders, and feet turned out. -->
 <Skeleton>
   <root name="hips" footClearance="0.05"/>
   <spine name="torso" from="hips" to="neck" length="spine" below="0.10"/>
@@ -12,9 +13,9 @@
         bend="back" lowerOutShare="0.4">
     <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
     <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
-    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" eyeLevelOut="25" seam="0.07" seamLod="24"/>
   </limb>
-  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055"
+  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055" eyeLevelUp="-0.085"
         bend="forward" lowerOutShare="0.3">
     <bone name="upperArm" length="upperArm" to="elbow" seam="armTop*2.1+0.03" seamLod="24"/>
     <bone name="forearm" length="forearm" to="wrist" seam="elbow+0.04" seamLod="24"/>

@@ -48,8 +48,8 @@ namespace queries {
 		float straightInSeconds = 0.0F;
 		float wanted = 1.0F;
 		float harvestedLean = 0.0F;
-		/// What makes the source worth more to him than its trip says (the player's priority for the work), in seconds of
-		/// trip. It weighs one source against another (weighedCostPerUnit); it is no time he saves.
+		/// What makes the source worth more to him than its trip says (a player's mark, the player's priority for the work), in
+		/// seconds of trip. It weighs one source against another (weighedCostPerUnit); it is no time he saves.
 		float favoredSeconds = 0.0F;
 	};
 
@@ -92,6 +92,13 @@ namespace queries {
 	/// alike rank by their costs though their trips are for different amounts.
 	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float costPerUnit, float mostWanted) {
 		return costPerUnit - (trip.favoredSeconds / mostWanted);
+	}
+
+	/// Whether a source taken now costs no more a unit than coming back for one later. The two are equal wherever going now
+	/// saves no walk, and are summed in another order, so the slack takes up their rounding.
+	[[nodiscard]] inline bool costsNoMore(float nowPerUnit, float laterPerUnit) {
+		constexpr float kSlack = 1.0e-3F;
+		return nowPerUnit <= laterPerUnit + (kSlack * std::abs(laterPerUnit));
 	}
 
 	/// The trip to the source of `trip` for one who first walks in what he carries and comes back for `wanted`: from the

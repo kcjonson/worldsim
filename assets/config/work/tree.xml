@@ -7,7 +7,7 @@
   doesn't decides. So a row beside its group's own match takes from it only what it names.
 
   `cut` is the kind of cut (a mark's id in orders/marks.xml, which a harvestable names with `order`), and `item` and
-  `itemCategory` are of what is carried, or of what the cut gives.
+  `itemCategory` are of what is carried, of what the cut gives, or of what a placing puts down.
 
   A file of a mod's adds a row under any other with a top-level <row parent="...">, shown after the ones here. See
   /docs/technical/queries-and-chains.md (The work table's rows).
@@ -36,7 +36,7 @@
       <row id="raise_structures" label="Raise structures">
         <match work="build"/>
       </row>
-      <row id="furniture_install" label="Furniture install">
+      <row id="furniture_install" label="Install furniture">
         <match work="place_packaged"/>
       </row>
     </row>

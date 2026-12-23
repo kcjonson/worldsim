@@ -813,7 +813,7 @@ namespace {
 	}
 
 	// A shape of several graphs has the bands resolveWallBands gives its walls resolved together, ring for ring: it
-	// is each graph's own bands put in the shape's order, so a shape of accepted graphs is accepted.
+	// is each graph's own bands put in the shape's order.
 	TEST_F(WallSeamShapeTest, AShapeOfSeveralGraphsHasTheBandsOfItsWallsTogether) {
 		for (const double turned : {0.0, 28.7}) {
 			degrees = turned;
@@ -830,8 +830,6 @@ namespace {
 				ASSERT_EQ(shapes.size(), 1U);
 				const WallGraphShape&	  shape = shapes.front();
 				const geometry::WallBands together = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
-				EXPECT_TRUE(shape.accepted());
-				EXPECT_EQ(shape.bands.status, together.status);
 				EXPECT_EQ(shape.bands.bands, together.bands);
 				EXPECT_EQ(shape.bands.junctions, together.junctions);
 				EXPECT_EQ(shape.bands.junctionSegments, together.junctionSegments);
@@ -841,37 +839,24 @@ namespace {
 		}
 	}
 
-	TEST_F(WallShapeTest, RejectedGraphHashFollowsItsWalls) {
-		// Worlds holding the same rejected graph but for one wall's end: its centrelines come from it, so the shape differs.
-		const auto hashOf = [](Vec2i64 legEnd, const std::string& thickness) {
-			ConstructionWorld other;
-			for (const auto& [from, to] : {std::pair{Vec2i64{10000, 0}, Vec2i64{11000, 0}}, std::pair{Vec2i64{11000, 0}, legEnd}}) {
-				const SegmentCommitResult result = other.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, kInvalidFoundation, other.version());
-				EXPECT_TRUE(result.ok());
-			}
-			const std::vector<WallGraphShape> shapes = wallGraphShapes(other, construction::piecesInReach(other, construction::test::landingFrame()), kTaperFraction);
-			EXPECT_EQ(shapes.size(), 1U);
-			EXPECT_FALSE(shapes.front().accepted());
-			return shapes.front().shapeHash;
-		};
-		const std::uint64_t first = hashOf({11000, 50}, "Standard");
-		EXPECT_EQ(hashOf({11000, 50}, "Standard"), first);
-		EXPECT_NE(hashOf({11000, 60}, "Standard"), first) << "a moved wall";
-	}
-
-	TEST_F(WallShapeTest, RejectedGraphHasNoFootprint) {
-		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness) overruns it.
+	TEST_F(WallShapeTest, AWallTooShortForItsCornerIsStillDrawn) {
+		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness) overruns it (WOR-1544). The two walls
+		// are drawn joined plainly, their ground one outline that reaches the leg's end.
+		const Vec2i64 legEnd{11000, 50};
 		wall({10000, 0}, {11000, 0}, FoundationState::Built);
-		wall({11000, 0}, {11000, 50}, FoundationState::Built);
-		const SegmentId fine = wall({0, 0}, {4000, 0}, FoundationState::Built);
+		wall({11000, 0}, legEnd, FoundationState::Built);
 
 		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), kTaperFraction);
-		ASSERT_EQ(shapes.size(), 2U);
-		for (const WallGraphShape& shape : shapes) {
-			const bool holdsFine = shape.segments.front() == fine;
-			EXPECT_EQ(shape.accepted(), holdsFine);
-			EXPECT_EQ(shape.footprint.empty(), !holdsFine);
+		ASSERT_EQ(shapes.size(), 1U);
+		ASSERT_EQ(shapes.front().segments.size(), 2U);
+		geometry::Ring outline;
+		for (const geometry::OutlineEdge& edge : shapes.front().footprint) {
+			outline.push_back(edge.from);
 		}
+		ASSERT_GE(outline.size(), 4U);
+		EXPECT_TRUE(geometry::isSimple(outline).pass);
+		EXPECT_NE(geometry::pointInPolygon({10500, 0}, outline), geometry::PointInPolygon::Outside);
+		EXPECT_NE(geometry::pointInPolygon(legEnd, outline), geometry::PointInPolygon::Outside);
 	}
 
 } // namespace

@@ -1006,8 +1006,8 @@ namespace worldview {
 				return faceColorAlong(member, toDouble(shape.geometrySegments[member].b) - toDouble(shape.geometrySegments[member].a));
 			};
 
-			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: resolveWallBands
-			// leaves a shape that holds one unaccepted, and buildWallView draws accepted shapes alone.
+			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends:
+			// wallGraphShapes leaves one out.
 			const auto awayFrom = [&](std::size_t member, Vec2i64 point) {
 				const geometry::WallSegment& wall = shape.geometrySegments[member];
 				assert(!(wall.a == wall.b));
@@ -1426,7 +1426,7 @@ namespace worldview {
 			const double faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / static_cast<double>(build.pixelsPerMeter);
 			const bool	 faces = build.look == WallLook::FullHeight && liftMeters > 0.0;
 			const auto	 isLine = [&](std::size_t wall) { return forms.line[wall] != 0 && run.runOf[wall] == run.run; };
-			// A wall's unit direction away from the end of it at `point`; an accepted shape holds no wall of equal ends.
+			// A wall's unit direction away from the end of it at `point`; a shape holds no wall of equal ends.
 			const auto awayFrom = [&](std::size_t wall, Vec2i64 point) {
 				const geometry::WallSegment& segment = shape.geometrySegments[wall];
 				assert(!(segment.a == segment.b));
@@ -2003,7 +2003,7 @@ namespace worldview {
 						static_cast<double>(build.config.walls.strokeWallFraction) * static_cast<double>(thinnestMm) * 0.001;
 				}
 				featherMeters = 1.0 / density;
-				if (!inset(std::move(notched.loops))) {
+				if (!inset(notched.loops)) {
 					return false;
 				}
 				if (how.wireframe) {
@@ -2030,8 +2030,10 @@ namespace worldview {
 		  private:
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
-			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. False when
-			/// the outline insets away to a defect.
+			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. A loop with
+			/// a part narrower than its insets (what is left of a short wall, at a join) can inset away to a defect: that
+			/// loop then stands straight, with no taper, and the region's others keep theirs. False when it is a defect
+			/// even so.
 			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline) {
 				const construction::WallGraphShape& shape = build.shape;
 				loops = std::move(outline);
@@ -2046,8 +2048,21 @@ namespace worldview {
 						insetsMm[loop].push_back(heldInsetMm(normalY, tapers[loop][edge], liftMeters, faceMinimum));
 					}
 				}
-				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
+				prism = geometry::insetOutline(points, insetsMm);
 				segmentInsetMm = taperMm;
+				if (!prism.simple) {
+					for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+						if (prism.loops[loop].collapsed) {
+							insetsMm[loop].assign(loops[loop].size(), 0);
+							for (const geometry::RegionEdge& edge : loops[loop]) {
+								segmentInsetMm[edge.index] = 0;
+							}
+						}
+					}
+					prism = geometry::insetOutline(points, insetsMm);
+				}
+				work.booleanPoints += prism.booleanPoints;
+				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
 				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
 					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
 						if (loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
@@ -2056,8 +2071,6 @@ namespace worldview {
 						}
 					}
 				}
-				prism = geometry::insetOutline(points, insetsMm);
-				work.booleanPoints += prism.booleanPoints;
 				return prism.simple;
 			}
 
@@ -3754,7 +3767,7 @@ namespace worldview {
 	WallView buildWallView(const WallBuild& build) {
 		WallView							view;
 		const construction::WallGraphShape& shape = build.shape;
-		if (!shape.accepted() || shape.footprint.empty()) {
+		if (shape.footprint.empty()) {
 			return view;
 		}
 		assert(build.pixelsPerMeter > 0.0F && "a wall view is built at a level's density, and every level is over zero");
@@ -3813,7 +3826,7 @@ namespace worldview {
 		});
 
 		// Sections 5.3 and 7.7: a graph with any region that cannot be drawn is not drawn with height at all; the
-		// committed pass draws it as a rejected graph. Every region's problem is named.
+		// committed pass draws it as bare lines. Every region's problem is named.
 		const std::string graphName = "Wall graph from segment " + std::to_string(shape.segments.front());
 		std::vector<std::string>			 problems;
 		std::vector<construction::OpeningId> flushed;
@@ -4022,7 +4035,7 @@ namespace worldview {
 			view.chunks.clear();
 			view.strips.clear();
 			view.vertexCount = 0;
-			view.error = graphName + " is drawn as a rejected graph:";
+			view.error = graphName + " is drawn as bare lines:";
 			for (std::size_t index = 0; index < problems.size(); ++index) {
 				view.error += (index == 0 ? " " : "; ") + problems[index];
 			}

@@ -83,7 +83,6 @@ inline void requestDecision(Task& task) {
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
 [[nodiscard]] std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at);
 
-
 /// What a storage container offers each item before inbound claims are taken out: the headroom in that
 /// item's partial stacks, its stack size, and the storage container's free slots. None of it depends on who asks, so
 /// each (container, item) is read from the world once per update; every colonist then takes its own claim
@@ -804,8 +803,8 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
-		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with, by its action (for a group, the
-		/// first member's of each): what a source's time is worked out from.
+		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
+		/// from.
 		float			   takeSeconds = 0.0F;
 		const std::string* cutSkill = nullptr;
 		/// Its source query weighs `trip_seconds` or `destination_distance`, ranking its sources by the whole trip to the
@@ -1117,9 +1116,9 @@ private:
 
 	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
-	/// one root and item, the one whose trip costs him least a unit, less what the player's priority for the work is worth
-	/// over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his
-	/// trip up, unless coming back for more once his goods are in would take him less; then he walks in.
+	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
+	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
+	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
@@ -1133,7 +1132,7 @@ private:
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
 	/// The trip for `source`, which `offer`'s source query ranked, favored by what the player's priority for the work is
-	/// worth in walking; none for a source no trip was worked out for.
+	/// worth in walking beside what the query favors it by (a mark); none for a source no trip was worked out for.
 	[[nodiscard]] std::optional<queries::SupplyTrip>
 	tripFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const;
 
