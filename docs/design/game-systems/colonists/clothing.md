@@ -213,9 +213,11 @@ If a proof fails, this section changes before the work goes on.
 
 ### In the asset manager
 
-A garment's page shows its assets directly, never on a body: its front view, the same one that lies on the ground, and each SVG it uses. Its thumbnail in the list is that front view too. Today both show a garment on a bare person, which this replaces. Alongside are its places, layer, kind, and colours, and any problems in the definition. Editing stays in the XML, SVG, and Lua files, with Reload.
+The [asset manager](../../features/asset-manager/README.md) is for browsing what's on disk, and maybe editing it one day. A garment there is its files: the XML definition, each SVG, and each Lua script, shown as themselves, with any problems found in them.
 
-Showing it on a figure is a later extension: dress a figure place by place, turn it, walk and sit it, change its body, and try materials. The Human's own page keeps its figure and outfit picker.
+Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground. Today both show it on a bare person, which this replaces.
+
+Dressing a figure in it is a later extension and no part of the base view. The Human's own page keeps its figure and outfit picker.
 
 ## First version, and what waits
 
@@ -271,7 +273,7 @@ Kevin, 2026-12-22, on colour: "for now its the raw material color. perhaps in th
 
 Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the ground", and "a lying flat shirt is just the front view shirt".
 
-Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension." And: "the shirt shouldn't be on a body in the asset manager".
+Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension." And: "the shirt shouldn't be on a body in the asset manager". And: it "primarily is a tool to browse whats on disk, and maybe edit in the future."
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
