@@ -79,6 +79,42 @@ namespace assets {
 		EXPECT_NEAR(half.canopyCover, 6.0 / 100.0, 1e-9);
 	}
 
+	// Cover is exact at any place and turn: crowns off any whole step, one turned, one with a notch, one over the
+	// rect's corner, and a gap four crowns enclose, across the tiles the union is taken in.
+	TEST(FloraMeasure, CoverIsTheAreaOfTheUnionOfTheOutlines) {
+		const std::unordered_map<std::string, FloraDefTraits> traits{{"Oak", {.isTree = true}}, {"Elm", {.isTree = true}}};
+		const std::vector<geometry::Ring> notched{{{-1000, -1000}, {1000, -1000}, {1000, 0}, {0, 0}, {0, 1000}, {-1000, 1000}}}; // 3 m2
+		const auto						  crowns = [&notched](const PlacedEntity& placed) {
+			   return placed.defName == "Elm" ? &notched : &kSquareCrown;
+		};
+		const auto cover = [&](const std::vector<PlacedEntity>& world, const FloraRect& rect, const std::vector<FloraRect>& loaded) {
+			std::vector<PlacementExecutor::PlacedHit> entities;
+			for (const auto& e : world) {
+				entities.push_back({kChunk, &e, e.point(world::WorldGrid::active(), kChunk)});
+			}
+			const FloraMeasurement measured = measureFlora(world::WorldPoint{}, rect, loaded, entities, traits, crowns);
+			return measured.canopyCover * measured.measuredAreaM2;
+		};
+		const FloraRect rect{0.0F, 0.0F, 30.0F, 30.0F};
+		const double	tolerance = 0.01; // m2: outlines are in whole millimetres, simplified by one
+
+		EXPECT_NEAR(cover({tree("Oak", 5.033F, 5.047F)}, rect, {rect}), 4.0, tolerance);
+		EXPECT_NEAR(cover({tree("Elm", 5.0F, 5.0F)}, rect, {rect}), 3.0, tolerance);
+		PlacedEntity turned = tree("Oak", 10.0F, 10.0F); // over the corner of four tiles
+		turned.rotation = 0.7F;
+		turned.scale = 1.5F;
+		EXPECT_NEAR(cover({turned}, rect, {rect}), 9.0, tolerance);
+		EXPECT_NEAR(cover({tree("Oak", 0.0F, 30.0F)}, rect, {rect}), 1.0, tolerance);
+		EXPECT_NEAR(cover({tree("Oak", 15.0F, 5.0F)}, rect, {{0.0F, 0.0F, 14.5F, 30.0F}, {15.5F, 0.0F, 30.0F, 30.0F}}), 2.0, tolerance)
+			<< "an unloaded strip under the middle of the crown";
+
+		std::vector<PlacedEntity> ring; // eight crowns round the 1 m x 1 m left at (24.5, 24.5)
+		for (const glm::vec2 at : {glm::vec2{23.0F, 23.0F}, {25.0F, 23.0F}, {26.0F, 23.0F}, {26.0F, 25.0F}, {26.0F, 26.0F}, {24.0F, 26.0F}, {23.0F, 26.0F}, {23.0F, 24.0F}}) {
+			ring.push_back(tree("Oak", at.x, at.y));
+		}
+		EXPECT_NEAR(cover(ring, rect, {rect}), 24.0, tolerance);
+	}
+
 	// Trees of a def with age classes are counted per class too, and the nearest-of-age
 	// query lists one class, nearest first, filtered by def when asked.
 	TEST(FloraMeasure, CountsAgeClassesAndFindsTheNearestOfAnAge) {
@@ -125,9 +161,9 @@ namespace assets {
 		EXPECT_EQ(nearestTreesOfAge(world::WorldPoint{}, {10.0F, 5.0F}, "veteran", "", kFloraNearestMax, entities, traits).front().position.x, 9.0F);
 	}
 
-	TEST(FloraMeasure, RectLimitsBoundTheGridNotJustTheArea) {
+	TEST(FloraMeasure, RectLimitsBoundEachSideNotJustTheArea) {
 		EXPECT_TRUE(floraRectWithinLimits({0.0F, 0.0F, 500.0F, 500.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 100000000.0F, 0.001F})); // ~100,000 m2 but a billion cells
+		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 100000000.0F, 0.001F})); // ~100,000 m2, but too long
 		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 501.0F, 10.0F}));
 		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 0.0F, 10.0F}));
 		EXPECT_FALSE(floraRectWithinLimits({10.0F, 10.0F, 0.0F, 0.0F}));
@@ -146,7 +182,7 @@ namespace assets {
 		EXPECT_FALSE(floraPointWithinWorld(std::numeric_limits<float>::quiet_NaN(), 0.0F));
 		EXPECT_FALSE(floraPointWithinWorld(0.0F, std::numeric_limits<float>::infinity()));
 
-		// An oversized rect measures nothing and allocates no grid.
+		// An oversized rect measures nothing.
 		const FloraMeasurement m = measureFlora(world::WorldPoint{}, {0.0F, 0.0F, 100000000.0F, 0.001F}, {}, {}, {}, squareCrowns);
 		EXPECT_EQ(m.rectAreaM2, 0.0);
 		EXPECT_EQ(m.treeCount, 0U);
