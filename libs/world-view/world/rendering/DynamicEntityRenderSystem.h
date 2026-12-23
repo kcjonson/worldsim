@@ -39,8 +39,8 @@ public:
     /// game sets it before the update, as it sets the origin.
     void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
 
-    /// The ground the camera shows, in metres from the origin's corner: skeleton figures off it are built no mesh.
-    /// Everywhere until the game sets it, before the update, as it sets the origin.
+    /// The ground the camera shows, in metres from the origin's corner: skeleton figures far off it hold no mesh, and
+    /// one near it has a mesh built ahead. Everywhere until the game sets it, before the update, as it sets the origin.
     void setVisibleGround(glm::vec2 low, glm::vec2 high) {
         visibleLow = low;
         visibleHigh = high;

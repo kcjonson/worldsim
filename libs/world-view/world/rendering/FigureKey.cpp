@@ -23,8 +23,7 @@ namespace worldview {
 		constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
 		// Steps a pixel a metre of the level's density. A foot's swing moves two pixels a step at the level's own
 		// density and a shoulder's arc under one; a turn is eased nine degrees a frame, so a finer turn step is never
-		// seen in one. Few enough that a level's whole walk (every phase at every turn) is kept at the default zoom.
-		// A walk's cycle is 44 frames at 60 a second, so more than 32 phase steps are poses no frame shows; 64 turn
+		// seen in one. A walk's cycle is 44 frames at 60 a second, so more than 32 phase steps are poses no frame shows; 64 turn
 		// steps leave a walker's facing under three degrees off his heading.
 		constexpr float	   kPhaseStepsPerDensity = 2.0F / 3.0F;
 		constexpr float	   kTurnStepsPerDensity = 4.0F / 3.0F;

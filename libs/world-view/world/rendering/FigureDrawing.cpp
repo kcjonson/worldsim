@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -62,11 +63,18 @@ namespace worldview {
 		// so this is far above a colony's people and only stops the table growing without end as they come and go.
 		constexpr size_t kLooksKept = 256;
 
-		/// Whether two keys' figures touch the world alike: the bed or the chair they are in and how it is turned, what
-		/// their hands rest on, and what fills their arms. A mesh is drawn for another pose only where they do.
+		// How far off a surface's reach a worker's hands may be for a frame: a pixel at the nearest zoom. Another agent
+		// walking into him shoves him, a little every frame, and his reach changes with where he stands.
+		constexpr int32_t kReachToleranceMillimeters = 5;
+
+		/// Whether two keys' figures touch the world alike: whether they stand, sit, or lie, the bed or the chair they
+		/// are in and how it is turned, what their hands rest on, and what fills their arms. A mesh is drawn for another
+		/// pose only where they do.
 		bool touchesAlike(const FigureKey& one, const FigureKey& other) {
-			return one.clip->lying == other.clip->lying && one.restTopMillimeters == other.restTopMillimeters && one.restTurnRadians == other.restTurnRadians &&
-				   one.handSurfaceMillimeters == other.handSurfaceMillimeters && one.handForwardMillimeters == other.handForwardMillimeters &&
+			return one.clip->lying == other.clip->lying && one.clip->seated == other.clip->seated &&
+				   one.restTopMillimeters == other.restTopMillimeters && one.restTurnRadians == other.restTurnRadians &&
+				   one.handSurfaceMillimeters == other.handSurfaceMillimeters &&
+				   std::abs(one.handForwardMillimeters - other.handForwardMillimeters) <= kReachToleranceMillimeters &&
 				   one.seat == other.seat && one.seatTurnQuanta == other.seatTurnQuanta && one.seatAcrossMillimeters == other.seatAcrossMillimeters &&
 				   one.seatAlongMillimeters == other.seatAlongMillimeters && one.carriedHalfWidthMillimeters == other.carriedHalfWidthMillimeters &&
 				   one.carriedHalfDepthMillimeters == other.carriedHalfDepthMillimeters && one.carriedHalfHeightMillimeters == other.carriedHalfHeightMillimeters;

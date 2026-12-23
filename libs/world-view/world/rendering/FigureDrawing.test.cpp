@@ -62,6 +62,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
+			std::filesystem::copy(repo / "world" / "stations" / "Workbench", temporary.path() / "Workbench");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
 			std::filesystem::copy(repo / "world" / "misc" / "Wood", temporary.path() / "Wood");
 			std::filesystem::copy(repo / "world" / "ui" / "PackagingCrate", temporary.path() / "PackagingCrate");
@@ -1007,6 +1008,57 @@ TEST_F(FigureDrawingTest, AFrameWaitsForASitterOnlyWhenHeSitsDown) {
 	EXPECT_FALSE(frame().figureMesh->slices.empty());
 	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
 	EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
+}
+
+// Sitting with nothing to sit in is sitting down all the same: he is not drawn standing for a frame.
+TEST_F(FigureDrawingTest, AFrameWaitsForOneWhoSitsInNothing) {
+	static_cast<void>(frame());
+	const ecs::ActionValues sitting{.motion = "sit"};
+	world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	world.getComponent<ecs::Action>(colonist)->values = &sitting;
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().clip, "sit");
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U) << "and getting up";
+}
+
+// A worker shoved a hair as he works is not waited for: his hands are off his reach by less than shows. Moved further,
+// his hands go with the worktop in that frame.
+TEST_F(FigureDrawingTest, AWorkerShovedAHairIsNotWaitedFor) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	const ecs::EntityID		bench = world.createEntity();
+	ecs::setPosition(world, bench, at);
+	world.addComponent<ecs::Rotation>(bench, ecs::Rotation{0.0F});
+	world.addComponent<ecs::Appearance>(bench, ecs::Appearance{"Workbench", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	const ecs::ActionValues crafting{.motion = "work"};
+	world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	world.getComponent<ecs::Action>(colonist)->values = &crafting;
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	ecs::ChainTarget& target = world.getComponent<ecs::Task>(colonist)->chain.stepTarget;
+	target.defNameId = assets::AssetRegistry::Get().getDefNameId("Workbench");
+	target.identity = ecs::placeKey(at, target.defNameId);
+	target.position = at;
+	// So near the worktop's far edge that his reach is short of his arms'.
+	const auto standsAt = [&](float before) {
+		ecs::setPosition(world, colonist, at + glm::vec2{0.0F, before});
+		static_cast<void>(frame(0.0F));
+	};
+	standsAt(0.1F);
+	EXPECT_EQ(animation().clip, "workAtSurface");
+	standsAt(0.1F);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
+	standsAt(0.103F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 1U) << "his own is built meanwhile";
+	standsAt(0.13F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
 }
 
 // Two sitters on chairs in a row, at one y and one turn: their chairs' strips share keys, and every slice of the two

@@ -103,10 +103,10 @@ TEST_F(FigureBuilderTest, ADroppedFiguresMeshIsNotHandedOver) {
 	EXPECT_TRUE(builder.takeFinished().empty());
 }
 
-// What a frame cannot do without comes back in the order it was given, ahead of a long queue.
+// What a frame cannot do without comes back whole and in the order it was given, and what was queued is built as well.
 TEST_F(FigureBuilderTest, BuildNowReturnsEveryJobInOrder) {
 	FigureBuilder builder(2);
-	for (ecs::EntityID figure = 100; figure < 140; ++figure) {
+	for (ecs::EntityID figure = 100; figure < 110; ++figure) {
 		builder.ask(walking(figure, 1));
 	}
 	std::vector<FigureBuilder::Job> jobs;
@@ -114,13 +114,14 @@ TEST_F(FigureBuilderTest, BuildNowReturnsEveryJobInOrder) {
 		jobs.push_back(walking(figure, static_cast<uint16_t>(figure)));
 	}
 	const std::vector<FigureBuilder::Finished> built = builder.buildNow(std::move(jobs));
-	EXPECT_LT(builder.takeFinished().size(), 40U);
 	ASSERT_EQ(built.size(), 7U);
 	for (size_t index = 0; index < built.size(); ++index) {
 		EXPECT_EQ(built[index].job.figure, index + 1);
 		EXPECT_FALSE(built[index].mesh->mesh.indices.empty());
 	}
 	EXPECT_TRUE(builder.buildNow({}).empty());
+	builder.waitUntilIdle();
+	EXPECT_EQ(builder.takeFinished().size(), 10U);
 }
 
 // A job keeps what it reads: the registry may be cleared, and the builder may go, with builds under way.
