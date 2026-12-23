@@ -5,6 +5,10 @@
 
 #include <assets/figure/FigureDef.h>
 
+#include "ecs/components/Thoughts.h"
+
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,7 +16,6 @@
 namespace ecs {
 
 	struct Posture;
-	struct Thoughts;
 	class ThoughtTypes;
 
 	/// What a creature is and feels this tick, which a row of the table is matched against.
@@ -20,17 +23,22 @@ namespace ecs {
 		bool			 asleep = false;
 		bool			 episode = false;
 		std::string_view band; ///< the mood band's name
-		/// What it has thought, and the types that name its feelings; null for a creature that has thought nothing.
-		const Thoughts*		thoughts = nullptr;
-		const ThoughtTypes* thoughtTypes = nullptr;
-		double				now = 0.0; ///< TimeSystem::simulationSeconds
+		/// What it has thought; null for a creature that has thought nothing.
+		const Thoughts* thoughts = nullptr;
+		/// The feeling each row of the table waits on (rowFeelings); a row past its end has none.
+		std::span<const std::optional<FeelingId>> rowFeelings;
+		double									  now = 0.0; ///< TimeSystem::simulationSeconds
 	};
+
+	/// The feeling each row of the figure's table waits on, resolved once for a figure: unset for a row with none, or one
+	/// the thoughts config does not have.
+	[[nodiscard]] std::vector<std::optional<FeelingId>> rowFeelings(const assets::FigureDef& figure, const ThoughtTypes& thoughtTypes);
 
 	/// The posture of the first row of the figure's table that matches; null when none does, or the row says none.
 	[[nodiscard]] const assets::PostureDef* postureFor(const assets::FigureDef& figure, const PostureFacts& facts);
 
 	/// Whether a thought that felt `feeling` arrived, or a held one was repeated, no more than `withinGameMinutes` ago.
-	[[nodiscard]] bool feltLately(const PostureFacts& facts, std::string_view feeling, float withinGameMinutes);
+	[[nodiscard]] bool feltLately(const Thoughts& thoughts, FeelingId feeling, float withinGameMinutes, double now);
 
 	/// The rows of the figure's table whose feeling the thoughts config does not have, each a line naming the row.
 	[[nodiscard]] std::vector<std::string>

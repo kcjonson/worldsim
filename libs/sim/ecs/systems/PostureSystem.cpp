@@ -14,12 +14,25 @@
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
 
+#include <algorithm>
+#include <span>
 #include <string_view>
 
 namespace ecs {
 
 	PostureSystem::PostureSystem(const assets::MoodConfig& moodConfig)
 		: config(moodConfig) {}
+
+	const std::vector<std::optional<FeelingId>>&
+	PostureSystem::rowFeelingsOf(const std::shared_ptr<const assets::FigureDef>& figure, const ThoughtTypes& types) {
+		const auto found = std::ranges::find(resolved, figure, &Resolved::figure);
+		if (found != resolved.end()) {
+			return found->rowFeelings;
+		}
+		// A figure only this list holds has been reloaded.
+		std::erase_if(resolved, [](const Resolved& gone) { return gone.figure.use_count() == 1; });
+		return resolved.emplace_back(Resolved{.figure = figure, .rowFeelings = rowFeelings(*figure, types)}).rowFeelings;
+	}
 
 	void PostureSystem::update(float /*deltaTime*/) {
 		moody.clear();
@@ -47,7 +60,8 @@ namespace ecs {
 				 .episode = world->hasComponent<LowMoodEpisode>(entity),
 				 .band = band < config.bands().size() ? std::string_view(config.bands()[band].name) : std::string_view(),
 				 .thoughts = world->getComponent<Thoughts>(entity),
-				 .thoughtTypes = thoughtSystem != nullptr ? &thoughtSystem->types() : nullptr,
+				 .rowFeelings = thoughtSystem != nullptr ? std::span<const std::optional<FeelingId>>(rowFeelingsOf(def->figure, thoughtSystem->types()))
+														 : std::span<const std::optional<FeelingId>>(),
 				 .now = time != nullptr ? time->simulationSeconds() : 0.0},
 				*posture
 			);

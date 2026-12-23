@@ -25,7 +25,7 @@ namespace ecs {
 				{.asleep = true, .episode = std::nullopt, .band = "", .posture = ""},
 				{.asleep = std::nullopt, .episode = true, .band = "", .posture = "upset"},
 				{.asleep = std::nullopt, .episode = std::nullopt, .band = "Collapsing", .posture = "hurt"},
-				{.feeling = "delighted", .withinGameMinutes = 10.0F, .posture = "joyful"},
+				{.feeling = "delighted", .withinGameMinutes = 30.0F, .posture = "joyful"},
 				{.asleep = std::nullopt, .episode = std::nullopt, .band = "Very low", .posture = "tired"},
 				{.asleep = std::nullopt, .episode = std::nullopt, .band = "Low", .posture = "tired"},
 				{.asleep = std::nullopt, .episode = std::nullopt, .band = "Content", .posture = "content"},
@@ -59,11 +59,12 @@ namespace ecs {
 		const FeelingId			delighted = *types.types.findFeeling("delighted");
 		const FeelingId			other = delighted == 0 ? 1 : 0;
 		const assets::FigureDef figure = humanTable();
+		const std::vector<std::optional<FeelingId>> feelings = rowFeelings(figure, types.types);
 		constexpr double		kMinute = kSimulationSecondsPerGameMinute;
 		Thoughts				thoughts;
 		const auto				posture = [&](double atMinute, bool episode = false, std::string_view band = "Low") {
 			   return named(postureFor(
-				   figure, {.episode = episode, .band = band, .thoughts = &thoughts, .thoughtTypes = &types.types, .now = atMinute * kMinute}
+				   figure, {.episode = episode, .band = band, .thoughts = &thoughts, .rowFeelings = feelings, .now = atMinute * kMinute}
 			   ));
 		};
 		EXPECT_STREQ(posture(100.0), "tired");
@@ -73,13 +74,13 @@ namespace ecs {
 		thoughts.heldIds.push_back(1);
 		thoughts.record.push_back({.id = 2, .feeling = other, .arrivedAt = 101.0 * kMinute, .lastRepeatedAt = 101.0 * kMinute});
 		EXPECT_STREQ(posture(101.0), "joyful") << "a later thought does not end it";
-		EXPECT_STREQ(posture(109.9), "joyful");
-		EXPECT_STREQ(posture(110.1), "tired");
+		EXPECT_STREQ(posture(129.9), "joyful");
+		EXPECT_STREQ(posture(130.1), "tired");
 		EXPECT_STREQ(posture(101.0, true), "upset");
 		EXPECT_STREQ(posture(101.0, false, "Collapsing"), "hurt");
 		thoughts.record[0].lastRepeatedAt = 200.0 * kMinute;
 		EXPECT_STREQ(posture(205.0), "joyful");
-		EXPECT_STREQ(posture(211.0), "tired");
+		EXPECT_STREQ(posture(231.0), "tired");
 
 		EXPECT_TRUE(postureFeelingProblems("Human", figure, types.types).empty());
 		assets::FigureDef misspelt = humanTable();

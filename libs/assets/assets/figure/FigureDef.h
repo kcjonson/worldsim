@@ -247,6 +247,7 @@ namespace assets {
 
 	enum class FigureChannel : uint8_t {
 		Lean,
+		Sway,
 		RootHeight,
 		RootForward,
 		RootPitch,
@@ -307,7 +308,6 @@ namespace assets {
 	struct PostureDef {
 		std::string			   name;
 		std::string			   walk; ///< the clip it walks by in place of `walk`, played whole; empty for `walk`
-
 		std::string			   expression; ///< the face that goes with it; empty for the clip's own or content
 		std::vector<ClipDrive> drives;
 	};

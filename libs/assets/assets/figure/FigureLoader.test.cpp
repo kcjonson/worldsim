@@ -480,7 +480,7 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	EXPECT_EQ(figure->postureRules[1].episode, std::optional<bool>(true));
 	EXPECT_EQ(figure->postureRules[1].posture, "upset");
 	EXPECT_EQ(figure->postureRules[3].feeling, "delighted");
-	EXPECT_FLOAT_EQ(figure->postureRules[3].withinGameMinutes, 10.0F);
+	EXPECT_FLOAT_EQ(figure->postureRules[3].withinGameMinutes, 30.0F);
 	EXPECT_EQ(figure->postureRules[4].band, "Very low");
 	EXPECT_FALSE(figure->postureRules[4].asleep.has_value());
 	EXPECT_EQ(figure->face.expression("hurt")->eye, EyeShape::Shut);
@@ -553,7 +553,7 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	edit("Human.xml", "<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"/>", "");
 	report = {};
 	// A feeling and how long it counts for go together, and a row for less of one is under a row for more of it.
-	const std::string delighted = "<when feeling=\"delighted\" withinGameMinutes=\"10\" posture=\"joyful\"/>";
+	const std::string delighted = "<when feeling=\"delighted\" withinGameMinutes=\"30\" posture=\"joyful\"/>";
 	for (const char* wrong : {"<when feeling=\"delighted\" posture=\"joyful\"/>", "<when withinGameMinutes=\"10\" posture=\"joyful\"/>"}) {
 		edit("Human.xml", delighted, wrong);
 		expectProblem("has a 'feeling' and a 'withinGameMinutes' above 0, or neither");

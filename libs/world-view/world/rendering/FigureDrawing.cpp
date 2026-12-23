@@ -862,7 +862,8 @@ namespace worldview {
 			}
 		}
 		// What a figure in view has and does not hold in his arms is never left undrawn: it stands on the ground
-		// before him, keyed where it stands, as a thing of its own. Seated he has no arms for it; on his feet it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
+		// before him, keyed where it stands, as a thing of its own. Seated he has no arms
+		// for it; on his feet it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
 		// In the order of their ids, so two things at one key are drawn in the same order every frame.
 		std::vector<ecs::EntityID> setDown;
 		for (const auto& [entity, mine] : held) {

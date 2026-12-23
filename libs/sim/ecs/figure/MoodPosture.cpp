@@ -11,27 +11,29 @@
 
 namespace ecs {
 
-	bool feltLately(const PostureFacts& facts, std::string_view feeling, float withinGameMinutes) {
-		if (facts.thoughts == nullptr || facts.thoughtTypes == nullptr) {
-			return false;
+	std::vector<std::optional<FeelingId>> rowFeelings(const assets::FigureDef& figure, const ThoughtTypes& thoughtTypes) {
+		std::vector<std::optional<FeelingId>> feelings;
+		feelings.reserve(figure.postureRules.size());
+		for (const assets::PostureRuleDef& rule : figure.postureRules) {
+			feelings.push_back(rule.feeling.empty() ? std::nullopt : thoughtTypes.findFeeling(rule.feeling));
 		}
-		const std::optional<FeelingId> felt = facts.thoughtTypes->findFeeling(feeling);
-		if (!felt.has_value()) {
-			return false;
-		}
-		const double since = facts.now - static_cast<double>(withinGameMinutes) * kSimulationSecondsPerGameMinute;
+		return feelings;
+	}
+
+	bool feltLately(const Thoughts& thoughts, FeelingId feeling, float withinGameMinutes, double now) {
+		const double since = now - static_cast<double>(withinGameMinutes) * kSimulationSecondsPerGameMinute;
 		// The record is in order of first arrival, so the lately arrived are its last; only a held thought is repeated.
-		for (const Thought& thought : facts.thoughts->record | std::views::reverse) {
+		for (const Thought& thought : thoughts.record | std::views::reverse) {
 			if (thought.arrivedAt < since) {
 				break;
 			}
-			if (thought.feeling == *felt) {
+			if (thought.feeling == feeling) {
 				return true;
 			}
 		}
-		return std::ranges::any_of(facts.thoughts->heldIds, [&](ThoughtId id) {
-			const Thought* held = findThought(*facts.thoughts, id);
-			return held->feeling == *felt && held->lastRepeatedAt >= since;
+		return std::ranges::any_of(thoughts.heldIds, [&](ThoughtId id) {
+			const Thought* held = findThought(thoughts, id);
+			return held->feeling == feeling && held->lastRepeatedAt >= since;
 		});
 	}
 
@@ -46,10 +48,14 @@ namespace ecs {
 	}
 
 	const assets::PostureDef* postureFor(const assets::FigureDef& figure, const PostureFacts& facts) {
+		const auto felt = [&](const assets::PostureRuleDef& rule) {
+			const auto row = static_cast<size_t>(&rule - figure.postureRules.data());
+			return facts.thoughts != nullptr && row < facts.rowFeelings.size() && facts.rowFeelings[row].has_value() &&
+				   feltLately(*facts.thoughts, *facts.rowFeelings[row], rule.withinGameMinutes, facts.now);
+		};
 		const auto matching = std::ranges::find_if(figure.postureRules, [&](const assets::PostureRuleDef& rule) {
 			return (!rule.asleep.has_value() || *rule.asleep == facts.asleep) && (!rule.episode.has_value() || *rule.episode == facts.episode) &&
-				   (rule.band.empty() || rule.band == facts.band) &&
-				   (rule.feeling.empty() || feltLately(facts, rule.feeling, rule.withinGameMinutes));
+				   (rule.band.empty() || rule.band == facts.band) && (rule.feeling.empty() || felt(rule));
 		});
 		return matching == figure.postureRules.end() || matching->posture.empty() ? nullptr : figure.posture(matching->posture);
 	}

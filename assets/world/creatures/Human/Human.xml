@@ -64,7 +64,7 @@
       <when asleep="true" posture="none"/>
       <when episode="true" posture="upset"/>
       <when band="Collapsing" posture="hurt"/>
-      <when feeling="delighted" withinGameMinutes="10" posture="joyful"/>
+      <when feeling="delighted" withinGameMinutes="30" posture="joyful"/>
       <when band="Very low" posture="tired"/>
       <when band="Low" posture="tired"/>
       <when band="Content" posture="content"/>

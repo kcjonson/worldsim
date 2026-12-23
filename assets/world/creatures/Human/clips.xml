@@ -54,12 +54,13 @@
     <drive channel="arm.out" offset="20" perGirth="6"/>
     <drive channel="arm.lowerOut" offset="20"/>
   </clip>
-  <!-- Hurt: a limp, short steps with the arms across the middle. The left knee stays bent under him, so he dips and
-       lurches onto that side. -->
+  <!-- Hurt: a limp, short steps with the arms across the middle. The left knee stays bent under him, so he throws his
+       weight over the good right leg while that one stands and comes upright on the left. -->
   <clip name="limp" stride="1.268">
     <drive channel="lean" offset="11"/>
+    <drive channel="sway" offset="-7" fn="sine" amp="-10" phase="0.25"/>
     <drive channel="headPitch" offset="8" fn="sine" amp="5" phase="0.25"/>
-    <drive channel="headRoll" offset="-9" fn="sine" amp="8" phase="0.25"/>
+    <drive channel="headRoll" offset="-4" fn="sine" amp="-8" phase="0.25"/>
     <drive channel="shoulderDrop" offset="0.02"/>
     <drive channel="shoulderForward" offset="0.05"/>
     <drive channel="leg.swing" side="left" offset="19" fn="triangle" amp="21.5"/>

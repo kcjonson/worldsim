@@ -137,7 +137,7 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
   <when asleep="true" posture="none"/>
   <when episode="true" posture="upset"/>
   <when band="Collapsing" posture="hurt"/>
-  <when feeling="delighted" withinGameMinutes="10" posture="joyful"/>
+  <when feeling="delighted" withinGameMinutes="30" posture="joyful"/>
   <when band="Very low" posture="tired"/>
   <when band="Low" posture="tired"/>
   <when band="Content" posture="content"/>
@@ -477,6 +477,7 @@ A drive's value is `offset + amp * fn(freq * phase + phase offset) + perGirth * 
 | Channel | Unit | Meaning |
 |---|---|---|
 | `lean` | degrees | The spine tips forward about the hips. |
+| `sway` | degrees | The trunk tips toward his left about the hips, with the head and arms. The legs stay as they are. |
 | `rootHeight` | metres | Hips above the ground. Not set: the lowest foot stands `footClearance` above the ground. |
 | `rootForward` | metres | Hips moved along the figure's front. |
 | `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back. |

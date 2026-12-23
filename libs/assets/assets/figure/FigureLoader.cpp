@@ -677,8 +677,9 @@ namespace assets {
 			FigureChannel	 channel;
 		};
 
-		constexpr std::array<ChannelName, 9> kBodyChannels = {{
+		constexpr std::array<ChannelName, 10> kBodyChannels = {{
 			{"lean", FigureChannel::Lean},
+			{"sway", FigureChannel::Sway},
 			{"rootHeight", FigureChannel::RootHeight},
 			{"rootForward", FigureChannel::RootForward},
 			{"rootPitch", FigureChannel::RootPitch},

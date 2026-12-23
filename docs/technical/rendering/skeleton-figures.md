@@ -164,6 +164,7 @@ Channels a clip can set, all defaulting to 0:
 | Channel | Unit | Meaning |
 |---|---|---|
 | `lean` | degrees | The spine tips forward about the hips |
+| `sway` | degrees | The trunk tips toward his left about the hips, the head and arms with it; the legs stay |
 | `rootHeight` | metres | Hips above the ground. Unset: the lowest ankle or toe sits `footClearance` above the ground |
 | `rootForward` | metres | Hips moved along the figure's front from its origin |
 | `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back with the head away from where it faced |
@@ -733,10 +734,10 @@ The walk is this design's, answering open question 1 with bigger steps: the thig
 |---|---|---|---|
 | `trudge` | tired | 1.369 | bent over 13 degrees, the foot lifted half as high as the walk's, the arms hanging and hardly swinging, the head lolling with each step |
 | `stomp` | upset | 1.446 | upright, the knees and feet high, the arms stiff, held out, and swung hard, the chin down |
-| `limp` | hurt | 1.268 | bent over, short steps on a bent left knee, the arms across the middle, the head dipping to one side once a cycle |
+| `limp` | hurt | 1.268 | bent over, short steps on a bent left knee, the arms across the middle; the trunk is thrown 17 degrees over the good right leg while that one stands, and comes back past upright on the left |
 | `bounce` | joyful | 1.501 | leaning back, the knees high, the bent arms swinging wide, the head up |
 
-Walking speed is the sim's and a mood does not change it, so a shorter stride is a quicker step: at 2 m/s the limp is 2.3 cycles a second where the walk is 2. A trudge as short as a weary person's would hurry, so what says tired is the bend, the dragging feet, and the arms, and its stride is only a little under the walk's.
+Walking speed is the sim's and a mood does not change it, so a shorter stride is a quicker step: at 2 m/s the limp is 2.3 cycles a second where the walk is 2. A trudge as short as a weary person's would hurry, so what says tired is the bend, the dragging feet, and the arms, and its stride is only a little under the walk's. The arms across the middle are not seen from behind, so there the limp is told from the trudge by its lurch: `sway` tips the trunk, head, and arms and leaves the legs, so the feet stay where they stand.
 
 How today's names map:
 
@@ -798,7 +799,7 @@ Which posture a colonist holds is a table on the creature, read against what the
   <when asleep="true" posture="none"/>          <!-- the sleep clip carries its own face -->
   <when episode="true" posture="upset"/>
   <when band="Collapsing" posture="hurt"/>
-  <when feeling="delighted" withinGameMinutes="10" posture="joyful"/>
+  <when feeling="delighted" withinGameMinutes="30" posture="joyful"/>
   <when band="Very low" posture="tired"/>
   <when band="Low" posture="tired"/>
   <when band="Content" posture="content"/>
@@ -807,7 +808,7 @@ Which posture a colonist holds is a table on the creature, read against what the
 
 The first row that matches wins, and a row's conditions are all optional (`asleep`, `episode`, `band`, and `feeling` with its `withinGameMinutes`); `none` is no posture, and so is no matching row, which is what a creature with no mood gets. A row's posture must be one of the figure's, and a posture's expression one of the face's. A row that can never be reached is refused: the same conditions again, any row after one with no condition, or a narrower row after a wider one. A band that `mood.xml` does not have is refused when the mood config loads (`postureBandProblems`, in `loadWorkConfig`, where the figures and the bands are first both known), and the game does not start with one. A feeling the thoughts config does not have is refused the same way when the thought types load (`ecs::postureFeelingProblems`).
 
-**A moment of joy** is a thought that delighted him. A row's `feeling` holds for `withinGameMinutes` after a thought that gave him that feeling lands (`ecs::feltLately`), and starts again when one he still holds is repeated. So `joyful` lasts 10 game minutes, about ten seconds at 1x: standing, his arms go up; at work, on a seat, or carrying, only his face, head, and lean say so, and what he does is not interrupted. The rows before it win: asleep he has no posture, an episode is upset, and a colonist whose mood is collapsing stays hurt. Which feeling it is and for how long is that one line of `Human.xml`; what gives the feeling is the thoughts' own data (`assets/config/thoughts`). A thought that lands on waking is seen once he is up.
+**A moment of joy** is a thought that delighted him. A row's `feeling` holds for `withinGameMinutes` after a thought that gave him that feeling lands (`ecs::feltLately`), and starts again when one he still holds is repeated. So `joyful` lasts 30 game minutes, about half a minute at 1x: standing, his arms go up; at work, on a seat, or carrying, only his face, head, and lean say so, and what he does is not interrupted. The rows before it win: asleep he has no posture, an episode is upset, and a colonist whose mood is collapsing stays hurt. Which feeling it is and for how long is that one line of `Human.xml`; what gives the feeling is the thoughts' own data (`assets/config/thoughts`). A thought that lands on waking is seen once he is up.
 
 The sim decides the posture and the drawing only reads it. `ecs::PostureSystem` (priority 360, after the actions) settles it once a tick for every creature with a mood whose def is a figure (`ecs::settlePosture`, `libs/sim/ecs/figure/MoodPosture.cpp`) and keeps it in the creature's `ecs::Posture`: the name held, and a forced posture. So a colonist off screen has his posture, the dev views are right the tick a mood is set, and it is settled while the game is paused. `FigureDrawing` looks the name up in the figure, and draws none for a lying clip whatever the sim holds. A creature with no mood holds no posture.
 
@@ -847,7 +848,7 @@ The figure's mesh is told only the thing's **box** (`assets::FigureCarried`: hal
 
 Seen in the game: from the front the item stands before his chest on the deck, his head and shoulders over it, the near posts in front of it; at a three-quarter turn deck and item are turned as he is and the item shows two of its sides; from the side it is before him; from behind he is drawn over it and it shows past him. The hands are under the deck and are not seen; at a side view an arm shows across a pile.
 
-**Asleep he has put it down.** As a colonist's sleep starts, in a bed or where he drops from exhaustion, he sets what fills both arms down in the world (`ActionSystem::setDownForSleep`): a packaged thing as the packaged thing it is, by the rule every set-down follows (`PlacementSystem::crateSetDownSpot`), and an armful into storage within reach or onto the ground as a pile. Both keep off walls, furniture, and what already lies there, stay on his side of any built wall, and are clear of where he lies: a creature asleep on open ground counts as something 0.95 m round his hips. So nothing is drawn beside him that is not there. The placement he was on is offered again, to him or to anyone, and an armful's delivery ends, the pile being a source like any other. What one hand holds, the belt, and the pack stay on him.
+**Asleep he has put it down.** As a colonist's sleep starts, in a bed or where he drops from exhaustion, he sets what fills both arms down in the world (`ActionSystem::setDownForSleep`): a packaged thing as the packaged thing it is, by the rule every set-down follows (`PlacementSystem::crateSetDownSpot`), and an armful into storage within reach or onto the ground as a pile. Both keep off walls, furniture, and what already lies there, stay on his side of any built wall, and are clear of every sleeper where he is drawn, on open ground, on a Sleeping Spot, or in a bed: three circles of 0.35 m along his body (`PlacementSystem::groundSurvey`). With no free floor left in a small room the thing lies on top of something in it, never beyond a wall. So nothing is drawn beside him that is not there. The placement he was on is offered again, to him or to anyone, and an armful's delivery ends, the pile being a source like any other. What one hand holds, the belt, and the pack stay on him.
 
 **Out of his arms.** What a colonist has is never left undrawn. Seated with full arms it stands on the ground before his feet, 0.4 m and its own half extent ahead of him. It keeps the turn he held it at, or his own heading when he came into view already seated, and its records are keyed where it stands as a thing of its own (a crate's and its item's strips by their own keys, a pile's sprites each where it lies), not at his key. The things set down in a frame are written in the order of their carriers' ids. The same is done before the feet of a figure whose def has no `carry` and `hold` (logged once a def), and of one whose mesh for the thing could not be built. The loader holds a figure def to `carry` and `hold` together, both with `hands="holding"`.
 
@@ -961,6 +962,7 @@ A figure asleep on the ground with no item under him has no pin point: he lies w
 
 Honest joints, in the figure frame before turning, from the channel values. With `U = (0, sin lean, cos lean)` (the spine's up), `F = (0, cos lean, -sin lean)` (its front), `X = (1, 0, 0)`:
 
+- `sway` turns the trunk's `U` and `X` about `F`: `U cos sway + X sin sway` and `X cos sway - U sin sway`. `neck`, the shoulders, the arms, and the head below use the turned pair, the legs the plain one.
 - `swing(a, out, side) = normalise(-U cos a + F sin a + X * side * sin out)`, `side` +1 left, -1 right.
 - `hips = 0`. `neck = U * spine`.
 - **Leg**: `hip = X * side * hipOffset + U * -0.02`. `knee = hip + swing(leg.swing, leg.out) * thigh`. `ankle = knee + swing(leg.swing - leg.bend, 0.4 * leg.out) * shin`. With `a = leg.swing - leg.bend`, `toe = ankle + (U sin a + F cos a) * foot + shinDirection * 0.02`.

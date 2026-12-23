@@ -55,6 +55,8 @@ namespace assets {
 			switch (channel) {
 				case FigureChannel::Lean:
 					return &channels.lean;
+				case FigureChannel::Sway:
+					return &channels.sway;
 				case FigureChannel::RootForward:
 					return &channels.rootForward;
 				case FigureChannel::RootPitch:
@@ -236,26 +238,33 @@ namespace assets {
 			const glm::vec3 left{1.0F, 0.0F, 0.0F};
 			const glm::vec3 up{0.0F, std::sin(lean), std::cos(lean)};
 			const glm::vec3 front{0.0F, std::cos(lean), -std::sin(lean)};
-			const auto		swing = [&](float angleDegrees, float outDegrees, float side) {
+			// The trunk tips to the side about the hips and takes the head and arms with it; the legs hang as they were.
+			const float		sway = glm::radians(channels.sway);
+			const glm::vec3 trunkUp = up * std::cos(sway) + left * std::sin(sway);
+			const glm::vec3 trunkLeft = left * std::cos(sway) - up * std::sin(sway);
+			const auto		swing = [&](bool arm, float angleDegrees, float outDegrees, float side) {
 				 const float angle = glm::radians(angleDegrees);
-				 return glm::normalize(-up * std::cos(angle) + front * std::sin(angle) + left * (side * std::sin(glm::radians(outDegrees))));
+				 return glm::normalize(
+					 (arm ? -trunkUp : -up) * std::cos(angle) + front * std::sin(angle) +
+					 (arm ? trunkLeft : left) * (side * std::sin(glm::radians(outDegrees)))
+				 );
 			};
 
 			FigurePose pose;
 			std::vector<glm::vec3> local(jointCount, glm::vec3{0.0F});
-			local[kSpineTopJoint] = up * body.boneLengths[SkeletonDef::kSpineBone];
+			local[kSpineTopJoint] = trunkUp * body.boneLengths[SkeletonDef::kSpineBone];
 
 			const float		headYaw = glm::radians(channels.headYaw);
-			const glm::vec3 frontYawed = front * std::cos(headYaw) + left * std::sin(headYaw);
-			const glm::vec3 sideYawed = left * std::cos(headYaw) - front * std::sin(headYaw);
+			const glm::vec3 frontYawed = front * std::cos(headYaw) + trunkLeft * std::sin(headYaw);
+			const glm::vec3 sideYawed = trunkLeft * std::cos(headYaw) - front * std::sin(headYaw);
 			pose.facing = turned(frontYawed).y;
-			const float upright = std::clamp(turned(up).z, 0.0F, 1.0F);
+			const float upright = std::clamp(turned(trunkUp).z, 0.0F, 1.0F);
 			pose.strength = smoothStep(-0.3F, 0.5F, pose.facing) * upright;
 			pose.away = (1.0F - smoothStep(-0.7F, 0.1F, pose.facing)) * upright;
 			const float		headPitch = glm::radians(channels.headPitch - figure.face.tip * pose.strength);
 			const float		headRoll = glm::radians(channels.headRoll);
-			const glm::vec3 upPitched = up * std::cos(headPitch) + frontYawed * std::sin(headPitch);
-			const glm::vec3 headFront = frontYawed * std::cos(headPitch) - up * std::sin(headPitch);
+			const glm::vec3 upPitched = trunkUp * std::cos(headPitch) + frontYawed * std::sin(headPitch);
+			const glm::vec3 headFront = frontYawed * std::cos(headPitch) - trunkUp * std::sin(headPitch);
 			const glm::vec3 headUp = upPitched * std::cos(headRoll) + sideYawed * std::sin(headRoll);
 			const glm::vec3 headSide = sideYawed * std::cos(headRoll) - upPitched * std::sin(headRoll);
 			local[kHeadJoint] = local[kSpineTopJoint] + headUp * body.boneLengths[SkeletonDef::kNeckBone];
@@ -265,17 +274,17 @@ namespace assets {
 				const SkeletonLimbDef& limb = skeleton.limbs[limbIndex];
 				const float			   sign = side == kLeftSide ? 1.0F : -1.0F;
 				const bool			   arm = isArm(limb);
-				glm::vec3			   mount = left * (sign * body.value(limb.across));
+				glm::vec3			   mount = (arm ? trunkLeft : left) * (sign * body.value(limb.across));
 				if (arm) {
-					mount += local[kSpineTopJoint] + up * (limb.up - channels.shoulderDrop) + front * channels.shoulderForward;
+					mount += local[kSpineTopJoint] + trunkUp * (limb.up - channels.shoulderDrop) + front * channels.shoulderForward;
 				} else {
 					mount += up * limb.up;
 				}
 				const float		lowerAngle = limb.bend == LimbBend::Back ? limbChannels.swing - limbChannels.bend : limbChannels.swing + limbChannels.bend;
-				const glm::vec3 upper = swing(limbChannels.swing, limbChannels.out, sign);
-				glm::vec3		lower = swing(lowerAngle, limbChannels.lowerOut.value_or(limbChannels.out * limb.lowerOutShare), sign);
+				const glm::vec3 upper = swing(arm, limbChannels.swing, limbChannels.out, sign);
+				glm::vec3		lower = swing(arm, lowerAngle, limbChannels.lowerOut.value_or(limbChannels.out * limb.lowerOutShare), sign);
 				if (limbChannels.inward != 0.0F) {
-					lower = glm::normalize(lower + left * (-sign * limbChannels.inward));
+					lower = glm::normalize(lower + (arm ? trunkLeft : left) * (-sign * limbChannels.inward));
 				}
 				const glm::vec3 first = mount + upper * body.boneLengths[SkeletonDef::limbBone(limbIndex, 0)];
 				const glm::vec3 second = first + lower * body.boneLengths[SkeletonDef::limbBone(limbIndex, 1)];
@@ -386,8 +395,8 @@ namespace assets {
 				}
 			}
 
-			pose.across = turned(left);
-			pose.up = turned(up);
+			pose.across = turned(trunkLeft);
+			pose.up = turned(trunkUp);
 			pose.front = turned(front);
 			pose.headAxes = {turned(headSide), turned(headFront), turned(headUp)};
 			return pose;

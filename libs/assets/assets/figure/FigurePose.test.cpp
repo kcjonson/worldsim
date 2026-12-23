@@ -232,6 +232,28 @@ TEST_F(FigurePoseTest, APosturesLeanLeavesAWalkersFeetWhereTheyWere) {
 	}
 }
 
+// A limp throws the trunk over the good right leg while it stands and brings it back for the bad one, and the legs are
+// where they would be without it.
+TEST_F(FigurePoseTest, ALimpLurchesOverTheGoodLegAndTheLegsStayPut) {
+	const FigureDef& figure = *human->figure;
+	const ClipDef&	 limp = *figure.clip("limp");
+	const auto		 neckAside = [&](float phase) {
+		  FigureChannels	channels = evaluateClip(figure, limp, phase, human->body.girth);
+		  const FigurePose lurching = poseFigure(figure, human->body, limp, channels, {}, 0.0F);
+		  channels.sway = 0.0F;
+		  const FigurePose upright = poseFigure(figure, human->body, limp, channels, {}, 0.0F);
+		  for (const size_t side : {kLeftSide, kRightSide}) {
+			  for (const size_t joint : {size_t{0}, size_t{1}, size_t{2}, size_t{3}}) {
+				  EXPECT_LT(glm::distance(lurching.joints[limbJoint(kLeg, side, joint)], upright.joints[limbJoint(kLeg, side, joint)]), 1.0e-5F);
+			  }
+		  }
+		  return lurching.joints[kSpineTopJoint].x;
+	};
+	// Facing the viewer his left is +x.
+	EXPECT_LT(neckAside(0.0F), -0.12F) << "over the right leg";
+	EXPECT_GT(neckAside(0.5F), 0.0F) << "and back past upright";
+}
+
 // Arms under something carried are drawn where they truly are, so the thing rests on them at any turn.
 TEST_F(FigurePoseTest, ArmsHoldingAreDrawnAtTheirTrueReach) {
 	for (const char* clip : {"carry", "hold"}) {

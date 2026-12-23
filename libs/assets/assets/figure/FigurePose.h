@@ -33,6 +33,7 @@ namespace assets {
 	/// A clip's channel values at one phase: angles in degrees, lengths in metres.
 	struct FigureChannels {
 		float				 lean = 0.0F;
+		float				 sway = 0.0F;
 		std::optional<float> rootHeight; ///< unset: the lower foot stands on the ground
 		float				 rootForward = 0.0F;
 		float				 rootPitch = 0.0F;
