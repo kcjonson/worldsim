@@ -8,10 +8,12 @@
 #include "assets/MoodConfig.h"
 #include "assets/WorkConfig.h"
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/GarmentDrawings.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -324,6 +326,151 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 		 }) {
 		EXPECT_EQ(garment(colors + fault + "</garment>", report), nullptr) << fault;
 	}
+}
+
+// Garments drawn on slots (garment-slots.md, sections 1 and 10): every fault is said once, and names its file.
+TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
+	const std::string cloth = "<path data-color=\"main\" d=\"M0,0 H100 V200 H0 Z\"/>";
+	const TestGarment good{
+		.name = "Vest",
+		.garment = "",
+		.drawings = {{"body-front.svg", kBodySize, cloth}, {"body-back.svg", kBodySize, cloth}, {"left-arm-front.svg", kArmSize, cloth}, {"left-arm-back.svg", kArmSize, cloth}},
+	};
+	const std::string mirrored = "<slot name=\"right-arm\" mirror=\"left-arm\"/>";
+	int				  tried = 0;
+	const auto		  load = [&](const std::string& children, const std::vector<TestDrawing>& drawings) {
+		   report = {};
+		   TestGarment garment = good;
+		   garment.garment = "<garment fits=\"Human\" kind=\"vest\" places=\"body\" layer=\"Clothes\">" + children + "</garment>";
+		   garment.drawings = drawings;
+		   return loadTestGarment(temporary.path() / std::to_string(tried++), garment, report);
+	};
+	const std::string main = "<color name=\"main\" value=\"#112233\"/>";
+	const auto		  with = [&](std::initializer_list<TestDrawing> more) {
+		   std::vector<TestDrawing> drawings = good.drawings;
+		   for (const TestDrawing& drawing : more) {
+			   const auto same = std::ranges::find(drawings, drawing.file, &TestDrawing::file);
+			   same == drawings.end() ? drawings.push_back(drawing) : void(*same = drawing);
+		   }
+		   return drawings;
+	};
+	const auto without = [&](const char* file) {
+		std::vector<TestDrawing> drawings = good.drawings;
+		std::erase_if(drawings, [&](const TestDrawing& drawing) { return drawing.file == file; });
+		return drawings;
+	};
+
+	const auto vest = load(main + "<color name=\"trim\" shade=\"0.5\"/><slot name=\"body\" loose=\"0.02 0.03\"/>" + mirrored, good.drawings);
+	ASSERT_NE(vest, nullptr);
+	EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
+	ASSERT_EQ(vest->slots.size(), 3U);
+	EXPECT_EQ(vest->slots[0].slot, GarmentSlot::Body);
+	EXPECT_FLOAT_EQ(vest->slots[0].looseEnd, 0.03F);
+	EXPECT_FLOAT_EQ(vest->slots[1].looseStart, 0.012F);
+	EXPECT_EQ(vest->slots[2].mirrorOf, GarmentSlot::LeftArm);
+	EXPECT_NEAR(vest->colors[1].value.g, vest->colors[0].value.g / 2.0F, 1.0e-5F);
+
+	struct Fault {
+		std::string				 children;
+		std::vector<TestDrawing> drawings;
+		const char*				 message;
+		const char*				 file = "Vest.xml";
+		Severity				 severity = Severity::Error;
+	};
+	const auto body = [&](const std::string& shapes) { return with({{"body-front.svg", kBodySize, shapes}}); };
+	const std::vector<Fault> faults = {
+		{main + mirrored, with({{"coat-front.svg", kBodySize, cloth}}), "coat-front.svg is no slot's drawing", "coat-front.svg"},
+		{main + mirrored, with({{"body-front.svg", "100 100", cloth}}), "body-front.svg: the viewBox is '0 0 100 100', and body's is '0 0 200 260'", "body-front.svg"},
+		{main + mirrored, body(""), "body-front.svg: draws no", "body-front.svg"},
+		{main + mirrored, body("<g data-color=\"lapell\">" + cloth + "</g>"), "body-front.svg: <g> on line 1: the garment has no colour 'lapell'", "body-front.svg"},
+		{main + mirrored, body("<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#FFFFFF\"/></linearGradient><path fill=\"url(#g)\" d=\"M0,0 H100 V200 H0 Z\"/>"),
+		 "a gradient", "body-front.svg"},
+		{main + mirrored, body("<path fill=\"#112233\" fill-opacity=\"0.5\" d=\"M0,0 H100 V200 H0 Z\"/>"), "a paint that isn't opaque", "body-front.svg"},
+		{main + mirrored, body("<path data-lod=\"close\" d=\"M0,0 H100 V200 H0 Z\"/>"), "data-lod=\"close\"", "body-front.svg"},
+		{main + mirrored, body("<path d=\"M0,0 H100 V200 H0 Z\""), "not well-formed XML", "body-front.svg"},
+		{main + mirrored, body("<path d=\"M0,0 H230 V200 H0 Z\"/>"), "outside", "body-front.svg"},
+		{main + mirrored, body("<path stroke=\"#000000\" stroke-width=\"50\" d=\"M0,0 H100 V200 H0 Z\"/>"), "a stroke 50", "body-front.svg"},
+		{main + "<color name=\"trim\" value=\"#112233\" shade=\"0.5\"/>" + mirrored, good.drawings, "a 'value' or a 'shade', not both"},
+		{main + "<color name=\"trim\"/>" + mirrored, good.drawings, "needs a 'value'"},
+		{main + "<color name=\"trim\" shade=\"2.5\"/>" + mirrored, good.drawings, "'shade' is above 0 and at most 2"},
+		{main + "<slot name=\"tail\"/>" + mirrored, good.drawings, "there is no slot 'tail'"},
+		{main + "<slot name=\"body\"/><slot name=\"body\"/>" + mirrored, good.drawings, "is written twice"},
+		{main + "<slot name=\"legs\"/>" + mirrored, good.drawings, "has no drawing, no 'mirror', and is not 'bare'"},
+		{main + "<slot name=\"body\" loose=\"0.4\"/>" + mirrored, good.drawings, "from 0 to 0.3"},
+		{main + "<slot name=\"head\" loose=\"0.01 0.02\"/>" + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "'loose' is one number from"},
+		{main + "<slot name=\"right-arm\" mirror=\"left-leg\"/><slot name=\"left-arm\"/>", without("left-arm-front.svg"), "'mirror' is the other side's slot"},
+		{main + "<slot name=\"right-leg\" mirror=\"left-leg\"/>" + mirrored, good.drawings, "mirrors left-leg, which has no drawing"},
+		{main + "<slot name=\"left-arm\" mirror=\"right-arm\"/>", with({{"right-arm-front.svg", kArmSize, cloth}, {"right-arm-back.svg", kArmSize, cloth}}),
+		 "mirrors right-arm and has a drawing of its own"},
+		{main + "<slot name=\"body\" back=\"plain\"/>" + mirrored, good.drawings, "a plain back is for"},
+		{main + "<slot name=\"body\" back=\"seams\"/>" + mirrored, good.drawings, "'back' is plain"},
+		{main + "<slot name=\"body\" sides=\"front\"/>" + mirrored, good.drawings, "'sides' says only its front is drawn"},
+		{main + "<slot name=\"left-arm\" bare=\"true\"/>" + mirrored, good.drawings, "is 'bare' and drawn"},
+		{main + "<slot name=\"body\" loose=\"0.014\"/><slot name=\"legs\" loose=\"0.02\"/>" + mirrored,
+		 with({{"legs-front.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}, {"legs-back.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}}),
+		 "<slot name=\"legs\"> starts at 0.02 and <slot name=\"body\"> ends at 0.014"},
+		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
+		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
+	};
+	for (const Fault& fault : faults) {
+		const auto loaded = load(fault.children, fault.drawings);
+		EXPECT_EQ(loaded == nullptr, fault.severity == Severity::Error) << fault.message;
+		size_t said = 0;
+		std::string all;
+		for (const ValidationIssue& issue : report.issues) {
+			all += issue.message + "\n";
+			if (issue.message.find(fault.message) != std::string::npos) {
+				++said;
+				EXPECT_EQ(issue.severity, fault.severity) << issue.message;
+				EXPECT_NE(issue.context.find(fault.file), std::string::npos) << issue.context;
+			}
+		}
+		EXPECT_EQ(said, 1U) << fault.message << "\n" << all;
+	}
+	// Each warning goes when the garment says it is meant.
+	EXPECT_NE(load(main + "<slot name=\"right-arm\" bare=\"true\"/><slot name=\"body\" sides=\"front\"/>", without("body-back.svg")), nullptr);
+	EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
+}
+
+// Through the registry a slot garment is cut for its figure's levels, and its drawings are no orphans.
+TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clear();
+	const std::vector<TestGarment> garments = testGarments();
+	for (const TestGarment& garment : garments) {
+		writeTestGarment(temporary.path() / "garments", garment);
+	}
+	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Authoring);
+	for (const TestGarment& garment : garments) {
+		const AssetDefinition* def = registry.getDefinition(garment.name);
+		ASSERT_TRUE(def != nullptr && def->garment != nullptr) << garment.name;
+		for (const GarmentSlotDef& slot : def->garment->slots) {
+			EXPECT_EQ(slot.cuts.size(), 5U) << garment.name;
+		}
+	}
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		EXPECT_EQ(issue.message.find("orphan"), std::string::npos) << issue.context;
+		EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
+	}
+	registry.clear();
+
+	// The body's marks are laid on six keys of the torso.
+	std::unordered_map<std::string, AssetDefinition> definitions;
+	auto											 figure = std::make_shared<FigureDef>(*load());
+	std::ranges::find(figure->body.parts, figure->skeleton.spineBone, &BodyPartDef::bone)->keys.pop_back();
+	figure->outfits.clear();
+	figure->wardrobe = {};
+	definitions["Human"].defName = "Human";
+	definitions["Human"].figure = figure;
+	definitions["SlotDress"].defName = "SlotDress";
+	definitions["SlotDress"].garment = loadTestGarment(temporary.path() / "alone", *std::ranges::find(garments, "SlotDress", &TestGarment::name), report);
+	report = {};
+	checkFigureReferences(definitions, report);
+	ASSERT_EQ(report.issues.size(), 1U);
+	EXPECT_NE(report.issues[0].message.find("laid on 6 keys of the torso, and Human's has 5"), std::string::npos) << report.issues[0].message;
+	cutGarments(definitions);
+	EXPECT_TRUE(definitions["SlotDress"].garment->slots.front().cuts.empty());
 }
 
 // A figure's wardrobe (section 4.8): what a new one starts in, by weight, and the colours its garments are dyed.

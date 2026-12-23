@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design, not built.
+Status: Design. The body slice loads, checks, and cuts drawings; none is drawn on a figure yet.
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing.md#making-and-modding-garments), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. A garment's `kind`, `places`, and `layer`, and the order they put worn garments in, come from WOR-1591 "Places and layers: what can be worn together"; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -290,7 +290,7 @@ It runs once for a garment on a body, at most one run a frame, as covers do, and
 
 ## 10. What the loader reports
 
-Every message names the def and the file, and inside a drawing the element and its line, which `readLodSvg` gives. An error leaves the garment out, as today. `loadGarment` is given the def's folder, which it isn't now.
+Every message names the def and the file, and inside a drawing the element and its line, which `readLodSvg` gives. An error leaves the garment out, as today.
 
 | Problem | |
 |---|---|

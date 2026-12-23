@@ -83,6 +83,9 @@ namespace assets {
 		std::vector<cedar::Color> colors;
 	};
 
+	/// Sets each colour that has a `shade` from main as it is in `colors`, but for those `overrides` name.
+	void followMain(const GarmentDef& garment, std::span<const GarmentColorDef> overrides, std::vector<cedar::Color>& colors);
+
 	/// `garment` as `wear` wears it.
 	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear);
 

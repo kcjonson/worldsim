@@ -7,12 +7,17 @@
 #include "assets/PartsAsset.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureGarments.h"
+#include "assets/figure/GarmentCut.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -1365,17 +1370,241 @@ namespace assets {
 			}
 		}
 
-		std::vector<GarmentColorDef> readColors(pugi::xml_node parent, Problems& problems) {
+		/// The colours a garment has, or those an outfit's wear overrides, which have a value each.
+		std::vector<GarmentColorDef> readColors(pugi::xml_node parent, bool ofGarment, Problems& problems) {
 			std::vector<GarmentColorDef> colors;
 			for (const pugi::xml_node node : parent.children("color")) {
-				checkAttributes(node, {"name", "value"}, problems);
-				GarmentColorDef named{.name = text(node, "name", problems), .value = color(node, "value", problems)};
+				GarmentColorDef named{.name = text(node, "name", problems), .value = {}, .shade = std::nullopt};
+				if (!ofGarment || !node.attribute("shade")) {
+					checkAttributes(node, {"name", "value"}, problems);
+					named.value = color(node, "value", problems);
+				} else {
+					checkAttributes(node, {"name", "value", "shade"}, problems);
+					named.shade = number(node, "shade", std::nullopt, problems);
+					if (node.attribute("value")) {
+						problems.add(describe(node) + " has a 'value' or a 'shade', not both");
+					} else if (colors.empty()) {
+						problems.add(describe(node) + ": the first colour is main, which has a 'value'; a 'shade' is of it");
+					} else if (!(*named.shade > 0.0F) || *named.shade > 2.0F) {
+						problems.add(describe(node) + ": 'shade' is above 0 and at most 2");
+					}
+				}
 				if (std::ranges::any_of(colors, [&](const GarmentColorDef& other) { return other.name == named.name; })) {
 					problems.add(describe(node) + " is named twice");
 				}
 				colors.push_back(std::move(named));
 			}
 			return colors;
+		}
+
+		/// How far apart two loosenesses that meet may be written, metres.
+		constexpr float kSameLoose = 1.0e-4F;
+		// Template units: cloth this near a template's edge reaches it.
+		constexpr float kAtEdge = 1.0F;
+		constexpr float kDefaultLoose = 0.012F;
+		constexpr float kMostLoose = 0.3F;
+
+		std::string slotElement(GarmentSlot slot) {
+			return "<slot name=\"" + std::string(slotName(slot)) + "\">";
+		}
+
+		/// The slots a garment is drawn on: the drawings beside its file, each named for its slot, and what its <slot>s
+		/// say of them (garment-slots.md, sections 1 and 10).
+		void readSlots(pugi::xml_node garmentNode, const std::filesystem::path& folder, GarmentDef& garment, Problems& problems) {
+			const auto warn = [&](const std::string& message) {
+				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
+			};
+			std::array<GarmentSlotDef, kGarmentSlotCount> slots;
+			for (size_t index = 0; index < slots.size(); ++index) {
+				slots[index] = {
+					.slot = static_cast<GarmentSlot>(index),
+					.looseStart = kDefaultLoose,
+					.looseEnd = kDefaultLoose,
+					.mirrorOf = std::nullopt,
+					.drawings = {},
+					.drawnFrom = std::numeric_limits<float>::max(),
+					.drawnTo = std::numeric_limits<float>::lowest(),
+					.cuts = {},
+				};
+			}
+			const auto hasSide = [&](const GarmentSlotDef& slot, SlotSide side) { return slot.drawings[static_cast<size_t>(side)].has_value(); };
+			const auto isDrawn = [&](const GarmentSlotDef& slot) { return hasSide(slot, SlotSide::Front) || hasSide(slot, SlotSide::Back); };
+
+			std::map<std::string, std::pair<GarmentSlot, SlotSide>> files;
+			for (const GarmentSlotDef& slot : slots) {
+				for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+					files[slotFile(slot.slot, side)] = {slot.slot, side};
+				}
+			}
+			std::vector<std::filesystem::path> drawings;
+			std::error_code					   unreadable; // no folder is no drawings
+			for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, unreadable)) {
+				if (entry.path().extension() == ".svg") {
+					drawings.push_back(entry.path());
+				}
+			}
+			std::ranges::sort(drawings);
+			for (const std::filesystem::path& path : drawings) {
+				const std::string name = path.filename().string();
+				const auto		  problem = [&](const std::string& message) {
+					problems.report.add(Severity::Error, problems.defName, problems.field, message, path.string());
+					++problems.count;
+				};
+				const auto found = files.find(name);
+				if (found == files.end()) {
+					problem(name + " is no slot's drawing: one is named for its slot and side, as " + slotFile(GarmentSlot::Body, SlotSide::Front) + " is");
+					continue;
+				}
+				std::ifstream stream(path, std::ios::binary);
+				SlotDrawing	  drawing{.file = name, .svg = std::string(std::istreambuf_iterator<char>(stream), {})};
+				std::vector<std::string>	  issues;
+				const std::vector<DrawnShape> shapes = readSlotDrawing({.svg = drawing.svg, .file = name, .slot = found->second.first, .colors = garment.colors}, issues);
+				for (const std::string& issue : issues) {
+					problem(issue);
+				}
+				GarmentSlotDef& slot = slots[static_cast<size_t>(found->second.first)];
+				bool			empty = true;
+				for (const DrawnShape& shape : shapes) {
+					for (const glm::vec2 corner : shape.triangles) {
+						slot.drawnFrom = std::min(slot.drawnFrom, std::max(corner.y, 0.0F));
+						slot.drawnTo = std::max(slot.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
+						empty = false;
+					}
+				}
+				if (empty && issues.empty()) {
+					problem(name + ": draws nothing");
+				}
+				slot.drawings[static_cast<size_t>(found->second.second)] = std::move(drawing);
+			}
+
+			std::set<GarmentSlot> written;
+			std::set<GarmentSlot> bare;
+			std::set<GarmentSlot> ownLoose;
+			std::set<GarmentSlot> oneSided;
+			for (const pugi::xml_node node : garmentNode.children("slot")) {
+				checkAttributes(node, {"name", "loose", "mirror", "back", "sides", "bare"}, problems);
+				checkChildren(node, {}, problems);
+				const std::string				 name = text(node, "name", problems);
+				const std::optional<GarmentSlot> named = slotNamed(name);
+				if (!named.has_value()) {
+					if (!name.empty()) {
+						problems.add(describe(node) + ": there is no slot '" + name + "'");
+					}
+					continue;
+				}
+				if (!written.insert(*named).second) {
+					problems.add(describe(node) + " is written twice");
+					continue;
+				}
+				GarmentSlotDef& slot = slots[static_cast<size_t>(*named)];
+				if (node.attribute("loose")) {
+					std::string loose = node.attribute("loose").value();
+					std::ranges::replace(loose, ',', ' ');
+					const std::vector<std::string> values = splitNames(loose.c_str());
+					const std::optional<float>	   start = values.empty() ? std::nullopt : parseConfigNumber(values.front());
+					const std::optional<float>	   end = values.empty() ? std::nullopt : parseConfigNumber(values.back());
+					const size_t				   most = *named == GarmentSlot::Head ? 1 : 2;
+					const auto					   held = [](std::optional<float> value) { return value.has_value() && *value >= 0.0F && *value <= kMostLoose; };
+					if (values.size() > most || !held(start) || !held(end)) {
+						problems.add(
+							describe(node) + ": 'loose' is " + (most == 1 ? "one number" : "one number, or two for its start and end,") + " from 0 to 0.3 (" + loose + ")"
+						);
+					}
+					slot.looseStart = start.value_or(kDefaultLoose);
+					slot.looseEnd = end.value_or(kDefaultLoose);
+					ownLoose.insert(*named);
+				}
+				if (flag(node, "bare", problems)) {
+					bare.insert(*named);
+					if (!otherSideOf(*named).has_value()) {
+						problems.add(describe(node) + ": only an arm, a hand, a leg, or a foot is 'bare'");
+					} else if (isDrawn(slot) || node.attribute("mirror")) {
+						problems.add(describe(node) + " is 'bare' and drawn");
+					}
+				}
+				if (const pugi::xml_attribute mirror = node.attribute("mirror")) {
+					const std::optional<GarmentSlot> of = slotNamed(mirror.value());
+					if (!of.has_value() || of != otherSideOf(*named)) {
+						problems.add(describe(node) + ": 'mirror' is the other side's slot (" + mirror.value() + ")");
+					} else if (isDrawn(slot)) {
+						problems.add(describe(node) + " mirrors " + mirror.value() + " and has a drawing of its own");
+					} else if (!isDrawn(slots[static_cast<size_t>(*of)])) {
+						problems.add(describe(node) + " mirrors " + mirror.value() + ", which has no drawing");
+					}
+					slot.mirrorOf = of;
+				}
+				if (const pugi::xml_attribute back = node.attribute("back")) {
+					if (std::string_view(back.value()) != "plain") {
+						problems.add(describe(node) + ": 'back' is plain (" + back.value() + ")");
+					} else if (!hasSide(slot, SlotSide::Front) || hasSide(slot, SlotSide::Back)) {
+						problems.add(describe(node) + ": a plain back is for a slot with a front drawing and no back one");
+					}
+					slot.plainBack = true;
+				}
+				if (const pugi::xml_attribute sides = node.attribute("sides")) {
+					const std::string_view only = sides.value();
+					oneSided.insert(*named);
+					if (only != "front" && only != "back") {
+						problems.add(describe(node) + ": 'sides' is front or back (" + std::string(only) + ")");
+					} else if (hasSide(slot, SlotSide::Front) != (only == "front") || hasSide(slot, SlotSide::Back) != (only == "back") || slot.plainBack) {
+						problems.add(describe(node) + ": 'sides' says only its " + std::string(only) + " is drawn, and that is not what its files hold");
+					}
+				}
+				if (!isDrawn(slot) && !slot.mirrorOf.has_value() && !bare.contains(*named) && !slot.plainBack && !oneSided.contains(*named)) {
+					problems.add(describe(node) + " has no drawing, no 'mirror', and is not 'bare'");
+				}
+			}
+			for (GarmentSlotDef& slot : slots) {
+				if (!slot.mirrorOf.has_value()) {
+					continue;
+				}
+				const GarmentSlotDef& source = slots[static_cast<size_t>(*slot.mirrorOf)];
+				if (!ownLoose.contains(slot.slot)) {
+					slot.looseStart = source.looseStart;
+					slot.looseEnd = source.looseEnd;
+				}
+				slot.drawnFrom = source.drawnFrom;
+				slot.drawnTo = source.drawnTo;
+			}
+
+			for (const GarmentSlotDef& slot : slots) {
+				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !oneSided.contains(slot.slot)) {
+					const SlotSide drawn = hasSide(slot, SlotSide::Front) ? SlotSide::Front : SlotSide::Back;
+					const SlotSide missing = drawn == SlotSide::Front ? SlotSide::Back : SlotSide::Front;
+					warn(
+						"there is a " + slotFile(slot.slot, drawn) + " and no " + slotFile(slot.slot, missing) + "; " + slotElement(slot.slot) + " says sides=\"" +
+						(drawn == SlotSide::Front ? "front" : "back") + "\" when that is meant"
+					);
+				}
+				const std::optional<GarmentSlot> other = otherSideOf(slot.slot);
+				if (other.has_value() && isDrawn(slot) && !bare.contains(*other)) {
+					const GarmentSlotDef& across = slots[static_cast<size_t>(*other)];
+					if (!isDrawn(across) && !across.mirrorOf.has_value()) {
+						warn(
+							std::string(slotName(slot.slot)) + " is drawn and " + std::string(slotName(*other)) + " isn't; " + slotElement(*other) + " says mirror=\"" +
+							std::string(slotName(slot.slot)) + "\", or bare=\"true\" when that is meant"
+						);
+					}
+				}
+			}
+			const GarmentSlotDef& body = slots[static_cast<size_t>(GarmentSlot::Body)];
+			const GarmentSlotDef& legs = slots[static_cast<size_t>(GarmentSlot::Legs)];
+			if (isDrawn(body) && isDrawn(legs)) {
+				if (std::abs(legs.looseStart - body.looseEnd) > kSameLoose) {
+					problems.add(std::format(
+						"{} starts at {:g} and {} ends at {:g}: they meet at the waist, so the two are the same", slotElement(legs.slot), legs.looseStart,
+						slotElement(body.slot), body.looseEnd
+					));
+				}
+			}
+			if (isDrawn(legs) && legs.drawnFrom < kAtEdge && !(isDrawn(body) && body.drawnTo > slotSize(body.slot).y - kAtEdge)) {
+				warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
+			}
+			for (GarmentSlotDef& slot : slots) {
+				if (isDrawn(slot) || slot.mirrorOf.has_value()) {
+					garment.slots.push_back(std::move(slot));
+				}
+			}
 		}
 
 		/// The def's <detailLevels> and the <tessellation> lists cut for them, one entry a level.
@@ -1396,25 +1625,29 @@ namespace assets {
 				problems.add("<figure> has a <tessellation>");
 				return;
 			}
-			checkAttributes(node, {"ringPoints", "roundEndRings", "midStations", "lumpPoints", "coverColumns", "coverRows"}, problems);
-			const auto list = [&](const char* attribute, int least, int most) {
+			checkAttributes(
+				node, {"ringPoints", "roundEndRings", "midStations", "lumpPoints", "coverColumns", "coverRows", "clothColumns", "clothSteps", "clothCurve"}, problems
+			);
+			const auto listOf = [&](const char* attribute, auto least, auto most, const char* what, const auto& parse) {
 				std::string text = node.attribute(attribute).as_string();
 				std::ranges::replace(text, ',', ' ');
-				std::vector<int> values;
-				bool			 clean = true;
+				std::vector<decltype(least)> values;
+				bool						 clean = true;
 				for (const std::string& item : splitNames(text.c_str())) {
-					const std::optional<int> value = parseConfigInteger(item);
+					const auto value = parse(item);
 					clean = clean && value.has_value() && *value >= least && *value <= most;
 					values.push_back(value.value_or(least));
 				}
 				if (!clean || values.size() != figure.detailLevels.size()) {
-					problems.add(
-						std::string("<tessellation>: '") + attribute + "' is one whole number a detail level (" + std::to_string(figure.detailLevels.size()) +
-						"), each " + std::to_string(least) + " to " + std::to_string(most) + " (" + text + ")"
-					);
+					problems.add(std::format(
+						"<tessellation>: '{}' is one {} a detail level ({}), each {} to {} ({})", attribute, what, figure.detailLevels.size(), least, most, text
+					));
 					values.assign(figure.detailLevels.size(), least);
 				}
 				return values;
+			};
+			const auto list = [&](const char* attribute, int least, int most) {
+				return listOf(attribute, least, most, "whole number", [](const std::string& item) { return parseConfigInteger(item); });
 			};
 			figure.tessellation = {
 				.ringPoints = list("ringPoints", 4, 32),
@@ -1423,6 +1656,9 @@ namespace assets {
 				.lumpPoints = list("lumpPoints", 6, 48),
 				.coverColumns = list("coverColumns", 4, 90),
 				.coverRows = list("coverRows", 1, 6),
+				.clothColumns = list("clothColumns", 1, 16),
+				.clothSteps = list("clothSteps", 0, 2),
+				.clothCurve = listOf("clothCurve", kFinestClothCurve, 20.0F, "number", [](const std::string& item) { return parseConfigNumber(item); }),
 			};
 		}
 
@@ -1515,7 +1751,7 @@ namespace assets {
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);
-				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, problems)};
+				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, false, problems)};
 				if (std::ranges::any_of(outfit.wears, [&](const OutfitWearDef& earlier) { return earlier.garment == wear.garment; })) {
 					problems.add(describe(outfitNode) + " wears " + wear.garment + " twice");
 				}
@@ -1637,13 +1873,20 @@ namespace assets {
 		}
 		auto garment = std::make_shared<GarmentDef>();
 		checkAttributes(garmentNode, {"fits", "kind", "places", "layer"}, problems);
-		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
+		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);
-		garment->colors = readColors(garmentNode, problems);
+		garment->colors = readColors(garmentNode, true, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
 			problems.add("<garment> has colours, the first named main");
 		}
+		std::vector<cedar::Color> values;
+		std::ranges::transform(garment->colors, std::back_inserter(values), &GarmentColorDef::value);
+		followMain(*garment, {}, values);
+		for (size_t index = 0; index < values.size(); ++index) {
+			garment->colors[index].value = values[index];
+		}
+		readSlots(garmentNode, file.parent_path(), *garment, problems);
 		for (const pugi::xml_node pieceNode : garmentNode.children("piece")) {
 			GarmentPieceDef piece;
 			checkAttributes(pieceNode, {"bone", "from", "to", "standOff", "color", "over", "lod"}, problems);
@@ -1843,8 +2086,8 @@ namespace assets {
 			garment->cover = std::move(cover);
 		}
 		if (garment->pieces.empty() && garment->hangs.empty() && garment->caps.empty() && garment->packs.empty() && garment->shells.empty() &&
-			!garment->cover.has_value()) {
-			problems.add("<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>");
+			!garment->cover.has_value() && garment->slots.empty()) {
+			problems.add("<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot");
 		}
 		return problems.count == 0 ? garment : nullptr;
 	}
@@ -1879,6 +2122,11 @@ namespace assets {
 					problem(std::string("<") + element + " bone=\"" + name + "\">: " + def->garment->fits + "'s skeleton has no such bone");
 				}
 			};
+			if (const size_t keys = spineKeyCount(figure); !def->garment->slots.empty() && keys != kBodySlotKeys) {
+				problem(std::format(
+					"it is drawn on slots, which are laid on {} keys of the {}, and {}'s has {}", kBodySlotKeys, skeleton.spineBone, def->garment->fits, keys
+				));
+			}
 			for (const GarmentPieceDef& piece : def->garment->pieces) {
 				bone("piece", piece.bone);
 			}

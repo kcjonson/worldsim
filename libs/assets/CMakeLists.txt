@@ -40,6 +40,8 @@ add_library(assets
     assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
     assets/figure/FigureSlices.cpp
+    assets/figure/GarmentCut.cpp
+    assets/figure/GarmentSlots.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp

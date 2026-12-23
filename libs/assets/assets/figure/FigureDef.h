@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -587,7 +588,75 @@ namespace assets {
 
 	struct GarmentColorDef {
 		std::string	 name;
-		cedar::Color value;
+		cedar::Color value; ///< for one with a `shade`, main's value times it
+		/// Set for a colour that follows main as it is worn: this many times it (followMain).
+		std::optional<float> shade;
+	};
+
+	// ─── Garments drawn on slots (docs/technical/rendering/garment-slots.md) ─────────────────────────────
+
+	enum class GarmentSlot : uint8_t { Head, Body, Legs, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, LeftFoot, RightFoot };
+	/// Which of a slot's two drawings: a foot's front is its top and its back its sole.
+	enum class SlotSide : uint8_t { Front, Back };
+
+	/// The cells one side of a slot is cut into: the lines between them, in template units.
+	struct ClothGrid {
+		std::vector<float> columns;
+		std::vector<float> rows;
+
+		[[nodiscard]] size_t columnCount() const { return columns.size() - 1; }
+		[[nodiscard]] size_t rowCount() const { return rows.size() - 1; }
+		[[nodiscard]] size_t cell(size_t row, size_t column) const { return row * columnCount() + column; }
+	};
+
+	struct ClothColor {
+		std::optional<size_t> garmentColor; ///< of the garment's colours; none for a paint left as drawn
+		cedar::Color		  fixed;
+	};
+
+	struct ClothShape {
+		ClothColor color;
+		bool	   big = false; ///< outlined; the rest are marks
+	};
+
+	/// A convex piece of one shape inside one cell.
+	struct ClothPiece {
+		std::vector<glm::vec2> ring; ///< template units
+		uint32_t			   shape = 0;
+		uint16_t			   row = 0;
+		uint16_t			   column = 0;
+		bool				   inside = false; ///< its shape fills every cell round its own, so no edge of it is near
+	};
+
+	struct ClothSide {
+		std::vector<ClothShape> shapes; ///< in painting order
+		std::vector<ClothPiece> pieces; ///< by shape
+		std::vector<uint8_t>	full;	///< by cell: one shape fills it
+	};
+
+	/// A slot's drawings cut for one detail level.
+	struct ClothCut {
+		ClothGrid				 grid;
+		std::array<ClothSide, 2> sides; ///< by SlotSide
+	};
+
+	/// A drawing as its file holds it, until the figure it is cut for is known (cutGarments).
+	struct SlotDrawing {
+		std::string file; ///< its name, for a message
+		std::string svg;
+	};
+
+	/// One slot a garment is drawn on (<slot>, or a slot's drawings with no row).
+	struct GarmentSlotDef {
+		GarmentSlot								 slot = GarmentSlot::Body;
+		float									 looseStart = 0.0F; ///< metres off the body at the template's top
+		float									 looseEnd = 0.0F;	///< and at its bottom
+		std::optional<GarmentSlot>				 mirrorOf;			///< this side is that one, mirrored
+		bool									 plainBack = false;
+		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot, or once cut
+		float									 drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float									 drawnTo = 0.0F;
+		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
 	};
 
 	/// Where on a body a garment is worn. The back and the belt hold one thing each and have no layers.
@@ -614,6 +683,7 @@ namespace assets {
 		std::vector<GarmentPackDef>	 packs;
 		std::vector<GarmentShellDef> shells;
 		std::optional<GarmentCoverDef> cover;
+		std::vector<GarmentSlotDef>	 slots; ///< those with cloth, in GarmentSlot's order
 
 		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
 		/// be on it, and armour to lie down.
@@ -673,6 +743,9 @@ namespace assets {
 		std::vector<int> lumpPoints;	///< points round the head's and a lump's outline
 		std::vector<int> coverColumns;	///< columns round the head a hair cover is cut into
 		std::vector<int> coverRows;		///< rows from the cover's edge to the crown
+		std::vector<int> clothColumns;	///< cells across one side of a slot
+		std::vector<int> clothSteps;	///< a slot's rows: 0 its joints, 1 every mark and bend, 2 those halved
+		std::vector<float> clothCurve;	///< template units a drawing's flattened curve may stray
 	};
 
 	struct FigureDef {

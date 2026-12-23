@@ -497,8 +497,10 @@ namespace assets {
 				continue;
 			}
 
-			// SVGs referenced by this folder's defs, to find orphans afterward.
+			// SVGs referenced by this folder's defs, to find orphans afterward. A garment's are named for their slots, and
+			// its loader reports the rest.
 			std::set<std::string> referencedSvgs;
+			bool				  garmentFolder = false;
 
 			for (pugi::xml_node assetDef : root.children("AssetDef")) {
 				const std::string defName = assetDef.child("defName").text().as_string();
@@ -517,6 +519,7 @@ namespace assets {
 
 				// Unknown assetType silently becomes Procedural.
 				const std::string assetType = assetDef.child("assetType").text().as_string();
+				garmentFolder = garmentFolder || assetDef.child("garment");
 				if (!assetType.empty() && !isKnownAssetType(assetType)) {
 					report.add(Severity::Warning, defName, "assetType", "Unknown assetType; the loader treats it as Procedural", assetType);
 				}
@@ -616,7 +619,7 @@ namespace assets {
 				}
 				const fs::directory_entry& f = *dit;
 				std::error_code			   fEc;
-				if (!f.is_regular_file(fEc) || f.path().extension() != ".svg") {
+				if (garmentFolder || !f.is_regular_file(fEc) || f.path().extension() != ".svg") {
 					continue;
 				}
 				const std::string canon = f.path().lexically_normal().string();

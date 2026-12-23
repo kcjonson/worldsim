@@ -74,7 +74,7 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 
 #### tessellation
 
-Six lists, each one whole number for each detail level, in the levels' order, separated by spaces or commas. A list of another length is a load error.
+Nine lists, each one number for each detail level, in the levels' order, separated by spaces or commas. All but `clothCurve` are whole numbers. A list of another length is a load error.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -84,6 +84,9 @@ Six lists, each one whole number for each detail level, in the levels' order, se
 | lumpPoints | integer list | - | - | each 6 to 48 | yes | Points round the head's outline and round an ear, a nose, or a hair mass. |
 | coverColumns | integer list | - | - | each 4 to 90 | yes | The hair cover's columns round the head. |
 | coverRows | integer list | - | - | each 1 to 6 | yes | The hair cover's rows up the head. |
+| clothColumns | integer list | - | - | each 1 to 16 | yes | The columns one side of a [garment's drawing](garments.md#drawings) is cut into. |
+| clothSteps | integer list | - | - | each 0 to 2 | yes | The rows it is cut into: 0 at the joints alone, 1 at every mark and bend, 2 those halved. |
+| clothCurve | number list | template units | - | each 0.5 to 20 | yes | How far a drawn curve may stray once it is flattened. |
 
 #### detailLevels
 
@@ -641,7 +644,8 @@ The Human's def, without its `<creature>` block:
     <assetType>figure</assetType>
     <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
       <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
-                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"
+                    clothColumns="2 2 4 8 8" clothSteps="0 0 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
     </figure>
     <detailLevels>4, 8, 24, 48, 96</detailLevels>
     <outfit name="Settler">
@@ -679,7 +683,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `a def with a <figure> has a <detailLevels>, which must list ...` | `<detailLevels>` is missing or breaks its rule. |
 | `<detailLevels> lists the reference density, 24, which the selection outline is cut at (%s)` | The list has no 24. |
 | `<figure> has a <tessellation>` | No `<tessellation>`. |
-| `<tessellation>: '%s' is one whole number a detail level (%zu), each %d to %d (%s)` | A list of the wrong length, or a number out of range. |
+| `<tessellation>: '%s' is one whole number a detail level (%zu), each %d to %d (%s)`, and `one number` for `clothCurve` | A list of the wrong length, or a number out of range. |
 | `<Skeleton> has exactly one <%s>` | No, or more than one, root, spine, or head. |
 | `%s: '%s' names '%s', which is no body length` | A `length` or `across` that is not one of the twelve. |
 | `%s has three bones` | A limb with more or fewer. |

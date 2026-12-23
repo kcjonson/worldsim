@@ -1,5 +1,7 @@
 #include "assets/figure/FigureLoft.h"
 
+#include "assets/ConvexFill.h"
+
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
 
@@ -137,6 +139,15 @@ namespace assets {
 		};
 	}
 
+	void followMain(const GarmentDef& garment, std::span<const GarmentColorDef> overrides, std::vector<cedar::Color>& colors) {
+		for (size_t index = 1; index < garment.colors.size(); ++index) {
+			const GarmentColorDef& color = garment.colors[index];
+			if (color.shade.has_value() && std::ranges::find(overrides, color.name, &GarmentColorDef::name) == overrides.end()) {
+				colors[index] = shaded(colors.front(), *color.shade);
+			}
+		}
+	}
+
 	FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear) {
 		FigureWorn worn{.garment = &garment, .colors = {}};
 		for (const GarmentColorDef& color : garment.colors) {
@@ -147,6 +158,7 @@ namespace assets {
 				worn.colors[*index] = override.value;
 			}
 		}
+		followMain(garment, wear.colors, worn.colors);
 		return worn;
 	}
 

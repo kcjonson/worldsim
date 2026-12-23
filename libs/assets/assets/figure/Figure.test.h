@@ -8,6 +8,7 @@
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLoft.h"
+#include "assets/figure/GarmentCut.h"
 
 #include <pugixml.hpp>
 
@@ -66,11 +67,12 @@ namespace assets {
 			pugi::xml_document garment;
 			const std::filesystem::path file = folder.path() / (name + ".xml");
 			garment.load_file(file.string().c_str());
-			human.garments[name] = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), file, name, human.report);
-			if (human.garments[name] == nullptr) {
+			const std::shared_ptr<const GarmentDef> loaded = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), file, name, human.report);
+			if (loaded == nullptr) {
 				human.figure = nullptr;
 				return human;
 			}
+			human.garments[name] = cutGarment(*loaded, *human.figure);
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);

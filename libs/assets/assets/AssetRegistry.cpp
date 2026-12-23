@@ -15,6 +15,7 @@
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLook.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/GarmentCut.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -1774,6 +1775,7 @@ namespace assets {
 		buildDefNameIndex();
 
 		checkFigureReferences(definitions, m_validationReport);
+		cutGarments(definitions);
 		checkCovers();
 		checkSeats();
 

@@ -1,0 +1,222 @@
+#pragma once
+
+// Garments drawn on slots for the tests, as the XML and SVG text a garment's folder holds. None is shipped: to see one
+// on a colonist, put its files in the assets/ staged beside the built game (garment-slots.md, section 13).
+
+#include "assets/AssetValidator.h"
+#include "assets/figure/Figure.test.h"
+#include "assets/figure/FigureLoader.h"
+#include "assets/figure/GarmentCut.h"
+
+#include <pugixml.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace assets {
+
+	struct TestDrawing {
+		std::string file;
+		std::string viewBox; ///< width and height
+		std::string shapes;
+	};
+
+	struct TestGarment {
+		std::string				 name;
+		std::string				 garment; ///< the <garment> element
+		std::vector<TestDrawing> drawings;
+	};
+
+	inline const std::string kBodySize = "200 260";
+	inline const std::string kArmSize = "100 240";
+	inline const std::string kHandSize = "100 140";
+	inline const std::string kLegSize = "100 330";
+	inline const std::string kFootSize = "100 180";
+	inline const std::string kLegsSize = "200 300";
+	inline const std::string kHeadSize = "200 200";
+
+	inline std::vector<TestGarment> testGarments() {
+		const std::string jacketArm = R"(<path data-color="main" d="M0,0 H100 V226 H0 Z"/><path data-color="lapel" d="M0,212 H100 V226 H0 Z"/>)";
+		const std::string stripes = R"(M0,18 H200 V31 H0 Z M0,48 H200 V61 H0 Z M0,78 H200 V91 H0 Z M0,108 H200 V121 H0 Z M0,138 H200 V151 H0 Z M0,168 H200 V181 H0 Z M0,198 H200 V211 H0 Z)";
+		const std::string stripedBody = R"(<path data-color="main" d="M0,0 H200 V240 H0 Z"/><path data-color="stripe" d=")" + stripes + R"( M0,228 H200 V240 H0 Z"/>)";
+		const std::string stripedArm = R"svg(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><g transform="scale(0.5,1)"><path data-color="stripe" d=")svg" + stripes + R"("/></g>)";
+		const std::string trouserSeat = R"(<path data-color="main" d="M0,160 H200 V260 H0 Z"/><path data-color="belt" d="M0,160 H200 V172 H0 Z"/>)";
+		const std::string trouserLeg = R"(<path data-color="main" d="M0,0 H100 V320 H0 Z"/><path data-color="crease" data-lod="48" d="M48,40 H52 V320 H48 Z"/>)";
+		const std::string glove = R"(<path data-color="main" d="M0,0 H100 V140 H0 Z"/><path data-color="cuff" d="M0,0 H100 V16 H0 Z"/>)";
+		const std::string bootLeg = R"(<path data-color="main" d="M0,235 H100 V330 H0 Z"/><path data-color="cuff" d="M0,225 H100 V241 H0 Z"/>)";
+		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
+		const std::string dressBody = R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,160 H200 V176 H0 Z"/>)";
+		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
+		const std::string band = R"(<path data-color="main" d="M0,54 H200 V72 H0 Z"/>)";
+		return {
+			{
+				"TuxedoShirt",
+				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes">
+					<color name="main" value="#F3EFE6"/><color name="tie" value="#8E2430"/><color name="fold" shade="0.85"/>
+					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				{
+					{"body-front.svg", kBodySize,
+					 R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>
+						<path data-color="fold" data-lod="48" fill="none" stroke="#000000" stroke-width="2" d="M84,20 V178 M92,20 V178 M108,20 V178 M116,20 V178"/>
+						<g data-lod="48" fill="#171B27"><circle cx="100" cy="60" r="3.5"/><circle cx="100" cy="90" r="3.5"/><circle cx="100" cy="120" r="3.5"/></g>
+						<path data-color="tie" d="M100,26 L78,14 L78,40 Z"/><path data-color="tie" d="M100,26 L122,14 L122,40 Z"/>
+						<circle data-lod="48" fill="#6C1822" cx="100" cy="27" r="5"/>)"},
+					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>)"},
+					{"left-arm-front.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
+					{"left-arm-back.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
+				},
+			},
+			{
+				"TuxedoJacket",
+				R"(<garment fits="Human" kind="jacket" places="body" layer="Over">
+					<color name="main" value="#343B4E"/><color name="lapel" value="#171B27"/><color name="seam" shade="0.6"/>
+					<slot name="body" loose="0.028"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				{
+					{"body-front.svg", kBodySize,
+					 R"(<g data-color="main"><path d="M0,0 L68,0 Q80,80 97,146 Q84,176 44,196 L0,206 Z"/><path d="M200,0 L132,0 Q120,80 103,146 Q116,176 156,196 L200,206 Z"/></g>
+						<g data-color="lapel"><path d="M68,0 L48,0 L34,58 L50,64 L42,74 L97,146 Q80,80 68,0 Z"/><path d="M132,0 L152,0 L166,58 L150,64 L158,74 L103,146 Q120,80 132,0 Z"/></g>
+						<path data-lod="48" fill="#F3EFE6" d="M160,92 L176,88 L178,98 L162,101 Z"/>
+						<g data-lod="48" fill="#C9A24A"><circle cx="84" cy="150" r="4"/><circle cx="116" cy="150" r="4"/><circle cx="78" cy="166" r="4"/><circle cx="122" cy="166" r="4"/></g>)"},
+					{"body-back.svg", kBodySize,
+					 R"(<path data-color="main" d="M0,0 L200,0 L200,206 L180,240 L20,240 L0,206 Z"/><path data-color="lapel" d="M20,0 L180,0 L150,16 L50,16 Z"/>
+						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,240"/><path d="M22,60 Q66,110 62,240"/><path d="M178,60 Q134,110 138,240"/></g>
+						<g data-lod="48" fill="#C9A24A"><circle cx="72" cy="214" r="5"/><circle cx="128" cy="214" r="5"/></g>)"},
+					{"left-arm-front.svg", kArmSize, jacketArm},
+					{"left-arm-back.svg", kArmSize, jacketArm + R"(<g data-lod="48" fill="#C9A24A"><circle cx="22" cy="204" r="4"/><circle cx="22" cy="192" r="4"/></g>)"},
+				},
+			},
+			{
+				"StripedShirt",
+				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes">
+					<color name="main" value="#F3EFE6"/><color name="stripe" value="#8E2430"/>
+					<slot name="body" loose="0.014"/><slot name="left-arm" bare="true"/><slot name="right-arm" loose="0.013 0.016"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, stripedBody},
+					{"body-back.svg", kBodySize, stripedBody},
+					{"right-arm-front.svg", kArmSize, stripedArm},
+					{"right-arm-back.svg", kArmSize, stripedArm},
+				},
+			},
+			{
+				"SlotTrousers",
+				R"(<garment fits="Human" kind="trousers" places="body legs" layer="Clothes">
+					<color name="main" value="#5B5F6C"/><color name="belt" value="#3A2E26"/><color name="crease" shade="0.8"/>
+					<slot name="body" loose="0.014"/><slot name="left-leg" loose="0.014 0.024"/><slot name="right-leg" mirror="left-leg"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, trouserSeat},
+					{"body-back.svg", kBodySize, trouserSeat},
+					{"left-leg-front.svg", kLegSize, trouserLeg},
+					{"left-leg-back.svg", kLegSize, trouserLeg},
+				},
+			},
+			{
+				"SlotGloves",
+				R"(<garment fits="Human" kind="gloves" places="hands" layer="Clothes">
+					<color name="main" value="#7A5230"/><color name="cuff" shade="0.7"/>
+					<slot name="left-hand" loose="0.007"/><slot name="right-hand" mirror="left-hand"/></garment>)",
+				{{"left-hand-front.svg", kHandSize, glove}, {"left-hand-back.svg", kHandSize, glove}},
+			},
+			{
+				"SlotBoots",
+				R"(<garment fits="Human" kind="boots" places="feet" layer="Clothes">
+					<color name="main" value="#6B4226"/><color name="cuff" value="#8A5A36"/><color name="sole" shade="0.54"/>
+					<slot name="left-leg" loose="0.02"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot" loose="0.014"/><slot name="right-foot" mirror="left-foot"/></garment>)",
+				{
+					{"left-leg-front.svg", kLegSize, bootLeg},
+					{"left-leg-back.svg", kLegSize, bootLeg},
+					{"left-foot-top.svg", kFootSize, R"(<path data-color="main" d="M0,0 H100 V180 H0 Z"/><path data-color="cuff" d="M0,138 H100 V146 H0 Z"/>)"},
+					{"left-foot-sole.svg", kFootSize, R"(<path data-color="sole" d="M0,0 H100 V180 H0 Z"/>)"},
+				},
+			},
+			{
+				"SlotDress",
+				R"(<garment fits="Human" kind="dress" places="body legs" layer="Clothes"><color name="main" value="#A8553F"/><color name="trim" value="#E3C9A0"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, dressBody},
+					{"body-back.svg", kBodySize, dressBody},
+					{"legs-front.svg", kLegsSize, dressLegs},
+					{"legs-back.svg", kLegsSize, dressLegs},
+				},
+			},
+			{
+				"OpenCoat",
+				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over">
+					<color name="main" value="#46584A"/><color name="trim" value="#2C3A30"/>
+					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06" back="plain"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				{
+					{"body-front.svg", kBodySize,
+					 R"(<g data-color="main"><path d="M0,0 L62,0 L76,120 L76,260 L0,260 Z"/><path d="M200,0 L138,0 L124,120 L124,260 L200,260 Z"/></g>
+						<g data-color="trim"><path d="M62,0 L42,0 L52,90 L76,120 Z"/><path d="M138,0 L158,0 L148,90 L124,120 Z"/></g>)"},
+					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,165 H200 V178 H0 Z"/>)"},
+					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L134,240 L200,240 Z"/></g>)"},
+					{"left-arm-front.svg", kArmSize, coatArm},
+					{"left-arm-back.svg", kArmSize, coatArm},
+				},
+			},
+			{
+				"SlotHelmet",
+				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour">
+					<color name="main" value="#9AA4AC"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
+				{
+					{"head-front.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V146 H152 L153,92 Q151,64 128,60 H72 Q49,64 47,92 L48,146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V60 H95 Z"/>
+						<path data-color="trim" fill="none" stroke="#000000" stroke-width="7" d="M0,146 H48 L47,92 Q49,64 72,60 H128 Q151,64 153,92 L152,146 H200"/><path data-color="trim" d="M94,60 H106 V112 H94 Z"/>)"},
+					{"head-back.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V143 H95 Z"/><path data-color="trim" d="M0,143 H200 V150 H0 Z"/>)"},
+				},
+			},
+			{
+				"SlotCap",
+				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes"><color name="main" value="#5E4A78"/><slot name="head" loose="0.005"/></garment>)",
+				{
+					{"head-front.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V110 H170 Q160,62 100,58 Q40,62 30,110 H0 Z"/>)"},
+					{"head-back.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V120 H0 Z"/>)"},
+				},
+			},
+			{
+				"Headband",
+				R"(<garment fits="Human" kind="headband" places="head" layer="Clothes"><color name="main" value="#B5382E"/><slot name="head" loose="0.004"/></garment>)",
+				{{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}},
+			},
+		};
+	}
+
+	inline std::string drawingText(const TestDrawing& drawing) {
+		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
+	}
+
+	/// Writes a garment's def and drawings to a folder of its name under `root`; the def's path.
+	inline std::filesystem::path writeTestGarment(const std::filesystem::path& root, const TestGarment& garment) {
+		const std::filesystem::path folder = root / garment.name;
+		std::filesystem::create_directories(folder);
+		const std::filesystem::path file = folder / (garment.name + ".xml");
+		std::ofstream(file) << "<AssetDefinitions><AssetDef><defName>" << garment.name << "</defName><assetType>garment</assetType>" << garment.garment
+							<< "</AssetDef></AssetDefinitions>";
+		for (const TestDrawing& drawing : garment.drawings) {
+			std::ofstream(folder / drawing.file) << drawingText(drawing);
+		}
+		return file;
+	}
+
+	/// Writes a garment under `root` and loads it from there, not yet cut. Null when it has an error.
+	inline std::shared_ptr<const GarmentDef> loadTestGarment(const std::filesystem::path& root, const TestGarment& garment, ValidationReport& report) {
+		const std::filesystem::path file = writeTestGarment(root, garment);
+		pugi::xml_document			document;
+		document.load_file(file.string().c_str());
+		return loadGarment(document.child("AssetDefinitions").child("AssetDef"), file, garment.name, report);
+	}
+
+	/// Adds every test garment to `human`, cut for him; what is wrong with one goes in his report.
+	inline void addTestGarments(HumanFigure& human, const std::filesystem::path& root) {
+		for (const TestGarment& garment : testGarments()) {
+			if (const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(root, garment, human.report); loaded != nullptr) {
+				human.garments[garment.name] = cutGarment(*loaded, *human.figure);
+			}
+		}
+	}
+
+} // namespace assets
