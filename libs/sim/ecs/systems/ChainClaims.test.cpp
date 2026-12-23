@@ -3769,10 +3769,14 @@ namespace ecs::test {
 				[&] {
 					for (auto& [goods, at] : std::exchange(landings, {})) {
 						const std::string item = goods.defName();
-						const EntityID	  pile = world->createEntity();
-						ecs::setPosition(*world, pile, at);
-						world->addComponent<Appearance>(pile, Appearance{item});
-						ecs::makeLoosePile(*world, pile, at, std::move(goods));
+						// A unique item has a pile to itself.
+						const uint32_t perPile = goods.uniqueItems().empty() ? goods.quantity() : 1U;
+						while (!goods.empty()) {
+							const EntityID pile = world->createEntity();
+							ecs::setPosition(*world, pile, at);
+							world->addComponent<Appearance>(pile, Appearance{item});
+							ecs::makeLoosePile(*world, pile, at, goods.split(perPile));
+						}
 						for (auto [colonist, memory] : world->view<Memory>()) {
 							memory.rememberWorldEntity(
 								at, id(item.c_str()), static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable))
@@ -4001,6 +4005,7 @@ namespace ecs::test {
 		setOwner(*world, hers, ann);
 		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty(); }));
 		EXPECT_EQ(ownerOf(*world, hers), ann);
+		EXPECT_EQ(everywhere("Quilt"), 4U);
 		EXPECT_FLOAT_EQ(job(station).workDone, 0.0F) << "the work was in the cloth it gave up";
 		EXPECT_TRUE(coats().empty());
 	}
