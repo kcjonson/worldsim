@@ -41,7 +41,8 @@ namespace world_sim {
 		constexpr float kLeftPad = 12.0F; // of a column whose text starts at its left, from the number before it
 		constexpr float kSparkHeight = 16.0F;
 
-		sitka::Ref<sitka::Component> addColumn(sitka::Component& row, const NumberColumn& column) {
+		// One with a hover takes the pointer over all of it, not on its text alone.
+		sitka::Ref<sitka::Component> addColumn(sitka::Component& row, const NumberColumn& column, bool hovers = false) {
 			return row.addChild<sitka::Component>({
 				.size = {column.width, sitka::percent(100.0F)},
 				.layout =
@@ -50,6 +51,7 @@ namespace world_sim {
 					 .alignItems = sitka::AlignItems::Center,
 					 .justifyContent = column.right ? sitka::JustifyContent::End : sitka::JustifyContent::Start,
 					 .flexShrink = 0.0F},
+				.pointerEvents = hovers ? sitka::PointerEvents::Auto : sitka::PointerEvents::Passthrough,
 			});
 		}
 
@@ -86,9 +88,9 @@ namespace world_sim {
 		done = number(addColumn(*this, kDone));
 		trend = addColumn(*this, kTrend).addChild<WorkSparkline>({.size = {kTrend.width - kLeftPad, kSparkHeight}});
 		allowed = number(addColumn(*this, kAllowed));
-		idleBox = addColumn(*this, kIdle);
+		idleBox = addColumn(*this, kIdle, true);
 		idle = number(idleBox);
-		statusBox = addColumn(*this, kStatus);
+		statusBox = addColumn(*this, kStatus, true);
 		status = statusBox.addChild<sitka::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm})});
 		alarm = statusBox.addChild<sitka::Badge>({.visible = false, .tone = sitka::Tone::Danger});
 	}

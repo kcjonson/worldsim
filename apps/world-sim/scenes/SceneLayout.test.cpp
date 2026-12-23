@@ -1435,6 +1435,31 @@ namespace world_sim::testing {
 		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
 	}
 
+	// Beside the digit as well as on it.
+	TEST_F(SceneLayout, TheWorkTablesHoversOpenOverTheirWholeCell) {
+		openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		auto& numbers = *static_cast<WorkRowNumbers*>(shown("numbers_food"));
+		numbers.show({.open = 1, .allowed = 1, .idle = 1, .status = "No room", .tone = WorkPrioritiesModel::Tone::Warning});
+		frame();
+		const auto opensAt = [this](cedar::Vec2 place) {
+			platform->push({.type = sitka::InputEvent::Type::PointerMove, .position = place * app->uiLayoutScale()});
+			platform->clock().advance((sitka::kTooltipDelayMs / 1000.0) + 0.1);
+			for (int tick = 0; tick < 60; ++tick) {
+				frame();
+			}
+			const sitka::Context& context = app->scenes().top()->ui();
+			return std::ranges::any_of(context.overlays(), [&](sitka::ComponentId id) {
+				return std::string_view(context.find(id)->typeName()) == "Tooltip";
+			});
+		};
+		const std::vector<const sitka::Component*> columns = childrenOf(numbers);
+		const cedar::Rect idle = columns[columns.size() - 2]->screenBounds();
+		const cedar::Rect status = columns.back()->screenBounds();
+		EXPECT_TRUE(opensAt({idle.x + 2.0F, idle.y + 12.0F}));
+		EXPECT_FALSE(opensAt({idle.x - 4.0F, idle.y + 12.0F})) << "over how many are allowed";
+		EXPECT_TRUE(opensAt({status.x + status.width - 2.0F, status.y + 12.0F}));
+	}
+
 	// Nothing is drawn again for a reading that says the same, and of one that doesn't only what differs.
 	TEST_F(SceneLayout, TheWorkTableDrawsAgainOnlyTheNumbersThatChanged) {
 		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });

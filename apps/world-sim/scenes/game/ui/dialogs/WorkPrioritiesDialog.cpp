@@ -177,6 +177,7 @@ namespace world_sim {
 				 .position = sitka::Position::Absolute,
 				 .inset = {.top = kHeaderInset, .right = kHeaderInset + kCloseRoom}},
 			.zIndex = 1,
+			.pointerEvents = sitka::PointerEvents::Auto,
 		});
 		idleCount = idleBox.addChild<sitka::Text>(
 			{.style = world_sim::text(shown.getContext()->getTheme(), {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim})}
