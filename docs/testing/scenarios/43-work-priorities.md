@@ -1,7 +1,7 @@
 # Scenario 43: Work priorities
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo): every step, by dev verbs and `/api/state`; steps 17 to 19 on an earlier build
+**Last verified:** 2026-12-23 (RelWithDebInfo): every step, by dev verbs and `/api/state`; steps 1 to 11 on an earlier build
 
 The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will.
 
@@ -33,5 +33,6 @@ A fresh launch, time stopped. Everyone's needs kept up. Keep Bob and Cid near th
 15. Ann stops when the box and the ground together hold 60, no more than one tree over. The box fills; she never holds Wood.
 16. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree. Ann goes back to cutting only once the box is short, and stops as in step 15.
 17. Mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
-18. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation clear of trees: he carries its Wood from the box in one trip and builds it.
+18. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation on ground with nothing to clear: he carries its Wood from the box in one trip and builds it.
 19. Set Ann's `hauling` on, the box's maximum to 400, and mark three trees. She sets an armful down before each next tree and fells it empty-handed. After the last she carries Wood to the box.
+20. Forbid Ann `hauling` and `food`, and give her 400 Berry (`where=colonist&slot=pack`), more than she can carry. `storage?at=-16,-28&item=Stick&min=8&max=20`: she cuts a bush, each cut lies beside it as it lands, and Bob carries the Sticks in. She stops at 8, with only the Berry in her pack all along.
