@@ -814,6 +814,9 @@ namespace ecs {
 					if (task.chain.active()) {
 						resizeMeal(entity, task, chainOffers[selected->chainOffer]);
 					}
+					if (isColonyWork(task)) {
+						task.chain.goal.cutsAgain = cutsAgainFor(entity, task.chain.goal);
+					}
 				}
 
 				// He took the order's job on already very hungry, or thirsty: that need waits for its work, the walks between

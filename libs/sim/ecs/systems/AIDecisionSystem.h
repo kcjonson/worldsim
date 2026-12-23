@@ -1066,6 +1066,9 @@ private:
 
 	/// The row of the player's work table `work` falls under (goalWorkRow).
 	[[nodiscard]] assets::EntryHandle<assets::WorkRow> workRowOf(const struct GoalWork& work) const;
+	/// What `colonist` would go back to cut for more of the goods work toward `goal` brings (ChainGoal::cutsAgain): one he
+	/// remembers, holds the tool for, and may cut toward that root. 0 for none.
+	[[nodiscard]] uint32_t cutsAgainFor(EntityID colonist, const ChainGoal& goal) const;
 
 	/// The player switched work `workIndex` for `goal` and `item` off for the colonist, by the row it falls under. Goods
 	/// already on their way toward the root, and a packaged thing in his arms, are still delivered. A cut whose kind waits

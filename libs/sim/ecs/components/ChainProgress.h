@@ -112,6 +112,10 @@ namespace ecs {
 		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork), and ranks the
 		/// storage container above every one that is not short (ecs::destinationRank).
 		bool refills = false;
+		/// The harvestable he would go back to for more of these goods, cut with a tool he holds; 0 for none. Read at each
+		/// decision that picks or keeps the chain, so what he may cut is as it stood then. Its tool is no other colonist's to
+		/// take (ecs::toolsToSpare).
+		uint32_t cutsAgain = 0;
 	};
 
 	/// What the player sees a running chain as until whoever started it names it.

@@ -9220,6 +9220,35 @@ namespace ecs::test {
 		EXPECT_EQ(changes, 0);
 	}
 
+	// A tree gives more than an armful, so whoever felled it goes back for the rest. His axe stays with him over those trips,
+	// and nobody sets out for one they would turn back from as he starts on the next tree. Held to hauling, he lets it go.
+	TEST_F(ToolHandoverTest, HeKeepsHisAxeWhileHeCarriesInWhatHeFelled) {
+		registerTree("BigOak", "Wood", 25, "chop", "Axe");
+		const EntityID		  container = wantWood(150);
+		std::vector<EntityID> fellers;
+		for (const float side : {-1.0F, 1.0F}) {
+			fellers.push_back(createFeller({side * 3.0F, 0.0F}, {}));
+			for (int tree = 0; tree < 4; ++tree) {
+				remember(fellers.back(), {side * (12.0F + (4.0F * static_cast<float>(tree))), 4.0F}, "BigOak", assets::CapabilityType::Harvestable);
+			}
+		}
+		world->getComponent<Inventory>(fellers[0])->rightHand = ItemStack{"Axe", 1};
+		int	 inVain = 0;
+		bool wasFetching = false;
+		for (int frame = 0; frame < 200000 && stored(container, "Wood") < 75U; ++frame) {
+			update(0.05F);
+			const bool isFetching = fetching(fellers[1]);
+			inVain += wasFetching && !isFetching && axesOn(fellers[1]) == 0U ? 1 : 0;
+			wasFetching = isFetching;
+		}
+		EXPECT_GE(stored(container, "Wood"), 75U);
+		EXPECT_EQ(inVain, 0);
+		EXPECT_EQ(axesOn(fellers[0]), 1U);
+
+		set(fellers[0], "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(runLanding([&] { return axesOn(fellers[1]) == 1U; }));
+	}
+
 	// Two colonists and one axe: the first to choose it goes, and the other is offered no tree.
 	TEST_F(FetchToolTest, OneAxeIsOneColonistsToFetch) {
 		wantWood(20);

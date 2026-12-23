@@ -15,12 +15,11 @@
 
 namespace ecs {
 
-	bool cutsWith(const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
-		const auto takesIt = [&](const ChainTarget& target) { return toolToCut(registry.getDefinitionById(target.defNameId)) == toolType; };
-		return !toolType.empty() && task.chain.active() && (takesIt(task.chain.source) || takesIt(task.chain.target));
-	}
-
 	namespace {
+		[[nodiscard]] bool cutWith(const assets::AssetRegistry& registry, uint32_t definition, const std::string& toolType) {
+			return !toolType.empty() && toolToCut(registry.getDefinitionById(definition)) == toolType;
+		}
+
 		/// The units of `defName` in his hands, on his belt, and in his pack.
 		[[nodiscard]] uint32_t unitsHeld(const Inventory& inventory, const std::string& defName) {
 			uint32_t held = inventory.getQuantity(defName);
@@ -30,6 +29,11 @@ namespace ecs {
 			return held;
 		}
 	} // namespace
+
+	bool cutsWith(const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
+		return task.chain.active() &&
+			   (cutWith(registry, task.chain.source.defNameId, toolType) || cutWith(registry, task.chain.target.defNameId, toolType));
+	}
 
 	uint32_t toolsToSpare(const World& world, const assets::AssetRegistry& registry, EntityID holder, uint32_t tool) {
 		const Inventory*   inventory = world.isAlive(holder) ? world.getComponent<Inventory>(holder) : nullptr;
@@ -47,7 +51,7 @@ namespace ecs {
 			for (const AbandonedCargo& cargo : task->abandoned) {
 				kept += cargo.itemDefNameId == tool ? cargo.quantity : 0U;
 			}
-			if (cutsWith(*task, registry, toolType)) {
+			if (cutsWith(*task, registry, toolType) || (task->chain.active() && cutWith(registry, task->chain.goal.cutsAgain, toolType))) {
 				// Of several kinds he keeps the one nearest his hand.
 				forEachHeldItem(*inventory, [&](const std::string& each) {
 					if (registry.getToolType(registry.getDefNameId(each)) != toolType) {
