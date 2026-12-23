@@ -13,13 +13,14 @@ Each slot holds one garment, and each garment says which slot it goes in, or whi
 | Face | masks |
 | Neck | scarves |
 | Tops | t-shirts, long sleeve shirts, dress shirts |
+| Midlayer | sweaters, waistcoats, bulletproof vests, breastplates |
 | Outerwear | coats, jackets, bulletproof coats |
 | Hands | gloves, gauntlets |
 | Bottoms | trousers, shorts |
 | Footwear | shoes, boots |
 | Underwear | underclothes |
 
-**Armour isn't a slot.** Any slot can hold armour: a helmet on the head, gauntlets on the hands.
+**Armour isn't a slot.** Any slot can hold armour: a helmet on the head, gauntlets on the hands, a breastplate as a midlayer with a coat over it.
 
 A dress fills Tops and Bottoms, so it clashes with both a shirt and trousers.
 
@@ -27,7 +28,7 @@ A pack and a tool belt are gear, not clothing. They have places of their own, ba
 
 A slot is something the garment states. It isn't worked out from the shape: boots reach up the shin but go in Footwear, or they'd clash with trousers.
 
-Clothes are drawn from the inside out: underwear, then tops and bottoms, then outerwear. Shirts are always tucked into the waistband.
+Clothes are drawn from the inside out: underwear, then tops and bottoms, then the midlayer, then outerwear. Shirts are always tucked into the waistband.
 
 ## The shipped garments
 
@@ -39,7 +40,7 @@ Clothes are drawn from the inside out: underwear, then tops and bottoms, then ou
 | Shoes, Boots | Footwear |
 | Long Coat, Padded Jacket | Outerwear |
 | Helmet | Head |
-| Breastplate | open, below |
+| Breastplate | Midlayer |
 | Backpack | none, it's gear |
 
 ## The tree of types
@@ -57,7 +58,6 @@ Ticking a branch ticks everything under it, and the player can open it and untic
 
 ## Open
 
-- **Vest**, a slot worn over Tops and under Outerwear, for a waistcoat, a bulletproof vest, or a breastplate. Without it a breastplate and a coat both want Outerwear, so nobody wears both.
 - Socks. They'd compete with underclothes for Underwear, so they need a slot of their own if they're wanted.
 - Where a cape goes. The [proof](./garment-proofs.md) hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 
@@ -65,7 +65,7 @@ The game's code still has the first design, places (body, legs, feet) crossed wi
 
 ## Decisions
 
-Kevin, 2026-12-23, on the slots: "surely there are common terms for these slots". On the names: "'wear' doesn't need to appear on all of them", "Shoes should be footwear", "eyes and face are different slots", "scarves are just neck", "armor is too generic, all these slots could be armor", and "gloves is hands, might not be gloves".
+Kevin, 2026-12-23, on the slots: "surely there are common terms for these slots". On the names: "'wear' doesn't need to appear on all of them", "Shoes should be footwear", "eyes and face are different slots", "scarves are just neck", "armor is too generic, all these slots could be armor", and "gloves is hands, might not be gloves". On a slot between Tops and Outerwear, proposed as "Vest": "I'd call that a midlayer? maybe?"
 
 Kevin, 2026-12-23, on types: "its always by types for that slot", "its a nested tree 'all upperwear' 'coats' 'bulletproof coat' 'red bulletproof coat' or something like that", and then "I meant all outerwear".
 

@@ -19,7 +19,7 @@ Putting something on makes it [theirs](../ownership.md).
 Temperature is a [need](../needs.md#temperature), and clothes are one way to meet it. Each colonist has their own comfort band, and a garment shifts it: a coat insulates, and light clothes don't, or cool.
 
 - **Too cold:** they look for something warmer, among their own things first. If they own nothing that helps, they go for things nobody owns.
-- **Too hot:** they take off outer layers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
+- **Too hot:** they take off outerwear and midlayers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
 
 ## A change of mind lasts
 
