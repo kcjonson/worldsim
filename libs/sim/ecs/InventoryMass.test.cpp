@@ -3,6 +3,8 @@
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
 
+#include "ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <functional>
@@ -119,7 +121,7 @@ TEST(InventoryMassTests, HandHeldQuantity_DistinctOneHandItemsCountPerHand) {
 
 TEST_F(HandsTest, AvailableQuantity_SumsBackpackAndHands) {
 	Inventory inv;
-	inv.addItem("Stone", 5);
+	addItem(inv, "Stone", 5);
 	inv.leftHand = ItemStack{"Wood", 10};
 	inv.rightHand = ItemStack{"Wood", 10};
 	EXPECT_EQ(availableQuantity(inv, "Wood"), 10U); // hands, counted once
@@ -130,7 +132,7 @@ TEST_F(HandsTest, RemoveFromHands_DecrementsMirrorInSync) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Wood", 10};
 	inv.rightHand = ItemStack{"Wood", 10};
-	EXPECT_EQ(removeFromHands(inv, "Wood", 4), 4U);
+	EXPECT_EQ(unitsOf(removeFromHands(inv, "Wood", 4)), 4U);
 	ASSERT_TRUE(inv.leftHand.has_value());
 	ASSERT_TRUE(inv.rightHand.has_value());
 	EXPECT_EQ(inv.leftHand->quantity, 6U);
@@ -141,7 +143,7 @@ TEST_F(HandsTest, RemoveFromHands_ClearsBothHandsWhenEmptied) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Wood", 8};
 	inv.rightHand = ItemStack{"Wood", 8};
-	EXPECT_EQ(removeFromHands(inv, "Wood", 99), 8U); // clamped to held
+	EXPECT_EQ(unitsOf(removeFromHands(inv, "Wood", 99)), 8U); // clamped to held
 	EXPECT_FALSE(inv.leftHand.has_value());
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
@@ -150,7 +152,7 @@ TEST(InventoryMassTests, RemoveFromHands_MissingItemRemovesNothing) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Wood", 5};
 	inv.rightHand = ItemStack{"Wood", 5};
-	EXPECT_EQ(removeFromHands(inv, "Stone", 3), 0U);
+	EXPECT_EQ(unitsOf(removeFromHands(inv, "Stone", 3)), 0U);
 	ASSERT_TRUE(inv.leftHand.has_value());
 	EXPECT_EQ(inv.leftHand->quantity, 5U); // untouched
 }
@@ -245,7 +247,7 @@ class GiveItemCascadeTest : public ::testing::Test {
 	// Collect everything the cascade drops, so a test can assert on overflow.
 	struct DropLog {
 		uint32_t total = 0;
-		void	 operator()(const std::string&, uint32_t qty) { total += qty; }
+		void	 operator()(Goods goods) { total += unitsOf(std::move(goods)); }
 	};
 };
 
@@ -253,7 +255,7 @@ TEST_F(GiveItemCascadeTest, EmptyColonist_GoesToHandFirst) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	DropLog	  drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Axe", 1, std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.isHolding("Axe")); // landed in a hand, not the backpack
 	EXPECT_FALSE(inv.hasItem("Axe"));  // backpack untouched
 	EXPECT_EQ(drops.total, 0U);
@@ -265,7 +267,7 @@ TEST_F(GiveItemCascadeTest, FullHands_SpillsToBelt) {
 	inv.leftHand = ItemStack{"Axe", 1};
 	inv.rightHand = ItemStack{"Axe", 1}; // both hands occupied (distinct one-hand items)
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Axe", 1, std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.belt[0].has_value()); // spilled to the first belt slot
 	EXPECT_EQ(inv.belt[0]->defName, "Axe");
 	EXPECT_FALSE(inv.hasItem("Axe")); // not yet in the backpack
@@ -280,7 +282,7 @@ TEST_F(GiveItemCascadeTest, FullHandsAndBelt_SpillsToBackpack) {
 	inv.belt[0] = ItemStack{"Axe", 1};
 	inv.belt[1] = ItemStack{"Axe", 1}; // hands + both belt slots full
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Axe", 1, std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.hasItem("Axe")); // backpack catches it
 	EXPECT_EQ(inv.getQuantity("Axe"), 1U);
 	EXPECT_EQ(drops.total, 0U);
@@ -295,7 +297,7 @@ TEST_F(GiveItemCascadeTest, NoSlotAnywhere_Drops) {
 	inv.belt[0] = ItemStack{"Axe", 1};
 	inv.belt[1] = ItemStack{"Axe", 1}; // hands + belt full, backpack has zero slots
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Axe", 1, std::ref(drops)), 0U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 0U);
 	EXPECT_EQ(drops.total, 1U); // nowhere to put it -> dropped
 }
 
@@ -304,7 +306,7 @@ TEST_F(GiveItemCascadeTest, WeightCapBinds_OverflowDrops) {
 	auto&	  reg = assets::AssetRegistry::Get();
 	DropLog	  drops;
 	// 5 bricks at 10 kg each = 50 kg, but only 35 kg fits -> 3 carried, 2 dropped.
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Brick", 5, std::ref(drops)), 3U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Brick", 5), std::ref(drops)), 3U);
 	EXPECT_EQ(drops.total, 2U);
 	EXPECT_LE(carriedCargoMassKg(inv, reg), 35.0F); // never exceeds the cap
 }
@@ -313,9 +315,9 @@ TEST_F(GiveItemCascadeTest, OverweightColonist_OutputDropsEntirely) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	// Preload to the cap: 3 bricks (30 kg) leaves 5 kg, not enough for another 10 kg brick.
-	inv.addItem("Brick", 3);
+	addItem(inv, "Brick", 3);
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Brick", 1, std::ref(drops)), 0U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Brick", 1), std::ref(drops)), 0U);
 	EXPECT_EQ(drops.total, 1U); // over weight -> the whole output drops
 }
 
@@ -406,9 +408,9 @@ TEST_F(HandsTest, OneHandPair_RemoveFromHandsTakesOneUnitAtATime) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Stick", 1};
 	inv.rightHand = ItemStack{"Stick", 1};
-	EXPECT_EQ(removeFromHands(inv, "Stick", 1), 1U);
+	EXPECT_EQ(unitsOf(removeFromHands(inv, "Stick", 1)), 1U);
 	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U);
-	EXPECT_EQ(removeFromHands(inv, "Stick", 5), 1U);
+	EXPECT_EQ(unitsOf(removeFromHands(inv, "Stick", 5)), 1U);
 	EXPECT_FALSE(inv.leftHand.has_value());
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
@@ -416,28 +418,28 @@ TEST_F(HandsTest, OneHandPair_RemoveFromHandsTakesOneUnitAtATime) {
 TEST_F(HandsTest, RemoveAvailableTakesThePackBeforeTheHands) {
 	Inventory inv;
 	inv.rightHand = ItemStack{"Stick", 1};
-	inv.addItem("Stick", 2);
-	EXPECT_EQ(removeAvailable(inv, "Stick", 2), 2U);
+	addItem(inv, "Stick", 2);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 2)), 2U);
 	EXPECT_EQ(inv.getQuantity("Stick"), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U) << "the unit in the hand goes last";
-	EXPECT_EQ(removeAvailable(inv, "Stick", 0), 0U);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 0)), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U);
-	EXPECT_EQ(removeAvailable(inv, "Stick", 5), 1U);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 5)), 1U);
 	EXPECT_EQ(availableQuantity(inv, "Stick"), 0U);
 
 	// A two-hand armful is one stack mirrored across both hands, and comes off both together.
 	inv.leftHand = ItemStack{"Log", 3};
 	inv.rightHand = ItemStack{"Log", 3};
-	EXPECT_EQ(removeAvailable(inv, "Log", 0), 0U);
-	EXPECT_EQ(removeAvailable(inv, "Log", 2), 2U);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 0)), 0U);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 2)), 2U);
 	ASSERT_TRUE(inv.leftHand.has_value());
 	ASSERT_TRUE(inv.rightHand.has_value());
 	EXPECT_EQ(inv.leftHand->quantity, 1U);
 	EXPECT_EQ(inv.rightHand->quantity, 1U);
 	EXPECT_EQ(availableQuantity(inv, "Log"), 1U);
 	// One in the pack all the same (addItem does not check the hand class) is counted, and goes first.
-	inv.addItem("Log", 1);
-	EXPECT_EQ(removeAvailable(inv, "Log", 1), 1U);
+	addItem(inv, "Log", 1);
+	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 1)), 1U);
 	EXPECT_EQ(inv.getQuantity("Log"), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Log"), 1U);
 }

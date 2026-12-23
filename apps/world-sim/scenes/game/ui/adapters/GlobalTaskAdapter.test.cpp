@@ -27,6 +27,8 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 
+#include <ecs/ItemCounts.test.h>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -214,7 +216,7 @@ namespace world_sim::adapters {
 			GlobalTaskAdapterTest::TearDown();
 		}
 
-		void giveAxe() { ASSERT_EQ(world.getComponent<ecs::Inventory>(colonist)->addItem("Test_TaskAxe", 1), 1U); }
+		void giveAxe() { ASSERT_EQ(addItem(*world.getComponent<ecs::Inventory>(colonist), "Test_TaskAxe", 1), 1U); }
 
 		/// `destination`'s root goal of `type`, wanting Wood, and its cut, as `owner` raises them. Returns the root.
 		uint64_t rootWithCut(ecs::GoalOwner owner, ecs::GoalType type, ecs::EntityID destination) {

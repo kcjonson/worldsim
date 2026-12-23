@@ -1599,7 +1599,7 @@ namespace ecs {
 
 			if (handsRequired == 1) {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
-				// then the backpack. A belt stow seats a copy on the belt and clears the hand. A tool the task
+				// then the backpack. A belt stow moves it from the hand to the belt. A tool the task
 				// carries for a root skips the belt: carried goods are counted in the hands and the pack
 				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool
 				// beyond the task's cargo is his own, and takes the belt.
@@ -1607,8 +1607,7 @@ namespace ecs {
 				const uint32_t cargo = taskCargo(task);
 				while (inventory.isHolding(item)) {
 					const bool cargoTool = tool && ecs::availableQuantity(inventory, item) <= cargo;
-					if (!cargoTool && inventory.stowToBelt(item)) {
-						inventory.putDown(item);
+					if (!cargoTool && inventory.beltHasFreeSlot() && inventory.stowToBelt(ecs::removeFromHands(inventory, item, 1)).empty()) {
 						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
 					} else if (inventory.stowToBackpack(item)) {
 						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to backpack", entityId, item.c_str());
@@ -1627,17 +1626,15 @@ namespace ecs {
 			}
 
 			while (inventory.isHolding(item)) {
-				auto dropped = inventory.putDown(item);
-				if (!dropped.has_value()) {
-					break;
-				}
-				if (dropped->quantity > 0) {
-					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				Goods		   dropped = inventory.putDown(item);
+				const uint32_t quantity = dropped.quantity();
+				if (quantity > 0) {
+					ecs::storeOrDrop(*world, std::move(dropped), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
 					// what the task has still to lift stays claimed.
-					cargoGone(task, itemId, std::min(dropped->quantity, taskCargo(task)));
+					cargoGone(task, itemId, std::min(quantity, taskCargo(task)));
 				}
 			}
 		}
@@ -1666,11 +1663,12 @@ namespace ecs {
 			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
 			const uint32_t	   held = ecs::availableQuantity(inventory, item);
 			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
-			const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+			Goods			   goods = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+			const uint32_t	   setDown = goods.quantity();
 			if (setDown == 0) {
 				continue;
 			}
-			ecs::storeOrDrop(*world, item, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			ecs::storeOrDrop(*world, std::move(goods), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 			LOG_INFO(
 				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
 				item.c_str()
@@ -1714,10 +1712,13 @@ namespace ecs {
 		if (wanted) {
 			return;
 		}
-		const auto dropped = inventory.putDown(name);
-		if (dropped.has_value() && dropped->quantity > 0 && onDropResource) {
-			onDropResource(dropped->defName, position, dropped->quantity, position);
-			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped->quantity, dropped->defName.c_str());
+		Goods dropped = inventory.putDown(name);
+		if (onDropResource) {
+			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped.quantity(), name.c_str());
+			onDropResource(std::move(dropped), position, position);
+		} else {
+			LOG_WARNING(Engine, "[AI] Cannot drop %u x %s - drop callback not configured (lost)", dropped.quantity(), name.c_str());
+			spend(*world, std::move(dropped));
 		}
 	}
 

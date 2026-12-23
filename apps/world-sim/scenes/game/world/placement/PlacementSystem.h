@@ -13,6 +13,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ItemClearance.h>
 #include <ecs/EntityID.h>
+#include <ecs/Goods.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/components/ResourceStack.h>
@@ -216,14 +217,14 @@ class PlacementSystem {
 	/// doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
 	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at) const;
 
-	/// Lays `quantity` x `defName` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
+	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
 	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, its whole footprint is clear as a crate's is (footprintKeepOff). A def with no
 	/// itemProperties is one unbounded pile. The single loose-drop path: every sim drop callback, a cancelled site's
 	/// salvage, and the dev `give where=loose`.
-	void dropPiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity);
+	void dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback);
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side

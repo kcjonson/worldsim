@@ -39,6 +39,8 @@
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
+#include "../ecs/ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <glm/geometric.hpp>
@@ -2233,7 +2235,7 @@ namespace queries::test {
 
 		const ecs::EntityID colonist = askForACreatureWithNeeds();
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::nullopt) << "no pack, no answer";
-		conditionWorld.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()).addItem("Berry", 2);
+		addItem(conditionWorld.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()), "Berry", 2);
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(2.0))
 			<< "the per row reads carried_food: the edible units in his pack";
 		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);

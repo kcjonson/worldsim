@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <variant>
 
 namespace ecs {
@@ -1774,11 +1775,7 @@ namespace ecs {
 			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity);
 		} else {
 			const std::string& name = assets::AssetRegistry::Get().getDefName(progress.takenItem);
-			const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
-			const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
-			if (removed > 0) {
-				ecs::storeOrDrop(*world, name, removed, actor.position, m_onDropResource);
-			}
+			ecs::storeOrDrop(*world, ecs::removeAvailable(actor.inventory, name, progress.takenQuantity), actor.position, m_onDropResource);
 		}
 		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
 			episode != nullptr && episode->behavior == progress.lowMood) {
@@ -1814,9 +1811,10 @@ namespace ecs {
 			);
 			return 0;
 		}
-		const uint32_t removed = ecs::removeAvailable(*inventory, name, std::min(quantity, ecs::availableQuantity(*inventory, name)));
+		Goods		   goods = ecs::removeAvailable(*inventory, name, quantity);
+		const uint32_t removed = goods.quantity();
 		if (removed > 0) {
-			m_onDropResource(name, position->point, removed, position->point);
+			m_onDropResource(std::move(goods), position->point, position->point);
 		}
 		return removed;
 	}

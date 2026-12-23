@@ -11,6 +11,8 @@
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
 
+#include "ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <map>
@@ -227,7 +229,7 @@ namespace ecs::test {
 		const EntityID container = world.createEntity();
 		auto		   inventory = Inventory::createForStorage();
 		inventory.maxCapacity = 3;
-		inventory.addItem("Stone", 12); // two slots: 10 and 2
+		addItem(inventory, "Stone", 12); // two slots: 10 and 2
 		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
 		config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 15, .maxAmount = 20});
@@ -239,7 +241,7 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 3U) << "minimum 15 less the 12 held";
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Stock), 10U) << "no max: one free slot of room";
 
-		world.getComponent<Inventory>(container)->addItem("Stone", 4);
+		addItem(*world.getComponent<Inventory>(container), "Stone", 4);
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 4U) << "a deposit shows at once";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
 	}
@@ -266,7 +268,7 @@ namespace ecs::test {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID container = world.createEntity();
 		auto		   inventory = Inventory::createForStorage();
-		inventory.addItem("Stone", 30);
+		addItem(inventory, "Stone", 30);
 		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
 		config.setRule(
@@ -319,7 +321,7 @@ namespace ecs::test {
 		const EntityID station = world.createEntity();
 		world.addComponent<WorkQueue>(station).addJob("Recipe_Need", 2);
 		auto& store = world.addComponent<Inventory>(station, Inventory::createForStorage());
-		store.addItem("Stone", 1);
+		addItem(store, "Stone", 1);
 		const uint64_t root = make(GoalType::Craft, GoalOwner::CraftingGoalSystem, station);
 		const uint64_t child = make(GoalType::Haul, GoalOwner::CraftingGoalSystem, station, root);
 
@@ -327,9 +329,9 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Stock), 1U);
 		EXPECT_EQ(registry.remainingNeed(world, child, stone, NeedBasis::Stock), 0U) << "need is asked of the root";
 
-		store.addItem("Stone", 2);
+		addItem(store, "Stone", 2);
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
-		store.removeItem("Stone", 3); // a unit consumed its inputs
+		removeItem(store, "Stone", 3); // a unit consumed its inputs
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 3U) << "the next unit needs them again";
 	}
 

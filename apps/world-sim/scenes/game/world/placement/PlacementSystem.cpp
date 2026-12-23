@@ -529,7 +529,9 @@ namespace world_sim {
 		};
 	}
 
-	void PlacementSystem::dropPiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity) {
+	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+		const std::string			   defName = goods.defName();
+		const uint32_t				   quantity = goods.quantity();
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
@@ -555,11 +557,10 @@ namespace world_sim {
 			[&](world::WorldPoint point) { return !keptOff(frame.meters(point)); }
 		);
 		for (const auto& [index, added] : plan.topUps) {
-			survey.stacks[index]->quantity += added;
+			ecs::layOnPile(*survey.stacks[index], goods.split(added));
 		}
-		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [point, pileQuantity] : plan.spawns) {
-			ecs::makeLoosePile(*ecsWorld, spawnEntity(defName, point, 0), defNameId, point, pileQuantity);
+			ecs::makeLoosePile(*ecsWorld, spawnEntity(defName, point, 0), point, goods.split(pileQuantity));
 		}
 		LOG_INFO(
 			Game,

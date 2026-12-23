@@ -7,6 +7,8 @@
 
 #include "assets/AssetRegistry.h"
 
+#include "ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
@@ -137,8 +139,8 @@ TEST_F(WorkServicesTest, CarriedTowardCountsHisOwnToolsOnlyAsClaimed) {
 	Inventory inventory;
 	const auto& registry = assets::AssetRegistry::Get();
 	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, woodId), 0U) << "nothing held";
-	inventory.addItem("Wood", 5);
-	inventory.addItem("Axe", 3);
+	addItem(inventory, "Wood", 5);
+	addItem(inventory, "Axe", 3);
 	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, woodId), 5U);
 	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, axeId), 0U) << "his own tools are his equipment";
 	EXPECT_EQ(carriedToward(carrying(axeId, 2), inventory, registry, rootId, axeId), 2U);

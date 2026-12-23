@@ -14,6 +14,7 @@
 
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
+#include <ecs/Goods.h>
 #include <cedar/math/Types.h> // cedar::Vec2
 
 #include <glm/vec2.hpp>
@@ -100,7 +101,7 @@ namespace world_sim {
 
 		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
 		// PlacementSystem::dropPiles: the one loose-ground drop path (merge, then stack-capped piles).
-		std::function<void(const std::string& defName, world::WorldPoint at, uint32_t quantity)> dropLoose;
+		std::function<void(ecs::Goods goods, world::WorldPoint at)> dropLoose;
 		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
 		std::function<void(worldview::WallLook)> setWallLook;
 	};

@@ -16,6 +16,8 @@
 
 #include <cedar/utils/Log.h>
 
+#include <utility>
+
 namespace ecs {
 
 	float ActionSystem::nutritionOf(const std::string& food) {
@@ -52,7 +54,7 @@ namespace ecs {
 			return false;
 		}
 		const auto&	   registry = assets::AssetRegistry::Get();
-		const uint32_t removed = inventory.removeItem(*unit, row.count);
+		const uint32_t removed = spend(*world, inventory.removeItem(*unit, row.count));
 		action.context.consumedDefNameId = registry.getDefNameId(*unit);
 		const auto quality = [&](uint32_t definition) {
 			const assets::AssetDefinition* def = definition != 0 ? registry.getDefinitionById(definition) : nullptr;
@@ -71,8 +73,8 @@ namespace ecs {
 		const auto* def = registry.getDefinition(row.def);
 		const char* name = def != nullptr ? def->label.c_str() : row.def.c_str();
 		if (row.intoHands) {
-			giveItemToColonist(inventory, registry, row.def, 1, [&](const std::string& defName, uint32_t quantity) {
-				storeOrDrop(*world, defName, quantity, standing, m_onDropResource);
+			giveItemToColonist(inventory, registry, makeGoods(*world, row.def, 1), [&](Goods goods) {
+				storeOrDrop(*world, std::move(goods), standing, m_onDropResource);
 			});
 			LOG_INFO(Engine, "[Action] Spawned %s into the hands", name);
 			return true;
