@@ -682,7 +682,8 @@ namespace ecs {
 		  count(openWork),
 		  judged(openWork.work.size()) {}
 
-	WorkStallReason WorkStalls::of(RowHandle row) {
+	template <typename Judge>
+	WorkStallReason WorkStalls::firstOf(RowHandle row, Judge&& judge) const {
 		WorkStallReason	   reason;
 		bool			   forbidden = false;
 		const assets::WorkRow& branch = library.workRows[row.index];
@@ -691,7 +692,7 @@ namespace ecs {
 			if (under < row.index || under >= branch.branchEnd) {
 				continue;
 			}
-			const WorkStallReason& piece = judge(index);
+			const WorkStallReason piece = judge(index);
 			if (piece.stall == WorkStall::EveryoneBusy) {
 				return piece;
 			}
@@ -712,6 +713,24 @@ namespace ecs {
 		return reason;
 	}
 
+	WorkStallReason WorkStalls::of(RowHandle row) {
+		return firstOf(row, [this](std::size_t index) {
+			if (!judged[index].has_value()) {
+				judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
+			}
+			return *judged[index];
+		});
+	}
+
+	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
+		return firstOf(row, [&](std::size_t index) {
+			const std::vector<Colonist*>& allowedHere = allowedOn(count.work[index].row);
+			const auto					  him = colonists.find(colonist);
+			const bool may = him != colonists.end() && std::ranges::find(allowedHere, &him->second) != allowedHere.end();
+			return reasonFor(count.work[index], may ? std::vector{&him->second} : std::vector<Colonist*>{});
+		});
+	}
+
 	const std::vector<WorkStalls::Colonist*>& WorkStalls::allowedOn(RowHandle row) {
 		const auto				found = allowed.try_emplace(row.index);
 		std::vector<Colonist*>& allowedHere = found.first->second;
@@ -727,7 +746,9 @@ namespace ecs {
 					who.inventory = world.getComponent<Inventory>(colonist);
 					who.reach = world.getComponent<SourceReachMemo>(colonist);
 					who.foundNoWork = foundNoWork(world, colonist);
+					who.yetToLook = who.foundNoWork;
 					if (const auto* trace = world.getComponent<DecisionTrace>(colonist)) {
+						who.yetToLook = who.foundNoWork && trace->rowsOff != forbiddenWorkRows(world, colonist);
 						for (const EvaluatedOption& option : trace->options) {
 							++readCount.options;
 							if (option.chainGoalId != 0) {
@@ -743,16 +764,8 @@ namespace ecs {
 		return allowedHere;
 	}
 
-	const WorkStallReason& WorkStalls::judge(std::size_t index) {
-		if (!judged[index].has_value()) {
-			judged[index] = reasonFor(count.work[index]);
-		}
-		return *judged[index];
-	}
-
-	WorkStallReason WorkStalls::reasonFor(const OpenWork& work) {
-		const GoalTask*				  goal = GoalTaskRegistry::Get().getGoal(work.goalId);
-		const std::vector<Colonist*>& who = allowedOn(work.row);
+	WorkStallReason WorkStalls::reasonFor(const OpenWork& work, const std::vector<Colonist*>& who) {
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(work.goalId);
 		if (who.empty()) {
 			return {.stall = WorkStall::NobodyAllowed};
 		}
@@ -772,13 +785,14 @@ namespace ecs {
 		}
 		Sighting nearest;
 		for (Colonist* colonist : who) {
+			// One who could settles it, but for somebody out of work who has yet to look.
+			if (nearest.standing == Standing::Able && !colonist->yetToLook) {
+				continue;
+			}
 			Sighting sighting = sightingOf(*colonist, work, *goal);
 			// Of two who would need different tools, the same one is named every time.
 			if (sighting.standing > nearest.standing || (sighting.standing == nearest.standing && sighting.tool < nearest.tool)) {
 				nearest = std::move(sighting);
-			}
-			if (nearest.standing == Standing::Able) {
-				break;
 			}
 		}
 		if (nearest.standing == Standing::Unseen) {
@@ -799,6 +813,7 @@ namespace ecs {
 			case Standing::NoWay: return {.stall = WorkStall::Unreachable};
 			case Standing::NotReady: return {.stall = WorkStall::NotReady};
 			case Standing::NoRoom: return {.stall = WorkStall::NoRoom};
+			case Standing::YetToLook: return {.stall = WorkStall::YetToLook};
 			case Standing::Able: break;
 		}
 		return {.stall = WorkStall::EveryoneBusy};
@@ -890,8 +905,10 @@ namespace ecs {
 					 case OptionStatus::Available:
 					 case OptionStatus::Reserved: break;
 					 case OptionStatus::Regrowing: standing = Standing::NotReady; break;
-					 // Hands full of what he is at work on are busy, not full.
-					 case OptionStatus::NoRoom: standing = who.foundNoWork ? Standing::NoRoom : Standing::Able; break;
+					 // Hands full of what he is at work on are busy, not full. What he may carry in decides what room he needs.
+					 case OptionStatus::NoRoom:
+						 standing = who.yetToLook ? Standing::YetToLook : who.foundNoWork ? Standing::NoRoom : Standing::Able;
+						 break;
 					 // With no place named it only says that nothing was found, which is no word on the way there.
 					 case OptionStatus::NoSource:
 						 if (!option->targetPosition.has_value()) {
@@ -911,7 +928,7 @@ namespace ecs {
 			hear(work.rootGoalId);
 		}
 		// With work to do he was offered only what could outrank it. With none he was offered all he could get to.
-		return said.value_or(who.foundNoWork ? Standing::NoWay : Standing::Able);
+		return said.value_or(who.yetToLook ? Standing::YetToLook : who.foundNoWork ? Standing::NoWay : Standing::Able);
 	}
 
 } // namespace ecs

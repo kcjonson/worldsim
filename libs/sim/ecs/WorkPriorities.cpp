@@ -111,6 +111,18 @@ namespace ecs {
 		return {.setting = settingIn(found, row.index), .setHere = set != found->setRows.cend() && set->row == row};
 	}
 
+	std::vector<uint32_t> forbiddenWorkRows(const World& world, EntityID column) {
+		std::vector<uint32_t> forbidden;
+		if (const WorkPriorities* found = columnOf(world, column)) {
+			for (uint32_t row = 0; row < found->settings.size(); ++row) {
+				if (found->settings[row].forbidden) {
+					forbidden.push_back(row);
+				}
+			}
+		}
+		return forbidden;
+	}
+
 	bool branchIsMixed(const World& world, std::span<const assets::WorkRow> rows, EntityID column, RowHandle row) {
 		assert(row.index < rows.size());
 		const WorkPriorities*	  found = columnOf(world, column);

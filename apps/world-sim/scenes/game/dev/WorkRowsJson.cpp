@@ -23,6 +23,7 @@ namespace world_sim {
 			switch (stall) {
 				case ecs::WorkStall::None: break;
 				case ecs::WorkStall::NobodyAllowed: return "nobody_allowed";
+				case ecs::WorkStall::YetToLook: return "yet_to_look";
 				case ecs::WorkStall::Missing: return "missing";
 				case ecs::WorkStall::NotReady: return "not_ready";
 				case ecs::WorkStall::NoRoom: return "no_room";
