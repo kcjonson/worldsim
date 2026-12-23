@@ -40,7 +40,7 @@
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
-#include <ecs/figure/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -179,7 +179,7 @@ namespace worldview {
 		struct Person {
 			const assets::FigureDef* figure = nullptr;
 			std::optional<ecs::Body> body;
-			std::optional<ecs::Worn> worn;
+			std::optional<ecs::WornLooks> worn;
 			bool					 operator==(const Person&) const = default;
 		};
 		struct PersonHash {
@@ -296,8 +296,8 @@ namespace worldview {
 			uint64_t							   usedFrame = 0;
 		};
 
-		/// The look of `entity`, a figure of `def` with `body` in `worn`: the def's base body for no body, its first
-		/// outfit for no worn.
+		/// The look of `entity`, a figure of `def`, in what it has on: the def's base body for one with no Body, its first
+		/// outfit for one with no Inventory. `mine` keeps the look and the garments it was read from.
 		[[nodiscard]] const Look* lookOf(const ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, Held& mine);
 		/// Null, and remembered so, when the mesh cannot be built.
 		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);

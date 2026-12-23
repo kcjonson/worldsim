@@ -8,6 +8,7 @@
 #include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/UniqueItem.h>
@@ -48,6 +49,15 @@ namespace world_sim {
 		std::string json = "[";
 		for (const cedar::Color& color : ecs::garmentColors(world, garment)) {
 			json += (json.size() > 1 ? ",\"" : "\"") + assets::formatRgbHexColor(color) + "\"";
+		}
+		return json + "]";
+	}
+
+	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory) {
+		std::string json = "[";
+		for (const ecs::ItemStack& garment : inventory.worn) {
+			json += (json.size() > 1 ? ",{" : "{") + ("\"garment\":\"" + jsonEscape(garment.defName)) + "\",\"id\":" + idText(garment.uniqueItem) +
+					",\"colors\":" + garmentColorsJson(world, garment.uniqueItem) + "}";
 		}
 		return json + "]";
 	}

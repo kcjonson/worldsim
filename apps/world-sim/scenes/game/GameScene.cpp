@@ -101,7 +101,6 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
-#include <ecs/Wearing.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
@@ -2066,22 +2065,14 @@ namespace {
 			);
 		}
 
-		/// The arrivals as colonists in their starting clothes, in order. A colonist's looks are rolled from their entity
-		/// id and every garment takes an id too, so everybody is spawned before anybody is dressed.
 		std::vector<ecs::EntityID> spawnColonists(std::span<const world_sim::Arrival> arrivals) {
-			std::vector<ecs::EntityID> spawned;
-			std::vector<ecs::Worn>	   clothes(arrivals.size());
-			for (size_t i = 0; i < arrivals.size(); ++i) {
-				spawned.push_back(spawnColonist(arrivals[i].point, arrivals[i].name, clothes[i]));
-			}
-			for (size_t i = 0; i < arrivals.size(); ++i) {
-				ecs::dressIn(*ecsWorld, spawned[i], clothes[i]);
-			}
-			return spawned;
+			return world_sim::spawnDressed(*ecsWorld, arrivals, [this](const world_sim::Arrival& arrival, ecs::WornLooks& clothes) {
+				return spawnColonist(arrival.point, arrival.name, clothes);
+			});
 		}
 
 		/// A new colonist at the given position, undressed: what they start in is rolled into `clothes`.
-		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName, ecs::Worn& clothes) {
+		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName, ecs::WornLooks& clothes) {
 			auto entity = ecsWorld->createEntity();
 			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
 

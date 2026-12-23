@@ -58,6 +58,14 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	json = nlohmann::json::parse(world_sim::itemsStateJson(world, {}));
 	EXPECT_TRUE(json.at("items").at(2).at("places").empty());
 	EXPECT_EQ(json.at("faults").size(), 1U);
+	ecs::Goods another = ecs::makeGoods(world, "Coat", 1);
+	const std::string anothersId = std::to_string(another.uniqueItems().front());
+	ecs::Inventory	  wearer = ecs::Inventory::createForColonist();
+	EXPECT_EQ(world_sim::wornJson(world, wearer), "[]");
+	world.addComponent<ecs::GarmentColors>(another.uniqueItems().front(), ecs::GarmentColors{{{0.0F, 0.2F, 1.0F, 1.0F}}});
+	wearer.worn.push_back({.defName = "Coat", .quantity = 1, .uniqueItem = another.uniqueItems().front()});
+	EXPECT_EQ(world_sim::wornJson(world, wearer), R"([{"garment":"Coat","id":)" + anothersId + R"(,"colors":["#0033FF"]}])");
+	ecs::spend(world, std::move(another));
 	ecs::spend(world, std::move(coats));
 	assets::AssetRegistry::Get().clearDefinitions();
 }

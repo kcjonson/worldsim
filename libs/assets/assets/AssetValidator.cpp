@@ -531,18 +531,13 @@ namespace assets {
 					report.add(Severity::Warning, defName, "role", "Unknown role; the loader treats it as WorldObject", role);
 				}
 
-				if (assetType == "garment" &&
-					(!assetDef.child("item") || std::string(assetDef.child("category").text().as_string()) != "Clothing")) {
-					report.add(Severity::Error, defName, "item", "A garment is an item: it needs an <item> and the category Clothing", fileCtx);
-				}
-
 				if (const pugi::xml_node item = assetDef.child("item")) {
 					const uint32_t stackSize = item.child("stackSize").text().as_uint(1);
 					const bool	   isTool = std::string(assetDef.child("category").text().as_string()) == "Tool" ||
 										*assetDef.child("toolType").text().as_string() != '\0';
-					if (stackSize != 1 && (isTool || assetType == "garment")) {
+					if (stackSize != 1 && isTool) {
 						report.add(
-							Severity::Error, defName, "stackSize", "A tool or a garment stacks to 1, so that each has its own owner",
+							Severity::Error, defName, "stackSize", "A tool stacks to 1, so that each has its own owner",
 							fileCtx + ": " + std::to_string(stackSize)
 						);
 					}

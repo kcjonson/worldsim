@@ -4,7 +4,6 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
-#include <assets/figure/FigureGarments.h>
 #include <ecs/Goods.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
@@ -77,13 +76,8 @@ namespace world_sim {
 			return "they have " + numbered(garment) + " on";
 		}
 		ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonist);
-		const auto		clashing = std::ranges::count_if(inventory.worn, [&](const ecs::ItemStack& worn) {
-			 const auto* definition = assets::AssetRegistry::Get().getDefinition(worn.defName);
-			 return definition != nullptr && definition->garment != nullptr &&
-					assets::clashingPlace(*found.definition->garment, *definition->garment).has_value();
-		 });
 		const std::uint32_t room = inventory.freeSlots() + (found.holder == colonist ? 1U : 0U);
-		if (static_cast<std::uint32_t>(clashing) > room) {
+		if (ecs::wouldComeOff(inventory, found.definition->defName).size() > room) {
 			return "their pack has no room for what comes off";
 		}
 		for (ecs::Goods& off : ecs::putOn(world, colonist, lift(world, garment, found))) {

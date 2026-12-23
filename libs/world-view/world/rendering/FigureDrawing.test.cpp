@@ -20,11 +20,12 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Posture.h>
-#include <ecs/figure/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
@@ -366,13 +367,14 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
-	const ecs::Worn		coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
-	ecs::Worn			dyed = coat;
+	const ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	ecs::WornLooks		dyed = coat;
 	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
 	const ecs::EntityID first = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID other = add({9.0F, 0.0F});
-	const auto dressed = [&](ecs::EntityID colonist, const ecs::Worn& looks) {
+	const auto dressed = [&](ecs::EntityID colonist, const ecs::WornLooks& looks) {
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{});
 		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
 		ecs::dressIn(world, colonist, looks);
 	};
@@ -390,7 +392,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
 	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
 
-	for (const ecs::Worn::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
+	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
 		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1))) {
 			ecs::spend(world, std::move(off));
 		}

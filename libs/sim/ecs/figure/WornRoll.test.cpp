@@ -41,17 +41,17 @@ namespace ecs {
 			void TearDown() override { registry.clear(); }
 
 			/// The outfit of the figure whose garments `worn` are; empty for none.
-			[[nodiscard]] std::string outfitOf(const Worn& worn) const {
+			[[nodiscard]] std::string outfitOf(const WornLooks& worn) const {
 				for (const assets::OutfitDef& outfit : figure->outfits) {
-					if (std::ranges::is_permutation(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &Worn::Garment::defName)) {
+					if (std::ranges::is_permutation(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &WornLooks::Garment::defName)) {
 						return outfit.name;
 					}
 				}
 				return {};
 			}
 
-			[[nodiscard]] static const Worn::Garment* garmentOf(const Worn& worn, const std::string& name) {
-				const auto found = std::ranges::find(worn.garments, name, &Worn::Garment::defName);
+			[[nodiscard]] static const WornLooks::Garment* garmentOf(const WornLooks& worn, const std::string& name) {
+				const auto found = std::ranges::find(worn.garments, name, &WornLooks::Garment::defName);
 				return found != worn.garments.end() ? &*found : nullptr;
 			}
 
@@ -65,7 +65,7 @@ namespace ecs {
 	TEST_F(WornRollTest, OneSeedIsOneOutfitInOneSetOfColours) {
 		std::mt19937 first(7);
 		std::mt19937 again(7);
-		const Worn	 worn = rollWorn(*figure, registry, first);
+		const WornLooks	 worn = rollWorn(*figure, registry, first);
 		EXPECT_EQ(worn, rollWorn(*figure, registry, again));
 		EXPECT_FALSE(worn.garments.empty());
 		// One draw for the outfit and one a dye, whatever came up, so what is rolled after does not depend on it.
@@ -82,11 +82,11 @@ namespace ecs {
 		const cedar::Color			 travellersShirt = *assets::parseRgbHexColor("#B9B08F");
 		for (uint32_t seed = 0; seed < 2000; ++seed) {
 			std::mt19937	  rng(seed);
-			const Worn		  worn = rollWorn(*figure, registry, rng);
+			const WornLooks		  worn = rollWorn(*figure, registry, rng);
 			const std::string outfit = outfitOf(worn);
 			ASSERT_FALSE(outfit.empty()) << "seed " << seed;
 			++outfits[outfit];
-			const Worn::Garment* shirt = garmentOf(worn, "Shirt");
+			const WornLooks::Garment* shirt = garmentOf(worn, "Shirt");
 			ASSERT_NE(shirt, nullptr);
 			ASSERT_EQ(shirt->colors.size(), 2U);
 			if (outfit == "Traveller") {
@@ -106,7 +106,7 @@ namespace ecs {
 	}
 
 	TEST_F(WornRollTest, AnOutfitIsWornAsItsDefWritesIt) {
-		const Worn guard = wornOutfit(*figure->outfit("Guard"), registry);
+		const WornLooks guard = wornOutfit(*figure->outfit("Guard"), registry);
 		ASSERT_EQ(guard.garments.size(), 5U);
 		EXPECT_EQ(guard.garments[3].defName, "Breastplate");
 		EXPECT_EQ(guard.garments[0].colors[0].toVec4(), assets::parseRgbHexColor("#7B6A55")->toVec4()) << "the wear's override";
@@ -126,13 +126,13 @@ namespace ecs {
 		registry.clear();
 		registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
 
-		const Worn guard = wornOutfit(*figure->outfit("Guard"), registry);
+		const WornLooks guard = wornOutfit(*figure->outfit("Guard"), registry);
 		EXPECT_NEAR(garmentOf(guard, "Trousers")->colors[1].g, assets::parseRgbHexColor("#4A443C")->g / 2.0F, 1.0e-5F);
 		std::set<float> mains;
 		for (uint32_t seed = 0; seed < 32; ++seed) {
 			std::mt19937		 rng(seed);
-			const Worn			 worn = rollWorn(*figure, registry, rng);
-			const Worn::Garment* trousers = garmentOf(worn, "Trousers");
+			const WornLooks			 worn = rollWorn(*figure, registry, rng);
+			const WornLooks::Garment* trousers = garmentOf(worn, "Trousers");
 			ASSERT_NE(trousers, nullptr);
 			mains.insert(trousers->colors[0].b);
 			EXPECT_NEAR(trousers->colors[1].b, trousers->colors[0].b / 2.0F, 1.0e-5F);

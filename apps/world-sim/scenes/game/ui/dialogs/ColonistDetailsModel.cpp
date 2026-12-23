@@ -332,15 +332,15 @@ namespace world_sim {
 			person.defName = defName;
 		}
 		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
-		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsOnly(*inventory, wornItems))) {
+		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsExactly(*inventory, wornIds))) {
 			personChanged = true;
 			gearData.worn.clear();
 			gearData.back.reset();
 			person.worn.reset();
 			if (inventory != nullptr) {
-				wornItems = ecs::wornItems(*inventory);
+				wornIds = ecs::wornItems(*inventory);
 				person.worn = ecs::wornLooks(world, *inventory);
-				for (const ecs::Worn::Garment& garment : std::views::reverse(person.worn->garments)) {
+				for (const ecs::WornLooks::Garment& garment : std::views::reverse(person.worn->garments)) {
 					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
 					const bool					   onBack = def != nullptr && def->garment != nullptr &&
 										std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();

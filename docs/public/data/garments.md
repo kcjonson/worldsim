@@ -18,12 +18,12 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 
 ### category and item
 
-A garment is an item, one thing each, that a colonist can wear, carry in one hand or a pack, and keep in a container that takes clothing. So it needs these [asset definition](asset-definitions.md) elements as well, or it is a validation error:
+A garment is an item, one thing each, that a colonist can wear, carry in one hand or a pack, and keep in a container that takes clothing. So it needs these [asset definition](asset-definitions.md) elements as well, or it is a validation error and the garment is not loaded:
 
 - `<category>Clothing</category>`
-- `<item>` with `<stackSize>1</stackSize>` and its `<mass>` in kilograms
+- `<item>`, with a `<stackSize>` of 1, which is also what one left out is
 
-Give it `<capabilities><carryable quantity="1"/></capabilities>` too, so that colonists can pick it up. What a colonist wears doesn't count toward what they carry.
+A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms in its `<item>`, and `<capabilities><carryable quantity="1"/></capabilities>` so that colonists can pick it up; one without either is loaded, with a warning. What a colonist wears doesn't count toward what they carry.
 
 ### garment
 
@@ -339,6 +339,14 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.6</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="trousers" places="legs" layer="Clothes">
       <color name="main" value="#465068"/>
       <color name="trim" value="#2B2119"/>
@@ -357,11 +365,12 @@ The last piece is the belt: a narrow band in the trim colour, over the waistband
 
 ## Validation errors
 
-These go into the validation report, which the asset manager shows, as errors against the def, with the file it is in. The garment is not loaded. The last three are warnings, and the garment is loaded.
+These go into the validation report, which the asset manager shows, as errors against the def, with the file it is in. The garment is not loaded. The last six are warnings, and the garment is loaded. An error in any def stops the game at the loading screen, which shows its message.
 
 | Message | Cause |
 |---|---|
 | `a garment def (<assetType>garment</assetType>) has a <garment>` | A garment def with no `<garment>`. |
+| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` over 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
 | `<garment> needs a '%s'` | No `fits`, `kind`, or `places`, or no `layer` on a garment that needs one. |
@@ -428,3 +437,5 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
 | `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` or `legs` drawing. |
 | `legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it` | A skirt or a coat bottom with no cloth over the hips. |
+| `a garment has a <mass> in its <item>; with none it is 1 kg` | An `<item>` with no `<mass>`. |
+| `a garment has a <carryable> in its <capabilities>; with none nobody picks it up` | No `<carryable>`. |

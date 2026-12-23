@@ -13,7 +13,7 @@
 
 namespace ecs {
 
-	struct Worn {
+	struct WornLooks {
 		struct Garment {
 			std::string				  defName;
 			std::vector<cedar::Color> colors; ///< every colour of the garment def, in its order
@@ -28,7 +28,7 @@ namespace ecs {
 
 		std::vector<Garment> garments; ///< innermost first; none is the bare body
 
-		bool operator==(const Worn&) const = default;
+		bool operator==(const WornLooks&) const = default;
 	};
 
 } // namespace ecs

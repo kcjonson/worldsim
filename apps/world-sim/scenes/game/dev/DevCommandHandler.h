@@ -163,8 +163,10 @@ namespace world_sim {
 		DevRefusal devNeed(const DevCall& cmd);
 		/// Sets one attribute (its condition name, e.g. kindness or social_need) on one colonist, 0 to 20.
 		DevRefusal devAttribute(const DevCall& cmd);
-		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
+		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it, in place of
+		/// what they wore, which is gone. wear?colonist=&item=: puts on that one garment (wearGarmentItem).
 		DevRefusal devWear(const DevCall& cmd);
+		/// stow?item=&in=: puts one garment in a colonist's pack or a storage container (stowGarmentItem).
 		DevRefusal devStow(const DevCall& cmd);
 		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.
 		DevRefusal devMood(const DevCall& cmd);

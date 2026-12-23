@@ -204,11 +204,11 @@ There is no pointer from an item back to its place. That would be a second recor
 
 What a colonist has on is `Inventory::worn`: one stack a garment, innermost first, no two clashing. It isn't carried, so no count, slot, mass, or free hand includes it. It is a place like the others to `forEachPlacedStack`, the faults, and the destroy observer (`ItemPlace::Worn`).
 
-`Wearing.h` has the only two ways on and off. `putOn` keeps to the places and layers with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
+`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps to the places and layers with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
 
-The colours a garment was made in are a component of its own, `GarmentColors`, on the item. It is separate from `UniqueItem` so that it can go when the material decides the colour (WOR-1600 "A garment's material decides its colour"). A garment without one has its definition's colours. A garment never changes its look once it is made, so what draws a colonist compares the ids it has with the ids worn (`wearsOnly`), and reads names and colours only when they differ.
+The colours a garment was made in are a component of its own, `GarmentColors`, on the item. It is separate from `UniqueItem` so that it can go when the material decides the colour (WOR-1600 "A garment's material decides its colour"). A garment without one has its definition's colours. A garment never changes its look once it is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names and colours only when they differ.
 
-How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs can lay one down. Taking clothes off and making them both wait for that drawing.
+How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: making room to eat can set it on the ground, and a carry-in can take it to storage. Taking clothes off and making them both wait for that drawing.
 
 ### Asking by count, and asking for one
 

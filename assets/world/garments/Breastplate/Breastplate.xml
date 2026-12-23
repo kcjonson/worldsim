@@ -8,7 +8,7 @@
     <category>Clothing</category>
     <item>
       <stackSize>1</stackSize>
-      <mass>7.0</mass>
+      <mass>10.0</mass>
     </item>
     <capabilities>
       <carryable quantity="1"/>

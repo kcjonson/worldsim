@@ -8,9 +8,9 @@ Every garment a colonist wears is an item now, with an id, colours, and an owner
 
 ### Worn is a place
 
-What a colonist has on is `Inventory::worn`, one unique item a garment, innermost first. The item faults, the items view, and the end of a destroyed colonist's things all cover it. The `Worn` component is gone; the struct of that name is a plain value now, how a set of garments looks. Worn clothes don't count toward what somebody carries.
+What a colonist has on is `Inventory::worn`, one unique item a garment, innermost first. The item faults, the items view, and the end of a destroyed colonist's things all cover it. The `Worn` component is gone; how a set of garments looks is a plain value, `WornLooks`. Worn clothes don't count toward what somebody carries.
 
-`putOn` and `takeOff` (`libs/sim/ecs/Wearing.h`) are the only ways on and off. Both give back goods, so whoever calls them settles where a garment goes. Putting one on makes it the wearer's.
+`putOn` and `takeOff` (`libs/sim/ecs/Wearing.h`) are the only ways on and off, and `wouldComeOff` says what a garment clashes with before it goes on. Both give back goods, so whoever calls them settles where a garment goes. Putting one on makes it the wearer's.
 
 ### Colours
 
@@ -26,7 +26,7 @@ A figure's look is read again only when the ids it wears change. Before, every g
 
 ### Definitions
 
-The ten garments have a mass, one unit a stack, and the new category Clothing, which the Storage Box takes. A garment without them is a validation error.
+The ten garments have a mass, one unit a stack, and the new category Clothing, which the Storage Box takes. A garment that isn't a one-hand item of that category, stacking to 1, is a validation error and isn't loaded.
 
 ### Storage dialog
 
@@ -40,7 +40,7 @@ With ten garments more than it had, the dialog's item list scrolls. It keeps roo
 
 - `docs/technical/physical-stack-inventory.md` ("Worn")
 - `docs/public/data/garments.md`
-- `docs/testing/scenarios/45-garments-are-things.md`
+- `docs/testing/scenarios/46-garments-are-things.md`
 
 ## Next Steps
 

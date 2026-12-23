@@ -6,7 +6,7 @@
 // kept children.
 
 #include <ecs/components/Body.h>
-#include <ecs/figure/Worn.h>
+#include <ecs/figure/WornLooks.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/ProgressBar.h>
@@ -37,7 +37,7 @@ namespace world_sim {
 	struct GearPerson {
 		std::string				 defName;
 		std::optional<ecs::Body> body;
-		std::optional<ecs::Worn> worn;
+		std::optional<ecs::WornLooks> worn;
 
 		bool operator==(const GearPerson&) const = default;
 	};

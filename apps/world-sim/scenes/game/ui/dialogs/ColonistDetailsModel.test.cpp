@@ -130,7 +130,7 @@ namespace world_sim::test {
 
 		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
 		const cedar::Color blue{0.2F, 0.4F, 0.6F, 1.0F};
-		const ecs::Worn	   worn{{{.defName = "Shirt", .colors = {blue, blue}}, {.defName = "LongCoat", .colors = {blue, blue}}}};
+		const ecs::WornLooks	   worn{{{.defName = "Shirt", .colors = {blue, blue}}, {.defName = "LongCoat", .colors = {blue, blue}}}};
 		world.addComponent<ecs::Body>(colonist, body);
 		givenAnInventory();
 		ecs::dressIn(world, colonist, worn);
@@ -211,7 +211,7 @@ namespace world_sim::test {
 
 		const cedar::Color red{0.8F, 0.1F, 0.1F, 1.0F};
 		dressAgainIn({});
-		ecs::dressIn(world, colonist, ecs::Worn{{{.defName = "Shirt", .colors = {red, red}}}});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .colors = {red, red}}}});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		ASSERT_TRUE(model.gear().person.worn.has_value());
 		EXPECT_FLOAT_EQ(model.gear().person.worn->garments[0].colors[0].r, red.r);

@@ -2,6 +2,7 @@
 
 #include "UniqueItems.h"
 #include "World.h"
+#include "components/Colonist.h"
 #include "components/GarmentColors.h"
 #include "components/Inventory.h"
 #include "components/UniqueItem.h"
@@ -10,6 +11,7 @@
 #include <assets/figure/FigureGarments.h>
 
 #include <algorithm>
+#include <cassert>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -23,18 +25,32 @@ namespace ecs {
 		}
 	} // namespace
 
+	std::vector<EntityID> wouldComeOff(const Inventory& inventory, const std::string& defName) {
+		std::vector<EntityID>	  off;
+		const assets::GarmentDef* garment = garmentDefOf(defName);
+		for (const ItemStack& worn : inventory.worn) {
+			const assets::GarmentDef* other = garmentDefOf(worn.defName);
+			if (garment != nullptr && other != nullptr && assets::clashingPlace(*garment, *other).has_value()) {
+				off.push_back(worn.uniqueItem);
+			}
+		}
+		return off;
+	}
+
 	std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment) {
 		std::vector<Goods> off;
 		auto*			   inventory = world.getComponent<Inventory>(colonist);
-		if (inventory == nullptr || garment.uniqueItems().size() != 1 || garmentDefOf(garment.defName()) == nullptr) {
+		if (inventory == nullptr || !world.hasComponent<Colonist>(colonist) || garment.uniqueItems().size() != 1 || garmentDefOf(garment.defName()) == nullptr) {
 			off.push_back(std::move(garment));
 			return off;
 		}
 		setOwner(world, garment.uniqueItems().front(), colonist);
-		for (ItemStack& clashing :
-			 assets::putOn(inventory->worn, stackFrom(garment, 1), [](const ItemStack& worn) { return garmentDefOf(worn.defName); })) {
-			off.push_back(liftFrom(clashing, 1));
+		for (const EntityID clashing : wouldComeOff(*inventory, garment.defName())) {
+			off.push_back(takeOff(world, colonist, clashing));
 		}
+		[[maybe_unused]] const std::vector<ItemStack> left =
+			assets::putOn(inventory->worn, stackFrom(garment, 1), [](const ItemStack& worn) { return garmentDefOf(worn.defName); });
+		assert(left.empty() && "what clashes is off");
 		return off;
 	}
 
@@ -52,8 +68,8 @@ namespace ecs {
 		return off;
 	}
 
-	void dressIn(World& world, EntityID colonist, const Worn& looks) {
-		for (const Worn::Garment& look : looks.garments) {
+	void dressIn(World& world, EntityID colonist, const WornLooks& looks) {
+		for (const WornLooks::Garment& look : looks.garments) {
 			Goods garment = makeGoods(world, look.defName, 1);
 			for (const EntityID item : garment.uniqueItems()) {
 				world.addComponent<GarmentColors>(item, GarmentColors{look.colors});
@@ -77,8 +93,8 @@ namespace ecs {
 		return colors;
 	}
 
-	Worn wornLooks(const World& world, const Inventory& inventory) {
-		Worn looks;
+	WornLooks wornLooks(const World& world, const Inventory& inventory) {
+		WornLooks looks;
 		looks.garments.reserve(inventory.worn.size());
 		for (const ItemStack& garment : inventory.worn) {
 			looks.garments.push_back({.defName = garment.defName, .colors = garmentColors(world, garment.uniqueItem)});
@@ -93,7 +109,7 @@ namespace ecs {
 		return garments;
 	}
 
-	bool wearsOnly(const Inventory& inventory, std::span<const EntityID> garments) {
+	bool wearsExactly(const Inventory& inventory, std::span<const EntityID> garments) {
 		return std::ranges::equal(inventory.worn, garments, {}, &ItemStack::uniqueItem);
 	}
 

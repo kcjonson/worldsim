@@ -190,13 +190,17 @@ namespace assets {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
 	}
 
+	/// What every garment's def has beside its <garment>.
+	inline constexpr const char* kGarmentItem = "<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>"
+												"<capabilities><carryable quantity=\"1\"/></capabilities>";
+
 	/// Writes a garment's def and drawings to a folder of its name under `root`; the def's path.
 	inline std::filesystem::path writeTestGarment(const std::filesystem::path& root, const TestGarment& garment) {
 		const std::filesystem::path folder = root / garment.name;
 		std::filesystem::create_directories(folder);
 		const std::filesystem::path file = folder / (garment.name + ".xml");
 		std::ofstream(file) << "<AssetDefinitions><AssetDef><defName>" << garment.name << "</defName><assetType>garment</assetType>"
-							<< "<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>" << garment.garment << "</AssetDef></AssetDefinitions>";
+							<< kGarmentItem << garment.garment << "</AssetDef></AssetDefinitions>";
 		for (const TestDrawing& drawing : garment.drawings) {
 			std::filesystem::create_directories((folder / drawing.file).parent_path());
 			std::ofstream(folder / drawing.file) << drawingText(drawing);

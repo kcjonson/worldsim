@@ -163,7 +163,7 @@ namespace worldview {
 			mix(std::hash<std::string>{}(body.hairStyle));
 		}
 		if (person.worn.has_value()) {
-			for (const ecs::Worn::Garment& garment : person.worn->garments) {
+			for (const ecs::WornLooks::Garment& garment : person.worn->garments) {
 				mix(std::hash<std::string>{}(garment.defName));
 				for (const cedar::Color& color : garment.colors) {
 					mix(std::hash<float>{}(color.r + 2.0F * color.g + 4.0F * color.b));
@@ -211,7 +211,7 @@ namespace worldview {
 		if (mine.look != nullptr) {
 			const Person& who = *mine.look->who;
 			const bool	  sameBody = who.body.has_value() ? body != nullptr && *who.body == *body : body == nullptr;
-			const bool	  sameWorn = who.worn.has_value() ? inventory != nullptr && ecs::wearsOnly(*inventory, mine.worn) : inventory == nullptr;
+			const bool	  sameWorn = who.worn.has_value() ? inventory != nullptr && ecs::wearsExactly(*inventory, mine.worn) : inventory == nullptr;
 			if (who.figure == def.figure.get() && sameBody && sameWorn) {
 				mine.look->usedFrame = frameIndex;
 				return mine.look;
@@ -221,7 +221,7 @@ namespace worldview {
 		Person person{
 			.figure = def.figure.get(),
 			.body = body != nullptr ? std::optional<ecs::Body>(*body) : std::nullopt,
-			.worn = inventory != nullptr ? std::optional<ecs::Worn>(ecs::wornLooks(world, *inventory)) : std::nullopt,
+			.worn = inventory != nullptr ? std::optional<ecs::WornLooks>(ecs::wornLooks(world, *inventory)) : std::nullopt,
 		};
 		if (const auto found = looks.find(person); found != looks.end()) {
 			found->second.usedFrame = frameIndex;

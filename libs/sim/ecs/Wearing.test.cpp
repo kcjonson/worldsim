@@ -65,6 +65,8 @@ namespace ecs::test {
 		EXPECT_EQ(wornItems(of(ada)), (std::vector<EntityID>{shirt, trousers, coat})) << "innermost first";
 		EXPECT_EQ(ownerOf(world, coat), ada) << "theirs once it is on";
 
+		EXPECT_EQ(wouldComeOff(of(ada), "PaddedJacket"), std::vector<EntityID>{coat});
+		EXPECT_TRUE(wouldComeOff(of(ada), "Boots").empty());
 		Goods			   jacket = makeGoods(world, "PaddedJacket", 1);
 		const EntityID	   jacketItem = jacket.uniqueItems().front();
 		std::vector<Goods> off = putOn(world, ada, std::move(jacket));
@@ -81,7 +83,7 @@ namespace ecs::test {
 	TEST_F(WearingTest, AGarmentKeepsItsIdAndColoursWhereverItGoes) {
 		const cedar::Color main = *assets::parseRgbHexColor("#224466");
 		const cedar::Color trim = *assets::parseRgbHexColor("#112233");
-		const Worn		   looks{{{.defName = "Shirt", .colors = {main, trim}}, {.defName = "Boots", .colors = {main}}}};
+		const WornLooks		   looks{{{.defName = "Shirt", .colors = {main, trim}}, {.defName = "Boots", .colors = {main}}}};
 		dressIn(world, ada, looks);
 		EXPECT_EQ(wornLooks(world, of(ada)), looks);
 		const EntityID shirt = wornItems(of(ada)).front();
@@ -89,7 +91,7 @@ namespace ecs::test {
 		const auto	   sameShirt = [&](const std::vector<ItemStack>& stacks) {
 			ASSERT_EQ(stacks.size(), 1U);
 			EXPECT_EQ(stacks[0].uniqueItem, shirt);
-			EXPECT_EQ((Worn{{{.defName = stacks[0].defName, .colors = garmentColors(world, stacks[0].uniqueItem)}}}), (Worn{{looks.garments[0]}}));
+			EXPECT_EQ((WornLooks{{{.defName = stacks[0].defName, .colors = garmentColors(world, stacks[0].uniqueItem)}}}), (WornLooks{{looks.garments[0]}}));
 			expectNoFaults();
 		};
 
@@ -106,6 +108,25 @@ namespace ecs::test {
 		EXPECT_TRUE(putOn(world, bob, of(box).takeFromSlot(0, 1)).empty());
 		sameShirt(of(bob).worn);
 		EXPECT_EQ(ownerOf(world, shirt), bob);
+	}
+
+	// Each shipped garment is one thing with an owner, which one hand or a pack holds and a storage container takes.
+	TEST_F(WearingTest, EveryShippedGarmentIsAOneHandItemOfItsOwn) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		std::size_t					 garments = 0;
+		for (const std::string& defName : registry.getDefinitionNames()) {
+			const assets::AssetDefinition& definition = *registry.getDefinition(defName);
+			ASSERT_NE(definition.garment, nullptr) << defName;
+			++garments;
+			EXPECT_TRUE(definition.isUniqueItem()) << defName;
+			EXPECT_EQ(definition.category, assets::ItemCategory::Clothing) << defName;
+			EXPECT_EQ(definition.handsRequired, 1) << defName;
+			EXPECT_TRUE(definition.capabilities.carryable.has_value()) << defName;
+			const EntityID item = puttingOn(colonistNamed(defName), defName);
+			EXPECT_NE(item, kInvalidEntity) << defName;
+		}
+		EXPECT_EQ(garments, 10U);
+		expectNoFaults();
 	}
 
 	TEST_F(WearingTest, WhatIsWornIsNotCarried) {
@@ -128,6 +149,22 @@ namespace ecs::test {
 		ASSERT_EQ(uniqueItemFaults(world).size(), 1U) << "worn and in the pack";
 		of(ada).items.clear();
 		expectNoFaults();
+
+		Goods other = makeGoods(world, "Shirt", 1);
+		of(ada).worn.push_back({.defName = "Shirt", .quantity = 1, .uniqueItem = other.uniqueItems().front()});
+		EXPECT_EQ(uniqueItemFaults(world, other.uniqueItems()).size(), 2U) << "two shirts on, one of them on its way as well";
+		of(ada).worn.pop_back();
+		spend(world, std::move(other));
+		expectNoFaults();
+		assets::AssetDefinition axe;
+		axe.defName = "Axe";
+		axe.itemProperties = assets::ItemProperties{.stackSize = 1};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		EXPECT_TRUE(of(ada).addItem(makeGoods(world, "Axe", 1)).empty());
+		of(ada).worn.push_back(of(ada).items.back());
+		of(ada).items.clear();
+		EXPECT_EQ(uniqueItemFaults(world), std::vector<std::string>{"Axe is worn by " + std::to_string(ada) + " and is no garment"});
+
 		world.destroyEntity(ada);
 		EXPECT_FALSE(world.isAlive(shirt));
 		expectNoFaults();
@@ -146,6 +183,14 @@ namespace ecs::test {
 		EXPECT_EQ(ownerOf(world, item), kInvalidEntity);
 		spend(world, std::move(back[0]));
 
+		const EntityID box = world.createEntity();
+		world.addComponent<Inventory>(box, Inventory::createForStorage());
+		back = putOn(world, box, makeGoods(world, "Shirt", 1));
+		ASSERT_EQ(back.size(), 1U) << "a storage container wears nothing";
+		EXPECT_EQ(ownerOf(world, back[0].uniqueItems().front()), kInvalidEntity);
+		EXPECT_TRUE(of(box).worn.empty());
+		spend(world, std::move(back[0]));
+
 		const EntityID shirt = puttingOn(ada, "Shirt");
 		spend(world, takeOff(world, ada, shirt));
 		EXPECT_TRUE(takeOff(world, ada, shirt).empty());
@@ -153,15 +198,15 @@ namespace ecs::test {
 	}
 
 	// What a figure and the Gear tab keep is remade only when this is false.
-	TEST_F(WearingTest, WearsOnlyTellsEveryChange) {
+	TEST_F(WearingTest, WearsExactlyTellsEveryChange) {
 		std::vector<EntityID> kept = wornItems(of(ada));
-		EXPECT_TRUE(wearsOnly(of(ada), kept));
+		EXPECT_TRUE(wearsExactly(of(ada), kept));
 		const EntityID shirt = puttingOn(ada, "Shirt");
-		EXPECT_FALSE(wearsOnly(of(ada), kept));
+		EXPECT_FALSE(wearsExactly(of(ada), kept));
 		kept = wornItems(of(ada));
-		EXPECT_TRUE(wearsOnly(of(ada), kept));
+		EXPECT_TRUE(wearsExactly(of(ada), kept));
 		std::vector<Goods> off = putOn(world, ada, makeGoods(world, "Shirt", 1));
-		EXPECT_FALSE(wearsOnly(of(ada), kept)) << "another shirt";
+		EXPECT_FALSE(wearsExactly(of(ada), kept)) << "another shirt";
 		EXPECT_EQ(off[0].uniqueItems().front(), shirt);
 		spend(world, std::move(off[0]));
 	}

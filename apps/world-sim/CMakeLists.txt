@@ -61,6 +61,7 @@ add_library(world-sim-game STATIC
     # Game scene UI - main container
     scenes/game/ui/GameUI.cpp
     # Game scene - world subsystems
+    scenes/game/world/Arrival.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
     scenes/game/world/mood/EpisodeMarkers.cpp
@@ -209,6 +210,7 @@ if(BUILD_TESTING)
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
+        scenes/game/world/Arrival.test.cpp
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp

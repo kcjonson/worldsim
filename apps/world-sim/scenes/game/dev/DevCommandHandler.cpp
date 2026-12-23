@@ -58,7 +58,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
-#include <ecs/figure/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/figure/BodyRoll.h>
@@ -2518,13 +2518,7 @@ namespace world_sim {
 				out << "}";
 			}
 			if (const auto* inventory = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
-				out << ",\"worn\":[";
-				for (const ecs::ItemStack& garment : inventory->worn) {
-					out << (&garment != inventory->worn.data() ? "," : "") << "{\"garment\":\"" << jsonEscape(garment.defName)
-						<< "\",\"id\":" << static_cast<unsigned long long>(garment.uniqueItem)
-						<< ",\"colors\":" << garmentColorsJson(*m_ctx.world, garment.uniqueItem) << "}";
-				}
-				out << "]";
+				out << ",\"worn\":" << wornJson(*m_ctx.world, *inventory);
 			}
 			// The stance PostureSystem settled for him at the last tick.
 			if (const auto* posture = m_ctx.world->getComponent<ecs::Posture>(entity)) {
