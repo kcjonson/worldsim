@@ -277,14 +277,15 @@ namespace world_sim {
 
 	namespace {
 
+		// Each button as "role: label".
 		std::vector<std::string> buttonsOf(const PanelContent& content) {
-			std::vector<std::string> labels;
+			std::vector<std::string> buttons;
 			for (const InfoSlot& slot : content.slots) {
 				if (const auto* button = std::get_if<ActionButtonSlot>(&slot); button != nullptr) {
-					labels.push_back(button->label);
+					buttons.push_back(button->role + ": " + button->label);
 				}
 			}
-			return labels;
+			return buttons;
 		}
 
 	} // namespace
@@ -376,24 +377,24 @@ namespace world_sim {
 		ASSERT_TRUE(topology.setSegmentEntity(wall.id, entity));
 
 		PanelContent panel = adaptWallSegment(world, topology, {wall.id});
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Cancel"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_segment: Cancel"});
 		EXPECT_EQ(textOf(panel, "Hit points"), "(none)") << "a blueprint has no hit points to read";
 
 		auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
 		blueprint->phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
 		blueprint->required = {{"Wood", 4}};
 		blueprint->delivered = {{"Wood", 4}};
-		EXPECT_EQ(buttonsOf(adaptWallSegment(world, topology, {wall.id})), std::vector<std::string>{"Cancel"})
+		EXPECT_EQ(buttonsOf(adaptWallSegment(world, topology, {wall.id})), std::vector<std::string>{"demolish_segment: Cancel"})
 			<< "delivered materials with no work done still cancel";
 
 		startWork(entity);
-		EXPECT_EQ(buttonsOf(adaptWallSegment(world, topology, {wall.id})), std::vector<std::string>{"Demolish segment"})
+		EXPECT_EQ(buttonsOf(adaptWallSegment(world, topology, {wall.id})), std::vector<std::string>{"demolish_segment: Demolish segment"})
 			<< "work done is torn down, not cancelled";
 
 		build(entity);
 		ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
 		panel = adaptWallSegment(world, topology, {wall.id});
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish segment"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_segment: Demolish segment"});
 		EXPECT_EQ(textOf(panel, "Hit points"), "320/320");
 		EXPECT_EQ(textOf(panel, "Insulation"), "0.4");
 		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
@@ -452,16 +453,16 @@ namespace world_sim {
 
 		PanelContent panel = adaptOpening(world, topology, {door});
 		EXPECT_EQ(textOf(panel, "Wall"), "Wood, Standard (0.20 m)");
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Cancel"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_opening: Cancel"});
 		EXPECT_EQ(textOf(panel, "Flammability"), "(none)");
 
 		startWork(entity);
-		EXPECT_EQ(buttonsOf(adaptOpening(world, topology, {door})), std::vector<std::string>{"Demolish"}) << "a worked blueprint";
+		EXPECT_EQ(buttonsOf(adaptOpening(world, topology, {door})), std::vector<std::string>{"demolish_opening: Demolish"}) << "a worked blueprint";
 
 		build(entity);
 		ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
 		panel = adaptOpening(world, topology, {door});
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_opening: Demolish"});
 		EXPECT_EQ(textOf(panel, "Hit points"), "160/160");
 		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
 	}
@@ -470,22 +471,22 @@ namespace world_sim {
 	// Demolish foundation while clear and Demolish building while walls stand, with its own hit points, beauty, and walls.
 	TEST_F(StructurePanelTest, TheFoundationPanelReadsCancelOnABlueprintAndItsBuildingOnceBuilt) {
 		const FoundationActions actions{.onDemolish = [] {}, .onDemolishBuilding = [] {}};
-		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"Cancel"});
+		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"demolish_foundation: Cancel"});
 		startWork(foundationEntity);
-		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"Demolish foundation"})
+		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"demolish_foundation: Demolish foundation"})
 			<< "a worked blueprint";
 		world.getComponent<ecs::StructureBlueprint>(foundationEntity)->workDone = 0.0F;
 
 		const std::vector<construction::SegmentId> walls = wallLoop({{1000, 1000}, {5000, 1000}, {5000, 5000}, {1000, 5000}}, foundation);
 		ASSERT_TRUE(topology.setSegmentEntity(walls.front(), structureEntity(ecs::StructureBlueprint{}, kWallHitPoints)));
-		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"Cancel"})
+		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions, {})), std::vector<std::string>{"demolish_building: Cancel"})
 			<< "the cascade on a blueprint cancels it and its wall blueprints";
 
 		build(foundationEntity);
 		ASSERT_TRUE(topology.setState(foundation, construction::FoundationState::Built));
 		ASSERT_NE(topology.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		PanelContent panel = adaptFoundation(world, topology, {foundation}, actions, {});
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish building"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_building: Demolish building"});
 		EXPECT_EQ(textOf(panel, "Hit points"), "640/640");
 		EXPECT_EQ(textOf(panel, "Beauty"), "1 per m\xC2\xB2");
 		EXPECT_EQ(textOf(panel, "Walls"), "4 walls, 1 door");
@@ -495,7 +496,7 @@ namespace world_sim {
 			ASSERT_TRUE(topology.removeSegment(wall));
 		}
 		panel = adaptFoundation(world, topology, {foundation}, actions, {});
-		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish foundation"});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"demolish_foundation: Demolish foundation"});
 		EXPECT_EQ(textOf(panel, "Walls"), "none");
 	}
 
@@ -591,10 +592,14 @@ namespace world_sim {
 		ASSERT_TRUE(removal.ok());
 		EntityInfoModel model;
 		EXPECT_EQ(
-			model.refresh(FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {}, &topology),
+			model.refresh(
+				FloorRemovalSelection{removal.id}, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), {.onCancelRemoval = [] {}},
+				&topology
+			),
 			EntityInfoModel::UpdateType::Show
 		);
 		EXPECT_EQ(model.content().title, "Wood Floor Removal");
+		EXPECT_EQ(buttonsOf(model.content()), std::vector<std::string>{"cancel_removal: Cancel"});
 	}
 
 
@@ -612,6 +617,7 @@ namespace world_sim {
 		);
 		ASSERT_EQ(buttons(content), 1);
 		const auto& button = std::get<ActionButtonSlot>(content.slots.back());
+		EXPECT_EQ(button.role, "mark");
 		EXPECT_EQ(button.label, "Chop");
 		button.onClick();
 		EXPECT_TRUE(pressed);
