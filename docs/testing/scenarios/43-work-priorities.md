@@ -1,9 +1,9 @@
 # Scenario 43: Work priorities
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): every step, by dev verbs and `/api/state`
+**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 10, by dev verbs and `/api/state`; 2026-12-23: 11 to 15, but for `under_control` in 13, which was added after that run
 
-The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will.
+The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will, and `what=work-rows` reads what the table's row headings will say.
 
 ---
 
@@ -21,3 +21,11 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. `/api/dev/kill` Cid. `/api/dev/spawn?def=Workbench&at=-46,-28`, `/api/dev/craft?recipe=Chair&n=5&at=-46,-28`, `row=hauling&set=inherit`, `row=crafting&set=on`, `row=stock&set=forbid`, `row=fell_trees&set=on`, and mark one tree near the box (`/api/dev/mark?kind=chop&at=x,y`). Teleport Bob beside that tree and let time run: he chops it. Set `supply` to 1 and `fell_trees` to 9 first and teleport him there again: he leaves the tree and goes to work on the chairs. (A teleport ends what he was doing; he chooses as he lands, so set the rows before it.)
 9. `row=stock&set=inherit`, then `/api/dev/package?def=StorageBox&at=-20,-24&target=-12,-22`. Forbid `construction` while he carries the crate: he still sets it up.
 10. `set=0`, `row=nothing`, and `colonist=999` each answer 400 and change nothing.
+
+What each row has open, on a fresh launch. Stop the time to read `what=work-rows`, and let it run between.
+
+11. Two more colonists (`/api/dev/colonist?at=-20,-28&name=Ann`, `at=-13,-27&name=Cid`), a StorageBox at -16,-28 with `item=Wood&min=20&max=40`, 20 loose Wood at -24,-34, a Workbench at -46,-28 with `/api/dev/craft?recipe=Chair&n=3&at=-46,-28`, and `hauling` and `gathering` forbidden for Cid. Run fifteen game minutes: `supply_workbench`, `stock_materials`, and `woodworking` each have one open, `hauling` is their sum of two, and its `allowed` is 2.
+12. As they work, `hoursDone` grows in the row of the one working and every row above it, and his `lastDone` has it. Once the Wood is gone and two more hours have passed with nobody holding an axe, `fell_trees` is stalled `missing` an `Axe`, and `woodworking` `missing` `Wood`.
+13. Everyone with nothing to do wanders: his card says "Wandering", his `idle` is false, and `noWork` says why. Select Bob and click Draft: his card says "Idle", his `idle` is true, and `noWork` is `under_control`. Click Draft again.
+14. `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=<Bob's spot>`: he goes to fell a tree, and `fell_trees` is no longer stalled.
+15. `colonist=everyone&row=fell_trees&set=forbid`, then `/api/dev/mark?kind=chop&box=-150,-150;150,150`: `fell_trees` has as many open as `what=marks` has `ready`, with none allowed. Two hours on it is stalled `nobody_allowed`.
