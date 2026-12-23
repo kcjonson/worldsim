@@ -26,6 +26,7 @@ This folder contains all design documents related to colonist behavior and mecha
 |----------|-------------|
 | [Attributes](./attributes.md) | Static personality traits, backstory |
 | [Skills](./skills.md) | Skill progression, learning methods, knowledge transfer |
+| [Heads](./heads.md) | Head shapes: jaws, chins, and face length, and how colonists get them |
 
 ### Work & Interaction
 

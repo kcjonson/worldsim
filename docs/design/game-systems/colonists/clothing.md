@@ -205,7 +205,7 @@ Every garment draws on the same slots, and a garment can't add its own. It uses 
 
 | Slot | Covers | Sides |
 |---|---|---|
-| `head` | the head | front, back |
+| `head` | the whole head: crown, brow, ears, jaw, and chin | front, back |
 | `body` | the collar down to the crotch, without the arms | front, back |
 | `left-arm`, `right-arm` | shoulder to wrist, across the elbow | front, back |
 | `left-hand`, `right-hand` | the hand | front, back |
@@ -223,7 +223,7 @@ A slot isn't a place. Places say what a garment clashes with, and slots say wher
 
 ### Drawing on a slot
 
-- Each side of each slot has a **template**, an SVG of fixed size with the waist, hip, elbow, knee, and shoulder marked. A point on the template is always the same point on the body, whatever the body's size.
+- Each side of each slot has a **template**, an SVG of fixed size with the waist, hip, elbow, knee, and shoulder marked, and on the head the brow, ears, jaw, and chin. A point on the template is always the same point on the body, whatever the body's size.
 - **Where there's drawing there's cloth.** Where there's none, whatever is underneath shows. Necklines, sleeve lengths, hems, open fronts, and holes all come from the outline that was drawn.
 - Front and back meet at the side seam, and over the top of the shoulders. There's no side view to draw.
 - The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams *(draft)*.
@@ -265,13 +265,32 @@ The XML holds what a drawing can't say: the name, places, layer, kind, material,
 
 **Colours.** A shape in the drawing can be tagged with one of the garment's named colours. A shape tagged main takes the colour of the cloth it was made from, and anything untagged stays exactly as drawn *(draft)*.
 
+### Helmets and hats
+
+A helmet is drawn like any other garment, on `head-front.svg` and `head-back.svg`. The gap left in the front is the face opening, and a nose bar or a cheek piece is part of the drawing. The face itself is always drawn under it, so a visor or a mask covers a face by being drawn there.
+
+**It fits every head.** Heads differ in length, jaw, and chin ([Heads](./heads.md)), and the drawing follows the marks on the template, so one helmet fits all of them. A metal helmet therefore bends a little to a square or a full jaw. That's accepted: the other choice is gaps, or a jaw poking through.
+
+**Hair is hidden where it's covered,** and nothing in the XML says so:
+
+- Hair on the head shows only where there's no drawing over it.
+- Hair that stands off the head, a bun or a crest, goes when the place it grows from is covered.
+- Hair that hangs below the drawing still shows, so long hair comes out under a helmet.
+- A headband leaves the crown bare, so a bun stays.
+- Ears follow the same rule.
+
+A cap and a helmet are on different layers, and both are drawn on `head`. The helmet stands outside the cap, and the cap shows only where the helmet has a gap.
+
+On the ground a helmet is its front view with the dark inside of its back showing through the face opening.
+
+Horns, a plume, and a crest stick out of the head, so they're measured shapes added to the drawing. A wide brim comes from a Lua script *(draft)*.
+
 ### What isn't drawn on slots
 
 - **Solid things**, like a backpack or a breastplate's shoulder plates, are built from measurements in the XML, as every garment is today. One garment can mix the two: a breastplate's chest drawn, its shoulders measured *(draft)*.
 - **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame.
-- **The Helmet** stays measured for now. Anything on `head` also has to say which hair it hides, and that rule isn't designed *(draft)*.
 
-The other garments the game ships are redrawn on slots, and the measured way of making cloth goes when they are *(draft)*:
+The garments the game ships are redrawn on slots, all but the Backpack, and the measured way of making cloth goes when they are *(draft)*:
 
 | Garment | Slots |
 |---|---|
@@ -280,6 +299,8 @@ The other garments the game ships are redrawn on slots, and the measured way of 
 | Long Coat | `body`, both arms, `legs` |
 | Shoes | both feet |
 | Boots | both feet, both legs |
+| Helmet | `head` |
+| Breastplate | `body` and both legs, its shoulder plates measured |
 
 ### What the engine needs first
 
@@ -290,20 +311,23 @@ The game can't draw clothes this way yet. From a review of the code on 2026-12-2
 3. **Dress each side separately.** Both arms always get the same sleeve today.
 4. **Draw the far side of hanging cloth behind the legs.** It's always painted over them today, so tails would cover the legs from the front.
 5. **Allow more than one hanging garment.** A dress under a long coat is an error today.
+6. **Cover the head by what's drawn.** A helmet today is a colour painted above a fixed line round the head, with the hair hidden above that line. The drawing replaces the line.
 
 Drawings cost triangles. A dressed figure is budgeted about 1,540 at the default zoom and uses nearly all of them, so fine detail is tagged to show only close up, and each garment gets a limit once the proofs give a number.
 
 ### Proofs before anything is built on this
 
-None of this has been tried on a moving body. Each gets a picture proof first:
+None of this has been tried on a moving body. Each gets a picture proof first, judged from the game's steep camera before the front view, and set beside the colonists as they look today. The look from above is already right, so a proof that's worse there fails, however good it is from the front.
+
 
 1. An open tuxedo jacket with tails over a shirt, standing and walking, at eight headings
 2. The same, sitting and asleep
 3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam
 4. A dress under a long coat, mid-stride
 5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts
-6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet. The helmet is the odd one, since today it's a covering drawn on a head and has no shape without one
+6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet
 7. From Lua: a cape and a wide-brimmed hat
+8. The Helmet and a headband, over a bun and over long hair, on a pointed, a square, and a full head, at eight headings
 
 If a proof fails, this section changes before the work goes on.
 
@@ -334,13 +358,13 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 ## Open
 
 - The entry picker's design.
-- Which hair a drawing on `head` hides.
 - Where a cape goes: over a coat, or on the back in place of a pack. Decide with its proof.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
 
 ## Related documents
 
 - [Ownership](./ownership.md): whose garment it is, and where it goes when it comes off
+- [Heads](./heads.md): the head shapes a helmet has to fit
 - [Equipment](./equipment.md): hands, belt, and pack
 - [Schedules](./schedules.md): named schedules that colonists follow, the model for outfits
 - [Work priorities](./work-priorities.md): the tree of work that activity conditions name
@@ -373,6 +397,8 @@ Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the 
 Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension." And: "the shirt shouldn't be on a body in the asset manager". And: it "primarily is a tool to browse whats on disk, and maybe edit in the future."
 
 Kevin, 2026-12-22, on drawing garments: "think as a creator. I want to make a fancy shirt, a tuxedo. I'm an asset artist, I draw my shirt. I now have an SVG. how do I add it?" One drawing wrapped all the way round was turned down: "the front and back of a tux are very different". So was a part for tails: "thats a non standard attribute. we need fixed slots to draw on". On the slots: "no skirt. left leg, right leg, or legs (both) and could be all three or just one", and "we need one sleeved shirts for sure".
+
+Kevin, 2026-12-22, on helmets: agreed, from a sketch of one helmet on six heads, that helmets are drawn on the head slot and fit every head shape, and that what's covered decides what hair shows.
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
