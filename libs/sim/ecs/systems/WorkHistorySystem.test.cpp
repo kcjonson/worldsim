@@ -413,7 +413,7 @@ namespace ecs::test {
 			ASSERT_TRUE(kept.claims.push(Claim::inbound(box, wood(), 5)));
 			ASSERT_TRUE(kept.claims.push(Claim::inFlight(goalOf(box), wood(), 5)));
 			world.getComponent<Task>(holder)->suspended = kept;
-			world.getComponent<Inventory>(holder)->addItem("Wood", 5);
+			addItem(*world.getComponent<Inventory>(holder), "Wood", 5);
 			ClaimIndex claims;
 			const auto waits = [&] {
 				claims.rebuild(world);
@@ -446,7 +446,7 @@ namespace ecs::test {
 			// Its one slot is part of a stack of Wood: none for Stone, and room yet for Wood.
 			Inventory&	   inside = *world.getComponent<Inventory>(box);
 			const uint32_t slots = std::exchange(inside.maxCapacity, 1U);
-			inside.addItem("Wood", 2);
+			addItem(inside, "Wood", 2);
 			EXPECT_EQ(wait(), (Said{"3 Stone, no room", "6 Wood, no known source"}));
 			knows(ann, "Stone", {6.0F, 0.0F});
 			EXPECT_EQ(wait(), (Said{"3 Stone, no room", "6 Wood, no known source"})) << "whatever there is of it";
@@ -670,7 +670,7 @@ namespace ecs::test {
 			setOwner(world, hers, ann);
 
 			knows(ann, "Axe", {12.0F, 0.0F});
-			pile("Axe", {12.0F, 0.0F}, 1);
+			const EntityID colonys = world.getComponent<ResourceStack>(pile("Axe", {12.0F, 0.0F}, 1))->uniqueItem;
 			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
 			const EntityID bob = colonist();
 			forbid(ann, "hauling");
@@ -698,6 +698,11 @@ namespace ecs::test {
 			EXPECT_EQ(stocked(), std::vector{shed});
 			setOwner(world, stored, ann);
 			EXPECT_EQ(stocked(), std::vector{low}) << "hers in it is no part of the minimum";
+			ClaimIndex claims;
+			claims.rebuild(world);
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(low)), Said{"1 Axe, unreachable"});
+			setOwner(world, colonys, ann);
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(low)), Said{"1 Axe, no known source"}) << "every one there is is hers";
 		}
 
 		// A thing somebody is on their way for by its id is theirs, though it is nobody's: none is open for it lying loose or in

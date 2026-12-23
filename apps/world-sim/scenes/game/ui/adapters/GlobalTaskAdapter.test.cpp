@@ -423,12 +423,12 @@ namespace world_sim::adapters {
 		stockTo(0);
 		EXPECT_EQ(onlyRow(), "0 rows") << "it has room for the Wood there is, and is short of none";
 		stockTo(10);
-		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 6);
+		addItem(*world.getComponent<ecs::Inventory>(container), "Test_TaskWood", 6);
 		EXPECT_EQ(onlyRow(), "Haul Wood / Waiting (nobody allowed) / needs 4");
 		ASSERT_TRUE(world.getComponent<ecs::Task>(colonist)->claims.push(ecs::Claim::inFlight(root, wood, 4)));
 		EXPECT_EQ(onlyRow(), "0 rows") << "the rest is on its way";
 		world.getComponent<ecs::Task>(colonist)->claims.clear();
-		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 4);
+		addItem(*world.getComponent<ecs::Inventory>(container), "Test_TaskWood", 4);
 		EXPECT_EQ(onlyRow(), "0 rows") << "it has its minimum";
 	}
 
@@ -563,7 +563,7 @@ namespace world_sim::adapters {
 		expectOnlyItsOwnRow();
 		giveAxe();
 		expectOnlyItsOwnRow();
-		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 10);
+		addItem(*world.getComponent<ecs::Inventory>(container), "Test_TaskWood", 10);
 		EXPECT_TRUE(panel().empty()) << "it is short of nothing";
 	}
 
