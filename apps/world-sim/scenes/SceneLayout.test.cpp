@@ -26,6 +26,7 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -1235,6 +1236,103 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(found, "");
 		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// The keys are the topmost dialog's alone, whichever of the two was opened first, and Escape closes that one.
+	TEST_F(SceneLayout, TheDossierOverTheWorkTableHoldsTheKeysUntilItCloses) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto key = [this](sitka::Key pressed, bool repeat = false) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .repeat = repeat, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto focusIsIn = [this](std::string_view dialog) {
+			for (const sitka::Component* node = app->scenes().top()->ui().focused().get(); node != nullptr; node = node->parent().get()) {
+				if (node->getId() == dialog) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const std::string head = "head_" + std::to_string(scene.entities().colonist);
+		const uint64_t	  settings = ecs::workPrioritiesRevision(scene.ecsWorld());
+
+		key(sitka::Key::P, true);
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible()) << "the P that opened it, held";
+
+		for (const bool dossierFirst : {false, true}) {
+			SCOPED_TRACE(dossierFirst ? "a dossier open under the table" : "the table alone");
+			if (dossierFirst) {
+				scene.hud().showColonistDetails(scene.entities().newcomer);
+				frame();
+				scene.hud().showWorkPriorities();
+				frame();
+				EXPECT_TRUE(focusIsIn("work_priorities"));
+			}
+			press(head);
+			frame();
+			ASSERT_NE(shown("colonist_dossier"), nullptr);
+			for (const sitka::Key covered :
+				 {sitka::Key::X, sitka::Key::P, sitka::Key::Down, sitka::Key::Right, sitka::Key::Tab, sitka::Key::Tab}) {
+				key(covered);
+				EXPECT_TRUE(focusIsIn("colonist_dossier"));
+			}
+			EXPECT_EQ(ecs::workPrioritiesRevision(scene.ecsWorld()), settings);
+			ASSERT_NE(shown("colonist_dossier"), nullptr);
+			ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+
+			key(sitka::Key::Escape);
+			EXPECT_EQ(shown("colonist_dossier"), nullptr);
+			ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+			EXPECT_TRUE(focusIsIn("work_priorities"));
+			key(sitka::Key::P);
+			EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+		}
+
+		scene.hud().showColonistDetails(scene.entities().colonist);
+		frame();
+		press("dossier_work_priorities");
+		frame();
+		EXPECT_TRUE(focusIsIn("work_priorities"));
+		press(head);
+		frame();
+		press("dossier_work_priorities");
+		frame();
+		EXPECT_EQ(shown("colonist_dossier"), nullptr) << "from the dossier over the table, back to the table";
+		EXPECT_TRUE(focusIsIn("work_priorities"));
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// Newcomers past the size it opened at, with the last column shown whole.
+	TEST_F(SceneLayout, TheWorkTableFadesWhereColonistsRunOnPastIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		EXPECT_EQ(shown("work_more_right"), nullptr);
+		press("menu");
+		ASSERT_NE(shown("work_column_menu"), nullptr);
+		for (int index = 0; index < 4; ++index) {
+			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
+			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+			ecs::joinColony(scene.ecsWorld(), colonist);
+			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+		}
+		frame();
+		frame();
+		frame();
+		EXPECT_EQ(shown("work_column_menu"), nullptr) << "it offers who there was as it opened";
+		EXPECT_NE(shown("work_more_right"), nullptr);
+		EXPECT_EQ(shown("work_more_left"), nullptr);
+		sitka::Component* across = shown("work_across");
+		across->scrollTo({across->getScrollMax().x * 0.5F, 0.0F});
+		frame();
+		EXPECT_NE(shown("work_more_right"), nullptr);
+		EXPECT_NE(shown("work_more_left"), nullptr);
+		across->scrollTo({across->getScrollMax().x, 0.0F});
+		frame();
+		EXPECT_EQ(shown("work_more_right"), nullptr);
+		EXPECT_NE(shown("work_more_left"), nullptr);
 	}
 
 	TEST_F(SceneLayout, TheLoadFailureViewShowsTheFirstMessagesWrappedAndCountsTheRest) {

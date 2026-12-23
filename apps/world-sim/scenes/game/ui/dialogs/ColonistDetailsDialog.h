@@ -49,9 +49,9 @@ namespace world_sim {
 		ColonistDetailsDialog& operator=(ColonistDetailsDialog&&) = delete;
 		~ColonistDetailsDialog() = default;
 
-		// Opens it from `opener` on a colonist's Bio tab; already open, it comes to the front on that colonist, at the size
-		// it has.
-		void open(sitka::Component& opener, ecs::EntityID colonistId, int player = 0);
+		// Opens it from `opener` on a colonist's Bio tab; already open, it moves to that colonist at the size it has. Over
+		// a modal dialog (`overDialog`) it is one itself, so the keys are its own and go back to the other as it closes.
+		void open(sitka::Component& opener, ecs::EntityID colonistId, bool overDialog = false, int player = 0);
 		void close();
 
 		[[nodiscard]] bool			isOpen() const { return dialog.get() != nullptr; }

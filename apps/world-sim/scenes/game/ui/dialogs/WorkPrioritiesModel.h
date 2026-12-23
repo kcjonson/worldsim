@@ -8,6 +8,7 @@
 #include <assets/Entries.h>
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
+#include <ecs/components/WorkPriorities.h>
 
 #include <cstdint>
 #include <optional>
@@ -26,7 +27,9 @@ namespace world_sim {
 		struct Column {
 			ecs::EntityID id = 0; // a colonist, or ecs::kEveryone, which comes first
 			std::string	  name;
-			std::string	  heading; // his first name, with more of it where two colonists share one
+			std::string	  heading; // his first name, and as much of the rest as tells him from another with it
+
+			friend bool operator==(const Column&, const Column&) = default;
 		};
 
 		struct Row {
@@ -76,8 +79,18 @@ namespace world_sim {
 		void							  copy(ecs::World& world, ecs::EntityID from, ecs::EntityID to) const;
 
 	  private:
-		// No row of the branch is forbidden, to him or, for Everyone, to any colonist.
-		[[nodiscard]] bool allAllowed(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
+		using Settings = std::vector<ecs::WorkPrioritySetting>; // a column's, by row index
+
+		// No row of the branch is forbidden, to him or, for Everyone, to any colonist (to a newcomer, with none).
+		[[nodiscard]] bool	   allAllowed(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
+		[[nodiscard]] Settings settingsOf(const ecs::World& world, ecs::EntityID column) const;
+		// Makes every row of a column come to what `wanted` says.
+		void write(ecs::World& world, ecs::EntityID column, const Settings& wanted) const;
+		// A parent whose rows under it agree is set as they are, the deepest first.
+		void matchParentsToRows(Settings& settings) const;
+		// After a change to `column`, so what is stored is what is shown: its parents match the rows under them, and
+		// Everyone's own column, which a newcomer starts from, takes each row the colonists agree on.
+		void			   settle(ecs::World& world, ecs::EntityID column) const;
 		void			   readColumns(ecs::World& world);
 		void			   showRows();
 

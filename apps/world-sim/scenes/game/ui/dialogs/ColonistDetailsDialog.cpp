@@ -59,7 +59,10 @@ namespace world_sim {
 		  onWorkPriorities(args.onWorkPriorities),
 		  model(args.traits) {}
 
-	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, int player) {
+	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, bool overDialog, int player) {
+		if (const sitka::Dialog* shown = dialog.get(); shown != nullptr && shown->isModal() != overDialog) {
+			close();
+		}
 		colonistId = newColonistId;
 		fresh = true;
 		model.invalidateTasks();
@@ -72,7 +75,7 @@ namespace world_sim {
 					.title = "Colonist Details",
 					.kicker = "Personnel File",
 					.panelSize = {kDialogWidth, sitka::kAuto},
-					.modal = false,
+					.modal = overDialog,
 					.footer = true,
 					.onClose =
 						[this] {
@@ -88,12 +91,6 @@ namespace world_sim {
 				shown->panel().get()->setMaxSize({sitka::percent(kDialogMaxWidthPercent), sitka::percent(kDialogMaxHeightPercent)});
 				build(*shown);
 			}
-		} else {
-			dialog.get()->getContext()->bringToFront(dialog);
-		}
-		if (sitka::Dialog* shown = dialog.get()) {
-			// Over the work table, Escape closes the dossier first: the scene closes the topmost dialog when no focus is left.
-			shown->getContext()->clearFocus(player);
 		}
 		if (sitka::TabBar* bar = tabBar.get()) {
 			bar->setSelectedId(kTabBio);

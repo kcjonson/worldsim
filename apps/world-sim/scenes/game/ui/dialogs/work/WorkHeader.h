@@ -1,13 +1,15 @@
 #pragma once
 
 // WorkHeader - a column of the work table's head: a colonist's portrait and first name, a press on which opens his
-// dossier, and a chevron beside it (or a right click anywhere on it) for his menu. Everyone's is a mark and the word,
-// with nothing to press.
+// dossier, and a chevron beside it (or a right click anywhere on it) for his menu. The colonist the table was opened for
+// is marked. Everyone's is an icon and the word, with nothing to press.
 
 #include "scenes/game/ui/dialogs/WorkPrioritiesModel.h"
 
 #include <sitka/Component.h>
+#include <sitka/components/Control.h>
 #include <sitka/shapes/Text.h>
+#include <theme/Avatar.h>
 
 #include <functional>
 
@@ -28,7 +30,8 @@ namespace world_sim {
 
 		explicit WorkHeader(const Args& args);
 
-		void setHeading(const std::string& heading);
+		// The colonist's column again, his heading maybe longer or shorter than it was.
+		void show(const WorkPrioritiesModel::Column& value, bool marked);
 
 		[[nodiscard]] const char* typeName() const override { return "WorkHeader"; }
 
@@ -36,11 +39,14 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
+		void showHeading();
+
 		WorkPrioritiesModel::Column									  column;
 		bool														  everyone;
 		std::function<void()>										  onOpen;
 		std::function<void(sitka::Component& opener, cedar::Vec2 at)> onMenu;
 		sitka::Ref<sitka::Text>										  name;
+		sitka::Ref<theme::Avatar>									  avatar;
 	};
 
 } // namespace world_sim

@@ -434,7 +434,7 @@ namespace world_sim {
 	}
 
 	void GameUI::showColonistDetails(ecs::EntityID colonistId) {
-		colonistDetailsDialog->open(*root.get(), colonistId);
+		colonistDetailsDialog->open(*root.get(), colonistId, workPrioritiesDialog->isOpen());
 	}
 
 	void GameUI::hideColonistDetails() {
@@ -466,6 +466,9 @@ namespace world_sim {
 	}
 
 	void GameUI::showWorkPriorities(std::optional<ecs::EntityID> colonist) {
+		if (workPrioritiesDialog->isOpen()) {
+			hideColonistDetails(); // asked for from the dossier over it
+		}
 		workPrioritiesDialog->open(*root.get(), colonist);
 	}
 

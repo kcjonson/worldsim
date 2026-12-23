@@ -2,12 +2,12 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <theme/Avatar.h>
+#include <ecs/ThoughtTypes.h>
 
 #include <sitka/Context.h>
-#include <sitka/components/Control.h>
 #include <sitka/shapes/Icon.h>
 
+#include <string>
 #include <utility>
 
 namespace world_sim {
@@ -18,7 +18,7 @@ namespace world_sim {
 		constexpr float kEveryoneIcon = 20.0F;
 		constexpr float kNameHeight = 16.0F;
 		constexpr float kNameInset = 2.0F;
-		constexpr float kChevron = 10.0F;
+		constexpr float kChevron = 12.0F;
 		constexpr float kChevronBox = 16.0F;
 
 		constexpr cedar::Color kClear{0.0F, 0.0F, 0.0F, 0.0F};
@@ -91,9 +91,8 @@ namespace world_sim {
 				.name = "users",
 			});
 		} else {
-			portrait.addChild<theme::Avatar>({.size = {kAvatar, kAvatar}, .seed = column.name});
+			avatar = portrait.addChild<theme::Avatar>({.size = {kAvatar, kAvatar}, .seed = column.name});
 		}
-		// Cut at the column's edge rather than run into the next name.
 		const sitka::Ref<sitka::Component> nameBox = body.addChild<sitka::Component>({
 			.size = {sitka::percent(100.0F), kNameHeight},
 			.layout =
@@ -109,8 +108,8 @@ namespace world_sim {
 				theme,
 				{.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsXs, .color = tokens::color::textBright}
 			),
-			.text = column.heading,
 		});
+		showHeading();
 		if (everyone) {
 			return;
 		}
@@ -129,14 +128,33 @@ namespace world_sim {
 			.onActivate = [this](HeaderPress& pressed) { onMenu(pressed, {0.0F, pressed.getSize().y}); },
 		});
 		menu.addChild<sitka::Icon>(
-			{.size = {kChevron, kChevron}, .style = {.color = theme.get(tokens::color::textDim)}, .name = "chevronDown"}
+			{.size = {kChevron, kChevron}, .style = {.color = theme.get(tokens::color::textBright)}, .name = "chevronDown"}
 		);
 	}
 
-	void WorkHeader::setHeading(const std::string& heading) {
-		if (sitka::Text* shown = name.get(); shown != nullptr && column.heading != heading) {
-			column.heading = heading;
-			shown->setText(heading);
+	void WorkHeader::show(const WorkPrioritiesModel::Column& value, bool marked) {
+		if (column.heading != value.heading) {
+			column = value;
+			showHeading();
+		}
+		if (theme::Avatar* portrait = avatar.get()) {
+			portrait->setSelected(marked);
+			sitka::Style shown = name.get()->getDeclaredStyle();
+			shown.color = getContext()->getTheme().get(marked ? tokens::color::accent : tokens::color::textBright);
+			name.get()->setStyle(shown);
+		}
+	}
+
+	// Whole where it fits, else his first name cut to an ellipsis, with what tells him from another colonist after it.
+	void WorkHeader::showHeading() {
+		const float		  room = getSizeSpec().width.value - (2.0F * kNameInset);
+		const std::size_t space = column.heading.find(' ');
+		const std::string first = column.heading.substr(0, space);
+		const std::string rest = space == std::string::npos ? std::string{} : column.heading.substr(space);
+		sitka::Text&	  shown = *name.get();
+		shown.setText(column.heading);
+		for (std::size_t length = first.size(); length > 1 && shown.measureExtent().size.x > room; --length) {
+			shown.setText(ecs::shortenSubjectName(first, length - 1) + "..." + rest);
 		}
 	}
 

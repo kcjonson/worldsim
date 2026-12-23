@@ -70,23 +70,26 @@ namespace world_sim {
 		setOverlayTrigger(mode == WorkPrioritiesModel::Mode::Detailed);
 
 		const sitka::Theme& theme = getContext()->getTheme();
-		// What he does stands out of a column he mostly doesn't.
-		const bool some = value.mark != Mark::Off;
+		const bool off = value.mark == Mark::Off;
 		setStyle({
-			.backgroundColor = theme.get(some ? tokens::color::bgActive : tokens::color::bgInset),
+			.backgroundColor = theme.get(
+				off								 ? tokens::color::bgInset
+				: value.mark == Mark::Mixed ? tokens::color::bgHover
+											 : tokens::color::bgActive
+			),
 			.borderColor = theme.get(tokens::color::lineHairline),
 			.borderWidth = theme.get(tokens::border::bw),
 			.borderRadius = theme.get(tokens::radius::rXs),
 		});
-		const bool drawn = value.mark == Mark::On || value.mark == Mark::Off;
+		const bool drawn = value.mark == Mark::On || off;
 		icon.get()->setVisible(drawn);
 		setting.get()->setVisible(!drawn);
 		if (drawn) {
-			icon.get()->setName(some ? "check" : "close");
-			icon.get()->setStyle({.color = theme.get(some ? tokens::color::textBright : tokens::color::textFaint)});
+			icon.get()->setName(off ? "close" : "check");
+			icon.get()->setStyle({.color = theme.get(off ? tokens::color::textDim : tokens::color::textBright)});
 		} else if (value.mark == Mark::Mixed) {
 			setting.get()->setText("~");
-			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, theme.get(tokens::color::textDim)));
+			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, theme.get(tokens::color::text)));
 		} else {
 			setting.get()->setText(std::to_string(value.level));
 			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsBase, workLevelColor(theme, value.level)));

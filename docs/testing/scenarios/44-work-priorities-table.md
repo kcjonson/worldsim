@@ -13,7 +13,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) with
 
 1. Press P: the table opens in Simple, a check in every cell, Everyone then the three colonists. P again closes it.
 2. The bottom bar's Work opens it. Escape closes it.
-3. Select Bob and press Priorities in his panel: it opens. Close it, open his dossier, press Work Priorities: it opens over the dossier. Escape twice closes both. Deselect him.
+3. Select Bob and press Priorities in his panel: it opens with his name marked. Close it, open his dossier, press Work Priorities: it opens over the dossier. Escape twice closes both. Deselect him.
 4. Ann: click Hauling, Crafting, and Construction off. Each branch goes to crosses, and Everyone shows `~` in those rows.
 5. Bob: Food, Gathering, Crafting, Construction, and Supply off. His Hauling shows `~`, and Stock stays on.
 6. Cid: Food, Gathering, Construction, and Hauling off, then Workbenches under Supply on. His Supply and Hauling show `~`. That is 13 clicks for the three.
@@ -23,8 +23,8 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) with
 10. With a cell focused, 3 sets it, X forbids it, and the arrows move to the next cell.
 11. Simple, then Detailed: Bob's Stock is still 1.
 12. The arrow by Ann's name, Copy to Bob: his column is hers. Copy to Everyone: every column is.
-13. Click Bob's head: his dossier opens over the table. Escape goes back to the table.
-14. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, and the table keeps its size.
-15. With the table open, add colonists until there are 24: a column each at the right, copied from Everyone's, and the table keeps its size.
-16. Roll the wheel over the names: the columns move sideways under them, the row labels stay. Roll it over the cells: the rows move, the names stay. (Injected, send a `move` there before the `scroll`.) Click a cell now: that cell changes and no other.
+13. Click Bob's head: his dossier opens over the table. Arrows, X, and P do nothing to the table under it. Escape goes back to the table, and P closes it.
+14. P again. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, and the table keeps its size.
+15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, and the table keeps its size. The right edge fades where there are more.
+16. Roll the wheel over the names: the columns move sideways under them, the row labels stay, and an edge with more past it fades. Roll it over the cells: the rows move, the names stay. (Injected, send a `move` there before the `scroll`.) Click a cell now: that cell changes and no other.
 17. Close it, leave 12 colonists, and set Interface size to 120% (Menu, Settings): open it, and every column shows and the rows scroll. Again at 1920 by 1080, then set it back to 100%.

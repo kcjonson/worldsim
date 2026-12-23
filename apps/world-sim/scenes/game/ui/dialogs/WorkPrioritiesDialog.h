@@ -12,10 +12,12 @@
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
+#include <sitka/components/ContextMenu.h>
 #include <sitka/components/Dialog.h>
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace world_sim {
 
@@ -40,7 +42,7 @@ namespace world_sim {
 		WorkPrioritiesDialog& operator=(WorkPrioritiesDialog&&) = delete;
 		~WorkPrioritiesDialog();
 
-		// Opens it from `opener`; with a colonist, scrolled to his column. Already open, it comes to the front.
+		// Opens it from `opener`; with a colonist, scrolled to his column, which is marked. Already open, only that.
 		void open(sitka::Component& opener, std::optional<ecs::EntityID> colonist, int player = 0);
 		void close();
 
@@ -61,7 +63,11 @@ namespace world_sim {
 		void closeStrip();
 		// A menu stays where it opened, so the strip closes once its cell is somewhere else, or gone.
 		void closeStripIfItsCellMoved();
+		// The sides with colonists scrolled out past them fade.
+		void showMoreBeyond();
 		void openColumnMenu(sitka::Component& opener, cedar::Vec2 at, ecs::EntityID from);
+		// Who it offers was read as it opened, so it closes once a colonist comes or goes.
+		void closeColumnMenuIfColumnsChanged();
 		void closed();
 
 		std::function<void()>			   onClose;
@@ -71,6 +77,7 @@ namespace world_sim {
 		ecs::World*					 world = nullptr; // from update, for the controls' handlers
 		bool						 sized = false;	  // this opening's size is worked out
 		std::optional<ecs::EntityID> scrollTo;		  // the column to bring into view at the next update
+		std::optional<ecs::EntityID> openedFor;		  // the colonist whose column is marked
 		float						 headsAcross = 0.0F; // how far the heads were last put, sideways
 
 		sitka::Ref<sitka::Dialog>	 dialog;
@@ -83,6 +90,10 @@ namespace world_sim {
 		sitka::Ref<WorkLevelStrip>	 strip; // Detailed's numbers, while they're open
 		sitka::Ref<sitka::Component> stripCell; // the WorkCell it is for
 		cedar::Vec2					 stripCellAt{0.0F, 0.0F};
+		sitka::Ref<sitka::Component> moreLeft; // the fades
+		sitka::Ref<sitka::Component> moreRight;
+		sitka::Ref<sitka::ContextMenu>			 columnMenu;
+		std::vector<WorkPrioritiesModel::Column> columnMenuFor; // the columns there were as it opened
 	};
 
 } // namespace world_sim

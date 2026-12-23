@@ -3,12 +3,15 @@
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 
 #include <ecs/ChainEntries.h>
+#include <ecs/ColonyMembership.h>
+#include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Skills.h>
 
 #include <algorithm>
 #include <cmath>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -64,6 +67,44 @@ namespace world_sim {
 			return skills;
 		}
 
+		// The one setting `all` have. On, for some that are all on at different numbers under an `own` that is off; with
+		// no agreement, `own`.
+		ecs::WorkPrioritySetting agreedOr(const ecs::WorkPrioritySetting& own, std::span<const ecs::WorkPrioritySetting> all) {
+			if (std::ranges::all_of(all, [&](const ecs::WorkPrioritySetting& each) { return each == all.front(); })) {
+				return all.empty() ? own : all.front();
+			}
+			return own.forbidden && std::ranges::none_of(all, &ecs::WorkPrioritySetting::forbidden) ? ecs::workPriorityOn() : own;
+		}
+
+		std::string_view restOfName(std::string_view name) {
+			const std::size_t space = name.find(' ');
+			return space == std::string_view::npos ? std::string_view{} : name.substr(space + 1);
+		}
+
+		// Ada Lovelace beside Ada Lee and Ada Byron: "Ada Lo", "Ada Le" and "Ada B". Two with the whole name the same keep
+		// "Ada".
+		void tellApart(std::vector<WorkPrioritiesModel::Column>& columns) {
+			using Column = WorkPrioritiesModel::Column;
+			std::vector<std::string> headings;
+			for (const Column& column : columns) {
+				const std::string_view rest = restOfName(column.name);
+				std::size_t			   length = 0;
+				for (const Column& other : columns) {
+					if (other.heading != column.heading || other.name == column.name) {
+						continue;
+					}
+					const std::string_view others = restOfName(other.name);
+					while (length < rest.size() && ecs::shortenSubjectName(rest, length) == ecs::shortenSubjectName(others, length)) {
+						++length;
+					}
+				}
+				headings.push_back(length == 0 ? column.heading : column.heading + " " + ecs::shortenSubjectName(rest, length));
+			}
+			for (std::size_t index = 0; index < columns.size(); ++index) {
+				columns[index].heading = std::move(headings[index]);
+			}
+		}
+
 	} // namespace
 
 	WorkPrioritiesModel::WorkPrioritiesModel(const assets::EntryLibrary& library)
@@ -94,19 +135,7 @@ namespace world_sim {
 		std::ranges::stable_sort(shownColumns, {}, [&before](const Column& column) {
 			return std::ranges::find(before, column.id, &Column::id) - before.begin();
 		});
-		// Ada Lovelace beside Ada Byron: "Ada L" and "Ada B".
-		std::vector<bool> shared(shownColumns.size(), false);
-		for (std::size_t index = 0; index < shownColumns.size(); ++index) {
-			shared[index] =
-				std::ranges::count(shownColumns, shownColumns[index].heading, &Column::heading) > 1 &&
-				shownColumns[index].name.size() > shownColumns[index].heading.size() + 1;
-		}
-		for (std::size_t index = 0; index < shownColumns.size(); ++index) {
-			if (shared[index]) {
-				Column& column = shownColumns[index];
-				column.heading = column.name.substr(0, column.heading.size() + 2);
-			}
-		}
+		tellApart(shownColumns);
 	}
 
 	void WorkPrioritiesModel::showRows() {
@@ -169,7 +198,7 @@ namespace world_sim {
 			}
 			return true;
 		};
-		if (column != ecs::kEveryone) {
+		if (column != ecs::kEveryone || shownColumns.size() == 1) {
 			return allowed(column);
 		}
 		return std::ranges::all_of(shownColumns, [&](const Column& each) { return each.id == ecs::kEveryone || allowed(each.id); });
@@ -188,13 +217,68 @@ namespace world_sim {
 		showRows();
 	}
 
+	WorkPrioritiesModel::Settings WorkPrioritiesModel::settingsOf(const ecs::World& world, ecs::EntityID column) const {
+		Settings settings;
+		for (uint32_t index = 0; index < library.workRows.size(); ++index) {
+			settings.push_back(ecs::workPriorityOf(world, column, {index}).setting);
+		}
+		return settings;
+	}
+
+	// A row stands before those under it, so setting it and then them leaves each as wanted.
+	void WorkPrioritiesModel::write(ecs::World& world, ecs::EntityID column, const Settings& wanted) const {
+		for (uint32_t index = 0; index < wanted.size(); ++index) {
+			if (ecs::workPriorityOf(world, column, {index}).setting != wanted[index]) {
+				ecs::setWorkPriority(world, library.workRows, column, {index}, wanted[index]);
+			}
+		}
+	}
+
+	void WorkPrioritiesModel::matchParentsToRows(Settings& settings) const {
+		for (uint32_t index = static_cast<uint32_t>(settings.size()); index-- > 0;) {
+			const std::span<const ecs::WorkPrioritySetting> all = settings;
+			settings[index] = agreedOr(all[index], all.subspan(index + 1, library.workRows[index].branchEnd - index - 1));
+		}
+	}
+
+	void WorkPrioritiesModel::settle(ecs::World& world, ecs::EntityID column) const {
+		std::vector<ecs::EntityID> colonists;
+		world.visitEach<ecs::ColonyMember>([&](ecs::EntityID entity, const ecs::ColonyMember&) {
+			colonists.push_back(entity);
+			return true;
+		});
+		std::vector<Settings> theirs;
+		for (const ecs::EntityID colonist : colonists) {
+			theirs.push_back(settingsOf(world, colonist));
+			if (column == ecs::kEveryone || column == colonist) {
+				matchParentsToRows(theirs.back());
+			}
+		}
+		Settings everyones = settingsOf(world, ecs::kEveryone);
+		for (std::size_t row = 0; row < everyones.size(); ++row) {
+			Settings each;
+			for (const Settings& his : theirs) {
+				each.push_back(his[row]);
+			}
+			everyones[row] = agreedOr(everyones[row], each);
+		}
+		matchParentsToRows(everyones);
+		// Everyone's first: a write to it is made to every colonist too, and theirs then go back.
+		write(world, ecs::kEveryone, everyones);
+		for (std::size_t index = 0; index < colonists.size(); ++index) {
+			write(world, colonists[index], theirs[index]);
+		}
+	}
+
 	void WorkPrioritiesModel::toggle(ecs::World& world, ecs::EntityID column, RowHandle row) const {
 		const bool on = cell(world, column, row).mark == Mark::On;
 		ecs::setWorkPriority(world, library.workRows, column, row, on ? ecs::kWorkForbidden : ecs::workPriorityOn());
+		settle(world, column);
 	}
 
 	void WorkPrioritiesModel::setLevel(ecs::World& world, ecs::EntityID column, RowHandle row, std::optional<int> level) const {
 		ecs::setWorkPriority(world, library.workRows, column, row, level.has_value() ? ecs::workPriorityAt(*level) : ecs::kWorkForbidden);
+		settle(world, column);
 	}
 
 	std::vector<WorkPrioritiesModel::Column> WorkPrioritiesModel::copyTargets(ecs::EntityID from) const {
@@ -210,6 +294,7 @@ namespace world_sim {
 
 	void WorkPrioritiesModel::copy(ecs::World& world, ecs::EntityID from, ecs::EntityID to) const {
 		ecs::copyWorkPriorities(world, from, to);
+		settle(world, to);
 	}
 
 } // namespace world_sim

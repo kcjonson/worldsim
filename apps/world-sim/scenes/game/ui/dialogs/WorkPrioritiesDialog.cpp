@@ -1,6 +1,7 @@
 #include "WorkPrioritiesDialog.h"
 
 #include "scenes/game/ui/dialogs/work/WorkCell.h"
+#include "scenes/game/ui/dialogs/work/WorkEdgeFade.h"
 #include "scenes/game/ui/dialogs/work/WorkHeader.h"
 #include "scenes/game/ui/dialogs/work/WorkLevelStrip.h"
 #include "scenes/game/ui/dialogs/work/WorkRowLabel.h"
@@ -9,7 +10,6 @@
 #include <ecs/WorkPriorities.h>
 
 #include <sitka/Context.h>
-#include <sitka/components/ContextMenu.h>
 #include <sitka/components/SegmentedControl.h>
 
 #include <algorithm>
@@ -75,20 +75,21 @@ namespace world_sim {
 
 	void WorkPrioritiesDialog::open(sitka::Component& opener, std::optional<ecs::EntityID> colonist, int player) {
 		scrollTo = colonist;
-		if (sitka::Dialog* shown = dialog.get()) {
-			shown->getContext()->bringToFront(dialog);
+		openedFor = colonist;
+		model.invalidate();
+		if (isOpen()) {
 			return;
 		}
 		sized = false;
 		headsAcross = 0.0F;
-		model.invalidate();
 		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.id = "work_priorities",
 				.onKeyDown =
 					[this](sitka::KeyEvent& event) {
-						if (event.type == sitka::KeyEvent::Type::Down && event.key == sitka::Key::P && event.mods == 0) {
+						// A repeat is the P that opened it, held.
+						if (event.type == sitka::KeyEvent::Type::Down && event.key == sitka::Key::P && event.mods == 0 && !event.repeat) {
 							event.consume();
 							dialog.get()->close();
 						}
@@ -175,6 +176,26 @@ namespace world_sim {
 			.layout = columnOf(),
 			.focusGroup = sitka::FocusGroup{.orientation = sitka::FocusGroup::Orientation::Both},
 		});
+
+		const auto fade = [&content](const char* id, WorkEdgeFade::Side side, sitka::Inset inset) {
+			return content.addChild<WorkEdgeFade>({
+				.id = id,
+				.visible = false,
+				.size = {WorkEdgeFade::kWidth, sitka::kAuto},
+				.layout = {.position = sitka::Position::Absolute, .inset = inset},
+				.zIndex = 1,
+				.pointerEvents = sitka::PointerEvents::None,
+				.side = side,
+			});
+		};
+		moreLeft = fade(
+			"work_more_left", WorkEdgeFade::Side::Left, {.top = kContentPad, .bottom = kContentPad, .left = kContentPad + kLabelWidth}
+		);
+		moreRight = fade(
+			"work_more_right",
+			WorkEdgeFade::Side::Right,
+			{.top = kContentPad, .right = kContentPad + kScrollbarRoom, .bottom = kContentPad}
+		);
 	}
 
 	void WorkPrioritiesDialog::update(ecs::World& newWorld) {
@@ -186,6 +207,7 @@ namespace world_sim {
 			showColumns();
 			showLabels();
 			showCells();
+			closeColumnMenuIfColumnsChanged();
 		}
 		if (!sized) {
 			sizeToContent();
@@ -194,6 +216,7 @@ namespace world_sim {
 			scrollToColonist();
 		}
 		keepHeadsOverCells();
+		showMoreBeyond();
 		closeStripIfItsCellMoved();
 	}
 
@@ -202,8 +225,8 @@ namespace world_sim {
 			model.columns(),
 			[](const Column& column) { return std::to_string(column.id); },
 			[this](const Column& column) {
-				const bool everyone = column.id == ecs::kEveryone;
-				return headRow.addChild<WorkHeader>({
+				const bool			   everyone = column.id == ecs::kEveryone;
+				sitka::Ref<WorkHeader> made = headRow.addChild<WorkHeader>({
 					.id = everyone ? std::string("head_everyone") : "head_" + std::to_string(column.id),
 					.size = {widthOf(column), WorkHeader::kHeight},
 					.layout = {.flexShrink = 0.0F},
@@ -212,8 +235,10 @@ namespace world_sim {
 					.onOpen = [this, id = column.id] { onOpenColonist(id); },
 					.onMenu = [this, id = column.id](sitka::Component& opener, cedar::Vec2 at) { openColumnMenu(opener, at, id); },
 				});
+				made.get()->show(column, column.id == openedFor);
+				return made;
 			},
-			[](sitka::Component& head, const Column& column) { static_cast<WorkHeader&>(head).setHeading(column.heading); }
+			[this](sitka::Component& head, const Column& column) { static_cast<WorkHeader&>(head).show(column, column.id == openedFor); }
 		);
 	}
 
@@ -325,6 +350,13 @@ namespace world_sim {
 		head.scrollTo({headsAcross, 0.0F});
 	}
 
+	void WorkPrioritiesDialog::showMoreBeyond() {
+		constexpr float kSome = 0.5F;
+		const float		at = across.get()->getScroll().x;
+		moreLeft.get()->setVisible(at > kSome);
+		moreRight.get()->setVisible(at < across.get()->getScrollMax().x - kSome);
+	}
+
 	void WorkPrioritiesDialog::pressCell(WorkCell& cell, ecs::EntityID column, WorkPrioritiesModel::RowHandle row, int player) {
 		if (model.mode() == Mode::Simple) {
 			model.toggle(*world, column, row);
@@ -379,7 +411,14 @@ namespace world_sim {
 				.onSelect = [this, from, to = target.id] { model.copy(*world, from, to); },
 			});
 		}
-		sitka::ContextMenu::open(opener, at, {.id = "work_column_menu", .items = std::move(items)});
+		columnMenu = sitka::ContextMenu::open(opener, at, {.id = "work_column_menu", .items = std::move(items)});
+		columnMenuFor = model.columns();
+	}
+
+	void WorkPrioritiesDialog::closeColumnMenuIfColumnsChanged() {
+		if (sitka::ContextMenu* menu = columnMenu.get(); menu != nullptr && columnMenuFor != model.columns()) {
+			menu->getContext()->closeOverlay(columnMenu);
+		}
 	}
 
 } // namespace world_sim
