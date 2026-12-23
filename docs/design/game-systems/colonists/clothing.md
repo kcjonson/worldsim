@@ -77,9 +77,9 @@ On a cold day at the trees that gives work gloves, a coat, and a shirt, without 
 
 A garment that fills several spots takes all of them when it's chosen, and lower entries choose only from garments that don't clash with it. A dress picked by the first set leaves nothing for "any trousers" lower down, and trousers picked first mean a lower "shirt or dress" can only be a shirt.
 
-A set can be marked **only**. The sets above it still count, the sets under it don't, and any spot that neither it nor a set above it names is left bare.
+A set can be marked **only**. The sets above it still count, the sets under it don't, and any spot that neither it nor a set above it names is left bare. The pack and the belt stay as they are.
 
-**When a set stops applying**, the list is worked through again without it. What it put on comes off, unless a set that still applies would accept it, and what it had replaced goes back on where nothing else fills the spot. So a colonist who swaps a cap for a logging hat has the cap on again after the logging. A spot no set has ever named is left as it is: someone who landed in a cap keeps wearing it.
+**When a set stops applying**, the list is worked through again without it. What it put on comes off, unless a set that still applies would accept it, and what it had replaced goes back on where nothing else fills the spot. So a colonist who swaps a cap for a logging hat has the cap on again after the logging. If a set wants something for the spot and there's nothing within reach, what's on stays: nobody walks home barefoot because their shoes are far off. A spot no set has ever named is left as it is: someone who landed in a cap keeps wearing it.
 
 ### The Everyday set
 
@@ -116,14 +116,14 @@ An entry can say as little or as much as the player wants:
 - **any**: whatever fits this spot
 - **a kind**: a coat
 - **a garment**: a Long Coat
-- **a garment with limits**: a Long Coat in wool
+- **with limits**: a Long Coat in wool, or any coat, in wool
 - **this one**: that exact coat
 
 Kinds (coat, shirt, gloves, hat) are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one.
 
-An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns.
+An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns. A shared garment someone's version names is left for them. When the garment no longer exists, that change of theirs is dropped, and the outfit's own entry applies again.
 
-If nothing can fill an entry, the next set down that names the spot fills it instead. That holds under an only set too, for the spots it names: a missing garment never leaves someone undressed. The only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
+If nothing can fill an entry, the next set down that names the spot fills it instead. If none can, what they have on stays, though it isn't what was asked for. That holds under an only set too, for the spots it names: a missing garment never leaves someone undressed. The only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
 
 ## What the default does about weather
 
@@ -137,7 +137,7 @@ Until the game has air temperature, as-needed clothes that are on stay on, and n
 
 ## Choosing and changing
 
-Colonists pick from the clothes that satisfy the entry. Among those, two things weigh heavily: whether it's **theirs**, and how **near** it is. A garment that belongs to someone else is never picked. There's a limit on how far anyone goes for clothes; nobody crosses the map for a hat.
+Colonists pick from the clothes that satisfy the entry. Among those, two things weigh heavily: whether it's **theirs**, and how **near** it is. A garment that belongs to someone else is never picked. There's a limit on how far anyone goes for clothes, 100 m to start with, and it holds for their own as well; nobody crosses the map for a hat.
 
 Later terms join the same choice as their systems arrive: warmth against the day's temperature, wear, quality, and the colonist's own taste as a small pull ([Preferences](./preferences.md)).
 

@@ -14,7 +14,18 @@ namespace outfits {
 			return std::ranges::find(outfit.sets, set, &OutfitSet::id) != outfit.sets.end();
 		}
 
+		bool asksFor(const OwnChange& change, ecs::EntityID garment) {
+			const auto* entry = std::get_if<Entry>(&change.says);
+			const auto* exact = entry != nullptr ? std::get_if<WearThisOne>(&entry->wear) : nullptr;
+			return exact != nullptr && exact->garment == garment;
+		}
+
 	} // namespace
+
+	const Spot& OwnChange::spot() const {
+		const auto* entry = std::get_if<Entry>(&says);
+		return entry != nullptr ? entry->spot : std::get<Spot>(says);
+	}
 
 	ColonyOutfits::ColonyOutfits(std::vector<Outfit> starting) {
 		assert(!starting.empty() && "a colony has an outfit at least");
@@ -62,9 +73,23 @@ namespace outfits {
 		}
 	}
 
+	bool ColonyOutfits::dropAsking(ecs::EntityID garment, ecs::EntityID holder) {
+		size_t dropped = 0;
+		for (auto& [colonist, following] : followers) {
+			if (colonist != holder) {
+				dropped += std::erase_if(following.own, [&](const OwnChange& change) { return asksFor(change, garment); });
+			}
+		}
+		return dropped > 0;
+	}
+
+	bool ColonyOutfits::isFree(std::string_view name, OutfitId renamed) const {
+		return !name.empty() && std::ranges::none_of(list, [&](const Outfit& other) { return other.name == name && other.id != renamed; });
+	}
+
 	std::optional<OutfitId> ColonyOutfits::add(std::string name, OutfitId like) {
 		const Outfit* pattern = find(like);
-		if (pattern == nullptr) {
+		if (pattern == nullptr || !isFree(name, 0)) {
 			return std::nullopt;
 		}
 		Outfit made = *pattern;
@@ -75,7 +100,7 @@ namespace outfits {
 
 	bool ColonyOutfits::rename(OutfitId outfit, std::string name) {
 		Outfit* renamed = outfitAt(outfit);
-		if (renamed == nullptr) {
+		if (renamed == nullptr || !isFree(name, outfit)) {
 			return false;
 		}
 		renamed->name = std::move(name);
@@ -161,7 +186,7 @@ namespace outfits {
 
 	bool ColonyOutfits::setEntry(SetId set, Entry entry) {
 		OutfitSet* changed = setAt(set);
-		if (changed == nullptr || std::holds_alternative<WearThisOne>(entry.wear)) {
+		if (changed == nullptr || !exists(entry.spot) || std::holds_alternative<WearThisOne>(entry.wear)) {
 			return false;
 		}
 		changed->put(std::move(entry));
@@ -196,20 +221,20 @@ namespace outfits {
 
 	bool ColonyOutfits::setOwn(ecs::EntityID colonist, OwnChange change) {
 		const OutfitSet* set = setAt(change.set);
-		if (set == nullptr || (change.entry.has_value() && change.entry->spot != change.spot)) {
+		if (set == nullptr || !exists(change.spot())) {
 			return false;
 		}
-		if (change.entry.has_value()) {
-			if (const auto* exact = std::get_if<WearThisOne>(&change.entry->wear)) {
-				const ecs::EntityID holder = keptFor(exact->garment);
-				if (holder != ecs::kInvalidEntity && holder != colonist) {
-					return false;
-				}
+		const auto* entry = std::get_if<Entry>(&change.says);
+		if (const auto* exact = entry != nullptr ? std::get_if<WearThisOne>(&entry->wear) : nullptr) {
+			const ecs::EntityID holder = keptFor(exact->garment);
+			if (holder != ecs::kInvalidEntity && holder != colonist) {
+				return false;
 			}
+			dropAsking(exact->garment, colonist);
 		}
-		const Entry* shared = set->entryFor(change.spot);
-		const bool	 same = shared != nullptr ? change.entry == *shared : !change.entry.has_value();
-		undoOwn(colonist, change.set, change.spot);
+		const Entry* shared = set->entryFor(change.spot());
+		const bool	 same = entry != nullptr ? shared != nullptr && *entry == *shared : shared == nullptr;
+		undoOwn(colonist, change.set, change.spot());
 		if (!same) {
 			follower(colonist).own.push_back(std::move(change));
 		}
@@ -220,7 +245,7 @@ namespace outfits {
 	bool ColonyOutfits::undoOwn(ecs::EntityID colonist, SetId set, const Spot& spot) {
 		const auto told = followers.find(colonist);
 		if (told == followers.end() ||
-			std::erase_if(told->second.own, [&](const OwnChange& change) { return change.set == set && change.spot == spot; }) == 0) {
+			std::erase_if(told->second.own, [&](const OwnChange& change) { return change.set == set && change.spot() == spot; }) == 0) {
 			return false;
 		}
 		++changes;
@@ -229,7 +254,7 @@ namespace outfits {
 
 	void ColonyOutfits::undoOwn(ecs::EntityID colonist) {
 		for (const OwnChange& change : ownChanges(colonist)) {
-			undoOwn(colonist, change.set, change.spot);
+			undoOwn(colonist, change.set, change.spot());
 		}
 	}
 
@@ -249,10 +274,10 @@ namespace outfits {
 		std::vector<OutfitSet> sets = followedBy(colonist).sets;
 		for (OwnChange& change : ownChanges(colonist)) {
 			OutfitSet& set = *std::ranges::find(sets, change.set, &OutfitSet::id);
-			if (change.entry.has_value()) {
-				set.put(std::move(*change.entry));
+			if (auto* entry = std::get_if<Entry>(&change.says)) {
+				set.put(std::move(*entry));
 			} else {
-				set.clear(change.spot);
+				set.clear(change.spot());
 			}
 		}
 		return sets;
@@ -261,13 +286,20 @@ namespace outfits {
 	ecs::EntityID ColonyOutfits::keptFor(ecs::EntityID garment) const {
 		for (const auto& [colonist, following] : followers) {
 			for (const OwnChange& change : following.own) {
-				const auto* exact = change.entry.has_value() ? std::get_if<WearThisOne>(&change.entry->wear) : nullptr;
-				if (exact != nullptr && exact->garment == garment && hasSet(followedBy(colonist), change.set)) {
+				if (asksFor(change, garment) && hasSet(followedBy(colonist), change.set)) {
 					return colonist;
 				}
 			}
 		}
 		return ecs::kInvalidEntity;
+	}
+
+	bool ColonyOutfits::garmentGone(ecs::EntityID garment) {
+		if (!dropAsking(garment, ecs::kInvalidEntity)) {
+			return false;
+		}
+		++changes;
+		return true;
 	}
 
 	void ColonyOutfits::forget(ecs::EntityID colonist) {

@@ -36,15 +36,6 @@ namespace outfits {
 			return list;
 		}
 
-		/// Whether some garment could be of this kind: lower-case words, one space between two.
-		bool couldBeKind(const std::string& written) {
-			std::string words;
-			for (const std::string& word : assets::splitNames(written.c_str())) {
-				words += (words.empty() ? "" : " ") + word;
-			}
-			return words == written && std::ranges::none_of(written, [](char character) { return character >= 'A' && character <= 'Z'; });
-		}
-
 		std::string textOf(const Spot& spot) {
 			std::string text = "place=\"" + std::string(assets::kGarmentPlaceNames[static_cast<size_t>(spot.place)]) + "\"";
 			if (spot.layer.has_value()) {
@@ -84,6 +75,7 @@ namespace outfits {
 					return;
 				}
 				assets::onlyAttributes(node, {"farthest", "toHand", "ownWorth", "changeWorth"}, where, file, load.errors);
+				assets::onlyChildren(node, {}, where, file, load.errors);
 				const auto metres = [&](const char* attribute) {
 					const float value = numbers.labeledNumber(where, node, attribute);
 					if (value < 0.0F) {
@@ -204,6 +196,7 @@ namespace outfits {
 				}
 				if (nothing) {
 					assets::onlyAttributes(node.child("nothing"), {}, label + " <nothing>", file, load.errors);
+					assets::onlyChildren(node.child("nothing"), {}, label + " <nothing>", file, load.errors);
 					entry.wear = WearNothing{};
 				} else {
 					entry.wear = std::move(anyOf);
@@ -214,6 +207,7 @@ namespace outfits {
 			Choice readChoice(pugi::xml_node node, const std::string& label) {
 				const std::string where = label + " <any>";
 				assets::onlyAttributes(node, {"kind", "garment", "material", "color"}, where, file, load.errors);
+				assets::onlyChildren(node, {}, where, file, load.errors);
 				Choice choice{
 					.kind = node.attribute("kind").as_string(),
 					.garment = node.attribute("garment").as_string(),
@@ -228,7 +222,7 @@ namespace outfits {
 				if (!choice.kind.empty() && !choice.garment.empty()) {
 					refuse(where, "takes a kind or a garment, not both");
 				}
-				if (!couldBeKind(choice.kind)) {
+				if (!choice.kind.empty() && !assets::isLowerCaseWords(choice.kind)) {
 					refuse(where, "kind is lower-case words, one space between two, got \"" + choice.kind + "\"");
 				}
 				if (!choice.garment.empty()) {

@@ -38,6 +38,14 @@ namespace outfits {
 		return spots;
 	}
 
+	bool exists(const Spot& spot) {
+		return std::ranges::binary_search(allSpots(), spot);
+	}
+
+	bool WearAnyOf::operator==(const WearAnyOf& other) const {
+		return std::ranges::is_permutation(choices, other.choices);
+	}
+
 	bool covers(const assets::GarmentDef& garment, const Spot& spot) {
 		return std::ranges::find(garment.places, spot.place) != garment.places.end() &&
 			   (!assets::hasLayers(spot.place) || garment.layer == spot.layer);

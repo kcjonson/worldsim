@@ -28,6 +28,9 @@ namespace outfits {
 	/// Every spot there is, in order.
 	[[nodiscard]] std::span<const Spot> allSpots();
 
+	/// Whether `spot` is one of them: a layer where the place has layers, and none where it hasn't.
+	[[nodiscard]] bool exists(const Spot& spot);
+
 	/// Whether `garment` fills `spot`.
 	[[nodiscard]] bool covers(const assets::GarmentDef& garment, const Spot& spot);
 
@@ -49,11 +52,12 @@ namespace outfits {
 		bool operator==(const Choice&) const = default;
 	};
 
-	/// Any garment that one of the choices fits; the order they are written in means nothing.
+	/// Any garment that one of the choices fits.
 	struct WearAnyOf {
 		std::vector<Choice> choices;
 
-		bool operator==(const WearAnyOf&) const = default;
+		/// The order they are written in means nothing.
+		bool operator==(const WearAnyOf& other) const;
 	};
 
 	/// This one garment. Only in one colonist's own version of an outfit, since only one can wear it.

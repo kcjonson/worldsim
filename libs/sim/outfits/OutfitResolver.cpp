@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <limits>
@@ -54,13 +55,12 @@ namespace outfits {
 
 		class Resolver {
 		  public:
-			explicit Resolver(const Question& asked)
-				: question(asked),
-				  sets(asked.outfits.setsFor(asked.colonist)),
-				  bare(allSpots().size()),
-				  named(allSpots().size(), false) {
-				for (const Garment& garment : asked.garments) {
-					if (garment.wornBy == asked.colonist) {
+			explicit Resolver(const Question& about)
+				: question(about),
+				  sets(about.outfits.setsFor(about.colonist)),
+				  asked(allSpots().size()) {
+				for (const Garment& garment : about.garments) {
+					if (garment.wornBy == about.colonist) {
 						worn.push_back(&garment);
 					}
 				}
@@ -69,26 +69,33 @@ namespace outfits {
 			}
 
 			Answer resolve() {
-				answer.stamp.outfits = question.outfits.revision();
-				answer.stamp.clothes = question.clothes;
-				answer.stamp.sleeping = question.circumstances.sleeping;
-				std::ranges::transform(worn, std::back_inserter(answer.stamp.wearing), &Garment::id);
+				std::vector<ecs::EntityID> wearing;
+				std::ranges::transform(worn, std::back_inserter(wearing), &Garment::id);
+				answer.stamp = stampOf({
+					.outfits = question.outfits,
+					.clothes = question.clothes,
+					.colonist = question.colonist,
+					.circumstances = question.circumstances,
+					.wearing = wearing,
+				});
+				std::ranges::transform(sets, std::back_inserter(answer.sets), &OutfitSet::id);
 
 				if (question.circumstances.sleeping) {
 					for (size_t index = 0; index < allSpots().size(); ++index) {
 						if (comesOffToSleep(allSpots()[index])) {
-							bare[index] = Reason{.why = Why::Asleep};
+							asked[index].bare = Reason{.why = Why::Asleep};
 						}
 					}
 				}
 				for (const OutfitSet& set : sets) {
-					if (holds(set.condition, question.circumstances)) {
-						answer.stamp.applying.push_back(set.id);
+					if (applies(set.id)) {
 						fillFrom(set);
 					}
 				}
-				keepWhatStays();
-				putBackOn();
+				for (const bool over : {false, true}) {
+					keepWhatStays(over);
+					putBackOn(over);
+				}
 				takeSteps();
 				answerSpots();
 				return std::move(answer);
@@ -99,6 +106,14 @@ namespace outfits {
 				const Garment* garment = nullptr;
 				SetId		   set = kNoSet; ///< kNoSet for one that goes back on
 				Spot		   spot;
+			};
+
+			/// What the sets that apply say of one spot.
+			struct Asked {
+				std::optional<Reason>	bare;			///< why it is to be bare
+				bool					named = false;	///< by a set that counts
+				bool					wanted = false; ///< by any set, under an only set too, unless only as needed
+				std::optional<WornWhen> worn;			///< the topmost entry's that counts
 			};
 
 			/// A garment they are done with for good, and what took its entry.
@@ -117,7 +132,9 @@ namespace outfits {
 
 			/// Whoever else it is spoken for by; kInvalidEntity when this colonist may wear it.
 			[[nodiscard]] ecs::EntityID spokenForBy(const Garment& garment) const {
-				for (const ecs::EntityID other : {garment.owner, garment.wornBy, question.outfits.keptFor(garment.id)}) {
+				// Asking for a garment by name keeps a shared one, and takes nothing from its owner.
+				const ecs::EntityID keptFor = garment.owner == ecs::kInvalidEntity ? question.outfits.keptFor(garment.id) : ecs::kInvalidEntity;
+				for (const ecs::EntityID other : {garment.owner, garment.wornBy, keptFor}) {
 					if (other != ecs::kInvalidEntity && other != question.colonist) {
 						return other;
 					}
@@ -125,14 +142,23 @@ namespace outfits {
 				return ecs::kInvalidEntity;
 			}
 
+			/// No number is no way there.
+			[[nodiscard]] static float metresTo(const Garment& garment) {
+				return std::isnan(garment.distance) ? std::numeric_limits<float>::infinity() : garment.distance;
+			}
+
+			[[nodiscard]] float farthestFor(WornWhen worn) const {
+				return worn == WornWhen::IfToHand ? question.choosing.toHand : question.choosing.farthest;
+			}
+
 			/// How much too far it is; 0 or less is within reach.
 			[[nodiscard]] float tooFarBy(const Garment& garment, float farthest) const {
-				return wears(garment) ? 0.0F : garment.distance - farthest;
+				return wears(garment) ? 0.0F : metresTo(garment) - farthest;
 			}
 
 			/// What it takes to have it on for an entry, in metres; what they wear already is always less.
 			[[nodiscard]] float costOf(const Garment& garment, const OutfitSet& set, const Entry& entry) const {
-				float cost = garment.distance;
+				float cost = metresTo(garment);
 				if (garment.owner != question.colonist) {
 					cost += question.choosing.ownWorth;
 				}
@@ -146,10 +172,26 @@ namespace outfits {
 				return std::ranges::find(answer.stamp.applying, set) != answer.stamp.applying.end();
 			}
 
-			/// Whether a set had them put it on and no longer applies.
+			/// Whether a set of theirs had them put it on and no longer applies, and none that does would accept it.
 			[[nodiscard]] bool isDoneWith(const Garment& garment) const {
 				const SetId behind = question.dressing.setBehind(garment.id);
-				return behind != kNoSet && !applies(behind);
+				if (std::ranges::find(sets, behind, &OutfitSet::id) == sets.end() || applies(behind)) {
+					return false;
+				}
+				return std::ranges::none_of(sets, [&](const OutfitSet& set) {
+					return applies(set.id) && std::ranges::any_of(set.entries, [&](const Entry& entry) { return wouldDo(entry, garment); });
+				});
+			}
+
+			/// Whether it covers a spot that is wanted and has nothing chosen for it: better this than bare.
+			[[nodiscard]] bool fillsGap(const Garment& garment) const {
+				for (size_t index = 0; garment.def != nullptr && index < asked.size(); ++index) {
+					const Spot& spot = allSpots()[index];
+					if (asked[index].wanted && covers(*garment.def, spot) && chosenOver(spot) == nullptr) {
+						return true;
+					}
+				}
+				return false;
 			}
 
 			// ─── What fits beside what is chosen ─────────────────────────────────────────────────────────
@@ -159,8 +201,8 @@ namespace outfits {
 			}
 
 			[[nodiscard]] bool coversBare(const Garment& garment) const {
-				for (size_t index = 0; garment.def != nullptr && index < bare.size(); ++index) {
-					if (bare[index].has_value() && covers(*garment.def, allSpots()[index])) {
+				for (size_t index = 0; garment.def != nullptr && index < asked.size(); ++index) {
+					if (asked[index].bare.has_value() && covers(*garment.def, allSpots()[index])) {
 						return true;
 					}
 				}
@@ -177,8 +219,8 @@ namespace outfits {
 				if (!onlySet.has_value() || garment.def == nullptr) {
 					return false;
 				}
-				for (size_t index = 0; index < named.size(); ++index) {
-					if (covers(*garment.def, allSpots()[index]) && (named[index] || isGear(allSpots()[index]))) {
+				for (size_t index = 0; index < asked.size(); ++index) {
+					if (covers(*garment.def, allSpots()[index]) && (asked[index].named || isGear(allSpots()[index]))) {
 						return false;
 					}
 				}
@@ -194,9 +236,14 @@ namespace outfits {
 			// ─── The sets ────────────────────────────────────────────────────────────────────────────────
 
 			void fillFrom(const OutfitSet& set) {
+				for (const Entry& entry : set.entries) {
+					if (entry.worn != WornWhen::AsNeeded && !std::holds_alternative<WearNothing>(entry.wear)) {
+						asked[indexOf(entry.spot)].wanted = true;
+					}
+				}
 				for (const bool firm : {true, false}) {
 					for (const Entry& entry : set.entries) {
-						if (isFirm(entry) == firm && (!onlySet.has_value() || named[indexOf(entry.spot)])) {
+						if (isFirm(entry) == firm && (!onlySet.has_value() || asked[indexOf(entry.spot)].named)) {
 							fill(set, entry);
 						}
 					}
@@ -205,7 +252,7 @@ namespace outfits {
 					return;
 				}
 				for (const Entry& entry : set.entries) {
-					named[indexOf(entry.spot)] = true;
+					asked[indexOf(entry.spot)].named = true;
 				}
 				if (set.only) {
 					onlySet = set.id;
@@ -213,8 +260,10 @@ namespace outfits {
 			}
 
 			void fill(const OutfitSet& set, const Entry& entry) {
-				EntryAnswer filled{.set = set.id, .spot = entry.spot, .worn = entry.worn, .garment = ecs::kInvalidEntity, .reason = {}};
-				std::optional<Reason>& bared = bare[indexOf(entry.spot)];
+				EntryAnswer filled{.set = set.id, .spot = entry.spot, .garment = ecs::kInvalidEntity, .reason = {}};
+				Asked&		spot = asked[indexOf(entry.spot)];
+				spot.worn = spot.worn.value_or(entry.worn);
+				std::optional<Reason>& bared = spot.bare;
 				if (const Chosen* over = chosenOver(entry.spot)) {
 					filled.reason = {.why = over->spot == entry.spot ? Why::Outranked : Why::Covered, .set = over->set, .garment = over->garment->id};
 				} else if (bared.has_value()) {
@@ -250,14 +299,14 @@ namespace outfits {
 				Lot			inTheWay;
 				Lot			outOfReach;
 				Lot			someoneElses;
-				const float farthest = entry.worn == WornWhen::IfToHand ? question.choosing.toHand : question.choosing.farthest;
+				const float farthest = farthestFor(entry.worn);
 				float		nearestBy = std::numeric_limits<float>::infinity();
 				for (const Garment& garment : question.garments) {
 					if (!wouldDo(entry, garment)) {
 						continue;
 					}
 					if (spokenForBy(garment) != ecs::kInvalidEntity) {
-						someoneElses.add(garment, garment.distance);
+						someoneElses.add(garment, metresTo(garment));
 						continue;
 					}
 					const bool	room = hasRoom(garment);
@@ -266,7 +315,7 @@ namespace outfits {
 						return &garment; // Two garments worn at once never cover one spot, so there is no other.
 					}
 					if (farBy > 0.0F) {
-						outOfReach.add(garment, garment.distance);
+						outOfReach.add(garment, metresTo(garment));
 						if (room) {
 							nearestBy = std::min(nearestBy, farBy);
 						}
@@ -291,7 +340,7 @@ namespace outfits {
 				} else if (outOfReach.best != nullptr) {
 					missing.why = Why::OutOfReach;
 					missing.garment = outOfReach.best->id;
-					missing.distance = outOfReach.best->distance;
+					missing.distance = outOfReach.cost;
 					missing.howMany = outOfReach.count;
 				} else if (someoneElses.best != nullptr) {
 					missing.why = Why::SomeoneElses;
@@ -310,23 +359,39 @@ namespace outfits {
 				return std::ranges::find(chosen, &garment, &Chosen::garment) != chosen.end();
 			}
 
-			void keepWhatStays() {
+			// Both go round twice: first with what is theirs to wear, then, with `over`, with what a set that is over had
+			// them put on, which stays only where the spot would be bare without it.
+
+			[[nodiscard]] bool mayBeOn(const Garment& garment, bool over) const {
+				return isDoneWith(garment) == over && (!over || fillsGap(garment)) && !isChosen(garment) && !isLeftOut(garment) && hasRoom(garment) &&
+					   spokenForBy(garment) == ecs::kInvalidEntity;
+			}
+
+			void keepWhatStays(bool over) {
 				for (const Garment* garment : worn) {
-					if (!isChosen(*garment) && !isDoneWith(*garment) && !isLeftOut(*garment) && hasRoom(*garment) &&
-						spokenForBy(*garment) == ecs::kInvalidEntity) {
+					if (mayBeOn(*garment, over)) {
 						kept.push_back(garment);
 					}
 				}
 			}
 
-			void putBackOn() {
+			/// As far as the entry for its spot would have them go: underwear off for the night is still no trip.
+			[[nodiscard]] float farthestToGoBack(const Garment& garment) const {
+				for (size_t index = 0; index < asked.size(); ++index) {
+					if (asked[index].worn == WornWhen::IfToHand && covers(*garment.def, allSpots()[index])) {
+						return farthestFor(WornWhen::IfToHand);
+					}
+				}
+				return question.choosing.farthest;
+			}
+
+			void putBackOn(bool over) {
 				for (const ecs::EntityID id : question.dressing.goesBackOn | std::views::reverse) {
 					const auto found = std::ranges::find(question.garments, id, &Garment::id);
-					if (found == question.garments.end() || found->def == nullptr || wears(*found) || isChosen(*found) || isDoneWith(*found) ||
-						isLeftOut(*found) || spokenForBy(*found) != ecs::kInvalidEntity || !hasRoom(*found)) {
+					if (found == question.garments.end() || found->def == nullptr || wears(*found) || !mayBeOn(*found, over)) {
 						continue;
 					}
-					const float farBy = tooFarBy(*found, question.choosing.farthest);
+					const float farBy = tooFarBy(*found, farthestToGoBack(*found));
 					if (farBy > 0.0F) {
 						answer.outOfReachBy = std::min(answer.outOfReachBy, farBy);
 						continue;
@@ -337,22 +402,14 @@ namespace outfits {
 
 			// ─── Getting there ───────────────────────────────────────────────────────────────────────────
 
-			/// What a set that is over had them put on doesn't go back on, nor does what is no longer theirs to wear.
+			/// What a set that is over had them put on doesn't go back on, unless there may be nothing else for the spot, nor
+			/// does what is no longer theirs to wear.
 			void takeOff(Step& step, const Garment& garment, const std::vector<Replaced>& replaced) const {
 				step.takesOff.push_back(garment.id);
-				if (!isDoneWith(garment) && spokenForBy(garment) == ecs::kInvalidEntity && 
+				if ((!isDoneWith(garment) || fillsGap(garment)) && spokenForBy(garment) == ecs::kInvalidEntity &&
 					std::ranges::find(replaced, &garment, &Replaced::former) == replaced.end()) {
 					step.goesBackLater.push_back(garment.id);
 				}
-			}
-
-			[[nodiscard]] bool isAskedForByName(ecs::EntityID garment) const {
-				return std::ranges::any_of(sets, [&](const OutfitSet& set) {
-					return std::ranges::any_of(set.entries, [&](const Entry& entry) {
-						const auto* exact = std::get_if<WearThisOne>(&entry.wear);
-						return exact != nullptr && exact->garment == garment;
-					});
-				});
 			}
 
 			/// The garment `taking` replaces for good: the one its entry had last, unless that would have done as well and
@@ -361,7 +418,7 @@ namespace outfits {
 				const ecs::EntityID usual = question.dressing.usualFor(taking.set, taking.spot);
 				const auto			found = std::ranges::find(question.garments, usual, &Garment::id);
 				if (usual == ecs::kInvalidEntity || usual == taking.garment->id || found == question.garments.end() ||
-					found->owner != question.colonist || isAskedForByName(usual) || isChosen(*found) || std::ranges::find(kept, &*found) != kept.end()) {
+					found->owner != question.colonist || question.outfits.keptFor(usual) == question.colonist || isChosen(*found) || std::ranges::find(kept, &*found) != kept.end()) {
 					return nullptr;
 				}
 				const OutfitSet& set = *std::ranges::find(sets, taking.set, &OutfitSet::id);
@@ -388,7 +445,7 @@ namespace outfits {
 				Step						bareStep;
 				for (const Garment* garment : worn) {
 					const bool makesWay = std::ranges::any_of(chosen, [&](const Chosen& other) { return clash(*garment, *other.garment); });
-					if (isChosen(*garment) || std::ranges::find(kept, garment) != kept.end() || (makesWay && !isDoneWith(*garment))) {
+					if (isChosen(*garment) || std::ranges::find(kept, garment) != kept.end() || makesWay) {
 						dress(on, *garment);
 					} else {
 						takeOff(bareStep, *garment, replaced);
@@ -442,11 +499,11 @@ namespace outfits {
 						if (stays != kept.end()) {
 							result.garment = (*stays)->id;
 						}
-						if (bare[index].has_value()) {
-							result.reason = *bare[index];
+						if (asked[index].bare.has_value()) {
+							result.reason = *asked[index].bare;
 						} else if (unfilled != answer.entries.end()) {
 							result.reason = unfilled->reason;
-						} else if (onlySet.has_value() && !named[index] && !isGear(spot) && stays == kept.end()) {
+						} else if (onlySet.has_value() && !asked[index].named && !isGear(spot) && stays == kept.end()) {
 							result.reason = {.why = Why::LeftOut, .set = *onlySet};
 						} else {
 							result.reason = {.why = Why::LeftAsItIs, .garment = result.garment};
@@ -459,8 +516,7 @@ namespace outfits {
 			const Question&					   question;
 			std::vector<OutfitSet>			   sets;
 			std::vector<const Garment*>		   worn; ///< what they have on now
-			std::vector<std::optional<Reason>> bare; ///< by spot: why it is to be bare
-			std::vector<bool>				   named; ///< by spot: whether a set that counts names it
+			std::vector<Asked>				   asked; ///< by spot
 			std::optional<SetId>			   onlySet; ///< the only set that ended the list
 			std::vector<Chosen>				   chosen;
 			std::vector<const Garment*>		   kept; ///< worn, and nothing says to take it off
@@ -491,6 +547,9 @@ namespace outfits {
 	} // namespace
 
 	void settle(Dressing& dressing, const Answer& answer) {
+		std::erase_if(dressing.putOnFor, [&](const Dressing::PutOnFor& other) {
+			return std::ranges::find(answer.sets, other.set) == answer.sets.end();
+		});
 		for (const EntryAnswer& entry : answer.entries) {
 			const bool on = std::ranges::binary_search(answer.stamp.wearing, entry.garment);
 			// Work gloves the everyday set would accept are still the work's, and the everyday pair is still the usual one.
