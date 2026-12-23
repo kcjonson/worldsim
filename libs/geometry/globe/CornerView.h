@@ -20,8 +20,9 @@ namespace geometry::globe {
 
 	class CornerView {
 	  public:
-		// A view with both ends of every line together on one of its faces. There is always one when no two of the ends
-		// are a sixth of the way round the planet apart. There is none when they need two opposite faces.
+		// A view with both ends of every line together on one of its faces. Once lines are split at cube edges, there is
+		// always one when no two of the ends are a sixth of the way round the planet apart. There is none when they need two
+		// opposite faces.
 		static std::optional<CornerView> showing(const Planet& planet, std::span<const Segment> lines);
 
 		bool shows(const Place& place) const;

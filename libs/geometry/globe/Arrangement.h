@@ -57,9 +57,13 @@ namespace geometry::globe {
 		// CyclesOnly.
 		double signedAreaSquareMeters = 0.0;
 
-		// A place strictly inside. Not set for an outer cycle, with CyclesOnly, or for a sliver with no room for one. It can
-		// be a hair from the edge, and cutting moves lines by up to that, so don't ask which of the outlines that went in it
-		// is inside: count them in and out across the edges, by their sources.
+		// A place strictly inside this cycle. Not set for an outer cycle, with CyclesOnly, or where none was found, which
+		// happens to slivers and also to some faces of a few square millimetres that have room for one. It can be a hair from
+		// the edge, and cutting moves lines by up to that, so don't ask which of the outlines that went in it is inside:
+		// count them in and out across the edges, by their sources.
+		//
+		// Inside this cycle is all it is: it can lie in a separate island within it. Counting across edges can't reach that
+		// island either, since it shares no edge. For separate pieces, ask pointInCycle on the cut graph.
 		std::optional<Place> representativePoint;
 	};
 
@@ -74,7 +78,7 @@ namespace geometry::globe {
 	// round the planet across never is.
 	HalfEdgeMesh extractFaces(const Planet& planet, const Arrangement& arrangement, FaceDetail detail = FaceDetail::Full);
 
-	// Exact.
+	// Exact. For an outer cycle, Inside means the patch it goes round.
 	PointInPolygon pointInCycle(const Place& place, const HalfEdgeMesh& mesh, std::size_t faceIndex);
 
 } // namespace geometry::globe

@@ -223,7 +223,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 - A box round a group of places is a box in space round their spots on the globe, not round their numbers, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
 - What colonists have seen is one mesh for the whole planet too, never cut by chunk. (Stated: "straight seams are unaccptable, as are kinks at the borders".)
-- `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256.
+- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the nav mesh cuts its own output again, which one pass forbids.
 
 **Cutting lines.** A line that goes over a cube edge is first split there. Then, on each face, the hot points are all ends and every crossing of the original lines, rounded to the grid, and each line becomes the chain of hot points whose 1 mm squares it passes through, in order. There is no loop. It leaves nothing crossing, because the squares are all one shape and the lines straight, and no line moves more than 1.8 mm, the rounding of its ends included. **Never cut the output again,** which can change it: keep the original lines and cut from them.
 
@@ -529,7 +529,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
    - Proof: two runs of main agree.
    - Needs: 1.
-3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too, with section 6's one pass. The agreements above are written out as function names.
+3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too. Places get section 6's one pass; flat points keep their loop (section 6). The agreements above are written out as function names.
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
    - **Stop rule:** one wrong answer, one crossing left after a cut, or its number missed. Steps 4, 6, and 7 wait for a better method.
    - Needs: 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.

@@ -391,6 +391,10 @@ namespace geometry::globe {
 				EXPECT_EQ(pointInCycle(placeAtLatitudeLongitude(planet, 30.0, -10.0), mesh, face), PointInPolygon::Outside);
 			}
 			EXPECT_NE(mesh.faces[0].outer, mesh.faces[1].outer);
+			const HalfEdgeMesh bare = extractFaces(planet, buildArrangement(planet, lines), FaceDetail::CyclesOnly);
+			for (const Face& face : bare.faces) {
+				EXPECT_EQ(face.signedAreaSquareMeters, 0.0);
+			}
 			EXPECT_THROW(extractFaces(planet, buildArrangement(planet, equator)), std::invalid_argument);
 		}
 	}

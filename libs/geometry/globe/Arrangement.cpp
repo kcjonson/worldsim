@@ -30,7 +30,8 @@ namespace geometry::globe {
 		}
 
 		// The triangle's share of the globe, as the angle it fills at the centre. The volume is exact, so a triangle of a
-		// few millimetres loses nothing.
+		// few millimetres loses nothing. Wrong when two corners are exactly opposite on the planet, where no one side joins
+		// them.
 		double signedSolidAngle(const Place& a, const Place& b, const Place& c) {
 			const double lengthA = lengthOf(a);
 			const double lengthB = lengthOf(b);
