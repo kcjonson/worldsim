@@ -4,6 +4,7 @@ add_library(geometry
     polygon/ChainSplice.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
+    arrangement/SnapRounding.cpp
     offset/WallOffset.cpp
     offset/WallPrism.cpp
     boolean/RingBoolean.cpp
@@ -14,6 +15,7 @@ add_library(geometry
     contour/Smoothing.cpp
     contour/Stroke.cpp
     contour/WarpField.cpp
+    globe/Cutting.cpp
     globe/Frame.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
