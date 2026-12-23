@@ -91,6 +91,7 @@ namespace worldview {
 				.carried = carried.has_value() ? &*carried : nullptr,
 				.posture = key.posture,
 				.level = key.level,
+				.viewpoint = key.viewpoint,
 				.view = assets::GameViewConfig::Get().config(),
 			};
 		}
@@ -131,6 +132,7 @@ namespace worldview {
 		mix(std::hash<const void*>{}(key.clip));
 		mix(std::hash<const void*>{}(key.posture));
 		mix((static_cast<size_t>(key.phaseStep) << 24) | (static_cast<size_t>(key.turnStep) << 8) | key.level);
+		mix(static_cast<size_t>(key.viewpoint));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.restTopMillimeters)));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handSurfaceMillimeters)));
 		mix(static_cast<size_t>(static_cast<uint32_t>(key.handForwardMillimeters)));
@@ -189,7 +191,8 @@ namespace worldview {
 	}
 
 	glm::vec2 carriedGroundFromFigure(const assets::FigureCarry& carry, const assets::FigureCarried& box) {
-		return carry.point + glm::vec2{0.0F, box.halfHeight * assets::GameViewConfig::Get().config().heightRatio};
+		return carry.point -
+			   assets::projectToView({0.0F, 0.0F, box.halfHeight}, assets::gameProjection(assets::GameViewConfig::Get().config()));
 	}
 
 	float figureSliceKey(const assets::FigureSlice& slice, float seatY, float figureY) {

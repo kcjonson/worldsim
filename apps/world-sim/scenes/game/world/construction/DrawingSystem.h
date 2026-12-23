@@ -363,7 +363,7 @@ namespace world_sim {
 		/// version-keyed CommittedGeometryCache and is culled to the viewport, so
 		/// per-frame cost scales with what is VISIBLE, not with the whole world.
 		/// `drawnFlat` (ascending) is every segment of a wall graph whose view could not be built: those graphs draw
-		/// as rejected ones.
+		/// as bare lines.
 		void renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat);
 
 		/// In-progress drawing feedback (preview polygon/chain, snap guides,

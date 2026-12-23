@@ -2,6 +2,8 @@
 
 #include "../predicates/Predicates.h"
 
+#include <cedar/utils/Log.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -120,11 +122,12 @@ namespace geometry {
 
 	namespace {
 
-		// An incident of a junction resolved again because a band failed: whether
-		// it is that band, and half its length.
+		// An incident of a junction resolved again because a band failed, or was cut
+		// back into an opening: whether it is that band, and the longest trim one
+		// wedge may ask of it, half its length or the nearest opening if closer.
 		struct RetryIncident {
 			bool   bandFailed = false;
-			double halfLength = 0.0;
+			double mostTrim	  = 0.0;
 		};
 
 		// The retry steps a wedge only where its two walls are within this bend of straight, as a tangent: 4 / 11
@@ -150,8 +153,8 @@ namespace geometry {
 
 	// resolveJunction, where `retry` (one entry per incident, or empty for
 	// resolveJunction itself) joins as a step every wedge within the retry bend
-	// of straight beside a failed band whose miter would take half of either of
-	// its bands or more, and both wedges of such a degree-2 join.
+	// of straight beside a failed band whose miter would take the most either of
+	// its bands may give or more, and both wedges of such a degree-2 join.
 	JunctionResolution resolveJunctionStepping(const Vec2i64& vertex, const std::vector<IncidentSegment>& incidents,
 											   double miterLimit, const std::vector<RetryIncident>& retry) {
 		JunctionResolution result;
@@ -300,8 +303,8 @@ namespace geometry {
 			// Just inside the cut, the miter's trims can outrun a short wall;
 			// resolveWallBands then asks for the step in its place, near straight only.
 			const bool stepAsked = !retry.empty() && (retry[li].bandFailed || retry[ri].bandFailed) && withinRetryBend(dirL, dirR) &&
-								   (degree == 2 || static_cast<double>(trimL) >= retry[li].halfLength ||
-									static_cast<double>(trimR) >= retry[ri].halfLength);
+								   (degree == 2 || static_cast<double>(trimL) >= retry[li].mostTrim ||
+									static_cast<double>(trimR) >= retry[ri].mostTrim);
 			if ((beveled || stepAsked) && dot(dirL, dirR).sign() < 0) {
 				apex[k] = {vertex, false};
 				steps.push_back(k);
@@ -365,8 +368,8 @@ namespace geometry {
 			// The cap's line runs between two rounded points, so it can lean off square by more than the
 			// two bands lean off 90 degrees apart; the corner then runs along it or toward it and never
 			// clears. Past the lines' crossing it clears within rounding; with no crossing ahead it never does,
-			// and the trim goes straight to the thin segment's length, where its band is gone and the graph is
-			// rejected.
+			// and the trim goes straight to the thin segment's length, where its band is gone and the join is
+			// drawn plainly.
 			const std::int64_t segmentLength = static_cast<std::int64_t>(std::ceil(length(thinDir)));
 			std::int64_t	   walkEnd		 = std::min(segmentLength, trim + kStepRoundingWalkMm);
 			double			   tParam		 = 0.0;
@@ -675,6 +678,25 @@ namespace geometry {
 			return OffsetStatus::Ok;
 		}
 
+		// A segment's band cut back at each end, simplified, or why it has none.
+		OffsetStatus bandRing(const WallSegment& segment, std::int64_t trimAtA, std::int64_t trimAtB, Ring& ring) {
+			if (!trimmedBand(segment.a, segment.b, segment.halfThicknessMm, trimAtA, trimAtB, ring)) {
+				return OffsetStatus::TrimOverrunsSegment;
+			}
+			simplifyRing(ring, kDefaultSimplifyEpsMm);
+			return validateAndOrient(ring);
+		}
+
+		// The band of a wall no other meets that is too short for the simplification
+		// to keep, a millimetre or so: whole, since there is no junction to draw it in.
+		bool uncutBand(const WallSegment& segment, std::int64_t trimAtA, std::int64_t trimAtB, Ring& ring) {
+			if (trimAtA != 0 || trimAtB != 0) {
+				return false;
+			}
+			ring = band(segment.a, segment.b, segment.halfThicknessMm);
+			return validateAndOrient(ring) == OffsetStatus::Ok;
+		}
+
 		// How far apart two rings meeting at a junction may put what is one point,
 		// or a point on the other's edge. Shared edges coincide exactly except where
 		// simplification dropped a band corner from a junction polygon (it stays
@@ -814,6 +836,9 @@ namespace geometry {
 			const std::int64_t trimNear		 = fromA ? trimAtA : trimAtB;
 			const std::int64_t trimFar		 = fromA ? trimAtB : trimAtA;
 			const double	   bandEnd		 = segmentLength - static_cast<double>(trimFar);
+			if (bandEnd <= static_cast<double>(trimNear)) {
+				return {}; // no band: the wall is drawn in its junction
+			}
 
 			struct Piece {
 				std::int64_t cutNear = 0;
@@ -823,11 +848,7 @@ namespace geometry {
 			std::vector<Piece> pieces;
 			for (const auto& [atA, atB] : solidRuns(segment, segmentGaps, trimAtA, trimAtB)) {
 				Ring ring;
-				if (!trimmedBand(segment.a, segment.b, segment.halfThicknessMm, atA, atB, ring)) {
-					continue;
-				}
-				simplifyRing(ring, kDefaultSimplifyEpsMm);
-				if (validateAndOrient(ring) != OffsetStatus::Ok) {
+				if (bandRing(segment, atA, atB, ring) != OffsetStatus::Ok && !(segmentGaps.empty() && uncutBand(segment, atA, atB, ring))) {
 					continue;
 				}
 				pieces.push_back({fromA ? atA : atB, fromA ? atB : atA, std::move(ring)});
@@ -1196,10 +1217,16 @@ namespace geometry {
 			bool		atA;
 		};
 
-		// Segment endpoints grouped by exact position: the junctions.
-		std::map<Vec2i64, std::vector<Incidence>> incidencesByVertex(const std::vector<WallSegment>& segments) {
-			std::map<Vec2i64, std::vector<Incidence>> byVertex;
+		using Incidences = std::map<Vec2i64, std::vector<Incidence>>;
+
+		// Segment endpoints grouped by exact position: the junctions. A segment with
+		// both ends at one point meets nothing.
+		Incidences incidencesByVertex(const std::vector<WallSegment>& segments) {
+			Incidences byVertex;
 			for (std::size_t i = 0; i < segments.size(); ++i) {
+				if (segments[i].a == segments[i].b) {
+					continue;
+				}
 				byVertex[segments[i].a].push_back({i, true});
 				byVertex[segments[i].b].push_back({i, false});
 			}
@@ -1220,76 +1247,68 @@ namespace geometry {
 			return resolveJunctionStepping(vertex, incidents, miterLimit, retry);
 		}
 
+		// Per segment, how far its band is cut back from each end.
+		struct Trims {
+			std::vector<std::int64_t> atA;
+			std::vector<std::int64_t> atB;
+
+			[[nodiscard]] std::int64_t& at(const Incidence& incidence) { return (incidence.atA ? atA : atB)[incidence.segIndex]; }
+			[[nodiscard]] std::int64_t	at(const Incidence& incidence) const { return (incidence.atA ? atA : atB)[incidence.segIndex]; }
+		};
+
 		// The bands and junction polygons of resolved junctions (one per entry of
-		// `byVertex`, in its order). Every segment whose band cannot be built from
-		// its trims is flagged in `failedBands` (sized to the segments), and the
-		// result fails with the first such band's status.
-		WallBands assembleWallBands(const std::vector<WallSegment>& segments,
-									const std::map<Vec2i64, std::vector<Incidence>>& byVertex,
-									const std::vector<JunctionResolution>& resolutions, std::vector<std::uint8_t>& failedBands) {
+		// `byVertex`, in its order). The status is Ok, or that of the first polygon
+		// or else the first band that could not be built; every one that could not is
+		// left empty, a band also listed in segmentsWithoutBand, a junction also
+		// flagged in `failedJunctions` (one per entry of `byVertex`).
+		WallBands assembleWallBands(const std::vector<WallSegment>& segments, const Incidences& byVertex,
+									const std::vector<JunctionResolution>& resolutions, std::vector<std::uint8_t>& failedJunctions) {
 			WallBands		  result;
 			const std::size_t segCount = segments.size();
 			result.bands.resize(segCount);
-
-			std::vector<std::int64_t> trimA(segCount, 0);
-			std::vector<std::int64_t> trimB(segCount, 0);
+			Trims trims{std::vector<std::int64_t>(segCount, 0), std::vector<std::int64_t>(segCount, 0)};
+			failedJunctions.assign(byVertex.size(), 0);
 
 			std::size_t junction = 0;
 			for (const auto& [vertex, incidences] : byVertex) {
-				const JunctionResolution& resolution = resolutions[junction++];
+				const std::size_t		  index		 = junction++;
+				const JunctionResolution& resolution = resolutions[index];
 				for (const JunctionTrim& t : resolution.trims) {
-					const Incidence& inc = incidences[t.index];
-					if (inc.atA) {
-						trimA[inc.segIndex] = std::max(trimA[inc.segIndex], t.trimMm);
-					} else {
-						trimB[inc.segIndex] = std::max(trimB[inc.segIndex], t.trimMm);
-					}
+					trims.at(incidences[t.index]) = t.trimMm;
 				}
-
-				if (!resolution.polygon.empty()) {
-					Ring poly = resolution.polygon;
-					simplifyRing(poly, kDefaultSimplifyEpsMm);
-					const OffsetStatus st = validateAndOrient(poly);
-					if (st != OffsetStatus::Ok) {
-						result.status = st;
-						return result;
-					}
-					std::vector<std::size_t> incidentSegs;
-					incidentSegs.reserve(incidences.size());
-					for (const Incidence& inc : incidences) {
-						incidentSegs.push_back(inc.segIndex);
-					}
-					result.junctions.push_back(std::move(poly));
-					result.junctionSegments.push_back(std::move(incidentSegs));
+				if (resolution.polygon.empty()) {
+					continue;
 				}
+				Ring poly = resolution.polygon;
+				simplifyRing(poly, kDefaultSimplifyEpsMm);
+				if (const OffsetStatus status = validateAndOrient(poly); status != OffsetStatus::Ok) {
+					failedJunctions[index] = 1;
+					result.brokenJunctions.push_back(vertex);
+					result.status = result.status == OffsetStatus::Ok ? status : result.status;
+					continue;
+				}
+				std::vector<std::size_t> incidentSegs;
+				incidentSegs.reserve(incidences.size());
+				for (const Incidence& inc : incidences) {
+					incidentSegs.push_back(inc.segIndex);
+				}
+				result.junctions.push_back(std::move(poly));
+				result.junctionSegments.push_back(std::move(incidentSegs));
+				result.junctionVertices.push_back({vertex});
 			}
 
-			// Once a band fails, the rest are still built, only to flag every band
-			// that fails whatever the segments' order.
 			for (std::size_t i = 0; i < segCount; ++i) {
-				const WallSegment& seg = segments[i];
-				Ring			   ring;
-				OffsetStatus	   st = OffsetStatus::TrimOverrunsSegment;
-				if (trimmedBand(seg.a, seg.b, seg.halfThicknessMm, trimA[i], trimB[i], ring)) {
-					simplifyRing(ring, kDefaultSimplifyEpsMm);
-					st = validateAndOrient(ring);
+				if (segments[i].a == segments[i].b) {
+					continue;
 				}
-				failedBands[i] = st != OffsetStatus::Ok ? 1 : 0;
-				if (st != OffsetStatus::Ok) {
+				if (const OffsetStatus status = bandRing(segments[i], trims.atA[i], trims.atB[i], result.bands[i]); status != OffsetStatus::Ok) {
+					result.bands[i].clear();
 					result.segmentsWithoutBand.push_back(i);
-					if (result.status == OffsetStatus::Ok) {
-						result.status = st;
-					}
-				} else if (result.status == OffsetStatus::Ok) {
-					result.bands[i] = std::move(ring);
+					result.status = result.status == OffsetStatus::Ok ? status : result.status;
 				}
 			}
-			if (result.status != OffsetStatus::Ok) {
-				return result;
-			}
-
-			result.trimAtA = std::move(trimA);
-			result.trimAtB = std::move(trimB);
+			result.trimAtA = std::move(trims.atA);
+			result.trimAtB = std::move(trims.atB);
 			return result;
 		}
 
@@ -1305,60 +1324,346 @@ namespace geometry {
 			return true;
 		}
 
-	} // namespace
+		// How far each wall is clear of its openings, from its `a` end and from its
+		// `b` end: a band cut back farther than that has a corner in the opening.
+		struct ClearOfOpenings {
+			std::vector<std::int64_t> fromA;
+			std::vector<std::int64_t> fromB;
 
-	WallBands resolveWallBands(const std::vector<WallSegment>& segments, double miterLimit) {
-		// Reject zero-length input up front (reject-don't-repair, D4).
-		for (const WallSegment& s : segments) {
-			if (s.a == s.b) {
-				WallBands result;
-				result.bands.resize(segments.size());
-				result.status = OffsetStatus::ZeroLengthSegment;
-				return result;
+			[[nodiscard]] std::int64_t at(const Incidence& incidence) const { return (incidence.atA ? fromA : fromB)[incidence.segIndex]; }
+		};
+
+		ClearOfOpenings clearOfOpenings(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps) {
+			ClearOfOpenings clear;
+			for (std::size_t i = 0; i < segments.size(); ++i) {
+				const double wallLength = length(segments[i].b - segments[i].a);
+				std::int64_t fromA		= static_cast<std::int64_t>(std::ceil(wallLength));
+				std::int64_t fromB		= fromA;
+				if (!gaps.empty()) {
+					for (const WallGap& gap : gaps[i]) {
+						fromA = std::min(fromA, gap.fromMm);
+						fromB = std::min(fromB, fromOtherEnd(wallLength, gap.toMm));
+					}
+				}
+				clear.fromA.push_back(fromA);
+				clear.fromB.push_back(fromB);
+			}
+			return clear;
+		}
+
+		// The farthest along the wall running `alongDir` from `vertex`, `half` thick
+		// each side, that `other` (a convex ring) lies on it. 0 where it does not.
+		double reachAlong(const Vec2i64& vertex, const Vec2i64& alongDir, double half, const Ring& other) {
+			const double wallLength = length(alongDir);
+			const double unitX		= static_cast<double>(alongDir.x) / wallLength;
+			const double unitY		= static_cast<double>(alongDir.y) / wallLength;
+			struct Point {
+				double along;
+				double across;
+			};
+			std::vector<Point> points;
+			for (const Vec2i64& corner : other) {
+				const double x = static_cast<double>(corner.x - vertex.x);
+				const double y = static_cast<double>(corner.y - vertex.y);
+				points.push_back({x * unitX + y * unitY, y * unitX - x * unitY});
+			}
+			double farthest = 0.0;
+			for (std::size_t i = 0; i < points.size(); ++i) {
+				const Point& from = points[i];
+				const Point& to	  = points[(i + 1) % points.size()];
+				if (std::abs(from.across) < half) {
+					farthest = std::max(farthest, from.along);
+				}
+				for (const double face : {-half, half}) {
+					if ((from.across < face) != (to.across < face)) {
+						farthest = std::max(farthest, from.along + (to.along - from.along) * (face - from.across) / (to.across - from.across));
+					}
+				}
+			}
+			return farthest;
+		}
+
+		// A wall end's raw rectangle from its vertex out, `reach` mm long, with the
+		// corners trimmedBand gives a band cut back that far.
+		Ring wallFrom(const Vec2i64& vertex, const Vec2i64& direction, std::int64_t halfThicknessMm, std::int64_t reach) {
+			const Vec2i64 far  = advance(vertex, direction, static_cast<double>(reach));
+			const double  half = static_cast<double>(halfThicknessMm);
+			return {offsetPoint(vertex, direction, -half), offsetPoint(far, direction, -half), offsetPoint(far, direction, half),
+					offsetPoint(vertex, direction, half)};
+		}
+
+		// A junction drawn plainly, for one whose miters and steps leave a wall no
+		// band: each wall is cut square where none of the others reaches past, so a
+		// wall shorter than its corner is asked no more ground than it stands on.
+		void trimPlainly(const std::vector<WallSegment>& segments, const Vec2i64& vertex, const std::vector<Incidence>& incidences, Trims& trims) {
+			std::vector<Ring> walls;
+			for (const Incidence& incidence : incidences) {
+				const WallSegment& wall = segments[incidence.segIndex];
+				walls.push_back(band(wall.a, wall.b, wall.halfThicknessMm));
+			}
+			for (std::size_t own = 0; own < incidences.size(); ++own) {
+				const WallSegment& wall		= segments[incidences[own].segIndex];
+				const Vec2i64	   direction = (incidences[own].atA ? wall.b : wall.a) - vertex;
+				double			   reach	 = 0.0;
+				for (std::size_t other = 0; other < incidences.size(); ++other) {
+					if (other != own) {
+						reach = std::max(reach, reachAlong(vertex, direction, static_cast<double>(wall.halfThicknessMm), walls[other]));
+					}
+				}
+				// Half a millimetre is the corners' rounding, not a wall in the way.
+				trims.at(incidences[own]) = static_cast<std::int64_t>(std::ceil(reach - 0.5));
 			}
 		}
 
-		const std::map<Vec2i64, std::vector<Incidence>> byVertex = incidencesByVertex(segments);
-		std::vector<JunctionResolution>					resolutions;
-		resolutions.reserve(byVertex.size());
-		for (const auto& [vertex, incidences] : byVertex) {
-			resolutions.push_back(resolveIncidences(segments, vertex, incidences, miterLimit, {}));
-			if (resolutions.back().status != OffsetStatus::Ok) {
-				WallBands result;
-				result.bands.resize(segments.size());
-				result.status = resolutions.back().status;
-				return result;
+		// The ground of a plain junction: each wall that has a band from the vertex to
+		// its cut (one with none is ground end to end, which the caller adds), and
+		// between two walls that turn away from each other the miter, or a straight
+		// edge across where the miter is past the limit or runs on ahead of either wall.
+		void addPlainGround(const std::vector<WallSegment>& segments, const Vec2i64& vertex, const std::vector<Incidence>& incidences,
+							const Trims& trims, const std::vector<Ring>& bands, double miterLimit,
+							std::vector<std::vector<Ring>>& ground) {
+			struct Outgoing {
+				Vec2i64		 direction;
+				std::int64_t half = 0;
+			};
+			std::vector<Outgoing> walls;
+			for (const Incidence& incidence : incidences) {
+				const WallSegment& wall		 = segments[incidence.segIndex];
+				const Vec2i64	   direction = (incidence.atA ? wall.b : wall.a) - vertex;
+				walls.push_back({direction, wall.halfThicknessMm});
+				if (trims.at(incidence) > 0 && !bands[incidence.segIndex].empty()) {
+					ground.push_back({wallFrom(vertex, direction, wall.halfThicknessMm, trims.at(incidence))});
+				}
+			}
+			std::stable_sort(walls.begin(), walls.end(), [](const Outgoing& left, const Outgoing& right) { return angleLess(left.direction, right.direction); });
+			for (std::size_t k = 0; k < walls.size(); ++k) {
+				const Outgoing& left  = walls[k];
+				const Outgoing& right = walls[(k + 1) % walls.size()];
+				if (cross(left.direction, right.direction).sign() >= 0) {
+					continue; // they turn toward each other, and overlap
+				}
+				const Vec2i64 leftFace	= offsetPoint(vertex, left.direction, static_cast<double>(left.half));
+				const Vec2i64 rightFace = offsetPoint(vertex, right.direction, -static_cast<double>(right.half));
+				double		  along		= 0.0;
+				lineIntersectParam(leftFace, left.direction, rightFace, right.direction, along);
+				const Vec2i64 apex	 = roundVec(static_cast<double>(leftFace.x) + along * static_cast<double>(left.direction.x),
+												static_cast<double>(leftFace.y) + along * static_cast<double>(left.direction.y));
+				const Vec2i64 toApex = apex - vertex;
+				if (length(toApex) <= miterLimit * static_cast<double>(std::max(left.half, right.half)) &&
+					dot(toApex, left.direction).sign() <= 0 && dot(toApex, right.direction).sign() <= 0) {
+					ground.push_back({{vertex, leftFace, apex, rightFace}});
+				} else {
+					ground.push_back({{vertex, leftFace, rightFace}});
+				}
 			}
 		}
 
-		std::vector<std::uint8_t> failedBands(segments.size(), 0);
-		WallBands				  result = assembleWallBands(segments, byVertex, resolutions, failedBands);
-		if (result.status == OffsetStatus::Ok) {
+		// `resolved` with the junctions flagged in `plain` (one per entry of
+		// `byVertex`) drawn plainly, and any their cuts leave a wall no band beside.
+		// A wall with no band left is drawn in the polygon at its end, and where it
+		// joins two junctions they are one polygon, so nothing overlaps it. Each round
+		// makes at least one more junction plain, so there are no more than those.
+		WallBands resolvePlainly(const std::vector<WallSegment>& segments, const Incidences& byVertex, double miterLimit, WallBands resolved,
+								 std::vector<std::uint8_t> plain) {
+			std::vector<const std::pair<const Vec2i64, std::vector<Incidence>>*> junctions;
+			std::map<Vec2i64, std::size_t>										 junctionAt;
+			for (const auto& entry : byVertex) {
+				junctionAt.emplace(entry.first, junctions.size());
+				junctions.push_back(&entry);
+			}
+			const auto meets = [&](std::size_t junction) { return junctions[junction]->second.size() >= 2; };
+
+			Trims trims{std::move(resolved.trimAtA), std::move(resolved.trimAtB)};
+			for (std::size_t junction = 0; junction < junctions.size(); ++junction) {
+				if (plain[junction] != 0) {
+					trimPlainly(segments, junctions[junction]->first, junctions[junction]->second, trims);
+				}
+			}
+			for (bool spread = true; spread;) {
+				spread = false;
+				for (std::size_t i = 0; i < segments.size(); ++i) {
+					if (segments[i].a == segments[i].b || bandRing(segments[i], trims.atA[i], trims.atB[i], resolved.bands[i]) == OffsetStatus::Ok) {
+						continue;
+					}
+					resolved.bands[i].clear();
+					for (const Vec2i64& end : {segments[i].a, segments[i].b}) {
+						const std::size_t junction = junctionAt.at(end);
+						if (plain[junction] == 0 && meets(junction)) {
+							plain[junction] = 1;
+							spread			= true;
+							trimPlainly(segments, end, junctions[junction]->second, trims);
+						}
+					}
+				}
+			}
+
+			// The junctions a wall with no band joins, as one.
+			std::vector<std::size_t> root(junctions.size());
+			for (std::size_t junction = 0; junction < root.size(); ++junction) {
+				root[junction] = junction;
+			}
+			const auto rootOf = [&](std::size_t junction) {
+				while (root[junction] != junction) {
+					junction = root[junction] = root[root[junction]];
+				}
+				return junction;
+			};
+			for (std::size_t i = 0; i < segments.size(); ++i) {
+				const WallSegment& wall = segments[i];
+				if (wall.a == wall.b || !resolved.bands[i].empty()) {
+					continue;
+				}
+				const std::size_t atA = junctionAt.at(wall.a);
+				const std::size_t atB = junctionAt.at(wall.b);
+				if (!meets(atA) && !meets(atB)) {
+					uncutBand(wall, trims.atA[i], trims.atB[i], resolved.bands[i]);
+					continue;
+				}
+				// The two cuts between them take the whole of it, the lower end's first so that which is `a` is no matter.
+				const auto	  whole = static_cast<std::int64_t>(std::ceil(length(wall.b - wall.a)));
+				const bool	  aFirst = meets(atA) && (!meets(atB) || wall.a < wall.b);
+				std::int64_t& first	 = aFirst ? trims.atA[i] : trims.atB[i];
+				std::int64_t& second = aFirst ? trims.atB[i] : trims.atA[i];
+				first				 = meets(atA) && meets(atB) ? std::min(first, whole) : whole;
+				second				 = whole - first;
+				if (meets(atA) && meets(atB)) {
+					const std::size_t lower	 = std::min(rootOf(atA), rootOf(atB));
+					const std::size_t higher = std::max(rootOf(atA), rootOf(atB));
+					root[higher]			 = lower;
+				}
+			}
+
+			// A wall with no band stands no thicker than the thickest it joins: what is left of a wide wall can be a few
+			// millimetres long, and at its own thickness is a fin across the join.
+			std::vector<WallSegment> standing = segments;
+			for (std::size_t i = 0; i < segments.size(); ++i) {
+				if (segments[i].a == segments[i].b || !resolved.bands[i].empty()) {
+					continue;
+				}
+				std::int64_t thickest = 0;
+				for (const Vec2i64& end : {segments[i].a, segments[i].b}) {
+					for (const Incidence& incidence : junctions[junctionAt.at(end)]->second) {
+						if (incidence.segIndex != i) {
+							thickest = std::max(thickest, segments[incidence.segIndex].halfThicknessMm);
+						}
+					}
+				}
+				standing[i].halfThicknessMm = std::min(segments[i].halfThicknessMm, thickest);
+			}
+
+			// The polygons in the order of their first vertices, as assembleWallBands lists them.
+			std::vector<std::vector<std::size_t>> joined(junctions.size());
+			for (std::size_t junction = 0; junction < junctions.size(); ++junction) {
+				if (plain[junction] != 0) {
+					joined[rootOf(junction)].push_back(junction);
+				}
+			}
+			WallBands result{.status = resolved.status,
+							 .bands = std::move(resolved.bands),
+							 .segmentsWithoutBand = std::move(resolved.segmentsWithoutBand),
+							 .brokenJunctions = std::move(resolved.brokenJunctions)};
+			std::size_t kept = 0; // the next of the polygons resolved before
+			for (std::size_t junction = 0; junction < junctions.size(); ++junction) {
+				const bool had = kept < resolved.junctions.size() && resolved.junctionVertices[kept].front() == junctions[junction]->first;
+				if (had && plain[junction] == 0) {
+					result.junctions.push_back(std::move(resolved.junctions[kept]));
+					result.junctionSegments.push_back(std::move(resolved.junctionSegments[kept]));
+					result.junctionVertices.push_back(std::move(resolved.junctionVertices[kept]));
+				}
+				kept += had ? 1 : 0;
+				if (joined[junction].empty()) {
+					continue;
+				}
+				std::vector<std::vector<Ring>> ground;
+				std::vector<std::size_t>	   walls;
+				std::vector<Vec2i64>		   vertices;
+				for (const std::size_t member : joined[junction]) {
+					const auto& [vertex, incidences] = *junctions[member];
+					addPlainGround(standing, vertex, incidences, trims, result.bands, miterLimit, ground);
+					vertices.push_back(vertex);
+					for (const Incidence& incidence : incidences) {
+						const WallSegment& wall = standing[incidence.segIndex];
+						if (std::find(walls.begin(), walls.end(), incidence.segIndex) == walls.end()) {
+							walls.push_back(incidence.segIndex);
+							if (result.bands[incidence.segIndex].empty()) {
+								ground.push_back({band(wall.a, wall.b, wall.halfThicknessMm)});
+							}
+						}
+					}
+				}
+				std::sort(walls.begin(), walls.end());
+				// One piece, since every wall here runs to a vertex of the junction and the junction's vertices are joined
+				// by walls: a second is the rounding where two faces meet, and so is a hole.
+				Ring polygon;
+				for (RegionPolygon& piece : unionOfFills(snapRounded(std::move(ground)), OutlineDetail::Exact)) {
+					if (polygon.empty() || signedAreaDoubled(polygon) < signedAreaDoubled(piece.outer)) {
+						polygon = std::move(piece.outer);
+					}
+				}
+				if (polygon.empty()) {
+					continue; // walls that run straight on, whose bands abut
+				}
+				std::rotate(polygon.begin(), std::min_element(polygon.begin(), polygon.end()), polygon.end());
+				// Taking a vertex out can fold a slit between two walls nearly in line across itself; the ring as it was
+				// is simple.
+				Ring simplified = polygon;
+				simplifyRing(simplified, kDefaultSimplifyEpsMm);
+				if (validateAndOrient(simplified) == OffsetStatus::Ok) {
+					polygon = std::move(simplified);
+				} else if (validateAndOrient(polygon) != OffsetStatus::Ok) {
+					LOG_WARNING(Engine, "The plain wall join at (%lld, %lld) mm has no valid outline, and is not drawn",
+								static_cast<long long>(vertices.front().x), static_cast<long long>(vertices.front().y));
+					continue;
+				}
+				result.junctions.push_back(std::move(polygon));
+				result.junctionSegments.push_back(std::move(walls));
+				result.junctionVertices.push_back(std::move(vertices));
+			}
+			result.trimAtA = std::move(trims.atA);
+			result.trimAtB = std::move(trims.atB);
 			return result;
 		}
 
+	} // namespace
+
+	WallBands resolveWallBands(const std::vector<WallSegment>& segments, double miterLimit, const std::vector<std::vector<WallGap>>& gaps) {
+		assert(gaps.empty() || gaps.size() == segments.size());
+		const Incidences				byVertex = incidencesByVertex(segments);
+		std::vector<JunctionResolution> resolutions;
+		resolutions.reserve(byVertex.size());
+		for (const auto& [vertex, incidences] : byVertex) {
+			resolutions.push_back(resolveIncidences(segments, vertex, incidences, miterLimit, {}));
+		}
+
+		std::vector<std::uint8_t> failedJunctions;
+		WallBands				  result = assembleWallBands(segments, byVertex, resolutions, failedJunctions);
+		const ClearOfOpenings	  clear	 = clearOfOpenings(segments, gaps);
+		const auto				  fails	 = [&](const Incidence& incidence) {
+			   const std::int64_t trim = (incidence.atA ? result.trimAtA : result.trimAtB)[incidence.segIndex];
+			   return result.bands[incidence.segIndex].empty() || trim > clear.at(incidence);
+		};
+
 		// A near-straight join just inside the step cut is a miter whose trims run
 		// about as far as the miter bound, longer than a short wall (or leaving a
-		// sliver of it). Each junction at an end of a failed band is resolved again,
-		// once, with a step in place of each miter beside that band, within the
-		// retry bend of straight, that alone would take half of one of its two bands
-		// or more (a band its trims overrun has an end asking that much); such a
-		// degree-2 join steps both its wedges. A corner further off straight, or to
-		// a third wall beside the failed band, keeps its miter. Whatever still fails
-		// (a short wall between two sharp corners) is rejected.
+		// sliver of it), or into an opening placed while a third wall stood at the
+		// join. Each junction at an end that fails so is resolved again, once, with a
+		// step in place of each miter beside that band, within the retry bend of
+		// straight, that alone would take half of one of its two bands or more, or
+		// reach its opening (a band its trims overrun has an end asking that much);
+		// such a degree-2 join steps both its wedges. A corner further off straight,
+		// or to a third wall beside the failed band, keeps its miter.
 		bool		changed	 = false;
 		std::size_t junction = 0;
 		for (const auto& [vertex, incidences] : byVertex) {
-			JunctionResolution&		   resolution = resolutions[junction++];
-			std::vector<RetryIncident> retry(incidences.size());
-			bool					   touched = false;
-			for (std::size_t k = 0; k < incidences.size(); ++k) {
-				const WallSegment& seg = segments[incidences[k].segIndex];
-				retry[k]			   = {failedBands[incidences[k].segIndex] != 0, length(seg.b - seg.a) / 2.0};
-				touched				   = touched || retry[k].bandFailed;
-			}
-			if (!touched) {
+			JunctionResolution& resolution = resolutions[junction++];
+			if (incidences.size() < 2 || std::none_of(incidences.begin(), incidences.end(), fails)) {
 				continue;
+			}
+			std::vector<RetryIncident> retry;
+			retry.reserve(incidences.size());
+			for (const Incidence& incidence : incidences) {
+				const WallSegment& seg = segments[incidence.segIndex];
+				retry.push_back({fails(incidence), std::min(length(seg.b - seg.a) / 2.0, static_cast<double>(clear.at(incidence)))});
 			}
 			JunctionResolution stepped = resolveIncidences(segments, vertex, incidences, miterLimit, retry);
 			if (!sameResolution(stepped, resolution)) {
@@ -1366,10 +1671,29 @@ namespace geometry {
 				changed	   = true;
 			}
 		}
-		if (!changed) {
-			return result;
+		if (changed) {
+			result = assembleWallBands(segments, byVertex, resolutions, failedJunctions);
 		}
-		return assembleWallBands(segments, byVertex, resolutions, failedBands);
+
+		// What still fails (a wall shorter than its corners, often the end of a longer
+		// wall whose rest is gone) is drawn plainly, there and nowhere else.
+		std::vector<std::uint8_t> plain;
+		plain.reserve(byVertex.size());
+		for (const auto& [vertex, incidences] : byVertex) {
+			const bool failed = failedJunctions[plain.size()] != 0 || std::any_of(incidences.begin(), incidences.end(), fails);
+			plain.push_back(failed && incidences.size() >= 2 ? 1 : 0);
+		}
+		const bool lone = !result.segmentsWithoutBand.empty();
+		if (lone || std::find(plain.begin(), plain.end(), 1) != plain.end()) {
+			result = resolvePlainly(segments, byVertex, miterLimit, std::move(result), std::move(plain));
+			if (result.status == OffsetStatus::Ok) {
+				result.status = OffsetStatus::CornerReachesOpening;
+			}
+		}
+		if (std::any_of(segments.begin(), segments.end(), [](const WallSegment& segment) { return segment.a == segment.b; })) {
+			result.status = OffsetStatus::ZeroLengthSegment;
+		}
+		return result;
 	}
 
 	std::vector<std::vector<std::size_t>> connectedWallGraphs(const std::vector<WallSegment>& segments) {
@@ -1412,11 +1736,8 @@ namespace geometry {
 	std::vector<std::vector<WallSpan>> wallSpans(const std::vector<WallSegment>& segments,
 												 const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands) {
 		assert(gaps.empty() || gaps.size() == segments.size());
-		assert(bands.status != OffsetStatus::Ok || (bands.trimAtA.size() == segments.size() && bands.trimAtB.size() == segments.size()));
+		assert(bands.trimAtA.size() == segments.size() && bands.trimAtB.size() == segments.size());
 		std::vector<std::vector<WallSpan>> result(segments.size());
-		if (bands.status != OffsetStatus::Ok || bands.trimAtA.size() != segments.size() || bands.trimAtB.size() != segments.size()) {
-			return result;
-		}
 		const std::vector<WallGap> noGaps;
 		for (std::size_t i = 0; i < segments.size(); ++i) {
 			for (SegmentSpan& span : segmentSpans(segments[i], gaps.empty() ? noGaps : gaps[i], bands.trimAtA[i], bands.trimAtB[i])) {
@@ -1690,7 +2011,7 @@ namespace geometry {
 									   const WallBands& bands, std::span<const WallFill> fills) {
 			OutlineTiles	  result;
 			const std::size_t segCount = segments.size();
-			assert(bands.status == OffsetStatus::Ok && bands.bands.size() == segCount);
+			assert(bands.bands.size() == segCount && bands.junctionVertices.size() == bands.junctions.size());
 			assert(gaps.empty() || gaps.size() == segCount);
 			const std::vector<WallGap> noGaps;
 
@@ -1716,12 +2037,12 @@ namespace geometry {
 
 			// The junctions again, as resolveWallBands grouped them, and where each
 			// polygon sits.
-			const std::map<Vec2i64, std::vector<Incidence>> byVertex = incidencesByVertex(segments);
-			std::map<Vec2i64, std::size_t>					polygonAt;
+			const Incidences			   byVertex = incidencesByVertex(segments);
+			std::map<Vec2i64, std::size_t> polygonAt;
 			for (std::size_t j = 0; j < bands.junctions.size(); ++j) {
-				const WallSegment& first  = segments[bands.junctionSegments[j][0]];
-				const WallSegment& second = segments[bands.junctionSegments[j][1]];
-				polygonAt[(first.a == second.a || first.a == second.b) ? first.a : first.b] = j;
+				for (const Vec2i64& vertex : bands.junctionVertices[j]) {
+					polygonAt[vertex] = j;
+				}
 			}
 
 			// Outline tiles: every piece, then every junction polygon.
@@ -1747,7 +2068,7 @@ namespace geometry {
 				std::vector<std::size_t>						 meeting;
 				std::vector<std::pair<std::size_t, std::size_t>> corners;
 				const auto										 polygon = polygonAt.find(vertex);
-				if (polygon != polygonAt.end()) {
+				if (polygon != polygonAt.end() && bands.junctionVertices[polygon->second].front() == vertex) {
 					const Ring&									 ring = bands.junctions[polygon->second];
 					std::vector<std::pair<Vec2i64, std::size_t>> directions;
 					for (const Incidence& inc : incidences) {
@@ -1756,7 +2077,11 @@ namespace geometry {
 					}
 					OutlineTile tile{ring, {}, std::vector<std::vector<Vec2i64>>(ring.size())};
 					for (std::size_t e = 0; e < ring.size(); ++e) {
-						tile.edgeSegment.push_back(nearestIncident(vertex, ring[e], ring[(e + 1) % ring.size()], directions));
+						const Vec2i64& from = ring[e];
+						const Vec2i64& to	= ring[(e + 1) % ring.size()];
+						tile.edgeSegment.push_back(bands.junctionVertices[polygon->second].size() == 1
+													   ? nearestIncident(vertex, from, to, directions)
+													   : fillEdgeSegment(segments, bands.junctionSegments[polygon->second], from, to));
 					}
 					for (std::size_t v = 0; v < ring.size(); ++v) {
 						corners.emplace_back(tiles.size(), v);
@@ -1793,6 +2118,12 @@ namespace geometry {
 				}
 				return m;
 			};
+			// So do the junctions one polygon covers.
+			for (const std::vector<Vec2i64>& covered : bands.junctionVertices) {
+				for (const Vec2i64& vertex : covered) {
+					group[groupOf(meetingAt.at(vertex))] = groupOf(meetingAt.at(covered.front()));
+				}
+			}
 			for (std::size_t i = 0; i < segCount; ++i) {
 				const WallSegment& seg	= segments[i];
 				const double	   left = length(seg.b - seg.a) - static_cast<double>(bands.trimAtA[i] + bands.trimAtB[i]);

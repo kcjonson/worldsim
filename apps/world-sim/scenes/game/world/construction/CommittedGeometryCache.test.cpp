@@ -75,51 +75,26 @@ namespace {
 		CommittedGeometryCache cache;
 	};
 
-	TEST_F(CommittedGeometryCacheTest, NoFlatWalls) {
-		// A blueprint corner with a blueprint door: the wall views draw it, as a wireframe, so nothing of it is here.
-		const SegmentId first = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
-		wall({4000, 0}, {4000, 3000}, FoundationState::Blueprint);
-		ASSERT_NE(world.addOpening(first, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+	TEST_F(CommittedGeometryCacheTest, OnlyWallsWithNoViewDrawFlat) {
+		// The wall views draw every wall and opening, blueprint or built, a leg too short for its corner included.
+		const SegmentId north = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
+		const SegmentId east = wall({4000, 0}, {4000, 50}, FoundationState::Blueprint);
+		ASSERT_NE(world.addOpening(north, 0.5F, "Window", "Wood", "Regular"), construction::kInvalidOpening);
+		const SegmentId apart = wall({10000, 0}, {13000, 0}, FoundationState::Built);
+		ASSERT_NE(world.addOpening(apart, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		cache.refresh(world, {}, stepAt(24.0F));
 		EXPECT_TRUE(cache.fallbackCenterlines().empty());
 		EXPECT_TRUE(cache.openings().empty());
 
-		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness) overruns it, so the offsetter
-		// rejects this graph. It alone draws here, as its centrelines and the opening on it.
-		const SegmentId longLeg = wall({10000, 0}, {13000, 0}, FoundationState::Blueprint);
-		wall({13000, 0}, {13000, 50}, FoundationState::Blueprint);
-		ASSERT_NE(world.addOpening(longLeg, 0.5F, "Window", "Wood", "Regular"), construction::kInvalidOpening);
-		cache.refresh(world, {}, stepAt(24.0F));
+		// Walls whose wall view could not be built draw flat, centrelines and openings, and no other wall does.
+		const std::vector<SegmentId> undrawable{north, east};
+		cache.refresh(world, undrawable, stepAt(24.0F));
 		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
 		ASSERT_EQ(cache.openings().size(), 1u);
 		EXPECT_TRUE(cache.openings().front().window);
 		EXPECT_FALSE(cache.openings().front().built);
 
-		// Built, the corner is no more here than as a blueprint.
-		world.setSegmentState(first, FoundationState::Built);
-		cache.refresh(world, {}, stepAt(24.0F));
-		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
-		EXPECT_EQ(cache.openings().size(), 1u);
-	}
-
-	TEST_F(CommittedGeometryCacheTest, GraphWithoutAViewDrawsAsRejected) {
-		// A built room whose wall view could not be built: it draws flat as a rejected graph, centrelines and its opening,
-		// and goes back to the views once they can draw it.
-		const SegmentId north = wall({0, 0}, {4000, 0}, FoundationState::Built);
-		const SegmentId east = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
-		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood", "Regular");
-		ASSERT_NE(door, construction::kInvalidOpening);
-		world.setOpeningState(door, FoundationState::Built);
-
-		cache.refresh(world, {}, stepAt(24.0F));
-		EXPECT_TRUE(cache.fallbackCenterlines().empty());
-		EXPECT_TRUE(cache.openings().empty()) << "an opening on a built wall draws with the wall view";
-
-		const std::vector<SegmentId> undrawable{north, east};
-		cache.refresh(world, undrawable, stepAt(24.0F));
-		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
-		EXPECT_EQ(cache.openings().size(), 1u);
-
+		// They go back to the views once those can draw them.
 		cache.refresh(world, {}, stepAt(24.0F));
 		EXPECT_TRUE(cache.fallbackCenterlines().empty());
 		EXPECT_TRUE(cache.openings().empty());

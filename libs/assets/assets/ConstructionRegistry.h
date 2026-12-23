@@ -443,7 +443,7 @@ namespace assets {
 
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
 	/// a cap's colour when its material has no palette, and outlineWidthBuilt the
-	/// rejected-graph drawing's centrelines.
+	/// centrelines of walls whose view cannot be built.
 	struct WallStyle {
 		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F};
 		float	   outlineWidthBuilt = 2.0F;

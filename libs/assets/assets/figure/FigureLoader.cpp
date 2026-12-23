@@ -288,13 +288,21 @@ namespace assets {
 
 			for (const pugi::xml_node limbNode : root.children("limb")) {
 				SkeletonLimbDef limb;
-				checkAttributes(limbNode, {"name", "joint", "sides", "mount", "across", "up", "bend", "lowerOutShare"}, problems);
+				checkAttributes(
+					limbNode, {"name", "joint", "sides", "mount", "across", "up", "eyeLevelUp", "bend", "lowerOutShare"}, problems
+				);
 				checkChildren(limbNode, {"bone"}, problems);
 				limb.name = text(limbNode, "name", problems);
 				limb.joint = text(limbNode, "joint", problems);
 				limb.mount = text(limbNode, "mount", problems);
 				limb.across = bodyLength(limbNode, "across", problems);
 				limb.up = number(limbNode, "up", 0.0F, problems);
+				if (limbNode.attribute("eyeLevelUp")) {
+					limb.eyeLevelUp = number(limbNode, "eyeLevelUp", std::nullopt, problems);
+					if (limb.mount != skeleton.spineTopJoint) {
+						problems.add(describe(limbNode) + ": 'eyeLevelUp' is for a limb on the spine's top joint");
+					}
+				}
 				limb.lowerOutShare = number(limbNode, "lowerOutShare", 0.0F, problems);
 				if (limb.mount != skeleton.rootJoint && limb.mount != skeleton.spineTopJoint) {
 					problems.add(describe(limbNode) + " mounts on the root joint or the spine's top joint");
@@ -315,17 +323,21 @@ namespace assets {
 						break;
 					}
 					SkeletonBoneDef& bone = limb.bones[count++];
-					checkAttributes(boneNode, {"name", "length", "to", "end", "along", "seam", "seamLod"}, problems);
+					checkAttributes(boneNode, {"name", "length", "to", "end", "along", "eyeLevelOut", "seam", "seamLod"}, problems);
 					bone.seamLod = lodTag(boneNode, "seamLod", problems);
 					bone.name = text(boneNode, "name", problems);
 					bone.length = bodyLength(boneNode, "length", problems);
 					bone.toJoint = text(boneNode, "to", problems);
 					bone.along = number(boneNode, "along", 0.0F, problems);
+					bone.eyeLevelOut = number(boneNode, "eyeLevelOut", 0.0F, problems);
 					bone.seam = bodyTerm(boneNode, "seam", problems);
 					const std::string_view end = boneNode.attribute("end").value();
 					const bool			   last = count == limb.bones.size();
 					if (last ? (end != "foot" && end != "straight") : !end.empty()) {
 						problems.add(describe(boneNode) + ": a limb's third bone has 'end' foot or straight, and its first two none");
+					}
+					if (boneNode.attribute("eyeLevelOut") && end != "foot") {
+						problems.add(describe(boneNode) + ": 'eyeLevelOut' is for a bone whose 'end' is foot");
 					}
 					bone.end = end == "foot" ? BoneEnd::Foot : end == "straight" ? BoneEnd::Straight : BoneEnd::Bend;
 				}
@@ -851,7 +863,11 @@ namespace assets {
 
 		FaceDef readFace(pugi::xml_node root, Problems& problems) {
 			FaceDef face;
-			checkAttributes(root, {"featureScale", "lift", "tip", "fringe", "whiteColor", "irisColor", "blushColor", "mouthColor"}, problems);
+			checkAttributes(
+				root,
+				{"featureScale", "lift", "tip", "fringe", "eyeLevelFringe", "whiteColor", "irisColor", "blushColor", "mouthColor"},
+				problems
+			);
 			checkChildren(root, {"feature", "expression"}, problems);
 			for (const pugi::xml_node node : root.children("feature")) {
 				checkAttributes(node, {"name", "lod"}, problems);
@@ -866,6 +882,9 @@ namespace assets {
 			face.lift = number(root, "lift", std::nullopt, problems);
 			face.tip = number(root, "tip", std::nullopt, problems);
 			face.fringe = number(root, "fringe", std::nullopt, problems);
+			if (root.attribute("eyeLevelFringe")) {
+				face.eyeLevelFringe = number(root, "eyeLevelFringe", std::nullopt, problems);
+			}
 			face.whiteColor = color(root, "whiteColor", problems);
 			face.irisColor = color(root, "irisColor", problems);
 			face.blushColor = color(root, "blushColor", problems);
@@ -909,10 +928,13 @@ namespace assets {
 			HairDef hair;
 			checkChildren(root, {"edge", "style", "beards"}, problems);
 			const auto readMass = [&](pugi::xml_node massNode, pugi::xml_node owner) {
-				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod", "blend"}, problems);
+				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "eyeLevelRadii", "lod", "blend"}, problems);
 				const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
+				const std::vector<float> eyeLevelRadii =
+					massNode.attribute("eyeLevelRadii") ? numbers(massNode, "eyeLevelRadii", 3, problems) : radii;
 				const float				 reach = number(massNode, "reach", 1.0F, problems);
-				if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
+				const auto				 aboveZero = [](float radius) { return radius > 0.0F; };
+				if (!std::ranges::all_of(radii, aboveZero) || !std::ranges::all_of(eyeLevelRadii, aboveZero)) {
 					problems.add(describe(owner) + ": a <mass>'s three radii are above 0");
 				}
 				if (!(reach > 0.0F)) {
@@ -923,6 +945,7 @@ namespace assets {
 					.elevation = number(massNode, "elevation", std::nullopt, problems),
 					.reach = reach,
 					.radii = {radii[0], radii[1], radii[2]},
+					.eyeLevelRadii = {eyeLevelRadii[0], eyeLevelRadii[1], eyeLevelRadii[2]},
 					.lod = lodTag(massNode, "lod", problems),
 					.blend = flag(massNode, "blend", problems),
 				};
@@ -1058,11 +1081,12 @@ namespace assets {
 					problems.add(std::string("<beards> has a <") + element + ">");
 					return;
 				}
-				checkAttributes(node, {"halfWidth", "top", "dip", "drop", "taper", "hairShare", "lod"}, problems);
+				checkAttributes(node, {"halfWidth", "top", "dip", "eyeLevelDip", "drop", "taper", "hairShare", "lod"}, problems);
 				checkChildren(node, {"mass"}, problems);
 				beard.halfWidth = number(node, "halfWidth", std::nullopt, problems);
 				beard.top = number(node, "top", std::nullopt, problems);
 				beard.dip = number(node, "dip", 0.0F, problems);
+				beard.eyeLevelDip = number(node, "eyeLevelDip", 0.0F, problems);
 				beard.drop = number(node, "drop", std::nullopt, problems);
 				beard.taper = number(node, "taper", 0.0F, problems);
 				beard.hairShare = number(node, "hairShare", 1.0F, problems);
@@ -1074,9 +1098,12 @@ namespace assets {
 					problems.add(describe(node) + ": 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1");
 				}
 				for (const pugi::xml_node massNode : node.children("mass")) {
-					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing.
-					if (massNode.attribute("blend")) {
-						problems.add(describe(node) + ": a beard's <mass> takes no 'blend'");
+					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing, and not at all
+					// at eye level.
+					for (const char* unread : {"blend", "eyeLevelRadii"}) {
+						if (massNode.attribute(unread)) {
+							problems.add(describe(node) + ": a beard's <mass> takes no '" + unread + "'");
+						}
 					}
 					beard.masses.push_back(readMass(massNode, node));
 				}
