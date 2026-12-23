@@ -344,7 +344,7 @@ If a proof fails, this section changes before the work goes on.
 
 **The tuxedo, 2026-12-22.** A throwaway program, not kept, wrapped nine flat SVGs onto the game's own skeleton, clips, and camera: a jacket with tails and a shirt, on the base body, with today's trousers and shoes.
 
-- The drawings hold their place through the whole walk at all eight headings. The opening, lapels, back seams, tails, elbows, and shoulders all read, about as clean as today's Long Coat beside it. Judged by eye, and not signed off yet.
+- The drawings hold their place through the whole walk at all eight headings. The opening, lapels, back seams, tails, elbows, and shoulders all read, about as clean as today's Long Coat beside it. Kevin's word on the look of the light version, 2026-12-22: "It looks ok."
 - At the default zoom the jacket, lapels, and shirt read, once only the figure's outer edge was outlined. Buttons and seams mostly don't.
 - It drew about 35,000 triangles at the default zoom. A second version the same day, tagged with `data-lod` and cut as above, drew 2,177 and held together through the same walk at all eight headings. What it lost at the default zoom is the buttons and seams, which barely showed. No frame times were taken.
 - Walking diagonally away, the outline has a small nick on the far side. The cause wasn't found.
