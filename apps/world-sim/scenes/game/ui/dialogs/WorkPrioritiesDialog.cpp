@@ -36,7 +36,6 @@ namespace world_sim {
 		constexpr float kScrollbarRoom = 10.0F;
 		constexpr float kContentPad = 16.0F; // sitka::Dialog's, round its content
 		constexpr float kLeastRows = 12.0F;		  // room for as many, however much is folded as it opens
-		constexpr float kMaxWidthPercent = 96.0F; // past other dialogs' 92, for a colonist more before it scrolls
 
 		float widthOf(const Column& column) {
 			return column.id == ecs::kEveryone ? kEveryoneWidth : kColonistWidth;
@@ -315,7 +314,7 @@ namespace world_sim {
 	void WorkPrioritiesDialog::sizeToContent() {
 		DialogSize size(*dialog.get());
 		size.measure({down.get()});
-		size.hold(kMaxWidthPercent);
+		size.hold();
 		dialog.get()->getContext()->layout(); // scrollToColonist reads the size `across` has now
 		sized = true;
 	}
