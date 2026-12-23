@@ -114,6 +114,11 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    outfits/ChooseClothes.cpp
+    outfits/ClothingConditions.cpp
+    outfits/ColonyOutfits.cpp
+    outfits/OutfitWeights.cpp
+    outfits/TypeTicks.cpp
     queries/Facts.cpp
     queries/QueryEvaluator.cpp
     vision/GeometryIndex.cpp

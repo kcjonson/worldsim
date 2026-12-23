@@ -1,0 +1,138 @@
+// The conditions' definitions, and reading which of them are so for somebody: the shipped ones against the shipped
+// vocabulary, and a danger the game doesn't have, added the way it would be.
+
+#include "ChooseClothes.h"
+#include "ClothingConditions.h"
+
+#include <ecs/ActionEntries.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/TestPlanetClock.test.h>
+#include <ecs/World.h>
+#include <ecs/components/Action.h>
+#include <ecs/components/Task.h>
+#include <ecs/systems/TimeSystem.h>
+
+#include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
+
+#include <algorithm>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace outfits;
+
+namespace {
+
+	class ClothingConditionsTest : public ::testing::Test {
+	  protected:
+		void SetUp() override { colonist = world.createEntity(); }
+
+		ClothingConditionsLoad loadText(const std::string& body, const conditions::ConditionVocabulary& vocabulary) const {
+			std::ofstream(folder.path() / "mod.xml") << "<ClothingConditions>" << body << "</ClothingConditions>";
+			return loadClothingConditions(folder.path(), vocabulary);
+		}
+
+		test_support::TempFolder folder{"clothing-conditions"};
+		ecs::World				 world;
+		ecs::EntityID			 colonist = ecs::kInvalidEntity;
+	};
+
+	TEST_F(ClothingConditionsTest, TheShippedOnesReadTheWorkTheClockAndSleep) {
+		const auto&					 vocabulary = ecs::testing::shippedVocabulary();
+		const ClothingConditionsLoad load = loadClothingConditions(ecs::testing::repoConfig() / "outfits" / "conditions", vocabulary);
+		EXPECT_EQ(load.errors, std::vector<std::string>{});
+		ASSERT_EQ(load.conditions.all.size(), 4U);
+		const ClothingCondition* always = load.conditions.find("always");
+		const ClothingCondition* sleep = load.conditions.find("sleep");
+		ASSERT_TRUE(always != nullptr && sleep != nullptr);
+		EXPECT_TRUE(always->always());
+		EXPECT_FALSE(sleep->always());
+
+		const std::vector<assets::WorkRow>& rows = ecs::testing::shippedEntries().workRows;
+		const auto							felling = std::ranges::find(rows, "fell_trees", &assets::WorkRow::id);
+		ASSERT_NE(felling, rows.end());
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
+		ecs::Action& action = world.addComponent<ecs::Action>(colonist, ecs::Action{});
+
+		const size_t sleepIndex = static_cast<size_t>(sleep - load.conditions.all.data());
+		Moment		 moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
+		EXPECT_FALSE(moment.holds[sleepIndex]);
+		EXPECT_TRUE(moment.work.empty());
+		EXPECT_NEAR(moment.hour.value_or(0.0), 6.0, 1.0e-6);
+		EXPECT_TRUE(moment.amounts.empty());
+
+		task.chain.depth = 1;
+		task.chain.row = {static_cast<uint32_t>(felling - rows.begin())};
+		ecs::ActionValues sleeping;
+		sleeping.asleep = true;
+		action.values = &sleeping;
+		moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
+		EXPECT_TRUE(moment.holds[sleepIndex]);
+		EXPECT_EQ(moment.work, (std::vector<std::string>{"fell_trees", "gathering"}));
+	}
+
+	// Scenario 16: a definition, a term that senses it, and garments with a number for it. No rule knows its name.
+	TEST_F(ClothingConditionsTest, ANewDangerIsADefinitionAndATerm) {
+		assets::ConditionConfig config;
+		config.terms = {
+			{.name = "irradiated", .result = conditions::ValueType::Truth, .resultSymbols = {}, .parameters = {}},
+			{.name = "radiation_dose", .result = conditions::ValueType::Number, .resultSymbols = {}, .parameters = {}},
+		};
+		conditions::ConditionVocabulary vocabulary;
+		ASSERT_TRUE(vocabulary.declare(config).empty());
+		ASSERT_FALSE(vocabulary.provide("irradiated", conditions::ValueType::Truth, {}, [](const auto&) { return conditions::TermValue::fromTruth(true); }));
+		ASSERT_FALSE(vocabulary.provide("radiation_dose", conditions::ValueType::Number, {}, [](const auto&) { return conditions::TermValue::fromNumber(20.0); }));
+		vocabulary.freeze();
+		const ClothingConditionsLoad load = loadText(
+			R"(<condition id="radiation" label="Exposed to radiation" group="Dangers" when="irradiated"><atLeast effect="radiation" amount="radiation_dose"/></condition>)",
+			vocabulary
+		);
+		ASSERT_EQ(load.errors, std::vector<std::string>{});
+		const Moment moment = readMoment(load.conditions, vocabulary, world, colonist, {});
+		ASSERT_EQ(moment.amounts.size(), 1U);
+		EXPECT_EQ(moment.amounts[0].effect, "radiation");
+		EXPECT_FLOAT_EQ(moment.amounts[0].amount, 20.0F);
+
+		assets::GarmentDef coat;
+		coat.wornIn = {assets::ClothingSlot::Outerwear};
+		assets::GarmentDef suit = coat;
+		suit.effects = {{.name = "radiation", .value = 25.0F}};
+		const std::vector<Candidate> around = {
+			{.item = 11, .defName = "Coat", .garment = &coat, .owner = colonist, .worn = true},
+			{.item = 12, .defName = "Suit", .garment = &suit, .distance = 30.0F},
+		};
+		const OutfitWeightsLoad weights = loadOutfitWeights(ecs::testing::repoConfig() / "outfits" / "weights.xml");
+		ASSERT_EQ(weights.errors, std::vector<std::string>{});
+		const ColonyOutfits colony(load.conditions);
+		EXPECT_EQ(chooseClothes(colony, colonist, moment, around, weights.weights).wear, std::vector<size_t>{1});
+	}
+
+	TEST_F(ClothingConditionsTest, AMistakeIsNamedAndLeftOut) {
+		const auto& vocabulary = ecs::testing::shippedVocabulary();
+		for (const auto& [text, message] : std::initializer_list<std::pair<const char*, const char*>>{
+				 {R"(<condition id="a" label="A"/>)", "needs an 'id', a 'label', and a 'group'"},
+				 {R"(<condition id="a" label="A" group="G" when="no_such_term"/>)", "'when'"},
+				 {R"(<condition id="a" label="A" group="G" asks="weather"/>)", "'asks' is work or hours"},
+				 {R"(<condition id="a" label="A" group="G" rank="1"/>)", "unknown attribute 'rank'"},
+				 {R"(<condition id="a" label="A" group="G"><atLeast effect="warmth" amount="mood"/></condition>)", "one amount at most"},
+				 {R"(<condition id="a" label="A" group="G" when="asleep"><atLeast amount="mood"/></condition>)", "needs an 'effect'"},
+				 {R"(<condition id="a" label="A" group="G" when="asleep"><atMost effect="warmth" amount="asleep"/></condition>)", "'amount'"},
+			 }) {
+			const ClothingConditionsLoad load = loadText(text, vocabulary);
+			EXPECT_TRUE(load.conditions.all.empty()) << text;
+			ASSERT_EQ(load.errors.size(), 1U) << text;
+			EXPECT_NE(load.errors[0].find(message), std::string::npos) << load.errors[0];
+		}
+		const std::string twice = R"(<condition id="a" label="A" group="G"/>)";
+		EXPECT_EQ(loadText(twice + twice, vocabulary).errors.size(), 1U);
+	}
+
+	TEST_F(ClothingConditionsTest, EveryWeightIsInTheFile) {
+		std::ofstream(folder.path() / "weights.xml") << "<OutfitWeights><farthest>-1</farthest><bare slot=\"Socks\">1</bare><reach>1</reach></OutfitWeights>";
+		const OutfitWeightsLoad load = loadOutfitWeights(folder.path() / "weights.xml");
+		EXPECT_EQ(load.errors.size(), 11U) << "one is below 0, eight are missing, a slot is no slot, and an element is unknown";
+	}
+
+} // namespace

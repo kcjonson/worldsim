@@ -253,6 +253,27 @@ TEST_F(FigureLoaderTest, AGarmentsPiecesAndColours) {
 	EXPECT_NE(report.issues.front().message.find("has text in it (#112233), which colours nothing"), std::string::npos) << report.issues.front().message;
 }
 
+TEST_F(FigureLoaderTest, AGarmentSaysHowMuchOfEachEffectItHas) {
+	const auto withEffects = [&](const std::string& effects) {
+		report = {};
+		return garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">" + effects + "<color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
+	};
+	const std::shared_ptr<const GarmentDef> vest = withEffects("<effect name=\"warmth\" value=\"2.5\"/><effect name=\"radiation\" value=\"-1\"/>");
+	ASSERT_NE(vest, nullptr);
+	ASSERT_EQ(vest->effects.size(), 2U);
+	EXPECT_EQ(vest->effects[0].name, "warmth");
+	EXPECT_FLOAT_EQ(vest->effects[0].value, 2.5F);
+	for (const auto& [effects, message] : std::initializer_list<std::pair<const char*, const char*>>{
+			 {"<effect value=\"1\"/>", "<effect> needs a 'name'"},
+			 {"<effect name=\"warmth\"/>", "<effect name=\"warmth\"> needs a 'value'"},
+			 {"<effect name=\"warmth\" value=\"1\"/><effect name=\"warmth\" value=\"2\"/>", "<garment> has two <effect name=\"warmth\">"},
+		 }) {
+		EXPECT_EQ(withEffects(effects), nullptr) << effects;
+		ASSERT_EQ(report.issues.size(), 1U) << effects;
+		EXPECT_EQ(report.issues[0].message, message);
+	}
+}
+
 TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 	const auto worn = [&](const std::string& attributes) {
 		report = {};

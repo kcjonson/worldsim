@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The conditions a player can have trigger an outfit (docs/design/game-systems/colonists/clothing/conditions.md).
+  Every .xml file in this folder and its subfolders adds to the list.
+
+  <condition id label group     group is where the full list shows it.
+    [when]                      what sets it off, in the words of assets/config/conditions. Without one it always holds.
+    [asks="work|hours"]>        what the player fills in: a row of the work table, which also takes in the rows under it,
+                                or two hours of the clock. It holds while both this and `when` do.
+    <atLeast effect amount/>    the amount it carries, for a condition with a `when`: `amount` is a term that gives a
+    <atMost effect amount/>     number, and `effect` what garments are measured by, such as warmth. Clothes should come to
+                                at least that much together, or at most.
+  </condition>
+-->
+<ClothingConditions>
+  <condition id="always" label="Always" group="General"/>
+  <condition id="activity" label="Doing work" group="Activity" asks="work"/>
+  <condition id="sleep" label="Asleep" group="Activity" when="asleep"/>
+  <condition id="time" label="Time of day" group="General" asks="hours"/>
+</ClothingConditions>
