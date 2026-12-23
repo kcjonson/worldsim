@@ -720,7 +720,7 @@ namespace assets {
 
 	struct OutfitWearDef {
 		std::string garment;  ///< a garment def's name
-		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (startingMaterials, FigureLook.h)
+		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (usualMaterial, FigureLook.h)
 	};
 
 	/// Garments that can be worn together, in any order: their layers and places say what lies over what.

@@ -718,6 +718,13 @@ namespace assets {
 		/// An item that never shares a stack: each one is its own thing with its own data (ecs::UniqueItem).
 		[[nodiscard]] bool isUniqueItem() const { return itemProperties.has_value() && itemProperties->stackSize == 1; }
 
+		/// Whether a garment of the material group `group` can be made of this: an item in the group, with a colour. What
+		/// else is in the group (an ore boulder in "metal") shares it for its placement alone.
+		[[nodiscard]] bool isMaterialOf(std::string_view group) const {
+			return itemProperties.has_value() && itemProperties->color.has_value() &&
+				   std::ranges::find(placement.groups, group) != placement.groups.end();
+		}
+
 		/// Check if this entity is edible when in inventory
 		[[nodiscard]] bool isEdible() const {
 			return itemProperties.has_value() && itemProperties->isEdible();

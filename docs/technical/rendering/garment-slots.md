@@ -42,8 +42,8 @@ Inside a drawing:
 ### XML
 
 ```xml
-<garment fits="Human" kind="coat" places="body legs" layer="Over">
-  <color name="main" value="#6A4F3A"/>
+<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+  <color name="main"/>
   <color name="lapel" shade="0.6"/>
   <color name="buckle" value="#B9A04A"/>
   <slot name="body" loose="0.028"/>

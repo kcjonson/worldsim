@@ -26,12 +26,12 @@ namespace assets {
 		std::vector<FigureWorn>						   outfit;	 ///< innermost first
 	};
 
-	/// The items `garment` may be made of when nothing says which: those the figure it fits lists for it in its
-	/// <wardrobe>, else every member of its material group by name. Empty for no garment, or a group with no members.
-	[[nodiscard]] std::vector<std::string> startingMaterials(const AssetRegistry& registry, const std::string& garment);
+	/// What `garment` is made of when nothing says: the first item the figure it fits lists for it in its <wardrobe>, else
+	/// the first material of its group by name. Empty for no garment, or a group with no material.
+	[[nodiscard]] std::string usualMaterial(const AssetRegistry& registry, const std::string& garment);
 
-	/// The colours of `garment` made of `material`, in the def's order: main is that item's, or a plain undyed one for an
-	/// item that has none. Empty for a name that is no garment def.
+	/// The colours of `garment` made of `material`, in the def's order: main is that item's, or a glaring magenta, logged
+	/// once, for no item or one that has none. Empty for a name that is no garment def.
 	[[nodiscard]] std::vector<cedar::Color> garmentColors(const AssetRegistry& registry, const std::string& garment, const std::string& material);
 
 	/// Puts `garment` made of `material` on `look` (putOn, FigureGarments.h), in its garmentColors. A name that

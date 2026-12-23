@@ -248,6 +248,9 @@ TEST_F(FigureLoaderTest, AGarmentsPiecesAndColours) {
 	report = {};
 	EXPECT_EQ(garment("<garment fits=\"Human\" kind=\"vest\" places=\"body\" layer=\"Clothes\"><color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
 	EXPECT_EQ(report.issues.front().message, "<garment> needs a 'materialGroup'");
+	report = {};
+	EXPECT_EQ(garment("<garment fits=\"Human\" kind=\"vest\" places=\"body\" layer=\"Clothes\" materialGroup=\"cloth\"><color name=\"main\">#112233</color><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_NE(report.issues.front().message.find("has text in it (#112233), which colours nothing"), std::string::npos) << report.issues.front().message;
 }
 
 TEST_F(FigureLoaderTest, AGarmentStatesItsKindPlacesAndLayer) {
@@ -580,7 +583,7 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	expectProblem("'weight' is above 0");
 
 	edit("Human.xml", "<start outfit=\"Coat\" weight=\"0\"/>", "<start outfit=\"Coat\" weight=\"2\"/>");
-	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"BrownWool\"/>", "<materials garment=\"LongCoat\" values=\"\"/>");
+	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"BrownWool CharcoalWool MossWool\"/>", "<materials garment=\"LongCoat\" values=\"\"/>");
 	report = {};
 	expectProblem("<materials garment=\"LongCoat\"> has 'values', one item or more");
 	edit("Human.xml", "<materials garment=\"LongCoat\" values=\"\"/>", "<materials garment=\"Shirt\" values=\"BrownWool\"/>");
@@ -594,10 +597,13 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	edit("Human.xml", "<wear garment=\"PaddedJacket\"/>", "<wear garment=\"PaddedJacket\"/><wear garment=\"PaddedJacket\"/>");
 	report = {};
 	expectProblem("wears PaddedJacket twice");
+	edit("Human.xml", "<wear garment=\"PaddedJacket\"/><wear garment=\"PaddedJacket\"/>", "<wear garment=\"PaddedJacket\" material=\"\"/>");
+	report = {};
+	expectProblem("has an empty 'material'; leave it out for the usual one");
 }
 
-// What a garment is made of: its group has members, each an item with a colour and that colour's name, and what an
-// outfit or the wardrobe names is one of them.
+// What a garment is made of: its group has a material in it, an item with a colour, and what an outfit or the wardrobe
+// names is one.
 TEST_F(FigureLoaderTest, WhatAGarmentIsMadeOfIsCheckedAcrossDefs) {
 	std::unordered_map<std::string, AssetDefinition> definitions;
 	const auto										 says = [&] {
@@ -623,7 +629,7 @@ TEST_F(FigureLoaderTest, WhatAGarmentIsMadeOfIsCheckedAcrossDefs) {
 	definitions["Human"].defName = "Human";
 	definitions["Human"].figure = figure;
 	cut("Vest", "cloth");
-	EXPECT_NE(says().find("error Vest: its 'materialGroup' is cloth, and nothing is in that group"), std::string::npos) << says();
+	EXPECT_NE(says().find("error Vest: its 'materialGroup' is cloth, and nothing in that group is a material"), std::string::npos) << says();
 
 	definitions["Linen"] = material("Linen", "cloth", ItemProperties::Color{.name = "Cream", .value = {}});
 	definitions["Wool"] = material("Wool", "cloth", ItemProperties::Color{.name = "Moss", .value = {}});
@@ -633,18 +639,30 @@ TEST_F(FigureLoaderTest, WhatAGarmentIsMadeOfIsCheckedAcrossDefs) {
 	definitions["Wool"] = material("Wool", "cloth", ItemProperties::Color{.name = "Cream", .value = {}});
 	EXPECT_EQ(says(), "warning Wool: its colour is named Cream, and so is Linen's, so an outfit that asks for Cream takes either\n");
 	definitions["Wool"] = material("Wool", "cloth", std::nullopt);
-	EXPECT_EQ(says(), "error Wool: garments are made of the group cloth, so its <item> needs a <color name=\"...\">, the colour they are\n");
+	const std::string notWool = "error Human: <materials garment=\"Vest\">: it is made of a material of the group cloth, and 'Wool' is none\n";
+	EXPECT_EQ(
+		says(), "warning Wool: it is in the group cloth, which Vest is made of, but its <item> has no <color name=\"...\">, so no garment is made of it\n" + notWool
+	);
 	definitions["Wool"].itemProperties.reset();
-	EXPECT_EQ(says(), "error Wool: garments are made of the group cloth, so it needs an <item>\n");
+	EXPECT_EQ(says(), notWool) << "what is no item is in the group for its placement";
+	const auto linen = definitions.extract("Linen");
+	EXPECT_EQ(says().find("error Vest: its 'materialGroup' is cloth"), 0U) << "the garment's fault, not that of all in the group: " << says();
+	EXPECT_EQ(says().find("Wool:"), std::string::npos);
+	definitions["Linen"] = linen.mapped();
 
-	definitions["Wool"] = material("Wool", "stone", std::nullopt);
-	EXPECT_EQ(says(), "error Human: <materials garment=\"Vest\">: it is made of something of the group cloth, and 'Wool' is none\n");
 	figure->outfits[0].wears[0].material = "Wool";
 	figure->wardrobe.materials = {{.garment = "Cape", .values = {"Linen"}}};
 	EXPECT_EQ(
-		says(), "error Human: <outfit name=\"Vests\">: Vest is made of something of the group cloth, and 'Wool' is none\n"
+		says(), "error Human: <outfit name=\"Vests\">: Vest is made of a material of the group cloth, and 'Wool' is none\n"
 				"error Human: <materials garment=\"Cape\">: it is no garment def\n"
 	);
+
+	definitions["Cow"].defName = "Cow";
+	const auto cow = std::make_shared<FigureDef>(*figure);
+	cow->outfits.clear();
+	cow->wardrobe = {.starts = {}, .materials = {{.garment = "Vest", .values = {"Linen"}}}};
+	definitions["Cow"].figure = cow;
+	EXPECT_EQ(says().find("error Cow: <materials garment=\"Vest\">: it fits Human, not this figure\n"), 0U) << says();
 }
 
 TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {

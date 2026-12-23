@@ -240,6 +240,9 @@ namespace outfits {
 				if (!choice.material.empty()) {
 					checkName(names.materials, choice.material, where, "material", "item");
 				}
+				if (!choice.color.empty()) {
+					checkName(names.colors, choice.color, where, "color", "item's <color>");
+				}
 				return choice;
 			}
 

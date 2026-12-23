@@ -66,9 +66,9 @@ namespace ecs {
 		const WornLooks worn = rollWorn(*figure, registry, first);
 		EXPECT_EQ(worn, rollWorn(*figure, registry, again));
 		EXPECT_FALSE(worn.garments.empty());
-		// One draw for the outfit and one a garment of more than one material, whatever came up, so what is rolled after does not depend on it.
+		// One draw for the outfit and one a garment, whatever came up, so what is rolled after does not depend on it.
 		std::mt19937 counted(7);
-		counted.discard(1 + static_cast<unsigned long long>(std::ranges::count_if(figure->wardrobe.materials, [](const assets::WardrobeMaterialsDef& listed) { return listed.values.size() > 1; })));
+		counted.discard(1 + figure->wardrobe.materials.size());
 		EXPECT_EQ(first(), counted());
 	}
 

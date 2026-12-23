@@ -1363,6 +1363,9 @@ namespace assets {
 			std::vector<GarmentColorDef> colors;
 			for (const pugi::xml_node node : garmentNode.children("color")) {
 				checkAttributes(node, {"name", "value", "shade"}, problems);
+				if (!node.text().empty()) {
+					problems.add(describe(node) + " has text in it (" + node.text().as_string() + "), which colours nothing");
+				}
 				GarmentColorDef named{.name = text(node, "name", problems), .value = {}, .shade = std::nullopt};
 				if (colors.empty()) {
 					if (named.name != "main") {
@@ -1798,6 +1801,9 @@ namespace assets {
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment", "material"}, problems);
 				checkChildren(wearNode, {}, problems);
+				if (const pugi::xml_attribute material = wearNode.attribute("material"); material && *material.value() == '\0') {
+					problems.add(describe(wearNode) + " has an empty 'material'; leave it out for the usual one");
+				}
 				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .material = wearNode.attribute("material").as_string()};
 				if (std::ranges::any_of(outfit.wears, [&](const OutfitWearDef& earlier) { return earlier.garment == wear.garment; })) {
 					problems.add(describe(outfitNode) + " wears " + wear.garment + " twice");
@@ -2152,11 +2158,8 @@ namespace assets {
 			return (def.baseFolder / (def.baseFolder.filename().string() + ".xml")).string();
 		}
 
-		bool inGroup(const AssetDefinition& def, const std::string& group) {
-			return std::ranges::find(def.placement.groups, group) != def.placement.groups.end();
-		}
-
-		/// Every garment's material group has members, and each is an item with a colour of its own.
+		/// Every garment's material group has a material in it. Of what else is in the group, an item with no colour is
+		/// likely a material that lacks one, and anything that is no item is there for its placement.
 		void checkMaterials(const std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report) {
 			std::map<std::string, std::vector<const AssetDefinition*>> garmentsByGroup;
 			for (const auto& [name, def] : definitions) {
@@ -2164,29 +2167,40 @@ namespace assets {
 					garmentsByGroup[def.garment->materialGroup].push_back(&def);
 				}
 			}
-			for (const auto& [group, garments] : garmentsByGroup) {
+			for (auto& [group, garments] : garmentsByGroup) {
+				std::ranges::sort(garments, {}, &AssetDefinition::defName);
 				std::vector<const AssetDefinition*> materials;
+				std::vector<const AssetDefinition*> uncolored;
 				for (const auto& [name, def] : definitions) {
-					if (inGroup(def, group)) {
+					if (def.isMaterialOf(group)) {
 						materials.push_back(&def);
+					} else if (def.itemProperties.has_value() && std::ranges::find(def.placement.groups, group) != def.placement.groups.end()) {
+						uncolored.push_back(&def);
 					}
 				}
-				std::ranges::sort(materials, {}, &AssetDefinition::defName);
 				if (materials.empty()) {
 					for (const AssetDefinition* garment : garments) {
-						report.add(Severity::Error, garment->defName, "garment", "its 'materialGroup' is " + group + ", and nothing is in that group", fileOf(*garment));
+						report.add(
+							Severity::Error, garment->defName, "garment",
+							"its 'materialGroup' is " + group + ", and nothing in that group is a material: an <item> with a <color name=\"...\">",
+							fileOf(*garment)
+						);
 					}
+					continue;
 				}
+				std::ranges::sort(uncolored, {}, &AssetDefinition::defName);
+				for (const AssetDefinition* item : uncolored) {
+					report.add(
+						Severity::Warning, item->defName, "color",
+						"it is in the group " + group + ", which " + garments.front()->defName +
+							" is made of, but its <item> has no <color name=\"...\">, so no garment is made of it",
+						fileOf(*item)
+					);
+				}
+				std::ranges::sort(materials, {}, &AssetDefinition::defName);
 				std::map<std::string, const AssetDefinition*> byColorName;
 				for (const AssetDefinition* material : materials) {
-					if (!material->itemProperties.has_value()) {
-						report.add(Severity::Error, material->defName, "item", "garments are made of the group " + group + ", so it needs an <item>", fileOf(*material));
-					} else if (!material->itemProperties->color.has_value()) {
-						report.add(
-							Severity::Error, material->defName, "color",
-							"garments are made of the group " + group + ", so its <item> needs a <color name=\"...\">, the colour they are", fileOf(*material)
-						);
-					} else if (const auto [first, added] = byColorName.emplace(material->itemProperties->color->name, material); !added) {
+					if (const auto [first, added] = byColorName.emplace(material->itemProperties->color->name, material); !added) {
 						report.add(
 							Severity::Warning, material->defName, "color",
 							"its colour is named " + first->first + ", and so is " + first->second->defName + "'s, so an outfit that asks for " + first->first + " takes either",
@@ -2200,9 +2214,9 @@ namespace assets {
 
 	void checkFigureReferences(const std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report) {
 		checkMaterials(definitions, report);
-		const auto isOfGroup = [&](const std::string& item, const std::string& group) {
+		const auto isMaterialOf = [&](const std::string& item, const std::string& group) {
 			const auto found = definitions.find(item);
-			return found != definitions.end() && inGroup(found->second, group);
+			return found != definitions.end() && found->second.isMaterialOf(group);
 		};
 		// In name order, so the report reads the same whatever order the defs loaded in.
 		std::vector<const AssetDefinition*> ordered;
@@ -2308,8 +2322,8 @@ namespace assets {
 					if (worn->second.garment->fits != def->defName) {
 						problem(wear.garment + " fits " + worn->second.garment->fits + ", not this figure");
 					}
-					if (const std::string& group = worn->second.garment->materialGroup; !wear.material.empty() && !isOfGroup(wear.material, group)) {
-						problem(wear.garment + " is made of something of the group " + group + ", and '" + wear.material + "' is none");
+					if (const std::string& group = worn->second.garment->materialGroup; !wear.material.empty() && !isMaterialOf(wear.material, group)) {
+						problem(wear.garment + " is made of a material of the group " + group + ", and '" + wear.material + "' is none");
 					}
 				}
 			}
@@ -2322,9 +2336,12 @@ namespace assets {
 					problem("it is no garment def");
 					continue;
 				}
+				if (made->second.garment->fits != def->defName) {
+					problem("it fits " + made->second.garment->fits + ", not this figure");
+				}
 				for (const std::string& material : materials.values) {
-					if (const std::string& group = made->second.garment->materialGroup; !isOfGroup(material, group)) {
-						problem("it is made of something of the group " + group + ", and '" + material + "' is none");
+					if (const std::string& group = made->second.garment->materialGroup; !isMaterialOf(material, group)) {
+						problem("it is made of a material of the group " + group + ", and '" + material + "' is none");
 					}
 				}
 			}

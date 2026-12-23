@@ -63,18 +63,14 @@ namespace world_sim {
 		if (std::string refusal = giveMaterialRefusal(madeOf, name); !refusal.empty()) {
 			return refusal;
 		}
-		if (definition.garment != nullptr && std::ranges::find(madeOf->placement.groups, definition.garment->materialGroup) == madeOf->placement.groups.end()) {
-			return definition.defName + " is made of something of the group " + definition.garment->materialGroup + ", and " + name + " is none";
+		if (definition.garment != nullptr && !madeOf->isMaterialOf(definition.garment->materialGroup)) {
+			return definition.defName + " is made of a material of the group " + definition.garment->materialGroup + ", and " + name + " is none";
 		}
 		return {};
 	}
 
 	std::string materialGiven(const std::string& defName, const std::string& madeOf) {
-		if (!madeOf.empty()) {
-			return madeOf;
-		}
-		const std::vector<std::string> usual = assets::startingMaterials(assets::AssetRegistry::Get(), defName);
-		return usual.empty() ? std::string{} : usual.front();
+		return madeOf.empty() ? assets::usualMaterial(assets::AssetRegistry::Get(), defName) : madeOf;
 	}
 
 	std::string giveMaterialRefusal(const assets::AssetDefinition* definition, const std::string& material) {

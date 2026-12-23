@@ -7,13 +7,8 @@
     <label>Leather</label>
     <assetType>procedural</assetType>
     <generator>
-      <scriptPath>@shared/bolt.lua</scriptPath>
-      <params>
-        <color>#553B2A</color>
-        <fringe>0</fringe>
-      </params>
+      <scriptPath>hide.lua</scriptPath>
     </generator>
-    <variantCount>1</variantCount>
     <item>
       <stackSize>10</stackSize>
       <mass>2.0</mass>

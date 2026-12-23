@@ -1307,10 +1307,14 @@ namespace assets {
 					};
 					if (!value.has_value()) {
 						refuseColor("<item> <color> must be #RRGGBB, got \"" + written + "\", in " + xmlPath);
-					} else if (name.empty()) {
+					} else if (name.find_first_not_of(" \t\r\n") == std::string::npos) {
 						refuseColor("<item> <color> needs a 'name', what the colour is called, in " + xmlPath);
 					} else {
 						itemProps.color = ItemProperties::Color{.name = name, .value = *value};
+						if (def.params.has("color")) {
+							refuseColor("its script is given the <item>'s <color>, so <params> has no <color>, in " + xmlPath);
+						}
+						def.params.setString("color", written);
 					}
 				}
 

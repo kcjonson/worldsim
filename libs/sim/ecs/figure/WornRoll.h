@@ -17,12 +17,12 @@ namespace assets {
 
 namespace ecs {
 
-	/// `outfit`, each garment made of what its wear says, else the first of its assets::startingMaterials. A garment the
-	/// registry has no def for is left out.
+	/// `outfit`, each garment made of what its wear says, else its assets::usualMaterial. A garment the registry has no def
+	/// for is left out.
 	[[nodiscard]] WornLooks wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry);
 
 	/// What a new colonist starts in, from `rng`: one draw for the outfit, by the wardrobe's weights, then one index
-	/// draw a <materials> with more than one, in the order they are written, whether or not the outfit has the garment, so
+	/// draw a <materials>, in the order they are written, whether or not the outfit has the garment, so
 	/// a seed's later draws do not depend on what it wears. What is drawn is what the garment is made of, unless its wear
 	/// says. A figure with no wardrobe starts in its first outfit and draws nothing.
 	[[nodiscard]] WornLooks rollWorn(const assets::FigureDef& figure, const assets::AssetRegistry& registry, std::mt19937& rng);

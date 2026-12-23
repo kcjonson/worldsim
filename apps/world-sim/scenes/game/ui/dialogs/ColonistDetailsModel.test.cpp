@@ -137,7 +137,7 @@ namespace world_sim::test {
 		ecs::dressIn(world, colonist, worn);
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = body, .worn = worn}));
-		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"Long Coat, Brown Wool (Ada's)", "Shirt, Blue Denim (Ada's)"})) << "outermost first";
+		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Long Coat, Brown Wool", "(Ada's)"}, {"Shirt, Blue Denim", "(Ada's)"}})) << "outermost first";
 		EXPECT_TRUE(model.gear().items.empty()) << "and not in the pack";
 		EXPECT_FLOAT_EQ(model.gear().totalKg, 0.0F) << "nor in what is carried";
 	}
@@ -152,10 +152,10 @@ namespace world_sim::test {
 
 		dressAgainIn({"Backpack", "Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().back, "Backpack (Ada's)");
-		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"Boots (Ada's)", "Shirt (Ada's)"}));
+		EXPECT_EQ(model.gear().back, (ItemName{"Backpack", "(Ada's)"}));
+		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Boots", "(Ada's)"}, {"Shirt", "(Ada's)"}}));
 		EXPECT_EQ(refresh(), UpdateType::None);
-		EXPECT_EQ(model.gear().back, "Backpack (Ada's)") << "still there";
+		EXPECT_EQ(model.gear().back, (ItemName{"Backpack", "(Ada's)"})) << "still there";
 
 		dressAgainIn({"Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
@@ -173,8 +173,8 @@ namespace world_sim::test {
 		ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
 		dressAgainIn({"Shirt", "Cape"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().back, "Cape (Ada's)");
-		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"Shirt (Ada's)"}));
+		EXPECT_EQ(model.gear().back, (ItemName{"Cape", "(Ada's)"}));
+		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Shirt", "(Ada's)"}}));
 	}
 
 	// Two coats are two rows, each with its cloth and whose it is, beside one row for all the berries.
@@ -198,9 +198,9 @@ namespace world_sim::test {
 		refresh();
 		std::vector<std::string> rows;
 		for (const GearItem& item : model.gear().items) {
-			rows.push_back(item.name + " x" + std::to_string(item.quantity));
+			rows.push_back(item.name.kind + item.name.owner + " x" + std::to_string(item.quantity));
 		}
-		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather (Ada's) x1", "Long Coat x1", "Berry x3"}));
+		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather(Ada's) x1", "Long Coat x1", "Berry x3"}));
 	}
 
 	TEST_F(ColonistDetailsGearTest, AChangeOfClothOrOwnerAloneRefreshesTheTab) {
@@ -210,16 +210,16 @@ namespace world_sim::test {
 		EXPECT_EQ(refresh(), UpdateType::None);
 
 		dressAgainIn({});
-		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "ReedCloth"}}});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "RustLinen"}}});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		ASSERT_TRUE(model.gear().person.worn.has_value());
-		EXPECT_EQ(model.gear().person.worn->garments[0].material, "ReedCloth");
+		EXPECT_EQ(model.gear().person.worn->garments[0].material, "RustLinen");
 		EXPECT_EQ(refresh(), UpdateType::None);
 
-		const std::string theirs = model.gear().worn.front();
+		EXPECT_EQ(model.gear().worn.front(), (ItemName{"Shirt, Rust Linen", "(Ada's)"}));
 		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), ecs::kInvalidEntity);
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().worn.front() + " (Ada's)", theirs);
+		EXPECT_EQ(model.gear().worn.front(), (ItemName{"Shirt, Rust Linen", ""}));
 	}
 
 } // namespace world_sim::test

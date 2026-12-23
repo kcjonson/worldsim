@@ -147,4 +147,4 @@ An entry that went unfilled keeps its own reason even when a lower set filled th
 - `<any>` takes `kind` or `garment`, `material`, and `color`, all optional. Several mean either will do.
 - `<choosing>` is given once in the whole folder: `farthest`, `toHand`, `ownWorth`, and `changeWorth`, in metres.
 
-A garment, material, or row that names nothing is an error. A kind has to be written as a garment writes one (`assets::isLowerCaseWords`), but not to match any: Everyday already asks for some no garment has yet. A colour isn't checked yet, so a misspelt one matches no garment and says nothing. A material's colour has a name to check it against, `ItemProperties::Color::name`.
+A garment, material, colour, or row that names nothing is an error. A colour is the name of one, as an item's `<color>` gives it (`ItemProperties::Color::name`). A kind has to be written as a garment writes one (`assets::isLowerCaseWords`), but not to match any: Everyday already asks for some no garment has yet.

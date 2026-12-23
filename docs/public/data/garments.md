@@ -32,7 +32,7 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
 | kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
 | places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
-| materialGroup | string | - | - | an [item group](asset-definitions.md) with items in it | yes | What the garment is made of: any item of this group. See [What it is made of](#what-it-is-made-of). |
+| materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
 | layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
 
 Children: `<color>` (one or more, the first `<color name="main"/>`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
@@ -41,15 +41,17 @@ Children: `<color>` (one or more, the first `<color name="main"/>`), and at leas
 
 Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Rust Linen shirt or a Reed Cloth one, and the game lists it as "Shirt, Rust Linen (Ada's)". The garment knows no cloth by name.
 
-A material is any item def in the group, with a `<color>` in its `<item>`. This file alone is a new cloth, which every cloth garment can be made of:
+A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
 
 ```xml
 <AssetDefinitions>
   <AssetDef>
     <defName>TealSilk</defName>
     <label>Teal Silk</label>
-    <assetType>simple</assetType>
-    <svgPath>TealSilk.svg</svgPath>
+    <assetType>procedural</assetType>
+    <generator>
+      <scriptPath>@shared/bolt.lua</scriptPath>
+    </generator>
     <item>
       <stackSize>10</stackSize>
       <mass>0.3</mass>
@@ -64,7 +66,7 @@ A material is any item def in the group, with a `<color>` in its `<item>`. This 
 </AssetDefinitions>
 ```
 
-To land settlers in it, add it to the figure's [wardrobe](figures.md#wardrobe). The shipped groups:
+The script draws the item itself, a bolt in the item's `<color>`. To land settlers in the cloth, add it to the figure's [wardrobe](figures.md#wardrobe). The shipped groups:
 
 | Group | Materials | Garments |
 |---|---|---|
@@ -361,7 +363,7 @@ An outfit is on the figure's def, not the garment's: a list of garments that don
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | garment | string | - | - | a garment def that fits this figure | yes | The garment worn. |
-| material | string | - | from the [wardrobe](figures.md#wardrobe) | an item of the garment's `materialGroup` | no | What it is made of in this outfit. |
+| material | string | - | from the [wardrobe](figures.md#wardrobe) | a material of the garment's `materialGroup` | no | What it is made of in this outfit. |
 
 An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
 
@@ -420,6 +422,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<garment> has colours, the first <color name="main"/>` | No `<color>`. |
 | `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
 | `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |
+| `%s has text in it (%s), which colours nothing` | A colour written between the tags, `<color name="trim">#445566</color>`, instead of as its `value`. |
 | `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot` | A garment with nothing to wear. |
 | `<color name="%s"> has a 'shade' of main or a 'value' of its own, one of the two` | Both are written, or neither. |
 | `<color name="%s">: 'shade' is above 0 and at most 2` | Another shade. |
@@ -483,7 +486,6 @@ What garments are made of is checked once every def is loaded:
 
 | Message | Cause |
 |---|---|
-| `its 'materialGroup' is %s, and nothing is in that group` | An unknown group, or an empty one. |
-| `garments are made of the group %s, so it needs an <item>` | A def in the group that is no item. |
-| `garments are made of the group %s, so its <item> needs a <color name="...">, the colour they are` | A material with no colour. One whose colour has no name is a load error of its [asset definition](asset-definitions.md). |
+| `its 'materialGroup' is %s, and nothing in that group is a material: an <item> with a <color name="...">` | An unknown group, or one that no garment can be made of. |
+| `it is in the group %s, which %s is made of, but its <item> has no <color name="...">, so no garment is made of it` | An item in the group with no colour. A warning on the item, since it may be there for its placement alone. |
 | `its colour is named %s, and so is %s's, so an outfit that asks for %s takes either` | Two materials of one group with the same colour name. A warning. |

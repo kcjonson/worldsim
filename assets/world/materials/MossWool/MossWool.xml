@@ -8,11 +8,7 @@
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/bolt.lua</scriptPath>
-      <params>
-        <color>#4F7A55</color>
-      </params>
     </generator>
-    <variantCount>1</variantCount>
     <item>
       <stackSize>10</stackSize>
       <mass>0.4</mass>

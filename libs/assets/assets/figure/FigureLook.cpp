@@ -4,25 +4,42 @@
 #include "assets/AssetRegistry.h"
 #include "assets/figure/FigureGarments.h"
 
+#include <cedar/utils/Log.h>
+
 #include <algorithm>
+#include <mutex>
+#include <set>
 #include <utility>
 
 namespace assets {
 
 	namespace {
 
-		// What has no material, or one with no colour, is drawn in: undyed cloth.
-		constexpr cedar::Color kUndyed{0.78F, 0.74F, 0.65F, 1.0F};
+		// A garment with no material, or one with no colour, is a fault, so it is drawn in a colour no cloth has.
+		constexpr cedar::Color kNoMaterial{0.95F, 0.1F, 0.8F, 1.0F};
 
-		cedar::Color materialColor(const AssetRegistry& registry, const std::string& material) {
+		void logNoMaterialOnce(const std::string& garment, const std::string& material) {
+			static std::mutex								   mutex;
+			static std::set<std::pair<std::string, std::string>> logged;
+			const std::scoped_lock							   lock(mutex);
+			if (logged.emplace(garment, material).second) {
+				const std::string madeOf = material.empty() ? "nothing" : "'" + material + "', which is no item with a <color>";
+				LOG_WARNING(Engine, "%s is made of %s, so it is drawn magenta", garment.c_str(), madeOf.c_str());
+			}
+		}
+
+		cedar::Color materialColor(const AssetRegistry& registry, const std::string& garment, const std::string& material) {
 			const AssetDefinition* item = registry.getDefinition(material);
-			const bool			   colored = item != nullptr && item->itemProperties.has_value() && item->itemProperties->color.has_value();
-			return colored ? item->itemProperties->color->value : kUndyed;
+			if (item != nullptr && item->itemProperties.has_value() && item->itemProperties->color.has_value()) {
+				return item->itemProperties->color->value;
+			}
+			logNoMaterialOnce(garment, material);
+			return kNoMaterial;
 		}
 
 	} // namespace
 
-	std::vector<std::string> startingMaterials(const AssetRegistry& registry, const std::string& garment) {
+	std::string usualMaterial(const AssetRegistry& registry, const std::string& garment) {
 		const AssetDefinition* def = registry.getDefinition(garment);
 		if (def == nullptr || def->garment == nullptr) {
 			return {};
@@ -30,17 +47,22 @@ namespace assets {
 		if (const AssetDefinition* fits = registry.getDefinition(def->garment->fits); fits != nullptr && fits->figure != nullptr) {
 			const std::vector<WardrobeMaterialsDef>& listed = fits->figure->wardrobe.materials;
 			if (const auto row = std::ranges::find(listed, garment, &WardrobeMaterialsDef::garment); row != listed.end()) {
-				return row->values;
+				return row->values.front();
 			}
 		}
-		std::vector<std::string> members = registry.getGroupMembers(def->garment->materialGroup);
-		std::ranges::sort(members);
-		return members;
+		const std::string& group = def->garment->materialGroup;
+		std::string		   first;
+		for (const std::string& name : registry.getGroupMembers(group)) {
+			if ((first.empty() || name < first) && registry.getDefinition(name)->isMaterialOf(group)) {
+				first = name;
+			}
+		}
+		return first;
 	}
 
 	std::vector<cedar::Color> garmentColors(const AssetRegistry& registry, const std::string& garment, const std::string& material) {
 		const AssetDefinition* def = registry.getDefinition(garment);
-		return def != nullptr && def->garment != nullptr ? wornGarment(*def->garment, materialColor(registry, material)).colors : std::vector<cedar::Color>{};
+		return def != nullptr && def->garment != nullptr ? wornGarment(*def->garment, materialColor(registry, garment, material)).colors : std::vector<cedar::Color>{};
 	}
 
 	void wearGarment(FigureLook& look, const AssetRegistry& registry, const std::string& garment, const std::string& material) {
@@ -49,17 +71,13 @@ namespace assets {
 			return;
 		}
 		look.garments.push_back(def->garment);
-		putOn(look.outfit, wornGarment(*def->garment, materialColor(registry, material)));
+		putOn(look.outfit, wornGarment(*def->garment, materialColor(registry, garment, material)));
 	}
 
 	std::optional<FigureLook> figureLook(const AssetDefinition& def, const AssetRegistry& registry) {
 		FigureLook look;
-		const auto wear = [&](const std::string& garment, std::string material) {
-			if (material.empty()) {
-				const std::vector<std::string> usual = startingMaterials(registry, garment);
-				material = usual.empty() ? std::string{} : usual.front();
-			}
-			wearGarment(look, registry, garment, material);
+		const auto wear = [&](const std::string& garment, const std::string& material) {
+			wearGarment(look, registry, garment, material.empty() ? usualMaterial(registry, garment) : material);
 		};
 		if (def.figure != nullptr) {
 			look.figure = def.figure;

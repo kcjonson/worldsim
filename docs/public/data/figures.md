@@ -122,12 +122,12 @@ A `<start>` is an outfit a new figure may start in. One is picked by weight; an 
 | outfit | string | - | - | one of the def's outfits | yes | The outfit. |
 | weight | number | - | 1 | above 0 | no | Its share among the starts. |
 
-A `<materials>` lists what one garment may be made of on a new figure, whichever outfit it is in, one row a garment. Each is as likely as the next, and one listed twice is twice as likely. A material the outfit's own `<wear>` names stands. The first listed is also what the garment is made of where nobody rolls: in an outfit put on whole, and for the `give` and `wear` dev verbs. A garment with no row is made of the first item of its `materialGroup`, by name.
+A `<materials>` lists what one garment may be made of on a new figure, whichever outfit it is in, one row a garment. Each is as likely as the next, and one listed twice is twice as likely. A material the outfit's own `<wear>` names stands. The first listed is also what the garment is made of where nobody rolls: in an outfit put on whole, and for the `give` and `wear` dev verbs. A garment with no row is made of the first [material](garments.md#what-it-is-made-of) of its `materialGroup`, by name.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| garment | string | - | - | a garment def | yes | The garment. |
-| values | string list | - | - | one or more items of the garment's `materialGroup`, space separated | yes | What it may be made of. |
+| garment | string | - | - | a garment def that fits this figure | yes | The garment. |
+| values | string list | - | - | one or more materials of the garment's `materialGroup`, space separated | yes | What it may be made of. |
 
 #### postures
 
@@ -745,9 +745,10 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
-| `<outfit name="%s">: %s is made of something of the group %s, and '%s' is none` | A `<wear>`'s `material` is no item of the garment's `materialGroup`. |
+| `<outfit name="%s">: %s is made of a material of the group %s, and '%s' is none` | A `<wear>`'s `material` is no material of the garment's `materialGroup`. |
 | `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
+| `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |
 | `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |
@@ -756,4 +757,5 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<materials garment="%s"> has 'values', one item or more` | No materials to draw from. |
 | `<materials garment="%s"> is there twice` | Two rows for one garment. |
 | `<materials garment="%s">: it is no garment def` | Its garment is not a garment. |
-| `<materials garment="%s">: it is made of something of the group %s, and '%s' is none` | A value that is no item of the garment's `materialGroup`. |
+| `<materials garment="%s">: it fits %s, not this figure` | The garment fits another figure, so nobody of this def wears it. |
+| `<materials garment="%s">: it is made of a material of the group %s, and '%s' is none` | A value that is no material of the garment's `materialGroup`. |

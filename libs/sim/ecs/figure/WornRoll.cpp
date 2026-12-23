@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace ecs {
 
@@ -20,11 +19,9 @@ namespace ecs {
 			if (def == nullptr || def->garment == nullptr) {
 				continue; // reported when the defs loaded (checkFigureReferences)
 			}
-			WornLooks::Garment garment{.defName = wear.garment, .material = wear.material};
-			if (garment.material.empty()) {
-				const std::vector<std::string> materials = assets::startingMaterials(registry, wear.garment);
-				garment.material = materials.empty() ? std::string{} : materials.front();
-			}
+			WornLooks::Garment garment{
+				.defName = wear.garment, .material = wear.material.empty() ? assets::usualMaterial(registry, wear.garment) : wear.material
+			};
 			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
 			static_cast<void>(assets::putOn(worn.garments, std::move(garment), [&](const WornLooks::Garment& other) {
 				return registry.getDefinition(other.defName)->garment.get();
@@ -54,7 +51,7 @@ namespace ecs {
 		}
 		WornLooks worn = outfit != nullptr ? wornOutfit(*outfit, registry) : WornLooks{};
 		for (const assets::WardrobeMaterialsDef& materials : wardrobe.materials) {
-			const std::string& material = materials.values[materials.values.size() > 1 ? drawIndex(rng, materials.values.size()) : 0];
+			const std::string& material = materials.values[drawIndex(rng, materials.values.size())];
 			const auto		   garment = std::ranges::find(worn.garments, materials.garment, &WornLooks::Garment::defName);
 			if (garment != worn.garments.end() && std::ranges::find(outfit->wears, materials.garment, &assets::OutfitWearDef::garment)->material.empty()) {
 				garment->material = material;
