@@ -81,7 +81,7 @@ namespace world_sim {
 		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
 		[[nodiscard]] WorkPrioritiesModel::Hover	  hoverText(HoverOf what) const;
 		static void									  fillHover(sitka::Tooltip& tip, const WorkPrioritiesModel::Hover& text);
-		// The one open says what the numbers beside it now do, once they have been read since it was filled.
+		// The one open says what the table now does, once the numbers have been read or the mode changed since it was filled.
 		void refillHover();
 
 		void sizeToContent();
@@ -130,6 +130,7 @@ namespace world_sim {
 		HoverOf						 hoverIsOf;
 		WorkPrioritiesModel::Hover	 hoverSays;
 		uint32_t					 hoverReading = 0;	  // the reading it was filled from
+		WorkPrioritiesModel::Mode	 hoverMode = WorkPrioritiesModel::Mode::Simple; // and the mode
 
 		sitka::Ref<sitka::Dialog>	 dialog;
 		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header

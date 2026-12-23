@@ -1581,11 +1581,33 @@ namespace world_sim::testing {
 		restAt(middleOf("label_deconstruct"));
 		EXPECT_EQ(tooltip(), nullptr);
 		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		// With nothing to say it reads nothing: a reading would count Grace out of the idle, with no game time passed.
+		const auto idle = [&] { return textsUnder(*shown("work_idle")).front()->getText(); };
+		const auto before = idle();
+		scene.ecsWorld().addComponent<ecs::PlayerControlled>(scene.entities().newcomer, ecs::PlayerControlled{});
 		restAt(middleOf("cell_food_everyone"));
 		EXPECT_EQ(tooltip(), nullptr) << "a newcomer's is what it shows";
+		EXPECT_EQ(idle(), before);
 		EXPECT_EQ(marked(), (Ids{"label_food", "row_food"}));
+		restAt(middleOf("cell_food_" + grace));
+		EXPECT_NE(idle(), before) << "a colonist's cell reads";
+		scene.ecsWorld().removeComponent<ecs::PlayerControlled>(scene.entities().newcomer);
 		press("cell_food_" + grace);
 		restAt(middleOf("cell_food_everyone"));
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it on"}));
+		// The mode changed by the keyboard under it, with no new reading.
+		sitka::Context& context = app->scenes().top()->ui();
+		const auto		chooseMode = [&](std::size_t segment) {
+			 context.focus(context.find(shown("work_mode")->getChildren()[segment])->self());
+			 platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Enter});
+			 platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Enter});
+			 for (int tick = 0; tick < 3; ++tick) {
+				 frame();
+			 }
+		};
+		chooseMode(1);
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it at 5"}));
+		chooseMode(0);
 		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it on"}));
 		restAt(middleOf("head_" + grace));
 		EXPECT_EQ(hoverWords().front(), "Grace Hopper");

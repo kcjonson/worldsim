@@ -224,7 +224,7 @@ namespace ecs {
 		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
 		for (const EntityID entity : written(world, column)) {
 			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
-			if (priorities == nullptr || priorities->setRows.empty()) {
+			if (priorities == nullptr) {
 				continue;
 			}
 			std::vector<WorkPrioritySetting> wanted = priorities->settings;

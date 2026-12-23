@@ -310,6 +310,7 @@ namespace world_sim {
 			switchOffForAll(id);
 		}
 		EXPECT_TRUE(ecs::workPriorityOf(world, colonist("Flo Reed"), row("gathering")).setting.forbidden);
+		EXPECT_TRUE(ecs::workPriorityOf(world, ann, row("gathering")).setting.forbidden) << "and Ann's own";
 
 		// A column copied to Everyone is what the next one gets, whole; one copied to a colonist is his alone.
 		const auto everyones = settings(ecs::kEveryone);
