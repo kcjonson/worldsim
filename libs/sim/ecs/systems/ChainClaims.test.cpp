@@ -2810,7 +2810,7 @@ namespace ecs::test {
 			ASSERT_TRUE(running(colonist, "cut_marked"));
 			ASSERT_EQ(getTask(colonist)->chain.goal.goalId, marks.front());
 			act(colonist, at);
-			GoalTaskRegistry::Get().removeGoal(marks.front());
+			GoalTaskRegistry::Get().removeMarkGoal(marks.front());
 			marks.erase(marks.begin());
 		}
 
