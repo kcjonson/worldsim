@@ -14,11 +14,13 @@ That's all the crew knows, and all the player is told. What made the ship go dar
 
 ## Three ways in
 
+Every ship went in on purpose.
+
 | Ship | Why it was there |
 |---|---|
-| Colony ship | A bad chart. It had the edge of the zone in the wrong place, and the route clipped it |
-| Mining expedition | On purpose. Independent prospectors are often lured into the zone by tales of unexploited riches, and this crew believed one. They left Outpost 28-B eighteen years ago, and another ship would take as long |
-| Private pleasurecraft | It drifted. The guests were asleep between stops, and so was the pilot |
+| Colony ship | A world of their own. The good planets elsewhere are taken, and nobody has a claim on anything in the zone. Four hundred people decided the stories were only stories |
+| Mining expedition | Riches. Independent prospectors are often lured into the zone by tales of unexploited riches, and this crew believed one. They left Outpost 28-B eighteen years ago, and another ship would take as long |
+| Private pleasurecraft | The thrill. A cruise through the forbidden zone is the kind of thing people pay a great deal for, and brag about afterwards |
 
 It's the same zone and the same mystery whichever ship the player takes. The ship's name is different from game to game ([Ship names](./features/game-start/scenarios.md#ship-names)).
 
@@ -38,6 +40,7 @@ How the start tells this is in [Game start](./features/game-start/README.md).
 
 A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 
+- All three ships went in on purpose. An earlier version had the colony ship follow a bad chart and the pleasurecraft drift off course.
 - "the galactic goverment has marked this area of the galaxy as a forbidden zone. some are still adventurous or stupid enough to go there."
 - "the zone is a huge section of space. independant prospectors are often lured by tales of unexploited riches."
 - Species: "previous ships have crashed and seeded the planet with known species. its a mix."

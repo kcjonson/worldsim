@@ -50,7 +50,7 @@ One per scenario. Its button is **Get up**. `{ship}` is the [name picked for the
 
 **Colony ship: The {ship}**
 
-> Four hundred people went to sleep on the *{ship}*, bound for somewhere with a school already built. The chart said this route went around the forbidden zone. It didn't. Then every light on the ship went out at once.
+> Four hundred people went to sleep on the *{ship}*, headed into the forbidden zone for a world nobody had claimed yet. They had all signed a form about the risks. Then every light on the ship went out at once.
 >
 > Five pods opened. You're down, you're in one piece, and some of the cargo even came with you.
 
@@ -62,7 +62,7 @@ One per scenario. Its button is **Get up**. `{ship}` is the [name picked for the
 
 **Private pleasurecraft: The {ship}**
 
-> The *{ship}* drifted off course somewhere after dessert, and into the forbidden zone somewhere after that. Nobody noticed, because everybody was asleep.
+> The *{ship}* sold tickets to the one place in the galaxy nobody is supposed to go. Dinner was excellent. The lights went out somewhere after dessert, with everybody asleep.
 >
 > You woke up. The ship did not survive the landing, and neither did the bar. There's some luggage in the trees. Most of it is yours.
 
