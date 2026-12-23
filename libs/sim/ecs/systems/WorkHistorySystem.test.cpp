@@ -20,7 +20,6 @@
 #include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
-#include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -218,14 +217,6 @@ namespace ecs::test {
 				task.chain.row = rowId != nullptr ? row(rowId) : assets::EntryHandle<assets::WorkRow>{};
 				task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 				*world.getComponent<Task>(who) = std::move(task);
-			}
-
-			void fallsAsleep(EntityID who) {
-				if (!world.hasComponent<Action>(who)) {
-					world.addComponent<Action>(who, Action{});
-				}
-				world.getComponent<Action>(who)->values = &testing::shippedActions().of(library().findAction("human/sleep"));
-				ASSERT_TRUE(world.getComponent<Action>(who)->asleep());
 			}
 
 			/// Put `who` on `chain` under `rowId`, holding `units` of `thing` for `destination`.
@@ -580,20 +571,14 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "construction").stalled.stall, WorkStall::EveryoneBusy) << "one of its two could be done";
 			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
-			// Forbidden to fell or not, whoever has an axe could hand it over.
+			// An axe on somebody else is his. With her own she is busy, and out of work and not offered the cut she has no way.
 			const EntityID holder = colonist();
 			forbid(holder, "fell_trees");
-			EXPECT_EQ(why("fell_trees").missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
 			world.getComponent<Inventory>(holder)->addItem("Axe", 1);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy);
-			// Asleep she says nothing of the way there. Out of work and still not offered it, she waits on the axe while its
-			// holder sleeps; awake he could spare it, so it's the way there.
-			puts(ann, ChainEntryKind::Idle, "common/wander");
-			fallsAsleep(holder);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::NotReady);
-			world.getComponent<Action>(holder)->clear();
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
+			EXPECT_EQ(why("fell_trees").missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
 			world.getComponent<Inventory>(ann)->addItem("Axe", 1);
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy);
+			puts(ann, ChainEntryKind::Idle, "common/wander");
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
 			world.getComponent<Inventory>(ann)->removeItem("Axe", 1);
 			world.destroyEntity(holder);
@@ -627,43 +612,33 @@ namespace ecs::test {
 			EXPECT_EQ(at(history->table(), "furniture_install").stalled.stall, WorkStall::None);
 		}
 
-		// Out of work, she was offered no felling though there is an axe she could have. Only one a fellow colonist can't spare
-		// now is worth waiting for: any other she has no way to, or nowhere to put.
-		TEST_F(WorkHistoryTest, ACutWaitsForAToolOnlyWhileSomebodyHasItInUse) {
+		// Out of work, she was offered no felling though there is an axe she could get: she has no way to it, or nowhere to put
+		// it. One lying out of her knowledge or in somebody's hands is missing.
+		TEST_F(WorkHistoryTest, ACutWhoseToolSheCouldGetHasNoWayToItOrNoRoomForIt) {
 			const EntityID ann = colonist();
 			knows(ann, "Tree", {24.0F, 0.0F});
 			mark("chop", "Tree", {24.0F, 0.0F});
 			puts(ann, ChainEntryKind::Idle, "common/wander");
 			raiseGoals();
+			world.getComponent<Inventory>(colonist())->addItem("Axe", 1);
 			ASSERT_EQ(why("fell_trees").stall, WorkStall::Missing);
 
 			const PlaceKey loose = knows(ann, "Axe", {4.0F, 0.0F});
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable) << "lying loose";
-			auto&			hers = *world.getComponent<Inventory>(ann);
-			const Inventory empty = hers;
-			hers.leftHand = hers.rightHand = hers.belt[0] = hers.belt[1] = ItemStack{"Berry", 1};
-			hers.maxCapacity = 0;
+			const auto fillUp = [&] {
+				auto& hers = *world.getComponent<Inventory>(ann);
+				hers.leftHand = hers.rightHand = hers.belt[0] = hers.belt[1] = ItemStack{"Berry", 1};
+				hers.maxCapacity = 0;
+			};
+			fillUp();
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
-			hers = empty;
+			*world.getComponent<Inventory>(ann) = Inventory::createForColonist();
 			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, loose.defNameId);
 
 			const EntityID shelf = containerOfWood(ann, 0, {.defName = "Axe", .category = assets::ItemCategory::Tool});
 			world.getComponent<Inventory>(shelf)->addItem("Axe", 1);
-			storageChanged(world);
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable) << "in a storage container";
-
-			// Whoever has another could come to spare it, asleep or felling with it.
-			const EntityID holder = colonist();
-			world.getComponent<Inventory>(holder)->addItem("Axe", 1);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable) << "idle, he could spare it now";
-			fallsAsleep(holder);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::NotReady);
-			world.getComponent<Action>(holder)->clear();
-			puts(holder, ChainEntryKind::Work, "cut_and_carry_in", "mine");
-			world.getComponent<Task>(holder)->chain.source.defNameId = definitions.getDefNameId("Tree");
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::NotReady);
-			hers.leftHand = hers.rightHand = hers.belt[0] = hers.belt[1] = ItemStack{"Berry", 1};
-			hers.maxCapacity = 0;
+			fillUp();
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
 		}
 

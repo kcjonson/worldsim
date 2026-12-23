@@ -126,7 +126,7 @@ enum class ChainRun : uint8_t {
 
 /// Whether a `have` is met for `holder`, a creature holding `inventory`: it carries the chain's planned amount (`goal`)
 /// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or
-/// already at its placement target. A `have` of the source's tool is met while he holds a tool that cuts `source`, or
+/// already at its placement target. A `have` of the source's tool is met while he has a tool of his own that cuts `source`, or
 /// `source` takes none. The runner and the decision read it alike.
 [[nodiscard]] bool haveMet(
 	World&					world,

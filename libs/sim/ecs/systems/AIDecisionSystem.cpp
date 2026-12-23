@@ -1,7 +1,6 @@
 #include "AIDecisionSystem.h"
 
 #include "GoalSystemHelpers.h"
-#include "SpareTools.h"
 
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
@@ -413,7 +412,6 @@ namespace ecs {
 		m_storageContainerRooms.invalidate();
 		m_craftStations.clear();
 		builderStands.clear();
-		spareToolsListed = false;
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
@@ -1692,15 +1690,7 @@ namespace ecs {
 			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
 			const uint32_t	   held = ecs::availableQuantity(inventory, item);
 			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
-			uint32_t		   letGo = std::min(cargo.quantity, held > claimed ? held - claimed : 0U);
-			// A tool he was carrying in becomes his own when the work he left it for cuts with it and he has no other.
-			const std::string& toolType = m_registry.getToolType(cargo.itemDefNameId);
-			if (letGo > 0 && cutsWith(task, m_registry, toolType)) {
-				Inventory without = inventory;
-				ecs::removeAvailable(without, item, letGo);
-				letGo -= inventoryHoldsToolType(without, m_registry, toolType) ? 0U : 1U;
-			}
-			const uint32_t setDown = ecs::removeAvailable(inventory, item, letGo);
+			const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
 			if (setDown == 0) {
 				continue;
 			}

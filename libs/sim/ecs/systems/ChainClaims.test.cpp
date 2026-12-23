@@ -44,6 +44,7 @@
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
 #include "ColonyHarvest.h"
+#include "ObtainableTools.h"
 #include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
@@ -54,7 +55,6 @@
 #include "PhysicsSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
-#include "SpareTools.h"
 #include "StorageGoalSystem.h"
 #include "TimeSystem.h"
 #include "WallCollisionSystem.h"
@@ -2611,13 +2611,13 @@ namespace ecs::test {
 			}
 		}
 
-		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units) {
+		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units, const char* output = "Berry") {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Flow";
 			recipe.label = recipe.defName;
 			recipe.workAmount = 10.0F;
 			recipe.inputs = inputs;
-			recipe.outputs.push_back({"Berry", 0, 1});
+			recipe.outputs.push_back({output, 0, 1});
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			const EntityID station = world->createEntity();
 			ecs::setPosition(*world, station, kLanding + position);
@@ -8349,7 +8349,6 @@ namespace ecs::test {
 		}
 
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
-		uint64_t toolListings() const { return ai->spareToolListings; }
 		/// The start he just made failed on the first thing it walked to.
 		void refuseStart(EntityID colonist) {
 			Task& task = *getTask(colonist);
@@ -9021,7 +9020,7 @@ namespace ecs::test {
 				 twoHanded();
 				 axeShelf(kAt, 1, 0, other);
 			 }},
-			{"on the other", true, [&](EntityID, EntityID other) { world->getComponent<Inventory>(other)->addItem("Axe", 1); }},
+			{"on the other", false, [&](EntityID, EntityID other) { world->getComponent<Inventory>(other)->addItem("Axe", 1); }},
 			{"on the other, of two hands", false,
 			 [&](EntityID, EntityID other) {
 				 twoHanded();
@@ -9046,191 +9045,65 @@ namespace ecs::test {
 		}
 	}
 
-	// What a colonist gives up of the axes he has, wherever he keeps them: every one while he is idle, all but the one he
-	// cuts with while he fells, from his setting out until the wood is in, none he carries for a goal, and none asleep.
-	TEST_F(FetchToolTest, AColonistGivesUpTheAxesHeIsNotUsing) {
-		const auto&	   registry = assets::AssetRegistry::Get();
+	// Two who fell and one axe on a Shelf: whoever takes it has it for good, from one tree to the next and while he hauls, and
+	// the other fells nothing until there is another. Then each keeps to his own.
+	TEST_F(FetchToolTest, TwoFellersNeedTwoAxes) {
+		const EntityID		  container = wantWood(300);
+		std::vector<glm::vec2> trees;
+		for (int tree = 0; tree < 50; ++tree) {
+			trees.push_back({20.0F + (3.0F * static_cast<float>(tree % 10)), 3.0F * static_cast<float>(tree / 10)});
+		}
+		std::vector<EntityID> fellers;
+		for (const float north : {0.0F, 2.0F}) {
+			fellers.push_back(createFeller({0.0F, north}, {}));
+			set(fellers.back(), "stock_tools", kWorkForbidden);
+			for (const glm::vec2 tree : trees) {
+				remember(fellers.back(), tree, "AxeOak", assets::CapabilityType::Harvestable);
+			}
+		}
+		const EntityID shelf = axeShelf({5.0F, 0.0F}, 1, 1, fellers[0]);
+		ASSERT_TRUE(runLanding([&] { return axesOn(fellers[0]) + axesOn(fellers[1]) == 1U; }));
+		const EntityID has = axesOn(fellers[0]) == 1U ? fellers[0] : fellers[1];
+		const EntityID lacks = has == fellers[0] ? fellers[1] : fellers[0];
+		bool changedHands = false;
+		ASSERT_TRUE(runLanding([&] {
+			changedHands = changedHands || axesOn(has) != 1U || running(lacks, "cut_and_carry_in");
+			return changedHands || stored(container, "Wood") >= 30U;
+		}, 20000)) << stored(container, "Wood");
+		EXPECT_FALSE(changedHands);
+		EXPECT_EQ(axesOn(has), 1U);
+		EXPECT_EQ(axesOn(lacks), 0U);
+
+		world->getComponent<Inventory>(shelf)->addItem("Axe", 2);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runLanding([&] { return axesOn(lacks) == 1U; }));
+		EXPECT_TRUE(running(lacks, "cut_and_carry_in"));
+		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") >= 90U; }, 20000)) << stored(container, "Wood");
+		EXPECT_EQ(axesOn(has), 1U);
+		EXPECT_EQ(axesOn(lacks), 1U);
+		EXPECT_EQ(stored(shelf, "Axe"), 1U) << "nobody with an axe fetches a second";
+	}
+
+	// Cid may only craft and Ann only fell, and there is no axe. The one he makes is nobody's: it comes out beside the station,
+	// where she takes it and fells.
+	TEST_F(FetchToolTest, TheAxeTheCrafterMakesIsTheFellersToTake) {
 		const EntityID container = wantWood(kTreeYield);
-		const EntityID holder = createFeller({0.0F, 0.0F}, {});
-		auto&		   his = *world->getComponent<Inventory>(holder);
-		const auto	   spares = [&] { return toolsToSpare(*world, registry, holder, axeId); };
-		EXPECT_EQ(spares(), 0U);
-		his.rightHand = ItemStack{"Axe", 1};
-		his.belt[0] = ItemStack{"Axe", 1};
-		his.addItem("Axe", 1);
-		EXPECT_EQ(spares(), 3U);
-
-		remember(holder, {10.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
-		ASSERT_TRUE(runStill([&] { return running(holder, "cut_and_carry_in"); }));
-		EXPECT_EQ(spares(), 2U) << "on his way to the tree";
-		ASSERT_TRUE(runLanding([&] { return carried(holder, "Wood") > 0; }));
-		EXPECT_EQ(spares(), 2U) << "bringing the wood in";
-		ASSERT_TRUE(runLanding([&] { return !running(holder, "cut_and_carry_in"); }));
-		EXPECT_EQ(spares(), 3U) << "the wood is in";
-
-		Task& task = *getTask(holder);
-		task.clear();
-		ASSERT_TRUE(task.claims.push(Claim::inbound(container, axeId, 2)));
-		ASSERT_TRUE(task.claims.push(Claim::inFlight(1, axeId, 2)));
-		EXPECT_EQ(spares(), 1U) << "two are goods";
-		task.claims.clear();
-
-		his = Inventory::createForColonist();
-		his.rightHand = ItemStack{"Axe", 1};
-		his.belt[0] = ItemStack{"Axe", 1};
-		his.addItem("Axe", 1);
-		EXPECT_TRUE(takeToolFrom(his, "Axe"));
-		EXPECT_TRUE(his.getQuantity("Axe") == 0U && his.belt[0].has_value() && his.rightHand.has_value()) << "the pack first";
-		EXPECT_TRUE(takeToolFrom(his, "Axe"));
-		EXPECT_TRUE(!his.belt[0].has_value() && his.rightHand.has_value()) << "the hand last";
-		EXPECT_TRUE(takeToolFrom(his, "Axe"));
-		EXPECT_FALSE(takeToolFrom(his, "Axe"));
-	}
-
-	// She walks to a colonist who has an axe and is awake, wherever he goes, and it is hers. Once he sleeps, on her way or as
-	// she takes it, her trip ends, he keeps it, and nobody is offered it.
-	TEST_F(FetchToolTest, SheTakesAnAxeFromAColonistWhoIsAwake) {
-		enum class Sleeps : uint8_t { Never, OnHerWay, AsSheTakesIt };
-		for (const Sleeps sleeps : {Sleeps::Never, Sleeps::OnHerWay, Sleeps::AsSheTakesIt}) {
-			SCOPED_TRACE(static_cast<int>(sleeps));
-			startOver();
-			wantWood(20);
-			const EntityID holder = createColonist({20.0F, 0.0F});
-			world->addComponent<PlayerControlled>(holder, PlayerControlled{});
-			world->getComponent<Inventory>(holder)->rightHand = ItemStack{"Axe", 1};
-			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
-			ASSERT_TRUE(runStill([&] { return fetching(feller); }));
-			EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 1U);
-			EXPECT_EQ(claimedUnits(feller, ClaimKind::Use), 1U) << "the tree is hers meanwhile";
-			ecs::setPosition(*world, holder, kLanding + glm::vec2{25.0F, 0.0F});
-			world->update(0.016F);
-			EXPECT_EQ(heading(feller), glm::vec2(25.0F, 0.0F)) << "she follows him";
-			if (sleeps == Sleeps::OnHerWay) {
-				fallAsleep(holder);
-			}
-			if (sleeps == Sleeps::AsSheTakesIt) {
-				ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
-				fallAsleep(holder);
-			}
-			if (sleeps == Sleeps::Never) {
-				ASSERT_TRUE(runLanding([&] { return axesOn(feller) == 1U; }));
-				EXPECT_EQ(axesOn(holder), 0U);
-				EXPECT_TRUE(running(feller, "cut_and_carry_in"));
-				EXPECT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
-				continue;
-			}
-			ASSERT_TRUE(runLanding([&] { return !fetching(feller); }));
-			EXPECT_FALSE(runLanding([&] { return fetching(feller); }, 300));
-			EXPECT_EQ(axesOn(holder), 1U);
-			EXPECT_EQ(axesOn(feller), 0U);
-			EXPECT_EQ(indexedClaimsOf(feller), 0U);
-			world->getComponent<Action>(holder)->clear();
-			decide(feller);
-			EXPECT_TRUE(fetching(feller)) << "awake again, he has one to spare the next time she decides";
+		const EntityID cid = createColonist({0.0F, -2.0F});
+		const EntityID ann = createFeller({3.0F, -2.0F}, {{20.0F, 0.0F}});
+		for (const char* row : {"food", "construction", "gathering", "hauling"}) {
+			set(cid, row, kWorkForbidden);
+			set(ann, row, kWorkForbidden);
 		}
-	}
-
-	// Three axes one colonist made, and three who fell: each ends with one.
-	TEST_F(FetchToolTest, ThreeAxesOnOneColonistReachThree) {
-		wantWood(200);
-		std::vector<EntityID> fellers;
-		for (const float north : {0.0F, 4.0F, 8.0F}) {
-			fellers.push_back(createFeller({0.0F, north}, {{20.0F, north}, {24.0F, north}, {28.0F, north}, {32.0F, north}}));
-		}
-		giveItemToColonist(*world->getComponent<Inventory>(fellers[0]), assets::AssetRegistry::Get(), "Axe", 3, [](const std::string&, uint32_t) {});
-		ASSERT_EQ(axesOn(fellers[0]), 3U);
-		EXPECT_TRUE(runLanding([&] { return std::ranges::all_of(fellers, [&](EntityID each) { return axesOn(each) == 1U; }); }))
-			<< axesOn(fellers[0]) << axesOn(fellers[1]) << axesOn(fellers[2]);
-	}
-
-	// A decision for want of an axe costs the same in a colony of 3 and of 40, everybody else asleep with one: as many
-	// queries, as much asked of the world, and one look through the colony an update, however many decide in it.
-	TEST_F(FetchToolTest, LookingForAnAxeCostsNoMoreInABiggerColony) {
-		struct Cost {
-			uint64_t queries = 0;
-			uint64_t listings = 0;
-			uint32_t options = 0;
-			bool	 operator==(const Cost&) const = default;
-		};
-		const auto costIn = [&](int others) {
-			startOver();
-			wantWood(20);
-			for (int each = 0; each < others; ++each) {
-				const EntityID other = createColonist({-5.0F, static_cast<float>(each)});
-				world->addComponent<PlayerControlled>(other, PlayerControlled{});
-				world->getComponent<Inventory>(other)->rightHand = ItemStack{"Axe", 1};
-				fallAsleep(other);
-			}
-			const EntityID first = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
-			const EntityID second = createFeller({1.0F, 0.0F}, {{10.0F, 5.0F}});
-			EXPECT_FALSE(runStill([&] { return fetching(first) || fetching(second); }));
-			const uint64_t queries = shippedChains.evaluator->evaluations;
-			const uint64_t listings = toolListings();
-			decideAll({first, second});
-			return Cost{
-				.queries = shippedChains.evaluator->evaluations - queries,
-				.listings = toolListings() - listings,
-				.options = static_cast<uint32_t>(world->getComponent<DecisionTrace>(first)->options.size()),
-			};
-		};
-		const Cost few = costIn(1);
-		EXPECT_EQ(few.listings, 1U);
-		EXPECT_EQ(costIn(38), few);
-	}
-
-	/// Colonists who walk.
-	class ToolHandoverTest : public FetchToolTest {
-	  protected:
-		void SetUp() override {
-			FetchToolTest::SetUp();
-			world->registerSystem<MovementSystem>();
-			world->registerSystem<PhysicsSystem>();
-		}
-	};
-
-	// Two who both want to fell, trees by each, and one axe: it stays with whoever has it from one tree to the next, though
-	// the other decides again and again meanwhile.
-	TEST_F(ToolHandoverTest, OneAxeDoesNotGoBackAndForth) {
-		const EntityID container = wantWood(150);
-		std::vector<EntityID> fellers;
-		for (const float side : {-1.0F, 1.0F}) {
-			const EntityID feller = createFeller({side * 3.0F, 0.0F}, {});
-			for (int tree = 0; tree < 25; ++tree) {
-				remember(
-					feller, {side * (8.0F + (3.0F * static_cast<float>(tree % 5))), 3.0F * static_cast<float>(tree / 5)}, "AxeOak",
-					assets::CapabilityType::Harvestable
-				);
-			}
-			fellers.push_back(feller);
-		}
-		world->getComponent<Inventory>(fellers[0])->rightHand = ItemStack{"Axe", 1};
-		int		 changes = 0;
-		EntityID had = fellers[0];
-		for (int frame = 0; frame < 200000 && stored(container, "Wood") < 150U; ++frame) {
-			update(0.05F);
-			for (const EntityID each : fellers) {
-				if (each != had && axesOn(each) > 0) {
-					had = each;
-					++changes;
-				}
-			}
-			ASSERT_EQ(axesOn(fellers[0]) + axesOn(fellers[1]), 1U);
-		}
-		EXPECT_GE(stored(container, "Wood"), 150U);
-		EXPECT_EQ(changes, 0);
-	}
-
-	// Two colonists and one axe: the first to choose it goes, and the other is offered no tree.
-	TEST_F(FetchToolTest, OneAxeIsOneColonistsToFetch) {
-		wantWood(20);
-		const EntityID first = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
-		looseAxe({5.0F, 0.0F}, {first});
-		ASSERT_TRUE(runStill([&] { return fetching(first); }));
-		const EntityID second = createFeller({1.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
-		remember(second, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
-		EXPECT_FALSE(runStill([&] { return running(second, "cut_and_carry_in"); }));
-		looseAxe({6.0F, 0.0F}, {second});
-		EXPECT_TRUE(runStill([&] { return fetching(second); }));
+		set(ann, "crafting", kWorkForbidden);
+		set(ann, "fell_trees", workPriorityOn());
+		EXPECT_FALSE(runStill([&] { return fetching(ann); }));
+		const EntityID station = makeStation({0.0F, -4.0F}, {{"Stone", 0, 1}}, 1, "Axe");
+		world->getComponent<Inventory>(station)->addItem("Stone", 1);
+		watcher = ann;
+		ASSERT_TRUE(runLanding([&] { return axesOn(ann) == 1U; }));
+		EXPECT_EQ(axesOn(cid), 0U);
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield || stored(container, "Wood") == kTreeYield; }));
+		EXPECT_EQ(axesOn(ann), 1U);
 	}
 
 	// Going for the axe is part of the cut: it is felling, whatever he may haul, and a colonist who may not fell fetches none.
@@ -9339,23 +9212,24 @@ namespace ecs::test {
 		EXPECT_EQ(indexedClaimsOf(feller), 0U);
 	}
 
-	// The tree by the axe is another's to cut, and the other too far by way of a fellow colonist's axe until he walks nearer with it. A
-	// decision that found nothing to cut for that holds no longer than the axe stays where it was.
-	TEST_F(FetchToolTest, AnAxeWalkingNearerOpensTheCut) {
+	// The tree by the far Shelf's axe is another's to cut, and the other too far by way of there, until the near Shelf has an
+	// axe too. A decision that found nothing to cut for that holds no longer than the axe he would go for stays the same.
+	TEST_F(FetchToolTest, AnAxePutNearerOpensTheCut) {
 		wantWood(200);
 		const EntityID cutter = createFeller({1885.0F, 0.0F}, {{1890.0F, 0.0F}});
 		world->getComponent<Inventory>(cutter)->rightHand = ItemStack{"Axe", 1};
 		ASSERT_TRUE(runStill([&] { return running(cutter, "cut_and_carry_in"); }));
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{1890.0F, 0.0F}, {-300.0F, 0.0F}});
-		const EntityID holder = createColonist({kWorkDistanceLimitMeters - 100.0F, 0.0F});
-		world->addComponent<PlayerControlled>(holder, PlayerControlled{});
-		world->getComponent<Inventory>(holder)->rightHand = ItemStack{"Axe", 1};
+		set(feller, "stock_tools", kWorkForbidden);
+		axeShelf({kWorkDistanceLimitMeters - 100.0F, 0.0F}, 1, 0, feller);
+		const EntityID near = axeShelf({5.0F, 0.0F}, 0, 0, feller);
 		EXPECT_FALSE(runStill([&] { return fetching(feller); }));
 		decide(feller);
 		decide(feller);
 		ASSERT_FALSE(fetching(feller));
 		ASSERT_TRUE(shippedChains.evaluator->waits(feller)) << "it remembers there is nothing to cut";
-		ecs::setPosition(*world, holder, kLanding + glm::vec2{5.0F, 0.0F});
+		world->getComponent<Inventory>(near)->addItem("Axe", 1);
+		ecs::storageChanged(*world);
 		decide(feller);
 		EXPECT_TRUE(fetching(feller));
 	}
@@ -9373,11 +9247,24 @@ namespace ecs::test {
 		decide(feller);
 		ASSERT_TRUE(fetching(feller));
 		EXPECT_EQ(heading(feller), glm::vec2(-6.0F, 0.0F));
+
+		// The only one there is stays his to go for toward another goal: the start failed on the way there for this one.
+		startOver();
+		wantWood(20);
+		const EntityID another = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {another});
+		ASSERT_TRUE(runStill([&] { return fetching(another); }));
+		refuseStart(another);
+		decide(another);
+		ASSERT_FALSE(fetching(another));
+		makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+		EXPECT_TRUE(runStill([&] { return fetching(another); }));
 	}
 
-	// Carrying an axe to a storage container when a cut that takes one comes up, he cuts with it: it is his, and the storage
-	// container wants one again. With an axe of his own, the one he was carrying is set down.
-	TEST_F(FetchToolTest, AnAxeHeWasCarryingInIsHisToCutWith) {
+	// An axe he is carrying to a Shelf is goods, not his. With none of his own he brings it in, though a cut that takes one
+	// comes up, and fetches it from there. With his own on his belt he turns to the cut, and the other is set down for anybody
+	// and wanted on the Shelf again.
+	TEST_F(FetchToolTest, AnAxeHeIsCarryingInIsNotHis) {
 		for (const bool hasHisOwn : {false, true}) {
 			SCOPED_TRACE(hasHisOwn ? "with an axe of his own" : "with none");
 			startOver();
@@ -9385,6 +9272,7 @@ namespace ecs::test {
 				{0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}}
 			);
 			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
+			remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
 			if (hasHisOwn) {
 				world->getComponent<Inventory>(feller)->belt[0] = ItemStack{"Axe", 1};
 			}
@@ -9394,16 +9282,18 @@ namespace ecs::test {
 			ASSERT_TRUE(running(feller, "haul_from_pile"));
 			const uint64_t shelfGoal = getTask(feller)->chain.goal.rootGoalId;
 			makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
-			ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
-			world->update(0.016F);
+			EXPECT_EQ(runStill([&] { return running(feller, "cut_and_carry_in"); }), hasHisOwn);
+			update();
+			update();
+			EXPECT_EQ(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller), hasHisOwn);
 			EXPECT_FALSE(fetching(feller));
 			EXPECT_EQ(axesOn(feller), 1U);
-			update();
 			EXPECT_EQ(lying(axeId), hasHisOwn ? 1U : 0U);
-			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), 0U);
-			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), hasHisOwn ? 0U : 1U);
+			ASSERT_TRUE(runLanding([&] { return stored(shelf, "Axe") == 1U || carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(stored(shelf, "Axe"), hasHisOwn ? 0U : 1U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }, 12000));
 			EXPECT_EQ(axesOn(feller), 1U);
-			EXPECT_EQ(stored(shelf, "Axe"), 0U);
 			looseAxe({-5.0F, 0.0F}, {feller});
 			EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") >= 1U; }, 12000)) << "it takes another";
 		}

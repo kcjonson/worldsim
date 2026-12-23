@@ -24,8 +24,8 @@ namespace assets::entry_loading {
 	}
 
 	std::optional<FromRow> FileReader::fromRow(pugi::xml_node node, const std::string& label) {
-		static constexpr std::array<std::string_view, 9> kSources = {
-			"capability", "kind", "item", "yields", "pile", "container", "holder", "place", "goal"
+		static constexpr std::array<std::string_view, 8> kSources = {
+			"capability", "kind", "item", "yields", "pile", "container", "place", "goal"
 		};
 		std::vector<std::string_view> given;
 		for (const std::string_view sourceName : kSources) {
@@ -57,21 +57,15 @@ namespace assets::entry_loading {
 			attributesOnly(node, {"kind", "fallback"}, label);
 			row.source = CandidateSource::Kind;
 			row.kind = required(node, "kind", label);
-		} else if (sourceName == "item" || sourceName == "yields" || sourceName == "pile" || sourceName == "container" ||
-				   sourceName == "holder") {
-			attributesOnly(node, {"item", "yields", "pile", "container", "holder", "fallback"}, label);
+		} else if (sourceName == "item" || sourceName == "yields" || sourceName == "pile" || sourceName == "container") {
+			attributesOnly(node, {"item", "yields", "pile", "container", "fallback"}, label);
 			row.source = sourceName == "item"	  ? CandidateSource::Item
 						 : sourceName == "yields" ? CandidateSource::Yields
 						 : sourceName == "pile"	  ? CandidateSource::Pile
-						 : sourceName == "holder" ? CandidateSource::Holder
 												  : CandidateSource::StorageContainer;
 			const std::optional<ItemArgument> item =
 				itemArgument(node, std::string(sourceName).c_str(), label, row.source != CandidateSource::Item);
 			if (!item) {
-				return std::nullopt;
-			}
-			if (row.source == CandidateSource::Holder && item->kind != ItemArgument::Kind::Tool) {
-				failAt(label + " holder must be \"tool\", all a colonist may take from another, got " + inQuotes(item->written));
 				return std::nullopt;
 			}
 			row.item = *item;

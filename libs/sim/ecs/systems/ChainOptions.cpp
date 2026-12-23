@@ -613,17 +613,6 @@ namespace ecs {
 		return knownStorageContainers;
 	}
 
-	std::span<const queries::HeldTool> AIDecisionSystem::spareTools() {
-		if (!spareToolsListed) {
-			listSpareTools(*world, m_registry, knownSpareTools);
-			spareToolsListed = true;
-#ifdef DEVELOPMENT_BUILD
-			++spareToolListings;
-#endif
-		}
-		return knownSpareTools;
-	}
-
 	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersFor(uint64_t rootGoalId, uint64_t& stamp) {
 		const std::span<const queries::KnownStorageContainer> known = storageContainers(stamp);
 		if (!leavesMinimum(rootGoalId)) {
@@ -1542,7 +1531,7 @@ namespace ecs {
 			}
 			std::optional<std::size_t> tool;
 			if (const auto* definition = m_registry.getDefinitionById(group.defNameId);
-				workChains[workIndex].cutsSource && !holdsToolToCut(decision.inventory, m_registry, definition)) {
+				workChains[workIndex].cutsSource && !holdsOwnToolToCut(decision.inventory, decision.currentTask, m_registry, definition)) {
 				if (toolStep != nullptr) {
 					lookForTool(decision, *toolStep, toolToCut(definition));
 				}
@@ -2618,7 +2607,7 @@ namespace ecs {
 		ToolToGet	tool{.toolType = toolType, .fetch = step.fetch.handle};
 		const auto& steps = library->chains[tool.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
-		const ToolSearch search{*world, decision.inventory, m_registry};
+		const ToolSearch search{decision.inventory, m_registry};
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;
@@ -2639,7 +2628,6 @@ namespace ecs {
 		// Work takes a tool out of a storage container whatever minimum that keeps.
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
-		queryWorld.heldTools = spareTools();
 		const auto refused = [&](const queries::QueryCandidate& candidate) {
 			return toolRefused(decision.entity, tool.fetch, chainTargetOf(candidate));
 		};
@@ -2670,7 +2658,7 @@ namespace ecs {
 		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
 		const auto look = [&](uint32_t definition) {
 			const auto* source = m_registry.getDefinitionById(definition);
-			if (decision.memory.worldEntitiesOfDef(definition).empty() || holdsToolToCut(decision.inventory, m_registry, source)) {
+			if (decision.memory.worldEntitiesOfDef(definition).empty() || holdsOwnToolToCut(decision.inventory, decision.currentTask, m_registry, source)) {
 				return;
 			}
 			lookForTool(decision, *step, toolToCut(source));
@@ -2693,7 +2681,7 @@ namespace ecs {
 		const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain, const assets::AssetDefinition* definition
 	) const {
 		const assets::HaveStep* step = assets::toolStepOf(*library, chain);
-		if (step == nullptr || holdsToolToCut(decision.inventory, m_registry, definition)) {
+		if (step == nullptr || holdsOwnToolToCut(decision.inventory, decision.currentTask, m_registry, definition)) {
 			return nullptr;
 		}
 		const auto found = std::ranges::find_if(toolsToGet, [&](const ToolToGet& each) {
@@ -2787,7 +2775,7 @@ namespace ecs {
 				return true;
 			}
 			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
-			if ((tool == nullptr && !holdsToolToCut(decision.inventory, m_registry, source)) || cutSwitchedOff(definition)) {
+			if ((tool == nullptr && !holdsOwnToolToCut(decision.inventory, decision.currentTask, m_registry, source)) || cutSwitchedOff(definition)) {
 				return false;
 			}
 			const queries::GateAnswer takes{true, tool != nullptr ? &tool->through : nullptr};

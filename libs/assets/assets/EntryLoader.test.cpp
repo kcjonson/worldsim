@@ -581,7 +581,7 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<chain id="c"><have tool="source" fetch="c"/></chain>)",
 		 "<chain id=\"c\"> step 1 <have> tool is the one a work option's source takes to cut, which only a chain in work/ has"},
 		{R"(<query id="q"><from pile="tool"/><weigh fact="distance" by="-1"/></query>)",
-		 "<query id=\"q\"> row 1 <from> pile \"tool\" is the tool a work option's source takes to cut, which only a pile, container, or holder of a "
+		 "<query id=\"q\"> row 1 <from> pile \"tool\" is the tool a work option's source takes to cut, which only a pile or container of a "
 		 "query in work/ has"},
 		{R"(<chain id="c"/>)", "<chain id=\"c\"> has no step"},
 		{R"(<chain id="c"><walk/></chain>)", "<chain id=\"c\">: unknown element <walk>"},
@@ -644,9 +644,9 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<query id=\"q\"> row 3 <weigh> fact \"contains\" takes one argument, as contains(tag)"},
 		{R"(<query id="q"><from capability="drinkable" place="here"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> names more than one source (capability, place); give exactly one of capability, kind, item, "
-		 "yields, pile, container, holder, place, goal"},
+		 "yields, pile, container, place, goal"},
 		{R"(<query id="q"><from box="edible"/><weigh fact="distance" by="-1"/></query>)",
-		 "<query id=\"q\"> row 1 <from> names no source; give exactly one of capability, kind, item, yields, pile, container, holder, place, goal"},
+		 "<query id=\"q\"> row 1 <from> names no source; give exactly one of capability, kind, item, yields, pile, container, place, goal"},
 		{R"(<query id="q"><from container="edible" box="edible"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from>: unknown attribute 'box'"},
 		{R"(<query id="q"><from goal="destination"/><weigh fact="distance" by="-1"/></query>)",
@@ -1369,7 +1369,7 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 	struct Parts {
 		std::string have = R"(<have tool="source" fetch="get_tool"/>)";
 		std::string fetch = R"(<go query="tool_to_get"/><do action="take" claims="source_quantity"/>)";
-		std::string rows = R"(<from pile="tool"/><from container="tool"/><from holder="tool"/>)";
+		std::string rows = R"(<from pile="tool"/><from container="tool"/>)";
 		std::string source = "q";
 		std::optional<std::string> leavingHave;
 		std::string more;
@@ -1399,7 +1399,7 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		std::string expected;
 	};
 	const std::string notAFetch = "<chain id=\"get_tool\"> gets a tool, so it is two steps: a <go> to a query whose every <from> is "
-								  "pile=\"tool\", container=\"tool\", or holder=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else";
+								  "pile=\"tool\" or container=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else";
 	const std::string onlyTheFetch = " asks for a tool, which only the fetch of a <have tool=\"source\"> looks for";
 	const std::string onlyAFetch = "<chain id=\"get_tool\"> gets a tool, which only the fetch of a <have tool=\"source\"> does; ";
 	const std::string cutsItsSource =
@@ -1410,10 +1410,8 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		{{.rows = R"(<from pile="tool"/><from container="goal"/>)"}, notAFetch},
 		{{.fetch = R"(<go query="tool_to_get"/><do action="take" claims="use"/>)"}, notAFetch},
 		{{.rows = R"(<from pile="tool"/><from yields="tool"/>)"},
-		 "<query id=\"tool_to_get\"> row 2 <from> yields \"tool\" is the tool a work option's source takes to cut, which only a pile, "
-		 "container, or holder of a query in work/ has"},
-		{{.rows = R"(<from pile="tool"/><from holder="goal"/>)"},
-		 "<query id=\"tool_to_get\"> row 2 <from> holder must be \"tool\", all a colonist may take from another, got \"goal\""},
+		 "<query id=\"tool_to_get\"> row 2 <from> yields \"tool\" is the tool a work option's source takes to cut, which only a pile "
+		 "or container of a query in work/ has"},
 		{{.source = "tool_to_get"}, "<work id=\"w\"> <source> query \"tool_to_get\"" + onlyTheFetch},
 		{{.leavingHave = ""},
 		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},

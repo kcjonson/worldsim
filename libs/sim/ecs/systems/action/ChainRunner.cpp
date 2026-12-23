@@ -995,7 +995,7 @@ namespace ecs {
 		request.claims = claimReading(actor, doStepAfterGo(actor.task));
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
-		const ToolSearch		  search{*world, actor.inventory, registry};
+		const ToolSearch		  search{actor.inventory, registry};
 		if (toolFetch != nullptr) {
 			askForTool(request, toolToCut(registry.getDefinitionById(actor.task.chain.source.defNameId)), search, kWorkDistanceLimitMeters);
 		}
@@ -1007,12 +1007,10 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
-		queries::QueryWorld queryWorld =
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
-		if (auto* ai = toolFetch != nullptr ? decisionSystem() : nullptr) {
-			queryWorld.heldTools = ai->spareTools();
-		}
-		const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
+		const queries::QueryResult result = chainWiring.evaluator->evaluate(
+			request,
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task))
+		);
 		const queries::QueryCandidate* pick = result.target();
 		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
 		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
@@ -1073,14 +1071,10 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile, a storage container, or a holder is taken when the takers' shares leave nothing of what he may take from it.
+		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
 		const std::optional<uint32_t> live =
 			takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(rootTakenFor(actor.task)));
-		// A colonist who no longer has a tool to spare is no source.
-		if (target.kind() == ChainTarget::Kind::Mover && live == 0U) {
-			return true;
-		}
 		// Work's source storage container with nothing he may take is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
@@ -1687,7 +1681,7 @@ namespace ecs {
 	) {
 		const auto& registry = assets::AssetRegistry::Get();
 		if (step.sourceTool) {
-			return ecs::holdsToolToCut(inventory, registry, registry.getDefinitionById(source.defNameId));
+			return ecs::holdsOwnToolToCut(inventory, *world.getComponent<Task>(holder), registry, registry.getDefinitionById(source.defNameId));
 		}
 		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
 		// its placement.

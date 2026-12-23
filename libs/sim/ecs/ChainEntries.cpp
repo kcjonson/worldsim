@@ -161,7 +161,6 @@ namespace ecs {
 				case assets::CandidateSource::Pile:
 					return on.kind == assets::ActionTarget::Kind::LooseItem;
 				case assets::CandidateSource::StorageContainer:
-				case assets::CandidateSource::Holder:
 					return on.kind == assets::ActionTarget::Kind::Capability && on.capability == assets::CapabilityType::Storage;
 				default:
 					return true;

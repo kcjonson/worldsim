@@ -86,6 +86,14 @@ namespace ecs {
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
+	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is its holder's own:
+	/// more than `task` carries for a root, or has given up carrying and not yet set down.
+	[[nodiscard]] bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item);
+
+	/// Whether its holder has a tool of his own (holdsOwnTool) that cuts `definition`, or a cut of it takes none.
+	[[nodiscard]] bool
+	holdsOwnToolToCut(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition);
+
 	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.
 	void carryAbandonedOn(Task& task);

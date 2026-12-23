@@ -1044,7 +1044,7 @@ TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 		return human;
 	};
 	const auto	   knowsTree = member();
-	const auto	   knowsNoTree = member();
+	const auto	   holdsAxe = member();
 	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
 	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
 
@@ -1059,12 +1059,13 @@ TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
 		}
 	};
-	expectBothCutsWaitOn("Axe", "there is no axe");
+	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
+	expectBothCutsWaitOn("Axe", "the axe is the other's, who knows no tree");
 
-	world->getComponent<Inventory>(knowsNoTree)->addItem("TestAxe", 1);
-	expectBothCutsWaitOn("", "the one who knows the tree could get it from the one who has it");
+	world->getComponent<Inventory>(knowsTree)->addItem("TestAxe", 1);
+	expectBothCutsWaitOn("", "the one who knows the tree has his own");
 
-	world->getComponent<Inventory>(knowsNoTree)->removeItem("TestAxe", 1);
+	world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1);
 	expectBothCutsWaitOn("Axe", "he has it no more");
 }
 
