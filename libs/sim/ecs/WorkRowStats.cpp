@@ -388,7 +388,7 @@ namespace ecs {
 
 			void gatherStored() {
 				count.reads.storageContainers = static_cast<uint32_t>(world.count<StorageConfiguration>());
-				for (const queries::KnownStorageContainer& known : collectFetchableStores(world, definitions)) {
+				for (const queries::KnownStorageContainer& known : collectPullableStores(world, definitions)) {
 					if (definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
 						stored[known.item].push_back({.key = known.key, .priority = known.priority, .units = known.quantity});
 					}

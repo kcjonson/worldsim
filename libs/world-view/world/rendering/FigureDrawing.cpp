@@ -72,7 +72,7 @@ namespace worldview {
 				   one.carriedHalfHeightMillimeters == other.carriedHalfHeightMillimeters;
 		}
 
-		// How far from a body's middle line the near edge of what he has set down beside him is.
+		// How far before a body the near edge of what he has and does not hold in his arms is.
 		constexpr float kSetDownClearMeters = 0.4F;
 
 		// A pile lies flat across the arms: it is this share of its sprite's lesser side thick.
@@ -336,12 +336,16 @@ namespace worldview {
 		if (const auto* velocity = world.getComponent<ecs::Velocity>(entity)) {
 			speed = glm::length(velocity->value);
 		}
-		const assets::ClipDef* clip = speed > kMovingSpeed ? figure.clip("walk") : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
+		// A mood may have a walk of its own.
+		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
+		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() ? figure.posture(stance->name) : nullptr;
+		const std::string_view	  walk = posture != nullptr && !posture->walk.empty() ? std::string_view(posture->walk) : std::string_view("walk");
+		const assets::ClipDef*	  clip = speed > kMovingSpeed ? figure.clip(walk) : !pose.motion.empty() ? figure.clip(pose.motion) : nullptr;
 		if (clip == nullptr) {
 			clip = figure.clip("stand");
 		}
-		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Lying down or
-		// seated he has no arms for it: it is drawn on the ground by him (finish).
+		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Seated he
+		// has no arms for it: it is drawn on the ground before him (finish). A sleeper has put it down.
 		// What he carries is read only for a figure in view: out of view he walks as with empty arms.
 		Held& mine = held[entity];
 		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
@@ -378,8 +382,11 @@ namespace worldview {
 		// Lying down, sitting down, or getting up is not a turn on the spot: it takes its turn at once.
 		const bool laidOrRose = before == nullptr || before->lying != clip->lying || before->seated != clip->seated;
 		if (changedClip) {
+			// From one walk to another his feet go on from where they are.
+			if (before == nullptr || !(before->stride > 0.0F && clip->stride > 0.0F)) {
+				animation.phase = 0.0F;
+			}
 			animation.clip = clip->name;
-			animation.phase = 0.0F;
 			animation.timesLain += clip->lying && (before == nullptr || !before->lying) ? 1 : 0;
 		}
 		animation.phase += clip->period > 0.0F	 ? frame.seconds / clip->period
@@ -394,8 +401,9 @@ namespace worldview {
 									: ecs::easedTurn(wantedTurn, wantedTurn, 0.0F);
 
 		// The stance of his mood is laid over a clip that stands, walks, works, or sits; lying down he has none.
-		const auto*				  stance = world.getComponent<ecs::Posture>(entity);
-		const assets::PostureDef* posture = stance != nullptr && !stance->name.empty() && !clip->lying ? figure.posture(stance->name) : nullptr;
+		if (clip->lying) {
+			posture = nullptr;
+		}
 
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
@@ -644,15 +652,6 @@ namespace worldview {
 			return mine.position + carriedGroundFromFigure(*mine.mesh->carry, box);
 		}
 		const glm::vec2 ahead{-std::sin(mine.turn), std::cos(mine.turn)};
-		if (mine.mesh != nullptr && mine.key.clip->lying) {
-			// Lying, his body runs from his head the way he faces. The thing is beside his middle, on the side further
-			// from the viewer, clear of him whichever way he lies.
-			glm::vec2 beside{ahead.y, -ahead.x};
-			if (beside.y > 0.0F || (beside.y == 0.0F && beside.x < 0.0F)) {
-				beside = -beside;
-			}
-			return mine.position + ahead * mine.look->lyingLength + beside * (kSetDownClearMeters + reachAlong(box, mine.carriedTurn, beside));
-		}
 		// On his feet or seated with no arms for it: on the ground before him.
 		return mine.ground + ahead * (kSetDownClearMeters + reachAlong(box, mine.carriedTurn, ahead));
 	}
@@ -862,9 +861,9 @@ namespace worldview {
 				}
 			}
 		}
-		// What a figure in view has and does not hold in his arms is never left undrawn: it stands on the ground by
-		// him, keyed where it stands, as a thing of its own. Lying down or seated he has no arms for it; on his feet
-		// it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
+		// What a figure in view has and does not hold in his arms is never left undrawn: it stands on the ground
+		// before him, keyed where it stands, as a thing of its own. Seated he has no arms
+		// for it; on his feet it is a figure with no carry and hold clips, or a mesh that could not be built or is not built yet.
 		// In the order of their ids, so two things at one key are drawn in the same order every frame.
 		std::vector<ecs::EntityID> setDown;
 		for (const auto& [entity, mine] : held) {

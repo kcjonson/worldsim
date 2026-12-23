@@ -1,14 +1,13 @@
 add_library(planet-view
-    PlanetMesh.cpp
-    PlanetColorizer.cpp
-    PlanetTileColor.cpp
-    OrbitCamera.cpp
-    PlanetRenderer.cpp
+    planet-view/PlanetMesh.cpp
+    planet-view/PlanetColorizer.cpp
+    planet-view/PlanetTileColor.cpp
+    planet-view/OrbitCamera.cpp
+    planet-view/PlanetRenderer.cpp
 )
 
 target_include_directories(planet-view
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
 )
@@ -34,6 +33,24 @@ file(GLOB_RECURSE PLANET_VIEW_SHADER_SOURCES CONFIGURE_DEPENDS
 
 set(PLANET_VIEW_SHADERS_STAMP "${CMAKE_BINARY_DIR}/shaders/.planet_view_shaders_copied")
 
+# Nothing is staged until glslangValidator accepts both programs, as world-view checks its ground
+# pass. cedar_base_shader caches the same variable, but its first call can come after this.
+find_program(CEDAR_GLSLANG_VALIDATOR glslangValidator REQUIRED)
+set(PLANET_VIEW_CHECKED_DIR "${CMAKE_BINARY_DIR}/generated/planet-view/shaders")
+set(PLANET_VIEW_SHADERS_CHECKED "${PLANET_VIEW_CHECKED_DIR}/checked")
+add_custom_command(
+    OUTPUT ${PLANET_VIEW_SHADERS_CHECKED}
+    COMMAND ${CMAKE_COMMAND}
+        -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
+        -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/shaders
+        -DDIR=${PLANET_VIEW_CHECKED_DIR}
+        -P ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake
+    COMMAND ${CMAKE_COMMAND} -E touch ${PLANET_VIEW_SHADERS_CHECKED}
+    DEPENDS ${PLANET_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
+    COMMENT "Checking the planet view's shaders"
+    VERBATIM
+)
+
 add_custom_command(
     OUTPUT ${PLANET_VIEW_SHADERS_STAMP}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
@@ -41,7 +58,7 @@ add_custom_command(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders
         ${CMAKE_BINARY_DIR}/shaders
     COMMAND ${CMAKE_COMMAND} -E touch ${PLANET_VIEW_SHADERS_STAMP}
-    DEPENDS ${PLANET_VIEW_SHADER_SOURCES}
+    DEPENDS ${PLANET_VIEW_SHADER_SOURCES} ${PLANET_VIEW_SHADERS_CHECKED}
     COMMENT "Syncing planet-view shaders to build shaders directory"
     VERBATIM
 )

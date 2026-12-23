@@ -33,7 +33,9 @@ namespace world_sim::testing {
 
 	class CreekSampler : public world::IWorldSampler {
 	  public:
-	  	CreekSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
+		explicit CreekSampler(float newHalfWidth = kCreekHalfWidthMeters)
+			: world::IWorldSampler(world::WorldGrid::active()),
+			  halfWidth(newHalfWidth) {}
 
 		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
 			world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
@@ -41,25 +43,30 @@ namespace world_sim::testing {
 									   .y0 = kCreekY,
 									   .x1 = 4096.0,
 									   .y1 = kCreekY,
-									   .halfWidth0 = kCreekHalfWidthMeters,
-									   .halfWidth1 = kCreekHalfWidthMeters,
+									   .halfWidth0 = halfWidth,
+									   .halfWidth1 = halfWidth,
 									   .s0 = 0.0,
 									   .s1 = 8192.0});
 			return r;
 		}
 		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
+
+	  private:
+		float halfWidth;
 	};
 
+	inline std::unique_ptr<world::ChunkManager> streamChunks(float halfWidth, int loadRadius) {
+		auto manager = std::make_unique<world::ChunkManager>(std::make_unique<CreekSampler>(halfWidth));
+		manager->setLoadRadius(loadRadius);
+		manager->setUnloadRadius(4);
+		manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
+		manager->finishPendingGeneration();
+		ecs::placeEveryChunk(*manager);
+		return manager;
+	}
+
 	inline world::ChunkManager* creekChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<CreekSampler>());
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
-			manager->finishPendingGeneration();
-			ecs::placeEveryChunk(*manager);
-			return manager;
-		}();
+		static const std::unique_ptr<world::ChunkManager> chunks = streamChunks(kCreekHalfWidthMeters, 2);
 		return chunks.get();
 	}
 

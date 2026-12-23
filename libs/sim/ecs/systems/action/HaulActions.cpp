@@ -4,6 +4,7 @@
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../PointText.h"
+#include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
@@ -323,6 +324,23 @@ namespace ecs {
 				ecs::storeOrDrop(*world, defName, count, dropPosition, m_onDropResource);
 			}
 		);
+	}
+
+	void ActionSystem::setDownForSleep(const ChainActor& actor) {
+		Inventory& inventory = actor.inventory;
+		setDownPackage(*world, inventory, actor.position, onSetDownSpot);
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		if (!inventory.leftHand.has_value() || !ecs::itemIsTwoHand(registry, inventory.leftHand->defName)) {
+			return;
+		}
+		const std::optional<ItemStack> armful = inventory.putDown(inventory.leftHand->defName);
+		if (!armful.has_value()) {
+			return;
+		}
+		ecs::storeOrDrop(*world, armful->defName, armful->quantity, actor.position, m_onDropResource);
+		if (actor.task.suspended && actor.task.suspended->itemDefNameId == registry.getDefNameId(armful->defName)) {
+			actor.task.discardSuspended();
+		}
 	}
 
 	void ActionSystem::clearHandsForTwoHandedPickup(Inventory& inventory, world::WorldPoint dropPosition) {

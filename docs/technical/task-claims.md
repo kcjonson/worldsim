@@ -458,8 +458,10 @@ has left once others' source claims are taken out, so a colonist already carryin
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a storage container below its minimum together. A work chain's pull reads the
-same stock (`AIDecisionSystem::storageContainersAboveMinimum`), claims the source storage container by entity, and
+unit. Two pulls cannot drain a storage container below its minimum together. A fetch for a craft or a
+build site is sized the same way, except that the source's minimum keeps nothing back from it
+(`ecs::leavesMinimum`): its Q comes out of everything the storage container holds. A work chain's query reads the
+stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the source storage container by entity, and
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 
@@ -485,10 +487,11 @@ selection unless he carries the item; the lift completing releases it, since a c
 already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
 no slot is needed.
 
-A carrier whose decision picks anything but placing the item it carries, or a need whose action leaves
-the hands free (sleep), sets the item down where it stands, still packaged and no longer carried
+A carrier whose decision picks anything but placing the item it carries, or a need that leaves the
+hands free, sets the item down where it stands, still packaged and no longer carried
 (the set-down hands rule, `AIDecisionSystem::setDownCarriedPackage`): its placement was cancelled, its target became
-unreachable, or other work outranks it. Once a placement is offered again, a colonist picks it up from
+unreachable, or other work outranks it. One who chooses sleep carries it to his bed and sets it down by the
+same rule as the sleep starts (`ActionSystem::setDownForSleep`). Once a placement is offered again, a colonist picks it up from
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
 
@@ -887,7 +890,9 @@ On later selections:
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
 but while the colonist sleeps (from choosing a chain bound for an `asleep` action, the walk to a bed included, `Task::boundForSleep`) the record counts as no in-flight and no
 inbound for anyone else, so another colonist is offered the fetch or cut those goods would have
-covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. A record
+covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. This is for
+what one hand, the belt, or the pack holds: as the sleep starts a two-hand load is put down, and the
+record of its delivery ends there. A record
 kept by eating, drinking, or the toilet keeps counting, and the rule follows the task holding the
 record, whatever created it: a record kept through a meal stops counting if the colonist then sleeps,
 and counts again once it wakes. Awake, the carry-in adopts the record if the root still wants the
@@ -1291,7 +1296,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   memory per storage container per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
   is a memo: a storage container's answer is worked out the first time a pull check asks about it in a pass, one
   probe of each colonist's memory, and later checks in that pass read it; a storage container nobody asks about
-  (holding none of the item, or not strictly lower priority) costs nothing. `AIDecisionSystem` keeps
+  (holding none of the item, or not of a priority below the destination's rank) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
   storage dialog's model keeps another for its known-source affordance, invalidated per refresh and

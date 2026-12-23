@@ -49,35 +49,22 @@ TEST(PileLayout, FullPileIsCompactAndCentered) {
 	EXPECT_NEAR(sumY / static_cast<float>(pile.count), 0.0F, 1e-5F);
 }
 
-// The footprint holds every sprite of a FULL pile, so a pile that grows by top-ups stays inside
-// the room its drop left it; an unstackable item's footprint is just its one sprite.
-TEST(PileLayout, FootprintHoldsFullPile) {
-	const cedar::Rect		 bounds{0.0F, 0.0F, 1.07F, 0.4F};
-	const worldview::PileItem	 wood{0.4F, 40};
-	const float					 radius = worldview::pileFootprintRadius(bounds, 1.0F, wood);
-	const auto					 full = pileLayout({0.0F, 0.0F}, "Wood", 0, 1.0F, {1, 1, 1, 1}, bounds, wood, 40);
-	for (std::size_t i = 0; i < full.count; ++i) {
-		const glm::vec2 lo = full.sprites[i].position;
-		const glm::vec2 hi = lo + glm::vec2{bounds.width, bounds.height};
-		for (const glm::vec2 corner : {lo, hi, glm::vec2{lo.x, hi.y}, glm::vec2{hi.x, lo.y}}) {
-			EXPECT_LE(std::sqrt(corner.x * corner.x + corner.y * corner.y), radius + 1e-5F);
-		}
+// The ground a pile covers is the rectangle of its sprites, no larger, and grows with the pile.
+TEST(PileLayout, BoundsAreTheSpritesRectangle) {
+	const cedar::Rect		 bounds{-0.535F, -0.2F, 1.07F, 0.4F};
+	const worldview::PileItem wood{0.4F, 40};
+	for (const float scale : {1.0F, 0.5F}) {
+		const cedar::Rect one = worldview::pileBounds(bounds, scale, wood, 1);
+		EXPECT_NEAR(one.width, 1.07F * scale, 1e-5F);
+		EXPECT_NEAR(one.height, 0.4F * scale, 1e-5F);
+		EXPECT_NEAR(one.x, -0.535F * scale, 1e-5F);
+		const cedar::Rect few = worldview::pileBounds(bounds, scale, wood, 4);
+		EXPECT_NEAR(few.height, (0.4F + 0.12F) * scale, 1e-5F) << "two logs, a row apart";
+		const cedar::Rect full = worldview::pileBounds(bounds, scale, wood, worldview::fullestPile(wood));
+		EXPECT_NEAR(full.width, (1.07F + 0.096F) * scale, 1e-5F);
+		EXPECT_NEAR(full.height, (0.4F + 0.48F) * scale, 1e-5F);
 	}
-	EXPECT_GT(radius, 0.535F) << "at least half of one log's width";
-
-	// At half scale the heap's row offsets shrink with the sprites, and the footprint still holds it.
-	const float halfRadius = worldview::pileFootprintRadius(bounds, 0.5F, wood);
-	const auto	half = pileLayout({0.0F, 0.0F}, "Wood", 0, 0.5F, {1, 1, 1, 1}, bounds, wood, 40);
-	EXPECT_LT(halfRadius, radius);
-	EXPECT_NEAR(half.sprites[1].position.y - half.sprites[0].position.y, 0.5F * (full.sprites[1].position.y - full.sprites[0].position.y), 1e-5F);
-	for (std::size_t i = 0; i < half.count; ++i) {
-		const glm::vec2 lo = half.sprites[i].position;
-		const glm::vec2 hi = lo + 0.5F * glm::vec2{bounds.width, bounds.height};
-		for (const glm::vec2 corner : {lo, hi, glm::vec2{lo.x, hi.y}, glm::vec2{hi.x, lo.y}}) {
-			EXPECT_LE(std::sqrt(corner.x * corner.x + corner.y * corner.y), halfRadius + 1e-5F);
-		}
-	}
-
-	const float single = worldview::pileFootprintRadius(cedar::Rect{-0.2F, -0.1F, 0.4F, 0.2F}, 1.0F, {0.3F, 1});
-	EXPECT_NEAR(single, std::hypot(0.2F, 0.1F), 1e-5F);
+	const cedar::Rect single = worldview::pileBounds(cedar::Rect{-0.2F, -0.1F, 0.4F, 0.2F}, 1.0F, {0.3F, 1}, worldview::fullestPile({0.3F, 1}));
+	EXPECT_NEAR(single.width, 0.4F, 1e-5F);
+	EXPECT_NEAR(single.height, 0.2F, 1e-5F);
 }

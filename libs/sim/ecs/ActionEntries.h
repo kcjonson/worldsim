@@ -100,8 +100,8 @@ namespace ecs {
 		bool		 freeHands = false;
 		assets::Pays pays = assets::Pays::End;
 		float		 curve = 1.0F;
-		/// The creature is asleep while the action runs, and a chain bound for it holds no suspended record
-		/// (Task::boundForSleep).
+		/// The creature is asleep while the action runs: as it starts it puts down what fills both hands
+		/// (ActionSystem::setDownForSleep), and a chain bound for it holds no suspended record (Task::boundForSleep).
 		bool asleep = false;
 		/// The creature the action is done to stands still while it runs (Action::heldTarget).
 		bool holdsTarget = false;

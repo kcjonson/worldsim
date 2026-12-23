@@ -8,6 +8,7 @@
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
 #include "../PointText.h"
+#include "../SetDown.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
 #include "../EntityPosition.h"
@@ -189,17 +190,17 @@ namespace ecs {
 			// only set: an option the walk moves to another source loses it.
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, offers);
 
-			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from a
-			// lower-priority storage container, a carry-in, or a cut toward a storage root) is ordered within its rung by
-			// its DESTINATION storage container's priority for the item. Rank the dest storage container's StoragePriority (Low=0..Critical=3)
-			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
+			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
+			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, above all of those while it is short of its minimum),
+			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
-					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
+					const uint8_t rank = destinationRank(*destPriority, stockingChain->goal.refills);
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
 			}
@@ -1690,29 +1691,15 @@ namespace ecs {
 		if (chainOffers[selected.chainOffer].target.entity() == static_cast<EntityID>(carried)) {
 			return;
 		}
-		// Sleep and other hands-free needs keep it, and the placement resumes after.
+		// A need met with full hands keeps it, and the placement resumes after. Sleep does until he lies down
+		// (ActionSystem::setDownForSleep).
 		const bool servesNeed = chainOffers[selected.chainOffer].needs != 0;
 		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}
 		// Set down as the packaged item it is, where he stands or on the nearest valid ground off a site:
 		// the placement, once offered again, picks it up from there.
-		const auto				packaged = static_cast<EntityID>(carried);
-		const world::WorldPoint setDownAt = onSetDownSpot ? onSetDownSpot(position) : position;
-		if (world->hasComponent<Location>(packaged)) {
-			setPosition(*world, packaged, setDownAt);
-			storageChanged();
-		}
-		if (auto* state = world->getComponent<Packaged>(packaged)) {
-			state->beingCarried = false;
-		}
-		inventory.carryingPackagedEntity.reset();
-		inventory.leftHand.reset();
-		inventory.rightHand.reset();
-		LOG_INFO(
-			Engine, "[AI] Entity %llu: set down packaged entity %llu at %s", static_cast<unsigned long long>(entity),
-			static_cast<unsigned long long>(carried), pointText(setDownAt).c_str()
-		);
+		setDownPackage(*world, inventory, position, onSetDownSpot);
 	}
 
 	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace) {

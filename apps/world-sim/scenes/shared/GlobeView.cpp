@@ -34,8 +34,7 @@ void GlobeView::setWorld(std::shared_ptr<const worldgen::GeneratedWorld> world) 
 		builtGrid = currentWorld->grid.get();
 
 		if (!renderer.isReady()) {
-			std::string shaderDir = cedar::findResourceString("shaders");
-			if (shaderDir.empty()) shaderDir = "shaders";
+			const std::string shaderDir = cedar::findResourceString("shaders");
 			if (!renderer.init(shaderDir.c_str(), 256, 256)) {
 				LOG_ERROR(Game, "GlobeView: planet renderer init failed");
 				builtGrid = nullptr;
@@ -66,6 +65,13 @@ void GlobeView::cycleColorMode() {
 
 bool GlobeView::isReady() const {
 	return builtGrid != nullptr && mesh.isBuilt() && renderer.isReady() && colorizer.isReady();
+}
+
+void GlobeView::fitDisc(const cedar::Rect& rect, float fill) {
+	if (zoomed || rect.width <= 0.0F || rect.height <= 0.0F) {
+		return;
+	}
+	camera.setDistance(planetview::OrbitCamera::distanceToFill(fill, rect.width / rect.height));
 }
 
 void GlobeView::render(const cedar::Rect& rect, const cedar::Viewport& window, float alpha) {
@@ -143,9 +149,12 @@ bool GlobeView::handleInput(sitka::PointerEvent& event, const cedar::Rect& rect,
 			break;
 
 		case sitka::PointerEvent::Type::Wheel:
-			// ui's wheel is px of content, positive down; the camera's is notches, positive in.
+			// ui's wheel is px of content, positive down; the camera's is notches, positive in. Shift moves a plain wheel to x,
+			// so x counts only then: a sideways swipe alone isn't a zoom.
 			if (contains(rect, event.screen)) {
-				camera.scroll(-event.wheel.y / 48.0F);
+				const bool shift = (event.mods & sitka::ModShift) != 0;
+				camera.scroll(-(shift ? event.wheel.x + event.wheel.y : event.wheel.y) / 48.0F);
+				zoomed = true;
 				event.consume();
 				return true;
 			}

@@ -1802,7 +1802,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, the rect at most 25 million 0.1 m cells, and every coordinate within 16777216 m of the origin");
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the origin");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
@@ -1816,7 +1816,7 @@ namespace world_sim {
 		std::ostringstream json;
 		json << std::fixed << std::setprecision(2) << "{\"rect\":[" << m.rect.minX << "," << m.rect.minY << "," << m.rect.maxX << ","
 			 << m.rect.maxY << "],\"rectAreaM2\":" << m.rectAreaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
-			 << ",\"cellSizeM\":" << assets::kFloraCellSizeMeters << ",\"trees\":" << m.treeCount
+			 << ",\"trees\":" << m.treeCount
 			 << ",\"treesPer1000m2\":" << m.treesPerThousandM2 << ",\"canopyCover\":" << std::setprecision(4) << m.canopyCover
 			 << std::setprecision(2) << ",\"woodPer1000m2\":" << m.woodPerThousandM2 << ",\"defs\":[";
 		for (size_t i = 0; i < m.defs.size(); ++i) {
@@ -2446,7 +2446,7 @@ namespace world_sim {
 				out << (slot > 0 ? "," : "") << "\"" << jsonEscape(needs.nameOf(slot)) << "\":" << needs.at(slot).value;
 			}
 			out << "},\"mood\":{\"value\":" << mood.value << ",\"target\":" << mood.target << ",\"band\":\""
-				<< jsonEscape(assets::MoodConfig::Get().bandFor(mood.value).name) << "\",\"cause\":";
+				<< jsonEscape(assets::MoodConfig::Get().bands()[mood.band].name) << "\",\"cause\":";
 			switch (mood.cause.kind) {
 				case ecs::MoodCauseKind::None:
 					out << "null";

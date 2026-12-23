@@ -11,7 +11,7 @@
 // - Rules: Individual storage preferences (item + priority + min/max amounts)
 // - Wildcards: Rules with defName="*" match entire categories
 // - Priority: Higher priority containers "pull" items from lower priority ones
-// - Min Amount: Pull threshold - maintain at least this many items
+// - Min Amount: The colony fills the storage container up to this many; only a pull to another one leaves them there
 // - Max Amount: Stop accepting after this many (0 = unlimited); a minimum above it counts as the maximum
 // - A rule naming an item governs that item alone; a category wildcard governs the rest
 //
@@ -38,6 +38,15 @@ enum class StoragePriority : uint8_t {
 	Critical = 3 // Fill first, pull from lower
 };
 
+inline constexpr uint8_t kStoragePriorityLevels = static_cast<uint8_t>(StoragePriority::Critical) + 1;
+
+/// Where a storage container of `priority` for an item ranks as somewhere to bring it: its level, and above every level
+/// while it `refills` (it is short of its minimum of the item), those short still by level among themselves. Work toward it
+/// scores by this, and it pulls from storage containers whose own level is below it, so a short one from any.
+[[nodiscard]] constexpr uint8_t destinationRank(StoragePriority priority, bool refills) {
+	return static_cast<uint8_t>(static_cast<uint8_t>(priority) + (refills ? kStoragePriorityLevels : 0U));
+}
+
 /// Convert priority to display string
 inline const char* storagePriorityToString(StoragePriority priority) {
 	switch (priority) {
@@ -59,7 +68,7 @@ struct StorageRule {
 	std::string					   defName;	 // Item defName, or "*" for category wildcard
 	assets::ItemCategory category; // Category this rule applies to
 	StoragePriority				   priority = StoragePriority::Medium;
-	uint32_t					   minAmount = 0; // Pull threshold (maintain at least this many)
+	uint32_t					   minAmount = 0; // Filled up to this many
 	uint32_t					   maxAmount = 0; // Max to store (0 = unlimited)
 
 	// Quality filtering (placeholder for future)
@@ -133,7 +142,7 @@ struct StorageConfiguration {
 		return rule != nullptr ? rule->maxAmount : 0U;
 	}
 
-	/// The min amount (pull threshold) the governing rule sets; 0 when none governs the item
+	/// The min amount the governing rule sets; 0 when none governs the item
 	[[nodiscard]] uint32_t getMinAmountFor(const std::string& defName,
 										   assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);

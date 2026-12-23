@@ -288,12 +288,14 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
+			const bool keepsMinimum = leavesMinimum(progress.goal.rootGoalId);
 			const auto sizedFor = [&](uint32_t item) {
 				const uint32_t held = world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item));
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
-				return work ? std::min(amountOf(item), unitsAboveMinimum(*world, registry, target.entity(), item, held)) : amountOf(item);
+				const uint32_t takeable = keepsMinimum ? unitsAboveMinimum(*world, registry, target.entity(), item, held) : held;
+				return work ? std::min(amountOf(item), takeable) : amountOf(item);
 			};
 			uint32_t quantity = sizedFor(target.item);
 			// An `every` take whose next item went while he took the last goes on to the one after; with none left, what it
@@ -329,7 +331,7 @@ namespace ecs {
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
-			withdraw.leavesMinimum = work;
+			withdraw.leavesMinimum = keepsMinimum;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
