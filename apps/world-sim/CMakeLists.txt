@@ -220,6 +220,7 @@ if(BUILD_TESTING)
         scenes/game/world/orders/MarkOrder.test.cpp
         scenes/game/world/orders/OrderTool.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
+        scenes/game/world/placement/PendingSpawns.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp

@@ -1264,7 +1264,7 @@ namespace ecs::test {
 		stock.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(stock));
 		const EntityID colonist = createColonist({10.0F, 4.0F}, {});
-		ASSERT_GT(ecs::addArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
+		ASSERT_GT(ecs::liftArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
 		const auto delivering = [&] {
 			const Task& task = *world->getComponent<Task>(colonist);
 			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;

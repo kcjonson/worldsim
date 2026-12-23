@@ -1179,7 +1179,7 @@ namespace {
 
 		// Wood dropped at `at`, and where its one pile is.
 		glm::vec2 droppedWood(glm::vec2 at) {
-			placement->dropPiles(ecs::Goods::lifted("Wood", 4), pointFromLanding(at), pointFromLanding(at));
+			placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at));
 			const std::vector<glm::vec2> piles = woodPiles();
 			EXPECT_EQ(piles.size(), 1U);
 			return piles.empty() ? glm::vec2{} : piles.back();
@@ -1278,7 +1278,7 @@ TEST_F(DropBySleeperTest, InASmallRoomItStaysInsideAndOffTheWalls) {
 	ecs::makeLoosePile(seen.world, across, assets::AssetRegistry::Get().getDefNameId("Wood"), pointFromLanding(outside), 4);
 
 	sleeperAt(at);
-	placement->dropPiles(ecs::Goods::lifted("Wood", 4), pointFromLanding(at), pointFromLanding(at));
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at));
 	std::vector<glm::vec2> piles = woodPiles();
 	ASSERT_EQ(piles.size(), 2U) << "the pile outside took none of it";
 	EXPECT_TRUE(inside(piles.back())) << "wood at (" << piles.back().x << ", " << piles.back().y << ")";
@@ -1293,7 +1293,7 @@ TEST_F(DropBySleeperTest, InASmallRoomItStaysInsideAndOffTheWalls) {
 		crateAt(crate);
 	}
 	const uint32_t cap = assets::AssetRegistry::Get().getDefinition("Wood")->itemProperties->stackSize;
-	placement->dropPiles(ecs::Goods::lifted("Wood", cap), pointFromLanding(at), pointFromLanding(at));
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", cap), pointFromLanding(at), pointFromLanding(at));
 	piles = woodPiles();
 	ASSERT_EQ(piles.size(), 3U);
 	EXPECT_TRUE(inside(piles.back())) << "wood at (" << piles.back().x << ", " << piles.back().y << ") through a wall";

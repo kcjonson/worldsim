@@ -528,6 +528,16 @@ namespace assets {
 					report.add(Severity::Warning, defName, "role", "Unknown role; the loader treats it as WorldObject", role);
 				}
 
+				if (const pugi::xml_node item = assetDef.child("item")) {
+					const uint32_t stackSize = item.child("stackSize").text().as_uint(1);
+					// A crate is the furniture's own entity, so a unique item of the same furniture would be a second one.
+					if (stackSize == 1 && std::string(assetDef.child("category").text().as_string()) == "Furniture") {
+						report.add(
+							Severity::Error, defName, "stackSize", "Furniture is never an item that stacks to 1; leave out its <item>", fileCtx
+						);
+					}
+				}
+
 				if (isGroundRole(role)) {
 					validateGroundDef(assetDef, defName, assetFolder, groundSurfaceToDef, groundLayerSizes, report);
 				} else {

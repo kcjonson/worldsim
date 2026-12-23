@@ -146,13 +146,15 @@ An entity that is the coat and also lies on the ground was the other option. It 
 
 A move used to be two steps, a count removed here and a count added there, and several places wrote the new copy before clearing the old one. That's harmless for a count and wrong for an id. Every move now takes, then puts, then settles what didn't fit.
 
-`Goods` is what is taken and put: a definition name, a quantity, and (from step 2) one id per unit when the item is unique. It can be moved but not copied, and can be split. Taking from an inventory returns `Goods`, and adding takes `Goods` and gives back what didn't fit. Destroying `Goods` that still hold any unit is an assert, so a path that loses goods shows up before there are ids to lose; goods that can't land, because no drop callback is set, are spent with a warning.
+`Goods` is what is taken and put: a definition name, a quantity, and (from step 2) one id per unit when the item is unique. It can be moved but not copied, and can be split. Taking from an inventory returns `Goods`, and adding takes `Goods` and gives back what didn't fit. Destroying `Goods` that still hold any unit is logged as an error in every build and is an assert in Debug, so a path that loses goods shows up before there are ids to lose; goods that can't land, because no drop callback is set, are spent with a warning. Only `makeGoods` and the functions that lift units out of a slot, a pile, or a site's deliveries can fill `Goods`.
 
 There are three ways to get or get rid of goods that aren't a move:
 
 - `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a behavior's spawn into the hands, and the dev give verb. It creates the entities.
-- `spend(world, goods)` is the only place they end by being used: craft inputs and food. It destroys the entities.
+- `spend(world, goods)` is the only place they end by being used: craft inputs, food, and what a building site takes, which it keeps as totals. Goods with nowhere to go end there too: no drop callback, no room for what the dev give verb made, or drops still queued as the scene exits. It destroys the entities.
 - A destroy observer ends what a destroyed holder still has, so nothing is left behind.
+
+Two things look like items and aren't. While someone carries a crate both hands show the furniture's name (`liftPackaged`, `setDownPackage`, `applyInstall`), and the dev give verb writes a building site's deliveries straight onto its totals. Neither passes `makeGoods`. The validator refuses furniture that has an `<item>` with a `stackSize` of 1, so a crate's name never stands for a unique item.
 
 Creating and destroying these entities inside `ActionSystem::update` is safe. Its loop walks the pools of Location, Task, Action, NeedsComponent, Memory, and Inventory, and a unique item is in none of them. `applySpawn` already creates entities there.
 
@@ -237,7 +239,7 @@ The existing inventory, haul, craft, and storage suites cover the counted paths 
 
 Each step leaves the game working.
 
-1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
+1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes, but two losses that nothing in the game was known to reach can no longer happen: a hand holding more than one of a one-hand item lost the rest when one was stowed in the pack, and what a withdraw couldn't carry was lost if its container had no room to take it back. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
 2. **Unique items.** Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer, `uniqueItemFaults`, the validator rules, and the tests above. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
 3. **Seeing them.** Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, the state view with each item's definition, material, owner, and place, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
 

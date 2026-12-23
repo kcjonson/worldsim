@@ -28,6 +28,8 @@
 //   - /docs/technical/building-construction-architecture.md  (D4, D7)
 //   - /docs/design/game-systems/world/building-construction.md  (Construction Loop)
 
+#include "../Goods.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -210,5 +212,20 @@ namespace ecs {
 			return 0;
 		}
 	};
+
+	/// Up to `quantity` units of `defName` a site gives back, taken off its deliveries.
+	inline Goods liftDelivered(StructureBlueprint& blueprint, const std::string& defName, uint32_t quantity) {
+		for (auto entry = blueprint.delivered.begin(); entry != blueprint.delivered.end(); ++entry) {
+			if (entry->first == defName) {
+				Goods lifted{entry->first, std::min(quantity, entry->second)};
+				entry->second -= lifted.quantity();
+				if (entry->second == 0) {
+					blueprint.delivered.erase(entry);
+				}
+				return lifted;
+			}
+		}
+		return {};
+	}
 
 } // namespace ecs

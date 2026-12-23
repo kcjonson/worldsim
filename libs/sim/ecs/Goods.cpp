@@ -1,10 +1,18 @@
 #include "Goods.h"
 
+#include <cedar/utils/Log.h>
+
 #include <algorithm>
 #include <cassert>
 #include <utility>
 
 namespace ecs {
+
+	namespace {
+		void logLost(const Goods& lost, const char* how) {
+			LOG_ERROR(Engine, "[Goods] %u x %s lost: %s", lost.quantity(), lost.defName().c_str(), how);
+		}
+	} // namespace
 
 	Goods::Goods(std::string defName, uint32_t quantity)
 		: name(std::move(defName)),
@@ -16,7 +24,10 @@ namespace ecs {
 
 	Goods& Goods::operator=(Goods&& other) noexcept {
 		if (this != &other) {
-			assert(empty() && "goods are overwritten while they still hold units");
+			if (!empty()) {
+				logLost(*this, "overwritten while they still held units");
+				assert(false && "goods are overwritten while they still hold units");
+			}
 			name = std::move(other.name);
 			units = std::exchange(other.units, 0U);
 		}
@@ -24,11 +35,10 @@ namespace ecs {
 	}
 
 	Goods::~Goods() {
-		assert(empty() && "goods are dropped from the code while they still hold units: put them somewhere or spend them");
-	}
-
-	Goods Goods::lifted(std::string defName, uint32_t quantity) {
-		return Goods{std::move(defName), quantity};
+		if (!empty()) {
+			logLost(*this, "gone out of scope while they still held units");
+			assert(false && "goods go out of scope while they still hold units: put them somewhere or spend them");
+		}
 	}
 
 	Goods Goods::split(uint32_t quantity) {
@@ -41,7 +51,13 @@ namespace ecs {
 		if (other.empty()) {
 			return;
 		}
-		assert((empty() || name == other.name) && "goods of two items are joined");
+		if (!empty() && name != other.name) {
+			LOG_ERROR(
+				Engine, "[Goods] %u x %s refused by %u x %s: two items can't be joined", other.units, other.name.c_str(), units, name.c_str()
+			);
+			assert(false && "goods of two items are joined");
+			return;
+		}
 		name = std::move(other.name);
 		units += std::exchange(other.units, 0U);
 	}
@@ -53,7 +69,7 @@ namespace ecs {
 	}
 
 	Goods makeGoods(World& /*world*/, const std::string& defName, uint32_t quantity) {
-		return Goods::lifted(defName, quantity);
+		return Goods{defName, quantity};
 	}
 
 	uint32_t spend(World& /*world*/, Goods goods) {

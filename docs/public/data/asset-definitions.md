@@ -601,5 +601,6 @@ The asset validator adds these checks, and reports the tree messages above as er
 | `speedModifier must be positive (1.0 = no change)` | speedModifier is zero, negative, infinite, or not a number. |
 | `Unknown rotate; the loader treats it as free` | A warning for an unknown rotate. |
 | `Ground defs are never placed in the world; remove the <biome> rules` | A ground def has biome rules. |
+| `Furniture is never an item that stacks to 1; leave out its <item>` | An asset of category Furniture has an `<item>` whose stackSize is 1 or left out. |
 | `Unknown assetType; the loader treats it as Procedural` | A warning. |
 | `Unknown role; the loader treats it as WorldObject` | A warning. |

@@ -43,7 +43,7 @@ namespace ecs {
 	inline Goods liftFrom(ItemStack& stack, uint32_t quantity) {
 		const uint32_t lifted = std::min(quantity, stack.quantity);
 		stack.quantity -= lifted;
-		return Goods::lifted(stack.defName, lifted);
+		return Goods{stack.defName, lifted};
 	}
 
 	/// Up to `quantity` units out of a hand or a belt slot, which is emptied at zero.

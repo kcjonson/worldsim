@@ -22,13 +22,18 @@
 
 namespace ecs {
 
+	/// Units a test puts somewhere, counted and made in no world.
+	struct GoodsForTest {
+		static Goods of(const std::string& defName, uint32_t quantity) { return Goods{defName, quantity}; }
+	};
+
 	/// How many units `goods` holds, which end here.
 	inline uint32_t unitsOf(Goods goods) {
 		return goods.handOver(goods.quantity());
 	}
 
 	inline uint32_t addItem(Inventory& inventory, const std::string& defName, uint32_t quantity) {
-		return quantity - unitsOf(inventory.addItem(Goods::lifted(defName, quantity)));
+		return quantity - unitsOf(inventory.addItem(GoodsForTest::of(defName, quantity)));
 	}
 
 	inline uint32_t removeItem(Inventory& inventory, const std::string& defName, uint32_t quantity) {
@@ -37,20 +42,21 @@ namespace ecs {
 
 	/// One unit into the hands. Whether they took it.
 	inline bool pickUp(Inventory& inventory, const std::string& defName, uint8_t handsRequired = 1) {
-		return unitsOf(inventory.pickUp(Goods::lifted(defName, 1), handsRequired)) == 0;
+		return unitsOf(inventory.pickUp(GoodsForTest::of(defName, 1), handsRequired)) == 0;
 	}
 
 	/// One unit onto the belt. Whether it had a slot.
 	inline bool stowToBelt(Inventory& inventory, const std::string& defName) {
-		return unitsOf(inventory.stowToBelt(Goods::lifted(defName, 1))) == 0;
+		return unitsOf(inventory.stowToBelt(GoodsForTest::of(defName, 1))) == 0;
 	}
 
-	inline uint32_t addArmful(Inventory& inventory, const assets::AssetRegistry& registry, const std::string& defName, uint32_t quantity) {
-		return quantity - unitsOf(addArmful(inventory, registry, Goods::lifted(defName, quantity)));
+	/// What the hands lifted; addArmful gives back what they didn't.
+	inline uint32_t liftArmful(Inventory& inventory, const assets::AssetRegistry& registry, const std::string& defName, uint32_t quantity) {
+		return quantity - unitsOf(addArmful(inventory, registry, GoodsForTest::of(defName, quantity)));
 	}
 
 	inline void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity) {
-		makeLoosePile(world, entity, position, Goods::lifted(assets::AssetRegistry::Get().getDefName(defNameId), quantity));
+		makeLoosePile(world, entity, position, GoodsForTest::of(assets::AssetRegistry::Get().getDefName(defNameId), quantity));
 	}
 
 	/// A drop callback that ends the goods and tells `landed` what they were: (defName, at, quantity, fallback).

@@ -31,7 +31,7 @@ namespace ecs {
 	Goods liftFromPile(ResourceStack& pile, const std::string& defName, uint32_t quantity) {
 		const uint32_t lifted = std::min(quantity, pile.quantity);
 		pile.quantity -= lifted;
-		return Goods::lifted(defName, lifted);
+		return Goods{defName, lifted};
 	}
 
 	void layOnPile(ResourceStack& pile, Goods goods) {

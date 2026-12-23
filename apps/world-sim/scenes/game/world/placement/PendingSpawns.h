@@ -1,0 +1,61 @@
+#pragma once
+
+// Drops and crates asked for from inside a system's view loop (a held tool stowed to free the hands, what a fell leaves
+// uncarried, furniture off a station), kept until the tick's deferred edits. Making their entities at once would grow the
+// component pools under the live view.
+
+#include <ecs/Goods.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ecs {
+	class World;
+}
+
+namespace world_sim {
+
+	class PendingSpawns {
+	  public:
+		/// Crafted furniture, set down as a crate by the station at `station`.
+		void addCrate(std::string defName, world::WorldPoint station) {
+			spawns.push_back({.crate = std::move(defName), .goods = {}, .at = station, .fallback = station});
+		}
+
+		/// Goods to land loose, as DropResourceCallback says.
+		void addDrop(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			spawns.push_back({.crate = {}, .goods = std::move(goods), .at = at, .fallback = fallback});
+		}
+
+		/// Hand over everything queued, oldest first: crate(defName, station) and drop(goods, at, fallback).
+		template <typename Crate, typename Drop>
+		void land(Crate&& crate, Drop&& drop) {
+			for (Spawn& spawn : std::exchange(spawns, {})) {
+				if (!spawn.crate.empty()) {
+					crate(spawn.crate, spawn.at);
+				} else {
+					drop(std::move(spawn.goods), spawn.at, spawn.fallback);
+				}
+			}
+		}
+
+		/// The scene is ending, so what is queued never lands: its goods are spent.
+		void discard(ecs::World& world) {
+			for (Spawn& spawn : std::exchange(spawns, {})) {
+				ecs::spend(world, std::move(spawn.goods));
+			}
+		}
+
+	  private:
+		struct Spawn {
+			std::string		  crate; ///< empty for a loose drop
+			ecs::Goods		  goods;
+			world::WorldPoint at;
+			world::WorldPoint fallback; ///< where a drop's goods came from
+		};
+		std::vector<Spawn> spawns;
+	};
+
+} // namespace world_sim

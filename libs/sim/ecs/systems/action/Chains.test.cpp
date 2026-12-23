@@ -3231,7 +3231,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ACutWithFullHandsEndsAtTheSourceHoldingNoClaims) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Log", 10, {12.0F, 0.0F});
-		ecs::addArmful(inventory(colonist), assets::AssetRegistry::Get(), "Boulder", 1);
+		ecs::liftArmful(inventory(colonist), assets::AssetRegistry::Get(), "Boulder", 1);
 		const ChainTarget tree = remember(colonist, {1.0F, 0.0F}, "Tree", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(startChainAt(
 			colonist,

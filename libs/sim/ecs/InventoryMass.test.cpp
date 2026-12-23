@@ -190,7 +190,7 @@ TEST_F(ArmfulStackClampTest, CappedByStackSizeWhenWeightAllowsMore) {
 	Inventory inv = Inventory::createForColonist(); // 35 kg cap
 	auto&	  reg = assets::AssetRegistry::Get();
 	// Weight would allow ~3500 feathers; the stackSize of 5 is the binding cap.
-	EXPECT_EQ(addArmful(inv, reg, "Feather", 100), 5U);
+	EXPECT_EQ(liftArmful(inv, reg, "Feather", 100), 5U);
 	ASSERT_TRUE(inv.leftHand.has_value());
 	ASSERT_TRUE(inv.rightHand.has_value());
 	EXPECT_EQ(inv.leftHand->quantity, 5U);
@@ -201,14 +201,14 @@ TEST_F(ArmfulStackClampTest, CappedByWeightWhenStackAllowsMore) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	// stackSize 40 exceeds the 14 wood that 35 kg allows -> weight still binds (unchanged).
-	EXPECT_EQ(addArmful(inv, reg, "Wood", 100), 14U);
+	EXPECT_EQ(liftArmful(inv, reg, "Wood", 100), 14U);
 }
 
 TEST_F(ArmfulStackClampTest, GrowsOnlyUpToStackCap) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
-	EXPECT_EQ(addArmful(inv, reg, "Feather", 3), 3U); // seat 3
-	EXPECT_EQ(addArmful(inv, reg, "Feather", 5), 2U); // grow toward the 5 cap: only 2 more fit
+	EXPECT_EQ(liftArmful(inv, reg, "Feather", 3), 3U); // seat 3
+	EXPECT_EQ(liftArmful(inv, reg, "Feather", 5), 2U); // grow toward the 5 cap: only 2 more fit
 	EXPECT_EQ(handHeldQuantity(inv, "Feather"), 5U);
 }
 
@@ -255,7 +255,7 @@ TEST_F(GiveItemCascadeTest, EmptyColonist_GoesToHandFirst) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	DropLog	  drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.isHolding("Axe")); // landed in a hand, not the backpack
 	EXPECT_FALSE(inv.hasItem("Axe"));  // backpack untouched
 	EXPECT_EQ(drops.total, 0U);
@@ -267,7 +267,7 @@ TEST_F(GiveItemCascadeTest, FullHands_SpillsToBelt) {
 	inv.leftHand = ItemStack{"Axe", 1};
 	inv.rightHand = ItemStack{"Axe", 1}; // both hands occupied (distinct one-hand items)
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.belt[0].has_value()); // spilled to the first belt slot
 	EXPECT_EQ(inv.belt[0]->defName, "Axe");
 	EXPECT_FALSE(inv.hasItem("Axe")); // not yet in the backpack
@@ -282,7 +282,7 @@ TEST_F(GiveItemCascadeTest, FullHandsAndBelt_SpillsToBackpack) {
 	inv.belt[0] = ItemStack{"Axe", 1};
 	inv.belt[1] = ItemStack{"Axe", 1}; // hands + both belt slots full
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.hasItem("Axe")); // backpack catches it
 	EXPECT_EQ(inv.getQuantity("Axe"), 1U);
 	EXPECT_EQ(drops.total, 0U);
@@ -297,7 +297,7 @@ TEST_F(GiveItemCascadeTest, NoSlotAnywhere_Drops) {
 	inv.belt[0] = ItemStack{"Axe", 1};
 	inv.belt[1] = ItemStack{"Axe", 1}; // hands + belt full, backpack has zero slots
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Axe", 1), std::ref(drops)), 0U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 0U);
 	EXPECT_EQ(drops.total, 1U); // nowhere to put it -> dropped
 }
 
@@ -306,7 +306,7 @@ TEST_F(GiveItemCascadeTest, WeightCapBinds_OverflowDrops) {
 	auto&	  reg = assets::AssetRegistry::Get();
 	DropLog	  drops;
 	// 5 bricks at 10 kg each = 50 kg, but only 35 kg fits -> 3 carried, 2 dropped.
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Brick", 5), std::ref(drops)), 3U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Brick", 5), std::ref(drops)), 3U);
 	EXPECT_EQ(drops.total, 2U);
 	EXPECT_LE(carriedCargoMassKg(inv, reg), 35.0F); // never exceeds the cap
 }
@@ -317,7 +317,7 @@ TEST_F(GiveItemCascadeTest, OverweightColonist_OutputDropsEntirely) {
 	// Preload to the cap: 3 bricks (30 kg) leaves 5 kg, not enough for another 10 kg brick.
 	addItem(inv, "Brick", 3);
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, Goods::lifted("Brick", 1), std::ref(drops)), 0U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Brick", 1), std::ref(drops)), 0U);
 	EXPECT_EQ(drops.total, 1U); // over weight -> the whole output drops
 }
 

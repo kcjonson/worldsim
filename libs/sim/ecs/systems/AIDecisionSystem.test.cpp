@@ -11528,7 +11528,7 @@ namespace ecs::test {
 		ASSERT_EQ(listed(container)->quantity, 5U);
 
 		Inventory& inventory = *world->getComponent<Inventory>(knower);
-		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		ASSERT_EQ(liftArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
 		Task& task = *getTask(knower);
 		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 		task.chain.entryKind = ChainEntryKind::Work;

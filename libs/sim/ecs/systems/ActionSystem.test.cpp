@@ -1862,7 +1862,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	// (the leftover from chopping -- simulating the at-carry-cap state).
 	auto  colonist = createColonist(sourcePos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	const uint32_t carried = ecs::addArmful(*inventory, assets::AssetRegistry::Get(), "Wood", 14);
+	const uint32_t carried = ecs::liftArmful(*inventory, assets::AssetRegistry::Get(), "Wood", 14);
 	ASSERT_GT(carried, 0U) << "Colonist must actually be holding a Wood armful for this repro";
 	ASSERT_TRUE(inventory->isHolding("Wood"));
 
@@ -2635,6 +2635,61 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	pickUpPile(hauler, pilePos);
 	EXPECT_EQ(handHeldQuantity(*haulerInventory, "Wood"), kArmful) << "the Pickup lifts the armful the gate promised";
 	EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 16U - kArmful);
+}
+
+// Withdrawing an armful with a tool in the hand, no room for it on the belt or in the pack, and every slot of the
+// container taken: the tool goes into the slot the wood leaves, or on the ground when the wood leaves none, and all the
+// wood is in the hands or still in the container.
+TEST_F(LoosePileHaulTest, WithdrawFromAFullContainerWithAToolInHandLosesNothing) {
+	assets::AssetDefinition mallet;
+	mallet.defName = "Mallet";
+	mallet.label = "Mallet";
+	mallet.handsRequired = 1;
+	mallet.category = assets::ItemCategory::Tool;
+	mallet.itemProperties = assets::ItemProperties{};
+	mallet.itemProperties->stackSize = 5;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(mallet));
+	uint32_t dropped = 0;
+	world->getSystem<ActionSystem>().setDropResourceCallback(
+		countedDrops([&dropped](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			EXPECT_EQ(defName, "Mallet");
+			dropped += quantity;
+		})
+	);
+	constexpr uint32_t kArmful = 10; // (35 kg - 10 kg in the pack) / 2.5 kg
+	glm::vec2		   at{1.0F, 1.0F};
+	for (const uint32_t stored : {kArmful, 40U}) {
+		dropped = 0;
+		at.x += 10.0F;
+		const EntityID container = world->createEntity();
+		ecs::setPosition(*world, container, kLanding + at);
+		Inventory store;
+		store.maxCapacity = 1;
+		ASSERT_EQ(addItem(store, "Wood", stored), stored);
+		world->addComponent<Inventory>(container, std::move(store));
+		world->addComponent<StorageConfiguration>(
+			container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial, assets::ItemCategory::Tool})
+		);
+
+		const EntityID colonist = createColonist(at);
+		auto*		   inventory = world->getComponent<Inventory>(colonist);
+		for (uint32_t slot = 0; slot < inventory->maxCapacity; ++slot) {
+			ASSERT_EQ(addItem(*inventory, "PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
+		}
+		ASSERT_TRUE(stowToBelt(*inventory, "Mallet"));
+		ASSERT_TRUE(stowToBelt(*inventory, "Mallet"));
+		ASSERT_TRUE(pickUp(*inventory, "Mallet"));
+
+		runAsDo(*world, chains, colonist, "withdraw_for_goal", 1, shippedWithdraw("Wood", UINT32_MAX, container, at));
+		world->update(0.1F);
+		world->update(1.0F);
+
+		const auto* left = world->getComponent<Inventory>(container);
+		EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), kArmful);
+		EXPECT_EQ(left->getQuantity("Wood"), stored - kArmful);
+		EXPECT_EQ(left->getQuantity("Mallet") + dropped, 1U) << stored << " stored";
+		EXPECT_EQ(left->getQuantity("Mallet"), stored == kArmful ? 1U : 0U);
+	}
 }
 
 // A 16-unit pile, colonist cap 35: the first Pickup lifts 14 (floor(35/2.5)) into the hands and

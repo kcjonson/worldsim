@@ -128,7 +128,7 @@ namespace ecs {
 		// the blueprint's delivered[] manifest, capped at its requirement. A storage container
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
-			const uint32_t recorded = goods.handOver(blueprint->recordDelivery(receiver.itemDefName, removed));
+			const uint32_t recorded = spend(*world, goods.split(blueprint->recordDelivery(receiver.itemDefName, removed)));
 			if (recorded < removed) {
 				// Over the requirement: bounce the surplus back to the colonist rather than overfilling
 				// the manifest.

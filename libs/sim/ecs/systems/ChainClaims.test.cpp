@@ -821,7 +821,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {4.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
 		auto& inventory = *world->getComponent<Inventory>(colonist);
-		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
 
 		decide(colonist);
 		const EvaluatedOption* chosen = world->getComponent<DecisionTrace>(colonist)->getSelected();
@@ -1353,7 +1353,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, stonePos, "Stone", assets::CapabilityType::Carryable);
 		auto& inventory = *world->getComponent<Inventory>(colonist);
-		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
 
 		decide(colonist);
 		EXPECT_TRUE(running(colonist, "common/wander"));
@@ -1397,7 +1397,7 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().updateGoal(umbrella, [&](GoalTask& goal) { goal.acceptedDefNameIds.push_back(woodId); });
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		auto&		   inventory = *world->getComponent<Inventory>(colonist);
-		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		ASSERT_EQ(getTask(colonist)->chain.goal.rootGoalId, umbrella);
@@ -1430,7 +1430,7 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().updateGoal(umbrella, [&](GoalTask& goal) { goal.acceptedDefNameIds.push_back(woodId); });
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		auto&		   inventory = *world->getComponent<Inventory>(colonist);
-		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 
@@ -3407,7 +3407,7 @@ namespace ecs::test {
 			gathered = constructionSite({0.0F, 30.0F}, "Wood", 10);
 			colonist = createColonist({0.0F, 0.0F});
 			auto& inventory = *world->getComponent<Inventory>(colonist);
-			ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 3), 3U);
+			ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 3), 3U);
 			ASSERT_EQ(
 				startHandedLeg(
 					colonist,
@@ -6466,7 +6466,7 @@ namespace ecs::test {
 		const EntityID carrier = createColonist({0.0F, 0.0F});
 		makeHuman(carrier);
 		auto& inventory = *world->getComponent<Inventory>(carrier);
-		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
 		decide(carrier);
 		ASSERT_TRUE(running(carrier, "carry_in"));
 		world->getComponent<NeedsComponent>(carrier)->get("energy").value = 5.0F;

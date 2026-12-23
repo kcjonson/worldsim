@@ -76,6 +76,18 @@ TEST(AssetValidatorTest, CleanSimpleDefHasNoErrors) {
 	EXPECT_FALSE(r.hasErrors());
 }
 
+// An <item> with no <stackSize> stacks to 1, as one that says so does.
+TEST(AssetValidatorTest, FurnitureIsNoItemThatStacksToOne) {
+	const auto report = [](const std::string& item) {
+		TempAssets t;
+		t.writeXml("Shelf", oneDef("<defName>Shelf</defName><assetType>simple</assetType><category>Furniture</category>" + item));
+		return AssetValidator::validate(t.root, "");
+	};
+	EXPECT_TRUE(hasIssue(report("<item><stackSize>1</stackSize></item>"), Severity::Error, "stackSize"));
+	EXPECT_TRUE(hasIssue(report("<item><mass>5</mass></item>"), Severity::Error, "stackSize"));
+	EXPECT_FALSE(hasIssue(report(""), Severity::Error, "stackSize"));
+}
+
 TEST(AssetValidatorTest, MissingSvgIsError) {
 	TempAssets t;
 	t.writeXml("Stone", oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>stone.svg</svgPath>"));
