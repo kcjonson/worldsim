@@ -389,6 +389,9 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 		{path("M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 1000)), "has a shape that flattens into more than 8192 points"},
 		{drawing(repeated("<circle cx=\"2\" cy=\"2\" r=\"90000\" fill=\"#000\" stroke=\"#fff\"/>", 100)), "tessellate into more than 65535 vertices"},
 		{path(svg_paths::star(1001, 4.0)), "has an outline of 1001 points that crosses or touches itself more than 64534 times"},
+		// Few enough crossings for the mesh, and too many for the time each takes on an outline this long.
+		{path(svg_paths::comb(6000, 4.0) + "M1.5 -1h.01v6h-.01Z M2 -1h.01v6h-.01Z M2.5 -1h.01v6h-.01Z"),
+		 "has an outline of 6012 points that crosses or touches itself more than 16312 times"},
 		{path(svg_paths::overItself(1000, 4.0)), "has an outline of 1000 points that crosses or touches itself more than"},
 		{path(svg_paths::comb(8194, 4.0)), "has a shape that flattens into more than 8192 points"},
 		{drawing(repeated("<path d=\"" + svg_paths::comb(6000, 4.0) + "\" fill=\"#000\"/>", 4)), "has filled shapes whose points, squared and added up, pass 134217728"},
