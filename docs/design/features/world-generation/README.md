@@ -115,7 +115,7 @@ Each phase builds on the previous, creating a scientifically plausible world.
 **A**: North, always. Near a pole the ground swings round under the camera as you pan east or west, which is why no base can be there. The camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole). To see the far side, pan round or jump to a colonist there.
 
 **Q**: Can players travel around the entire planet?
-**A**: Yes! Walking east continuously will eventually return to the starting point. The world "wraps" because it's spherical. Colonists can also walk past a pole, round the Polar Rock, and down the other side.
+**A**: Yes, where there is a land route. Colonists can't cross deep water, so a sea in the way has to be walked round, and a planet of islands can't be circled on foot. With a route, walking east eventually returns to the starting point, because the world is a sphere. Colonists can also walk past a pole, round the Polar Rock, and down the other side.
 
 ### Scientific Realism vs Gameplay
 **Q**: How realistic should the simulation be?

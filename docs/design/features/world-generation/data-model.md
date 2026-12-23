@@ -613,7 +613,8 @@ Player moves to new area:
 **Scenario**: Player lands at 85°N
 
 **Implications**:
-- Very small circumference (short distance to wrap around)
+- Only just legal on the smallest planet (0.1 Earth radii). 85°N there is 56 km from the pole, and landing is refused within 50 km. On an Earth-size planet it is 556 km away
+- Short way round the planet: 349 km on the smallest, 3,490 km on an Earth-size one
 - Extreme cold (Arctic climate)
 - Polar day/night (sun may not set in summer, not rise in winter - if modeled)
 

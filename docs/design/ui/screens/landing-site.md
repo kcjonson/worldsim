@@ -53,6 +53,8 @@ The [Planet](../../../ui-prototype/src/scene/Planet.tsx) component (460px, seed 
 
 The click names a rough area to land in, not a coordinate. The game lands the crew beside that area's river or lake when it has one; the marker stays where the player clicked, and nothing on screen shows the adjustment. See [landing-sites.md](../../../technical/landing-sites.md).
 
+**No-landing ground**: the ground within 50 km of each pole is marked on the globe before the player clicks, because landing there is refused. On the smallest planet it reaches 4.5 degrees from the pole; on an Earth-size one, under half a degree. (Not built.)
+
 **Suggested site markers**: shown only when the Settings switch "Show suggested landing sites" is on (off by default). Up to ten good starting spots, each a small static outline in `--data` with a `--data-bright` centre dot: a diamond for a river site, a circle for a lake site. No pulse; the pulsing crosshair is the selection, drawn on top. Markers on the far side of the globe are hidden. Clicking a marker selects that site exactly as a click on the globe there does. There is no list of them anywhere else.
 
 **Viz switcher** — `SegmentedControl` docked at the bottom of the stage, centered. Switching modes updates the planet overlay (biome coloring, temperature gradient, precipitation gradient).

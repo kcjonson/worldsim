@@ -11,7 +11,7 @@ Weather is a function of position and date. The climate normals say what a place
 - Variation: seeded noise in space and time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-Weather is local, like the sun and the season ([Game clock](../../features/game-clock.md#the-sun-and-the-season-are-local)): every position has its own, worked out there. Two colonists on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant and crop stand reads the weather at its own position, and every 1 m tile at its centre (fire and smell run over the tiles), so a frost can take the seedlings in a hollow and spare those on the slope above.
+Weather is local, like the sun and the season ([Game clock](../../features/game-clock.md#the-sun-and-the-season-are-local)): every position has its own, worked out there. Two colonists on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant and crop stand reads the weather at its own position, and so does each point of the ground mesh, about a metre apart (fire and smell run over the same mesh), so a frost can take the seedlings in a hollow and spare those on the slope above.
 
 ### Read from the planet, not held by chunks
 
@@ -27,7 +27,7 @@ Weather is a function of position and time with no state of its own. Nothing abo
 
 ### What it leaves behind
 
-Some things weather causes build up over days and can't be worked out from a single moment: snow lying on the ground, wet soil, groundwater, the warmth a planting has gathered. They are not weather and are kept where they belong: snow depth, ground wetness and the rest of the ground's state per 1 m tile, each tile advanced from the weather at its centre and kept in the saved layer of changes over the generated ground, as [Groundwater](./groundwater.md) keeps its own, stored only where a tile differs from its generated value so dry, snowless ground costs nothing; a planting's thermal time on the planting. Each is advanced from the weather function. Ground that was unloaded catches up by stepping that function day by day over the time it missed; ground never generated has none and starts from the generated values.
+Some things weather causes build up over days and can't be worked out from a single moment: snow lying on the ground, wet soil, groundwater, the warmth a planting has gathered. They are not weather and are kept where they belong: snow depth, ground wetness and the rest of the ground's state at each point of the ground mesh, each point advanced from the weather there and kept in the saved layer of changes over the generated ground, as [Groundwater](./groundwater.md) keeps its own, stored only where a point differs from its generated value so dry, snowless ground costs nothing; a planting's thermal time on the planting. Each is advanced from the weather function. Ground that was unloaded catches up by stepping that function day by day over the time it missed; ground never generated has none and starts from the generated values.
 
 ## The year's clock
 
