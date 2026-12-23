@@ -2,8 +2,8 @@
 
 // Whether a colonist holds the tool a cut takes or could go and get one: the one reading behind the crafting and storage
 // dialogs, the station panel, the Tasks list (ColonyHarvest), the waits of marks (MarkSystem), and the work table
-// (WorkRowStats), so what the player is told waits on a tool is what no decision would find one for (AIDecisionSystem::lookForTool). It counts the places the
-// query a fetch names looks in. See /docs/technical/queries-and-chains.md (A cut whose tool he goes for).
+// (WorkRowStats), so what the player is told waits on a tool is what no decision would find one for
+// (AIDecisionSystem::lookForTool). It counts the places the query a fetch names looks in. See /docs/technical/queries-and-chains.md (A cut whose tool he goes for).
 
 #include <string>
 #include <vector>

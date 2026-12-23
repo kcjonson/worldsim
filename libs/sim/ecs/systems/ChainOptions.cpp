@@ -2770,9 +2770,9 @@ namespace ecs {
 			request.withinMeters = kWorkDistanceLimitMeters;
 		}
 		// The source a work entry's take cuts is none of a creature's without the tool its cut needs, held or, for a chain that
-		// fetches it, to be got on the way. Nor is one the player switched that kind of cut off for him, nor one whose cut his carry or the
-		// storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and the most
-		// a cut gives.
+		// fetches it, to be got on the way. Nor is one the player switched that kind of cut off for him, nor one whose cut his
+		// carry or the storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and
+		// the most a cut gives.
 		const auto cutSwitchedOff = [&](uint32_t definition) {
 			if (decision.priorities == nullptr) {
 				return false;
