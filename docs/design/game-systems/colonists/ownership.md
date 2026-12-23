@@ -81,7 +81,7 @@ A garment that becomes shared is hauled to shared storage like anything else.
 ## What the player sees
 
 - Selecting an owned thing shows its owner, and the owner can be changed there. A bed can be set communal in the same place.
-- A colonist's details show what they own as well as what they're wearing.
+- A colonist's Inventory tab shows what they own, not only what they carry.
 - A container's storage dialog names its owner.
 - When someone can't do a job because the only tool is owned by someone else, the reason says so: "the only Axe is Ana's".
 
