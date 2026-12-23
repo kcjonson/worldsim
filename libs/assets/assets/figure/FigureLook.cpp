@@ -7,6 +7,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -18,10 +19,17 @@ namespace assets {
 		// A garment with no material, or one with no colour, is a fault, so it is drawn in a colour no cloth has.
 		constexpr cedar::Color kNoMaterial{0.95F, 0.1F, 0.8F, 1.0F};
 
-		void logNoMaterialOnce(const std::string& garment, const std::string& material) {
-			static std::mutex								   mutex;
+		/// Once for each load of the definitions, so one still broken after a reload is logged again.
+		void logNoMaterialOnce(const AssetRegistry& registry, const std::string& garment, const std::string& material) {
+			static std::mutex									 mutex;
 			static std::set<std::pair<std::string, std::string>> logged;
-			const std::scoped_lock							   lock(mutex);
+			static uint64_t										 loggedGeneration = 0;
+			const uint64_t										 generation = registry.generation();
+			const std::scoped_lock								 lock(mutex);
+			if (generation != loggedGeneration) {
+				logged.clear();
+				loggedGeneration = generation;
+			}
 			if (logged.emplace(garment, material).second) {
 				const std::string madeOf = material.empty() ? "nothing" : "'" + material + "', which is no item with a <color>";
 				LOG_WARNING(Engine, "%s is made of %s, so it is drawn magenta", garment.c_str(), madeOf.c_str());
@@ -33,7 +41,7 @@ namespace assets {
 			if (item != nullptr && item->itemProperties.has_value() && item->itemProperties->color.has_value()) {
 				return item->itemProperties->color->value;
 			}
-			logNoMaterialOnce(garment, material);
+			logNoMaterialOnce(registry, garment, material);
 			return kNoMaterial;
 		}
 

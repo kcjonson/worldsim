@@ -41,7 +41,7 @@ Children: `<color>` (one or more, the first `<color name="main"/>`), and at leas
 
 Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Rust Linen shirt or a Reed Cloth one, and the game lists it as "Shirt, Rust Linen (Ada's)". The garment knows no cloth by name.
 
-A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
+A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder a mod puts in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
 
 ```xml
 <AssetDefinitions>
@@ -76,6 +76,8 @@ The script draws the item itself, a bolt in the item's `<color>`. To land settle
 | canvas | Canvas | Backpack |
 
 Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
+
+Crafting a garment isn't supported yet. A recipe with one as its output loads with a warning in the log, and what it makes has no material, so it is drawn magenta.
 
 #### What can be worn together
 

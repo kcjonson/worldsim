@@ -31,7 +31,7 @@ namespace assets {
 	[[nodiscard]] std::string usualMaterial(const AssetRegistry& registry, const std::string& garment);
 
 	/// The colours of `garment` made of `material`, in the def's order: main is that item's, or a glaring magenta, logged
-	/// once, for no item or one that has none. Empty for a name that is no garment def.
+	/// once a load, for no item or one that has none. Empty for a name that is no garment def.
 	[[nodiscard]] std::vector<cedar::Color> garmentColors(const AssetRegistry& registry, const std::string& garment, const std::string& material);
 
 	/// Puts `garment` made of `material` on `look` (putOn, FigureGarments.h), in its garmentColors. A name that

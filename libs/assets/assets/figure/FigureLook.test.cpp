@@ -1,8 +1,9 @@
-// What a garment is made of when nothing says, and what it is drawn in when that is nothing.
+// What a garment is made of when nothing says, and what it is drawn in, and logged, when that is nothing.
 
 #include "assets/figure/FigureLook.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/RecipeRegistry.h"
 
 #include <cedar/utils/Log.h>
 
@@ -29,15 +30,37 @@ namespace assets {
 					<garment fits="Human" kind="cape" places="neck" layer="Over" materialGroup="cloth"><color name="main"/>
 					<piece bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
 				write("BagOfRags", "<assetType>simple</assetType><item/><placement><groups><group>cloth</group></groups></placement>");
+				load();
+				ASSERT_NE(registry.getDefinition("Human")->figure, nullptr);
+				ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
+			}
+			void TearDown() override { registry.clear(); }
+
+			void load() {
 				registry.clear();
 				const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 				for (const std::filesystem::path& folder : {world / "creatures" / "Human", world / "garments", world / "materials", mod.path()}) {
 					registry.loadDefinitionsFromFolder(folder.string(), AssetChecks::Authoring);
 				}
-				ASSERT_NE(registry.getDefinition("Human")->figure, nullptr);
-				ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
 			}
-			void TearDown() override { registry.clear(); }
+
+			/// The log's lines that say "drawn magenta" while `run` runs.
+			template <typename Run>
+			static std::vector<std::string> magentaLines(const Run& run) {
+				std::vector<std::string> lines;
+				cedar::Logger::setSink(
+					[](void* context, const cedar::LogRecord& record) {
+						const std::string line = record.message;
+						if (line.find("drawn magenta") != std::string::npos) {
+							static_cast<std::vector<std::string>*>(context)->push_back(line);
+						}
+					},
+					&lines
+				);
+				run();
+				cedar::Logger::setSink(nullptr, nullptr);
+				return lines;
+			}
 
 			void write(const std::string& name, const std::string& body) const {
 				std::filesystem::create_directories(mod.path() / name);
@@ -57,25 +80,20 @@ namespace assets {
 		EXPECT_EQ(usualMaterial(registry, "BlueDenim"), "") << "no garment";
 	}
 
-	TEST_F(FigureLookTest, AGarmentOfNoMaterialIsAColourNoClothHasAndLoggedOnce) {
-		std::vector<std::string> lines;
-		cedar::Logger::setSink(
-			[](void* context, const cedar::LogRecord& record) {
-				const std::string line = record.message;
-				if (line.find("drawn magenta") != std::string::npos) {
-					static_cast<std::vector<std::string>*>(context)->push_back(line);
-				}
-			},
-			&lines
-		);
-		const cedar::Color lost = garmentColors(registry, "Cape", "").front();
-		for (const char* material : {"", "Gone", "Gone", "BagOfRags"}) {
-			EXPECT_EQ(garmentColors(registry, "Cape", material).front().toVec4(), lost.toVec4()) << material;
-		}
-		cedar::Logger::setSink(nullptr, nullptr);
+	TEST_F(FigureLookTest, AGarmentOfNoMaterialIsAColourNoClothHasAndLoggedOnceALoad) {
+		cedar::Color lost;
+		const auto	 drawAll = [&] {
+			  lost = garmentColors(registry, "Cape", "").front();
+			  for (const char* material : {"", "Gone", "Gone", "BagOfRags"}) {
+				  EXPECT_EQ(garmentColors(registry, "Cape", material).front().toVec4(), lost.toVec4()) << material;
+			  }
+		};
+		const std::vector<std::string> lines = magentaLines(drawAll);
 		ASSERT_EQ(lines.size(), 3U) << "once for each";
 		EXPECT_NE(lines[0].find("Cape is made of nothing"), std::string::npos) << lines[0];
 		EXPECT_NE(lines[1].find("Cape is made of 'Gone'"), std::string::npos) << lines[1];
+		load();
+		EXPECT_EQ(magentaLines(drawAll), lines) << "still broken after a reload";
 
 		for (const std::string& name : registry.getDefinitionNames()) {
 			const AssetDefinition& item = *registry.getDefinition(name);
@@ -84,6 +102,22 @@ namespace assets {
 				EXPECT_GT(std::hypot(cloth.r - lost.r, cloth.g - lost.g, cloth.b - lost.b), 0.5F) << name;
 			}
 		}
+	}
+
+	// A craft has no material to give, so a mod whose recipe makes a garment is told when the recipe loads.
+	TEST_F(FigureLookTest, ARecipeThatMakesAGarmentLoadsWithAWarning) {
+		const test_support::TempFolder recipes{"figure-look-recipes"};
+		const auto					   recipe = [&](const std::string& name, const std::string& output) {
+			std::ofstream(recipes.path() / (name + ".xml")) << "<RecipeDef><defName>" << name << "</defName><outputs><output thing=\"" << output
+															<< "\"/></outputs><workAmount>1</workAmount></RecipeDef>";
+		};
+		recipe("SewCape", "Cape");
+		recipe("WeaveDenim", "BlueDenim");
+		const std::vector<std::string> lines =
+			magentaLines([&] { EXPECT_TRUE(RecipeRegistry::Get().loadRecipesFromFolder(recipes.path())); });
+		ASSERT_EQ(lines.size(), 1U);
+		EXPECT_NE(lines[0].find("\"SewCape\"> makes the garment Cape"), std::string::npos) << lines[0];
+		RecipeRegistry::Get().clear();
 	}
 
 } // namespace assets

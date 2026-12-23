@@ -719,7 +719,7 @@ namespace assets {
 		[[nodiscard]] bool isUniqueItem() const { return itemProperties.has_value() && itemProperties->stackSize == 1; }
 
 		/// Whether a garment of the material group `group` can be made of this: an item in the group, with a colour. What
-		/// else is in the group (an ore boulder in "metal") shares it for its placement alone.
+		/// else is in the group (an ore boulder a mod puts in "metal") shares it for its placement alone.
 		[[nodiscard]] bool isMaterialOf(std::string_view group) const {
 			return itemProperties.has_value() && itemProperties->color.has_value() &&
 				   std::ranges::find(placement.groups, group) != placement.groups.end();

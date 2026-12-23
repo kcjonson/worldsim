@@ -39,4 +39,4 @@ A material is an item in a garment's group with a `<color>`. A group with none, 
 
 ## Next Steps
 
-Recipes that take any cloth, and pass it on to what they make (WOR-1617 "Recipes that take any item of a group, such as any cloth"). Until then a garment that a recipe made would have no material; none makes one yet.
+Recipes that take any cloth, and pass it on to what they make (WOR-1617 "Recipes that take any item of a group, such as any cloth"). Until then a garment that a recipe makes has no material, and the recipe loads with a warning; none in the game makes one.
