@@ -982,7 +982,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from item="Berry"/>` | remembered things of one asset definition |
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
-| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with |
+| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with. The creature's own pack, laid by to sleep, is listed too, for it alone ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
@@ -2586,29 +2586,42 @@ A colonist is told what to put on and take off, and does it between jobs. Who ch
 decided here: `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
 one to put on with the condition it goes on for, or one to take off. The condition stays with the garment while it is
 on (`UniqueItem::putOnFor`) and is cleared as it comes off. A garment that is on already only has its condition
-changed. What is no garment, somebody else's, or on another colonist is refused and returned.
+changed. What is no garment, somebody else's, on another colonist, or a shared one in a place they have never seen is
+refused and returned. The steps replace the ones given before that aren't done; what is still to be put away, taken
+back, or put on again after a night is kept.
 
 ```xml
-<changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" rung="own_unfinished_work"
-               when="need(energy) &gt;= 30" putAwayWithin="30"/>
+<changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
+               putAwayWithin="30"/>
 ```
 
 A behavior holds at most one `<changeClothes>`, and a creature's behaviors bring at most one between them. It names
-the chain that does each kind of step, the rung they are offered on, a condition on being offered at all (optional),
-and how far, in metres, what came off is carried to be put away. The human's is
-`assets/config/behaviors/human/dressing.xml`.
+the chain that does each kind of step, the rung they are offered on, and how far, in metres, what came off is carried
+to be put away. The human's is `assets/config/behaviors/human/dressing.xml`. A creature with a chain that takes its gear
+off to sleep and no behavior with a `<changeClothes>` to put it on again is a load error.
 
 The steps not yet done are the colonist's `ClothesChange`. Each decision offers the first one that can be done, as an
 option whose target is the garment itself, wherever it lies or on them. It is offered while they are at nothing, idle,
-or at a change of clothes already, never in the middle of a need's chain, work, an order, or an episode. With work of
-theirs set aside or goods still on them it is offered on the idle rung, so that is finished first. Because the rung is
-above ordinary needs and work, a change once begun is gone through with, and an urgent need or a player's order cuts
-in: they go as they are, the garment they had fetched stays with them, and the steps left are offered again after.
+at a change of clothes already, or in a chain on its way to a sleep, never in the middle of another need's chain, work,
+an order, or an episode. With work of theirs set aside, goods still on them, or a crate in their arms it is offered on
+the idle rung, so that is finished first; what they laid by to sleep is the exception, and goes on before any work.
+Because the rung is above ordinary needs and work, a change once begun is gone through with, and an urgent need or a
+player's order cuts in: they go as they are, the garment they had fetched stays with them, and the steps left are
+offered again after.
 
-A step whose garment is gone, given to somebody else, on somebody else, or out of reach is passed over for good. One
-whose garment another colonist has claimed, or which is on its way between two places, waits, and the next step is
-taken meanwhile. An owner knows where their own things are, wherever those were moved to; a shared garment is only
-fetched from where they remember a pile or a storage container.
+Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
+is offered unless there is work they can take that ranks above it.
+
+- A step whose garment is gone, given to somebody else, on somebody else, or needs both hands to carry is over, with a
+  line in the log.
+- One whose garment there is no way to just now, another colonist has claimed, or is on its way between two places waits,
+  and the next step is taken meanwhile.
+- An owner knows where their own things are, wherever those were moved to. A shared garment is only fetched from where
+  they remember a pile or a storage container; once they remember neither, the step is over.
+- With no hand, belt, or pack slot free for the garment they set one thing of their own down, fetch it, and pick that up
+  again right after (`TakeBack`). With nothing they can set down, the step is over once it is the last.
+- One dropped from the list after they had taken it up is put away like anything that came off, and is shared again if
+  it was shared when they took it.
 
 Putting on a shared garment makes it theirs, from the moment they pick it up.
 
@@ -2616,13 +2629,14 @@ Putting on a shared garment makes it theirs, from the moment they pick it up.
 
 `ecs::whereItGoes` is the one answer to where a colonist's own thing goes, the first of these that takes it:
 
-1. on them, in the pack, while nothing else they carry, wear, or are about to put on fills the same slot;
+1. on them, in the pack, while it is theirs and nothing else they carry, wear, or are about to put on fills the same slot;
 2. the nearest storage container of their own within the distance;
 3. the nearest shared one within it that they know of;
-4. on them after all, when the pack has room;
+4. on them after all, while it is theirs and the pack has room;
 5. the ground where they stand.
 
-It stays theirs in every one. For a storage container they carry it there as a step of its own (`put_away`), filed as
+It stays theirs in every one. Two moments have rules of their own: a garment in a hand that is needed for something else
+stays with them, on the belt or in the pack, and gear laid by to sleep lies beside the bed. For a storage container they carry it there as a step of its own (`put_away`), filed as
 the garment comes off, so an interruption leaves it with them and the step for later.
 
 ### Gear laid by to sleep
@@ -2630,16 +2644,19 @@ the garment comes off, so an interruption leaves it with them and the step for l
 The chains that sleep in a bed or on the ground run `lay_gear_by` before the sleep, `when="wears_gear"`: every pack and
 piece of armour, by the garment's own definition (`onBack`, `armour`), comes off and lands beside them as a pile of
 its own. For each one a step to put it on again is filed ahead of the rest of their change, with the condition it
-was on for, so it is offered as soon as they are up, and before they go back to work set aside. A night broken by an
-urgent need leaves it lying: they go as they are, and tired still, they go back to bed.
+was on for, so it is offered as soon as they are up to stay up, and before any work. A night broken by a need leaves it
+lying: they go as they are, and tired still, they go back to bed.
 
+- Until then the pack is a place its owner takes things from, food and tools alike, as from a storage container: a
+  `<from container>` row lists it for them and for nobody else, however they are asked for, and the walk, the claim, and
+  the take are the ones of any container. Hungry at night they walk to it, eat, and go back to bed. An axe in it is one
+  they have, so they don't fetch another. Nothing is ever put in it.
 - It stays theirs, so nobody else takes or hauls it, however long it lies. Only its going on, or its being theirs no
   longer, ends the step. While there is no way to it the step waits.
 - What is in the pack stays in it, as the `LaidByPack` on the pack's own item, and is back among their things once they
   wear the pack again. Only the goods of work set aside stay on them, so that work is still theirs.
 - When the pack is theirs no longer (they died, left the colony, or it was given to somebody else), what was in it is
   put down beside it.
-- Hungry, with all the food they have in the pack, they put the pack on first, on the rung of the need it is for.
 
 ---
 
@@ -4053,7 +4070,10 @@ Choices made in writing this document, not put to the owner:
 - 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 
 - 2026-12-23: A change of clothes is a list of steps a colonist holds, offered one at a time by the `<changeClothes>` row of
-  a behavior (WOR-1601 "Colonists put clothes on and take them off"). What came off is put away by the same list.
+  a behavior (WOR-1601 "Colonists put clothes on and take them off"). What came off is put away by the same list, and
+  what was set down for want of a free hand is picked up by it.
+- 2026-12-23: A pack laid by to sleep is a place its owner takes food and tools from, through `<from container>`; it isn't
+  put on to eat out of.
 - 2026-12-23: A creature is bound for sleep while its chain has an `asleep` action still to do, whatever steps come first,
   so taking gear off before bed doesn't make its suspended record count again (widens the ruling of 2026-11-30).
 

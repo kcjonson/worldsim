@@ -12,7 +12,7 @@ Told what to put on and what to take off, a colonist does it between jobs: walks
 
 ### Chains, not code
 
-`assets/config/behaviors/human/dressing.xml` has the three chains and `assets/config/actions/dressing.xml` the actions with their times. A `<changeClothes>` row names the chains, the rung, and how far what came off is carried. The engine side is two effects, `<wear>` and `<undress>`. Whether a garment is armour or a pack is in its own definition.
+`assets/config/behaviors/human/dressing.xml` has the four chains and `assets/config/actions/dressing.xml` the actions with their times. A `<changeClothes>` row names the chains, the rung, and how far what came off is carried. The engine side is two effects, `<wear>` and `<undress>`. Whether a garment is armour or a pack is in its own definition.
 
 ### Where a thing goes
 
@@ -24,7 +24,15 @@ Making room for goods used to drop or store whatever was in the pack. It now pas
 
 ### To bed
 
-The sleep chains take packs and armour off first and lay them beside the sleeper. A pack's contents stay with it on the pack's own item, in a component that isn't an `Inventory`, so no storage list, haul, or craft sees them. They come back when the pack does, and land beside it if the owner dies, leaves, or gives the pack away. Hungry at night with the food in the pack, a colonist puts the pack on first.
+The sleep chains take packs and armour off first and lay them beside the sleeper. A pack's contents stay with it on the pack's own item, in a component of its own (`LaidByPack`), so no storage list, haul, or craft of the colony's sees them. They come back when the pack does, and land beside it if the owner dies, leaves, or gives the pack away.
+
+The pack's owner takes food and tools out of it where it lies, by the path everything else is fetched by: `<from container>` lists it for them and nobody else. A first version had them put the pack on to eat. That sent a tired and slightly hungry colonist up and down all night, ended a player's order, and passed over nearer food.
+
+They dress when they are up to stay up. One who would only go back to bed isn't dressed, and one who gets up for work dresses first.
+
+### When it can't be done
+
+With no hand or slot free for a garment, one thing of theirs is set down and picked up again after. A step that can never be done ends with a log line, so nothing waits for good.
 
 `Task::boundForSleep` used to look at the next action only. It now asks whether a sleep is still ahead in the chain, so it holds through the undressing.
 
@@ -37,4 +45,4 @@ The sleep chains take packs and armour off first and lay them beside the sleeper
 
 ## Next Steps
 
-The choice of what to wear (WOR-1603 "Colonists choose their clothes and change when it's worth it"), and a garment on the ground being drawn (WOR-1572 "Show a garment by itself from the front"): a pack by the bed can't be seen yet.
+The choice of what to wear (WOR-1603 "Colonists choose their clothes and change when it's worth it").

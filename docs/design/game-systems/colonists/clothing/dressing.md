@@ -55,7 +55,7 @@ What they don't want to carry goes into storage, and on the ground only if there
 
 Changing happens between jobs, never in the middle of one, and it has to be worth the trip: nobody swaps between two equal shirts. Each garment takes a moment to put on or take off, more for armour. If an urgent need cuts in, the colonist goes as they are and finishes dressing after.
 
-**Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it.
+**Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it. Its owner can take things from it there: hungry in the night, they walk to it, eat, and go back to bed. Nobody else takes from it. Up for the day, they dress before they start work.
 
 ## Open
 
