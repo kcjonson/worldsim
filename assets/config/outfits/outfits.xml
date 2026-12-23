@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The outfits a colony starts with, and how far anyone goes for clothes. Everyone follows the first outfit until the
+  player says otherwise.
+
+  An outfit is a list of sets. The first set whose condition holds takes its spots first, and the next fills what is
+  left. A set's condition is when="always", when="doing" with a row of the work table, or when="sleeping". Marked
+  only="true", the sets under it don't count, and what neither it nor a set above it names is left bare.
+
+  A <wear> says what goes in one spot, a place on a layer: <nothing/>, or one or more <any>. An <any> is anything that
+  covers the spot, limited by kind or garment, by material, and by color. Several mean either will do. worn is "always"
+  when left out, "asNeeded" for what goes on in the cold and comes off in the warm, or "ifToHand" for what nobody makes
+  a trip for. See /docs/technical/outfits.md.
+-->
+<Outfits>
+  <!-- Metres. farthest: nobody goes further for a garment. toHand: no trip. ownWorth: how much further they go for one of
+       their own than a shared one. changeWorth: how much further for the one they had on last than for another. -->
+  <choosing farthest="100" toHand="10" ownWorth="50" changeWorth="25"/>
+
+  <outfit name="Everyday">
+    <set when="always">
+      <wear place="body" layer="Underwear" worn="ifToHand"><any/></wear>
+      <wear place="legs" layer="Underwear" worn="ifToHand"><any/></wear>
+      <wear place="body" layer="Clothes"><any kind="shirt"/><any kind="dress"/></wear>
+      <wear place="legs" layer="Clothes"><any kind="trousers"/></wear>
+      <wear place="feet" layer="Clothes"><any/></wear>
+      <wear place="body" layer="Over" worn="asNeeded"><any kind="coat"/><any kind="jacket"/></wear>
+      <wear place="hands" layer="Over" worn="asNeeded"><any kind="gloves"/></wear>
+      <wear place="neck" layer="Over" worn="asNeeded"><any kind="scarf"/></wear>
+      <wear place="head" layer="Over" worn="asNeeded"><any kind="hat"/></wear>
+    </set>
+  </outfit>
+</Outfits>
