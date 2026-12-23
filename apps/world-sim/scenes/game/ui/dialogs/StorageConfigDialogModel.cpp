@@ -6,6 +6,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/systems/ColonyHarvest.h>
+#include <ecs/systems/ColonyStock.h>
 
 #include <algorithm>
 #include <optional>
@@ -351,10 +352,10 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk for loose piles, one for cuts, and one storage container memo serve every item this refresh asks about.
-	std::optional<std::unordered_set<uint32_t>> looseSources;
+	// One memory walk for loose piles, one for cuts, and one storage container listing serve every item this refresh asks about.
+	std::optional<std::unordered_set<uint32_t>>	looseSources;
+	std::vector<queries::KnownStorageContainer> stores;
 	std::optional<ecs::ColonyHarvest>			harvest;
-	storageKnowledge.invalidate();
 	const auto& registry = assets::AssetRegistry::Get();
 
 	const auto sourceOf = [&](const ecs::StorageRule& rule) -> ItemSource {
@@ -363,9 +364,10 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			return {.state = SourceState::NoRoom};
 		}
 		if (!looseSources.has_value()) {
-			looseSources = collectLooseSources(world);
+			looseSources = ecs::collectLooseSources(world);
+			stores = ecs::collectFetchableStores(world, registry);
 		}
-		if (isHaulSourceKnown(world, *looseSources, storageKnowledge, currentContainerId, rule.defName)) {
+		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName)) {
 			return {.state = SourceState::Known};
 		}
 		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {

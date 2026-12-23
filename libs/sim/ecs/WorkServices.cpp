@@ -39,6 +39,11 @@ namespace ecs {
 		return task.deliveryChosen && task.chain.active() && task.chain.goal.rootGoalId == root && task.chain.goal.item == item;
 	}
 
+	bool onWorkDelivery(const Task& task) {
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
+			   (task.chain.goal.carried || task.chain.goodsTaken);
+	}
+
 	uint64_t deliveryDestination(const Task& task) {
 		return task.chain.active() ? static_cast<uint64_t>(task.chain.destination.entity()) : 0U;
 	}

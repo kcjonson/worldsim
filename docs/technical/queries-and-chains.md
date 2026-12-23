@@ -998,7 +998,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's; 1 for any storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1604,13 +1604,9 @@ The gathering and the pull, with their texts:
     <chain id="cut_and_carry_in"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
-    <source query="pile_for_goal"/>
-    <chain id="haul_from_pile"/>
-  </work>
-  <work id="haul_pile_to_site" goal="build" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling"
-        label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)">
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
@@ -1620,9 +1616,13 @@ The gathering and the pull, with their texts:
     <text root="storage" label="Stocking {item} into storage"/>
     <chain id="carry_in"/>
   </work>
-  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" card="Hauling"
-        label="Pulling {item} from lower-priority storage"
-        noRoom="Pulling from lower-priority storage ({item}: no room to carry it)">
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Fetching {item} from storage for a build site"
+          noRoom="Fetching {item} from storage for a build site (no room to carry it)"/>
+    <text root="craft" label="Fetching {item} from storage for crafting"
+          noRoom="Fetching from storage for crafting ({item}: no room to carry it)"/>
+    <text root="storage" label="Pulling {item} from lower-priority storage"
+          noRoom="Pulling from lower-priority storage ({item}: no room to carry it)"/>
     <source query="container_to_pull_from"/>
     <chain id="haul_from_container"/>
   </work>
@@ -1732,7 +1732,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   food and tools, another work's goods), so a fetch always goes for its plan; the take at its source finds already held
   only goods beyond them too. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
-  loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
+  loose. A take whose source query reads storage containers, alone or beside piles, is a pile pickup's
+  leg toward a craft and no leg toward any other root, and
   `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a
   take the decision ranks as no leg is an ordinary take where it lands.
 - Which leg a chain is on is decided by what the creature carries, not by where it stands, through the
@@ -1784,7 +1785,7 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
-  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work">
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true">
     <source query="container_to_pull_from"/>
     <chain id="haul_from_container"/>
   </work>
@@ -1830,16 +1831,24 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
 ```
 
 The haul goal's destination is a storage container for a storage root, a station's store for a craft
-fetch, and a blueprint for a site delivery. A pull only ever moves goods to a storage container of strictly higher
+fetch, and a blueprint for a site delivery. A pull between storage containers only ever moves goods to one of strictly higher
 priority, never past the destination's maximum, never below the source's minimum, and only from a storage container
 the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
 wins.
 
+A craft and a build site take their materials from a storage container by the same entry. Neither has a
+priority to compare, so a source of any priority serves, still only one the colony knows and never
+below its minimum. That fetch is a leg of the gathering as a loose pile's pickup is: loose and stored
+goods rank by the same whole trip, either holds a fresh cut back, and either tops a trip up. Nothing
+is ever taken out of a station's store or a site, so what was fetched is not hauled back.
+
 A work entry's queries read each storage container's stock of an item above the minimum its own rules
 keep of it, one holding no more being no source, and others' source claims count against that stock,
-so two pulls never drain a storage container below its minimum together. The pull is no leg of a
-gathering: it takes no gathering rank and holds no cut back. Its withdraw commits what it lifted, no
-more than its claims named, without reading the destination's need again, as the pull was sized to
+so two pulls never drain a storage container below its minimum together. A work withdraw takes no more than
+stands above the minimum as it starts and again as it lands, so one raised, or stock taken, since the
+fetch was planned holds; left with nothing it lifts nothing, and he goes on with what he already carries.
+A pull between storage containers is no leg of a gathering: it takes no gathering rank and holds no cut
+back. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
 which the carry-in takes on.
@@ -1893,7 +1902,7 @@ The craft ships in `assets/config/work/crafting.xml`, in the `crafting` category
 ```
 
 The craft's inputs come through the craft goal's children, a haul goal and a harvest goal per input,
-which `haul_pile`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
+which `haul_pile`, `pull_from_container`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
 and the craft as their root, so any number of colonists provision one order in parallel through their
 in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
@@ -1934,8 +1943,8 @@ with no spots (an opening) has the blueprint's nearest walkable point as its one
 ending beside the wall when that point is inside a built one ([task claims](task-claims.md#build-and-deconstruct)), and
 takes no claim; a wall's builders stand on a side its goal allows ([task claims](task-claims.md#build-and-deconstruct)). A site ordered demolished is not offered as build work, and a build step on it ends
 before it adds work, the build action's open-ended work checking its site each tick
-([Construction work](#construction-work)). Materials reach the site through the build goal's due
-materials and the same haul, cut, and carry-in entries.
+([Construction work](#construction-work)). Materials reach the site as a craft's inputs reach
+its station, through the same children of the build goal and the same haul, pull, cut, and carry-in entries.
 
 The option's distance is the structure's own place's, wherever the builder stands to work it, as is any work
 option's whose `<work>` acts on a structure. A destination no step of the chain walks to is not reach-tested
@@ -2306,12 +2315,14 @@ whatever code they drive.
 28. A site ordered demolished offers no build, and a builder on it stops
     (`ABuilderIsNotOfferedASiteOrderedDemolished`, `BuilderMidActionStopsWhenSiteOrderedDemolished`,
     `WalkingBuilderDoesNotStartOnDemolishedSite`).
-29. Pulls go only to a storage container of strictly higher priority, from a storage container the colony knows, never past the
+29. Pulls between storage containers go only to one of strictly higher priority, from a storage container the colony knows, never past the
     destination's maximum and never below the source's minimum, the higher destination winning a
     conflict (`NoPullBetweenSamePriorityStorageContainers`, `NoPullFromHigherPriorityStorageContainer`,
     `PullDoesNotDrainSourceBelowItsMin`, `PullDoesNotOverfillDestinationMax`,
     `PullConflictHigherDestinationWins`, `PullRequiresColonyToKnowSourceStorageContainer`,
     `StockingFillsToTheMinimumAndHaulingNeverPassesTheMaximum`, `LooseStockGoesToTheHigherPriorityStorageContainerFirst`).
+    A craft's fetch takes from one of any priority that the colony knows, above its minimum
+    (`CraftFromStorageTest`).
 30. A goal visits only the remembered entries of the definitions that give its item, answering the
     per-definition gates first (`WorkGatesComeBeforeTheSources`, `HaulGoalsOfferEachPileOnce`,
     `HarvestGoalSeesEveryDefThatYieldsItsItem`, `FindsANeedSourceInALargeMemory`).
@@ -3410,12 +3421,12 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 - 2026-12-04: Work whose chain names an inbound claim (it brings goods to its goal) is offered for a goal waiting on its materials as for an available one; other work waits for the goal to be available. So a carry-in reaches a craft or build waiting on materials, and a `goal="build"` entry fetches a site's due materials.
 - 2026-12-04: A gathering's take with no room to carry what it lifts is a NoRoom row, before any source is asked; a source a gathering's cut could take is passed over, as the query's definition gate, when its cut does not fit his carry while he gathers or the storage container's room, and with every known source so passed over the option is a NoRoom row.
 - 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
-- 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering.
+- 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering. Changed 2026-12-22: toward a craft it is a pile pickup's leg.
 - 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
 
 Made in closing the gathering's and the pull's engine pieces before their entries ship, each matching what the hand-written gathering and pull do:
 
-- 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone.
+- 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone. Changed 2026-12-22: toward a craft it is a pile pickup's leg, beside piles or not.
 - 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock.
 - 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
 - 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.

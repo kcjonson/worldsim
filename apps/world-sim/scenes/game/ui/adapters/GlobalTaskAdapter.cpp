@@ -11,6 +11,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ColonyGoalWork.h>
 #include <ecs/systems/ColonyHarvest.h>
+#include <ecs/systems/ColonyStock.h>
 
 #include <glm/geometric.hpp>
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -67,18 +69,19 @@ namespace world_sim::adapters {
 			return "";
 		}
 
-		/// Get parent context string (e.g., "(for Axe)")
+		/// What a supply goal's root wants its goods for: " (for crafting)", " (for building)", or "" for any other goal.
 		std::string getParentContext(const ecs::GoalTaskRegistry& registry, const ecs::GoalTask& goal) {
 			if (!goal.parentGoalId.has_value()) {
 				return "";
 			}
 
 			const auto* parentGoal = registry.getGoal(goal.parentGoalId.value());
-			if (parentGoal == nullptr || parentGoal->type != ecs::GoalType::Craft) {
+			if (parentGoal == nullptr) {
 				return "";
 			}
-
-			return " (for crafting)";
+			return parentGoal->type == ecs::GoalType::Craft	 ? " (for crafting)"
+				   : parentGoal->type == ecs::GoalType::Build ? " (for building)"
+															  : "";
 		}
 
 		/// Get display label for an asset from its defNameId
@@ -195,6 +198,31 @@ namespace world_sim::adapters {
 			return count.has_value() && count->needed == 0 ? std::string{} : tool;
 		}
 
+		/// Whether a cut nobody has the tool for is passed over: its root's open Haul brings the same item, with more of it
+		/// known loose or stored, or all that is still needed on its way. Goal status alone can't say so, since a known tree
+		/// keeps a Haul from reading no source after the last stored goods are lifted. `stock` is read on first need.
+		bool haulServesInstead(
+			ecs::World& world, const ecs::ColonyGoalWork& work, const ecs::GoalTask& cut, std::optional<std::unordered_set<uint32_t>>& stock
+		) {
+			if (!cut.parentGoalId.has_value()) {
+				return false;
+			}
+			for (const ecs::GoalTask* way : ecs::GoalTaskRegistry::Get().getChildGoals(*cut.parentGoalId)) {
+				if (way->type != ecs::GoalType::Haul || way->status != ecs::GoalStatus::Available ||
+					std::ranges::find(way->acceptedDefNameIds, cut.yieldDefNameId) == way->acceptedDefNameIds.end()) {
+					continue;
+				}
+				if (const auto count = work.itemCount(world, *way); count.has_value() && count->needed == 0) {
+					return true;
+				}
+				if (!stock.has_value()) {
+					stock = ecs::collectColonyStock(world, assets::AssetRegistry::Get());
+				}
+				return stock->contains(cut.yieldDefNameId);
+			}
+			return false;
+		}
+
 		/// Convert goal to display data
 		GlobalTaskDisplayData goalToDisplayData(
 			ecs::World&					 world,
@@ -262,7 +290,8 @@ namespace world_sim::adapters {
 		/// Craft/PlacePackaged/Deconstruct rounding it out. Build is the umbrella (the destination holder), so a site
 		/// shows its build step, not just its material children; a structure being torn down shows its
 		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
-		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool.
+		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool. A
+		/// craft's or a site's cut nobody has the tool for is left out while its Haul serves instead (haulServesInstead).
 		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is
 		/// never a row: a decision offers only the marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>
@@ -271,6 +300,7 @@ namespace world_sim::adapters {
 			std::vector<GlobalTaskDisplayData> result;
 			const ecs::ColonyGoalWork		   work(world, claims);
 			const ecs::ColonyHarvest		   harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
+			std::optional<std::unordered_set<uint32_t>> stock;
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
 				  ecs::GoalType::Haul,
@@ -285,6 +315,10 @@ namespace world_sim::adapters {
 						if (blueprint == nullptr || blueprint->workDone <= 0.0F) {
 							continue;
 						}
+					}
+					if (type == ecs::GoalType::Harvest && !harvest.missingToolFor(goal->yieldDefNameId).empty() &&
+						haulServesInstead(world, work, *goal, stock)) {
+						continue;
 					}
 					const auto workers = work.workersOf(*goal);
 					const bool works = knownTo.has_value() && std::ranges::find(workers, *knownTo) != workers.end();

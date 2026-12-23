@@ -77,7 +77,7 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 
 	// Work out what the colony can source once; reused by every availability check below
 	// instead of re-scanning all inventories + memories per recipe input.
-	const ObtainableMaterials materials = collectObtainableMaterials(world);
+	const ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
 
 	const std::vector<RecipeListItem> previousList = std::move(recipeList);
 	const SelectedRecipeDetails previousDetails = std::move(details);
@@ -189,8 +189,8 @@ void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& mate
 
 	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
-	// Materials. obtainable means "the colony can source this input" (known loose item, known
-	// harvestable it holds the tool for, or existing stock), not a counted stockpile - colonists
+	// Materials. obtainable means "the colony can source this input" (known loose or stored goods, a
+	// known harvestable it holds the tool for, or all of it already here), not a counted stockpile - colonists
 	// only act on materials they've discovered and can cut, so an unsourced input is what
 	// actually blocks the craft.
 	details.materials.reserve(recipe->inputs.size());
@@ -199,8 +199,8 @@ void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& mate
 		mat.defName = input.defName;
 		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
 		mat.required = input.count;
-		mat.obtainable = isMaterialObtainable(materials, input.defName);
-		mat.missingTool = missingToolFor(materials, input.defName);
+		mat.obtainable = isMaterialObtainable(materials, input.defName, input.count);
+		mat.missingTool = mat.obtainable ? std::string{} : missingToolFor(materials, input.defName);
 		details.materials.push_back(mat);
 	}
 

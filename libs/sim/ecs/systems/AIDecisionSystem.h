@@ -220,7 +220,8 @@ struct ChainOffer {
 	std::optional<queries::QueryCandidate> heldAhead;
 	EntityID							   heldAheadBy = kInvalidEntity;
 	/// The leg of a gathering its entry's chain makes (an entry with `gathers`): a take that cuts its source, a take from
-	/// a pile, or the carry-in of what the creature carries. None for every other option.
+	/// a pile, or from a storage container toward anything but another one, or the carry-in of what the creature carries.
+	/// None for every other option.
 	std::optional<GatheringLeg> gatheringLeg;
 	/// A pile leg: of the piles it would take, in its query's rank order, one has no route verdict and he is connected to
 	/// where a route to it ends, so it holds a fresh cut for the same root and item back (offeredPiles), whatever its
@@ -267,8 +268,9 @@ struct ChainOffer {
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
-/// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
-/// its builder spots, and its foundation's outline in `topology` (none when that is null or holds no foundation for it).
+/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's priority
+/// for the item, its builder spots, and its foundation's outline in `topology` (none when that is null or holds no
+/// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
 	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
 );
@@ -497,14 +499,8 @@ public:
 	/// harvestable yielding it.
 	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
 
-	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg (WorkChains::gatheringLeg). An entry with
-	/// `gathers` whose source query reads storage containers makes none, so neither the rank nor the runner treats its take
-	/// as a gathering's.
+	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg toward the task's root (gatheringLegToward).
 	[[nodiscard]] bool runsGathering(const Task& task) const;
-
-	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
-	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
-	[[nodiscard]] bool onWorkDelivery(const Task& task) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
@@ -814,8 +810,9 @@ private:
 		/// for a goal waiting on its materials (Blocked) as for an available one.
 		bool bringsGoods = false;
 		/// The leg of a gathering an entry with `gathers` makes, by its chain's shape: a take that cuts its source, any
-		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
-		/// for an entry without `gathers`, and for a withdraw from a storage container (a pull).
+		/// other take of its source (a pile, or a withdraw, so loose and stored goods rank alike), or the carry-in of what
+		/// the creature carries. None for an entry without `gathers`. Read through gatheringLegToward, as a withdraw toward
+		/// a storage container makes none.
 		std::optional<GatheringLeg> gatheringLeg;
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
@@ -1099,6 +1096,10 @@ private:
 	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
 	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);
 
+	/// The leg of a gathering the work entry at `workIndex` makes toward `root` (WorkChains::gatheringLeg): none for a
+	/// withdraw toward a storage container.
+	[[nodiscard]] std::optional<GatheringLeg> gatheringLegToward(std::size_t workIndex, const GoalTask* root) const;
+
 	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`).
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
@@ -1272,7 +1273,7 @@ private:
 	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
 	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
-	/// The roots and items the deciding colonist was offered a loose pile connected to him for, reused across colonists
+	/// The roots and items the deciding colonist was offered a pile leg connected to him for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;
 
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,

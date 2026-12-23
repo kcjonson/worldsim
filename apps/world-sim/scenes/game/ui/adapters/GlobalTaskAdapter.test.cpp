@@ -21,6 +21,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -182,6 +183,7 @@ namespace world_sim::adapters {
 			woodItem.label = "Wood";
 			woodItem.category = assets::ItemCategory::RawMaterial;
 			woodItem.itemProperties = assets::ItemProperties{};
+			woodItem.capabilities.carryable = assets::CarryableCapability{};
 			registry.registerTestDefinition(std::move(woodItem));
 			wood = registry.getDefNameId("Test_TaskWood");
 			assets::AssetDefinition tree;
@@ -231,6 +233,59 @@ namespace world_sim::adapters {
 			cut.parentGoalId = rootId;
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(cut));
 			return rootId;
+		}
+
+		/// `root`'s Haul of Wood, beside its cut. Returns it.
+		uint64_t addHaul(uint64_t root) {
+			auto&				goals = ecs::GoalTaskRegistry::Get();
+			const ecs::GoalTask parent = *goals.getGoal(root);
+			ecs::GoalTask		haul;
+			haul.type = ecs::GoalType::Haul;
+			haul.owner = parent.owner;
+			haul.destinationEntity = parent.destinationEntity;
+			haul.acceptedDefNameIds = {wood};
+			haul.parentGoalId = root;
+			return goals.createGoal(std::move(haul));
+		}
+
+		/// The panel's cut rows, by status.
+		std::vector<std::string> cutRows() {
+			std::vector<std::string> statuses;
+			for (const GlobalTaskDisplayData& row : panel()) {
+				if (row.description.starts_with("Cut for Wood")) {
+					statuses.push_back(row.status);
+				}
+			}
+			return statuses;
+		}
+
+		/// With no axe, `root`'s cut is a row only while its Haul can't bring the `needed` Wood instead.
+		void expectTheCutListedOnlyWhenTheHaulCannotServe(uint64_t root, uint32_t needed) {
+			using Rows = std::vector<std::string>;
+			const Rows	   blocked{"Blocked: needs a tool"};
+			auto&		   goals = ecs::GoalTaskRegistry::Get();
+			const uint64_t haul = addHaul(root);
+			const auto	   setHaul = [&](ecs::GoalStatus status) { goals.updateGoal(haul, [&](ecs::GoalTask& goal) { goal.status = status; }); };
+			const auto	   bring = [&](uint32_t quantity) {
+				ASSERT_TRUE(world.getComponent<ecs::Task>(colonist)->claims.push(ecs::Claim::inFlight(root, wood, quantity)));
+			};
+			bring(needed - 1);
+			EXPECT_EQ(cutRows(), blocked) << "he carries the last Wood there is, and one more is wanted";
+
+			auto&		   registry = assets::AssetRegistry::Get();
+			const uint32_t woodPile = registry.getDefNameId("Test_TaskWood");
+			world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+				ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), woodPile, registry.getCapabilityMask(woodPile)
+			);
+			EXPECT_EQ(cutRows(), Rows{}) << "more Wood lies loose";
+			setHaul(ecs::GoalStatus::NoSource);
+			EXPECT_EQ(cutRows(), blocked);
+			setHaul(ecs::GoalStatus::Available);
+			goals.removeGoal(haul);
+			EXPECT_EQ(cutRows(), blocked) << "the cut is the only way";
+			addHaul(root);
+			giveAxe();
+			EXPECT_EQ(cutRows().size(), 1U) << "he can cut it";
 		}
 
 		uint32_t	  wood = 0;
@@ -301,7 +356,7 @@ namespace world_sim::adapters {
 		EXPECT_TRUE(panel().empty()) << "an axe";
 	}
 
-	// A construction site's cut is open whatever the colony holds (WOR-1548).
+	// A construction site's cut is open while a colonist knows a tree, whether or not anyone can cut it.
 	TEST_F(GlobalTaskAdapterCutTest, AConstructionSitesCutNobodyHoldsTheToolForReadsBlocked) {
 		const ecs::EntityID		site = world.createEntity();
 		ecs::StructureBlueprint blueprint;
@@ -311,6 +366,7 @@ namespace world_sim::adapters {
 
 		auto rows = panel();
 		ASSERT_EQ(rows.size(), 2U) << "the cut and the build";
+		EXPECT_EQ(rows[0].description, "Cut for Wood (for building)");
 		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
 		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 8");
 		EXPECT_EQ(rows[1].status, "Needs materials");
@@ -320,6 +376,50 @@ namespace world_sim::adapters {
 		ASSERT_EQ(rows.size(), 2U);
 		EXPECT_NE(rows[0].status, "Blocked: needs a tool");
 		EXPECT_FALSE(rows[0].isBlocked);
+	}
+
+	TEST_F(GlobalTaskAdapterCutTest, ASitesCutNobodyHoldsTheToolForIsListedOnlyWhenItsHaulCannotServe) {
+		const ecs::EntityID		site = world.createEntity();
+		ecs::StructureBlueprint blueprint;
+		blueprint.required = {{"Test_TaskWood", 8}};
+		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
+		expectTheCutListedOnlyWhenTheHaulCannotServe(rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site), 8);
+	}
+
+	TEST_F(GlobalTaskAdapterCutTest, ACraftsCutNobodyHoldsTheToolForIsListedOnlyWhenItsHaulCannotServe) {
+		assets::RecipeDef recipe;
+		recipe.defName = "Test_TaskRecipe";
+		recipe.inputs = {{.defName = "Test_TaskWood", .count = 3}};
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const ecs::EntityID station = world.createEntity();
+		world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::WorkQueue>(station).addJob("Test_TaskRecipe", 1);
+		expectTheCutListedOnlyWhenTheHaulCannotServe(rootWithCut(ecs::GoalOwner::CraftingGoalSystem, ecs::GoalType::Craft, station), 3);
+		assets::RecipeRegistry::Get().clear();
+	}
+
+	// The site's row and its Haul's both name the colonist carrying its Wood in, whose own tab lists both.
+	TEST_F(GlobalTaskAdapterCutTest, ASitesRowsNameWhoeverCarriesItsGoodsIn) {
+		const ecs::EntityID		site = world.createEntity();
+		ecs::StructureBlueprint blueprint;
+		blueprint.required = {{"Test_TaskWood", 8}};
+		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
+		ecs::Task&	   task = *world.getComponent<ecs::Task>(colonist);
+		task.chain.depth = 1;
+		task.chain.entryKind = ecs::ChainEntryKind::Work;
+		task.chain.goal = {.goalId = addHaul(root), .rootGoalId = root, .item = wood, .quantity = 8};
+		task.chain.goodsTaken = true;
+		ASSERT_TRUE(task.claims.push(ecs::Claim::inFlight(root, wood, 8)));
+
+		const auto rows = getKnownTasks(world, claims, colonist, world::WorldPoint{});
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[0].description, "Haul Wood (for building)");
+		EXPECT_EQ(rows[0].status, "Working");
+		EXPECT_EQ(rows[0].statusDetail, "Mara; 8 on the way");
+		EXPECT_EQ(rows[1].status, "Needs materials");
+		EXPECT_EQ(rows[1].statusDetail, "Mara");
+		EXPECT_TRUE(cutRows().empty()) << "all it needs is on its way";
 	}
 
 	namespace {

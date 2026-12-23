@@ -131,7 +131,7 @@ preferences ([Work Priorities](./work-priorities.md)) do not filter options toda
 The "Tasks (N)" panel lists Layer 1 goals that have something to do
 (`apps/world-sim/scenes/game/ui/adapters/GlobalTaskAdapter.cpp`): Harvest, Haul, Build, Craft, and
 PlacePackaged goals, each with a description ("Cut for Wood", "Haul Wood", "Haul Materials", "Build
-structure", "Craft", "Place Item", with "(for crafting)" on a craft's children), the destination's
+structure", "Craft", "Place Item", with "(for crafting)" on a craft's children and "(for building)" on a build site's), the destination's
 position, and its distance from the camera center. A storage goal with nothing to do (a storage container with no
 room for anything it accepts, a stocking cut whose minimum is met) is left out while the goal stays; a stocking cut
 that waits on a tool is listed, to say so.
@@ -141,17 +141,20 @@ colonist works or was offered work toward at the last decision.
 ### Status Indicators
 
 - **Working <name>**: a colonist's current task serves the row. One name, even when several colonists
-  serve it. A cut or a haul names the goal it was picked through; a carry-in names its root; a Build,
-  Craft, or placement row names whoever works its entity.
+  serve it. A cut or a haul names the goal it was picked through until its goods are lifted; whoever carries
+  goods in names their root and its Haul of them; a Build, Craft, or placement row names whoever works its entity.
 - **Building <name> (N%)**, **Ready to build (N%)**, **Needs materials**: a Build umbrella, from its
   blueprint's phase and progress; "Needs materials" names whoever is delivering, if anyone.
 - **Blocked: nowhere to stand**: the goal is `NowhereToStand`, its item having no room in any use area
   ([Rotatable placed items, 12](../../../technical/rendering/rotatable-placed-items.md#12-use-areas-and-targeting)); it
   shows in place of every other status, and nothing is offered for the row until room returns.
 - **Blocked**: a Craft waiting for its materials, with "landed/required materials".
-- **Waiting (no source found)**: the goal is `NoSource`.
+- **Waiting (no source found)**: the goal is `NoSource`: no source is known and more is needed than is on its
+  way. It names whoever is bringing part of it.
 - **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
-  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool.
+  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool. A craft's or a build site's
+  such cut is no row while its Haul of the same item serves instead: more of it is known, loose or stored, or all that is
+  still needed is on its way.
 - **Available (far)**: nobody works it and it is more than 50 m away.
 - **Unassigned**: nobody works it.
 

@@ -1,6 +1,7 @@
 #include "SelectionAdapter.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/ui/adapters/CraftingAdapter.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -12,6 +13,7 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
@@ -348,6 +350,32 @@ namespace world_sim {
 			return oss.str();
 		}
 
+		// The materials the structure on `entity` waits for with no source of them known, by label.
+		std::vector<std::string> unknownSources(ecs::EntityID entity) {
+			const auto&				 goals = ecs::GoalTaskRegistry::Get();
+			const auto&				 registry = assets::AssetRegistry::Get();
+			std::vector<std::string> unknown;
+			if (const ecs::GoalTask* site = goals.getGoalByDestination(entity); site != nullptr) {
+				for (const ecs::GoalTask* child : goals.getChildGoals(site->id)) {
+					if (child->status == ecs::GoalStatus::NoSource) {
+						unknown.push_back(registry.labelOf(registry.getDefName(child->acceptedDefNameIds.front())));
+					}
+				}
+			}
+			std::ranges::sort(unknown);
+			return unknown;
+		}
+
+		// How far an unfinished structure has got: its state, its materials with those no source is known for, and its work.
+		void pushBuildProgress(PanelContent& content, ecs::EntityID entity, const ecs::StructureBlueprint& blueprint, std::string state) {
+			content.slots.push_back(TextSlot{"State", std::move(state)});
+			content.slots.push_back(TextSlot{"Materials", materialsSummary(blueprint)});
+			if (std::vector<std::string> unknown = unknownSources(entity); !unknown.empty()) {
+				content.slots.push_back(TextListSlot{.header = kUnknownSourceHeading, .items = std::move(unknown)});
+			}
+			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint.displayProgress(blueprint.demolishing) * 100.0F});
+		}
+
 		// "16.0 m²" ("m\xC2\xB2" is UTF-8 for "m²", matching ConstructionConfigStrip's readout).
 		std::string areaText(double squareMeters) {
 			std::ostringstream text;
@@ -505,9 +533,7 @@ namespace world_sim {
 			(foundation != nullptr) ? world.getComponent<ecs::StructureBlueprint>(foundation->entity) : nullptr;
 
 		if (!built && blueprint != nullptr) {
-			content.slots.push_back(TextSlot{"State", buildPhaseLabel(blueprint->phase, blueprint->demolishing)});
-			content.slots.push_back(TextSlot{"Materials", materialsSummary(*blueprint)});
-			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
+			pushBuildProgress(content, foundation->entity, *blueprint, buildPhaseLabel(blueprint->phase, blueprint->demolishing));
 		}
 
 		if (built) {
@@ -603,11 +629,10 @@ namespace world_sim {
 		if (!built && blueprint != nullptr) {
 			const bool noGround =
 				noGroundToBuildFrom && blueprint->phase == ecs::StructureBlueprint::BuildPhase::UnderConstruction && !blueprint->demolishing;
-			content.slots.push_back(
-				TextSlot{"State", noGround ? std::string{"No ground to build from"} : buildPhaseLabel(blueprint->phase, blueprint->demolishing)}
+			pushBuildProgress(
+				content, segment->entity, *blueprint,
+				noGround ? std::string{"No ground to build from"} : buildPhaseLabel(blueprint->phase, blueprint->demolishing)
 			);
-			content.slots.push_back(TextSlot{"Materials", materialsSummary(*blueprint)});
-			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
 		if (built) {
@@ -671,9 +696,7 @@ namespace world_sim {
 		// shows none of it (type, material, pathable already describe it). Same rule as
 		// the foundation/wall panels.
 		if (!built && blueprint != nullptr) {
-			content.slots.push_back(TextSlot{"State", buildPhaseLabel(blueprint->phase, blueprint->demolishing)});
-			content.slots.push_back(TextSlot{"Materials", materialsSummary(*blueprint)});
-			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
+			pushBuildProgress(content, opening->entity, *blueprint, buildPhaseLabel(blueprint->phase, blueprint->demolishing));
 		}
 
 		if (built) {
