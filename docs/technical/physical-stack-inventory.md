@@ -164,7 +164,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 
 | Path | Where | With unique items |
 |---|---|---|
-| Hands, belt, pack | `addItem`, `removeItem`, `pickUp`, `putDown`, `stowToBackpack`, `stowToBelt`, `removeFromHands`, `removeAvailable`, `addArmful`, `stowHeldOneHandItemsToFreeHands`, `giveItemToColonist` | take and give `Goods` |
+| Hands, belt, pack | `addItem`, `removeItem`, `pickUp`, `putDown`, `stowToBackpack`, `stowToBelt`, `removeFromHands`, `removeShared`, `takeItem`, `addArmful`, `stowHeldOneHandItemsToFreeHands`, `giveItemToColonist` | take and give `Goods` |
 | Storage container to colonist | `systems/action/HarvestActions.cpp` `takeFromSource`, withdraw branch | what doesn't fit goes back as the same goods |
 | Pile to colonist | same, loose pile branch | the id leaves the pile as its quantity reaches 0, before the pile is removed |
 | Placed world to colonist | same, pool and single-shot branches; `WorldSource.cpp` `takeWorldSource` | the item is made as it's picked up; a placed thing has no data before that |
@@ -184,10 +184,10 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Leaving the game with drops still queued | same file, `onExit` | spent |
 | Crates | `systems/action/HaulActions.cpp` `liftPackaged`, `applyInstall`; `SetDown.cpp`; `PlacementSystem::spawnCrate` | unchanged: a crate is the furniture's own entity, so its owner stays on it |
 | Worn | `components/Worn.h`, `figure/WornRoll.h` | unchanged here: looks only until WOR-1599 |
-| Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | unchanged: counts |
-| Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | unchanged here; owners are added by WOR-1586 "Owners: a thing belongs to one colonist or is shared, and nobody else uses or moves it" |
+| Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | counts of shared goods; an item fetched by its id is claimed by its id |
+| Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | shared goods by name; an owned item is a row of its own, for its owner only |
 | Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
-| Leaving the colony | `ColonyMembership.cpp` `leaveColony` | unchanged: they keep what they carry |
+| Leaving the colony | `ColonyMembership.cpp` `leaveColony` | they keep what they carry, and what they leave behind is shared |
 | Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`; spawn is unchanged, since what it places becomes an item when picked up |
 | Lists on screen | `SelectionAdapter`, `CraftingAdapter`, `ResourcesAdapter`, `ColonistDetailsModel`, `StorageConfigDialogModel` under `apps/world-sim/scenes/game/ui` | totals stay; `getAllItems` gives each unique item its own row |
 
@@ -203,11 +203,13 @@ There is no pointer from an item back to its place. That would be a second recor
 
 ### Asking by count, and asking for one
 
-Counts work as they do now, and each unique item is one. `getQuantity`, `availableQuantity`, `inventoryHoldsToolType` ("any Axe"), demand, and claims don't change. A take by name takes the last matching slot first, as `removeItem` does today, so which of two shared axes goes is always the same.
+By name means shared goods, whoever asks, the owner included. `libs/sim/ecs/Ownership.h` is the one place that decides: `mayTake(world, colonist, item)` says whether a colonist may use or move a thing, with `kInvalidEntity` for the colony, and `sharedQuantity` and `removeShared` count and take by name through it. Storage rows, minimums and maximums, colony stock, demand, a station's inputs, what is carried toward a goal, food, and the player's counts all leave out what somebody owns. A take by name takes the last matching shared slot first, so which of two shared axes goes is always the same. `getQuantity` still counts everything in an inventory, for room and for display.
 
-To ask for one exact item, a caller gives its id, and gets that item or nothing. The task claims `ClaimTarget::entity(item)` so two colonists can't go for the same coat, besides the usual claim of 1 on the source it's in. The first caller is dressing (WOR-1601 "Colonists put clothes on and take them off"), and the call is added there.
+To ask for one exact item, a caller gives its id, and gets that item or nothing. `targetOfItem` (`ChainClaims.h`) turns an id into the target a chain fetches: the pile it lies in, the storage container or station it's in, or the colonist's own hands, belt, or pack. It gives nothing for somebody else's item, or for one another colonist is carrying. The chain then runs as any other fetch, with `ChainTarget::uniqueItem` saying which one, and the task claims `Use` on the item, so two colonists can't go for the same coat and a take by name passes it by. A shared item also claims its unit of the source it's in, since counts by name include it; an owned one isn't in those counts, so it claims only itself. An item given to somebody else on the way ends the chain. Shared tools (WOR-1589 "Shared tools: get the axe from whoever has it, unless they're using it or asleep") and dressing (WOR-1601 "Colonists put clothes on and take them off") are the callers to come.
 
-Work asks by name, so it must never be handed somebody's own coat. A colonist hauling a shared coat with a spare of their own in the pack is the case to get right: today's `removeAvailable` would take whichever is last. WOR-1586 therefore filters takes and counts by name to shared items, lists owned items in a container as rows of their own, and leaves them out of minimums and maximums.
+A query lists each owned item as a candidate of its own, apart from the shared ones beside it, and passes over somebody else's. A colonist's own thing is weighed with the rest: `<weigh fact="owned_by_self" by="20"/>` makes it worth a walk 20 points longer and no more. Work and low mood behaviors draw shared goods only.
+
+A thing given to somebody else while a colonist holds it is set down where they stand at their next decision. Things on a building's site are moved off it by the site itself, with nobody carrying them, and keep their owner.
 
 ### Mass, slots, and cost
 

@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
 - [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
 - [2026-12-22 - A loom that weaves cloth](./entries/2026-12-22-loom-and-cloth.md)
 - [2026-12-22 - Outfits: the rules that work out what someone should wear](./entries/2026-12-22-outfit-rules.md)

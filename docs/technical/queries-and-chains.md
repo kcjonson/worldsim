@@ -1017,7 +1017,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `gave_up_on` | item | 0 or 1 | for a creature candidate, 1 when the asker's episode in bursts gave up on it since its latest burst landed (a walk after it that did not close, or a spell it did not see begin); 0 otherwise |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
-| `owned_by_self` | item | 0 or 1 | the creature owns it |
+| `owned_by_self` | item | 0 or 1 | the creature owns it; weighed by how much farther its own is worth walking for |
 | `owner_present` | item | 0 or 1 | the owner was seen beside it within the recent-sighting window |
 | `built_by_self` | item | 0 or 1 | the creature built it |
 | `flammable` | definition | 0 or 1 | the thing burns |
@@ -3481,6 +3481,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-19: The site clear runs on marks (WOR-1476): `clear_site`, its `clear` action, `<take clears>`, `<from goal="blockers"/>`, and the clear goal are gone; a foundation marks what stands on its footprint, the marked entries cut it under the build's row, and a cut for a region's mark removes its source and drops what can't be carried off the footprint. Marked work whose own goal goes stops when withdrawn.
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
+- 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
 
 Choices made in writing this document, not put to the owner:
 

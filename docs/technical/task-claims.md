@@ -88,10 +88,11 @@ A **claim** is a short-lived commitment by one task: "this task will take 14 woo
 "this task will deposit 14 wood into that storage container". It lives exactly as long as the task, or the part
 of the task that needs it.
 
-**Ownership** is a long-lived stored permission: a bed or room owner, a work order restricted to a
-named colonist. It filters what a colonist may target at all. Ownership's design stays in
-[Rooms](../design/game-systems/world/rooms.md) and is out of scope here; this spec only fixes the
-boundary and the query order (below).
+**Ownership** is a long-lived stored permission: whose coat, axe, or bed a thing is, a work order
+restricted to a named colonist. It filters what a colonist may target at all. What it means is in
+[Ownership](../design/game-systems/colonists/ownership.md), and how an item keeps its owner in
+[Items that are their own thing](./physical-stack-inventory.md#items-that-are-their-own-thing); this
+spec only fixes the boundary and the query order (below).
 
 **Possession** means goods carried by a colonist: hands, belt, or pack. Nobody else can take them,
 so they need no claim on themselves; what they carry is a claim on where they are going (inbound,
@@ -122,8 +123,9 @@ A colonist deciding about a target applies, in order:
    priority in each storage container, should run reliably rather than wait for a colonist who personally saw the
    source storage container. The exception covers colony-placed storage only. Its cost is handled by the per-update
    memo under performance requirements.
-2. Permission: ownership filters (not this colonist's bed, a work order restricted to someone
-   else). Stored, long-lived, out of scope.
+2. Permission: `mayTake` (`libs/sim/ecs/Ownership.h`). An item somebody else owns is passed over, and
+   counts by name leave out every owned item. Bed owners and work orders restricted to someone are
+   planned.
 3. Claims: what is left after other tasks' claims.
 4. Scoring: (tier, score) arbitration.
 
@@ -219,6 +221,8 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 Built, each by a chain that runs:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
+- Use on one exact item, by its id, wherever it is. A shared one claims its unit of source quantity too;
+  an owned one is in no count, so it claims only itself.
 - Source quantity on loose piles and on storage containers drained by storage-to-storage pulls or by a craft's fetch.
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
@@ -1441,7 +1445,7 @@ Done, each deleted in the same change that replaced it, per the no-legacy rule:
   chain table changes rows, not kinds.
 - Multi-colonist crafting UI and station policy beyond the claim and binding (WOR-383).
 - Door slot queues. Pathfinding owns them.
-- Ownership's own design. Only the query order above is fixed here.
+- Ownership's own design, in [Ownership](../design/game-systems/colonists/ownership.md). Only the query order above is fixed here.
 
 The need-option source selection bugs this spec once assumed fixed (WOR-605: the Hunger option picked
 the nearest harvestable of any kind; WOR-607: an unreachable nearest source gave NoSource instead of
