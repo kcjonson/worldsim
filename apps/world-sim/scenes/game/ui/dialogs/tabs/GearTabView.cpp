@@ -485,7 +485,7 @@ namespace world_sim {
 		if (moreWorn) {
 			wornMoreRow.get()->setLeft("+" + std::to_string(gear.worn.size() - kWornRowPool) + " more");
 		}
-		wornEmptyRow.get()->setVisible(gear.worn.empty());
+		wornEmptyRow.get()->setVisible(gear.worn.empty() && !gear.back.has_value());
 
 		if (gear.back.has_value()) {
 			backBox.get()->setItem(*gear.back, "");
