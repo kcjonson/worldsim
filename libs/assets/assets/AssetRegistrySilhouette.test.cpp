@@ -275,7 +275,11 @@ asset:addPath(p)
 </AssetDef></AssetDefinitions>)");
 			folder.write("Scenery/gen.lua", script);
 		}
-		void load() const { loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Game); }
+		void load() const {
+			loadAssetSystem(
+				{.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}, .config = testConfigFolder().string()}, false, assets::AssetChecks::Game
+			);
+		}
 	};
 
 	// Holds each background build (after its template is built, before its silhouette) until released or stopped,
