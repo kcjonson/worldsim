@@ -2873,7 +2873,7 @@ namespace ecs::test {
 	// and what a chain takes elsewhere is not its source's.
 	TEST_F(ChainsTest, TheLoadRefusesATripCostInWorkThatTakesNothingFromItsSource) {
 		entries->write("work/test_trips.xml", R"(<colonyWork>
-  <category id="tripping" label="Tripping" order="5"/>
+  <row id="tripping" label="Tripping"/>
   <work id="cut_by_trip" goal="harvest" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/cut_and_deliver"/></work>
   <work id="fetch_by_trip" goal="haul" category="tripping" rung="committed_work"><source query="pile_trip"/><chain id="haul_from_pile"/></work>
   <work id="build_by_trip" goal="build" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/build"/></work>
