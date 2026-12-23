@@ -125,7 +125,7 @@ namespace world_sim {
 		// None is dim, so what there is stands out down a column.
 		const auto put = [&](sitka::Ref<sitka::Text> text, std::string words, bool some) {
 			sitka::Style style = text.get()->getDeclaredStyle();
-			style.color = theme.get(some ? tokens::color::textBright : tokens::color::textFaint);
+			style.color = theme.get(some ? tokens::color::textBright : tokens::color::textDisabled);
 			text.get()->setStyle(style);
 			text.get()->setText(std::move(words));
 		};

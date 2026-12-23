@@ -63,7 +63,7 @@ TODO
 - 2D Builder
 - Inhabitant Management
 
-### Foundation 
+### Foundation
 TODO
 
 ### Minecraft

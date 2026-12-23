@@ -102,11 +102,14 @@ namespace {
 		void TearDown() override {
 			GameConfigTest::TearDown();
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::PriorityConfig::Get().clear();
+			assets::PriorityConfig::Get() = priorities;
 			assets::ConstructionRegistry::Get().clear();
 			assets::MemoryConfig::Get().clear();
 			assets::ConfigValidator::clearErrors();
 		}
+
+		/// Other tests load it once for the whole run.
+		assets::PriorityConfig priorities = assets::PriorityConfig::Get();
 
 		/// A behavior naming `kind` in a query, `trait` in a scale row, and `thought` in a think step.
 		void behaviorNaming(const std::string& kind, const std::string& trait, const std::string& thought) const {

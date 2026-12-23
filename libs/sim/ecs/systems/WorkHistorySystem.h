@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ecs {
@@ -98,6 +99,11 @@ namespace ecs {
 		/// What keeps each colonist from the open work of `row` now, in the order table() has them. It counts the open work as
 		/// table() does, so it is for when the player asks about one row.
 		[[nodiscard]] std::vector<ColonistStall> stallsByColonist(assets::EntryHandle<assets::WorkRow> row);
+		/// What keeps one colonist from the open work of each row now, by index, from one count.
+		[[nodiscard]] std::vector<WorkStallReason> stallsOf(EntityID colonist);
+		/// The types of tool that are all one colonist lacks now for the open work he is allowed
+		/// (WorkStalls::onlyToolsMissingFor), from one count.
+		[[nodiscard]] std::vector<std::string> onlyToolsMissingFor(EntityID colonist);
 
 	  private:
 		using HourOfWork = std::vector<float>; // colonist-hours by row
