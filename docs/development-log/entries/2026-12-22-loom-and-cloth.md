@@ -8,7 +8,7 @@ The first step of making clothes (WOR-1608, A loom that weaves cloth): the colon
 
 ### The Loom
 
-`assets/world/stations/Loom`: a floor loom, 1.5 m by 1.16 m, of 17 parts placed 28 times. A weaver stands at the middle of its front with the Workbench's pose, hands on the cloth. 4 Wood, 4 Stick, 6 Plant Fiber, and 2 game hours at the Workbench.
+`assets/world/stations/Loom`: a floor loom, 1.5 m by 1.16 m, of 18 parts placed 30 times. The heddle shafts hang on cords from the crossbar, the beater rides between the side rails, and the cloth beam sits between the front posts under the breast beam. A weaver stands at the middle of its front with the Workbench's pose, hands on the cloth. 4 Wood, 4 Stick, 6 Plant Fiber, and 2 game hours at the Workbench.
 
 An open item with threads over beams and under a crossbar runs into the parts order rule (rule 9 of [Rotatable placed items](../../technical/rendering/rotatable-placed-items.md#5-validation)). Two parts that overlap in plan are ordered by height, and two that don't by which is nearer the viewer. So a long part that lies over one thing and under another closes a loop: the heddles stand over the web, the web lies over the cloth beam, and the cloth beam is nearer than the heddles. The first drawing had 19 such errors. The cure is to cut the long part where the other one crosses it: the warp is three strips and the cloth a fourth, and the side rails and stretchers stop at the uprights. The strips have no part outline (`outline="none"`) and draw their own side edges, so the cuts don't show.
 
@@ -27,4 +27,4 @@ It is in the item group `cloth`, by the `<placement><groups>` the Wood item uses
 
 ## Next Steps
 
-- A recipe input that takes any item of a group, which the tailoring bench needs.
+- WOR-1617, Recipes that take any item of a group, such as any cloth. The tailoring bench needs it.

@@ -73,6 +73,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	EXPECT_EQ(qualityTier(*bedQuality), QualityTier::Good);
 	// Cloth is woven at the Loom, has the colour garments take, and is in the group every cloth is in.
 	const RecipeDef* cloth = recipes.getRecipe("ReedCloth");
+	ASSERT_NE(cloth, nullptr);
 	EXPECT_EQ(cloth->stationDefName, "Loom");
 	ASSERT_EQ(cloth->outputs.size(), 1U);
 	const AssetDefinition* woven = reg.getDefinition(cloth->outputs[0].defName);

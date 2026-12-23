@@ -3,7 +3,7 @@
   <rect x="19" y="0" width="90" height="16" fill="#e0d6b6"/>
   <line fill="none" x1="19" y1="0" x2="19" y2="16" stroke="#5e3b1e" stroke-width="1.5"/>
   <line fill="none" x1="109" y1="0" x2="109" y2="16" stroke="#5e3b1e" stroke-width="1.5"/>
-  <g data-lod="24">
+  <g data-lod="48">
     <path fill="none" d="M26.5 0 L26.5 16 M34 0 L34 16 M41.5 0 L41.5 16 M49 0 L49 16 M56.5 0 L56.5 16 M64 0 L64 16 M71.5 0 L71.5 16 M79 0 L79 16 M86.5 0 L86.5 16 M94 0 L94 16 M101.5 0 L101.5 16" stroke="#a99b70" stroke-width="1.4"/>
   </g>
   <g data-lod="60">

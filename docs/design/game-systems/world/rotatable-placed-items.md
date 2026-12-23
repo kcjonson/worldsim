@@ -119,7 +119,7 @@ Clearance has a shorthand, one number for a margin all round the body; zero, the
 | Demo workbench body alone | 2 (carcass, worktop) | 5 | RimWorld draws a bench as 3 textures (south, north, east, with west mirrored) |
 | Stool | 2 unique (leg, seat), 5 placed | 1 (the seat top) | Legs and seat sides are plain wood |
 | The game's Workbench | 3 unique (leg, rail, worktop), 7 placed | 2: 1 top, 1 side | One leg drawing on all four faces of every leg; the tools on the worktop are in its top drawing; the worktop's edges and the rails, a few centimetres tall, are plain wood |
-| Loom | 17 unique, 28 placed | 18: 11 tops, 7 sides | The most parts of any item, since it is open and its threads show through. Its warp is three strips, and its rails and stretchers stop at the uprights: a long part that lies over one thing and under another can close a loop in the drawing order, and the load refuses it |
+| Loom | 18 unique, 30 placed | 16: 11 tops, 5 sides | The most parts of any item, since it is open and its threads show through. The long sides of its warp and cloth beams use their top drawings. Its warp is three strips, and its rails and stretchers stop at the uprights: a long part that lies over one thing and under another can close a loop in the drawing order, and the load refuses it |
 
 Most furniture lands between the stool and the demo workbench: a body part with a front drawing and a top, plus a part or two for what sits on it. Use areas and clearance are usually a line of XML each, or nothing.
 

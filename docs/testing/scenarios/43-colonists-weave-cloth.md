@@ -21,7 +21,7 @@ WX,WY is open ground beside Bob, (-20, -32) at the Quick Start landing. A spawn 
 2. Click the Workbench, then Open Crafting Menu, then Loom: its work time reads "2 hours" and its needs read 4 Wood, 4 Stick, and 6 Plant Fiber. `/api/ui/lint` reads `"count":0`. Add it to the queue and close the dialog.
 3. `time?speed=3`: Bob brings the materials, crafts at the bench, and a Loom on a pallet stands beside it. `what=placement` lists a `Loom` with no `useAreas`.
 4. Click the packaged Loom, click Place, and click open ground 3 m south of the bench: Bob carries it there and sets it up. `what=placement` lists it with `useAreas`.
-5. Pause and look at it at zoom 8 (`/api/control?action=camera&x=<x>&y=<y>&zoom=8`): a timber frame with cream threads running from the back, a crossbar over them, and tan cloth at the front with a shuttle on it. At zoom 3 and zoom 1 it still reads as a frame holding cloth.
+5. Stop time (`time?speed=0`; the camera does not move while paused) and look at it at zoom 8 (`/api/control?action=camera&x=<x>&y=<y>&zoom=8`): a timber frame with cream threads running from the back, a crossbar over them, tan cloth at the front with a shuttle on it, and a beam under the breast beam between the front posts. At zoom 3 and zoom 1 it still reads as a frame holding cloth.
 6. Spawn a Loom at turns 45, 90, 135, 180, 225, and 270 on open ground: no part of any of them shows through or over a part in front of it.
 7. Spawn a StorageBox 4 m east of the Loom of step 4 and give 8 Plant Fiber into it (`where=storage`).
 8. Click that Loom, then Open Crafting Menu: Reed Cloth is the one recipe, its work time "1 hour", its need 4 Plant Fiber. Add 2 to the queue and close the dialog.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 27">
   <rect x="0" y="0" width="90" height="27" fill="#e0d6b6"/>
-  <g data-lod="24">
+  <g data-lod="48">
     <path fill="none" d="M7.5 0 L7.5 27 M15 0 L15 27 M22.5 0 L22.5 27 M30 0 L30 27 M37.5 0 L37.5 27 M45 0 L45 27 M52.5 0 L52.5 27 M60 0 L60 27 M67.5 0 L67.5 27 M75 0 L75 27 M82.5 0 L82.5 27" stroke="#a99b70" stroke-width="1.4"/>
   </g>
   <g data-lod="60">

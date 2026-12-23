@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 14">
-  <rect x="0" y="0" width="120" height="14" fill="#7b5232"/>
-  <rect x="15" y="0" width="90" height="14" fill="#c8bb93"/>
-  <g data-lod="24">
-    <path fill="none" d="M15 0 L15 14 M105 0 L105 14" stroke="#5e3b1e" stroke-width="1.5"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 10">
+  <rect x="0" y="0" width="128" height="10" fill="#7b5232"/>
+  <rect x="19" y="0" width="90" height="10" fill="#c8bb93"/>
+  <line fill="none" x1="19" y1="0" x2="19" y2="10" stroke="#5e3b1e" stroke-width="1.5"/>
+  <line fill="none" x1="109" y1="0" x2="109" y2="10" stroke="#5e3b1e" stroke-width="1.5"/>
   <g data-lod="60">
-    <path fill="none" d="M16 3.5 L60 3.1 L104 3.5 M16 7 L60 7.4 L104 7 M16 10.5 L60 10.1 L104 10.5" stroke="#b5a77d" stroke-width="0.8"/>
-    <path fill="none" d="M3 5 L12 4.6 M108 9 L117 9.4" stroke="#6e4522" stroke-width="1"/>
+    <path fill="none" d="M20 2.5 L64 2.1 L108 2.5 M20 5 L64 5.4 L108 5 M20 7.5 L64 7.1 L108 7.5" stroke="#b5a77d" stroke-width="0.8"/>
+    <path fill="none" d="M3 3.6 L15 3.2 M113 6.4 L125 6.8" stroke="#6e4522" stroke-width="1"/>
   </g>
 </svg>

@@ -4,7 +4,7 @@
 <RecipeDef>
     <defName>ReedCloth</defName>
     <label>Reed Cloth</label>
-    <description>A coarse, undyed cloth of reed and grass fiber. Clothes made from it are its colour.</description>
+    <description>A coarse, undyed cloth of reed and grass fiber.</description>
 
     <!-- Required materials: what the bolt weighs, 0.4 kg of fiber -->
     <inputs>

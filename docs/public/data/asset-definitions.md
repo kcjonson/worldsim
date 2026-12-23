@@ -146,7 +146,7 @@ Properties of the asset when it is carried or stored.
 |---|---|---|---|---|---|---|
 | stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
-| color | color | - | none | `#RRGGBB` | no | Child element `<color>`: the colour of what is made from it. A cloth gives one, and a garment made from the cloth takes it. It does not colour the item's own drawing: draw that to match. Any other text is a load error. |
+| color | color | - | none | `#RRGGBB` | no | Child element `<color>`: the colour of what is made from it. A cloth gives one. It is read but not used yet. It does not colour the item's own drawing: draw that to match. Any other text is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities

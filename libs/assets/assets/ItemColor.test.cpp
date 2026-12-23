@@ -1,24 +1,22 @@
 // Tests for an item's <color>: the colour of what is made from it, as its XML gives it.
 
-#include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 
 #include <gtest/gtest.h>
-#include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <filesystem>
-#include <fstream>
 #include <string>
 
 using namespace assets;
 
 TEST(ItemColor, IsReadAsHexAndAnythingElseIsALoadErrorNamingTheFile) {
-	const test_support::TempFolder temporary{"item-color"};
+	const TempAssetFolder folder;
 	const auto writeCloth = [&](const std::string& name, const std::string& color) {
-		std::filesystem::create_directories(temporary.path() / name);
-		std::ofstream(temporary.path() / name / (name + ".xml"))
-			<< "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>" << name << "</defName><assetType>simple</assetType><item>"
-			<< color << "</item></AssetDef></AssetDefinitions>";
+		folder.write(
+			name + "/" + name + ".xml",
+			"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>" + name +
+				"</defName><assetType>simple</assetType><item>" + color + "</item></AssetDef></AssetDefinitions>"
+		);
 	};
 	writeCloth("Blue", "<color>#102030</color>");
 	writeCloth("Plain", "");
@@ -27,7 +25,7 @@ TEST(ItemColor, IsReadAsHexAndAnythingElseIsALoadErrorNamingTheFile) {
 
 	auto& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
+	registry.loadDefinitionsFromFolder(folder.root.string(), AssetChecks::Game);
 
 	const auto colorOf = [&](const char* name) { return registry.getDefinition(name)->itemProperties->color; };
 	ASSERT_TRUE(colorOf("Blue").has_value());
