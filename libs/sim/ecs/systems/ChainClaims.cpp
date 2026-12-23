@@ -69,6 +69,7 @@ namespace ecs {
 			// Only work on this root may follow its goal; claims handed for another root have no goal of their own here.
 			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
+			.row = task.chain.row,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
