@@ -305,6 +305,7 @@ namespace {
 				.style = sitka::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
 				.text = text,
 				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
 			});
 		}
 
@@ -325,6 +326,7 @@ namespace {
 				.style = sitka::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
 				.text = text,
 				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
 			});
 		}
 
