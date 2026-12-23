@@ -28,6 +28,7 @@ A different screen from Outfits.
 - Add one from the full list, grouped and searchable, since that list can be huge.
 - Set its details where it has any: between two hours, which work.
 - Choose the outfits it triggers, one or several.
+- Put them in order. The higher one counts for more when two want the same slot.
 - Remove one.
 
 ## Conditions for one colonist

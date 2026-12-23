@@ -4,7 +4,9 @@ Part of [Clothing](./README.md). What an outfit is, is in [Outfits](./outfits.md
 
 **Conditions trigger outfits.** A condition is something that's so right now: it's raining, they're asleep, they're fighting, they're logging. They all work the same way, and weather is only one kind. The player says which outfits, one or several, each one triggers.
 
-The list is open, and it will get very long: radiation, germs, electromagnetic storms, and whatever a mod adds. So each condition is a definition in data that says what sets it off, and nothing in the choosing, the ownership rules, or the screens knows one condition from another. Adding one never means changing those. Garments don't know about conditions either: a condition triggers an outfit, and the outfit names the clothes.
+The list is open, and it will get very long: radiation, germs, electromagnetic storms, and whatever a mod adds. So each condition is a definition in data that says what sets it off, and nothing in the choosing, the ownership rules, or the screens knows one condition from another. Adding one never means changing those. A condition triggers an outfit, and the outfit names the clothes.
+
+**A condition is never a number to the player.** It's a plain statement: the colonist is cold, the colonist is hot, the colonist is exposed to radiation. How cold, or how much radiation, travels with it behind the scenes and decides [which garment is enough](./dressing.md#enough-and-not-much-more).
 
 The first ones:
 
@@ -21,7 +23,7 @@ The first ones:
 
 While a condition holds, everything in its outfits weighs more in the colonist's choice. That's the whole effect. It doesn't order anyone into anything: a colonist with no work gloves within reach fells trees without them, and one who's freezing can keep a coat on that the outfit doesn't name. When the condition ends the weight goes with it.
 
-Several conditions can hold at once, and each adds its own weight. There's no order between them. On a cold day at the trees, gloves from Logging and a coat from Winter both weigh more, and the colonist wears both.
+**The player's conditions are an ordered list.** Several can hold at once, and where two ask for different things in the same slot, the higher one counts for more. With "I'm cold" above Combat, someone cold in a fight goes for a sweater over a breastplate. Where they don't meet, both count: felling trees in the cold brings gloves from one and a coat from the other.
 
 A colonist changes for a real stretch of an activity, not for one tree.
 
@@ -36,5 +38,7 @@ Kevin, 2026-12-23: "the player may specify one or many sets to be worn in a give
 Kevin, 2026-12-23, on what counts: "weather is just one type of condition". "sleeping is another", "combat is another", "logging is another". And: "there will be MANY more conditions in the future, radiation, germs, electromagnetic storms, it can be a HUGE list."
 
 Kevin, 2026-12-23, on going by the weather alone: "what about a crafter or a cook that never goes outside? they wouldn't want to be in a snow parka". On what triggers it instead: "its when a colonist hits that effect. 'im cold' 'im hot'".
+
+Kevin, 2026-12-23, on two conditions at once: "its an ordered list." On amounts: "the effects are not numerical", "behind the scenes when the event is triggered the data payload has the amount", and "their search behavior for an item should try and find something that meets that reqirement + a margin but not excessively more".
 
 Kevin, 2026-12-23, on one colonist: "a player can specify set management for a specific colonist. this can be accessed through both the colonist details and/or the set management screen".

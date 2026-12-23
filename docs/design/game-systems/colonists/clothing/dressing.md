@@ -8,7 +8,7 @@ Nothing here is an absolute. Everything below adds weight to a choice, and the c
 
 - **Theirs** weighs heavily. A garment that belongs to someone else is never picked.
 - **Near** weighs heavily too. There's a limit on how far anyone goes for clothes, 100 m to start with.
-- **How it suits the temperature**, while they're too cold or too hot.
+- **Whether it's enough** for what set them off, and not much more ([below](#enough-and-not-much-more)).
 - **What the player asked for**: the types ticked for a slot, and the outfits that [conditions](./conditions.md) trigger.
 - Later, wear, quality, and the colonist's own taste as a small pull ([Preferences](../preferences.md)).
 
@@ -24,6 +24,18 @@ Temperature is a [need](../needs.md#temperature), and clothes are one way to mee
 ## A change of mind lasts
 
 Leaving the comfort band sets off a moment, "I'm cold" or "I'm hot", with a timer on it. Until the timer runs out the colonist looks for clothes that help, and the opposite moment can't start. Someone who steps out of a heated house into the cold gets "I'm cold"; if they then walk somewhere really hot, "I'm hot" waits for the timer. So nobody bobs in and out of a coat at a doorway.
+
+## Enough, and not much more
+
+When a moment like "I'm cold" starts, it carries the amount: they were in -17 °C. That number is never shown. The colonist looks for clothes that cover it with some margin, and leans away from ones that go far past it. If a heavy jacket is enough, they reach for it and leave the polar parka.
+
+- What counts is everything they'd have on together, so a sweater under the coat they own can be enough.
+- If nothing around is enough, they take whatever gets closest.
+- It's weight, like the rest. Somebody who owns a parka and would have to fetch a jacket can wear the parka.
+- It works the same with an outfit's types or a slot's ticked types: they pick the one that's enough from among those.
+- If it gets colder than they dressed for, they're cold again, and that carries the new amount.
+
+Each garment has a number for what it holds off: warmth first, then radiation and others as those arrive. A condition with no amount, like sleep or logging, skips all this.
 
 ## Swapping
 
