@@ -326,6 +326,9 @@ its plan until a take rewrites them, so of those only what it holds is noted: wh
 its takes lifted, and for a carry-in chain (`ChainGoal::carried`) the amount it planned, which it
 carried from its start. After a put the runner notes the rest he holds of a material too, claimed or
 not: a cut gives by its yield, so a bench that wanted one stick leaves him with two nobody ever claimed.
+A marked cut (`cut_marked`) ends at the cut, with no claim on the goods and no put, so the runner notes a material as
+a work chain's take lifts it too. What the claims carry of it comes off the note at the next update, so of a
+gathering's cut only the rest is noted, and that stays with him while its bench or site is asking.
 The AI settles the tools and the food among what was noted at the start of its next update, before anyone
 decides (`AIDecisionSystem::setDownAbandonedCargo`), and the materials in the colonist's own next
 decision, which is what knows whether anything takes them:
@@ -343,7 +346,10 @@ decision, which is what knows whether anything takes them:
   from the belt, and never units the task's claims or its record carry, so the colonist's own tool
   stays with it.
 
-Goods that came to him under no claim and never saw a put (a dev verb's gift) carry no note and stay with him.
+So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
+stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
+
+Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
 
 One tool of those noted he keeps, when the work he turns to begins with getting one of that kind and he has none of his
 own: it is his from there, and the rest are set down (`ActionSystem::keepLeftTool`).
@@ -1403,9 +1409,10 @@ the goal-system suites. Check for an existing test of the same path before addin
   wants no more or takes fewer than were brought, one cancelled, one direct control ends, one other work
   replaces, and one a chain ends holding leave the lifted tool on the ground and the colonist's own with
   him, and the pile is hauled again; food whose delivery is cancelled stays in the pack; an armful whose
-  record ends is set down when nothing else takes it; cargo of two items is all settled. Stone its container no longer takes goes to
-  another that does, and what that one has no room for is set down; so is what a bench had no use for. A resumed delivery its storage container
-  wants less of sets the rest down; a tool an interruption drops from his hand is the cargo, and his own
+  record ends is set down when nothing else takes it; cargo of two items is all settled. Stone its container
+  no longer takes goes to another that does, and what that one has no room for is set down; so is what a bench
+  had no use for, and what a marked cut gives with no taker, beside the thing cut. A resumed delivery its
+  storage container wants less of sets the rest down; a tool an interruption drops from his hand is the cargo, and his own
   is not set down after it; a carry-in chain that ends holding a tool sets it down.
 - A deposit that takes fewer than were brought, at a storage container or a crafting station, gives the
   rest back to the hands they left with the pack full, and no unit is lost.

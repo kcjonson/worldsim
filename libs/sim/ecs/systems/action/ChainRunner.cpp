@@ -1002,6 +1002,12 @@ namespace ecs {
 			endChain(actor, "its action's effect did not take");
 			return;
 		}
+		// A material is noted as his work lifts it, since a marked cut has no claim on its goods and no put to note them at.
+		// What the chain's claims carry is taken off the note before anyone sets it down (setDownAbandonedCargo).
+		if (task.chain.entryKind == ChainEntryKind::Work && lifted.quantity > 0 &&
+			!carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item))) {
+			task.abandon(lifted.item, lifted.quantity);
+		}
 		if (doStepDone(actor, *doStep, lifted, takes)) {
 			// The step runs again on the next item its `every` names, at the next update, as any action starts.
 			if (lifted.quantity > 0 && takeNextOfEvery(actor, *doStep, lifted.item)) {

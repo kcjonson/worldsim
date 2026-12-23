@@ -80,6 +80,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2579,8 +2580,17 @@ namespace ecs::test {
 		storageGoal(farther, farPos);
 		act(colonist, nearPos);
 		ASSERT_FALSE(getTask(colonist)->isActive());
+		// Thirst sends him elsewhere first, and the stone the other container would take goes with him.
+		remember(colonist, {30.0F, 0.0F}, "Crate", assets::CapabilityType::Drinkable);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 5.0F;
 		decide(colonist);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_EQ(setDown, 0U) << "another container takes it";
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Stone"), 3U);
+		world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 100.0F;
+		getTask(colonist)->clear();
+		decide(colonist);
+		EXPECT_EQ(setDown, 0U);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), farther);
 
@@ -2595,6 +2605,119 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Knife"), 1U);
 		decide(colonist);
 		EXPECT_TRUE(running(colonist, "human/stroll")) << "with nothing in hand he goes on";
+	}
+
+	// Goods nothing takes any more are set down round what a need's chain has taken of the same item, which is not cargo.
+	TEST_F(ChainClaimsTest, WhatANeedsChainTookIsNotSetDownWithUnwantedGoods) {
+		uint32_t setDown = 0;
+		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; });
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(inventory.addItem("Stone", 5), 5U);
+		Task& task = *getTask(colonist);
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "human/eat_a_meal"));
+		task.chain.entryKind = ChainEntryKind::Need;
+		task.chain.takenItem = stoneId;
+		task.chain.takenQuantity = 3;
+		task.abandon(stoneId, 2);
+		decide(colonist);
+		EXPECT_EQ(setDown, 2U);
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Stone"), 3U);
+	}
+
+	/// Two bushes marked for harvest. Goods let go of are counted, with where the last of them fell.
+	class MarkedBushesTest : public ChainClaimsTest {
+	  protected:
+		static constexpr glm::vec2 kFirst{4.0F, 4.0F};
+		static constexpr glm::vec2 kSecond{12.0F, 4.0F};
+
+		void SetUp() override {
+			ChainClaimsTest::SetUp();
+			ai->setDropResourceCallback([this](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+				letGo[item] += quantity;
+				letGoAt = at;
+			});
+			colonist = createColonist({0.0F, 0.0F});
+		}
+
+		void mark(const std::string& bush, glm::vec2 at) {
+			GoalTask goal;
+			goal.type = GoalType::Marked;
+			goal.owner = GoalOwner::MarkRegistry;
+			goal.destinationPosition = kLanding + at;
+			goal.destinationDefNameId = assets::AssetRegistry::Get().getDefNameId(bush);
+			goal.marked = MarkedThing{.key = placeKey(kLanding + at, goal.destinationDefNameId), .kind = ecs::testing::shippedEntries().findMark("harvest")};
+			marks.push_back(GoalTaskRegistry::Get().createGoal(std::move(goal)));
+			remember(colonist, at, bush, assets::CapabilityType::Harvestable);
+		}
+
+		/// He decides on the first mark left and cuts it, and its mark comes off.
+		void cut(glm::vec2 at) {
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, "cut_marked"));
+			ASSERT_EQ(getTask(colonist)->chain.goal.goalId, marks.front());
+			act(colonist, at);
+			GoalTaskRegistry::Get().removeGoal(marks.front());
+			marks.erase(marks.begin());
+		}
+
+		uint32_t holds(const std::string& item) { return ecs::availableQuantity(*world->getComponent<Inventory>(colonist), item); }
+
+		EntityID						colonist = kInvalidEntity;
+		std::vector<uint64_t>			marks;
+		std::map<std::string, uint32_t> letGo;
+		world::WorldPoint				letGoAt = kLanding;
+	};
+
+	// Nothing takes the sticks of the marked bushes: he sets each bush's down beside it and goes on to the next, and ends
+	// with none on him. The berries of a marked bush are his.
+	TEST_F(MarkedBushesTest, WhatAMarkedCutGivesWithNoTakerIsSetDownWhereItWasCut) {
+		mark("StickBush", kFirst);
+		mark("StickBush", kSecond);
+		cut(kFirst);
+		const uint32_t first = holds("Stick");
+		ASSERT_GT(first, 0U);
+		decide(colonist);
+		EXPECT_EQ(letGo["Stick"], first);
+		EXPECT_EQ(letGoAt, kLanding + kFirst);
+		EXPECT_EQ(holds("Stick"), 0U);
+
+		cut(kSecond);
+		const uint32_t second = holds("Stick");
+		decide(colonist);
+		EXPECT_EQ(letGo["Stick"], first + second);
+		EXPECT_EQ(letGoAt, kLanding + kSecond);
+
+		mark("BerryBush", kFirst);
+		cut(kFirst);
+		const uint32_t berries = holds("Berry");
+		ASSERT_GT(berries, 0U);
+		decide(colonist);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "human/stroll"));
+		EXPECT_EQ(holds("Berry"), berries);
+		EXPECT_EQ(letGo["Berry"], 0U);
+	}
+
+	// A container takes the sticks: he keeps them from bush to bush, walking none of them off while a mark is left, and
+	// carries the lot in after the last.
+	TEST_F(MarkedBushesTest, WhatAMarkedCutGivesGoesInAfterTheLastMark) {
+		const glm::vec2 boxPos{0.0F, 6.0F};
+		const EntityID	box = makeStorageContainer(boxPos, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(box)->setRule(
+			StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
+		);
+		GoalTaskRegistry::Get().updateGoal(storageGoal(box, boxPos), [&](GoalTask& goal) { goal.acceptedDefNameIds = {stickId}; });
+		mark("StickBush", kFirst);
+		mark("StickBush", kSecond);
+		cut(kFirst);
+		cut(kSecond);
+		const uint32_t sticks = holds("Stick");
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		act(colonist, boxPos);
+		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Stick"), sticks);
+		EXPECT_EQ(letGo["Stick"], 0U);
 	}
 
 	// A bench wants one stick and he has three, as one cut gives: what the bench had no use for does not stay on him.
@@ -2617,6 +2740,47 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_EQ(setDown, 2U);
 		EXPECT_EQ(ecs::availableQuantity(inventory, "Stick"), 0U);
+	}
+
+	// The bench asks for one stick of a cut that gives three: he walks all three to it, and what it has no use for is set
+	// down there rather than under the bush.
+	TEST_F(ChainClaimsTest, WhatACutGivesBeyondItsBenchIsSetDownAtTheBench) {
+		std::vector<std::pair<world::WorldPoint, uint32_t>> setDown;
+		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+			setDown.emplace_back(at, quantity);
+		});
+		registerHarvestable("ThreeStickBush", "Stick", 3, 3);
+		const glm::vec2 benchPos{0.0F, 6.0F};
+		const glm::vec2 bushPos{8.0F, 0.0F};
+		const EntityID	bench = world->createEntity();
+		ecs::setPosition(*world, bench, kLanding + benchPos);
+		const uint64_t root = craftRoot(bench, benchPos, "Stick", 1);
+		childGoal(GoalType::Haul, root, bench, benchPos, stickId);
+		GoalTask cut;
+		cut.type = GoalType::Harvest;
+		cut.owner = GoalOwner::CraftingGoalSystem;
+		cut.destinationEntity = bench;
+		cut.destinationPosition = kLanding + benchPos;
+		cut.yieldDefNameId = stickId;
+		cut.parentGoalId = root;
+		GoalTaskRegistry::Get().createGoal(std::move(cut));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, bushPos, "ThreeStickBush", assets::CapabilityType::Harvestable);
+		const Inventory& inventory = *world->getComponent<Inventory>(colonist);
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		act(colonist, bushPos);
+		ASSERT_EQ(ecs::availableQuantity(inventory, "Stick"), 3U);
+		decide(colonist);
+		EXPECT_TRUE(setDown.empty());
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Stick"), 3U);
+
+		act(colonist, benchPos);
+		ASSERT_EQ(world->getComponent<Inventory>(bench)->getQuantity("Stick"), 1U);
+		decide(colonist);
+		ASSERT_EQ(setDown.size(), 1U);
+		EXPECT_EQ(setDown.front(), std::make_pair(kLanding + benchPos, 2U));
 	}
 
 	// A colonist holding a full armful of wood, standing at a ready tree, skilled at cutting, with a
