@@ -2605,13 +2605,12 @@ namespace world_sim {
 			}
 			// The urgent needs he knows no source of, whatever he is doing.
 			const auto* trace = m_ctx.world->getComponent<ecs::DecisionTrace>(entity);
-			const auto* needs = m_ctx.world->getComponent<ecs::NeedsComponent>(entity);
-			if (trace != nullptr && needs != nullptr) {
+			if (trace != nullptr) {
 				out << ",\"needsWithNoSource\":[";
 				const char* separator = "";
-				for (std::size_t slot = 0; slot < needs->all().size(); ++slot) {
+				for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
 					if ((trace->needsWithNoSource & ecs::slotBit(slot)) != 0) {
-						out << separator << "\"" << jsonEscape(needs->nameOf(slot)) << "\"";
+						out << separator << "\"" << jsonEscape(needs.nameOf(slot)) << "\"";
 						separator = ",";
 					}
 				}
