@@ -330,8 +330,10 @@ namespace world_sim {
 			EXPECT_EQ(model.selectedItemData()->currentCount, 2U);
 			const ecs::EntityID ana = world.createEntity();
 			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			while (refresh() != StorageConfigDialogModel::UpdateType::None) {
+			}
 			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
-			(void)refresh();
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory) << "the open dialog shows it";
 			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
 		}
 

@@ -230,7 +230,7 @@ class StorageConfigDialogModel {
 
 	// Change detection
 	size_t	 prevRuleCount = 0;
-	uint32_t prevTotalItems = 0;
+	std::vector<uint32_t> prevCounts; // each available item's
 };
 
 } // namespace world_sim

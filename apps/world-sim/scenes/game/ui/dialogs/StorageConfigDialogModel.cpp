@@ -70,7 +70,7 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 
 	// Reset change detection
 	prevRuleCount = 0;
-	prevTotalItems = 0;
+	prevCounts.clear();
 }
 
 void StorageConfigDialogModel::clear() {
@@ -131,17 +131,13 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 		return UpdateType::Rules;
 	}
 
-	// Check for inventory changes
-	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
-	if (inventory != nullptr) {
-		uint32_t totalItems = 0;
-		for (const auto& stack : inventory->items) {
-			totalItems += stack.quantity;
+	// The counts change as things come and go, and as one inside is given to somebody or shared
+	if (!std::ranges::equal(items, prevCounts, {}, &AvailableItem::currentCount)) {
+		prevCounts.clear();
+		for (const AvailableItem& item : items) {
+			prevCounts.push_back(item.currentCount);
 		}
-		if (totalItems != prevTotalItems) {
-			prevTotalItems = totalItems;
-			return UpdateType::Inventory;
-		}
+		return UpdateType::Inventory;
 	}
 
 	return UpdateType::None;
