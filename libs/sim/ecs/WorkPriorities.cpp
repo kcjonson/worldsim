@@ -2,6 +2,7 @@
 
 #include "ColonyMembership.h"
 #include "World.h"
+#include "components/Needs.h"
 
 #include <assets/PriorityConfig.h>
 
@@ -96,6 +97,13 @@ namespace ecs {
 
 	float workPriorityPoints(const WorkPrioritySetting& setting) {
 		return setting.forbidden ? 0.0F : assets::PriorityConfig::Get().calculateWorkPriorityBonus(setting.value);
+	}
+
+	float seekLevelOf(const Need& need, const WorkPrioritySetting& setting) {
+		if (setting.forbidden) {
+			return 0.0F;
+		}
+		return std::clamp(need.seekThreshold + assets::PriorityConfig::Get().calculateSeekShift(setting.value), need.urgentThreshold, 100.0F);
 	}
 
 	std::optional<int> workLevelOf(const WorkPrioritySetting& setting) {

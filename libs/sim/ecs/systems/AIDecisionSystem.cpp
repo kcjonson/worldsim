@@ -599,7 +599,7 @@ namespace ecs {
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
-			if (!shouldReEvaluate(task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
+			if (!shouldReEvaluate(entity, task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
 				task.timeSinceEvaluation += deltaTime;
 				continue;
@@ -625,8 +625,9 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeedsOf(needs), &Need::isCritical);
-			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeedsOf(needs), &Need::isUrgent);
+			const NeedMask chainedNeeds = chainedNeedsOf(entity, needs);
+			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
+			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -835,6 +836,8 @@ namespace ecs {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
+					const bool	  onlyTheTableAsks = selected != nullptr && selected->needSlot != kNoNeedSlot &&
+											 !needs.at(selected->needSlot).needsAttention();
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
@@ -846,9 +849,10 @@ namespace ecs {
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (action->values->asleep && newTier == m_rungs.urgentNeed) {
-						// An urgent need interrupts work but waits for a sleeper to wake; a critical need, or anything else
-						// that outranks his sleep, wakes him.
+					} else if (action->values->asleep && (newTier == m_rungs.urgentNeed || onlyTheTableAsks)) {
+						// An urgent need interrupts work but waits for a sleeper to wake, and so does one he would see to
+						// only for its number in the work table; a critical need, or anything else that outranks his sleep,
+						// wakes him.
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F;
 					}
@@ -967,7 +971,9 @@ namespace ecs {
 		task.timeSinceEvaluation = 0.0F;
 	}
 
-	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {
+	bool AIDecisionSystem::shouldReEvaluate(
+		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
+	) {
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (below).
@@ -1008,7 +1014,7 @@ namespace ecs {
 		// another, and already serving an urgent or critical one, not for another turning urgent.
 		// The masks are worked out only while some need is urgent; most ticks none is.
 		if (std::ranges::any_of(needs.all(), &Need::isUrgent)) {
-			const NeedMask chained = chainedNeedsOf(needs);
+			const NeedMask chained = chainedNeedsOf(entity, needs);
 			const NeedMask critical = needMaskPast(needs, chained, &Need::isCritical);
 			const NeedMask urgent = needMaskPast(needs, chained, &Need::isUrgent);
 			const bool	   servingCritical = task.chain.active() && (task.chain.needs & critical) != 0;

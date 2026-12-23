@@ -73,7 +73,8 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
       + taskAgeBonus        // 0 to +100 (old tasks rise)
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
       + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3, or 4..7 while short of its minimum) * 300
-      + workPriorityBonus   // work only: the player's priority for its row, 60 a step from the middle: +240 at 1, -240 at 9
+      + workPriorityBonus   // the player's priority for its row, 60 a step from the middle: +240 at 1, -240 at 9;
+                      // of a need's ways (kinds of recreation), how much less than the best of them: 0 for the best
 ```
 
 `chainBonus` (+2000) is gone; a chain step is classified on `committed_work` (active work order), not scored higher within `opportunistic_work`. `inProgressBonus` is gone; it is replaced by the `hysteresisBonus` (50) applied within the same tier only. `kWorkOrderProvisionFloor` and `kStorageStockingFloor` are deleted; tiers make them unnecessary.
@@ -92,7 +93,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
-| `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf` | the work-priority term, how far apart the values behind two shown numbers are, and which number simple mode's "on" is |
+| `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5, `seekPerStep` 8) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf`, `calculateSeekShift` | the work-priority term, how far apart the values behind two shown numbers are, which number simple mode's "on" is, and how many points of a need in the table (Recreation) sooner a step has him go for it |
 
 ---
 
@@ -243,6 +244,8 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 **Symptom:** A colonist set to favor a kind of work still takes whatever is nearest, or crosses the whole base for it.
 
 **Fix:** Raise or lower `<WorkPriority><pointsPerStep>`. Divide by 5 for the metres a step is worth.
+
+For recreation it is `<seekPerStep>`: a colonist favored for it still waits until he is bored, or goes while the need is nearly full.
 
 ### Chain continuation (no score to tune)
 

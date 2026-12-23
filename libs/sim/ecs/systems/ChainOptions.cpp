@@ -460,6 +460,28 @@ namespace ecs {
 			}
 		}
 
+		/// Between the ways of meeting one need that the work table lists (the kinds of recreation), the player's favorite
+		/// scores as it would with nothing set, and each other one as much less as its priority is worth less, so a number
+		/// picks the way and never puts the need ahead of one outside the table.
+		void favorNeedKinds(const WorkPriorities& priorities, DecisionTrace& trace) {
+			const auto listed = [](const EvaluatedOption& option) {
+				return option.needSlot != kNoNeedSlot && option.row.valid() && option.status == OptionStatus::Available;
+			};
+			for (EvaluatedOption& option : trace.options) {
+				if (!listed(option)) {
+					continue;
+				}
+				const float points = workPriorityPoints(priorities.settings[option.row.index]);
+				float		most = points;
+				for (const EvaluatedOption& other : trace.options) {
+					if (listed(other) && other.needSlot == option.needSlot) {
+						most = std::max(most, workPriorityPoints(priorities.settings[other.row.index]));
+					}
+				}
+				option.workPriorityBonus = points - most;
+			}
+		}
+
 	} // namespace
 
 	bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
@@ -854,7 +876,12 @@ namespace ecs {
 		return nullptr;
 	}
 
-	NeedMask AIDecisionSystem::chainedNeedsOf(const NeedsComponent& needs) const {
+	const WorkPriorities* AIDecisionSystem::prioritiesOf(EntityID entity) const {
+		const auto* priorities = world->getComponent<WorkPriorities>(entity);
+		return priorities != nullptr && !priorities->settings.empty() && isColonyMember(*world, entity) ? priorities : nullptr;
+	}
+
+	NeedMask AIDecisionSystem::chainedNeedsOf(EntityID entity, const NeedsComponent& needs) const {
 		NeedMask chained = 0;
 		for (const assets::NeedId need : chainedNeedIds) {
 			// The need is the chains' to meet whether or not a row's condition holds now.
@@ -862,7 +889,20 @@ namespace ecs {
 				chained = static_cast<NeedMask>(chained | slotBit(slot));
 			}
 		}
-		return chained;
+		const WorkPriorities* priorities = prioritiesOf(entity);
+		const CreatureChains* creature = priorities != nullptr ? creatureOf(entity) : nullptr;
+		if (creature == nullptr) {
+			return chained;
+		}
+		NeedMask allowed = 0;
+		NeedMask forbidden = 0;
+		for (const CreatureChains::NeedChain& row : creature->needChains) {
+			if (const uint8_t slot = chainNeedSlots.slotOf(needs, row.need); slot != kNoNeedSlot) {
+				NeedMask& needsOf = row.workRow.valid() && priorities->settings[row.workRow.index].forbidden ? forbidden : allowed;
+				needsOf = static_cast<NeedMask>(needsOf | slotBit(slot));
+			}
+		}
+		return static_cast<NeedMask>(chained & ~(forbidden & ~allowed));
 	}
 
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
@@ -903,8 +943,7 @@ namespace ecs {
 		const auto* walker = world->getComponent<MovementTarget>(decision.entity);
 		const float metersPerSecond = walker != nullptr && walker->speed > 0.0F ? walker->speed : MovementTarget{}.speed;
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
-		const auto* priorities = world->getComponent<WorkPriorities>(decision.entity);
-		decision.priorities = priorities != nullptr && !priorities->settings.empty() ? priorities : nullptr;
+		decision.priorities = prioritiesOf(decision.entity);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -1035,6 +1074,10 @@ namespace ecs {
 		trace.options.push_back(option);
 	}
 
+	float AIDecisionSystem::rowSeekLevel(const WorkPriorities* priorities, const CreatureChains::NeedChain& row, const Need& need) {
+		return priorities != nullptr && row.workRow.valid() ? seekLevelOf(need, priorities->settings[row.workRow.index]) : need.seekThreshold;
+	}
+
 	uint8_t AIDecisionSystem::rungOf(const Need& need) const {
 		if (need.isCritical()) {
 			return m_rungs.criticalNeed;
@@ -1047,10 +1090,14 @@ namespace ecs {
 	) {
 		// One option per chain the creature's seeking needs name through rows that apply, serving every one of them.
 		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
-		// Each row's need in the deciding colonist's list; a need the colonist lacks offers nothing.
+		// Each row's need in the deciding colonist's list, and the level he goes by the row below; a need the colonist lacks
+		// offers nothing.
 		needChainSlots.clear();
+		needChainLevels.clear();
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
-			needChainSlots.push_back(chainNeedSlots.slotOf(decision.needs, row.need));
+			const uint8_t slot = chainNeedSlots.slotOf(decision.needs, row.need);
+			needChainSlots.push_back(slot);
+			needChainLevels.push_back(slot != kNoNeedSlot ? rowSeekLevel(decision.priorities, row, decision.needs.at(slot)) : 0.0F);
 		}
 		namedChains.clear();
 		NeedMask seekingNeeds = 0;
@@ -1058,7 +1105,7 @@ namespace ecs {
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];
-			if (slot == kNoNeedSlot || !decision.needs.at(slot).needsAttention()) {
+			if (slot == kNoNeedSlot || decision.needs.at(slot).value >= needChainLevels[index]) {
 				continue;
 			}
 			seekingNeeds = static_cast<NeedMask>(seekingNeeds | slotBit(slot));
@@ -1083,6 +1130,7 @@ namespace ecs {
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
+			float		level = 0.0F;
 			assets::EntryHandle<assets::WorkRow> workRow;
 			// A need served has a row that applies, so its other rows naming the chain change nothing here.
 			for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
@@ -1098,19 +1146,23 @@ namespace ecs {
 					shown = &need;
 					shownSlot = slot;
 					label = row.label;
+					level = needChainLevels[index];
 					workRow = row.workRow;
 				}
 			}
 			EvaluatedOption option;
 			option.needSlot = static_cast<uint8_t>(shownSlot);
 			option.needValue = shown->value;
-			option.threshold = shown->seekThreshold;
+			option.threshold = level;
 			option.critical = shown->isCritical();
 			option.tier = rungOf(*shown);
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
 			option.row = workRow;
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
+		}
+		if (decision.priorities != nullptr) {
+			favorNeedKinds(*decision.priorities, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
 		// left unmet. A met need has a satisfied row on the idle rung, asking no query.
@@ -1131,7 +1183,12 @@ namespace ecs {
 			EvaluatedOption option;
 			option.needSlot = slot;
 			option.needValue = need.value;
-			option.threshold = need.seekThreshold;
+			option.threshold = 0.0F;
+			for (std::size_t other = index; other < creature.needChains.size(); ++other) {
+				if (needChainSlots[other] == slot) {
+					option.threshold = std::max(option.threshold, needChainLevels[other]);
+				}
+			}
 			option.reason = row.label;
 			if (met) {
 				option.tier = m_rungs.idle;
@@ -3151,6 +3208,7 @@ namespace ecs {
 			.hisLabel = haveMesh ? m_navSystem->componentAt(position->point) : geometry::nav::kNoComponent,
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
+			.priorities = prioritiesOf(entity),
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
@@ -3334,10 +3392,12 @@ namespace ecs {
 		if (offer.needs == 0 || needs == nullptr || creature == nullptr) {
 			return;
 		}
-		bool unmet = false;
-		for (std::size_t slot = 0; slot < needs->all().size(); ++slot) {
-			unmet = unmet || ((offer.needs & slotBit(slot)) != 0 && needs->at(slot).needsAttention());
-		}
+		const WorkPriorities* priorities = prioritiesOf(entity);
+		const bool			  unmet = std::ranges::any_of(creature->needChains, [&](const CreatureChains::NeedChain& row) {
+			   const uint8_t slot = chainNeedSlots.slotOf(*needs, row.need);
+			   return row.chain == offer.chain && slot != kNoNeedSlot && (offer.needs & slotBit(slot)) != 0 &&
+					  needs->at(slot).value < rowSeekLevel(priorities, row, needs->at(slot));
+		   });
 		const std::pair<std::string_view, uint32_t> key{creature->name, offer.chain.index};
 		if (!unmet || std::ranges::find(warnedFinishedUnmet, key) != warnedFinishedUnmet.end()) {
 			return;

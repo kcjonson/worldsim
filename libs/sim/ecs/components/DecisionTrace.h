@@ -50,7 +50,7 @@ namespace ecs {
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)
-		float threshold = 50.0F;  // Seek threshold for this need
+		float threshold = 50.0F;  // The level he goes for it below: its seek level, as his work table moves it
 		bool  critical = false;   // Below this need's critical threshold
 
 		// Fulfillment status
@@ -129,8 +129,9 @@ namespace ecs {
 		// else.
 		int16_t markBonus = 0;
 
-		// Work only: what the player's priority for its row is worth (WorkPriorities.h), 0 for a row nobody has set. Set as
-		// the row is, beside skillBonus. 0 for everything else.
+		// What the player's priority for its row is worth (WorkPriorities.h), 0 for a row nobody has set. Set as the row is,
+		// beside skillBonus. Of a need's options it is how much less a row is worth than the best of that need's, so 0 for
+		// the best. 0 for everything else.
 		float workPriorityBonus = 0.0F;
 
 		// Stable tiebreak key for deterministic option ordering. When two options have the same
