@@ -6,10 +6,12 @@
 #include "GameContext.h"
 #include "SceneTypes.h"
 #include "UserSettings.h"
+#include "WorldSaver.h"
 
 #include <application/App.h>
 #include <application/CommandLine.h>
 #include <platform/Platform.h>
+#include <storage/UserDirectories.h>
 #include <theme/Fonts.h>
 #include <theme/InterfaceScale.h>
 #include <cedar/utils/Log.h>
@@ -21,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,7 +35,7 @@ namespace {
 	constexpr int		  kDevServerPort = 8081;
 	constexpr const char* kSettingsFile = "settings.json";
 	// A run that neither reads nor saves the player's settings, so the window opens at its default size and the
-	// interface at 100%: what the perf captures run in.
+	// interface at 100%, and that leaves the player's kept worlds alone: what the perf captures run in.
 	constexpr std::string_view kNoSettingsFlag = "--no-settings";
 
 } // namespace
@@ -48,7 +51,7 @@ int main(int argc, char* argv[]) {
 		std::printf("  --scene=<name>       Load specific scene\n");
 		std::printf("  --http-port <port>   Enable HTTP debug server on port\n");
 		std::printf("  --background         Open the window behind the others, unfocused\n");
-		std::printf("  --no-settings        Neither read nor save the settings file: default window, 100%% interface\n");
+		std::printf("  --no-settings        Neither read nor save the settings file: default window, 100%% interface; keep no world landed on\n");
 		std::printf("  --help               Show this help message\n");
 	}
 	if (commandLine.help || !commandLine.valid) {
@@ -65,7 +68,8 @@ int main(int argc, char* argv[]) {
 	if (platform == nullptr) {
 		return 1;
 	}
-	// Outlives the App, which holds a reference to it.
+	// These outlive the App, which holds a reference to the context.
+	std::optional<world_sim::WorldSaver> worldSaver;
 	world_sim::GameContext	  gameContext{.backgroundLaunch = commandLine.background};
 	std::unique_ptr<app::App> app = app::App::create(
 		{.organization = worldview::kOrganization,
@@ -87,6 +91,14 @@ int main(int argc, char* argv[]) {
 	);
 	if (app == nullptr) {
 		return 1;
+	}
+	if (!noSettings) {
+		const std::filesystem::path userData = app::userDataDir(worldview::kOrganization, worldview::kGameName);
+		if (userData.empty()) {
+			LOG_ERROR(Game, "No user data folder, so the worlds landed on aren't kept");
+		} else {
+			gameContext.worldSaver = &worldSaver.emplace(userData / "worlds");
+		}
 	}
 	app->setContext(gameContext);
 	// A hand-edited ui.scale between stops snaps to one, so Settings shows the scale the interface is at.

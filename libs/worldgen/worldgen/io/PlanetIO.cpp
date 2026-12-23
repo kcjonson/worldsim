@@ -77,6 +77,17 @@ struct Reader {
 	bool good() const { return static_cast<bool>(in); }
 };
 
+// For a log line. path::string() throws on Windows for a name outside the code page, a user's own among them,
+// and u8string() for one that isn't valid Unicode.
+std::string pathText(const std::filesystem::path& path) {
+	try {
+		const std::u8string text = path.u8string();
+		return {text.begin(), text.end()};
+	} catch (const std::system_error&) {
+		return "(a path with no text form)";
+	}
+}
+
 } // namespace
 
 bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) {
@@ -109,7 +120,7 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 		std::filesystem::create_directories(path.parent_path(), ec);
 		if (ec) {
 			LOG_ERROR(World, "savePlanet: cannot create directory %s: %s",
-				path.parent_path().string().c_str(), ec.message().c_str());
+				pathText(path.parent_path()).c_str(), ec.message().c_str());
 			return false;
 		}
 	}
@@ -123,7 +134,7 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 		std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
 		if (!out) {
 			LOG_ERROR(World, "savePlanet: cannot open %s for writing",
-				tempPath.string().c_str());
+				pathText(tempPath).c_str());
 			return false;
 		}
 		Writer w{out};
@@ -183,18 +194,19 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 
 		out.flush();
 		if (!out) {
-			LOG_ERROR(World, "savePlanet: write failed for %s", tempPath.string().c_str());
 			out.close();
 			std::filesystem::remove(tempPath, ec);
+			LOG_ERROR(World, "savePlanet: write failed for %s", pathText(tempPath).c_str());
 			return false;
 		}
 	}
 
 	std::filesystem::rename(tempPath, path, ec);
 	if (ec) {
+		std::error_code ignored;
+		std::filesystem::remove(tempPath, ignored);
 		LOG_ERROR(World, "savePlanet: rename %s -> %s failed: %s",
-			tempPath.string().c_str(), path.string().c_str(), ec.message().c_str());
-		std::filesystem::remove(tempPath, ec);
+			pathText(tempPath).c_str(), pathText(path).c_str(), ec.message().c_str());
 		return false;
 	}
 	return true;
