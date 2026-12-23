@@ -35,6 +35,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <system_error>
 
 namespace asset_manager {
 
@@ -190,15 +191,14 @@ namespace asset_manager {
 			return;
 		}
 
-		if (worldview::shownFigure(defName) != nullptr) {
-			FigurePreviewState&		   kept = def->garment != nullptr ? garmentState : figureState;
+		if (def->figure != nullptr) {
 			sitka::Ref<FigurePreview> figure = content.addChild<FigurePreview>({
 				.minSize = {sitka::kAuto, 0.0F},
 				.layout = {.flexGrow = 1.0F},
 				.defName = defName,
-				.state = kept,
+				.state = figureState,
 				.factsWidth = kInfoWidth,
-				.onChange = [&kept](const FigurePreviewState& state) { kept = state; },
+				.onChange = [this](const FigurePreviewState& state) { figureState = state; },
 			});
 			issues(figure.get()->factsColumn());
 			definitionWell(figure.get()->factsColumn(), false);
@@ -232,6 +232,16 @@ namespace asset_manager {
 
 		sitka::Ref<sitka::Component> columns = content.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Row, 20.0F, 1.0F)});
 		preview(columns.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, kGap, 1.0F)}));
+		if (def->garment != nullptr) {
+			garmentInfo(columns.addChild<sitka::Component>({
+				.id = "am_garment_info",
+				.size = {kInfoWidth, sitka::kAuto},
+				// Room on the right for the scrollbar.
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
+				.overflow = sitka::Overflow::Scroll,
+			}));
+			return;
+		}
 		info(columns.addChild<sitka::Component>({.size = {kInfoWidth, sitka::kAuto}, .layout = flex(sitka::FlexDirection::Column, kGap)}));
 	}
 
@@ -263,7 +273,7 @@ namespace asset_manager {
 			variants[static_cast<std::size_t>(index)] = frame.addChild<AssetThumbnail>({
 				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.animated = true,
-				.collider = index == 0 && !ground,
+				.collider = index == 0 && !ground && assets::AssetRegistry::Get().getDefinition(defName)->garment == nullptr,
 				.coordinateSystem = coordinateSystem,
 			});
 		};
@@ -356,6 +366,48 @@ namespace asset_manager {
 		definitionWell(column, true);
 	}
 
+	// A garment's facts, its validation issues, and its files as they are on disk: the XML, each slot's drawings, and any
+	// script.
+	void AssetDetailView::garmentInfo(sitka::Ref<sitka::Component> column) {
+		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
+		const assets::GarmentDef&	   garment = *def.garment;
+		const auto					   keyValue = [&column](const char* key, const std::string& value) {
+			sitka::Ref<sitka::Component> line = column.addChild<sitka::Component>({.layout = row(kPaneKeyGap)});
+			line.addChild<sitka::Text>({.size = {kPaneKeyWidth, sitka::kAuto}, .layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = key});
+			line.addChild<sitka::Text>(
+				{.layout = {.flexShrink = 1.0F}, .style = sitka::styles::text::body, .text = value, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere}
+			);
+		};
+		if (!def.label.empty()) {
+			keyValue("label", def.label);
+		}
+		keyValue("fits", garment.fits);
+		keyValue("kind", garment.kind);
+		std::string places;
+		for (const assets::GarmentPlace place : garment.places) {
+			places += (places.empty() ? "" : ", ") + std::string(assets::kGarmentPlaceNames[static_cast<size_t>(place)]);
+		}
+		keyValue("worn on", places);
+		if (garment.layer.has_value()) {
+			keyValue("layer", std::string(assets::kGarmentLayerNames[static_cast<size_t>(*garment.layer)]));
+		}
+		keyValue("made of", garment.materialGroup);
+		issues(column);
+		definitionWell(column, false);
+
+		std::vector<std::filesystem::path> files;
+		std::error_code					   unread;
+		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(def.baseFolder, unread)) {
+			if (entry.path().extension() == ".svg" || entry.path().extension() == ".lua") {
+				files.push_back(entry.path());
+			}
+		}
+		std::ranges::sort(files);
+		for (const std::filesystem::path& file : files) {
+			fileWell(column, file.extension() == ".svg" ? "Drawing" : "Script", file, false);
+		}
+	}
+
 	void AssetDetailView::issues(sitka::Ref<sitka::Component> column) {
 		std::string warnings;
 		bool		anyError = false;
@@ -383,14 +435,15 @@ namespace asset_manager {
 		}
 	}
 
-	// The def's source XML in a well that scrolls, filling the column's height, or at its full height in a
-	// column that scrolls itself.
 	void AssetDetailView::definitionWell(sitka::Ref<sitka::Component> column, bool fill) {
-		const assets::AssetDefinition&		  def = *assets::AssetRegistry::Get().getDefinition(defName);
-		const std::filesystem::path xmlPath = def.baseFolder / (def.baseFolder.filename().string() + ".xml");
-		column.addChild<sitka::Text>(
-			{.layout = kKeepHeight, .style = sitka::styles::label, .text = toUpper("Definition  -  " + xmlPath.filename().string())}
-		);
+		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
+		fileWell(column, "Definition", def.baseFolder / (def.baseFolder.filename().string() + ".xml"), fill);
+	}
+
+	// A file's text in a well that scrolls, filling the column's height, or at its full height in a column that
+	// scrolls itself.
+	void AssetDetailView::fileWell(sitka::Ref<sitka::Component> column, const std::string& kind, const std::filesystem::path& path, bool fill) {
+		column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = toUpper(kind + "  -  " + path.filename().string())});
 		sitka::Ref<sitka::Rectangle> well = column.addChild<sitka::Rectangle>({
 			.layout =
 				{.display = sitka::Display::Flex,
@@ -403,7 +456,7 @@ namespace asset_manager {
 		});
 		// Unwrapped, as the file reads, so the well scrolls sideways.
 		well.addChild<sitka::Text>(
-			{.layout = {.alignSelf = sitka::AlignItems::Start}, .style = sitka::styles::text::mono, .text = readFile(xmlPath)}
+			{.layout = {.alignSelf = sitka::AlignItems::Start}, .style = sitka::styles::text::mono, .text = readFile(path)}
 		);
 	}
 

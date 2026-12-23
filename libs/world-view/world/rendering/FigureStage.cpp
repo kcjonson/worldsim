@@ -101,12 +101,8 @@ namespace worldview {
 
 	} // namespace
 
-	const assets::AssetDefinition* shownFigure(const std::string& defName) {
-		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
-		const assets::AssetDefinition* def = registry.getDefinition(defName);
-		if (def != nullptr && def->garment != nullptr) {
-			def = registry.getDefinition(def->garment->fits);
-		}
+	const assets::AssetDefinition* figureDefinition(const std::string& defName) {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		return def != nullptr && def->figure != nullptr ? def : nullptr;
 	}
 
@@ -202,9 +198,6 @@ namespace worldview {
 	assets::FigureLook shownLook(const std::string& defName, const FigurePicks& picks) {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition& def = *registry.getDefinition(defName);
-		if (def.garment != nullptr) {
-			return personLook(def, &picks.body, nullptr);
-		}
 		const assets::OutfitDef* outfit = def.figure->outfit(picks.outfit); // none for a figure with no outfits
 		const ecs::WornLooks	 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, registry) : ecs::WornLooks{};
 		return personLook(def, &picks.body, &worn);
