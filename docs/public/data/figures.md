@@ -29,7 +29,7 @@ A figure is loaded whole or not at all. An element or attribute this page does n
 
 - A figure's own frame: `+x` is its left, `+y` its front, `+z` up. The origin is the point on the ground under its root joint.
 - Bearing, on the head and round a bone: degrees from the front toward the figure's left. Elevation, on the head: degrees above the head's equator.
-- A point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by.
+- In the game a point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by. The Gear tab, and the asset manager unless told otherwise, draw the same figure in the front view: level from eye height, a metre of height a metre up the screen. The attributes named `eyeLevel...` are read for the front view only, where some of what the steep view hides has to be right. None is required.
 
 ### Level of detail
 
@@ -218,6 +218,7 @@ A limb is a mount point and exactly three `<bone>` children. It is made on both 
 | mount | string | - | - | the root joint or the spine's top joint | yes | Where the limb hangs from. A limb on the spine's top joint is an arm. |
 | across | string | - | - | a body length | yes | How far out to each side the limb's joint is. |
 | up | number | metres | 0 | - | no | The joint's height from its mount along the spine; negative is below. |
+| eyeLevelUp | number | metres | the limb's `up` | - | no | Front view only: `up` there. For a limb on the spine's top joint. |
 | bend | enum | - | - | back, forward | yes | Which way the middle joint folds: `back` is a knee, `forward` an elbow. |
 | lowerOutShare | number | - | 0 | - | no | The share of the limb's `out` angle its second bone takes when a clip sets no `lowerOut`. |
 
@@ -230,6 +231,7 @@ A limb is a mount point and exactly three `<bone>` children. It is made on both 
 | to | string | - | - | - | yes | The joint at its far end. |
 | end | enum | - | - | foot, straight | third bone only | How the limb's last bone lies: `foot` turns it forward from the second bone, `straight` carries on along it. The first two bones have none. |
 | along | number | metres | 0 | - | no | On the third bone: moves its end joint this far along the second bone's direction. |
+| eyeLevelOut | number | degrees | 0 | - | no | Front view only: how far the foot turns out, since one pointing at the viewer is a disc. For a bone whose `end` is `foot`. |
 | seam | value | metres | - | a value, as in the body file | yes | The radius round the joint this bone starts at inside which a neighbour of the same colour hides the rim between them. |
 | seamLod | number | pixels per metre | 0 | 0 or more | no | The density the seam is first hidden at. |
 
@@ -507,7 +509,7 @@ The feature shapes are fixed in the game. The file sets colours, how the face is
 
 #### Face
 
-All eight are required.
+All are required but `eyeLevelFringe`.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -515,6 +517,7 @@ All eight are required.
 | lift | number | degrees | - | - | yes | How far features near the front of the face slide up the head while the figure faces the viewer. The view looks down on a head, so without this a face is mostly hidden. It eases to nothing as the figure turns away or lies down. |
 | tip | number | degrees | - | - | yes | How far the head tips back while the figure faces the viewer, easing off the same way. |
 | fringe | number | degrees | - | - | yes | The elevation a hair edge across the forehead is raised to while he faces the viewer, to clear the brows. |
+| eyeLevelFringe | number | degrees | none | - | no | Front view only: the elevation a hair edge across the forehead goes to. A higher edge comes three quarters of the way down to it, so the hair is no sliver along the crown, and a lower one goes all the way up, clear of the brows. Not set, the edge stays where the style has it. A helmet's edge is not moved. |
 | whiteColor | colour | - | - | `#RRGGBB` | yes | Eye whites and glints. |
 | irisColor | colour | - | - | `#RRGGBB` | yes | Irises. |
 | blushColor | colour | - | - | `#RRGGBB` | yes | Cheeks. |
@@ -600,7 +603,7 @@ Each thing a style is drawn from is its own child element with its own `lod`. On
 | `<edgeLine>` | lod | A darker line along the cover's edge. Needs a cover. |
 | `<shine>` | lod | A highlight on the cover. Needs a cover. |
 | `<marks>` | kind (`radial`, `side`, `centre`, `whorl`), lod | Strand lines: `radial` from the edge all round toward the crown, `side` a side parting, `centre` a centre parting over the crown, `whorl` a spiral at the back of the crown. Needs a cover. |
-| `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), lod | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. Masses that touch are drawn as one shape. `blend="true"` (default false) is for a mass that runs into the hair on the skull: no rim is drawn where it lies over the head. |
+| `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), eyeLevelRadii (three numbers), lod, blend | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. `eyeLevelRadii` (default `radii`) are the same in the front view only, where a mass behind the head has to be wider than the head by more than their two outlines to show as hair. Masses that touch are drawn as one shape. `blend="true"` (default false) is for a mass that runs into the hair on the skull: no rim is drawn where it lies over the head. |
 | `<fall>` | length (metres, required), lod; two or more `<key at width depth>` children | Hair down the back: a sheet from the back of the skull to `length` below the head joint (the top of the neck bone), lying on whatever the back wears. A key is its half-width and half-depth in metres at `at`, from 0 at the skull to 1 at its end, in ascending order. One a style at most. |
 
 A helmet hides the cover and every mass above its edge; a fall shows below it.
@@ -614,13 +617,14 @@ Required, once. A new colonist whose style allows a beard has one `chance` of th
 | chance | number | share | - | 0 to 1 | yes | The share of new colonists with a beard, among styles that allow one. |
 | fullShare | number | share | - | 0 to 1 | yes | The share of beards that are full. |
 
-Children: one `<stubble>` and one `<full>`, both required. Each is a band painted across the jaw, and may hold `<mass>` elements as a style does, which hang under the chin and are drawn behind the head. A beard's `<mass>` takes no `blend`.
+Children: one `<stubble>` and one `<full>`, both required. Each is a band painted across the jaw, and may hold `<mass>` elements as a style does, which hang under the chin and are drawn behind the head, and are not drawn in the front view, where the band runs on to the chin. A beard's `<mass>` takes no `blend` and no `eyeLevelRadii`.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | halfWidth | number | degrees | - | above 0, at most 120 | yes | How far round the head from the chin the band reaches, either side. |
 | top | number | degrees | - | - | yes | The elevation of its upper edge at its ends. |
 | dip | number | degrees | 0 | - | no | How far the upper edge dips under the mouth. |
+| eyeLevelDip | number | degrees | 0 | - | no | Front view only: added to `dip`, since an edge at one elevation is a straight line there. |
 | drop | number | degrees | - | above 0 | yes | How far below `top` its lower edge is at the chin. |
 | taper | number | - | 0 | 0 to under 1 | no | Narrows the band toward the chin. |
 | hairShare | number | share | 1 | 0 to 1 | no | The share of the hair's colour in it, the rest the skin: stubble is under 1. |
@@ -680,6 +684,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: '%s' names '%s', which is no body length` | A `length` or `across` that is not one of the twelve. |
 | `%s has three bones` | A limb with more or fewer. |
 | `%s: a limb's third bone has 'end' foot or straight, and its first two none` | `end` missing or misplaced. |
+| `%s: 'eyeLevelUp' is for a limb on the spine's top joint` | It is on a leg, where it would do nothing. |
+| `%s: 'eyeLevelOut' is for a bone whose 'end' is foot` | It is on another bone, where it would do nothing. |
 | `the bone '%s' is named twice` (also joint, limb) | A repeated name. |
 | `<part bone="%s">: the skeleton has no such bone`, `... is written twice`, `the bone '%s' has no <part>` | Parts and bones do not match one to one. |
 | `<part bone="%s"> has at least two keys` | Under two keys. |
@@ -730,7 +736,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: a <marks> 'kind' is radial, side, centre, or whorl (%s)` | An unknown kind of marks. |
 | `%s: a <fall> has two or more <key>s of ascending 'at', the first at 0 and the last at 1`, `%s: a <fall>'s 'length' and its keys' 'width' and 'depth' are above 0` | A fall with too few keys, keys out of order, or no size. |
 | `<Hair> has a <style> whose 'weight' is above 0, or nobody could be rolled one` | Every style's weight is 0. |
-| `%s: a beard's <mass> takes no 'blend'` | `blend` on a mass of a beard. |
+| `%s: a beard's <mass> takes no '%s'` | `blend` or `eyeLevelRadii` on a mass of a beard. |
 | `<Hair> has a <beards>`, `<beards> has a <%s>`, `<beards>: 'chance' and 'fullShare' are shares, 0 to 1` | The beards, or one of the two, missing; or a share out of range. |
 | `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |

@@ -45,8 +45,9 @@ namespace world_sim {
 	struct GearData {
 		GearPerson person;
 
-		// What is worn, by each garment's label, outermost first.
-		std::vector<std::string> worn;
+		// What is worn, by each garment's label, outermost first, but for the pack on the back.
+		std::vector<std::string>   worn;
+		std::optional<std::string> back;
 
 		// Hands. A two-hand item mirrors across both hands in the Inventory; the model collapses that
 		// mirror into bothHands and leftHand, counted once.
@@ -94,6 +95,7 @@ namespace world_sim {
 
 		sitka::Ref<GearFigure> figure;
 
+		sitka::Ref<GearSlotBox> backBox;
 		sitka::Ref<GearSlotBox> bothHandsBox;
 		sitka::Ref<GearSlotBox> leftHandBox;
 		sitka::Ref<GearSlotBox> rightHandBox;

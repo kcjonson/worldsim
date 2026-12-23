@@ -108,7 +108,7 @@ namespace asset_manager {
 		if (now.clip != before.clip) {
 			phase = 0.0F;
 		}
-		if (now.clip != before.clip || now.posture != before.posture) {
+		if (now.clip != before.clip || now.posture != before.posture || now.viewpoint != before.viewpoint) {
 			box.reset();
 		}
 		if (now != before) {
@@ -138,7 +138,7 @@ namespace asset_manager {
 			look = worldview::personLook(*def, &picks.body, &worn);
 		}
 		if (!box.has_value()) {
-			box = worldview::stageBox(*def, picks.clip, picks.posture);
+			box = worldview::stageBox(*def, picks.clip, picks.posture, picks.viewpoint);
 			bones = worldview::skeletonLines(figure.skeleton);
 		}
 		if (steps.empty()) {
@@ -182,7 +182,7 @@ namespace asset_manager {
 	}
 
 	void FigureStageView::drawJoints(const worldview::StagedFigure& shown, const worldview::ItemScreenFrame& frame, bool honest) {
-		const assets::ViewConfig&	  view = assets::GameViewConfig::Get().config();
+		const assets::ViewProjection  view = assets::viewProjection(state.picks->viewpoint, assets::GameViewConfig::Get().config());
 		const std::vector<glm::vec3>& joints = honest ? shown.pose.honest : shown.pose.joints;
 		cedar::Color				  color = worldview::colorOf(honest ? asset_manager::look().colliderColor : asset_manager::look().anchorColor);
 		color.a = opacity();
@@ -262,6 +262,18 @@ namespace asset_manager {
 			.onChange =
 				[this](const std::string& picked) {
 					state.picks->posture = picked;
+					changed();
+				},
+		});
+		pickers.addChild<sitka::SegmentedControl>({
+			.id = "am_figure_view",
+			.layout = kKeepHeight,
+			.options = {"Front", "In game"},
+			.selected = state.picks->viewpoint == assets::Viewpoint::Front ? 0 : 1,
+			.controlSize = sitka::ControlSize::Sm,
+			.onChange =
+				[this](int index) {
+					state.picks->viewpoint = index == 0 ? assets::Viewpoint::Front : assets::Viewpoint::Game;
 					changed();
 				},
 		});
@@ -475,6 +487,7 @@ namespace asset_manager {
 		if (with.has_value()) {
 			name = with->def->label.empty() ? with->def->defName : with->def->label;
 			name += with->use == worldview::StageItem::Use::Carried ? ", packaged" : "";
+			name += state.picks->viewpoint == assets::Viewpoint::Front ? " (drawn in the in-game view only)" : "";
 		} else if (clip.seated || clip.hands != assets::ClipHands::Free) {
 			name = "nothing: no loaded item plays it";
 		}

@@ -1,7 +1,7 @@
 # Skeleton figures: technical design
 
 Created: 2026-12-19
-Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, and his marker stands on his crown. So are stages 2 (a rolled body each), 3 (garments and outfits), 4 (sitting on chairs), 5 (hair styles and beards), 6 (moods as posture), 7 (carrying), and 8 (the asset manager's figure preview, and the colonist himself in the Gear tab). No stage is left (section 8); section 9 has the known defects and section 10 the open questions.
+Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, and his marker stands on his crown. So are stages 2 (a rolled body each), 3 (garments and outfits), 4 (sitting on chairs), 5 (hair styles and beards), 6 (moods as posture), 7 (carrying), and 8 (the asset manager's figure preview, and the colonist himself in the Gear tab, both seen from the front: 5.17). No stage is left (section 8); section 9 has the known defects and section 10 the open questions.
 
 How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
 
@@ -69,8 +69,8 @@ What could not: `buildItemMesh` and everything under it (`visibleFaces`, `partsD
 - **Units.** Lengths in metres, angles in degrees in data and radians in code, colours as hex. No pixels anywhere but detail levels.
 - **Figure frame.** `+x` is the figure's left, `+y` its front, `+z` up. The origin is the point on the ground under the root joint (the hips).
 - **Turn.** Degrees clockwise on screen. At turn 0 the figure faces the viewer, the world's `+y`. A local point `(x, y, z)` is in the world at `(x cos t - y sin t, x sin t + y cos t, z)`. This is the convention a placed item's turn already has, so a figure using an item at the item's turn faces the item's front. From the sim's heading, `turn = Rotation.radians - 90 degrees`.
-- **View rule.** `view(p) = (p.x, p.y - heightRatio * p.z)`. Added in stage 1 as `assets::projectToView(glm::vec3, const ViewConfig&)` in a new `libs/assets/assets/ViewProjection.h`, and the inline sites in `ItemView.cpp` move to it.
-- **View ray.** Depth along the ray is `depth(p) = p.z + heightRatio * p.y`; larger is nearer the viewer. The ray direction used for "is this surface seen" tests is `(0, heightRatio, 1)`.
+- **View rule.** `view(p) = (p.x, groundShare * p.y - heightShare * p.z)`. In the game `groundShare` is 1 and `heightShare` is the view config's `heightRatio`; from the front, level with the ground, they are 0 and 1, so a metre of height is a metre of screen and the ground plan's depth moves nothing. The two are in an `assets::ViewProjection` (`libs/assets/assets/ViewProjection.h`), made by `viewProjection(Viewpoint, const ViewConfig&)` and taken by `projectToView`, `viewRay`, and `viewDepth`. A figure's mesh is built with a `Viewpoint` (`Game` unless it is told `Front`), and "the view" below means the one it was built with. Items and walls are drawn by the game's view only. Numbers in this document are the game's view's unless they say otherwise; what the front view changes is all in 5.17.
+- **View ray.** Depth along the ray is `depth(p) = groundShare * p.z + heightShare * p.y`; larger is nearer the viewer. The ray direction used for "is this surface seen" tests is `(0, heightShare, groundShare)`.
 - **View metres.** A figure's mesh is built in metres after the view rule, relative to its origin. The renderer adds the origin's position and maps to the screen. The turn is baked into the mesh.
 
 ## 4. The data model
@@ -144,9 +144,9 @@ A skeleton is a spine, a head, and limbs. The evaluator knows these three joint 
         bend="back" lowerOutShare="0.4">
     <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
     <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
-    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" eyeLevelOut="25" seam="0.07" seamLod="24"/>
   </limb>
-  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055"
+  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055" eyeLevelUp="-0.085"
         bend="forward" lowerOutShare="0.3">
     <bone name="upperArm" length="upperArm" to="elbow" seam="armTop*2.1+0.03" seamLod="24"/>
     <bone name="forearm" length="forearm" to="wrist" seam="elbow+0.04" seamLod="24"/>
@@ -378,11 +378,11 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   </style>
   <style name="Bob" label="A bob" beard="false">
     <cover edge="bob"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="whorl" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
   </style>
   <style name="Long" label="Long hair">
     <cover edge="long"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="centre" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
     <fall length="0.36" lod="24">
       <key at="0" width="0.118" depth="0.07"/> <key at="0.5" width="0.125" depth="0.05"/> <key at="1" width="0.1" depth="0.032"/>
     </fall>
@@ -396,8 +396,8 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   </style>
 
   <beards chance="0.45" fullShare="0.5">
-    <stubble halfWidth="75" top="-6" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
-    <full halfWidth="75" top="-6" drop="57" taper="0.2" lod="24">
+    <stubble halfWidth="75" top="-6" eyeLevelDip="10" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
+    <full halfWidth="75" top="-6" eyeLevelDip="10" drop="57" taper="0.2" lod="24">
       <mass bearing="0" elevation="-38" reach="1.05" radii="0.06 0.045 0.065" lod="24"/>
     </full>
   </beards>
@@ -423,7 +423,7 @@ The `bob` and `long` edges are not the approved look's: its bob came down the si
 Features are drawn on the head's surface at (bearing, elevation). `featureScale` 1.3 enlarges the eyes and brows about their centres; the numbers below are before it, with `f` for the scale so each rule stays visible.
 
 ```xml
-<Face featureScale="1.3" lift="28" tip="6" fringe="52" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
+<Face featureScale="1.3" lift="28" tip="6" fringe="52" eyeLevelFringe="42" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
   <!-- The level of detail each feature is first drawn at (5.13); one with no row is drawn at every level. -->
   <feature name="iris" lod="24"/>     <feature name="ears" lod="24"/>
   <feature name="eyeWhite" lod="48"/> <feature name="lash" lod="48"/> <feature name="brow" lod="48"/>
@@ -952,7 +952,7 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, viewpoint (3), and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -980,7 +980,7 @@ Honest joints, in the figure frame before turning, from the channel values. With
 - **The lean to a surface.** A worktop does not rise with the body and an arm grows with it by less than a shoulder does, so with the clip's lean alone most bodies' shoulders are further from the hand target than their arms are long: the reach is clamped, the arm is straight along the line from the shoulder to the target, and the hand stops short of it on that line, which is over the top and not on it. So a figure whose arms would be clamped leans from the hips until they are not (`pinnedLean`, `FigurePose.cpp`): the least lean past the clip's at which the shoulder, on its arc about the hips, is within 0.999 of the arm's length of the target, found by halving, and 45 degrees at most. The legs stay where the clip stood them: each leg's swing is given what the lean gained, since a limb swings against the spine. A body that reaches at the clip's lean keeps it. At the Workbench's 0.85 m top with the hands 0.46 m ahead, the bodies of the ranges lean between 10 and 36 degrees where the clip has 5, the tallest the most, and every one's hands are on the top.
 - **Hands holding** (`hands="holding"`): no solve; the clip's arm angles stand, and the item is placed on the arms (4.11).
 
-**The reach rule** makes the figure read at this steep view angle. Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
+**The reach rule** makes the figure read at the game's steep view angle, and is not used from the front (5.17). Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
 
 ```
 drawn[child] = drawn[parent] + ((true[child] - true[parent]).xy * share, (true[child] - true[parent]).z)
@@ -1019,7 +1019,7 @@ Per bone, each piece becomes a layer on that bone's part.
 
 ### 5.6 The head and face as functions of turn
 
-The steep view shows crowns and hides faces. Two cheats bring the face back while the figure faces the viewer, and both ease to nothing as it turns away or lies down.
+The game's steep view shows crowns and hides faces. Two cheats bring the face back while the figure faces the viewer, and both ease to nothing as it turns away or lies down.
 
 - `facing` is the world `y` of the head's front after the turn (1 toward the viewer, -1 away). `upright` is the body up's world `z`, clamped 0 to 1.
 - `strength = smoothstep(-0.3, 0.5, facing) * upright`. `away = (1 - smoothstep(-0.7, 0.1, facing)) * upright`.
@@ -1069,7 +1069,9 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 2. Each part's screen box is the box of its proxies, each grown to `1.1 r + 0.02`. If the boxes do not overlap, the pair is unordered.
 3. Find the pair of proxies, one from each, that come closest on screen, measured as `distance / (ra + rb)`. Over 1.2, unordered.
 4. The one of that pair further along the view ray is nearer, when their depths differ by more than 0.015 m.
-5. Otherwise the parts' keys decide: the mean of the proxies' `z` plus `heightRatio` times the mean of their `y`, when they differ by more than 0.01. Otherwise unordered.
+5. Otherwise the parts' keys decide: the mean depth of their proxies along the view ray, when they differ by more than 0.01. Otherwise unordered.
+
+**The trunk settles a pair.** When the neck (`OrderPart::spine`) or a part of the trunk (the torso, a thigh, a hang, a pack, a fall) is over one part and under another, the second is over the first whatever steps 2 to 5 said of the two, unless an explicit rule names them, or one is a part of an arm and the other of the trunk, whose side the whole arm took. Each pair is judged by its own closest spheres, so beside the hips of a man walking half turned the torso could be over one thigh and under the other while the thighs' own spheres said the reverse, and beside a seated man leaning forward the forearm on his thigh was over the thigh and under its shin. It changes only orders that were loops.
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
@@ -1329,6 +1331,34 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **Not built.** The cloth does not move as he breathes.
 
+### 5.17 The front view
+
+The Gear tab and the asset manager's preview show a figure from the front: level, from eye height, with no perspective. It is the same figure, built by the same code from the same data. A body part, a garment, a head, and its hair are solids in metres round the bones, and none of them is a flat drawing made for one view, so nothing is stretched to be seen from another side. The whole difference is the `ViewProjection` the mesh is built with. Besides the view rule's two numbers (section 3) it holds:
+
+- `steepCheats`, how much of what a figure does only to read from above it does: 1 in the game, 0 from the front. It is a factor of the reach rule (5.3), and of `strength` and `away` (5.6), so of the head's tip, the face's lift, and the hair edge's raise and lowering. The larger head and the larger eyes are the character's looks and not a cheat of the view, and stay.
+- `light`, the direction a shine is placed under: the game's would put it behind the head's upper edge.
+
+What the steep view hides has to be right at eye level. Each of these applies by `1 - steepCheats`, so it is nothing in the game:
+
+| What | From the front | Where |
+|---|---|---|
+| Shoulders | the arms hang from 0.085 below the neck and not 0.055, where their round tops stood level with the chin | `eyeLevelUp` on the arm (4.2) |
+| Feet | turned out 25 degrees: one that points at the viewer is a disc | `eyeLevelOut` on the foot's bone (4.2) |
+| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own. Unset, no edge moves | `eyeLevelFringe` (4.6) |
+| Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
+| A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
+| Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
+| Ears | they reach 1.09 of the head and not 0.97, where only their rims showed | `FigureHead.cpp` |
+| The cover's rows | four times as many: they run along the head's seen edge, and their straight sides cut it short | `FigureMesh.cpp` |
+| The lit tone | it reaches the lit side's edge, or a line of shade draws every joint's outline there | `FigureMesh.cpp` |
+| Hip and shoulder seams | 1.2 times the radius | `FigureMesh.cpp` |
+| Thighs | the trunk is after one that points down by more than 0.8 of its length (`OrderPart::after`), or its round top stands over a jacket's hem from behind | `FigureMesh.cpp` |
+| A coat's skirt | starts above the thighs' round tops and not at the hips, where they stood over it | `FigureGarments.cpp` |
+
+In the order (5.8) no part is over another for being higher, so ties are more common and the spine's rule settles them. A back turned to the viewer by less than 0.02 counts as facing (standing edge on, or lying), so a hair fall and a pack take one side. `FigureHead.test.cpp` holds the front view free of loops at 24 turns: on four builds, in every clip and every posture (a mood's walk, which is played whole, once), with a style that has a fall and one that has none, in an outfit of each kind the order tells apart: nothing added, a hang, and a pack.
+
+An item is drawn by the game's view and by no other (its parts are painted in strips made for it), so the front view shows no chair, bench, or crate. He holds the pose the item gives him, on a seat at the seat's height or with his arms round a crate, alone in the picture.
+
 ## 6. Animals
 
 How animals are drawn is undecided and is not part of this design. The skeleton was chosen for people, who carry, sit, dress, and differ from one another; an animal does none of that, so it may never need one. Until that is decided the red deer keeps its four SVG facings and its two motion files, drawn through the cutout path.
@@ -1432,15 +1462,15 @@ Scenario 01 (craft an axe and a box) gained steps: the packaged Storage Box is s
 
 ### Stage 8: the asset manager's figure preview
 
-Built. `apps/asset-manager/FigurePreview.cpp/.h` is the detail pane of a figure def: clip, posture, outfit, hair style, and beard pickers, a turn slider, a slider for each of the eight numbers `ecs::rollBody` rolls over what the def can roll (a number it rolls one value of is shown with no slider), the detail level, the skeleton as true joints and as drawn joints, and what the mesh is (triangles, vertices, slices, order loops: the shown step's until the clip has played through once, then the most over the clip). `AssetDetailView.cpp` shows it and keeps the picks when another asset is selected and when Reload is clicked; a pick the new data has no name for goes back to the def's own. The figure branch of `AssetThumbnail` is gone.
+Built. `apps/asset-manager/FigurePreview.cpp/.h` is the detail pane of a figure def: clip, posture, outfit, hair style, and beard pickers, a turn slider, a slider for each of the eight numbers `ecs::rollBody` rolls over what the def can roll (a number it rolls one value of is shown with no slider), the detail level, the skeleton as true joints and as drawn joints, which view he is seen in (Front, which it opens on, or In game), and what the mesh is (triangles, vertices, slices, order loops: the shown step's until the clip has played through once, then the most over the clip). `AssetDetailView.cpp` shows it and keeps the picks when another asset is selected and when Reload is clicked; a pick the new data has no name for goes back to the def's own. The figure branch of `AssetThumbnail` is gone.
 
 What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui in it: the options each picker lists, read from the def, so a clip, posture, outfit, or style added in XML is listed with no change of code; the picks and how they settle on a def; and the staging, from picks to a `FigureKey` and what stands by him. It draws by the game's own path: `FigureKey.cpp/.h`, taken out of `FigureDrawing.cpp`, has the key, its steps, the look, and the build.
 
-- **Clips that need something.** `sit` is shown in the first seat by name and `workAtSurface` at the first surface, found by the `<usePose>` that plays the clip, and `carry` and `hold` with the first piece of packaged furniture on its crate, all turning with him. `sleep` is on the ground, about his hips. With no such item in the data the figure is shown alone.
-- **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip or posture fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
+- **Clips that need something.** `sit` is shown in the first seat by name and `workAtSurface` at the first surface, found by the `<usePose>` that plays the clip, and `carry` and `hold` with the first piece of packaged furniture on its crate, all turning with him. `sleep` is on the ground, about his hips. With no such item in the data the figure is shown alone. So he is in the front view, in the pose the item gives him (5.17), and the panel names the item and says it is drawn in the in-game view only.
+- **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there.
+`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the worn garment that has a `<pack>`, which is then not in the Worn list; with none worn it is empty.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 
@@ -1465,6 +1495,8 @@ These are open work, each to be fixed or accepted in the stage named.
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
 | A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
+| Seen from the front, the shade down the right of the trunk narrows in toward the crotch and the thigh's own shade starts outside it, so a lit wedge lies between them | not planned; one tone over the trunk and thighs together is the fix |
+| Seen from the front his hands are mittens with no thumb, and in profile his nose is a round lump that overlaps his eye. Both are the game's parts, too small to tell there | not planned |
 | The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
 | 7 of 432 sit, lie, and carry cases had a part-order loop on the approved look | 4, 7: none carrying as built (5.8) |
 | A carried crate's deck is as wide as its carrier is tall on the screen: from the front it hides him from the waist down, and from behind it shows past him | accepted, or a smaller pallet (open question 9) |

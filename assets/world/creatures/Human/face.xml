@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The human's face (skeleton-figures.md, section 4.6). A feature's lod is the screen density, in pixels a
      metre, it is first drawn at; one with no row is drawn at every density. -->
-<Face featureScale="1.3" lift="28" tip="6" fringe="52" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
+<Face featureScale="1.3" lift="28" tip="6" fringe="52" eyeLevelFringe="42" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
   <feature name="iris" lod="24"/>
   <feature name="ears" lod="24"/>
   <feature name="eyeWhite" lod="48"/>

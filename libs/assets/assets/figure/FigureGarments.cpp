@@ -15,7 +15,8 @@ namespace assets {
 
 	namespace {
 
-		// A hang starts this far above the joint it hangs from, and stands this far at least over what the trunk wears there.
+		// A hang starts this far above the joint it hangs from, and at eye level over the round tops of the limbs in it,
+		// which would show above it; it stands this far at least over what the trunk wears there.
 		constexpr float kHangRise = 0.02F;
 		constexpr float kHangClearance = 0.004F;
 		// How much of the hem's flare the middle ring has.
@@ -100,8 +101,9 @@ namespace assets {
 			hang.color = worn.colors[def.color];
 			hang.limb = limb;
 			hang.coversSecond = def.hem > 1.0F;
-			hang.start = pose.joints[kRootJoint] + pose.up * kHangRise;
 			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
+			hang.start =
+				pose.joints[kRootJoint] + pose.up * (kHangRise + std::max(hips[0].radius, hips[1].radius) * (1.0F - args.steepCheats));
 			const std::array<LimbPoint, 2> knees = {limbAt(kLeftSide, 1.0F), limbAt(kRightSide, 1.0F)};
 			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, def.hem), limbAt(kRightSide, def.hem)};
 			// Over a seated lap a hang past the knees lies along the thighs and falls from the knees, whatever the
