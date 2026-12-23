@@ -6,7 +6,9 @@
 #include "../../PlaceKey.h"
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
+#include "../../StoreOrDrop.h"
 #include "../../World.h"
+#include "../../WorldSource.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
 #include "../../components/Memory.h"
@@ -18,6 +20,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace ecs {
 
@@ -117,13 +120,18 @@ namespace ecs {
 
 		// Yield the colonist couldn't carry off drops as one loose, haulable pile: beside the source, or
 		// for a region's clear just outside its footprint.
-		const auto dropUncarried = [&](uint32_t quantity) {
-			if (quantity == 0 || !m_onDropResource) {
+		const auto dropUncarried = [&](Goods goods) {
+			if (goods.empty()) {
+				return;
+			}
+			if (!m_onDropResource) {
+				LOG_WARNING(Engine, "[Action] No drop callback: %u x %s he can't carry are lost", goods.quantity(), goods.defName().c_str());
+				spend(*world, std::move(goods));
 				return;
 			}
 			const world::WorldPoint at = source.dropAt.value_or(source.sourcePosition);
-			m_onDropResource(source.itemDefName, at, quantity, colonistPosition);
-			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at %s", quantity, source.itemDefName.c_str(), pointText(at).c_str());
+			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at %s", goods.quantity(), source.itemDefName.c_str(), pointText(at).c_str());
+			m_onDropResource(std::move(goods), at, colonistPosition);
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
@@ -148,7 +156,8 @@ namespace ecs {
 				source.leavesMinimum
 					? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
 					: held;
-			const uint32_t removed = sourceInv->removeItem(source.itemDefName, std::min(wanted, takeable));
+			Goods		   goods = sourceInv->removeItem(source.itemDefName, std::min(wanted, takeable));
+			const uint32_t removed = goods.quantity();
 			if (removed == 0) {
 				return false;
 			}
@@ -159,15 +168,15 @@ namespace ecs {
 			// hands and strand the good -- breaking the Wood storage-container-to-storage-container case.
 			if (ecs::itemIsTwoHand(harvestRegistry, source.itemDefName)) {
 				stowHeldToolsForArmful(inventory, colonistPosition);
-				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, removed);
+				goods = ecs::addArmful(inventory, harvestRegistry, std::move(goods));
 			} else {
-				added = inventory.addItem(source.itemDefName, removed);
+				goods = inventory.addItem(std::move(goods));
 			}
-			if (added < removed) {
-				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
-				// weight cap): put the remainder back in the source storage container so nothing is lost.
-				sourceInv->addItem(source.itemDefName, removed - added);
-			}
+			added = removed - goods.quantity();
+			// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/weight cap): the
+			// remainder goes back in the source storage container. A tool he stowed there just now may have taken
+			// the slot it came from; then it is put away nearby or dropped.
+			ecs::storeOrDrop(*world, sourceInv->addItem(std::move(goods)), colonistPosition, m_onDropResource);
 			storageChanged(*world);
 			LOG_INFO(
 				Engine,
@@ -201,16 +210,18 @@ namespace ecs {
 			// Carry capacity still clamps. A harvest (the pool/single-shot branches below) instead
 			// takes all it can carry, because a far harvest spot shouldn't strand cut resources.
 			const uint32_t requested = std::min(source.quantity, pile.stack->quantity);
-			if (ecs::itemIsTwoHand(harvestRegistry, source.itemDefName)) {
+			const bool	   twoHandPile = ecs::itemIsTwoHand(harvestRegistry, source.itemDefName);
+			if (twoHandPile) {
 				// A two-hand armful needs both hands; stow any held one-hand tool (belt -> pack -> drop)
 				// so an axe in hand doesn't block the lift.
 				stowHeldToolsForArmful(inventory, colonistPosition);
-				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, requested);
-			} else {
-				added = inventory.addItem(source.itemDefName, std::min(requested, room));
 			}
-
-			pile.stack->quantity -= added; // mutate the live component so the pile tracks what is left
+			// Off the live component, so the pile tracks what is left, and back on it what he can't hold.
+			Goods		   goods = liftFromPile(*pile.stack, source.itemDefName, twoHandPile ? requested : std::min(requested, room));
+			const uint32_t lifted = goods.quantity();
+			goods = twoHandPile ? ecs::addArmful(inventory, harvestRegistry, std::move(goods)) : inventory.addItem(std::move(goods));
+			added = lifted - goods.quantity();
+			layOnPile(*pile.stack, std::move(goods));
 			took = added > 0;
 
 			if (pile.stack->quantity == 0) {
@@ -255,8 +266,10 @@ namespace ecs {
 			} else if (request > 0) {
 				const ResourceDraw draw =
 					m_onDecrementResource(source.sourceDefName, sourceAt, request);
-				added = inventory.addItem(source.itemDefName, std::min(draw.removed, packRoom));
-				dropUncarried(draw.removed - added);
+				Goods drawn = makeGoods(*world, source.itemDefName, draw.removed);
+				drawn.join(inventory.addItem(drawn.split(packRoom)));
+				added = draw.removed - drawn.quantity();
+				dropUncarried(std::move(drawn));
 				took = draw.removed > 0 || clears;
 				LOG_INFO(
 					Engine,
@@ -301,8 +314,9 @@ namespace ecs {
 					// crafted/holds a one-hand axe, it sits in a hand and would block the lift; stow it
 					// (belt -> pack -> drop) first so the wood goes into the hands rather than dropping.
 					stowHeldToolsForArmful(inventory, colonistPosition);
-					added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, source.quantity);
-					dropUncarried(source.quantity - added);
+					Goods felled = ecs::addArmful(inventory, harvestRegistry, makeGoods(*world, source.itemDefName, source.quantity));
+					added = source.quantity - felled.quantity();
+					dropUncarried(std::move(felled));
 					took = true;
 				}
 			} else {
@@ -328,10 +342,11 @@ namespace ecs {
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
 				const bool cut = source.sourceDefName != source.itemDefName;
 				if ((take > 0 || clears) && takeSource(leaves) == SourceState::Ready) {
-					added = inventory.addItem(source.itemDefName, take);
-					if (cut || clears) {
-						dropUncarried(source.quantity - added);
-					}
+					const uint32_t yield = cut || clears ? source.quantity : take;
+					Goods		   goods = makeGoods(*world, source.itemDefName, yield);
+					goods.join(inventory.addItem(goods.split(take)));
+					added = yield - goods.quantity();
+					dropUncarried(std::move(goods));
 					took = true;
 				}
 			}

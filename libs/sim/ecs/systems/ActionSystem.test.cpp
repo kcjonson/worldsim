@@ -54,6 +54,8 @@
 #include <variant>
 #include <vector>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
@@ -603,7 +605,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	setNeedValue(colonist, "hunger", 20.0F);
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 4);
+	addItem(*inventory, "Berry", 4);
 
 	world->update(0.1F);
 
@@ -634,11 +636,11 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	setNeedValue(colonist, "hunger", 20.0F);
 	setNeedValue(colonist, "digestion", 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 1);
+	addItem(*inventory, "Berry", 1);
 
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
-	inventory->removeItem("Berry", 1);
+	removeItem(*inventory, "Berry", 1);
 	world->update(25.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
@@ -656,7 +658,7 @@ TEST_F(ActionSystemTest, AMealLeavesTheBerriesAnEpisodeSetAside) {
 	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
 	setNeedValue(colonist, "hunger", 20.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 3);
+	addItem(*inventory, "Berry", 3);
 	LowMoodEpisode episode;
 	episode.setsDownTaken = true;
 	episode.takenItem = assets::AssetRegistry::Get().getDefNameId("Berry");
@@ -1145,7 +1147,7 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 	const EntityID sourceContainer = world->createEntity();
 	ecs::setPosition(*world, sourceContainer, kLanding + srcPos);
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
-	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
+	addItem(*world->getComponent<Inventory>(sourceContainer), item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
@@ -1241,7 +1243,7 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	const EntityID sourceContainer = world->createEntity();
 	ecs::setPosition(*world, sourceContainer, kLanding + srcPos);
 	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
-	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
+	addItem(*world->getComponent<Inventory>(sourceContainer), item, 8);
 
 	// Destination storage container (higher priority), empty.
 	const EntityID destinationContainer = world->createEntity();
@@ -1362,7 +1364,7 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 
 	// Colonist carries 3 PlantFiber (over-cut a Reed), standing at the station, delivering.
 	auto colonist = createColonist(stationPos);
-	world->getComponent<Inventory>(colonist)->addItem("PlantFiber", 3);
+	addItem(*world->getComponent<Inventory>(colonist), "PlantFiber", 3);
 	ASSERT_EQ(
 		startShippedWork(
 			*world, shippedChains, colonist, "carry_in",
@@ -2116,13 +2118,13 @@ class FellingTest : public ::testing::Test {
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
-		action.setDropResourceCallback(
+		action.setDropResourceCallback(countedDrops(
 			[this](const std::string& defName, world::WorldPoint /*at*/, uint32_t quantity, world::WorldPoint) {
 				++dropCalls;
 				lastDropDef = defName;
 				lastDropQty = quantity;
 			}
-		);
+		));
 		action.setTakeSourceCallback(
 			[this](const std::string& defName, world::WorldPoint /*at*/, ActionSystem::SourceTake take, float /*seconds*/) {
 				if (take == ActionSystem::SourceTake::Remove) {
@@ -2346,7 +2348,7 @@ TEST_F(FellingTest, FreedArmfulGoesIntoStorageContainerWithinReach) {
 TEST_F(FellingTest, FullOrNonAcceptingStorageContainerInReachStillDrops) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
 	EntityID full = createStorageContainer({1.5F, 1.0F}, 1);
-	world->getComponent<Inventory>(full)->addItem("Wood", 40);
+	addItem(*world->getComponent<Inventory>(full), "Wood", 40);
 	EntityID picky = createStorageContainer({1.0F, 1.5F}, 4);
 	*world->getComponent<StorageConfiguration>(picky) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Food});
 	pickUpPackagedHoldingWood(colonist);
@@ -2458,7 +2460,7 @@ TEST_F(FellingTest, StorageContainerOutOfReachIsIgnored) {
 TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
 	EntityID container = createStorageContainer({1.5F, 1.0F}, 1);
-	world->getComponent<Inventory>(container)->addItem("Wood", 30);
+	addItem(*world->getComponent<Inventory>(container), "Wood", 30);
 	EntityID packagedContainer = createStorageContainer({1.0F, 1.0F}, 4);
 	world->addComponent<Packaged>(packagedContainer, Packaged{});
 	pickUpPackagedHoldingWood(colonist);
@@ -2597,7 +2599,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	auto&		   registry = assets::AssetRegistry::Get();
 	const auto fillPack = [](Inventory& inventory) {
 		for (uint32_t slot = 0; slot < inventory.maxCapacity; ++slot) {
-			ASSERT_EQ(inventory.addItem("PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
+			ASSERT_EQ(addItem(inventory, "PackFiller" + std::to_string(slot), 1), 1U); // unregistered: 1 kg each
 		}
 		ASSERT_EQ(inventory.getSlotCount(), inventory.maxCapacity);
 		ASSERT_EQ(inventory.addableCount("Wood"), 0U) << "precondition: no pack slot takes Wood";
@@ -2609,7 +2611,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	const EntityID	container = world->createEntity();
 	ecs::setPosition(*world, container, kLanding + containerPos);
 	world->addComponent<Inventory>(container, Inventory::createForStorage());
-	world->getComponent<Inventory>(container)->addItem("Wood", 30);
+	addItem(*world->getComponent<Inventory>(container), "Wood", 30);
 
 	const EntityID puller = createColonist(containerPos);
 	auto*		   pullerInventory = world->getComponent<Inventory>(puller);
@@ -2873,7 +2875,7 @@ TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBoth
 	auto storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 1;
-	storageInv.addItem("Wood", 32);
+	addItem(storageInv, "Wood", 32);
 	world->addComponent<Inventory>(storage, storageInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -2909,7 +2911,7 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	auto	  storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 1;
-	storageInv.addItem("Wood", 40);
+	addItem(storageInv, "Wood", 40);
 	world->addComponent<Inventory>(storage, storageInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -3049,7 +3051,7 @@ TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	auto	  storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 5;
-	storageInv.addItem("Wood", 200); // 5 slots x 40 = exactly full, no headroom
+	addItem(storageInv, "Wood", 200); // 5 slots x 40 = exactly full, no headroom
 	ASSERT_FALSE(storageInv.hasSpace());
 	world->addComponent<Inventory>(storage, storageInv);
 
@@ -3087,7 +3089,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 	queue.addJob("Recipe_Plank", 2);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	std::vector<ActionEvent> heard;
@@ -3146,7 +3148,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 3);
+	addItem(stationInv, "Wood", 3);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto colonist = createColonist({0.0F, 0.0F});
@@ -3156,11 +3158,11 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->isActive()) << "a craft with nothing to make ends";
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->decideAtInterval) << "with no refusal: he decides again at once";
 
-	world->getComponent<Inventory>(station)->addItem("Wood", 1);
+	addItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
-	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
+	removeItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	world->update(1.0F);
 
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 3U) << "nothing spent";
@@ -3185,7 +3187,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	queue.addJob("Recipe_Plank", 1);
 	world->addComponent<WorkQueue>(station, queue);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 4);
+	addItem(stationInv, "Wood", 4);
 	world->addComponent<Inventory>(station, stationInv);
 
 	std::vector<ActionEvent> heard;
@@ -3196,7 +3198,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
 
-	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
+	removeItem(*world->getComponent<Inventory>(station), "Wood", 1);
 	world->update(1.0F);
 
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 3U) << "nothing spent";
@@ -3248,7 +3250,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	ecs::setPosition(*world, station, kLanding + stationPos);
 	world->addComponent<WorkQueue>(station).addJob("StorageBox", 1);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto  colonist = createColonist(stationPos);
@@ -3311,7 +3313,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	ecs::setPosition(*world, station, fromLanding(0.0F, 0.0F));
 	world->addComponent<WorkQueue>(station).addJob("Recipe_AxePrimitive", 1);
 	auto stationInv = Inventory::createForStorage();
-	stationInv.addItem("Wood", 10);
+	addItem(stationInv, "Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
 
 	auto  colonist = createColonist({0.0F, 0.0F});
@@ -3380,7 +3382,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 	/// to start its eat.
 	EntityID createHungryEater(float hungerValue) {
 		auto colonist = createColonist();
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 3);
 		auto* needs = world->getComponent<NeedsComponent>(colonist);
 		needs->get("hunger").value = hungerValue;
 		ChainTarget here;
@@ -3794,10 +3796,10 @@ class ClearHarvestTest : public ::testing::Test {
 				return was;
 			}
 		);
-		action.setDropResourceCallback([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t qty, world::WorldPoint) {
+		action.setDropResourceCallback(countedDrops([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t qty, world::WorldPoint) {
 			++dropCalls;
 			droppedQuantity += qty;
-		});
+		}));
 	}
 
 	void TearDown() override {
@@ -3994,7 +3996,7 @@ TEST_F(ClearHarvestTest, ClearHarvestOfRegrowingBushRemovesItOnce) {
 TEST_F(ClearHarvestTest, ClearWithFullPackRemovesBushAndDropsTheYield) {
 	auto  colonist = createClearingColonist();
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("TestBerry", ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"));
+	addItem(*inventory, "TestBerry", ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"));
 	ASSERT_EQ(ecs::cargoUnitsThatFit(*inventory, assets::AssetRegistry::Get(), "TestBerry"), 0U) << "precondition: pack full";
 	harvest();
 
