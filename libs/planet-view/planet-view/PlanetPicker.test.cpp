@@ -116,6 +116,22 @@ TEST(OrbitCamera, DistanceClamped) {
     EXPECT_LE(cam.distance, 8.0F);
 }
 
+// The disc's edge along the view's shorter side: a ray just inside `fill` of it meets the globe, one just past misses.
+TEST(OrbitCamera, DistanceToFillFitsTheDiscToTheShorterSide) {
+    constexpr float kFill = 0.9F;
+    for (const float aspect : {16.0F / 9.0F, 1.0F, 0.6F}) {
+        OrbitCamera cam;
+        cam.setDistance(OrbitCamera::distanceToFill(kFill, aspect));
+        const bool wide = aspect >= 1.0F;
+        for (const float side : {-1.0F, 1.0F}) {
+            const float inside = side * (kFill - 0.01F);
+            const float outside = side * (kFill + 0.01F);
+            EXPECT_TRUE(planetview::pick(cam, aspect, wide ? 0.0F : inside, wide ? inside : 0.0F).has_value()) << aspect;
+            EXPECT_FALSE(planetview::pick(cam, aspect, wide ? 0.0F : outside, wide ? outside : 0.0F).has_value()) << aspect;
+        }
+    }
+}
+
 TEST(OrbitCamera, AutoRotateAfterIdle) {
     OrbitCamera cam;
     cam.yaw = 0.0F;

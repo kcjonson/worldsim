@@ -34,6 +34,7 @@
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
+#include "../ColonyStock.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
 #include "../PlacedItemSystem.h"
@@ -990,12 +991,12 @@ namespace ecs {
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (served != nullptr) {
-			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
+			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result = chainWiring.evaluator->evaluate(
 			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), actor.task.chain.entryKind == ChainEntryKind::Work)
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), goal.rootGoalId)
 		);
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
@@ -1050,11 +1051,11 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
-		// storage container holds above the minimum its own rules keep.
+		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
-		const std::optional<uint32_t> live = takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work);
-		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
+		const std::optional<uint32_t> live =
+			takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(actor.task.chain.goal.rootGoalId));
+		// Work's source storage container with nothing he may take is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
 			return true;
@@ -1253,15 +1254,14 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, bool work) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsStorageContainers) {
-				query.storageContainers = work ? ai->storageContainersAboveMinimum(query.storageContainersStamp)
-											   : ai->storageContainers(query.storageContainersStamp);
+				query.storageContainers = ai->storageContainersFor(rootGoalId, query.storageContainersStamp);
 			}
 		}
 		query.world = world;

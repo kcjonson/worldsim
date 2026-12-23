@@ -103,8 +103,9 @@ namespace ecs {
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
 	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's count, or what the
-	/// storage container holds, less for work the minimum its own rules keep. None when the world has no such source.
+	/// storage container holds, less the minimum its own rules set when the taker keeps it (`keepsMinimum`, ecs::leavesMinimum).
+	/// None when the world has no such source.
 	[[nodiscard]] std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work);
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum);
 
 } // namespace ecs

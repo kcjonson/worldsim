@@ -30,7 +30,7 @@ A fresh launch, time stopped. Everyone's needs kept up. Keep Bob and Cid near th
 2. While she chops, forbid Ann `hauling`, `crafting`, and `construction`; Bob `food`, `gathering`, `crafting`, `construction`, and `supply`; Cid `food`, `gathering`, `construction`, and `hauling`, then set his `supply_workbenches` on. Ann chops on without starting again.
 3. The tree falls and all its Wood lies at the stump. Ann goes to the next tree with nothing in her hands; Bob carries the Wood to the box.
 4. Ann stops when the box and the ground together hold 60, no more than one tree over. The box fills; she never holds Wood.
-5. Set the minimum to 30 and queue 10 Chairs. Cid takes the Wood from the box beside him, two at a time, and makes them all. Ann fells nothing for the bench.
-6. Set the minimum back to 60 and mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
+5. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree. Ann goes back to cutting only once the box is short, and stops as in step 4.
+6. Mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
 7. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation clear of trees: he carries its Wood from the box in one trip and builds it.
 8. Set Ann's `hauling` on, the box's maximum to 400, and mark three trees. She sets an armful down before each next tree and fells it empty-handed. After the last she carries Wood to the box.

@@ -268,11 +268,13 @@ struct ChainOffer {
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
-/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's priority
-/// for the item, its builder spots, and its foundation's outline in `topology` (none when that is null or holds no
+/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's rank for the
+/// item, above every level while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
+/// `topology` (none when that is null or holds no
 /// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
-	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+	bool refills
 );
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
@@ -567,10 +569,10 @@ public:
 	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
 
-	/// storageContainers as work reads them: each storage container's quantity of an item above the minimum its own rules
-	/// keep of it, so work never moves goods out of a storage container below that minimum; one holding no more than its
-	/// minimum is no source. The stamp moves whenever what it lists does.
-	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersAboveMinimum(uint64_t& stamp);
+	/// storageContainers as a chain serving the root goal `rootGoalId` (0 for none) reads them: for one that leaves a storage
+	/// container its minimum (ecs::leavesMinimum), each one's quantity above it, those with nothing above it left out. The
+	/// stamp moves whenever what it lists does, and the two lists never share one.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -1059,11 +1061,8 @@ private:
 	/// their way to no goal, so no goal's need falls as they are cut: a cut for a goal is offered against this instead.
 	struct CutShortfall {
 		uint32_t item = 0;
-		/// Units in storage near him that work may take, nobody has claimed, and someone can fetch (someoneCanFetch), by the
-		/// level of the storage container for the item (StoragePriority).
-		std::array<uint32_t, static_cast<std::size_t>(StoragePriority::Critical) + 1> stored{};
 		/// What the build sites and crafting stations near him want that nobody is bringing and storage doesn't hold, and
-		/// what the storage containers want toward their minimums that no lower-priority one could give.
+		/// what the storage containers want toward their minimums that no other has to spare.
 		uint32_t supplying = 0;
 		uint32_t stocking = 0;
 		/// Units lying loose that the colony knows of, nobody has claimed, and someone can fetch, and the armful he holds, set
@@ -1079,11 +1078,14 @@ private:
 	/// How much of `item` is still to be cut for `root`. For one who `leaves` his goods, what no goods lying about, stored,
 	/// or being cut to be left would meet; for one who carries his in, everything unless cuts under way to be left meet it.
 	[[nodiscard]] uint32_t stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves);
-	/// Fill CutShortfall::stored.
-	void countStored(const ChainDecision& decision, CutShortfall& shortfall);
-	/// What `root`, a storage container, wants of the shortfall's item toward its minimum that nobody is bringing and no
-	/// lower-priority storage container could give.
-	[[nodiscard]] uint32_t stockingShort(const ChainDecision& decision, const GoalTask& root, const CutShortfall& shortfall);
+	/// Units of an item in storage: `all` of them, which a craft or a site may take, and those to `spare` above the
+	/// storage containers' own minimums, which another storage container may (ecs::leavesMinimum).
+	struct StoredUnits {
+		uint32_t all = 0;
+		uint32_t spare = 0;
+	};
+	/// The units of `item` in storage near him that nobody has claimed and someone can fetch (someoneCanFetch).
+	[[nodiscard]] StoredUnits countStored(const ChainDecision& decision, uint32_t item);
 
 	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
 	/// with no mesh, when nothing is known to be out of reach.
@@ -1100,6 +1102,12 @@ private:
 	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
 	/// for `goal`, or with `goal` null, for any mark of the work's kind that the player's priority adds `priority` to.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
+
+	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
+	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
+	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
+	/// loose, cut, or in his hands go to either.
+	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1286,6 +1294,8 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
+	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
+	std::vector<uint64_t> storageRoots;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
@@ -1350,8 +1360,8 @@ private:
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
-	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
-	/// above it left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	/// knownStorageContainers with each one's quantity above the minimum its own rules set for the item, those with none
+	/// above it left out (storageContainersFor); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;
@@ -1391,6 +1401,8 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
+	/// Goals higherStorageTakes has read since construction. Tests read it to show it reads storage containers' alone.
+	uint64_t higherStorageReads = 0;
 #endif
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:

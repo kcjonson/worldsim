@@ -618,9 +618,9 @@ private:
 	/// storage container is within reach, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor, bool toGround);
 
-	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
-	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, bool work);
+	/// The world a runner's query reads for a chain serving `rootGoalId` (0 for none), the colony's storage containers listed
+	/// only when `readsStorageContainers`.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId);
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 

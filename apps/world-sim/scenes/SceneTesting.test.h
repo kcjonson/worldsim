@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <limits>
@@ -90,7 +91,10 @@ namespace world_sim::testing {
 			assets::AssetRegistry::Get().clear();
 		}
 
-		void SetUp() override {
+		void SetUp() override { createApp({}); }
+
+		// The app on the reference window, its settings in `settingsFile`, an absolute path; an empty one is no file.
+		void createApp(const std::filesystem::path& settingsFile) {
 			const WindowSize reference = windowSizes()[1];
 			auto			 headless = std::make_unique<app::HeadlessPlatform>(reference.width, reference.height);
 			headless->setMinimumSize(theme::kMinWindowWidth, theme::kMinWindowHeight);
@@ -101,7 +105,8 @@ namespace world_sim::testing {
 				 .baseShader = base_shader::source(),
 				 .fontAtlases = theme::kFontAtlases,
 				 .defaultFont = theme::fontDefault,
-				 .resourceRoots = {test_support::repoRoot()}},
+				 .resourceRoots = {test_support::repoRoot()},
+				 .settingsFile = settingsFile},
 				std::move(headless)
 			);
 			ASSERT_NE(app, nullptr);

@@ -66,8 +66,8 @@
 #include <bit>
 #include <cassert>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
-#include <numeric>
 #include <span>
 #include <tuple>
 
@@ -507,7 +507,8 @@ namespace ecs {
 	}
 
 	queries::QueryGoal queryGoalOf(
-		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+		bool refills
 	) {
 		const bool	alive = world.isAlive(goal.destinationEntity);
 		const auto* structure = alive && !goal.builderSpots.empty() ? world.getComponent<Structure>(goal.destinationEntity) : nullptr;
@@ -527,7 +528,7 @@ namespace ecs {
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
 		const auto* itemDef = registry.getDefinitionById(item);
 		if (config != nullptr) {
-			query.destinationPriority = itemDef != nullptr ? static_cast<uint8_t>(config->getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0};
+			query.destinationRank = itemDef != nullptr ? destinationRank(config->getPriorityFor(itemDef->defName, itemDef->category), refills) : uint8_t{0};
 		}
 		return query;
 	}
@@ -611,12 +612,14 @@ namespace ecs {
 		return knownStorageContainers;
 	}
 
-	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersAboveMinimum(uint64_t& stamp) {
-		uint64_t								  knownStamp = 0;
-		const std::span<const queries::KnownStorageContainer> known = storageContainers(knownStamp);
+	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersFor(uint64_t rootGoalId, uint64_t& stamp) {
+		const std::span<const queries::KnownStorageContainer> known = storageContainers(stamp);
+		if (!leavesMinimum(rootGoalId)) {
+			return known;
+		}
 		if (!storageAboveMinimumBuilt) {
 			storageAboveMinimum.clear();
-			uint64_t   mixed = knownStamp;
+			uint64_t   mixed = stamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
 			for (const queries::KnownStorageContainer& container : known) {
 				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
@@ -1465,6 +1468,12 @@ namespace ecs {
 		}
 		std::ranges::sort(nearGoals);
 		nearGoals.erase(std::ranges::unique(nearGoals).begin(), nearGoals.end());
+		storageRoots.clear();
+		std::ranges::copy_if(nearGoals, std::back_inserter(storageRoots), [&](uint64_t goalId) {
+			const GoalTask* goal = goals.getGoal(goalId);
+			return goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem && !goal->parentGoalId.has_value() &&
+				   goal->status != GoalStatus::NowhereToStand;
+		});
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const assets::WorkEntry& work = library->work[workIndex];
 			const WorkChains&		 resolved = workChains[workIndex];
@@ -1617,32 +1626,23 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::countStored(const ChainDecision& decision, CutShortfall& shortfall) {
+	AIDecisionSystem::StoredUnits AIDecisionSystem::countStored(const ChainDecision& decision, uint32_t item) {
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		StoredUnits			 stored;
 		uint64_t			 stamp = 0;
-		for (const queries::KnownStorageContainer& container : storageContainersAboveMinimum(stamp)) {
-			if (container.item != shortfall.item || container.packaged || container.nowhereToStand ||
+		for (const queries::KnownStorageContainer& container : storageContainers(stamp)) {
+			if (container.item != item || container.packaged || container.nowhereToStand ||
 				metersApart(decision.position, container.position) > kWorkDistanceLimitMeters) {
 				continue;
 			}
-			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), shortfall.item, self);
+			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), item, self);
 			if (container.quantity > claimed && someoneCanFetch(decision, container.key, container.position, true)) {
-				shortfall.stored[container.priority] += container.quantity - claimed;
+				const uint32_t unclaimed = container.quantity - claimed;
+				stored.all += unclaimed;
+				stored.spare += unitsAboveMinimum(*world, m_registry, container.storageContainer, item, unclaimed);
 			}
 		}
-	}
-
-	uint32_t AIDecisionSystem::stockingShort(const ChainDecision& decision, const GoalTask& root, const CutShortfall& shortfall) {
-		const uint32_t wanted = rootAvailable(
-			m_needs.get(*world, root.id, shortfall.item, NeedBasis::Harvest),
-			m_claims,
-			root.id,
-			shortfall.item,
-			ClaimExclusion::of(decision.currentTask)
-		);
-		const auto	   level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, shortfall.item);
-		const auto	   lower = std::span(shortfall.stored).first(level.has_value() ? static_cast<std::size_t>(*level) : 0U);
-		return wanted - std::min(wanted, std::accumulate(lower.begin(), lower.end(), 0U));
+		return stored;
 	}
 
 	uint32_t AIDecisionSystem::comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const {
@@ -1669,9 +1669,7 @@ namespace ecs {
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		shortfall.coming = comingFromCutsLeft(decision, item);
 		listFetchers(decision, item);
-		countStored(decision, shortfall);
-		// Goods a colonist is taking to storage are as good as stored there: a hauler lifting a pile makes nobody short.
-		uint32_t stored = std::accumulate(shortfall.stored.begin(), shortfall.stored.end(), 0U);
+		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
 			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !workRootOf(*root).has_value() ||
@@ -1682,16 +1680,22 @@ namespace ecs {
 				shortfall.supplying += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self);
 				continue;
 			}
-			shortfall.stocking += stockingShort(decision, *root, shortfall);
+			shortfall.stocking += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Harvest), m_claims, goalId, item, self);
+			// Goods a colonist is taking to storage are as good as stored there: a hauler lifting a pile makes nobody short.
 			const auto*	   store = world->isAlive(root->destinationEntity) ? world->getComponent<Inventory>(root->destinationEntity) : nullptr;
 			const uint32_t arriving = store != nullptr ? m_claims.inFlight(goalId, item, self) : 0U;
 			if (arriving > 0) {
 				const uint32_t held = store->getQuantity(m_registry.getDefName(item));
-				stored += unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held + arriving) -
-						  unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held);
+				stored.all += arriving;
+				stored.spare += unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held + arriving) -
+								unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held);
 			}
 		}
-		shortfall.supplying -= std::min(shortfall.supplying, stored);
+		// Crafts and sites have what is stored first, and may take the last unit. A storage container short of its minimum may
+		// draw on any other, whatever their levels, for what that one has to spare.
+		stored.spare -= std::min(stored.spare, shortfall.supplying);
+		shortfall.stocking -= std::min(shortfall.stocking, stored.spare);
+		shortfall.supplying -= std::min(shortfall.supplying, stored.all);
 		if (holdsArmful(decision.inventory) && m_registry.getDefNameId(decision.inventory.leftHand->defName) == item) {
 			shortfall.lying = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
 		}
@@ -1731,7 +1735,7 @@ namespace ecs {
 			return shortfall.supplying - std::min(shortfall.supplying, there);
 		}
 		const uint32_t left = there - std::min(there, shortfall.supplying);
-		return std::min(shortfall.stocking - std::min(shortfall.stocking, left), stockingShort(decision, root, shortfall));
+		return shortfall.stocking - std::min(shortfall.stocking, left);
 	}
 
 	void AIDecisionSystem::offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, DecisionTrace& trace) {
@@ -2056,6 +2060,19 @@ namespace ecs {
 		});
 	}
 
+	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self) {
+		const auto level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
+		return std::ranges::any_of(storageRoots, [&](uint64_t goalId) {
+#ifdef DEVELOPMENT_BUILD
+			++higherStorageReads;
+#endif
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
+			return goal != nullptr && (!stored || std::ranges::find(goal->acceptedDefNameIds, item) != goal->acceptedDefNameIds.end()) &&
+				   m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item) > level &&
+				   rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0;
+		});
+	}
+
 	void AIDecisionSystem::offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, DecisionTrace& trace
 	) {
@@ -2142,10 +2159,33 @@ namespace ecs {
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
+		// A storage container short of its minimum ranks above every one that is not (destinationRank). Work begun for that keeps
+		// its rank, and its size, though others fill the storage container meanwhile, so nobody turns back halfway.
+		uint32_t			 refill = 0;
+		uint32_t			 mostCarriedIn = std::numeric_limits<uint32_t>::max();
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool			 refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
+		if (toContainer) {
+			const uint32_t left = refillLeft(*world, m_registry, m_claims, self, root, item);
+			const bool	   atIt = refilling && (work.sourceCarried || running.work == offer.work);
+			offer.goal.refills = atIt || left > 0;
+			refill = std::max(netOfOwnCargo(left, cargo), atIt && !running.goodsTaken ? running.goal.quantity : 0U);
+			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
+			// are put down here all the same.
+			if (offer.goal.refills && !(work.sourceCarried && atIt) && higherStorageTakes(root, item, resolved.withdraws, self)) {
+				if (work.sourceCarried) {
+					mostCarriedIn = left;
+				} else if (refill == 0) {
+					return;
+				} else {
+					offer.goal.quantity = std::min(offer.goal.quantity, refill);
+				}
+			}
+		}
 		// A carry-in delivers the `carried` amount: his goods toward the root, no more than it still wants, and no more than a
 		// storage container has room for.
 		if (work.sourceCarried) {
-			const uint32_t carried = carriedAmount(cargo, rootLeft, toContainer, containerRoom);
+			const uint32_t carried = std::min(carriedAmount(cargo, rootLeft, toContainer, containerRoom), mostCarriedIn);
 			if (carried == 0) {
 				return;
 			}
@@ -2184,12 +2224,13 @@ namespace ecs {
 		if (weighsSources) {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
-			uint32_t need = offer.goal.quantity;
-			if (minimumLeft > 0) {
-				// Others' promises lower the shortfall. The trip he is on stays priced for what it promised, and a pile beside it
+			uint32_t	   need = offer.goal.quantity;
+			const uint32_t promised = minimumLeft > 0 || refilling ? promisedBeyondCargo(decision.currentTask, root.id, item) : 0U;
+			if (minimumLeft > 0 || promised > 0) {
+				// Others' promises lower the shortfall, to nothing at times. The trip he is on stays priced for what it promised, and a pile beside it
 				// for as much, or two colonists would go on repricing each other's trips and turning back. Any other cut brings no
 				// more than the shortfall, whatever his pile was to give.
-				const uint32_t pricedFor = std::max(minimumLeft, promisedBeyondCargo(decision.currentTask, root.id, item));
+				const uint32_t pricedFor = std::max(minimumLeft, promised);
 				const bool	   onACut = decision.currentTask.chain.goal.expectedYield > 0;
 				need = cuts && onACut ? pricedFor : std::min(need, pricedFor);
 			}
@@ -2320,6 +2361,18 @@ namespace ecs {
 			chainOffers.pop_back();
 			return;
 		}
+		// Out of a storage container of a higher level comes the shortage alone, full as that one may be: what lies past a
+		// minimum belongs with the higher of the two.
+		if (chainOffers.back().goal.refills && resolved.withdraws && chainOffers.back().source.kind() == ChainTarget::Kind::StorageContainer &&
+			m_storageContainerRooms.priority(*world, m_registry, chainOffers.back().source.entity(), item) >
+				m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item)) {
+			if (refill == 0) {
+				trace.options.pop_back();
+				chainOffers.pop_back();
+				return;
+			}
+			chainOffers.back().goal.quantity = std::min(chainOffers.back().goal.quantity, refill);
+		}
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
 		}
@@ -2327,7 +2380,7 @@ namespace ecs {
 			noRoom(trace.options.back(), texts.noRoom);
 			return;
 		}
-		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
+		// Stocking a storage container ranks by the storage container's rank for the item (populatePriorityBonuses).
 		if (toContainer) {
 			chainOffers.back().stocks = true;
 		}
@@ -2487,7 +2540,7 @@ namespace ecs {
 		const GoalTask*	   goal = offer.goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(offer.goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (goal != nullptr) {
-			queryGoal = queryGoalOf(*world, m_registry, m_constructionWorld, *goal, offer.goal.item);
+			queryGoal = queryGoalOf(*world, m_registry, m_constructionWorld, *goal, offer.goal.item, offer.goal.refills);
 			request.goal = &queryGoal;
 		}
 		request.keepKey = keep;
@@ -2563,8 +2616,7 @@ namespace ecs {
 			queryWorld.marks = &marks->registry();
 		}
 		if (evaluator->readsStorageContainers(query)) {
-			queryWorld.storageContainers = offer.kind == ChainEntryKind::Work ? storageContainersAboveMinimum(queryWorld.storageContainersStamp)
-																			  : storageContainers(queryWorld.storageContainersStamp);
+			queryWorld.storageContainers = storageContainersFor(offer.goal.rootGoalId, queryWorld.storageContainersStamp);
 		}
 		return evaluator->evaluate(request, queryWorld);
 	}
