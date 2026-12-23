@@ -38,7 +38,7 @@ Head shape starts from the sketched [heads](../../game-systems/colonists/heads.m
 
 ### Clothes
 
-Colonists land in the [clothes](../../game-systems/colonists/clothing.md#starting-clothes) chosen here, and own them. Each ship suggests its own: work clothes on the mining ship, practical layers on the colony ship, evening wear on the pleasurecraft. Nothing stops a miner from landing in a dinner jacket.
+Colonists land in the [clothes](../../game-systems/colonists/clothing/garments.md#starting-clothes) chosen here, and own them. Each ship suggests its own: work clothes on the mining ship, practical layers on the colony ship, evening wear on the pleasurecraft. Nothing stops a miner from landing in a dinner jacket.
 
 ### Backstory
 

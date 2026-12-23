@@ -20,9 +20,10 @@ namespace assets {
 
 namespace world_sim::adapters {
 
-/// One aggregated resource row (summed across all storage containers)
+/// One aggregated resource row (summed across all storage containers): an item, and for one that is its own thing what
+/// it is made of, so a reed shirt and a wool one are two rows.
 struct ResourceRowData {
-	std::string defName;
+	std::string key; ///< its defName, with its material's after a dot for one that has one
 	std::string displayName;
 	uint32_t	count = 0;
 

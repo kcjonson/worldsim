@@ -1,6 +1,7 @@
 #include "FoodServices.h"
 
 #include "InventoryMass.h"
+#include "Ownership.h"
 #include "StoreOrDrop.h"
 #include "components/Inventory.h"
 #include "components/Needs.h"
@@ -14,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <string>
+#include <utility>
 
 namespace ecs {
 
@@ -50,25 +53,25 @@ namespace ecs {
 			const auto* def = registry.getDefinition(defName);
 			return def != nullptr && def->category == assets::ItemCategory::Tool;
 		};
-		// Tools are equipment and never go; food is not in the way of food.
-		const auto mayGo = [&](const std::string& defName) {
-			const auto* def = registry.getDefinition(defName);
-			return def == nullptr || (!isTool(defName) && !def->isEdible());
+		// Tools are equipment and never go, nor does what is somebody's; food is not in the way of food.
+		const auto mayGo = [&](const ItemStack& stack) {
+			const auto* def = registry.getDefinition(stack.defName);
+			return mayTake(world, kInvalidEntity, stack.uniqueItem) && (def == nullptr || (!isTool(stack.defName) && !def->isEdible()));
 		};
 		// Goods a suspended record carries are under claims, and go only once nothing else is left.
 		const auto underClaim = [&](const std::string& defName) {
 			return claimedItem != 0 && registry.getDefNameId(defName) == claimedItem;
 		};
-		const auto putAway = [&](const std::string& defName, uint32_t quantity) {
-			ecs::storeOrDrop(world, defName, quantity, position, drop);
-			LOG_DEBUG(Engine, "[Action] Put away %u x %s to make room to eat", quantity, defName.c_str());
+		const auto putAway = [&](Goods goods) {
+			LOG_DEBUG(Engine, "[Action] Put away %u x %s to make room to eat", goods.quantity(), goods.defName().c_str());
+			ecs::storeOrDrop(world, std::move(goods), position, drop);
 		};
 		// The last pack stack that may go, under no claim first.
 		const auto packStackToGo = [&]() -> std::optional<size_t> {
 			for (const bool claimed : {false, true}) {
 				for (size_t index = inventory.items.size(); index-- > 0;) {
 					const ItemStack& stack = inventory.items[index];
-					if (mayGo(stack.defName) && underClaim(stack.defName) == claimed) {
+					if (mayGo(stack) && underClaim(stack.defName) == claimed) {
 						return index;
 					}
 				}
@@ -87,12 +90,10 @@ namespace ecs {
 			if (twoHandFood) {
 				const std::optional<ItemStack>& held = inventory.leftHand.has_value() ? inventory.leftHand : inventory.rightHand;
 				if (held.has_value() && held->defName != food && ecs::itemIsTwoHand(registry, held->defName)) {
-					if (!mayGo(held->defName)) {
+					if (!mayGo(*held)) {
 						return;
 					}
-					const ItemStack armful = *held;
-					ecs::removeFromHands(inventory, armful.defName, armful.quantity);
-					putAway(armful.defName, armful.quantity);
+					putAway(inventory.putDown(std::string{held->defName}));
 					continue;
 				}
 				const uint32_t heldFood = ecs::handHeldQuantity(inventory, food);
@@ -101,18 +102,17 @@ namespace ecs {
 				slotRoom = inventory.addableCount(food);
 				if (slotRoom < meal) {
 					if (const auto index = packStackToGo()) {
-						const ItemStack stack = inventory.items[*index];
-						inventory.items.erase(inventory.items.begin() + static_cast<std::ptrdiff_t>(*index));
-						putAway(stack.defName, stack.quantity);
+						putAway(inventory.takeFromSlot(*index, inventory.items[*index].quantity));
 						continue;
 					}
-					// Only tools hold the pack's slots: one moved to the belt or a free hand frees a slot
-					// and keeps the tool. A tool a suspended record carries goes only when no other will do,
+					// Only tools and what is somebody's hold the pack's slots: one moved to the belt or a free hand
+					// frees a slot and keeps the thing. A tool a suspended record carries goes only when no other will do,
 					// and then to a free hand and never the belt: carried goods are counted in the hands and the
 					// pack, so there it would be lost to its record and pass for his own. With no hand free it is
 					// set down, since eating comes before the delivery.
 					const auto movable = [&](const ItemStack& stack) {
-						return stack.quantity == 1 && isTool(stack.defName) && !ecs::itemIsTwoHand(registry, stack.defName);
+						return stack.quantity == 1 && (isTool(stack.defName) || !mayTake(world, kInvalidEntity, stack.uniqueItem)) &&
+							   !ecs::itemIsTwoHand(registry, stack.defName);
 					};
 					auto tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), [&](const ItemStack& stack) {
 						return movable(stack) && !underClaim(stack.defName);
@@ -121,18 +121,17 @@ namespace ecs {
 						tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), movable);
 					}
 					const bool handFree = inventory.freeHandCount() > 0;
-					const bool goods =
-						tool != inventory.items.rend() && underClaim(tool->defName) &&
-						ecs::availableQuantity(inventory, tool->defName) <= cargoClaimed(task, claimedItem);
+					const bool goods = tool != inventory.items.rend() && underClaim(tool->defName) && mayTake(world, kInvalidEntity, tool->uniqueItem) &&
+									   sharedQuantity(world, inventory, tool->defName) <= cargoClaimed(task, claimedItem);
 					if (tool != inventory.items.rend() && (inventory.beltHasFreeSlot() || handFree || goods)) {
-						const std::string name = tool->defName;
-						const bool		  toHand = handFree && (underClaim(name) || !inventory.beltHasFreeSlot());
-						inventory.items.erase(std::next(tool).base());
+						const bool toHand = handFree && (underClaim(tool->defName) || !inventory.beltHasFreeSlot());
+						Goods	   moved = inventory.takeFromSlot(static_cast<size_t>(std::next(tool).base() - inventory.items.begin()), 1);
 						if (goods && !toHand) {
-							putAway(name, 1);
-						} else if (toHand || !inventory.stowToBelt(name)) {
-							(inventory.rightHand.has_value() ? inventory.leftHand : inventory.rightHand) = ItemStack{name, 1};
+							putAway(std::move(moved));
+							continue;
 						}
+						// One of the two has room for it, so nothing is left over.
+						moved = toHand ? inventory.pickUp(std::move(moved)) : inventory.stowToBelt(std::move(moved));
 						continue;
 					}
 				}
@@ -152,32 +151,22 @@ namespace ecs {
 			bool freed = false;
 			for (const bool claimed : {false, true}) {
 				for (size_t index = inventory.items.size(); !freed && index-- > 0;) {
-					ItemStack& stack = inventory.items[index];
-					if (!mayGo(stack.defName) || underClaim(stack.defName) != claimed || registry.getItemMassKg(stack.defName) <= 0.0F) {
+					const ItemStack& stack = inventory.items[index];
+					if (!mayGo(stack) || underClaim(stack.defName) != claimed || registry.getItemMassKg(stack.defName) <= 0.0F) {
 						continue;
 					}
-					const std::string name = stack.defName;
-					const uint32_t	  units = unitsFor(stack);
-					stack.quantity -= units;
-					if (stack.quantity == 0) {
-						inventory.items.erase(inventory.items.begin() + static_cast<std::ptrdiff_t>(index));
-					}
-					putAway(name, units);
+					putAway(inventory.takeFromSlot(index, unitsFor(stack)));
 					freed = true;
 				}
 				for (std::optional<ItemStack>* hand : {&inventory.leftHand, &inventory.rightHand}) {
-					if (freed || !hand->has_value() || !mayGo((*hand)->defName) || underClaim((*hand)->defName) != claimed ||
+					if (freed || !hand->has_value() || !mayGo(**hand) || underClaim((*hand)->defName) != claimed ||
 						registry.getItemMassKg((*hand)->defName) <= 0.0F) {
 						continue;
 					}
 					const std::string name = (*hand)->defName;
 					const uint32_t	  units = unitsFor(**hand);
-					if (ecs::itemIsTwoHand(registry, name)) {
-						ecs::removeFromHands(inventory, name, units); // keeps the two hands' mirror
-					} else if (((*hand)->quantity -= units) == 0) {
-						hand->reset();
-					}
-					putAway(name, units);
+					// A two-hand good comes off both hands, which mirror it.
+					putAway(ecs::itemIsTwoHand(registry, name) ? ecs::removeFromHands(inventory, name, units) : liftFrom(*hand, units));
 					freed = true;
 				}
 				if (freed) {

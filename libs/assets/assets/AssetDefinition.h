@@ -24,6 +24,8 @@
 #include "Quality.h"
 #include "placement/PlacementTypes.h"
 
+#include <cedar/graphics/Color.h>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -98,11 +100,12 @@ namespace assets {
 		Food,		 // Berries, meals
 		Tool,		 // Axes, hammers, weapons
 		Furniture,	 // Storage containers, crafting stations
+		Clothing,	 // Garments
 		Count
 	};
 
 	/// Each item category's name in a definition's <category>, by ItemCategory after None, which has no name.
-	inline constexpr std::array<const char*, 4> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture"};
+	inline constexpr std::array<const char*, 5> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture", "Clothing"};
 	static_assert(kItemCategoryNames.size() == static_cast<std::size_t>(ItemCategory::Count) - 1, "a name for every ItemCategory but None");
 
 	/// The category's name; "None" for the one that has none.
@@ -112,7 +115,7 @@ namespace assets {
 	}
 
 	/// Each item category's label as the player reads it, by ItemCategory after None.
-	inline constexpr std::array<const char*, 4> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture"};
+	inline constexpr std::array<const char*, 5> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture", "Clothing"};
 	static_assert(kItemCategoryLabels.size() == kItemCategoryNames.size(), "a label for every ItemCategory but None");
 
 	/// The category's label as the player reads it; "Items" for None.
@@ -130,7 +133,7 @@ namespace assets {
 		return static_cast<ItemCategory>(found - kItemCategoryNames.begin() + 1);
 	}
 
-	/// Every category's name in one line, "RawMaterial, Food, Tool, Furniture", for a message about a wrong one.
+	/// Every category's name in one line, "RawMaterial, Food, ...", for a message about a wrong one.
 	[[nodiscard]] inline std::string itemCategoryNameList() {
 		std::string list;
 		for (const char* name : kItemCategoryNames) {
@@ -246,8 +249,16 @@ namespace assets {
 	/// Item properties for entities that can be carried/stored in inventory
 	/// If an entity has ItemProperties, it can exist in inventory.
 	struct ItemProperties {
+		struct Color {
+			std::string	 name; ///< what a player calls it, and what an outfit asks for
+			cedar::Color value;
+		};
+
 		uint32_t stackSize = 1;	   // Max stack size in inventory
 		float	 massKg = 1.0F;	   // Mass of one unit, kilograms (drives carry-weight limits)
+
+		/// The colour of what is made from it (a cloth's garments); unset for an item that gives none.
+		std::optional<Color> color;
 
 		/// Edible properties (if item can be eaten from inventory)
 		std::optional<EdibleCapability> edible;
@@ -704,6 +715,16 @@ namespace assets {
 
 		/// Check if this entity can exist in inventory
 		[[nodiscard]] bool isCarryable() const { return itemProperties.has_value(); }
+
+		/// An item that never shares a stack: each one is its own thing with its own data (ecs::UniqueItem).
+		[[nodiscard]] bool isUniqueItem() const { return itemProperties.has_value() && itemProperties->stackSize == 1; }
+
+		/// Whether a garment of the material group `group` can be made of this: an item in the group, with a colour. What
+		/// else is in the group (an ore boulder a mod puts in "metal") shares it for its placement alone.
+		[[nodiscard]] bool isMaterialOf(std::string_view group) const {
+			return itemProperties.has_value() && itemProperties->color.has_value() &&
+				   std::ranges::find(placement.groups, group) != placement.groups.end();
+		}
 
 		/// Check if this entity is edible when in inventory
 		[[nodiscard]] bool isEdible() const {

@@ -29,7 +29,8 @@ namespace ecs {
 namespace world_sim {
 
 	/// The kill verb's: an entity that is not alive, or one that carries a construction record (a foundation, wall,
-	/// opening, floor removal, or room), which destroying it would leave behind.
+	/// opening, floor removal, or room), which destroying it would leave behind, or a unique item, whose holder would keep
+	/// its id: the message names the holder, which ends with what it holds.
 	std::string killRefusal(const ecs::World& world, ecs::EntityID entity);
 
 	/// The foundation and walls verbs': a spawned thing (ecs::forEachSpawnedThing) over `footprint` that building

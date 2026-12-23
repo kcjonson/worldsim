@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Loom - a hand-built timber floor loom, lashed with plant fiber: 1.5 m wide and 1.16 m deep, its beams
+     about 0.8 m above the ground. Undyed threads, the warp, run from the warp beam at the back, through two
+     heddle shafts hung on cords from the crossbar and through the beater, which rides between the side
+     rails, to the woven cloth, which goes over the breast beam at the front and winds onto the cloth beam
+     under it, between the front posts. Three treadles stand under the front.
+     A shuttle lies on the cloth, whose colour matches Reed Cloth's. The crossbar is 1.3 m high, under a
+     colonist's eye, so he sees over the loom. A colonist weaves standing at the middle of its front, his
+     hands on the cloth: its use area is one colonist wide there. Its clearance is the whole strip along its
+     front, and its back and ends have none, so it backs onto a wall. The warp is three strips and the side
+     rails are cut at the uprights so that at every turn the parts have one drawing order: a part that lies
+     under one thing and over another would otherwise close a loop. Crafted, it comes out packaged and is
+     set up where the player places it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Loom</defName>
+    <label>Loom</label>
+    <assetType>parts</assetType>
+    <category>Furniture</category>
+    <handsRequired>2</handsRequired>
+    <detailLevels>8, 24, 48, 60</detailLevels>
+
+    <capabilities>
+      <craftable/>
+    </capabilities>
+
+    <parts>
+      <part name="post">
+        <footprint><rect minX="-0.05" minY="-0.05" maxX="0.05" maxY="0.05"/></footprint>
+        <height bottom="0" top="0.8"/>
+        <top color="#6B4423"/>
+        <sides color="#6B4423" drawing="post-side.svg"/>
+      </part>
+      <part name="upright">
+        <footprint><rect minX="-0.05" minY="-0.05" maxX="0.05" maxY="0.05"/></footprint>
+        <height bottom="0" top="1.22"/>
+        <top color="#6B4423"/>
+        <sides color="#6B4423" drawing="upright-side.svg"/>
+      </part>
+      <part name="rail-front">
+        <footprint><rect minX="-0.05" minY="-0.05" maxX="0.05" maxY="0.48"/></footprint>
+        <height bottom="0.7" top="0.8"/>
+        <top drawing="rail-front-top.svg"/>
+        <sides color="#7B5232"/>
+      </part>
+      <part name="rail-back">
+        <footprint><rect minX="-0.05" minY="-0.48" maxX="0.05" maxY="-0.15"/></footprint>
+        <height bottom="0.7" top="0.8"/>
+        <top drawing="rail-back-top.svg"/>
+        <sides color="#7B5232"/>
+      </part>
+      <part name="stretcher-front">
+        <footprint><rect minX="-0.05" minY="-0.05" maxX="0.05" maxY="0.48"/></footprint>
+        <height bottom="0.16" top="0.22"/>
+        <top color="#7B5232"/>
+        <sides color="#7B5232"/>
+      </part>
+      <part name="stretcher-back">
+        <footprint><rect minX="-0.05" minY="-0.48" maxX="0.05" maxY="-0.15"/></footprint>
+        <height bottom="0.16" top="0.22"/>
+        <top color="#7B5232"/>
+        <sides color="#7B5232"/>
+      </part>
+      <part name="treadle">
+        <footprint><rect minX="-0.045" minY="0.16" maxX="0.045" maxY="0.48"/></footprint>
+        <height bottom="0.08" top="0.12"/>
+        <top color="#8B5A2B"/>
+        <sides color="#8B5A2B"/>
+      </part>
+      <part name="cloth-beam">
+        <footprint><rect minX="-0.64" minY="-0.05" maxX="0.64" maxY="0.05"/></footprint>
+        <height bottom="0.36" top="0.46"/>
+        <top drawing="cloth-beam-top.svg"/>
+        <sides color="#7B5232">
+          <face side="front back" drawing="cloth-beam-top.svg"/>
+        </sides>
+      </part>
+      <part name="warp-beam">
+        <footprint><rect minX="-0.64" minY="-0.08" maxX="0.64" maxY="0.08"/></footprint>
+        <height bottom="0.66" top="0.82"/>
+        <top drawing="warp-beam-top.svg"/>
+        <sides color="#8B5A2B">
+          <face side="front back" drawing="warp-beam-top.svg"/>
+        </sides>
+      </part>
+      <part name="breast-beam">
+        <footprint><rect minX="-0.64" minY="-0.05" maxX="0.64" maxY="0.05"/></footprint>
+        <height bottom="0.69" top="0.81"/>
+        <top drawing="breast-beam-top.svg"/>
+        <sides color="#8B5A2B">
+          <face side="front back" drawing="breast-beam-side.svg"/>
+        </sides>
+      </part>
+      <part name="warp-back" outline="none">
+        <footprint><rect minX="-0.45" minY="-0.42" maxX="0.45" maxY="-0.15"/></footprint>
+        <height bottom="0.77" top="0.79"/>
+        <top drawing="warp-back-top.svg"/>
+        <sides color="#E0D6B6"/>
+      </part>
+      <part name="warp-middle" outline="none">
+        <footprint><rect minX="-0.45" minY="-0.15" maxX="0.45" maxY="-0.05"/></footprint>
+        <height bottom="0.77" top="0.79"/>
+        <top drawing="warp-middle-top.svg"/>
+        <sides color="#E0D6B6"/>
+      </part>
+      <part name="warp-front" outline="none">
+        <footprint><rect minX="-0.45" minY="-0.05" maxX="0.45" maxY="0.15"/></footprint>
+        <height bottom="0.77" top="0.79"/>
+        <top drawing="warp-front-top.svg"/>
+        <sides color="#E0D6B6"/>
+      </part>
+      <part name="cloth" outline="none">
+        <footprint><rect minX="-0.45" minY="0.15" maxX="0.45" maxY="0.48"/></footprint>
+        <height bottom="0.77" top="0.79"/>
+        <top drawing="cloth-top.svg"/>
+        <sides color="#C8BB93"/>
+      </part>
+      <part name="shaft">
+        <footprint><rect minX="-0.52" minY="-0.012" maxX="0.52" maxY="0.012"/></footprint>
+        <height bottom="0.79" top="1.1"/>
+        <top color="#A0703C"/>
+        <sides color="#A0703C">
+          <face side="front back" drawing="shaft-side.svg"/>
+        </sides>
+      </part>
+      <part name="cord">
+        <footprint><rect minX="-0.012" minY="-0.03" maxX="0.012" maxY="0.03"/></footprint>
+        <height bottom="1.1" top="1.22"/>
+        <top color="#C4A86B"/>
+        <sides color="#C4A86B"/>
+      </part>
+      <part name="crossbar">
+        <footprint><rect minX="-0.75" minY="-0.05" maxX="0.75" maxY="0.05"/></footprint>
+        <height bottom="1.22" top="1.3"/>
+        <top drawing="crossbar-top.svg"/>
+        <sides color="#8B5A2B"/>
+      </part>
+      <part name="beater">
+        <footprint><rect minX="-0.64" minY="-0.025" maxX="0.64" maxY="0.025"/></footprint>
+        <height bottom="0.79" top="0.99"/>
+        <top drawing="beater-top.svg"/>
+        <sides color="#A0703C">
+          <face side="front back" drawing="beater-side.svg"/>
+        </sides>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="post" x="-0.69" y="-0.53"/>
+      <place part="post" x="0.69" y="-0.53"/>
+      <place part="post" x="0.69" y="0.53"/>
+      <place part="post" x="-0.69" y="0.53"/>
+      <place part="upright" x="-0.69" y="-0.1"/>
+      <place part="upright" x="0.69" y="-0.1"/>
+      <place part="rail-front" x="-0.69"/>
+      <place part="rail-front" x="0.69"/>
+      <place part="rail-back" x="-0.69"/>
+      <place part="rail-back" x="0.69"/>
+      <place part="stretcher-front" x="-0.69"/>
+      <place part="stretcher-front" x="0.69"/>
+      <place part="stretcher-back" x="-0.69"/>
+      <place part="stretcher-back" x="0.69"/>
+      <place part="treadle" x="-0.2"/>
+      <place part="treadle"/>
+      <place part="treadle" x="0.2"/>
+      <place part="cloth-beam" y="0.53"/>
+      <place part="warp-beam" y="-0.5"/>
+      <place part="breast-beam" y="0.53"/>
+      <place part="warp-back"/>
+      <place part="warp-middle"/>
+      <place part="warp-front"/>
+      <place part="cloth"/>
+      <place part="shaft" y="-0.127"/>
+      <place part="shaft" y="-0.073"/>
+      <place part="cord" x="-0.4" y="-0.1"/>
+      <place part="cord" x="0.4" y="-0.1"/>
+      <place part="crossbar" y="-0.1"/>
+      <place part="beater" y="0.08"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.35" minY="0.62" maxX="0.35" maxY="1.32"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.75" minY="0.58" maxX="0.75" maxY="1.35"/>
+    </clearance>
+    <usePose motion="workAtSurface" facing="180" hands="cloth"/>
+  </AssetDef>
+</AssetDefinitions>

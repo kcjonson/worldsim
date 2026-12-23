@@ -12,7 +12,7 @@
 #include <assets/figure/FigureMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/WornLooks.h>
 
 #include <glm/vec2.hpp>
 
@@ -37,8 +37,8 @@ namespace worldview {
 	/// Everything a figure's mesh is built from: a figure keeps the mesh it draws for as long as its key stays.
 	struct FigureKey {
 		const assets::FigureDef* figure = nullptr;
-		/// Who: whoever draws figures numbers each distinct body in each distinct outfit it draws (an ecs::Body with an
-		/// ecs::Worn), and 0 is the def's base body in its first outfit.
+		/// Who: whoever draws figures numbers each distinct body in each distinct set of garments it draws (an
+		/// ecs::Body with the ecs::WornLooks of what is worn), and 0 is the def's base body in its first outfit.
 		uint32_t person = 0;
 		const assets::ClipDef*	 clip = nullptr;
 		/// The stance its mood lays over the clip (ecs::Posture, which the sim settles); null for none, and for a figure lying down.
@@ -80,7 +80,7 @@ namespace worldview {
 
 	/// How a person of `def` looks: no body is the base body, and no worn a figure def's first outfit or a garment def's
 	/// garment over the figure's `under` outfit. The def of a figure, or of a garment whose figure is loaded.
-	[[nodiscard]] assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn);
+	[[nodiscard]] assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::WornLooks* worn);
 
 	/// A key and what its mesh is made from that the asset registry works out, read on the main thread: the strips of
 	/// the seat, and the running view config. With the look and the cloth it is all a build reads, so while those stay

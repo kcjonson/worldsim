@@ -12,11 +12,13 @@
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
+#include "scenes/game/world/placement/PendingSpawns.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/PlayerSight.h"
@@ -51,6 +53,7 @@
 #include <cedar/metrics/PerformanceMetrics.h>
 #include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
+#include <span>
 #include <theme/Keys.h>
 #include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
@@ -86,7 +89,9 @@
 #include <ecs/components/Location.h>
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/Goods.h>
 #include <ecs/SystemSeeds.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
@@ -96,7 +101,6 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
@@ -154,6 +158,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -317,6 +322,12 @@ namespace {
 								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
 							 );
 						 }},
+				.onOwnerChosen =
+					[this](ecs::EntityID item, ecs::EntityID colonist) {
+						if (ecsWorld->isAlive(item) && (colonist == ecs::kInvalidEntity || ecsWorld->hasComponent<ecs::Colonist>(colonist))) {
+							ecs::setOwner(*ecsWorld, item, colonist);
+						}
+					},
 				.onStructureSelected =
 					[this](const std::string& structure) {
 						if (!m_drawingSystem) {
@@ -559,7 +570,7 @@ namespace {
 							return;
 						}
 						for (const auto& [defName, salvageQty] : *salvage) {
-							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
@@ -576,7 +587,7 @@ namespace {
 						blueprint != nullptr && !blueprint->delivered.empty()) {
 						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 					}
 
@@ -700,10 +711,9 @@ namespace {
 				},
 				.planet = m_planet,
 				.landing = &landingSite,
-				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
-				.dropLoose = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity) {
-					m_placementSystem->dropPiles(defName, at, at, quantity);
-				},
+				.spawnColonists = [this](std::span<const world_sim::Arrival> arrivals) { return spawnColonists(arrivals); },
+				.dropLoose = [this](ecs::Goods goods, world::WorldPoint at) { m_placementSystem->dropPiles(std::move(goods), at, at); },
+				.queuedItems = [this] { return m_pendingSpawns.uniqueItems(); },
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
@@ -1516,6 +1526,7 @@ namespace {
 			m_drawingSystem.reset();
 
 			gameUI.reset();
+			m_pendingSpawns.discard(*ecsWorld);
 			ecsWorld.reset();
 			queryEvaluator.reset();
 			rowConditions = {};
@@ -1813,15 +1824,15 @@ namespace {
 			// Crafted furniture comes out in a crate set down by the station, with no target: it stays a crate until
 			// the player places it. ENQUEUE only, since this fires from inside the ActionSystem view loop.
 			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, world::WorldPoint stationPos) {
-				m_pendingSpawns.push_back({defName, stationPos, 0, /*packaged=*/true, stationPos});
+				m_pendingSpawns.addCrate(defName, stationPos);
 			});
 
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
 			// carry, a cancelled build site's staged materials) lands as a ResourceStack pile, not
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
 			// drain runs PlacementSystem::dropPiles (the single loose-drop path) in drainDeferredEdits.
-			auto enqueueResourceDrop = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
-				m_pendingSpawns.push_back({defName, at, quantity, /*packaged=*/false, fallback});
+			auto enqueueResourceDrop = [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+				m_pendingSpawns.addDrop(std::move(goods), at, fallback);
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
@@ -1870,6 +1881,7 @@ namespace {
 				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 			});
+			ecs::followDestroyedHoldersAndOwners(*ecsWorld);
 			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
 
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
@@ -1933,19 +1945,17 @@ namespace {
 			// Spawn the crew on the points the landing picked: each on clear ground of its
 			// own, spread apart so members don't stack. An empty party (Quick Start, direct
 			// scene jumps) spawns the single default colonist.
-			std::vector<ecs::EntityID> crew;
-			if (m_party.empty()) {
-				crew.push_back(spawnColonist(landing.points.front(), "Bob"));
-			} else {
-				for (size_t i = 0; i < m_party.size(); ++i) {
-					const auto entity = spawnColonist(landing.points[i], m_party[i].name);
-					crew.push_back(entity);
-					// Replace the default starting skills with the member's rolled set.
-					if (auto* skills = ecsWorld->getComponent<ecs::Skills>(entity)) {
-						skills->clear();
-						for (const auto& [skillName, level] : m_party[i].skills) {
-							skills->setLevel(skillName, level);
-						}
+			std::vector<world_sim::Arrival> arrivals;
+			for (size_t i = 0; i < crewSize; ++i) {
+				arrivals.push_back({.point = landing.points[i], .name = m_party.empty() ? "Bob" : m_party[i].name});
+			}
+			const std::vector<ecs::EntityID> crew = spawnColonists(arrivals);
+			for (size_t i = 0; i < m_party.size(); ++i) {
+				// Replace the default starting skills with the member's rolled set.
+				if (auto* skills = ecsWorld->getComponent<ecs::Skills>(crew[i])) {
+					skills->clear();
+					for (const auto& [skillName, level] : m_party[i].skills) {
+						skills->setLevel(skillName, level);
 					}
 				}
 			}
@@ -2054,8 +2064,14 @@ namespace {
 			);
 		}
 
-		/// Spawn a new colonist entity at the given position.
-		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName) {
+		std::vector<ecs::EntityID> spawnColonists(std::span<const world_sim::Arrival> arrivals) {
+			return world_sim::spawnDressed(*ecsWorld, arrivals, [this](const world_sim::Arrival& arrival, ecs::WornLooks& clothes) {
+				return spawnColonist(arrival.point, arrival.name, clothes);
+			});
+		}
+
+		/// A new colonist at the given position, undressed: what they start in is rolled into `clothes`.
+		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName, ecs::WornLooks& clothes) {
 			auto entity = ecsWorld->createEntity();
 			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
 
@@ -2084,7 +2100,7 @@ namespace {
 			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 				figure != nullptr && figure->figure != nullptr) {
 				ecs::Body body = ecs::rollBody(*figure->figure, colonistRng);
-				ecsWorld->addComponent<ecs::Worn>(entity, ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng));
+				clothes = ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng);
 				ecs::rollHair(*figure->figure, body, colonistRng);
 				ecsWorld->addComponent<ecs::Body>(entity, body);
 			}
@@ -2361,16 +2377,12 @@ namespace {
 			// Crafted furniture lands as a crate set down by the station; a loose drop routes through
 			// PlacementSystem::dropPiles (merge, then stack-capped split). Each crate is surveyed after the one
 			// before it is down, so a run of them sits side by side.
-			if (!m_pendingSpawns.empty()) {
-				for (const PendingSpawn& spawn : m_pendingSpawns) {
-					if (spawn.packaged) {
-						m_placementSystem->spawnCrate(spawn.defName, spawn.at);
-					} else {
-						m_placementSystem->dropPiles(spawn.defName, spawn.at, spawn.fallback, spawn.quantity);
-					}
+			m_pendingSpawns.land(
+				[this](const std::string& crate, world::WorldPoint station) { m_placementSystem->spawnCrate(crate, station); },
+				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+					m_placementSystem->dropPiles(std::move(goods), at, fallback);
 				}
-				m_pendingSpawns.clear();
-			}
+			);
 		}
 
 		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
@@ -2870,21 +2882,8 @@ namespace {
 		// never destroyEntity mid-view-iteration (deconstruct callback, demolish).
 		std::vector<ecs::EntityID> m_pendingEntityRemoval;
 
-		// Drops requested from inside a system's view loop (a colonist stows a held tool to free
-		// its hands, a fell drops its uncarried remainder, crafted furniture comes off a station).
-		// spawnEntity grows the component pools, which would reallocate and dangle the live view's
-		// bound refs -- so the callbacks ENQUEUE here and the real spawn happens at the drain,
-		// in drainDeferredEdits, after the removal drain. `packaged` is crafted furniture
-		// only (a crate set down from `at`); loose drops route through PlacementSystem::dropPiles.
-		struct PendingSpawn {
-			std::string		  defName;
-			world::WorldPoint at;
-			uint32_t		  quantity = 0; // resource-pile count; unused for packaged items
-			bool			  packaged = false;
-			// A loose drop's fallback: where the goods came from (DropResourceCallback).
-			world::WorldPoint fallback;
-		};
-		std::vector<PendingSpawn> m_pendingSpawns;
+		// Landed by drainDeferredEdits, after the removal drain: a crate by spawnCrate, a drop by dropPiles.
+		world_sim::PendingSpawns m_pendingSpawns;
 	};
 
 } // namespace

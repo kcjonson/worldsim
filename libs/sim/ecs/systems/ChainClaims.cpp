@@ -6,9 +6,15 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
+#include "../Ownership.h"
+#include "../UniqueItems.h"
 #include "../World.h"
+#include "../components/Appearance.h"
+#include "../components/Colonist.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/ResourceStack.h"
+#include "../components/UniqueItem.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -166,7 +172,7 @@ namespace ecs {
 			return;
 		}
 		SuspendedWork& record = *task.suspended;
-		const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(record.itemDefNameId));
+		const uint32_t held = sharedQuantity(world, inventory, registry.getDefName(record.itemDefNameId));
 		if (held == 0) {
 			task.discardSuspended();
 			return;
@@ -193,36 +199,47 @@ namespace ecs {
 		});
 	}
 
-	bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item) {
+	bool holdsOwnTool(
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
+	) {
 		const std::string& defName = registry.getDefName(item);
+		const bool		   belongsToHim = !forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			return stack.defName != defName || stack.uniqueItem == kInvalidEntity || ownerOf(world, stack.uniqueItem) != holder;
+		});
 		// A tool among his goods is in a hand or the pack, never on the belt (makeRoomToEat, handleChainInterruption).
-		if (std::ranges::any_of(inventory.belt, [&](const auto& slot) { return slot.has_value() && slot->defName == defName; })) {
+		if (belongsToHim || std::ranges::any_of(inventory.belt, [&](const auto& slot) {
+				return slot.has_value() && slot->defName == defName && mayTake(world, holder, slot->uniqueItem);
+			})) {
 			return true;
 		}
 		uint32_t goods = cargoClaimed(task, item);
 		for (const AbandonedCargo& cargo : task.abandoned) {
 			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
 		}
-		return availableQuantity(inventory, defName) > goods;
+		return sharedQuantity(world, inventory, defName) > goods;
 	}
 
-	uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType) {
+	uint32_t heldToolOf(
+		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
+	) {
 		uint32_t held = 0;
-		forEachHeldItem(inventory, [&](const std::string& defName) {
-			const uint32_t item = registry.getDefNameId(defName);
-			held = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) ? item : 0U;
+		forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			const uint32_t item = registry.getDefNameId(stack.defName);
+			const bool	   his = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && mayTake(world, holder, stack.uniqueItem);
+			held = his ? item : 0U;
 			return held == 0;
 		});
 		return held;
 	}
 
 	bool holdsOwnToolToCut(
-		const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry,
+		const assets::AssetDefinition* definition
 	) {
 		const std::string& toolType = toolToCut(definition);
 		return toolType.empty() || !forEachHeldItem(inventory, [&](const std::string& defName) {
 			const uint32_t item = registry.getDefNameId(defName);
-			return registry.getToolType(item) != toolType || !holdsOwnTool(inventory, task, registry, item);
+			return registry.getToolType(item) != toolType || !holdsOwnTool(world, holder, inventory, task, registry, item);
 		});
 	}
 
@@ -267,19 +284,73 @@ namespace ecs {
 		return recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
 	}
 
-	std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum) {
+	std::optional<ChainTarget> targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item) {
+		const auto* thing = world.getComponent<UniqueItem>(item);
+		if (thing == nullptr || !mayTake(world, colonist, item)) {
+			return std::nullopt;
+		}
+		EntityID  holder = kInvalidEntity;
+		ItemPlace place = ItemPlace::Pack;
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				holder = stack.holder;
+				place = stack.place;
+			}
+		});
+		const auto* at = world.getComponent<Location>(holder);
+		if (at == nullptr || place == ItemPlace::Worn || (holder != colonist && world.hasComponent<Colonist>(holder))) {
+			return std::nullopt;
+		}
+		ChainTarget target;
+		target.item = registry.getDefNameId(thing->defName);
+		target.defNameId = target.item;
+		target.uniqueItem = item;
+		target.position = at->point;
+		target.goal = at->point;
+		target.claimQuantity = 1;
+		target.claimTarget = ClaimTarget::entity(item);
+		if (place == ItemPlace::Pile) {
+			target.identity = placeKey(at->point, target.item);
+		} else {
+			const auto* appearance = world.getComponent<Appearance>(holder);
+			target.identity = StorageContainerKey{
+				.place = placeKey(at->point, appearance != nullptr ? registry.getDefNameId(appearance->defName) : 0U), .container = holder
+			};
+		}
+		return target;
+	}
+
+	bool claimsTarget(const Claim& claim, const ChainTarget& target) {
+		if (claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) {
+			return false;
+		}
+		return claim.target() == target.claimedTarget() ||
+			   (target.uniqueItem != kInvalidEntity && claim.target() == ClaimTarget::entity(target.uniqueItem));
+	}
+
+	std::optional<uint32_t> takeableUnits(
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum,
+		const ItemsClaimed& claimed
+	) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
 				return std::nullopt;
 			}
-			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
+			if (target.uniqueItem != kInvalidEntity) {
+				const bool may = holdsItem(*store, target.uniqueItem) &&
+								 (!keepsMinimum || isBeyondMinimum(world, registry, target.entity(), target.uniqueItem));
+				return may ? 1U : 0U;
+			}
+			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item), claimed);
 			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
-		const EntityID pile = piles.find(world, target.item, target.position);
+		const bool	   byId = target.uniqueItem != kInvalidEntity;
+		const EntityID pile = byId ? piles.holding(world, target.item, target.position, target.uniqueItem)
+								   : piles.find(world, target.item, target.position, kInvalidEntity, claimed);
 		if (pile == kInvalidEntity) {
-			return std::nullopt;
+			const bool allClaimed = !byId && piles.find(world, target.item, target.position) != kInvalidEntity;
+			return allClaimed ? std::optional<uint32_t>(0U) : std::nullopt;
 		}
 		return world.getComponent<ResourceStack>(pile)->quantity;
 	}

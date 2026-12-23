@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace ecs {
 
@@ -309,7 +310,9 @@ namespace ecs {
 					}
 					m_placementExecutor->removeEntity(coord, gone.point, gone.defName);
 					if (carried) {
-						m_onDropResource(gone.defName, site.nearestOutside(gone.point, kPileMoveMargin), def->capabilities.carryable->quantity, gone.point);
+						m_onDropResource(
+							makeGoods(*world, gone.defName, def->capabilities.carryable->quantity), site.nearestOutside(gone.point, kPileMoveMargin), gone.point
+						);
 					}
 				}
 			}
@@ -323,8 +326,7 @@ namespace ecs {
 		}
 		struct Moved {
 			EntityID		  pile;
-			std::string		  defName;
-			uint32_t		  quantity;
+			Goods			  goods;
 			world::WorldPoint to;
 			world::WorldPoint from;
 		};
@@ -333,21 +335,21 @@ namespace ecs {
 			for (const FootprintBounds& site : sites) {
 				if (stack.quantity > 0 && site.contains(location.point)) {
 					moved.push_back(
-						{pile, appearance.defName, stack.quantity, site.nearestOutside(location.point, kPileMoveMargin), location.point}
+						{pile, liftFromPile(stack, appearance.defName, stack.quantity), site.nearestOutside(location.point, kPileMoveMargin), location.point}
 					);
 					break;
 				}
 			}
 		}
-		for (const Moved& move : moved) {
+		for (Moved& move : moved) {
 			destroyWorldEntity(*world, move.pile);
+			LOG_DEBUG(
+				Engine, "[Construction] Moving %u x %s off a site about to be built, to %s", move.goods.quantity(),
+				move.goods.defName().c_str(), pointText(move.to).c_str()
+			);
 			// The old spot is on the site, so the drop never lands there: it is where the search for
 			// ground restarts when none lies past the nearest edge.
-			m_onDropResource(move.defName, move.to, move.quantity, move.from);
-			LOG_DEBUG(
-				Engine, "[Construction] Moved %u x %s off a site about to be built, to %s", move.quantity, move.defName.c_str(),
-				pointText(move.to).c_str()
-			);
+			m_onDropResource(std::move(move.goods), move.to, move.from);
 		}
 	}
 
@@ -775,8 +777,8 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::dropDelivered(StructureBlueprint& blueprint, world::WorldPoint at, bool keepRequired) {
-		std::vector<std::pair<std::string, uint32_t>> kept;
-		for (const auto& [defName, qty] : blueprint.delivered) {
+		const std::vector<std::pair<std::string, uint32_t>> held = blueprint.delivered;
+		for (const auto& [defName, qty] : held) {
 			uint32_t keep = 0;
 			if (keepRequired) {
 				for (const auto& [requiredName, requiredQty] : blueprint.required) {
@@ -785,15 +787,18 @@ namespace ecs {
 					}
 				}
 			}
-			// The drop callback splits each quantity into stacks and scatters them, so one call per material is enough.
-			if (qty > keep && m_onDropResource) {
-				m_onDropResource(defName, at, qty - keep, at);
+			if (qty <= keep) {
+				continue;
 			}
-			if (keep > 0) {
-				kept.emplace_back(defName, keep);
+			// The drop callback splits each quantity into stacks and scatters them, so one call per material is enough.
+			Goods returned = liftDelivered(blueprint, defName, qty - keep);
+			if (m_onDropResource) {
+				m_onDropResource(std::move(returned), at, at);
+			} else {
+				LOG_WARNING(Engine, "[Construction] No drop callback: %u x %s a site gives back are lost", returned.quantity(), defName.c_str());
+				spend(*world, std::move(returned));
 			}
 		}
-		blueprint.delivered = std::move(kept);
 	}
 
 	void ConstructionSystem::cancelOpeningsOnWall(uint64_t segmentId, bool returnMaterials) {

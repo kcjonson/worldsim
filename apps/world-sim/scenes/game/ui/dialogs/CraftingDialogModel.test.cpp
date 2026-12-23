@@ -26,6 +26,8 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 
+#include <ecs/ItemCounts.test.h>
+
 #include <gtest/gtest.h>
 
 #include <glm/vec2.hpp>
@@ -147,7 +149,7 @@ namespace world_sim {
 				ecs::setPosition(world, container, ecs::test::pointFromLanding(kStorageAt));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory stored = ecs::Inventory::createForStorage();
-				stored.addItem(defName, quantity);
+				addItem(world, stored, defName, quantity);
 				world.addComponent<ecs::Inventory>(container, std::move(stored));
 				world.addComponent<ecs::StorageConfiguration>(container);
 				return container;
@@ -176,7 +178,7 @@ namespace world_sim {
 				ASSERT_TRUE(claims.push(ecs::Claim::inFlight(goals.getGoalByDestination(crafter)->id, item, quantity)));
 			}
 
-			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
+			void giveAxe(ecs::EntityID who) { addItem(world, *world.getComponent<ecs::Inventory>(who), kAxe, 1); }
 
 			/// The station panel's "Blocked" value; empty when it shows none.
 			[[nodiscard]] std::string panelBlocked() {
@@ -214,7 +216,7 @@ namespace world_sim {
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
 				ecs::setPosition(world, station, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				ecs::Inventory store = ecs::Inventory::createForStorage();
-				store.addItem(kWood, kWoodNeeded);
+				addItem(store, kWood, kWoodNeeded);
 				world.addComponent<ecs::Inventory>(station, std::move(store));
 				const ecs::EntityID crafter = world.createEntity();
 				ecs::setPosition(world, crafter, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
@@ -399,14 +401,14 @@ namespace world_sim {
 			queueWoodRecipe(90.0F);
 			const ecs::EntityID other = world.createEntity();
 			world.addComponent<ecs::WorkQueue>(other);
-			world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage()).addItem(kWood, kWoodNeeded);
+			addItem(world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage()), kWood, kWoodNeeded);
 			EXPECT_FALSE(details().canCraft);
 			EXPECT_EQ(panelBlocked(), "no materials found nearby");
 
 			ecs::Inventory& own = world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
-			own.addItem(kWood, kWoodNeeded - 1);
+			addItem(own, kWood, kWoodNeeded - 1);
 			EXPECT_FALSE(details().canCraft) << "one short, and no more to be had";
-			own.addItem(kWood, 1);
+			addItem(own, kWood, 1);
 			EXPECT_TRUE(details().canCraft);
 			EXPECT_TRUE(panelBlocked().empty());
 		}
@@ -415,9 +417,9 @@ namespace world_sim {
 		TEST_F(CraftingDialogModelTest, WoodCarriedOutsideTheColonyIsNoStock) {
 			queueWoodRecipe(90.0F);
 			const ecs::EntityID stranger = addHuman();
-			world.getComponent<ecs::Inventory>(stranger)->addItem(kWood, kWoodNeeded);
+			addItem(*world.getComponent<ecs::Inventory>(stranger), kWood, kWoodNeeded);
 			const ecs::EntityID animal = world.createEntity();
-			world.addComponent<ecs::Inventory>(animal, ecs::Inventory{}).addItem(kWood, 1);
+			addItem(world.addComponent<ecs::Inventory>(animal, ecs::Inventory{}), kWood, 1);
 			EXPECT_FALSE(details().canCraft);
 			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [X]");
 			EXPECT_EQ(panelBlocked(), "no materials found nearby");
@@ -432,7 +434,7 @@ namespace world_sim {
 		TEST_F(CraftingDialogModelTest, CarriedWoodIsStockUnlessClaimedForElsewhere) {
 			queueWoodRecipe(90.0F);
 			auto& pack = *world.getComponent<ecs::Inventory>(colonist);
-			pack.addItem(kWood, kWoodNeeded);
+			addItem(pack, kWood, kWoodNeeded);
 			EXPECT_TRUE(details().canCraft) << "unclaimed";
 			EXPECT_TRUE(panelBlocked().empty());
 
@@ -444,7 +446,7 @@ namespace world_sim {
 			EXPECT_FALSE(details().canCraft) << "claimed for elsewhere";
 			EXPECT_EQ(panelBlocked(), "no materials found nearby");
 
-			pack.addItem(kWood, 1);
+			addItem(pack, kWood, 1);
 			EXPECT_TRUE(details().canCraft) << "one more than is claimed for elsewhere";
 		}
 
@@ -479,7 +481,7 @@ namespace world_sim {
 			EXPECT_TRUE(queueBlocked().empty());
 			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::None);
 
-			world.getComponent<ecs::Inventory>(colonist)->removeItem(kAxe, 1);
+			removeItem(*world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
 			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(queueBlocked(), "needs a tool");

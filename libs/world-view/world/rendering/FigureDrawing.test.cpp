@@ -14,16 +14,18 @@
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Posture.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
@@ -60,6 +62,7 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "stations" / "Workbench", temporary.path() / "Workbench");
@@ -290,17 +293,17 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 	EXPECT_EQ(figures.outlineOf(undrawn), nullptr);
 }
 
-// A <wear>'s colour override is the colour he is drawn in: the def's outfit reaches the mesh, not the garment's own.
-TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
+// A figure nothing dressed is drawn in what its def's first outfit says each garment is made of.
+TEST_F(FigureDrawingTest, WhatAnOutfitsGarmentIsMadeOfIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
 		return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
-	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "the Shirt's own main colour";
+	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "Rust Linen, the first the wardrobe lists";
 
-	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
 	const assets::EntitySprite& worn = frame();
 	EXPECT_TRUE(drawnIn(worn, "#3F6A8C"));
 	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
@@ -367,26 +370,41 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
-	const ecs::Worn		coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
-	ecs::Worn			dyed = coat;
-	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
+	const ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	ecs::WornLooks		navy = coat;
+	navy.garments.back().material = "NavyTwill";
 	const ecs::EntityID first = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID other = add({9.0F, 0.0F});
-	world.addComponent<ecs::Worn>(first, coat);
-	world.addComponent<ecs::Worn>(alike, coat);
-	world.addComponent<ecs::Worn>(other, dyed);
+	const auto dressed = [&](ecs::EntityID colonist, const ecs::WornLooks& looks) {
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{});
+		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+		ecs::dressIn(world, colonist, looks);
+	};
+	dressed(first, coat);
+	dressed(alike, coat);
+	dressed(other, navy);
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().people, 3U) << "the def's first outfit, the coat, and the coat in another colour";
+	EXPECT_EQ(render.figureCounters().people, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
 	ASSERT_EQ(render.getRenderData().size(), 4U);
-	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat's own colour";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat is Brown Wool";
 	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
-	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#465068"));
 
-	*world.getComponent<ecs::Worn>(first) = ecs::wornOutfit(*human->figure->outfit("Guard"), registry);
+	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
+		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, garment.material))) {
+			ecs::spend(world, std::move(off));
+		}
+	}
 	static_cast<void>(settled());
 	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
 	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
+
+	for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(alike))) {
+		ecs::spend(world, ecs::takeOff(world, alike, garment));
+	}
+	static_cast<void>(settled());
+	EXPECT_FALSE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "bare once it is off";
 }
 
 // A figure with a mesh to draw meanwhile never makes a frame wait: all of them keep the ones they hold, whole, and draw
@@ -433,7 +451,7 @@ TEST_F(FigureDrawingTest, ABuildUnderWayWhenItsFigureOrItsDefsGoIsNotDrawn) {
 		render.setScreenDensity(24.0F);
 	};
 	closerThenBack();
-	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
 	static_cast<void>(frame());
 	EXPECT_EQ(render.figureCounters().meshesWaited, 2U);
 	const uint64_t afterReload = render.figureCounters().meshBuildsTotal;
@@ -671,13 +689,15 @@ TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 	EXPECT_FALSE(figures.placed(far).has_value());
 }
 
-// A mesh past what one mesh holds cannot be built. It is tried once: the figure keeps the mesh he held, and no
-// later frame tries again.
+// A mesh past what one mesh holds at every level cannot be built. It is tried once: the figure keeps the mesh he held,
+// and no later frame tries again.
 TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
-	// The finest level cut as fine as a figure may ask: standing is past 65,535 vertices, lying is not.
-	rewrite("Human/Human.xml", "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"",
-			"ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
-	rewrite("Human/Human.xml", "lumpPoints=\"8 10 16 24 30\"", "lumpPoints=\"8 10 16 24 48\"");
+	const std::string patch = R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10" lod="24"/>)";
+	std::string		  tooMany;
+	for (int index = 0; index < 12000; ++index) {
+		tooMany += R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>)";
+	}
+	rewrite("garments/LongCoat/LongCoat.xml", patch, tooMany);
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
 	world.update(kFrameSeconds);
@@ -696,6 +716,9 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
 	static_cast<void>(built());
 
+	world.addComponent<ecs::Colonist>(stander, ecs::Colonist{});
+	world.addComponent<ecs::Inventory>(stander, ecs::Inventory::createForColonist());
+	ecs::dressIn(world, stander, ecs::wornOutfit(*human->figure->outfit("Coat"), assets::AssetRegistry::Get()));
 	render.setScreenDensity(96.0F);
 	static_cast<void>(settled());
 	EXPECT_EQ(built(), 1U) << "the sleeper's";
@@ -709,6 +732,23 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 		EXPECT_EQ(meshOf(stander), standing);
 	}
 	EXPECT_EQ(built(), 0U);
+}
+
+// A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
+TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
+	const std::string rings = "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"";
+	const std::string lumps = "lumpPoints=\"8 10 16 24 30\"";
+	const auto		  verticesAt = [&](float density) {
+		   render.setScreenDensity(density);
+		   const assets::EntitySprite& sprite = settled();
+		   EXPECT_TRUE(sprite.figureMesh != nullptr);
+		   return sprite.figureMesh != nullptr ? sprite.figureMesh->mesh.vertices.size() : 0U;
+	};
+	const size_t nextLevel = verticesAt(48.0F);
+	rewrite("Human/Human.xml", rings, "ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
+	rewrite("Human/Human.xml", lumps, "lumpPoints=\"8 10 16 24 48\"");
+	EXPECT_EQ(verticesAt(96.0F), nextLevel);
+	EXPECT_EQ(verticesAt(48.0F), nextLevel);
 }
 
 // Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed. Its script runs once,

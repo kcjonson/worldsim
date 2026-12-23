@@ -206,7 +206,7 @@ namespace worldview {
 			return personLook(def, &picks.body, nullptr);
 		}
 		const assets::OutfitDef* outfit = def.figure->outfit(picks.outfit); // none for a figure with no outfits
-		const ecs::Worn			 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, registry) : ecs::Worn{};
+		const ecs::WornLooks	 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, registry) : ecs::WornLooks{};
 		return personLook(def, &picks.body, &worn);
 	}
 

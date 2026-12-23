@@ -47,6 +47,8 @@
 #include <assets/placement/SpatialIndex.h>
 #include <world/chunk/ChunkCoordinate.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
@@ -167,16 +169,16 @@ namespace ecs::test {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);
 					}
 				);
-				action.setDropResourceCallback([this](
+				action.setDropResourceCallback(countedDrops([this](
 												   const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint
-											   ) { drops.push_back({.defName = defName, .at = at, .quantity = quantity}); });
-				world->getSystem<AIDecisionSystem>().setDropResourceCallback(
+											   ) { drops.push_back({.defName = defName, .at = at, .quantity = quantity}); }));
+				world->getSystem<AIDecisionSystem>().setDropResourceCallback(countedDrops(
 					[this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 						if (defName == "Wood") {
 							woodSetDown += quantity;
 						}
 					}
-				);
+				));
 
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(),
@@ -753,7 +755,7 @@ namespace ecs::test {
 				};
 				const EntityID witness = createColonist({5.0F, 400.0F}, {});
 				world->addComponent<PlayerControlled>(witness, PlayerControlled{});
-				world->getComponent<Inventory>(witness)->addItem("TestAxe", 1);
+				addItem(*world, *world->getComponent<Inventory>(witness), "TestAxe", 1);
 				for (const auto& [at, def] : things) {
 					remember(witness, at, def);
 				}
@@ -765,7 +767,7 @@ namespace ecs::test {
 					}
 				}
 				if (own() % 2U == 0) {
-					world->getComponent<Inventory>(colonist)->addItem("TestAxe", 1);
+					addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 				} else if (mostNeedAnAxe && own() % 4U != 0) {
 					const float east = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
 					const float north = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
@@ -1155,17 +1157,17 @@ namespace ecs::test {
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Blocked);
 
-		world->getComponent<Inventory>(colonist)->addItem("TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Available);
 
-		world->getComponent<Inventory>(colonist)->removeItem("TestAxe", 1);
+		spend(*world, world->getComponent<Inventory>(colonist)->removeItem("TestAxe", 1));
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 
 		const EntityID second = createColonist({0.0F, 2.0F}, {tree}, kAxeTree);
-		world->getComponent<Inventory>(second)->addItem("TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(second), "TestAxe", 1);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "a colonist joined with an axe";
 		world->destroyEntity(second);
@@ -1190,14 +1192,14 @@ namespace ecs::test {
 			assets::AssetRegistry::Get().getDefNameId("TestShelf"),
 			static_cast<uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Storage))
 		);
-		world->getComponent<Inventory>(container)->addItem("TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(container), "TestAxe", 1);
 		ecs::storageChanged(*world);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "one is in storage";
 		const uint64_t waitsRead = marks->reads().waits;
 		world->update(0.016F);
 		EXPECT_EQ(marks->reads().waits, waitsRead) << "nothing changed";
-		world->getComponent<Inventory>(container)->removeItem("TestAxe", 1);
+		spend(*world, world->getComponent<Inventory>(container)->removeItem("TestAxe", 1));
 		ecs::storageChanged(*world);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
@@ -1216,7 +1218,7 @@ namespace ecs::test {
 		world->getComponent<Memory>(other)->rememberWorldEntity(
 			kLanding + plain, assets::AssetRegistry::Get().getDefNameId(kTree), static_cast<uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable))
 		);
-		world->getComponent<Inventory>(holder)->addItem("TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(holder), "TestAxe", 1);
 		clearTreeForASite(siteTree, kAxeTree);
 		markTree(tree, "chop", kAxeTree);
 		markTree(plain, "chop", kTree);
@@ -1243,7 +1245,7 @@ namespace ecs::test {
 		setPriority(holder, "fell_trees", workPriorityOn());
 		EXPECT_EQ(readsIn(), 1U);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
-		world->getComponent<Inventory>(holder)->removeItem("TestAxe", 1);
+		spend(*world, world->getComponent<Inventory>(holder)->removeItem("TestAxe", 1));
 		marks->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		setPriority(holder, "fell_trees", kWorkForbidden);

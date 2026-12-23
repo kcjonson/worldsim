@@ -34,6 +34,7 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry::Get().setSharedScriptsPath(repo / "shared" / "scripts");
 			load();
@@ -310,8 +311,8 @@ namespace {
 			picks.viewpoint = viewpoint;
 			const worldview::StageBox box = worldview::stageBox(*human, picks.clip, picks.posture, viewpoint);
 			for (const std::string& name : registry.getDefinitionNames()) {
-				if (name == "Human") {
-					continue;
+				if (registry.getDefinition(name)->garment == nullptr) {
+					continue; // Human, and the cloths
 				}
 				const assets::FigureLook look = worldview::shownLook(name, picks);
 				ASSERT_EQ(look.garments.size(), name == "Underclothes" ? 1U : 2U) << name;
@@ -339,7 +340,7 @@ namespace {
 		const worldview::FigureStaging staging = worldview::stageFigure(figure, worldview::openingPicks(figure), 0.0F);
 		worldview::FigureStager		   stager;
 		for (const assets::OutfitDef& outfit : figure.outfits) {
-			const ecs::Worn worn = ecs::wornOutfit(outfit, assets::AssetRegistry::Get());
+			const ecs::WornLooks worn = ecs::wornOutfit(outfit, assets::AssetRegistry::Get());
 			for (const assets::HairStyleDef& style : figure.hair.styles) {
 				ecs::Body body = worldview::largestBody(figure);
 				body.hairStyle = style.name;

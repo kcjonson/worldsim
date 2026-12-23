@@ -27,6 +27,7 @@ namespace world_sim {
 		constexpr float kAmountWidth = 80.0F;
 		constexpr float kDeleteSize = 24.0F;
 		constexpr float kSectionGap = 6.0F;
+		constexpr float kScrollbarReserve = 16.0F; // so a count never sits under the scrollbar
 
 		sitka::Style heading(const sitka::Theme& theme) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
@@ -94,6 +95,7 @@ namespace world_sim {
 				case SourceState::NoRoom:
 					return tokens::color::textDim;
 				case SourceState::NeedsTool:
+				case SourceState::Owned:
 				case SourceState::Unknown:
 					break;
 			}
@@ -226,8 +228,12 @@ namespace world_sim {
 
 		// The items, by category.
 		itemList = columns.addChild<sitka::Component>({
-			.size = {kLeftColumnWidth, sitka::kAuto},
-			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column},
+			.id = "storage_items",
+			.size = {kLeftColumnWidth + kScrollbarReserve, sitka::kAuto},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
+				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
 			.overflow = sitka::Overflow::Scroll,
 		});
 

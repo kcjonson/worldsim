@@ -7,6 +7,7 @@
 #include "../ClaimIndex.h"
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
+#include "../Ownership.h"
 #include "../components/Task.h"
 
 #include <cstdint>
@@ -86,17 +87,24 @@ namespace ecs {
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
-	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is its holder's own:
-	/// more than `task` carries for a root, or has given up carrying and not yet set down.
-	[[nodiscard]] bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item);
+	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is `holder`'s to work
+	/// with: one that belongs to him, or more shared ones than `task` carries for a root, or has given up carrying and not yet
+	/// set down. One given to somebody else is never his, though he has yet to put it down.
+	[[nodiscard]] bool holdsOwnTool(
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
+	);
 
-	/// The first one-hand tool of `toolType` that `inventory` holds, whoever's it is; 0 for none. For a holder with none of his
-	/// own it is one he carries as goods, which he may keep as he lets the rest go.
-	[[nodiscard]] uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType);
+	/// The first one-hand tool of `toolType` that `inventory` holds and `holder` may use; 0 for none. For a holder with none of
+	/// his own it is one he carries as goods, which he may keep as he lets the rest go.
+	[[nodiscard]] uint32_t heldToolOf(
+		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
+	);
 
 	/// Whether its holder has a tool of his own (holdsOwnTool) that cuts `definition`, or a cut of it takes none.
-	[[nodiscard]] bool
-	holdsOwnToolToCut(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition);
+	[[nodiscard]] bool holdsOwnToolToCut(
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry,
+		const assets::AssetDefinition* definition
+	);
 
 	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.
@@ -114,10 +122,23 @@ namespace ecs {
 	/// take the goods of `record` on: cargo for the same root and item, inbound to the same destination?
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
-	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's count, or what the
-	/// storage container holds, less the minimum its own rules set when the taker keeps it (`keepsMinimum`, ecs::leavesMinimum).
-	/// None when the world has no such source.
-	[[nodiscard]] std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum);
+	/// The target a chain walks to and takes from to fetch `item` itself, wherever it is: a pile, a storage container, a
+	/// station's store, or `colonist`'s own pack or belt, from which a take draws it into his hand. None while
+	/// somebody wears it or another colonist holds it, or when it is another's or gone.
+	[[nodiscard]] std::optional<ChainTarget>
+	targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item);
+
+	/// Whether `claim` is the use or source claim a step takes on `target`: on the target itself, or on the one item the
+	/// target names.
+	[[nodiscard]] bool claimsTarget(const Claim& claim, const ChainTarget& target);
+
+	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's shared count, or
+	/// what the storage container holds that is shared, less the minimum its own rules set when the taker keeps it
+	/// (`keepsMinimum`, ecs::leavesMinimum); for a target that names one item, 1 while it is there to take. What is in `claimed` is
+	/// no part of it. None when the world has no such source.
+	[[nodiscard]] std::optional<uint32_t> takeableUnits(
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum,
+		const ItemsClaimed& claimed = {}
+	);
 
 } // namespace ecs

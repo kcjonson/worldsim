@@ -5,6 +5,7 @@
 #include <ecs/components/Needs.h>
 
 #include <sitka/Context.h>
+#include <sitka/components/Select.h>
 
 #include <algorithm>
 #include <cassert>
@@ -13,6 +14,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace world_sim {
 
@@ -22,14 +24,25 @@ namespace world_sim {
 		constexpr float kIconButtonSize = 18.0F;
 		constexpr float kActionButtonHeight = 26.0F;
 		constexpr float kSlotButtonHeight = 28.0F;
+		constexpr float kChoiceWidth = 180.0F;
 		constexpr float kLogMaxHeight = 240.0F;
 		constexpr float kScrollbarReserve = 10.0F;
-		constexpr int	kBeltSlots = 2;
+
+		/// `title` over a line for each item, or "(empty)" beside it.
+		std::string itemLines(std::string title, const std::vector<std::string>& items) {
+			if (items.empty()) {
+				return title + " (empty)";
+			}
+			for (const std::string& item : items) {
+				title += "\n" + item;
+			}
+			return title;
+		}
 
 		// One row of a generic selection's slots. A TextListSlot is its header row and a row per item; a
 		// key always names the same kind, so an update knows the component it gets.
 		struct SlotRow {
-			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button };
+			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button, Choice };
 
 			std::string			  key;
 			std::string			  id; // a button's
@@ -37,6 +50,66 @@ namespace world_sim {
 			std::string			  text;
 			float				  percent = 0.0F;
 			std::function<void()> onClick;
+			ChoiceSlot			  choice;
+		};
+
+		std::vector<sitka::SelectOption> selectOptions(const std::vector<ChoiceSlot::Option>& options) {
+			std::vector<sitka::SelectOption> made;
+			made.reserve(options.size());
+			for (const ChoiceSlot::Option& option : options) {
+				made.push_back({.label = option.label, .value = option.value});
+			}
+			return made;
+		}
+
+		// A choice's label with its Select beside it.
+		class ChoiceRow : public sitka::Component {
+		  public:
+			struct Args {
+				UI_COMMON_ARGS
+				ChoiceSlot choice;
+			};
+
+			explicit ChoiceRow(const Args& args)
+				: choice(args.choice) {}
+
+			// Closes the open menu only when what it offers has changed.
+			void show(const ChoiceSlot& shown) {
+				sitka::Select* field = select.get();
+				if (field == nullptr) {
+					return;
+				}
+				if (shown.options != choice.options) {
+					field->setOptions(selectOptions(shown.options));
+				}
+				if (field->getValue() != shown.value) {
+					field->setValue(shown.value);
+				}
+				choice = shown;
+			}
+
+			[[nodiscard]] const char* typeName() const override { return "ChoiceRow"; }
+
+		  protected:
+			void onMount() override {
+				sitka::Component::onMount();
+				const sitka::Theme& theme = getContext()->getTheme();
+				setLayout({.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = sitka::AlignItems::Center});
+				addChild<sitka::Text>(
+					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text}), .text = choice.label + ":"}
+				);
+				select = addChild<sitka::Select>({
+					.size = {kChoiceWidth, sitka::kAuto},
+					.options = selectOptions(choice.options),
+					.value = choice.value,
+					.controlSize = sitka::ControlSize::Sm,
+					.onChange = [this](const std::string& chosen) { choice.onChoose(chosen); },
+				});
+			}
+
+		  private:
+			ChoiceSlot				   choice;
+			sitka::Ref<sitka::Select> select;
 		};
 
 		std::vector<SlotRow> rowsOf(const std::vector<InfoSlot>& slots, std::uint32_t generation) {
@@ -71,6 +144,8 @@ namespace world_sim {
 								 .text = slot.label,
 								 .onClick = slot.onClick}
 							);
+						} else if constexpr (std::is_same_v<T, ChoiceSlot>) {
+							rows.push_back({.key = key + "_choice", .kind = SlotRow::Kind::Choice, .choice = slot});
 						}
 					},
 					slots[index]
@@ -96,6 +171,7 @@ namespace world_sim {
 			  .onDemolishOpening = args.onDemolishOpening,
 			  .onCancelRemoval = args.onCancelRemoval,
 			  .markOrders = args.markOrders,
+			  .onOwnerChosen = args.onOwnerChosen,
 		  }),
 		  onClose(args.onClose),
 		  onDetails(args.onDetails),
@@ -241,18 +317,7 @@ namespace world_sim {
 		);
 		gearHands =
 			gearBody.addChild<sitka::Text>({.id = "entity_info_gear_hands", .style = bodyText, .text = "Armed: (empty)", .wrap = true});
-		sitka::Ref<sitka::Component> belt = gearBody.addChild<sitka::Component>({
-			.id = "entity_info_belt",
-			.layout = {.display = sitka::Display::Flex, .gap = tight, .alignItems = sitka::AlignItems::Center},
-		});
-		belt.addChild<sitka::Text>({.id = "entity_info_belt_label", .style = dimText, .text = "Belt:"});
-		beltChips.clear();
-		for (int i = 0; i < kBeltSlots; ++i) {
-			beltChips.push_back(
-				belt.addChild<sitka::Badge>({.id = "entity_info_belt_chip_" + std::to_string(i), .visible = false, .tone = sitka::Tone::Info})
-			);
-		}
-		beltEmpty = belt.addChild<sitka::Text>({.id = "entity_info_belt_empty", .style = dimText, .text = "(empty)"});
+		gearBelt = gearBody.addChild<sitka::Text>({.id = "entity_info_gear_belt", .style = dimText, .text = "Belt: (empty)", .wrap = true});
 		carryBar = gearBody.addChild<sitka::ProgressBar>({
 			.id = "entity_info_carry",
 			.value = 0.0F,
@@ -403,15 +468,7 @@ namespace world_sim {
 		bioMood.get()->setText(std::format("Mood: {}% {}", static_cast<int>(data.moodValue), data.moodLabel));
 
 		gearHands.get()->setText("Armed: " + data.hands);
-		for (std::size_t i = 0; i < beltChips.size(); ++i) {
-			sitka::Badge* chip = beltChips[i].get();
-			const bool has = i < data.belt.size();
-			chip->setVisible(has);
-			if (has) {
-				chip->setLabel(data.belt[i]);
-			}
-		}
-		beltEmpty.get()->setVisible(data.belt.empty());
+		gearBelt.get()->setText(itemLines("Belt:", data.belt));
 
 		const float ratio = data.capacityKg > 0.0F ? data.carriedKg / data.capacityKg : 0.0F;
 		carryBar.get()->setValue(ratio);
@@ -419,14 +476,7 @@ namespace world_sim {
 			std::format("{} / {} kg", static_cast<int>(data.carriedKg + 0.5F), static_cast<int>(data.capacityKg + 0.5F))
 		);
 
-		std::string pack = "Backpack:";
-		if (data.backpack.empty()) {
-			pack += " (empty)";
-		}
-		for (const std::string& line : data.backpack) {
-			pack += "\n" + line;
-		}
-		gearPack.get()->setText(std::move(pack));
+		gearPack.get()->setText(itemLines("Backpack:", data.backpack));
 
 		draftButton.get()->setLabel(data.controlled ? "Release" : "Draft");
 
@@ -485,6 +535,8 @@ namespace world_sim {
 							.variant = sitka::ButtonVariant::Secondary,
 							.onPress = row.onClick,
 						});
+					case SlotRow::Kind::Choice:
+						return column->addChild<ChoiceRow>({.choice = row.choice});
 					case SlotRow::Kind::ListHeader:
 						return column->addChild<sitka::Text>(
 							{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
@@ -515,6 +567,9 @@ namespace world_sim {
 						button.setOnPress(row.onClick);
 						return;
 					}
+					case SlotRow::Kind::Choice:
+						static_cast<ChoiceRow&>(shown).show(row.choice);
+						return;
 					case SlotRow::Kind::Text:
 					case SlotRow::Kind::ListHeader:
 					case SlotRow::Kind::ListItem:
