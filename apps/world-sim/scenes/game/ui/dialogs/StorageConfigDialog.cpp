@@ -1,5 +1,7 @@
 #include "StorageConfigDialog.h"
 
+#include "DialogSize.h"
+
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -15,10 +17,9 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr float kDialogWidth = 720.0F;
-		constexpr float kDialogHeight = 480.0F;
 		constexpr float kColumnGap = 12.0F;
 		constexpr float kLeftColumnWidth = 200.0F;
+		constexpr float kCentreColumnWidth = 264.0F; // the form's Max field with Unlimited beside it
 		constexpr float kRightColumnWidth = 200.0F;
 		constexpr float kIndentWidth = 16.0F;
 		constexpr float kFieldLabelWidth = 80.0F;
@@ -178,12 +179,13 @@ namespace world_sim {
 			shown->setTitle(title);
 			return;
 		}
+		sized = false;
 		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.id = "storage_dialog",
 				.title = title,
-				.panelSize = {kDialogWidth, kDialogHeight},
+				.panelSize = {sitka::kAuto, sitka::kAuto},
 				.onClose =
 					[this] {
 						closed();
@@ -232,18 +234,19 @@ namespace world_sim {
 		// The new rule's form, under the bulk actions.
 		sitka::Layout centreLayout = stack;
 		centreLayout.flexGrow = 1.0F;
-		const sitka::Ref<sitka::Component> centre =
-			columns.addChild<sitka::Component>({.size = {0.0F, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll});
+		formColumn = columns.addChild<sitka::Component>(
+			{.id = "storage_form", .size = {kCentreColumnWidth, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll}
+		);
 		const sitka::Ref<sitka::Component> bulk =
-			centre.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}});
+			formColumn.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}});
 		bulk.addChild<sitka::Button>({.label = "Select All", .controlSize = sitka::ControlSize::Sm, .onPress = [this] { selectAll(); }});
 		bulk.addChild<sitka::Button>({.label = "None", .controlSize = sitka::ControlSize::Sm, .onPress = [this] { selectNone(); }});
-		noSelection = centre.addChild<sitka::Text>(
+		noSelection = formColumn.addChild<sitka::Text>(
 			{.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 			 .text = "Select an item to configure"}
 		);
-		form = centre.addChild<sitka::Component>({.visible = false, .layout = stack});
+		form = formColumn.addChild<sitka::Component>({.visible = false, .layout = stack});
 		itemName = form.addChild<sitka::Text>(
 			{.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright})}
@@ -304,15 +307,18 @@ namespace world_sim {
 			.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 			.layout = {.display = sitka::Display::Flex, .gap = 8.0F, .alignItems = sitka::AlignItems::Center},
 		});
-		actions.addChild<sitka::Button>({.label = "Add Rule", .variant = sitka::ButtonVariant::Primary, .onPress = [this] { addRule(); }});
+		actions.addChild<sitka::Button>(
+			{.id = "storage_add_rule", .label = "Add Rule", .variant = sitka::ButtonVariant::Primary, .onPress = [this] { addRule(); }}
+		);
 		actions.addChild<sitka::Button>({.label = "Add All", .onPress = [this] { addAll(); }});
 
 		// The selected item's rules.
-		const sitka::Ref<sitka::Component> right =
-			columns.addChild<sitka::Component>({.size = {kRightColumnWidth, sitka::kAuto}, .layout = stack, .overflow = sitka::Overflow::Scroll});
-		rulesHeader = right.addChild<sitka::Text>({.style = heading(theme), .text = "RULES"});
-		rulesStatus = right.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "Select an item"});
-		ruleList = right.addChild<sitka::Component>(
+		rulesColumn = columns.addChild<sitka::Component>(
+			{.id = "storage_rules", .size = {kRightColumnWidth, sitka::kAuto}, .layout = stack, .overflow = sitka::Overflow::Scroll}
+		);
+		rulesHeader = rulesColumn.addChild<sitka::Text>({.style = heading(theme), .text = "RULES"});
+		rulesStatus = rulesColumn.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "Select an item"});
+		ruleList = rulesColumn.addChild<sitka::Component>(
 			{.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 2.0F}}
 		);
 	}
@@ -342,8 +348,11 @@ namespace world_sim {
 				expandedCategories.push_back(static_cast<int>(i));
 			}
 			showItems();
-			showForm();
+			showForm(model.selectedItemData());
 			showRules();
+			if (!sized) {
+				sizeToContent();
+			}
 			return;
 		}
 		using UpdateType = StorageConfigDialogModel::UpdateType;
@@ -352,12 +361,27 @@ namespace world_sim {
 			showItems();
 		}
 		if (change == UpdateType::Full) {
-			showForm();
+			showForm(model.selectedItemData());
 		}
 		if (rulesMoved || change == UpdateType::Selection) {
 			showRules();
 		}
 		stale = false;
+	}
+
+	// Every category is open, so the list is at its longest. The form shows once an item is chosen, so the first item's
+	// is measured too, and every item's is as tall.
+	void StorageConfigDialog::sizeToContent() {
+		DialogSize size(*dialog.get());
+		const auto measure = [&] { size.measure({itemList.get(), formColumn.get(), rulesColumn.get()}); };
+		measure();
+		if (!model.availableItems().empty()) {
+			showForm(&model.availableItems().front());
+			measure();
+			showForm(model.selectedItemData());
+		}
+		size.hold();
+		sized = true;
 	}
 
 	void StorageConfigDialog::showItems() {
@@ -432,11 +456,10 @@ namespace world_sim {
 		);
 	}
 
-	void StorageConfigDialog::showForm() {
+	void StorageConfigDialog::showForm(const AvailableItem* item) {
 		if (form.get() == nullptr) {
 			return;
 		}
-		const AvailableItem* item = model.selectedItemData();
 		noSelection.get()->setVisible(item == nullptr);
 		form.get()->setVisible(item != nullptr);
 		if (item == nullptr) {
@@ -488,7 +511,7 @@ namespace world_sim {
 	void StorageConfigDialog::selectItem(const std::string& defName) {
 		model.selectItem(defName);
 		showItems();
-		showForm();
+		showForm(model.selectedItemData());
 		stale = true;
 	}
 
