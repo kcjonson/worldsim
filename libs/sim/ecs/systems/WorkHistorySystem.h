@@ -106,8 +106,8 @@ namespace ecs {
 		/// (WorkStalls::onlyToolsMissingFor), from one count.
 		[[nodiscard]] std::vector<std::string> onlyToolsMissingFor(EntityID colonist);
 		/// What the storage containers short of a minimum wait on now, by goal (ecs::refillWaits). `claims` is as of now. It
-		/// reads what the colony has in stock once some container is short, so it is for when a goal is found with nobody on it.
-		[[nodiscard]] std::unordered_map<uint64_t, RefillWait> refillWaits(const ClaimIndex& claims) const;
+		/// reads what the colony has in stock once some container is short, or has a minimum for a category.
+		[[nodiscard]] RefillWaits refillWaits(const ClaimIndex& claims) const;
 
 	  private:
 		using HourOfWork = std::vector<float>; // colonist-hours by row

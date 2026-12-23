@@ -169,8 +169,9 @@ otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a tool [no A
 
 In the Tasks list the row of a cut, a craft's, a storage container's, or a construction site's, reads
 "Blocked: needs a tool" with the tool's name, worked out as the list refreshes. It speaks of the cut
-alone, where the dialogs also count loose piles and stock: with a loose log known and no axe, the row
-reads blocked while the dialogs read Wood as sourced, and a Haul brings the log. The goal's status stays
+alone, where the dialogs also count loose piles and stock: with a loose log known and no axe, the row of a
+cut that needs more than the log reads blocked while the dialogs read Wood as sourced, and a Haul brings the
+log. The goal's status stays
 `Available`: a colonist's own cut query asks what he holds or could get at that moment. The dialogs, the
 list, and the goal systems all ask one function which cuts the colony could have the tools for,
 `collectColonyHarvest` (`libs/sim/ecs/systems/ColonyHarvest.h`), and a mark's wait asks `ObtainableTools`

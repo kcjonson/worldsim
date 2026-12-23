@@ -400,8 +400,115 @@ namespace world_sim::adapters {
 		EXPECT_EQ(onlyRow(), "0 rows") << "it has its minimum";
 	}
 
-	// Nothing is offered toward a storage container with nowhere to stand, so its cut is no row, axe or no axe.
-	TEST_F(GlobalTaskAdapterCutTest, AStockingCutWithNowhereToStandIsNotListedWithOrWithoutTheTool) {
+	// Work on one of its items doesn't hide that nobody is offered another, and each says why.
+	TEST_F(GlobalTaskAdapterCutTest, AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait) {
+		auto& registry = assets::AssetRegistry::Get();
+		const auto item = [&](const char* defName, const char* label) {
+			assets::AssetDefinition definition;
+			definition.defName = defName;
+			definition.label = label;
+			definition.category = assets::ItemCategory::RawMaterial;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.capabilities.carryable = assets::CarryableCapability{};
+			registry.registerTestDefinition(std::move(definition));
+			return registry.getDefNameId(defName);
+		};
+		const uint32_t		stone = item("Test_TaskStone", "Stone");
+		const uint32_t		clay = item("Test_TaskClay", "Clay");
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		auto&	   config = world.addComponent<ecs::StorageConfiguration>(container);
+		const auto keep = [&](const char* defName, uint32_t minimum) {
+			config.setRule({.defName = defName, .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
+		};
+		keep("Test_TaskWood", 10);
+		keep("Test_TaskStone", 3);
+		keep("Test_TaskClay", 0);
+		ecs::GoalTask stocking;
+		stocking.type = ecs::GoalType::Haul;
+		stocking.owner = ecs::GoalOwner::StorageGoalSystem;
+		stocking.destinationEntity = container;
+		stocking.acceptedDefNameIds = {wood, stone, clay};
+		const uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(stocking));
+		const auto	   onlyRow = [&] {
+			const auto rows = panel();
+			return rows.size() == 1 ? rows[0].status + " / " + rows[0].statusDetail : std::format("{} rows", rows.size());
+		};
+		EXPECT_EQ(onlyRow(), "Waiting (no known source) / needs 10 Wood, 3 Stone");
+
+		world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+			ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), stone, registry.getCapabilityMask(stone)
+		);
+		const auto& entries = ecs::testing::shippedEntries();
+		ecs::setWorkPriority(world, entries.workRows, colonist, entries.findWorkRow("hauling"), ecs::kWorkForbidden);
+		EXPECT_EQ(onlyRow(), "Waiting (nobody allowed) / needs 3 Stone; needs 10 Wood: no known source");
+
+		const auto offer = [&](uint32_t offeredItem) {
+			ecs::EvaluatedOption option;
+			option.chainGoalId = root;
+			option.chainItem = offeredItem;
+			option.status = ecs::OptionStatus::Available;
+			ecs::DecisionTrace trace;
+			trace.options = {option};
+			world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
+		};
+		offer(stone);
+		EXPECT_EQ(onlyRow(), "Unassigned / known to Mara; needs 10 Wood: no known source");
+		EXPECT_EQ(getKnownTasks(world, claims, colonist, world::WorldPoint{}).size(), 1U);
+		offer(clay);
+		EXPECT_EQ(onlyRow(), "Unassigned / known to Mara; needs 3 Stone: nobody allowed; needs 10 Wood: no known source");
+
+		// At work on the Stone, he is offered nothing.
+		world.removeComponent<ecs::DecisionTrace>(colonist);
+		ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
+		ASSERT_TRUE(ecs::testing::holdChain(task, entries, "haul_from_pile"));
+		task.chain.entryKind = ecs::ChainEntryKind::Work;
+		task.chain.goal = {.goalId = root, .rootGoalId = root, .item = stone};
+		EXPECT_EQ(onlyRow(), "Working / Mara; needs 10 Wood: no known source");
+		task.chain.goal = {.rootGoalId = root, .item = stone, .carried = true};
+		EXPECT_EQ(onlyRow(), "Working / Mara; needs 10 Wood: no known source") << "carrying it in";
+	}
+
+	// With no axe, the cut asks for what the Wood lying about doesn't make up, and for nothing once it does.
+	TEST_F(GlobalTaskAdapterCutTest, AStockingCutNeedsWhatTheKnownWoodDoesNotMakeUp) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		auto&	   config = world.addComponent<ecs::StorageConfiguration>(container);
+		const auto keepWood = [&](uint32_t minimum) {
+			config.setRule({.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
+		};
+		keepWood(10);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
+		// Remembered, and not looked at since: one unit.
+		world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+			ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), wood, assets::AssetRegistry::Get().getCapabilityMask(wood)
+		);
+		const auto rows = panel();
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[0].description, "Cut for Wood");
+		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 9");
+		EXPECT_EQ(rows[1].statusDetail, "needs 10");
+		keepWood(1);
+		EXPECT_TRUE(cutRows().empty());
+
+		keepWood(10);
+		ecs::EvaluatedOption offered;
+		offered.chainGoalId = ecs::GoalTaskRegistry::Get().getChildGoals(root).front()->id;
+		offered.chainItem = wood;
+		offered.status = ecs::OptionStatus::Available;
+		ecs::DecisionTrace trace;
+		trace.options = {offered};
+		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
+		EXPECT_EQ(panel().front().statusDetail, "Axe; needs 9; known to Mara") << "offered it, she is told the same";
+		keepWood(1);
+		EXPECT_TRUE(cutRows().empty()) << "offered or not, nobody could cut it";
+		giveAxe();
+		EXPECT_EQ(cutRows().size(), 1U) << "she could now, and was offered it";
+	}
+
+	// A short storage container with nowhere to stand says so in its own row; nothing is offered toward it, so its cut is no
+	// row, axe or no axe.
+	TEST_F(GlobalTaskAdapterCutTest, AShortContainerWithNowhereToStandIsListedWithoutItsCut) {
 		const ecs::EntityID container = world.createEntity();
 		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 		world.addComponent<ecs::StorageConfiguration>(container).setRule(
@@ -413,9 +520,19 @@ namespace world_sim::adapters {
 		for (const uint64_t goal : {root, cut}) {
 			goals.updateGoal(goal, [](ecs::GoalTask& blocked) { blocked.status = ecs::GoalStatus::NowhereToStand; });
 		}
-		EXPECT_TRUE(panel().empty()) << "no axe";
+		const auto expectOnlyItsOwnRow = [&] {
+			const auto rows = panel();
+			ASSERT_EQ(rows.size(), 1U);
+			EXPECT_EQ(rows[0].description, "Haul Wood");
+			EXPECT_EQ(rows[0].status, "Blocked: nowhere to stand");
+			EXPECT_EQ(rows[0].statusDetail, "needs 10");
+			EXPECT_TRUE(rows[0].isBlocked);
+		};
+		expectOnlyItsOwnRow();
 		giveAxe();
-		EXPECT_TRUE(panel().empty()) << "an axe";
+		expectOnlyItsOwnRow();
+		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 10);
+		EXPECT_TRUE(panel().empty()) << "it is short of nothing";
 	}
 
 	// A construction site's cut is open while a colonist knows a tree, whether or not anyone can cut it.

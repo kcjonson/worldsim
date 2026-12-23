@@ -238,8 +238,8 @@ namespace ecs {
 		return WorkStalls(*world, *entries, count).onlyToolsMissingFor(colonist);
 	}
 
-	std::unordered_map<uint64_t, RefillWait> WorkHistorySystem::refillWaits(const ClaimIndex& claims) const {
-		return entries != nullptr ? ecs::refillWaits(*world, *entries, claims) : std::unordered_map<uint64_t, RefillWait>{};
+	RefillWaits WorkHistorySystem::refillWaits(const ClaimIndex& claims) const {
+		return entries != nullptr ? ecs::refillWaits(*world, *entries, claims) : RefillWaits{};
 	}
 
 } // namespace ecs

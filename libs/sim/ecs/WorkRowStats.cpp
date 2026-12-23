@@ -113,8 +113,10 @@ namespace ecs {
 				const GoalTask* root = nullptr;
 				uint32_t		item = 0;
 				uint32_t		units = 0;
-				/// The container has no room for any.
-				bool full = false;
+				/// Those of them it has room for that the stock doesn't make up.
+				uint32_t toCut = 0;
+				/// What keeps any from being brought, whatever there is of it; None when nothing does.
+				WorkStall stall = WorkStall::None;
 			};
 
 			/// The shortages no goods on their way make up, and in `count` what would bring each (refillWaits).
@@ -123,8 +125,11 @@ namespace ecs {
 				bool				  gathered = false;
 				for (const GoalTask* root : rootsOf(GoalType::Haul)) {
 					const auto* config = world.getComponent<StorageConfiguration>(root->destinationEntity);
-					if (config == nullptr || root->status == GoalStatus::NowhereToStand ||
-						std::ranges::none_of(config->rules, [](const StorageRule& rule) { return rule.keptMinimum() > 0; })) {
+					const auto	lacks = [&](uint32_t item) { return refillLeft(world, definitions, claims, ClaimExclusion{}, *root, item); };
+					// What a category's minimum is short of is only known from what there is of it.
+					if (config == nullptr ||
+						(std::ranges::none_of(config->rules, [](const StorageRule& rule) { return rule.isWildcard() && rule.keptMinimum() > 0; }) &&
+						 std::ranges::none_of(root->acceptedDefNameIds, [&](uint32_t item) { return lacks(item) > 0; }))) {
 						continue;
 					}
 					if (!gathered) {
@@ -141,19 +146,30 @@ namespace ecs {
 						}
 					}
 					for (Stocking& each : stockings) {
-						const uint32_t units = refillLeft(world, definitions, claims, ClaimExclusion{}, *root, each.item);
+						const uint32_t units = lacks(each.item);
 						if (units == 0) {
 							continue;
 						}
-						const uint32_t wanted = std::min(roomFor(each), each.coming.units + units);
-						shortages.push_back({.root = root, .item = each.item, .units = units, .full = wanted <= each.coming.units});
+						Shortage& shortage = shortages.emplace_back(Shortage{.root = root, .item = each.item, .units = units});
+						if (root->status == GoalStatus::NowhereToStand) {
+							shortage.stall = WorkStall::Unreachable;
+							continue;
+						}
+						const uint32_t inHand = each.coming.units;
+						const uint32_t wanted = std::min(roomFor(each), inHand + units);
+						if (wanted <= inHand) {
+							shortage.stall = WorkStall::NoRoom;
+							continue;
+						}
 						const uint32_t lying = looseUnits(each.item);
 						const auto	   held = stored.find(each.item);
 						const auto	   storedBefore = held != stored.end() ? held->second : std::vector<Stored>{};
 						const uint8_t  rank = destinationRank(priorityOf(root->destinationEntity, each.item), true);
 						takeStock(each.coming, *root, each.item, wanted, rank);
-						const bool stillShort = each.coming.units < wanted;
-						openGoods(*root, each.item, std::move(each.coming), *root, stillShort ? each.cut : nullptr);
+						shortage.toCut = wanted - each.coming.units;
+						// Goods in hand are no part of what it is short of.
+						each.coming.inHand.clear();
+						openGoods(*root, each.item, std::move(each.coming), *root, shortage.toCut > 0 ? each.cut : nullptr);
 						looseUnits(each.item) = lying;
 						if (held != stored.end()) {
 							held->second = storedBefore;
@@ -630,13 +646,6 @@ namespace ecs {
 			return goal.marked.has_value() ? goal.destinationDefNameId : work.source;
 		}
 
-		/// Whether a piece of work is `row`'s, or under it.
-		[[nodiscard]] auto underRow(const assets::EntryLibrary& library, RowHandle row) {
-			return [row, end = library.workRows[row.index].branchEnd](const OpenWork& work) {
-				return work.row.index >= row.index && work.row.index < end;
-			};
-		}
-
 	} // namespace
 
 	bool standsIdle(const World& world, EntityID colonist) {
@@ -677,20 +686,20 @@ namespace ecs {
 		return OpenWorkCounter(world, library).take();
 	}
 
-	std::unordered_map<uint64_t, RefillWait> refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims) {
-		std::unordered_map<uint64_t, RefillWait> waits;
-		OpenWorkCounter							 counter(world, library);
-		const auto								 shortages = counter.takeRefills(claims);
-		const OpenWorkCount&					 count = counter.counted();
-		WorkStalls								 stalls(world, library, count);
-		std::vector<OpenWorkCounter::Shortage>	 notComing;
+	RefillWaits refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims) {
+		RefillWaits							   waits;
+		OpenWorkCounter						   counter(world, library);
+		const auto							   shortages = counter.takeRefills(claims);
+		const OpenWorkCount&				   count = counter.counted();
+		WorkStalls							   stalls(world, library, count);
+		std::vector<OpenWorkCounter::Shortage> notComing;
 		for (const OpenWorkCounter::Shortage& each : shortages) {
 			bool comes = false;
-			for (const OpenWork& work : count.work) {
+			for (std::size_t index = 0; index < count.work.size(); ++index) {
+				const OpenWork& work = count.work[index];
 				if (work.rootGoalId == each.root->id && work.item == each.item) {
-					RefillWait& wait = waits[work.goalId];
-					wait.lacking.emplace_back(each.item, each.units);
-					wait.reason = stalls.ofGoal(work.goalId);
+					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
+					waits[work.goalId].push_back({.item = each.item, .units = units, .reason = stalls.ofPiece(index)});
 					comes = true;
 				}
 			}
@@ -698,13 +707,10 @@ namespace ecs {
 				notComing.push_back(each);
 			}
 		}
-		// A container that waits for goods there are says so before it speaks of what there is none of.
-		std::erase_if(notComing, [&](const OpenWorkCounter::Shortage& each) { return waits.contains(each.root->id); });
 		for (const OpenWorkCounter::Shortage& each : notComing) {
-			RefillWait& wait = waits[each.root->id];
-			wait.lacking.emplace_back(each.item, each.units);
-			if (each.full) {
-				wait.reason = WorkStallReason{.stall = WorkStall::NoRoom};
+			RefillWait& wait = waits[each.root->id].emplace_back(RefillWait{.item = each.item, .units = each.units});
+			if (each.stall != WorkStall::None) {
+				wait.reason = WorkStallReason{.stall = each.stall};
 			}
 		}
 		return waits;
@@ -782,12 +788,14 @@ namespace ecs {
 		  count(openWork),
 		  judged(openWork.work.size()) {}
 
-	template <typename Among, typename Judge>
-	WorkStallReason WorkStalls::firstOf(Among&& among, Judge&& judge) const {
-		WorkStallReason reason;
-		bool			forbidden = false;
+	template <typename Judge>
+	WorkStallReason WorkStalls::firstOf(RowHandle row, Judge&& judge) const {
+		WorkStallReason	   reason;
+		bool			   forbidden = false;
+		const assets::WorkRow& branch = library.workRows[row.index];
 		for (std::size_t index = 0; index < count.work.size(); ++index) {
-			if (!among(count.work[index])) {
+			const uint32_t under = count.work[index].row.index;
+			if (under < row.index || under >= branch.branchEnd) {
 				continue;
 			}
 			const WorkStallReason piece = judge(index);
@@ -812,15 +820,18 @@ namespace ecs {
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row) {
-		return firstOf(underRow(library, row), [this](std::size_t index) { return reasonFor(index); });
+		return firstOf(row, [this](std::size_t index) { return ofPiece(index); });
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
-		return firstOf(underRow(library, row), [&](std::size_t index) { return reasonFor(index, colonist); });
+		return firstOf(row, [&](std::size_t index) { return reasonFor(index, colonist); });
 	}
 
-	WorkStallReason WorkStalls::ofGoal(uint64_t goalId) {
-		return firstOf([goalId](const OpenWork& work) { return work.goalId == goalId; }, [this](std::size_t index) { return reasonFor(index); });
+	const WorkStallReason& WorkStalls::ofPiece(std::size_t index) {
+		if (!judged[index].has_value()) {
+			judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
+		}
+		return *judged[index];
 	}
 
 	std::vector<std::string> WorkStalls::onlyToolsMissingFor(EntityID colonist) {
@@ -841,13 +852,6 @@ namespace ecs {
 			}
 		}
 		return {lacked.begin(), lacked.end()};
-	}
-
-	WorkStallReason WorkStalls::reasonFor(std::size_t index) {
-		if (!judged[index].has_value()) {
-			judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
-		}
-		return *judged[index];
 	}
 
 	WorkStallReason WorkStalls::reasonFor(std::size_t index, EntityID colonist) {

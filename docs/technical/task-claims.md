@@ -1250,13 +1250,16 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   percent. A site demolished before any build work was done is removed at once and never shows one.
 - The panel lists only goals with something to do: a storage umbrella or stocking cut shows while some
   colonist was offered work toward it or is working it (`ColonyGoalWork::hasWork`), and a
-  stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
-  after "Working"), unless its storage container has nowhere to stand. With neither, the umbrella or the cut of a
-  storage container short of a minimum, net of what is on its way, shows what it waits on (`refillWaits`,
-  `WorkRowStats.h`): the work table's judgement (`WorkStalls`) of the goods in stock and the source to cut that would make
-  the shortage up, each container asked as if it were the only one, or "no known source" when no member knows of any. The
-  umbrella speaks for goods in stock and for goods nobody knows of, the cut for what is short beyond those, so one
-  shortage isn't told twice. It is read only once a goal has nobody, and only containers with a minimum are looked at. A
+  storage container short of a minimum, net of what is on its way, shows whether or not anybody was, with what waits
+  (`refillWaits`, `WorkRowStats.h`). Each item it is short of is judged by itself, as the work table judges it
+  (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
+  were the only one, or "no known source" when no member knows of any. The umbrella speaks for goods in stock and for goods
+  nobody knows of, the cut for what is short beyond the stock, so a cut the stock would do for is no row unless somebody
+  who could have the tool was offered it. A cut nobody could have the tool for reads "Blocked: needs a tool", after "Working". An item somebody is
+  offered or at work on (`ColonyGoalWork::hasWorkOn`) doesn't wait. With work for the goal the row's status is that work's,
+  and with none the first item's reason; every other waiting item is in the detail with its own. One with nowhere to stand
+  has its umbrella's row alone, "Blocked: nowhere to stand". The waits are read once a pass, when there is a storage goal to
+  list, and the stock only once a container is short, or has a minimum for a category. A
   full storage container short of nothing, a storage container with room for goods it has no minimum of that nobody was
   offered, and a stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
   cut nobody could have the tool for, while its open Haul of the same item has more of it known, loose or stored, or
@@ -1281,7 +1284,7 @@ A colonist whose target a mood episode takes is shown nothing about it (the owne
 
 A count of available sources per root ("N available") was dropped: Memory stores no yields, and
 counting sources would walk every colonist's memory on each refresh. A "destination full" reason is not
-planned either; a full storage container leaves the panel.
+planned either; a full storage container leaves the panel, unless it is short of a minimum ("no room").
 
 ---
 

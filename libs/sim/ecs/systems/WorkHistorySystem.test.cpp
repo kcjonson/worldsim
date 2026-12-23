@@ -305,9 +305,32 @@ namespace ecs::test {
 			WorkHistorySystem*	   history = nullptr;
 		};
 
+		/// A goal's waits, each as "8 Wood, Unseen".
+		std::vector<std::string> said(const RefillWaits& waits, uint64_t goal) {
+			std::vector<std::string> lines;
+			if (const auto found = waits.find(goal); found != waits.end()) {
+				for (const RefillWait& wait : found->second) {
+					std::string reason = "no known source";
+					if (wait.reason.has_value()) {
+						switch (wait.reason->stall) {
+							case WorkStall::NobodyAllowed: reason = "nobody allowed"; break;
+							case WorkStall::Unseen: reason = "unseen"; break;
+							case WorkStall::NoRoom: reason = "no room"; break;
+							case WorkStall::Unreachable: reason = "unreachable"; break;
+							case WorkStall::Missing: reason = "no " + wait.reason->missing.front().tool; break;
+							case WorkStall::EveryoneBusy: reason = "everyone busy"; break;
+							default: reason = "another"; break;
+						}
+					}
+					lines.push_back(std::to_string(wait.units) + " " + assets::AssetRegistry::Get().getDefName(wait.item) + ", " + reason);
+				}
+			}
+			return lines;
+		}
+		using Said = std::vector<std::string>;
+
 		// What a short container waits on is told by the goal that would bring it, for each container as if it were the only one.
 		TEST_F(WorkHistoryTest, AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods) {
-			using Lacking = std::vector<std::pair<uint32_t, uint32_t>>;
 			const EntityID	  feller = colonist();
 			const EntityID	  hauler = colonist();
 			const StorageRule eight{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 8};
@@ -323,14 +346,12 @@ namespace ecs::test {
 				claims.rebuild(world);
 				return history->refillWaits(claims);
 			};
-			const auto stallOf = [](const RefillWait& wait) { return wait.reason.has_value() ? wait.reason->stall : WorkStall::None; };
 			raiseGoals();
 
 			auto now = waits();
 			ASSERT_EQ(now.size(), 2U) << "none for the one with no minimum";
 			for (const EntityID each : {first, second}) {
-				EXPECT_FALSE(now.at(goalOf(each)).reason.has_value()) << "nobody knows of any Wood";
-				EXPECT_EQ(now.at(goalOf(each)).lacking, (Lacking{{wood(), 8U}}));
+				EXPECT_EQ(said(now, goalOf(each)), Said{"8 Wood, no known source"});
 			}
 
 			knows(feller, "Wood", {4.0F, 0.0F});
@@ -339,26 +360,73 @@ namespace ecs::test {
 			raiseGoals();
 			now = waits();
 			ASSERT_EQ(now.size(), 2U) << "what lies there is all either lacks, so nothing is to be cut";
-			EXPECT_EQ(stallOf(now.at(goalOf(first))), WorkStall::Unseen);
-			EXPECT_EQ(stallOf(now.at(goalOf(second))), WorkStall::Unseen);
+			EXPECT_EQ(said(now, goalOf(first)), Said{"8 Wood, unseen"});
+			EXPECT_EQ(said(now, goalOf(second)), Said{"8 Wood, unseen"});
 
 			world.getComponent<ResourceStack>(lying)->quantity = 5;
 			now = waits();
 			ASSERT_EQ(now.size(), 4U) << "three more are to be cut for each";
 			const uint64_t cut = GoalTaskRegistry::Get().getChildGoals(goalOf(first)).front()->id;
-			ASSERT_EQ(stallOf(now.at(cut)), WorkStall::Missing);
-			EXPECT_EQ(now.at(cut).reason->missing.front().tool, "Axe");
-			EXPECT_EQ(stallOf(now.at(goalOf(first))), WorkStall::Unseen);
+			EXPECT_EQ(said(now, cut), Said{"3 Wood, no Axe"});
+			EXPECT_EQ(said(now, goalOf(first)), Said{"8 Wood, unseen"});
 
 			forbid(hauler, "hauling");
-			EXPECT_EQ(stallOf(waits().at(goalOf(first))), WorkStall::NobodyAllowed);
+			EXPECT_EQ(said(waits(), goalOf(first)), Said{"8 Wood, nobody allowed"});
 			setStatus(goalOf(second), GoalStatus::NowhereToStand);
-			EXPECT_EQ(waits().size(), 2U);
+			now = waits();
+			EXPECT_EQ(now.size(), 3U) << "its cut has none";
+			EXPECT_EQ(said(now, goalOf(second)), Said{"8 Wood, unreachable"});
 		}
 
-		// Nothing is there of the Stone, so the row is about the Wood there is; and one with no room says so, whatever there is.
-		TEST_F(WorkHistoryTest, AContainerShortOfSeveralItemsWaitsOnThoseThereAre) {
-			using Lacking = std::vector<std::pair<uint32_t, uint32_t>>;
+		// A short container is filled from any other, whatever their levels, and what one is told of the stock leaves it whole for
+		// the next.
+		TEST_F(WorkHistoryTest, ShortContainersEachWaitOnTheSameStoredGoods) {
+			const EntityID ann = colonist();
+			containerOfWood(ann, 8, {.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
+			const StorageRule eight{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 8};
+			const EntityID	  first = container({eight});
+			const EntityID	  second = container({eight});
+			raiseGoals();
+			forbid(ann, "hauling");
+			ClaimIndex claims;
+			claims.rebuild(world);
+			const auto waits = history->refillWaits(claims);
+			EXPECT_EQ(said(waits, goalOf(first)), Said{"8 Wood, nobody allowed"});
+			EXPECT_EQ(said(waits, goalOf(second)), Said{"8 Wood, nobody allowed"});
+		}
+
+		// Goods held through a break are on their way: out of the shortage, and no reason for what is left of it.
+		TEST_F(WorkHistoryTest, GoodsInHandAreNoPartOfWhatAShortContainerWaitsOn) {
+			const EntityID holder = colonist();
+			const EntityID ann = colonist();
+			const EntityID box = container({{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
+			raiseGoals();
+			SuspendedWork kept;
+			kept.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
+			kept.claimSeq = kept.instanceId;
+			kept.rootGoalId = goalOf(box);
+			kept.goalId = goalOf(box);
+			kept.itemDefNameId = wood();
+			kept.row = row("fell_trees");
+			ASSERT_TRUE(kept.claims.push(Claim::inbound(box, wood(), 5)));
+			ASSERT_TRUE(kept.claims.push(Claim::inFlight(goalOf(box), wood(), 5)));
+			world.getComponent<Task>(holder)->suspended = kept;
+			world.getComponent<Inventory>(holder)->addItem("Wood", 5);
+			ClaimIndex claims;
+			const auto waits = [&] {
+				claims.rebuild(world);
+				return said(history->refillWaits(claims), goalOf(box));
+			};
+			EXPECT_EQ(waits(), Said{"3 Wood, no known source"});
+
+			knows(ann, "Wood", {4.0F, 0.0F});
+			pile("Wood", {4.0F, 0.0F}, 8);
+			forbid(ann, "hauling");
+			EXPECT_EQ(waits(), Said{"3 Wood, unseen"});
+		}
+
+		// Each item has its own reason, those there are first.
+		TEST_F(WorkHistoryTest, AContainerShortOfSeveralItemsWaitsOnEachForItsOwnReason) {
 			item("Stone", assets::ItemCategory::RawMaterial);
 			const EntityID ann = colonist();
 			const EntityID box = container(
@@ -369,19 +437,36 @@ namespace ecs::test {
 			ClaimIndex claims;
 			const auto wait = [&] {
 				claims.rebuild(world);
-				return history->refillWaits(claims).at(goalOf(box));
+				return said(history->refillWaits(claims), goalOf(box));
 			};
-			EXPECT_FALSE(wait().reason.has_value());
-			EXPECT_EQ(wait().lacking.size(), 2U);
+			EXPECT_EQ(wait(), (Said{"3 Stone, no known source", "8 Wood, no known source"}));
 
+			// Its one slot is part of a stack of Wood: none for Stone, and room yet for Wood.
+			Inventory&	   inside = *world.getComponent<Inventory>(box);
+			const uint32_t slots = std::exchange(inside.maxCapacity, 1U);
+			inside.addItem("Wood", 2);
+			EXPECT_EQ(wait(), (Said{"3 Stone, no room", "6 Wood, no known source"}));
+			knows(ann, "Stone", {6.0F, 0.0F});
+			EXPECT_EQ(wait(), (Said{"3 Stone, no room", "6 Wood, no known source"})) << "whatever there is of it";
 			knows(ann, "Wood", {4.0F, 0.0F});
 			pile("Wood", {4.0F, 0.0F}, 8);
 			forbid(ann, "hauling");
-			EXPECT_EQ(wait().reason.value_or(WorkStallReason{}).stall, WorkStall::NobodyAllowed);
-			EXPECT_EQ(wait().lacking, (Lacking{{wood(), 8U}}));
+			EXPECT_EQ(wait(), (Said{"6 Wood, nobody allowed", "3 Stone, no room"}));
+			inside.maxCapacity = slots;
+			EXPECT_EQ(wait(), (Said{"3 Stone, nobody allowed", "6 Wood, nobody allowed"}));
+		}
 
-			world.getComponent<Inventory>(box)->maxCapacity = 0;
-			EXPECT_EQ(wait().reason.value_or(WorkStallReason{}).stall, WorkStall::NoRoom);
+		// A category's minimum is for each thing of it there is, so it is short of nothing nobody knows of.
+		TEST_F(WorkHistoryTest, AContainerWithACategorysMinimumWaitsOnWhatThereIsOfIt) {
+			const EntityID ann = colonist();
+			const EntityID box = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
+			raiseGoals();
+			forbid(ann, "hauling");
+			ClaimIndex claims;
+			claims.rebuild(world);
+			EXPECT_TRUE(history->refillWaits(claims).empty());
+			knows(ann, "Wood", {4.0F, 0.0F});
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Wood, nobody allowed"});
 		}
 
 		TEST_F(WorkHistoryTest, OpenWorkIsCountedFromTheGoalsWithEverythingForbidden) {

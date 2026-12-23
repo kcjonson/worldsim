@@ -97,6 +97,9 @@ namespace world_sim::adapters {
 		if (facts.workers.empty() && !facts.knownTo.empty()) {
 			appendPart(detail, "known to " + facts.knownTo);
 		}
+		for (const std::string& wait : facts.waiting) {
+			appendPart(detail, wait);
+		}
 		// The hint only where the row carries no count of its own: a feeder row reads its count, the item's row the hint.
 		if (facts.nowhereToStand && detail.empty()) {
 			detail = "move what is in the way";

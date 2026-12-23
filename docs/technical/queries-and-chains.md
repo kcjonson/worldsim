@@ -2673,9 +2673,9 @@ whatever code they drive.
     appearance (`AStorageContainerWithTwoFoodsHandsOutTheLowerItemId`, `AStorageContainerPackagedOnTheWaySendsHimToOtherFood`,
     `AStorageContainerWithNoAppearanceIsNoFoodSource`).
 41. The task panel shows work for a goal while a colonist is offered some
-    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`), and for a storage container short of a minimum with nobody
-    offered it, what it waits on (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`,
-    `AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods`).
+    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`), and for a storage container short of a minimum, what each
+    item nobody is offered waits on (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`,
+    `AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait`, `AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods`).
 
 ---
 

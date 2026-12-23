@@ -7,9 +7,9 @@ Two faults from the first end-to-end play of the supply chain. A crafter with an
 ## Details
 
 - `CraftingGoalSystem` looks at every station each 60th frame. A craft that ended left up to a second in which the order wanted nothing, as its supply goals had closed with the last inputs. `ActionSystem` now tells it that a craft ended (`craftEnded`), and it looks at that one station at the next frame, before anybody decides. The poll keeps its frames, and every other station waits for it as before.
-- `refillWaits` (`WorkRowStats.h`) says what a storage container short of a minimum waits on, from the counter and the judgement the work table uses, so the panel and the table can't disagree about a piece. Each container is asked as if the stock were for it alone: the table deals one pile to one container, and the second would have read that nobody knows of any.
+- `refillWaits` (`WorkRowStats.h`) says what a storage container short of a minimum waits on, from the counter and the judgement the work table uses, so the panel and the table can't disagree about a piece. Each container is asked as if the stock were for it alone: the table deals one pile to one container, and the second would have read that nobody knows of any. Each item is judged by itself, and work on one doesn't hide that another waits: a row that is worked says so in its status, and what waits beside it, with why, in its detail. A cut asks for what the known goods don't make up.
 - The line is the minimum. It is what the player asked for, so a container short of one is waiting work whatever anybody knows. A rule with none takes what turns up, and listing those would put a row in the panel for every container with room.
-- The panel refreshes five times a second, so the whole count isn't taken there. The waits are read only once a storage goal is found with nobody on it, and look at nothing but containers with a minimum.
+- The panel refreshes five times a second, so the whole count isn't taken there. The waits read the stock and the colonists' memories only once a container is short of a minimum, or has one for a category, whose items are only known from what there is.
 - "Waiting (no source found)" became "Waiting (no known source)", the storage dialog's words.
 
 ## Related Documentation
