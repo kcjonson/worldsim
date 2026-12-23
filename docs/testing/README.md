@@ -327,6 +327,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 42 | Selected things that go | [scenarios/42-selected-things-that-go.md](./scenarios/42-selected-things-that-go.md) |
 | 43 | Work priorities | [scenarios/43-work-priorities.md](./scenarios/43-work-priorities.md) |
 | 44 | The work table | [scenarios/44-work-priorities-table.md](./scenarios/44-work-priorities-table.md) |
+| 45 | The supply chain | [scenarios/45-supply-chain.md](./scenarios/45-supply-chain.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
