@@ -15,7 +15,9 @@ namespace world_sim {
 
 	inline constexpr std::size_t kKeptWorldCount = 10;
 
-	/// planet-<seed>-<world hash>.wsplanet: one seed with other settings is another planet.
+	/// planet-<seed>-<identity>.wsplanet, the identity a hash of the world hash and every planet parameter: one seed
+	/// with other settings is another planet, and the world hash misses a setting no tile shows (the axial tilt).
+	/// A planet loaded back from its file has the same name.
 	[[nodiscard]] std::string worldFileName(const worldgen::GeneratedWorld& world);
 
 	/// Writes the world into `folder`, which it makes if need be, over the file of an earlier landing on the same

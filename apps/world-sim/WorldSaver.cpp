@@ -1,6 +1,7 @@
 #include "WorldSaver.h"
 
 #include <cedar/utils/Log.h>
+#include <utils/WorldHash.h>
 #include <worldgen/io/PlanetIO.h>
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -24,8 +26,26 @@ namespace world_sim {
 		// A partial file this old is a crash's, not one another running game is writing.
 		constexpr std::chrono::hours kAbandonedAfter{1};
 
-		std::string fileName(std::uint64_t seed, std::uint64_t worldHash) {
-			return std::format("{}{}-{:016x}.wsplanet", kNamePrefix, seed, worldHash);
+		template <typename... Fields>
+		std::uint64_t hashFields(std::uint64_t hash, const Fields&... fields) {
+			static_assert((std::is_arithmetic_v<Fields> && ...), "a field with padding would hash bytes that hold nothing");
+			((hash = foundation::hashBytes(&fields, sizeof(fields), hash)), ...);
+			return hash;
+		}
+
+		std::uint64_t identityHash(const worldgen::GeneratedWorld& world) {
+			// Every field in declaration order: a field added to PlanetParams stops this compiling until it is here too.
+			const auto& [starMass, starRadius, starTemperature, starAge, planetRadius, planetMass, rotationRate, axialTilt,
+						 tectonicPlateCount, waterAmount, atmosphereStrength, planetAge, semiMajorAxis, eccentricity, seed,
+						 gridSubdivision] = world.params;
+			return hashFields(
+				world.worldHash, starMass, starRadius, starTemperature, starAge, planetRadius, planetMass, rotationRate, axialTilt,
+				tectonicPlateCount, waterAmount, atmosphereStrength, planetAge, semiMajorAxis, eccentricity, seed, gridSubdivision
+			);
+		}
+
+		std::string fileName(std::uint64_t seed, std::uint64_t identity) {
+			return std::format("{}{}-{:016x}.wsplanet", kNamePrefix, seed, identity);
 		}
 
 		bool isWorldFileName(std::string_view name) {
@@ -38,9 +58,9 @@ namespace world_sim {
 			if (seedError != std::errc{} || seedEnd == end || *seedEnd != '-') {
 				return false;
 			}
-			std::uint64_t worldHash = 0;
-			const auto [hashEnd, hashError] = std::from_chars(seedEnd + 1, end, worldHash, 16);
-			return hashError == std::errc{} && name == fileName(seed, worldHash);
+			std::uint64_t identity = 0;
+			const auto [identityEnd, identityError] = std::from_chars(seedEnd + 1, end, identity, 16);
+			return identityError == std::errc{} && name == fileName(seed, identity);
 		}
 
 		// The file's name, or nothing when it isn't ASCII, as every name written here is. path::string() throws on
@@ -122,7 +142,7 @@ namespace world_sim {
 	} // namespace
 
 	std::string worldFileName(const worldgen::GeneratedWorld& world) {
-		return fileName(world.params.seed, world.worldHash);
+		return fileName(world.params.seed, identityHash(world));
 	}
 
 	bool saveWorld(const worldgen::GeneratedWorld& world, const std::filesystem::path& folder) {

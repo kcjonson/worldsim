@@ -98,6 +98,49 @@ namespace {
 		EXPECT_EQ(names().size(), 2U);
 	}
 
+	// The tilt changes no tile, so the world hash is the same.
+	TEST_F(WorldSaverTest, OneSeedWithTheSameTilesAndAnotherTiltIsAnotherWorld) {
+		worldgen::GeneratedWorld world = tinyWorld(5);
+		ASSERT_TRUE(saveWorld(world, folder));
+		ASSERT_TRUE(saveWorld(tinyWorld(5), folder));
+		EXPECT_EQ(names().size(), 1U) << "the same planet";
+
+		world.params.axialTilt += 0.1;
+		ASSERT_TRUE(saveWorld(world, folder));
+		EXPECT_EQ(names().size(), 2U);
+	}
+
+	// What a saved game will find its world by. Every parameter is off its default, so one the file dropped shows.
+	TEST_F(WorldSaverTest, AWorldLoadedBackHasTheSameName) {
+		worldgen::GeneratedWorld world = tinyWorld(0xFEDCBA9876543210ULL);
+		const std::uint32_t		 subdivision = world.params.gridSubdivision;
+		world.params = {
+			.starMass = 1.1,
+			.starRadius = 0.9,
+			.starTemperature = 5700.1,
+			.starAge = 4.1e9,
+			.planetRadius = 1.3,
+			.planetMass = 1.7,
+			.rotationRate = 1.0 / 3.0,
+			.axialTilt = 33.3,
+			.tectonicPlateCount = 9,
+			.waterAmount = 0.61,
+			.atmosphereStrength = 1.2,
+			.planetAge = 3.3e9,
+			.semiMajorAxis = 1.07,
+			.eccentricity = 0.03,
+			.seed = 0xFEDCBA9876543210ULL,
+			.gridSubdivision = subdivision,
+		};
+		ASSERT_TRUE(saveWorld(world, folder));
+
+		const std::shared_ptr<const worldgen::GeneratedWorld> loaded = worldgen::loadPlanet(folder / worldFileName(world));
+
+		ASSERT_NE(loaded, nullptr);
+		EXPECT_EQ(loaded->params, world.params);
+		EXPECT_EQ(worldFileName(*loaded), worldFileName(world));
+	}
+
 	TEST_F(WorldSaverTest, SavingAWorldAgainMakesItTheNewest) {
 		fill(kKeptWorldCount);
 
