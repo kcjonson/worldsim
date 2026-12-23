@@ -8,7 +8,8 @@ namespace ecs {
 
 	/// Where packaged furniture set down at `at` lands: walkable ground off every unbuilt footprint, clear
 	/// of what lies around, by the loose-drop rule. The one set-down rule: GameScene gives it to both the
-	/// colonist setting an item down (AIDecisionSystem) and the move of items off a site (ConstructionSystem).
+	/// colonist setting an item down (AIDecisionSystem, ActionSystem) and the move of items off a site
+	/// (ConstructionSystem).
 	using SetDownSpotCallback = std::function<world::WorldPoint(world::WorldPoint at)>;
 
 } // namespace ecs

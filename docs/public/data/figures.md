@@ -137,6 +137,7 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
   <when asleep="true" posture="none"/>
   <when episode="true" posture="upset"/>
   <when band="Collapsing" posture="hurt"/>
+  <when feeling="delighted" withinGameMinutes="30" posture="joyful"/>
   <when band="Very low" posture="tired"/>
   <when band="Low" posture="tired"/>
   <when band="Content" posture="content"/>
@@ -147,7 +148,9 @@ Which posture ([posture](#posture), in the clips file) a figure of this def hold
 |---|---|---|---|---|---|---|
 | asleep | bool | - | either | true, false | no | Whether the creature's action has it asleep. |
 | episode | bool | - | either | true, false | no | Whether it is in a low-mood episode. |
-| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A posture follows a band only once mood is 2 points past the band's edge, so a mood at an edge does not flip it. |
+| band | string | - | any | a mood band's name (`mood.xml`) | no | The band its mood is in. A name `mood.xml` does not have is refused when the game loads its config. A creature keeps its band until its mood is `<Bands edgeHold>` points (`mood.xml`, 2 as shipped) past the band's edge, so a mood at an edge does not flip its posture. |
+| feeling | string | - | any | a `<feeling>` id of the thoughts config | no | A feeling one of its thoughts gave it lately. An id the thoughts config does not have is refused when the game loads its config. |
+| withinGameMinutes | number | game minutes | - | above 0 | with `feeling` | How long after the thought lands, or a repeat of one still held, the row matches. |
 | posture | string | - | - | none, or a posture of the clips file | yes | The posture held. |
 
 ### Skeleton file
@@ -441,18 +444,19 @@ The file must have a clip named `stand`, the pose of a figure doing nothing. The
 A stance a mood gives, laid over whatever clip plays. Children: `<drive>`, with `channel`, `offset`, `perGirth`, and a `side` of left, right, or both.
 
 ```xml
-<posture name="upset" expression="upset">
+<posture name="upset" expression="upset" walk="stomp">
   <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/>
   <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
 </posture>
 ```
 
-A channel the posture drives takes the posture's value in place of the clip's; one it leaves is the clip's. `lean`, the head channels, and the shoulder channels are taken over every clip. A limb's channels are taken only over `stand`, so a walker keeps his stride and a worker his hands where they are. A lying clip takes none of it, and a posture may not drive `rootHeight`, `rootForward`, or `rootPitch`. Which posture a figure holds is the def's [postures](#postures) table.
+A channel the posture drives takes the posture's value in place of the clip's; one it leaves is the clip's. `lean`, the head channels, and the shoulder channels are taken over every clip. A limb's channels are taken only over `stand`, so a worker keeps his hands where they are. A posture's own `walk` is played whole, with nothing laid over it. Over another clip with a stride (`carry`), a changed `lean` is added to the legs' swing, so the feet stay where the clip has them. A lying clip takes none of it, and a posture may not drive `rootHeight`, `rootForward`, or `rootPitch`. Which posture a figure holds is the def's [postures](#postures) table.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique among postures; not `none` or `mood` | yes | What a `<when>` row names. |
 | expression | string | - | none | an expression in the face file | no | The face it brings. A clip's own expression comes first. |
+| walk | string | - | `walk` | a clip with a `stride`, not lying or seated, and no `hands` | no | The clip it moves by in place of `walk`. Carrying something in both arms it moves by `carry` all the same. A creature's speed does not change with its posture, so a shorter stride is a quicker step. |
 
 #### drive
 
@@ -475,6 +479,7 @@ A drive's value is `offset + amp * fn(freq * phase + phase offset) + perGirth * 
 | Channel | Unit | Meaning |
 |---|---|---|
 | `lean` | degrees | The spine tips forward about the hips. |
+| `sway` | degrees | The trunk tips toward his left about the hips, with the head and arms. The legs stay as they are. Not for a posture, nor a clip with `hands="pinned"`. |
 | `rootHeight` | metres | Hips above the ground. Not set: the lowest foot stands `footClearance` above the ground. |
 | `rootForward` | metres | Hips moved along the figure's front. |
 | `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back. |
@@ -709,13 +714,18 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<Clips> has a clip named stand, the pose of a figure doing nothing` | No `stand`. |
 | `<clip name="%s">: '%s' is no expression of the face` | A clip's expression is not in the face file. |
 | `<posture name="%s">: '%s' is no expression of the face` | A posture's expression is not in the face file. |
+| `<posture name="%s" ...>: 'walk' is a clip with a stride, on its feet and its hands free (%s)` | A posture's `walk` is no clip, or one that is timed, lying, seated, or holding. |
 | `%s: a posture is a held stance, so its drives have no '%s'` | `fn`, `amp`, `freq`, `phase`, or `power` on a posture's drive. |
 | `%s: a posture's drive is for the left, the right, or both, not alternate` | `side="alternate"` on a posture's drive. |
 | `%s: none and mood are not names a posture can have (...)` | A posture named `none` or `mood`. |
 | `<when ...> is never reached: a <when> before it matches whenever it would` | A row repeated, or after a row that covers it. |
 | `<when ...> has a 'posture': none, or a <posture> of the figure's clips` | A row with no `posture`. |
 | `[%s] <postures>: <when band="%s"> names no mood band (%s), so it never matches` | A band `mood.xml` lacks; reported with the config's errors. |
+| `[%s] <postures>: <when feeling="%s"> names no feeling, so it never matches` | A feeling the thoughts config lacks; reported with the config's errors. |
+| `<when ...> has a 'feeling' and a 'withinGameMinutes' above 0, or neither` | One without the other, or no time. |
 | `%s: a posture leaves the root to the clip it is laid over` | A posture drives a root channel. |
+| `%s: a posture has no sway, which would take the hands off a worktop; its walk may have` | A posture drives `sway`. |
+| `%s: a clip with its hands pinned has no sway, which would take them off the worktop` | A clip with `hands="pinned"` drives `sway`. |
 | `<when posture="%s"> is none, or a <posture> of the figure's clips` | A row of the def's table names a posture the clips file lacks. |
 | `<figure> has one <postures> at most` | A second table. |
 | `'eye' is open, closed, happy, lidded, angry, or shut (%s)`, `'mouth' is smile, small, open, flat, frown, or grimace (%s)` | An unknown eye or mouth shape. |

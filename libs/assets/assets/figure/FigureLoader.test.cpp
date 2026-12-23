@@ -255,8 +255,18 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	ASSERT_TRUE(all->cover.has_value());
 	EXPECT_TRUE(all->cover->ridge && all->cover->nasal);
 	EXPECT_FALSE(all->cover->edgeLine);
-	EXPECT_FALSE(all->wornResting()) << "a pack is put by to lie down";
-	EXPECT_TRUE(garment(colors + "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>", report)->wornResting());
+	const ClipDef standing;
+	const ClipDef lying{.lying = true};
+	const ClipDef seated{.seated = true};
+	EXPECT_TRUE(all->wornDuring(standing));
+	EXPECT_FALSE(all->wornDuring(lying) || all->wornDuring(seated)) << "a pack is put by to lie down and to sit";
+	const std::string cap = "<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\"/></garment>";
+	const auto		  clothing = garment(colors + cap, report);
+	EXPECT_TRUE(clothing->wornDuring(lying) && clothing->wornDuring(seated));
+	const auto armor = garment("<garment fits=\"Human\" armor=\"true\">" + colors.substr(colors.find("<color")) + cap, report);
+	ASSERT_NE(armor, nullptr);
+	EXPECT_TRUE(armor->wornDuring(standing) && armor->wornDuring(seated));
+	EXPECT_FALSE(armor->wornDuring(lying)) << "armor comes off to sleep";
 
 	for (const char* fault : {
 			 "<hang from=\"hips\" hem=\"2.5\" standOff=\"0.03\"/>",
@@ -478,13 +488,15 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 		ASSERT_NE(figure->posture(posture), nullptr) << posture;
 		EXPECT_NE(figure->face.expression(figure->posture(posture)->expression), nullptr) << posture;
 	}
-	ASSERT_EQ(figure->postureRules.size(), 6U);
+	ASSERT_EQ(figure->postureRules.size(), 7U);
 	EXPECT_EQ(figure->postureRules[0].asleep, std::optional<bool>(true));
 	EXPECT_TRUE(figure->postureRules[0].posture.empty()) << "none is no posture";
 	EXPECT_EQ(figure->postureRules[1].episode, std::optional<bool>(true));
 	EXPECT_EQ(figure->postureRules[1].posture, "upset");
-	EXPECT_EQ(figure->postureRules[3].band, "Very low");
-	EXPECT_FALSE(figure->postureRules[3].asleep.has_value());
+	EXPECT_EQ(figure->postureRules[3].feeling, "delighted");
+	EXPECT_FLOAT_EQ(figure->postureRules[3].withinGameMinutes, 30.0F);
+	EXPECT_EQ(figure->postureRules[4].band, "Very low");
+	EXPECT_FALSE(figure->postureRules[4].asleep.has_value());
 	EXPECT_EQ(figure->face.expression("hurt")->eye, EyeShape::Shut);
 	EXPECT_EQ(figure->face.expression("hurt")->mouth, MouthShape::Grimace);
 
@@ -504,17 +516,19 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	expectProblem("<when posture=\"limp\"> is none, or a <posture> of the figure's clips");
 	edit("Human.xml", "posture=\"limp\"", "posture=\"hurt\"");
 	report = {};
-	edit("clips.xml", "<posture name=\"tired\" expression=\"tired\">", "<posture name=\"tired\" expression=\"weary\">");
+	edit("clips.xml", "<posture name=\"tired\" expression=\"tired\"", "<posture name=\"tired\" expression=\"weary\"");
 	expectProblem("'weary' is no expression of the face");
 	edit("clips.xml", "expression=\"weary\"", "expression=\"tired\"");
 	report = {};
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" fn=\"sine\" amp=\"4\"/>");
 	expectProblem("a posture is a held stance, so its drives have no 'fn'");
-	edit("clips.xml", " fn=\"sine\" amp=\"4\"", "");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\" fn=\"sine\" amp=\"4\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
 	expectProblem("a posture leaves the root to the clip it is laid over");
-	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
+	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"sway\" offset=\"9\"/>");
+	expectProblem("a posture has no sway");
+	edit("clips.xml", "<drive channel=\"sway\" offset=\"9\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	edit("clips.xml", "<drive channel=\"leg.out\" offset=\"0\"/>", "<drive channel=\"leg.out\" side=\"alternate\" offset=\"0\"/>");
 	expectProblem("a posture's drive is for the left, the right, or both, not alternate");
@@ -523,12 +537,19 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"headRoll\" offset=\"14\" amp=\"4\"/>");
 	expectProblem("a posture is a held stance, so its drives have no 'amp'");
 	EXPECT_EQ(report.issues.size(), 1U) << "and not the clip's own complaint that amp wants an fn";
-	edit("clips.xml", " amp=\"4\"", "");
+	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\" amp=\"4\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	for (const char* taken : {"none", "mood"}) {
 		edit("clips.xml", "<posture name=\"joyful\"", std::string("<posture name=\"") + taken + "\"");
 		expectProblem("none and mood are not names a posture can have");
 		edit("clips.xml", std::string("<posture name=\"") + taken + "\"", "<posture name=\"joyful\"");
+		report = {};
+	}
+	// A posture's walk is a clip that covers ground, on its feet with its hands free.
+	for (const char* wrong : {"amble", "work", "carry"}) {
+		edit("clips.xml", "walk=\"trudge\"", std::string("walk=\"") + wrong + "\"");
+		expectProblem("'walk' is a clip with a stride, on its feet and its hands free (" + std::string(wrong) + ")");
+		edit("clips.xml", std::string("walk=\"") + wrong + "\"", "walk=\"trudge\"");
 		report = {};
 	}
 	// A row no colonist can reach: the same row again, a row after one with no condition, and a narrower row
@@ -547,6 +568,19 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	expectProblem("<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"> is never reached");
 	edit("Human.xml", "<when band=\"Collapsing\" episode=\"true\" posture=\"upset\"/>", "");
 	report = {};
+	// A feeling and how long it counts for go together, and a row for less of one is under a row for more of it.
+	const std::string delighted = "<when feeling=\"delighted\" withinGameMinutes=\"30\" posture=\"joyful\"/>";
+	for (const char* wrong : {"<when feeling=\"delighted\" posture=\"joyful\"/>", "<when withinGameMinutes=\"10\" posture=\"joyful\"/>"}) {
+		edit("Human.xml", delighted, wrong);
+		expectProblem("has a 'feeling' and a 'withinGameMinutes' above 0, or neither");
+		edit("Human.xml", wrong, delighted);
+	}
+	const std::string shorter = "<when feeling=\"delighted\" withinGameMinutes=\"5\" posture=\"content\"/>";
+	edit("Human.xml", delighted, delighted + shorter);
+	expectProblem("<when feeling=\"delighted\" withinGameMinutes=\"5\" posture=\"content\"> is never reached");
+	edit("Human.xml", shorter, "");
+	report = {};
+
 	// A row with no posture is one problem.
 	edit("Human.xml", "<when band=\"Low\" posture=\"tired\"/>", "<when band=\"Low\"/>");
 	expectProblem("<when band=\"Low\"> has a 'posture': none, or a <posture> of the figure's clips");

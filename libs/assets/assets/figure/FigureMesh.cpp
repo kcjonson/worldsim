@@ -990,8 +990,8 @@ namespace assets {
 			const FigureBody&  body = args.body;
 			const SkeletonDef& skeleton = figure.skeleton;
 			pose = poseOf(args);
-			dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip.lying || args.clip.seated);
-			helmet = helmetOf(figure, args.outfit, pixelsPerMeter);
+			dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip);
+			helmet = helmetOf(figure, args.outfit, pixelsPerMeter, args.clip);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
 			}
@@ -1096,8 +1096,7 @@ namespace assets {
 				.pose = pose,
 				.spans = spans,
 				.pixelsPerMeter = pixelsPerMeter,
-				.resting = args.clip.lying || args.clip.seated,
-				.seated = args.clip.seated,
+				.clip = args.clip,
 				.steepCheats = projection.steepCheats,
 			});
 			for (size_t cap = 0; cap < garments.caps.size(); ++cap) {
@@ -1364,7 +1363,7 @@ namespace assets {
 		const float	   girth = args.body.girth;
 		FigureChannels channels = evaluateClip(args.figure, args.clip, args.phase - std::floor(args.phase), girth);
 		if (args.posture != nullptr) {
-			channels = layPosture(args.clip, std::move(channels), *args.posture, girth);
+			channels = layPosture(args.figure, args.clip, std::move(channels), *args.posture, girth);
 		}
 		return poseFigure(
 			args.figure, args.body, args.clip, channels, args.pins, args.turnRadians, viewProjection(args.viewpoint, args.view).steepCheats

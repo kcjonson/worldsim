@@ -249,6 +249,7 @@ namespace assets {
 
 	enum class FigureChannel : uint8_t {
 		Lean,
+		Sway,
 		RootHeight,
 		RootForward,
 		RootPitch,
@@ -304,9 +305,11 @@ namespace assets {
 	};
 
 	/// A mood's stance (section 4.10): drives laid over whatever clip plays, each replacing the clip's own value on
-	/// its channel. The trunk, head, and shoulder drives hold over every clip; a limb's only while the figure stands.
+	/// its channel. The trunk, head, and shoulder drives hold over every clip but `walk`; a limb's only while the
+	/// figure stands.
 	struct PostureDef {
 		std::string			   name;
+		std::string			   walk; ///< the clip it walks by in place of `walk`, played whole; empty for `walk`
 		std::string			   expression; ///< the face that goes with it; empty for the clip's own or content
 		std::vector<ClipDrive> drives;
 	};
@@ -317,6 +320,8 @@ namespace assets {
 		std::optional<bool> asleep;
 		std::optional<bool> episode;
 		std::string			band;	 ///< a mood band's name; empty for any
+		std::string			feeling; ///< a thought that felt this landed no more than withinGameMinutes ago; empty for any
+		float				withinGameMinutes = 0.0F;
 		std::string			posture; ///< empty for none: the clip alone
 	};
 
@@ -582,6 +587,7 @@ namespace assets {
 
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
+		bool						 armor = false; ///< taken off to sleep
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -590,8 +596,11 @@ namespace assets {
 		std::vector<GarmentShellDef> shells;
 		std::optional<GarmentCoverDef> cover;
 
-		/// Whether it stays on a figure that lies down: a pack is put by, since its wearer would lie on it.
-		[[nodiscard]] bool wornResting() const { return packs.empty(); }
+		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
+		/// be on it, and armor to lie down.
+		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
+			return !(armor && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+		}
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
 			for (size_t index = 0; index < colors.size(); ++index) {

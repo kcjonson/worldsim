@@ -13,6 +13,7 @@
 #include "../ISystem.h"
 #include "../LoosePileIndex.h"
 #include "../NeedLevels.h"
+#include "../SetDownSpotCallback.h"
 #include "../components/Action.h"
 #include "../components/ChainProgress.h"
 #include "../components/Task.h"
@@ -171,6 +172,9 @@ public:
 	/// Set callback for dropping loose units on the ground (fell remainder, hand overflow,
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
+
+	/// Where a packaged thing a creature sets down before it sleeps lands.
+	void setSetDownSpotCallback(SetDownSpotCallback callback) { onSetDownSpot = std::move(callback); }
 
 	/// Told with the colonist as his episode's act begins, once an episode, so a behavior that never reaches its act is
 	/// never announced to the player: the scene raises the behavior's toast. Fires from inside the system's update.
@@ -758,6 +762,11 @@ private:
 	void forgetWall(EntityID blueprintEntity);
 	void forgetGoneWalls();
 
+	/// Put down what a creature falling asleep has in both arms, in a bed or where it stands: a packaged thing as it is,
+	/// an armful into storage within reach or onto the ground (ecs::storeOrDrop). What one hand holds stays in it. The
+	/// delivery it was on ends, so whoever wants the goods, the sleeper too once awake, fetches them from there.
+	void setDownForSleep(const ChainActor& actor);
+
 	/// Clear colonist hands for two-handed pickup
 	/// Stows items to backpack if possible, drops if not (2-handed or full backpack)
 	/// @param inventory Colonist's inventory to modify
@@ -819,6 +828,7 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+	SetDownSpotCallback	 onSetDownSpot = nullptr;
 
 	EpisodeActCallback m_onEpisodeAct = nullptr;
 
