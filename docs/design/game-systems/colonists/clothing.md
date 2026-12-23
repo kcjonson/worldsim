@@ -7,7 +7,7 @@
 
 ## What it is
 
-Colonists wear real clothes. A shirt is woven, sewn, carried home, put on, taken off, and put away in somebody's own box, and it stays the same shirt the whole way: the same material, the same colour, the same owner. The player says what people should wear, as loosely or as exactly as they like, and colonists dress themselves inside that.
+Colonists wear real clothes. A shirt is woven, sewn, carried home, put on, taken off, and put away in somebody's own box, and it stays the same shirt the whole way: the same material, the same colour, the same owner. Colonists dress themselves, and the player can lean on that choice as much or as little as they like.
 
 This doc covers what can be worn together, what a garment is made of, how colonists choose and change clothes, and how a garment is made and modded. Who owns a garment, and where it goes when it's taken off, is [Ownership](./ownership.md). How a garment is drawn on a body is [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hands, belt slots, and pack capacity are [Equipment](./equipment.md).
 
@@ -52,111 +52,79 @@ A place is something the garment states. It isn't worked out from the shape: boo
 
 Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband.
 
-## Outfits
+## What colonists do by themselves
 
-An **outfit** is what the player wants someone to wear. The colony has named outfits and each colonist follows one, the way they follow a [schedule](./schedules.md). Changing an outfit changes it for everyone on it, and the player can change any entry for one colonist alone.
+Every slot on a colonist (a spot, above) starts on **Auto**: colonists wear what they like, out of what there is. The player never has to touch any of it.
 
-A new colony has one outfit, "Everyday", with everyone on it. A player who never opens the outfits screen gets sensibly dressed colonists.
+Nothing here is an absolute. Everything below adds weight to a choice, and the colonist takes the best of what's around:
 
-### Sets
+- **Theirs** weighs heavily. A garment that belongs to someone else is never picked.
+- **Near** weighs heavily too. There's a limit on how far anyone goes for clothes, 100 m to start with.
+- **How it suits the temperature**, while they're too cold or too hot.
+- **What the player asked for**, through [conditions](#conditions).
+- Later, wear, quality, and the colonist's own taste as a small pull ([Preferences](./preferences.md)).
 
-An outfit is an ordered list of **sets**. A set has a condition and a list of entries, each saying what to wear in one spot. The Everyday outfit has a single set that always applies.
+Putting something on makes it [theirs](./ownership.md).
 
-A set fills only the spots it names. A logging set that names gloves puts those on and leaves the shirt, trousers, and boots alone.
+### Too cold, too hot
 
-When several sets apply, the order decides. Work down the list; the highest set takes its spots first, and the next fills what's left:
+Temperature is a [need](./needs.md#temperature), and clothes are one way to meet it. Each colonist has their own comfort band, and a garment shifts it: a coat insulates, and light clothes don't, or cool.
 
-```
-    Condition      Entries                  Hands, over   Body, over   Body, clothes
- 1  Felling trees  work gloves              work gloves
- 2  Below 5 °C     any gloves, any coat                   any coat
- 3  Always         any shirt, trousers...                              any shirt
-```
+- **Too cold:** they look for something warmer, among their own things first. If they own nothing that helps, they go for things nobody owns.
+- **Too hot:** they take off outer layers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
 
-On a cold day at the trees that gives work gloves, a coat, and a shirt, without anyone having to write a "felling trees in the cold" set.
+### A change of mind lasts
 
-A garment that fills several spots takes all of them when it's chosen, and lower entries choose only from garments that don't clash with it. A dress picked by the first set leaves nothing for "any trousers" lower down, and trousers picked first mean a lower "shirt or dress" can only be a shirt.
+Leaving the comfort band sets off a moment, "I'm cold" or "I'm hot", with a timer on it. Until the timer runs out the colonist looks for clothes that help, and the opposite moment can't start. Someone who steps out of a heated house into the cold gets "I'm cold"; if they then walk somewhere really hot, "I'm hot" waits for the timer. So nobody bobs in and out of a coat at a doorway.
 
-A set can be marked **only**. The sets above it still count, the sets under it don't, and any spot that neither it nor a set above it names is left bare. The pack and the belt stay as they are.
+### Swapping
 
-**When a set stops applying**, the list is worked through again without it. What it put on comes off, unless a set that still applies would accept it, and what it had replaced goes back on where nothing else fills the spot. So a colonist who swaps a cap for a logging hat has the cap on again after the logging. If a set wants something for the spot and there's nothing within reach, what's on stays: nobody walks home barefoot because their shoes are far off. A spot no set has ever named is left as it is: someone who landed in a cap keeps wearing it.
+What comes off stays on them, in the pack, on the belt, or wherever else they have room, so they can swap back. What they can carry and the slots they have still hold ([Equipment](./equipment.md)).
 
-### The Everyday set
+They lean against carrying two things for the same slot. A coat or a pair of gloves goes on and off and comes along; a light shirt and a heavy shirt don't both.
 
-What a new colony's one outfit says:
+What they don't want to carry goes into storage, and on the ground only if there's none: their own container first, then a shared one. It's still theirs in either ([Ownership](./ownership.md#where-a-thing-goes-when-its-put-away)).
 
-| Spot | Entry |
-|---|---|
-| Body and legs, underwear | any, if there's some to hand; nobody makes a trip for it |
-| Body, clothes | a shirt or a dress |
-| Legs, clothes | trousers, unless a dress has the spot |
-| Feet, clothes | any footwear |
-| Body, over | any coat or jacket, as needed |
-| Hands, neck, and head, over | gloves, a scarf, a warm hat, as needed |
-
-It names no armour, and nothing for the head or face on the clothes layer.
-
-### Conditions
-
-| Condition | Example | Needs |
-|---|---|---|
-| Always | the everyday set | |
-| Activity | a row of the [work priorities](./work-priorities.md) tree, at any depth: Fell trees, or all of Gathering | the work tree |
-| Sleep | nightclothes | |
-| Air temperature | below 5 °C, above 28 °C | air temperature in the game ([Weather](../world/weather.md)) |
-| Combat | armour on | combat, which has no design yet |
-
-A temperature condition has some give at its edge, so a colonist isn't in and out of a coat as the day hovers around 5 °C.
-
-### Entries, from loose to exact
-
-An entry can say as little or as much as the player wants:
-
-- **nothing**: this spot stays bare
-- **any**: whatever fits this spot
-- **a kind**: a coat
-- **a garment**: a Long Coat
-- **this one**: that exact coat
-
-An entry can't ask for a material or a colour. A player who cares which coat someone wears names that coat.
-
-Kinds (coat, shirt, gloves, hat) are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one.
-
-An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns. A shared garment someone's version names is left for them. When the garment becomes someone else's, or no longer exists, that change of theirs is dropped, and the outfit's own entry applies again.
-
-If nothing can fill an entry, the next set down that names the spot fills it instead. If none can, what they have on stays, though it isn't what was asked for. That holds under an only set too, for the spots it names: a missing garment doesn't leave someone undressed, with two exceptions. A garment that covers two spots gives way when one of them is filled, so a nightshirt comes off for the trousers even if there's no shirt. And an as-needed entry doesn't hold on to what a finished set put on, so work gloves come off even if there's no other pair. Otherwise the only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
-
-## What the default does about weather
-
-Underwear and clothes stay on whatever the weather. Nobody strips down on a hot day unless a set tells them to.
-
-The **over** layer is what comes on and off. In the Everyday set its entries are worn as needed: the coat goes on when the colonist is cold and comes off when they're too warm, judged by that colonist's own comfort band ([Needs](./needs.md#temperature)). The player can switch an entry from "as needed" to "always".
-
-Armour isn't part of the Everyday set. Someone who lands in a breastplate keeps it on, since no set names it, and takes it off to sleep.
-
-Until the game has air temperature, as-needed clothes that are on stay on, and nobody goes to fetch any.
-
-## Choosing and changing
-
-Colonists pick from the clothes that satisfy the entry. Among those, two things weigh heavily: whether it's **theirs**, and how **near** it is. A garment that belongs to someone else is never picked. There's a limit on how far anyone goes for clothes, 100 m to start with, and it holds for their own as well; nobody crosses the map for a hat. A garment the player gave them is the exception: they go and get it.
-
-Later terms join the same choice as their systems arrive: warmth against the day's temperature, wear, quality, and the colonist's own taste as a small pull ([Preferences](./preferences.md)).
-
-**Changing has to be worth the trip.** A colonist changes at the start of a real stretch of an activity, when the clothes are close by, and keeps them on until the stretch ends. One tree isn't a stretch. Small gains never cause a change, so nobody swaps between two equal shirts.
-
-Changing happens between jobs, never in the middle of one. Each garment takes a moment to put on or take off, more for armour. If an urgent need cuts in, the colonist goes as they are and finishes dressing after.
+Changing happens between jobs, never in the middle of one, and it has to be worth the trip: nobody swaps between two equal shirts. Each garment takes a moment to put on or take off, more for armour. If an urgent need cuts in, the colonist goes as they are and finishes dressing after.
 
 **Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it.
 
+## Outfits
+
+An **outfit** is a named set of clothing, and that's all it is. The player makes it and names it: "Logging", "Winter", "Sunday best". It belongs to nobody, it has no conditions of its own, and nothing in it is ranked above anything else.
+
+Each piece is a kind, such as a coat, or a garment, such as a Long Coat. It can't ask for a material or a colour. Kinds are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one. An outfit doesn't have to cover the whole body: Logging can be a pair of work gloves and nothing more.
+
+A new colony has no outfits.
+
+## Conditions
+
+A **condition** is a rule for the colony: when this is so, colonists prefer these outfits. It names one outfit or several.
+
+| Condition | Example | Needs |
+|---|---|---|
+| Activity | a row of the [work priorities](./work-priorities.md) tree, at any depth: Fell trees, or all of Gathering | the work tree |
+| Sleep | nightclothes | |
+| Time | between two hours of the day | |
+| Weather | rain, snow | weather in the game ([Weather](../world/weather.md)) |
+| Temperature | below 5 °C, above 28 °C | air temperature in the game |
+| Combat | armour on | combat, which has no design yet |
+
+While a condition holds, everything in its outfits weighs more in the colonist's choice. That's the whole effect. It doesn't order anyone into anything: a colonist with no work gloves within reach fells trees without them, and one who's freezing can keep a coat on that the outfit doesn't name. When the condition ends the weight goes with it.
+
+Several conditions can hold at once, and each adds its own weight. There's no order between them. On a cold day at the trees, gloves from Logging and a coat from Winter both weigh more, and the colonist wears both.
+
+A colonist changes for a real stretch of an activity, not for one tree.
+
+### For one colonist
+
+The player can also set this up for one colonist alone, from that colonist's details or from the outfits screen.
+
 ## What the player sees
 
-- **Outfits screen.** Two views of the same outfits. It opens in Simple.
-  - **Simple** lists the colonists and shows one of them in what they have on, with every spot around the figure. A spot is either **Auto**, which they all are to begin with, or one garment the player assigned. Clicking a spot lists Auto and the clothes that fit it, on the ground or in storage; assign one and that colonist fetches it and wears it, until the spot is set back to Auto. For an Auto spot they choose themselves, and the view doesn't say how or why: no sets, kinds, as needed, warnings, or reasons.
-  - **Advanced** shows what's going on underneath: the outfits and who follows each. An outfit reads top to bottom as the times it covers, "While doing Fell trees", "Asleep", "Everyday", each with a figure dressed for that time and only the clothes it names. Higher ones win. An only set is one with "Nothing else" ticked. Spots go by what's worn there, "Gloves" or "Coat or jacket".
-
-  They aren't different systems. Giving someone a coat in Simple is the entry "this one" in their own version of the set that always applies, and Advanced shows it there.
-- **Gear tab.** Each place on the figure, with what's worn there by layer, the colonist seen from the front, and the Back slot holding the pack.
-- **Reasons.** In Advanced, hovering a spot says why it is as it is: "Long Coat left off: too warm", "No gloves within reach", "Wearing Work Gloves for Fell trees". RimWorld never says, and there are mods whose main job is to.
+- **Clothing, on the colonist details pane.** The colonist, with the slots around them. Each slot says Auto or names the one garment the player assigned to it. Clicking a slot lists Auto and the clothes that fit it, on the ground or in storage. An assigned garment is fetched however far off it is, and worn until the slot goes back to Auto. The pane doesn't explain what Auto chooses.
+- **Outfits screen.** The list of outfits, each one an item in it, to make, name, and edit. No conditions here.
+- **Conditions screen.** A different screen from outfits. Each condition says plainly what sets it off and which outfits it brings.
 
 ## A garment is a thing
 
@@ -188,7 +156,7 @@ Starting clothes follow the same rule. They're made of cloth the crew brought, i
 | Weaving | the Loom, made at the Workbench | Plant Fiber, later flax, cotton, and wool | cloth: Reed Cloth from Plant Fiber |
 | Tailoring | a tailoring bench | cloth | shirts, trousers, coats, jackets, underclothes, work gloves, and nightshirts |
 
-Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments; without the last two, activity and sleep sets would have nothing to ask for.
+Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments; the last two give felling and sleep something to wear. Lighter clothes, a t-shirt and shorts, come with warmth.
 
 Amounts stay small and carries few, since one carry stands for more than it shows. An order names the garment and can limit the material.
 
@@ -402,14 +370,14 @@ Dressing a figure in it is a later extension and no part of the base view. The H
 
 ## First version, and what waits
 
-**In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; outfits with sets, with the always, activity, and sleep conditions first.
+**In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; slots on Auto or assigned; outfits; and conditions, with activity, sleep, and time first.
 
 Drawing garments on slots comes in with the first version once its proofs pass. The limit of one hanging garment is gone, so a dress or a Nightshirt goes under a coat.
 
 **Waits:**
 
-- Warmth, as-needed coats, and temperature conditions, for air temperature in the game ([Weather](../world/weather.md)). Clothes then widen a colonist's comfort band, by material and garment.
-- Combat sets and protection, for combat.
+- Warmth, "I'm cold" and "I'm hot", lighter clothes, and temperature and weather conditions, for air temperature and heated buildings in the game ([Weather](../world/weather.md)). Clothes then shift a colonist's comfort band, by material and garment.
+- Combat conditions and protection, for combat.
 - Wear and repair, [wetness](../world/wetness.md), and quality.
 - Leather, dyed cloth, and learning better clothing.
 - What clothes do for mood and work speed. A nice shirt should lift mood quietly for as long as it's worn ([Mood](./mood.md)).
@@ -418,7 +386,8 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 
 ## Open
 
-- The entry picker's design.
+- What the player can set up for one colonist alone: that colonist's own conditions over the shared outfits, outfits of their own, or both.
+- How long "I'm cold" and "I'm hot" last. Tuning.
 - Where a cape goes. The proof hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
 
@@ -427,13 +396,15 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 - [Ownership](./ownership.md): whose garment it is, and where it goes when it comes off
 - [Heads](./heads.md): the head shapes a helmet has to fit
 - [Equipment](./equipment.md): hands, belt, and pack
-- [Schedules](./schedules.md): named schedules that colonists follow, the model for outfits
+- [Schedules](./schedules.md): named schedules that colonists follow
 - [Work priorities](./work-priorities.md): the tree of work that activity conditions name
 - [Needs](./needs.md): the comfort band
 - [Skeleton figures](../../../technical/rendering/skeleton-figures.md): how garments are drawn
 - [Garments](../../../public/data/garments.md): the definition as the game reads it today
 
 ## Addendum: decisions
+
+Kevin, 2026-12-23, on the whole of outfits, replacing the ordered sets, the Everyday outfit, "only" sets, and following an outfit in the older decisions below. By default: "all slots are set to auto, colonists can wear whatever they want", they're moved by "a need calculation for temperature", they "prefer to wear things they own", and "we don't want bobbling". On outfits: "these are not unique to a colonist, they're just sets of clothing. that is all." On conditions: "this is not a condition for a set, but a condition that triggers a colonist now having a preference to wear that set (once again, just changing the weighting calc, no absolutes)". And: "the set management and the condition management are two unique interfaces." On the screens, the same day: "outfits don't have any sort of ranking within them", and "the clothing is on the colonist details pane."
 
 Kevin, 2026-12-22, agreed: SVG is artwork laid onto a garment, not whole garments (replaced the same day, below); new shapes come from a Lua script; the places and layers above; and a first version of making, storing, wearing, and swapping, with warmth designed but waiting on air temperature.
 
