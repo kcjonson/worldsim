@@ -495,6 +495,15 @@ need crosses into critical, unless it already serves a critical need (requiremen
 urgent, unless it already serves an urgent or critical one. An ordinary need outranks opportunistic work and
 waits for committed work ([An urgent-need rung](#an-urgent-need-rung)).
 
+For a `<satisfiedBy>` chain the player's work table lists (recreation's), the colonist's setting for its row takes the
+place of `seek` (`ecs::seekLevelOf`): `seekPerStep` points up or down a step from the need's own seek level, never below
+`urgent` nor past halfway from `seek` to 100, and for a forbidden row no level at all, so the chain is not offered however
+low the need is. While he is asleep no level is above the need's own. The decision, the
+re-check on arrival, and the look taken as a need turns urgent or critical all go by it, a need whose every chain is
+forbidden asking for no look. The rung is still the need's own level's, `ordinary_need` anywhere above `urgent`. The
+condition `seeking(need)`, thoughts, and mood read the need's own levels
+([Work priorities](../design/game-systems/colonists/work-priorities.md#recreation)).
+
 ### What satisfies a need
 
 `<satisfiedBy chain="..."/>` names a chain the creature runs itself. A need may list several, each with
@@ -728,8 +737,10 @@ at each decision with the other options, so its row shows why it waits; one that
 selection reaches it. A gatherer whose row no longer applies on the way (food put in his pack) is a running chain no
 option names: it yields to an idle option on its rung, a wander.
 
-`seeking(need)` is true while that need of the creature is below its seek level. A chain that several
-needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
+`seeking(need)` is true while that need of the creature is below its own seek level, whatever the work table says, so a
+row with it can apply while the player forbids that need's chains, and not yet while a high number already has him go
+for it. A chain that several needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is
+below seek, or below the level the work table puts in its place.
 It ranks ahead of its sibling chains, the chains of the needs it serves: at a decision by winning a
 tie of score (they ask one query, so with none of them running they tie), and on arrival by rule
 ([Re-checked on arrival](#re-checked-on-arrival)). It does not rank ahead of anything else on its rung
@@ -2756,7 +2767,9 @@ without end. Its own `<ends>` bound the whole run, each row one end, and a run s
   has begun and at most once a game minute, so a condition already true at the pick, or come true on the
   walk, does not end a behavior with relief for nothing done, and a `count_of` or `observed` in it costs one asking a game minute, not
   one a decision. It names no `target`, a load error. `any_need_urgent`, any need of his below its urgent
-  level, is the engine's term for "an urgent need".
+  level, is the engine's term for "an urgent need". A need the player's work table forbids him every way of meeting
+  is left out (`ecs::needsForbiddenTo`, worked out at each decision and roll), and only while the table is as it was
+  then; one with any chain the table doesn't list, as eating, drinking, and sleep are, always counts.
 
 A run that ends by `hours` or `when` ran its course: it gives its relief, as a chain run to its last step
 does, and his task leaves the chain at that decision. When an action that cannot be interrupted is
@@ -3087,7 +3100,8 @@ ahead of the behavior.
 
 Two things an urgent need waits for. A sleeper is not woken by one: an urgent need waits for him to wake,
 and a critical one wakes him, so a colonist sleeps a whole night through a waiting work order and a need
-turning urgent in the night. And a colonist carrying a two-hand armful its work still wants delivers it
+turning urgent in the night. (A need above its own seek level, wanted only for its number in the work table, is not
+offered to a sleeper at all.) And a colonist carrying a two-hand armful its work still wants delivers it
 first ([Interruptable crafts](./interruptable-crafts.md#what-interrupts-what), decision 12). Work put down
 keeps what was done: a build's on its blueprint, a craft's on the station's job (`CraftingJob::workDone`),
 which the craft action adds to as it runs, so he or another colonist carries on from it, across any number of

@@ -599,7 +599,7 @@ namespace ecs {
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
-			if (!shouldReEvaluate(task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
+			if (!shouldReEvaluate(entity, task, needs, movementTarget.active, world->hasComponent<WildAnimal>(entity))) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
 				task.timeSinceEvaluation += deltaTime;
 				continue;
@@ -625,8 +625,9 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeedsOf(needs), &Need::isCritical);
-			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeedsOf(needs), &Need::isUrgent);
+			const NeedMask chainedNeeds = chainedNeedsOf(entity, needs);
+			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
+			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -967,7 +968,9 @@ namespace ecs {
 		task.timeSinceEvaluation = 0.0F;
 	}
 
-	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild) {
+	bool AIDecisionSystem::shouldReEvaluate(
+		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
+	) {
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (below).
@@ -1006,9 +1009,9 @@ namespace ecs {
 		// crossing into urgent (urgent_need interrupts work); one that stays there waits for the interval, so a colonist
 		// with nothing reachable doesn't decide every frame. Already serving a critical need, he isn't interrupted for
 		// another, and already serving an urgent or critical one, not for another turning urgent.
-		// The masks are worked out only while some need is urgent; most ticks none is.
+		// The masks are worked out only while some need is urgent.
 		if (std::ranges::any_of(needs.all(), &Need::isUrgent)) {
-			const NeedMask chained = chainedNeedsOf(needs);
+			const NeedMask chained = chainedNeedsOf(entity, needs);
 			const NeedMask critical = needMaskPast(needs, chained, &Need::isCritical);
 			const NeedMask urgent = needMaskPast(needs, chained, &Need::isUrgent);
 			const bool	   servingCritical = task.chain.active() && (task.chain.needs & critical) != 0;
@@ -1049,6 +1052,7 @@ namespace ecs {
 		DecisionTrace&		  trace
 	) {
 		trace.clear();
+		noteForbiddenNeeds(entity, needs, trace);
 
 		// Agent footprint for the stand points below (need sources and the option filter).
 		float agentRadius = 0.3F;

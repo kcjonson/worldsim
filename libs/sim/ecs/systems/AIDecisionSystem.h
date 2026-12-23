@@ -7,7 +7,7 @@
 // - critical_need: a need below its critical threshold
 // - player_order: the order the player gave the colonist
 // - committed_work: a queued craft or build and its provisioning chain - STICKY
-// - ordinary_need: a need below its seek threshold
+// - ordinary_need: a need below its seek threshold, as the colonist's work table moves it (rowSeekLevel)
 // - opportunistic_work: loose hauls, stocking, undirected harvest
 // - idle: gather food, wander
 // See /docs/technical/colonist-task-arbitration.md for the (tier, score) design.
@@ -583,21 +583,31 @@ public:
 
 private:
 	/// Check if entity should re-evaluate its current task
+	/// @param entity Whose task it is
 	/// @param task Current task
 	/// @param needs Current needs component
 	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
 	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
 	///        periodic throttle
 	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
-	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+	[[nodiscard]] bool
+	shouldReEvaluate(EntityID entity, const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
 	[[nodiscard]] bool walksToADrawnPlace(const struct Task& task) const;
 
 	/// The needs of `needs`' list that some creature's chains meet, a bit per slot: a need of these crossing into
-	/// critical decides at once. Integers only, so it may run every tick.
-	[[nodiscard]] NeedMask chainedNeedsOf(const struct NeedsComponent& needs) const;
+	/// critical decides at once. One the player forbids `entity` every way of meeting is left out, so he isn't sent to
+	/// decide over what he won't be offered. Allocates nothing, so it may run every tick.
+	[[nodiscard]] NeedMask chainedNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
+
+	/// The needs of `needs`' list the player forbids `entity` every way of meeting, by his work table. Never one with a
+	/// chain the table doesn't list, nor one no chain of his meets.
+	[[nodiscard]] NeedMask forbiddenNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
+
+	/// Keep `entity`'s forbidden needs in his trace, for the conditions about to be asked of him (needsForbiddenTo).
+	void noteForbiddenNeeds(EntityID entity, const struct NeedsComponent& needs, struct DecisionTrace& trace) const;
 
 	/// Build the decision trace: every need, work, and idle option the colonist has, sorted by the
 	/// (tier, score) key, with the best reachable one marked Selected
@@ -961,6 +971,15 @@ private:
 
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
+
+	/// `entity`'s column of the player's work table, good until the table is next written; null while nothing is set in it,
+	/// and for one who is no colony member.
+	[[nodiscard]] const struct WorkPriorities* prioritiesOf(EntityID entity) const;
+
+	/// The level of `need` below which one with `priorities` goes to meet it by `row`: the need's own seek level, but for a
+	/// row the work table lists what its priority makes of it (seekLevelOf).
+	[[nodiscard]] static float
+	rowSeekLevel(const struct WorkPriorities* priorities, const CreatureChains::NeedChain& row, const struct Need& need);
 
 	/// The rung a need's option is on, by its level: critical_need, urgent_need, or ordinary_need.
 	[[nodiscard]] uint8_t rungOf(const struct Need& need) const;
@@ -1333,6 +1352,9 @@ private:
 	std::vector<NamedChain> namedChains;
 	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.
 	std::vector<uint8_t> needChainSlots;
+	/// The level below which he goes to meet that need by each of those rows (rowSeekLevel, and asleep never above the need's
+	/// own seek level); reused.
+	std::vector<float> needChainLevels;
 	/// The wired library's need ids in each colonist's need list.
 	NeedSlots chainNeedSlots;
 	/// Every need some creature's chains meet, by its id in the wired library: one of these crossing into critical

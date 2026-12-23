@@ -47,6 +47,11 @@ namespace ecs {
 	/// only work he is finishing still has.
 	[[nodiscard]] float workPriorityPoints(const WorkPrioritySetting& setting);
 
+	/// The level below which a colonist goes to meet `need` by a row of the table set to `setting`: the need's seek level at
+	/// the middle value, moved by the priority, never below its urgent one and never more than halfway from its seek level to
+	/// full. 0, which no need falls below, for a forbidden row.
+	[[nodiscard]] float seekLevelOf(const struct Need& need, const WorkPrioritySetting& setting);
+
 	// --- Reading ---
 
 	/// A cell.
