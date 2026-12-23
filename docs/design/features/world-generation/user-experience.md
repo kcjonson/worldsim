@@ -370,6 +370,7 @@ Estimated Time Remaining: 14 seconds
 - Shows local preview (zoom in to show biome at that location)
 - Info: "Temperate Deciduous Forest, 15°C average, moderate rainfall", describing where the crew will really land
 - Warnings if inhospitable: "Warning: Arctic tundra - extreme cold survival challenge"
+- No landing within 50 km of a pole: the ground there is unbuildable
 
 **Recommendations**:
 - A good starting spot has fresh water (a river or a lake; a coast is salt and doesn't count), some food and wood from the local plants, and a livable temperature through the year. The Recommended badge and the difficulty rating use this one definition
@@ -403,7 +404,7 @@ Estimated Time Remaining: 14 seconds
 - As player explores (moves camera), new chunks load
 - Each chunk samples the spherical world model at those coordinates
 - Walking east eventually wraps around planet
-- Walking north/south reaches poles
+- Walking north/south reaches a pole, and colonists can walk past it. The camera stops a little short, with north still up
 
 **Player Understanding**:
 - They're now "on the surface" of the planet they created
