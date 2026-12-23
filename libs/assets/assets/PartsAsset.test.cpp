@@ -8,6 +8,7 @@
 #include "assets/ItemOverlays.h"
 #include "assets/ItemView.h"
 #include "assets/PointTurn.h"
+#include "assets/SvgPaths.test.h"
 #include "assets/TurnQuanta.h"
 #include "assets/UseAreaRoom.h"
 #include "assets/ViewConfig.h"
@@ -365,7 +366,7 @@ TEST_F(PartsAssetTest, Rule6DrawingsExistInsideTheItemsFolder) {
 		"<sides color=\"#000000\" drawing=\"missing.svg\"/></part></parts><placements>" + place("a") + "</placements>"
 	);
 	load("Art");
-	EXPECT_TRUE(hasIssue("Art", "is outside the item's folder"));
+	EXPECT_TRUE(hasIssue("Art", "'../Outside.svg' goes up a folder with '..'"));
 	EXPECT_TRUE(hasIssue("Art", "'missing.svg' does not exist"));
 }
 
@@ -961,15 +962,28 @@ TEST_F(PartsAssetTest, Rule6TheEngineArtCheckRefusesWhatLoadSvgDrops) {
 	EXPECT_TRUE(hasIssue("Art", "nothing.svg: draws nothing"));
 }
 
-TEST_F(PartsAssetTest, Rule6RefusesSharedAndAbsoluteDrawingPaths) {
+TEST_F(PartsAssetTest, Rule6RefusesDrawingAndScriptNamesTheGameMayNotOpen) {
 	writeDef(
 		"Paths",
 		"<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"@shared/top.svg\"/>"
-		"<sides color=\"#000000\" drawing=\"/elsewhere/side.svg\"/></part></parts><placements>" + place("a") + "</placements>"
+		"<sides color=\"#000000\" drawing=\"/elsewhere/side.svg\"><face side=\"front\" drawing=\"con.svg\"/></sides></part></parts><placements>" + place("a") +
+			"</placements><partsScript>nul.lua</partsScript>"
 	);
+	writeDef(
+		"CoverPath",
+		"<parts>" + block("mattress", -1.0F, -0.4F, 1.0F, 0.4F, 0, 0.3F) + "</parts><placements>" + place("mattress") +
+			"</placements><usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\" on=\"mattress\"><cover script=\"aux.lua\"/></usePose>"
+	);
+	const AssetDefinition* covered = load("CoverPath");
+	ASSERT_NE(covered, nullptr);
+	EXPECT_TRUE(hasIssue("CoverPath", "'aux.lua' names a Windows device"));
+	ASSERT_TRUE(covered->usePose.has_value());
+	EXPECT_FALSE(covered->usePose->cover.has_value());
 	load("Paths");
 	EXPECT_TRUE(hasIssue("Paths", "'@shared/top.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "'/elsewhere/side.svg' is outside the item's folder"));
+	EXPECT_TRUE(hasIssue("Paths", "drawing 'con.svg' names a Windows device"));
+	EXPECT_TRUE(hasIssue("Paths", "'nul.lua' names a Windows device"));
 }
 
 TEST_F(PartsAssetTest, AnAreaDrawingFilledEvenOddIsRefused) {
@@ -1257,13 +1271,15 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"" + viewBox + "\">" + inner + "</svg>";
 	};
 	const std::string square = "<rect width=\"100\" height=\"100\" fill=\"#000\"/>";
-	const auto repeated = [](const std::string& text, int count) {
-		std::string out;
-		for (int i = 0; i < count; ++i) {
-			out += text;
+	const auto filled = [](const std::string& path) { return "<path fill=\"#000\" d=\"" + path + "\"/>"; };
+	const auto utf16 = [](const std::string& ascii) {
+		std::string wide = "\xFF\xFE";
+		for (const char character : ascii) {
+			wide += {character, '\0'};
 		}
-		return out;
+		return wide;
 	};
+	using svg_paths::repeated;
 	const auto gradient = [&](const std::string& end) {
 		return drawing(
 			"0 0 1000000 1000000",
@@ -1284,11 +1300,17 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		 "drawing 'area.svg' has a viewBox of 1e-37 x 1e-37 units on the drawing rectangle of the use area, 2 x 2 m"},
 		// What NanoSVG reads, before anything is flattened: points and strokes no further than 100 m past what it covers.
 		{"InfiniteSegments", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" L1e39 0 L0 0", 5000) + "\"/>"), "", "has a point at (inf, "},
-		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "viewBox units from its corner, outside (-10000, -10000) to (10100, 10100)"},
-		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) viewBox units"},
-		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) viewBox units"},
-		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 viewBox units wide"},
-		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has curves that flatten into more than 65535 points"},
+		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "units from its corner, outside (-10000, -10000) to (10100, 10100)"},
+		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) units"},
+		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) units"},
+		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 units wide"},
+		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has a shape that flattens into more than 8192 points"},
+		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 11188 times"},
+		{"CombOnManyFaces", box(unit) + "<placements>" + repeated(place("a"), 20) + "</placements>", drawing("0 0 100 100", filled(svg_paths::comb(1000, 100.0))), "", "pass 610080, which take too long to fill"},
+		{"LongComb", "", drawing("0 0 100 100", filled(svg_paths::comb(8194, 100.0))), "", "has a shape that flattens into more than 8192 points"},
+		{"ManyStops", "", drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "", "has 1025 gradients and stops"},
+		{"ManyStopsInUtf16", "", utf16(drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square)), "", "has 1025 gradients and stops"},
+		{"HugeFile", "", drawing("0 0 100 100", square + std::string(1'000'000, ' ')), "", "is over 1000000 bytes"},
 		{"NestedViewport", "", drawing("0 0 100 100", "<svg viewBox=\"0 0 100 100\" width=\"1e-20\" height=\"1e-20\">" + square + "</svg>"), "", "has an <svg> inside its root"},
 		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},
 		// A gradient's mapped transform: finite (an end NanoSVG reads as infinite makes it NaN) and no coordinate past a

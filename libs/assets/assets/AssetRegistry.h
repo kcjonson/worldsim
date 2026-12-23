@@ -11,6 +11,7 @@
 #include "assets/ItemView.h"
 #include "assets/MeshSilhouette.h"
 #include "assets/MotionDef.h"
+#include "assets/NamedFiles.h"
 #include "assets/SilhouettePrewarm.h"
 #include "assets/TessellatedPaths.h"
 #include "assets/TreeTraits.h"
@@ -353,7 +354,8 @@ namespace assets {
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
 
-		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder.
+		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder, or one
+		/// the game may not open, which the load reports.
 		[[nodiscard]] bool scriptMissing(const AssetDefinition& def) const;
 
 		/// The same for a script path as a def of `folder` writes it.
@@ -370,22 +372,6 @@ namespace assets {
 		/// The folder of Lua files that run before every generator: lib/ in the shared scripts folder.
 		/// Empty when no shared scripts folder is set.
 		[[nodiscard]] std::filesystem::path preludeDir() const;
-
-		/// Parse a collision shape from an SVG file's <metadata><collision> block.
-		/// Simple (SVG-backed) assets can author a collider directly in the SVG; the
-		/// authored points are in SVG user units and are converted to the def's pivot
-		/// frame by the same SvgMeterFrame (pivot at the drawing's bbox centre, scaled by
-		/// worldHeight / svgHeight) that buildTemplate moves the mesh by, so the collider
-		/// lands on the rendered art.
-		///
-		/// Returns nullopt (without loading the SVG) when the file carries no
-		/// collision metadata, and nullopt + a warning when the authored shape is
-		/// degenerate.
-		/// @param absoluteSvgPath Absolute path to the .svg file
-		/// @param worldHeight     The asset's worldHeight in meters (for normalization)
-		[[nodiscard]] static std::optional<CollisionShape> loadCollisionFromSvgMetadata(
-			const std::string& absoluteSvgPath, float worldHeight
-		);
 
 		/// Clear all loaded definitions and cached templates
 		void clear();
@@ -574,6 +560,10 @@ namespace assets {
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);
 
+		/// Whether the game may open the file a def names (NamedFiles.h). One it may not is an error naming the def and the
+		/// file, and the def is kept without the name, so nothing later opens it.
+		[[nodiscard]] bool mayOpen(const std::string& defName, const char* field, const NamedFiles::Args& named);
+
 		/// Reads the kinds of mark a just-loaded def draws (its SVG's mark groups, with its generator's <marks>), and reports
 		/// marks on a def that draws none, stray ids in a mark group, and kinds marks.xml lacks.
 		void checkMarks(AssetDefinition& def);
@@ -588,6 +578,8 @@ namespace assets {
 		void clearCaches();
 
 		std::unordered_map<std::string, AssetDefinition> definitions;
+
+		NamedFiles namedFiles; ///< the running load's
 
 		/// What each parts def wrote, after its parts script, and the folder its drawings are read from: what
 		/// scaledPartsTemplate resolves again at another size.
@@ -633,6 +625,10 @@ namespace assets {
 		// Resolved motion per def (empty MotionDef = "resolved, has none"). Guarded separately.
 		std::unordered_map<std::string, MotionDef> m_motionCache;
 		mutable std::mutex						   m_motionCacheMutex;
+
+		/// The def's motion with its pivots found in its drawing; empty when it has none or the drawing can't be read (an
+		/// error of its svgPath). `report` gets each thing wrong in it once.
+		[[nodiscard]] MotionDef resolveMotion(const AssetDefinition& def, ValidationReport& report) const;
 
 		// Lazily-computed selection silhouette per template id. Guarded separately; the union of the
 		// template mesh's triangles runs off-lock (like getMotion), the cache lock is held only

@@ -6,8 +6,10 @@
   under one instance. Work toward a craft or a build is committed work; stocking a storage container is opportunistic.
   Sources rank by what the whole trip costs him, `trip_seconds`: the walk there, the time taking the goods, as many such
   sources as he needs, and the walk in. A cut, a pile, and stored goods are weighed against each other by the same cost,
-  with a small lean toward goods already harvested (HarvestedLean in priority-tuning.xml). See
-  /docs/technical/queries-and-chains.md (What a source costs, A work entry, Legs, The haul, The harvest for a goal).
+  with a small lean toward goods already harvested (HarvestedLean in priority-tuning.xml). A colonist whose work table
+  forbids him carrying a cut's goods in runs the chain `withoutHauling` names instead, and is offered it only while goods
+  lying about or in storage don't cover what is wanted. See /docs/technical/queries-and-chains.md (What a source costs, A
+  work entry, Legs, The haul, The harvest for a goal, Cutting without hauling).
 -->
 <colonyWork>
   <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming"
@@ -17,7 +19,7 @@
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
@@ -41,6 +43,15 @@
     <go to="destination"/>
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
+
+  <!-- The goods are left where they were cut. It claims nothing toward a goal, so whoever may carry goes on fetching for
+       that goal from storage and from the ground while the tree is still standing. -->
+  <chain id="cut_and_leave">
+    <go to="source"/>
+    <do action="harvest" claims="use"/>
+    <drop to="ground"/>
+  </chain>
+
   <chain id="haul_from_pile">
     <have item="goal" fetch="pick_up_for_goal"/>
     <go to="destination"/>

@@ -229,8 +229,12 @@ namespace assets::entry_loading {
 		if (std::distance(chains.begin(), chains.end()) != 1) {
 			failAt(label + " has " + std::to_string(std::distance(chains.begin(), chains.end())) + " <chain> rows; it names exactly one");
 		} else {
-			attributesOnly(node.child("chain"), {"id"}, label + " <chain>");
-			entry.chain = reference<ChainEntry>(node.child("chain"), "id", label + " <chain>");
+			const pugi::xml_node chain = node.child("chain");
+			attributesOnly(chain, {"id", "withoutHauling"}, label + " <chain>");
+			entry.chain = reference<ChainEntry>(chain, "id", label + " <chain>");
+			if (!chain.attribute("withoutHauling").empty()) {
+				entry.chainWithoutHauling = reference<ChainEntry>(chain, "withoutHauling", label + " <chain>");
+			}
 		}
 		if (shortId.empty()) {
 			return std::nullopt;

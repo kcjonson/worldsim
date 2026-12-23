@@ -1,9 +1,11 @@
 #include "WorldSource.h"
 
+#include "ColonyMembership.h"
 #include "SpawnedThings.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
+#include "components/Memory.h"
 #include "components/ResourceStack.h"
 #include "components/Transform.h"
 #include "systems/TimeSystem.h"
@@ -23,6 +25,16 @@ namespace ecs {
 		world.addComponent<ResourceStack>(entity, ResourceStack{quantity});
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().add(entity, defNameId, position);
+		}
+	}
+
+	void rememberLandedPile(World& world, uint32_t defNameId, world::WorldPoint position, world::WorldPoint droppedFrom) {
+		constexpr float kArmsReachMeters = 2.0F; // the step he may have taken since he let go of it
+		const uint16_t	capabilities = assets::AssetRegistry::Get().getCapabilityMask(defNameId);
+		for (auto [colonist, memory, member, location] : world.view<Memory, ColonyMember, Location>()) {
+			if (world::distanceMeters(location.point, droppedFrom) <= kArmsReachMeters) {
+				memory.rememberWorldEntity(position, defNameId, capabilities);
+			}
 		}
 	}
 

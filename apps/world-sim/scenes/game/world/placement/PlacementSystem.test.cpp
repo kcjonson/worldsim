@@ -5,6 +5,7 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
@@ -689,8 +690,8 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
-// A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target, which the
-// new item's click doesn't give it one.
+// A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
+// click that places the new item sets none.
 TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {
 	loadTestPartsBox();
 	const auto beginMove = [this](glm::vec2 meters) {
@@ -1351,6 +1352,24 @@ TEST_F(DropBySleeperTest, ByABedItLiesOffTheBedAndWhereOneStandsToUseIt) {
 	const glm::vec2 wood = droppedWood(standing);
 	EXPECT_GT(std::max(std::abs(wood.x - bedAt.x) - 1.0F, std::abs(wood.y - bedAt.y) - 0.5F), kWoodHalfLength - 0.1F)
 		<< "wood at (" << wood.x << ", " << wood.y << ")";
+}
+
+// Whoever sets goods down knows of the pile at once, a new one or one they top up.
+TEST_F(DropBySleeperTest, WhoeverSetsGoodsDownKnowsOfThePile) {
+	const glm::vec2		at{10.0F, kCreekY + 8.0F};
+	const ecs::EntityID colonist = seen.world.createEntity();
+	ecs::setPosition(seen.world, colonist, pointFromLanding(at));
+	seen.world.addComponent<ecs::ColonyMember>(colonist);
+	auto&		   memory = seen.world.addComponent<ecs::Memory>(colonist);
+	const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+	for (const char* pile : {"new", "topped up"}) {
+		droppedWood(at);
+		const std::vector<ecs::PlaceKey> known(memory.worldEntitiesOfDef(wood).begin(), memory.worldEntitiesOfDef(wood).end());
+		EXPECT_EQ(known.size(), 1U) << pile;
+		for (const ecs::PlaceKey& key : known) {
+			memory.forgetWorldEntity(ecs::placeKeyCentre(key), wood);
+		}
+	}
 }
 
 // A 3 m room with a sleeper by one wall: the pile is inside, its whole footprint off the walls, and tops up no pile across
