@@ -1473,8 +1473,9 @@ namespace assets {
 		}
 		static std::atomic<uint64_t> numbered{0};
 		result.number = ++numbered;
-		result.mesh.vertices = std::move(builder.work.positions);
-		result.mesh.colors = std::move(builder.work.colors);
+		// Copies, for their exact size: the vectors they grew in hold up to half as much again, and the mesh is kept.
+		result.mesh.vertices = builder.work.positions;
+		result.mesh.colors = builder.work.colors;
 		result.mesh.indices.reserve(builder.work.indices.size());
 		for (const uint32_t index : builder.work.indices) {
 			result.mesh.indices.push_back(static_cast<uint16_t>(index));

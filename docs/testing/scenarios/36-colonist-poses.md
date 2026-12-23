@@ -41,12 +41,12 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 
 ### Standing and walking
 
-5. Game, camera on Bob at zoom 6 while he stands: a person with a head larger than life, hair in a bun, shirt, trousers, shoes, a dark rim round every part. No part is missing or apart from the body.
+5. Game, camera on Bob at zoom 6 while he stands: a person with a head larger than life, short hair, shirt, trousers, shoes, a dark rim round every part. No part is missing or apart from the body.
 6. Click his head, 0.6 m up the screen from his ground point (the camera's `visible` box in `/api/state?what=camera` gives the window point): he is selected, and a yellow line runs round his whole shape, head and arms included, with no gap and no box.
 7. Click the ground 0.4 m to the right of his feet: nothing is selected and the line is gone.
 8. Select Bob (`/api/dev/select?colonist=<id>`) and click Draft in his panel: the button reads Release. He follows orders only while he stays selected; clicking the ground or anything else lets him go.
 9. Right-click the ground 10 m below him on the screen: he walks toward you, legs alternating, arms swinging against the legs, face showing. The yellow line follows his legs and arms as they swing.
-10. Right-click 10 m above him: he turns round smoothly, with no jump from one view to another, and walks away showing the back of his head and the bun.
+10. Right-click 10 m above him: he turns round smoothly, with no jump from one view to another, and walks away showing the back of his head.
 11. Right-click to his left, his right, and each of the four diagonals in turn: he strides the way he goes each time, and every change of heading is a smooth turn.
 12. Watch one planted foot through a few steps at zoom 10: it stays put on the ground while the body passes over it.
 13. Let him stop: he stands, arms a little out from his sides, still facing the way he walked.
@@ -86,7 +86,7 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 ### Zoom
 
 34. With Bob standing and facing you, jump the camera to him at zoom 0.5, then 1 (`...camera&anchor=entity:<id>&zoom=<z>`): he is a few pixels of flat colour, still a person in a shirt and trousers with hair, with no dark rim swallowing him.
-35. Zoom 3 (the default): rims on every part, two tones on the torso and head, eyes as dark dots, the bun, a belt.
+35. Zoom 3 (the default): rims on every part, two tones on the torso and head, eyes as dark dots, his hair, a belt.
 36. Zoom 6: eyes as dark dots and a mouth, limbs shaded in two tones, and `/api/state?what=uprights` reads about 8,200 figure triangles for one colonist against about 1,500 at zoom 3. The eye whites, brows, button line, and belt buckle are drawn but about a pixel each, so they do not read yet.
 37. Zoom 15: a full face (eye whites, brows, nose, mouth), the shirt's button line, the belt buckle, cheeks, a glint in each eye, strand lines in the hair. No gaps between parts and no faceted outlines.
 38. Step through 0.5, 1, 3, 6, and 15 again while he walks: at every one he reads as a walking person, and nothing pops in or out except the details above.
