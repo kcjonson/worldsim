@@ -4078,6 +4078,28 @@ namespace ecs::test {
 	}
 
 	// With the need covered, or his hands full, there is nothing to ask.
+	// Another colonist's delivery that falls through while he walks leaves more wanted than he claimed of the pile.
+	TEST_F(ChainGatheringTest, MoreFromThePileHeStandsAtIsTakenBeforeHeWalksIn) {
+		const EntityID colonist = createTester();
+		const EntityID carrier = createTester({0.0F, 50.0F});
+		const Root	   site = gatheringSite("Stick", 8, {10.0F, 0.0F});
+		inventory(carrier).addItem("Stick", 5);
+		ASSERT_TRUE(startChainAt(
+			carrier,
+			"deliver_carried",
+			0,
+			{},
+			{.destination = entityTarget(site.site, {10.0F, 0.0F}),
+			 .goal = {.goalId = site.goal, .rootGoalId = site.goal, .item = id("Stick"), .quantity = 5, .carried = true}}
+		));
+		pileAt(colonist, {-4.0F, 0.0F}, "Stick", 20, 0);
+		world->update(kTick);
+		ASSERT_EQ(claimed(task(colonist), ClaimKind::SourceQuantity), 3U);
+		world->destroyEntity(carrier);
+		ASSERT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0; }));
+		EXPECT_EQ(deliveredTo(site, "Stick"), 8U);
+	}
+
 	TEST_F(ChainGatheringTest, AFirstPickupThatCoversTheNeedOrFillsHisHandsAsksForNoDecision) {
 		const auto asksAfter = [&](float row, uint32_t needed, uint32_t pile, float capacityKg) {
 			gatheringSite("Pebble", needed, {20.0F, row});

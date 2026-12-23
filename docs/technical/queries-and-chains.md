@@ -1077,6 +1077,11 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   storage container's minimum is short, every source for it is weighed for the shortfall, though a pile he picks is
   still taken whole: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
   for the cheaper trip.
+- The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
+  source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
+  work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
+  trips and turn back at every decision. While he is on a haul, a cut is still weighed for the shortfall alone, all it
+  would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
 - A pile holds what is on it, and a storage container what stands above its minimum, less what others have
