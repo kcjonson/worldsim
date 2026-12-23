@@ -1,7 +1,9 @@
 #include "assets/PartsAsset.h"
 
 #include "assets/AssetMarks.h"
+#include "assets/ItemView.h"
 #include "assets/LodSvg.h"
+#include "assets/NamedFiles.h"
 #include "assets/PointTurn.h"
 #include "assets/UseAreaRoom.h"
 
@@ -20,7 +22,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -420,6 +421,7 @@ namespace assets {
 			std::optional<uint32_t>	 face; ///< for a face's drawing, which of its part's faces
 			std::string				 partName;
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
+			size_t					 fills = 1; ///< how many times it is filled: a top or face, once a placement in each of rule 12's views showing it
 		};
 
 		std::string withoutSpaces(std::string_view text) {
@@ -448,17 +450,10 @@ namespace assets {
 
 		DrawingFrame frameOf(const std::string& bytes) {
 			pugi::xml_document doc;
-			if (const pugi::xml_parse_result parsed = doc.load_buffer(bytes.data(), bytes.size()); !parsed) {
-				return {
-					.viewBox = std::nullopt,
-					.problem = std::string("is not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset)
-				};
+			if (std::optional<std::string> problem = parseSvg(std::as_bytes(std::span(bytes)), doc); problem.has_value()) {
+				return {.viewBox = std::nullopt, .problem = std::move(*problem)};
 			}
 			const pugi::xml_node root = doc.document_element();
-			// Checked before the data-lod pass walks it, which recurses a level an element.
-			if (svgNestingDepth(root) > kDeepestSvgNesting) {
-				return {.viewBox = std::nullopt, .problem = "nests elements more than " + std::to_string(kDeepestSvgNesting) + " deep"};
-			}
 			// NanoSVG takes an <svg> at any depth as a new viewport with its own viewBox and size, which the root's
 			// viewBox, its proportions (rule 7), and its scale (rule 13) would not cover.
 			const pugi::xml_node nested = root.find_node([&](const pugi::xml_node& node) { return node != root && std::string_view(node.name()) == "svg"; });
@@ -565,32 +560,6 @@ namespace assets {
 			return {static_cast<float>(total.r / total.a), static_cast<float>(total.g / total.a), static_cast<float>(total.b / total.a), 1.0F};
 		}
 
-		/// Rule 13 on a mapped shape's gradient, whose numbers no other check bounds: its transform (metres to the
-		/// gradient's coordinate) finite, and no point within `reachMeters` of the drawing's corner on either axis mapped
-		/// past kLargestGradientCoordinate. As the error words it, naming `element`, the one that paints with it.
-		std::optional<std::string> gradientProblem(const cedar::LoadedSVGShape& shape, double reachMeters, const std::string& element) {
-			if (shape.gradient.type == cedar::GradientFill::Type::None) {
-				return std::nullopt;
-			}
-			const float(&xform)[6] = shape.gradient.xform;
-			if (!std::all_of(std::begin(xform), std::end(xform), [](float value) { return std::isfinite(value); })) {
-				return "a gradient on " + element + " whose transform isn't finite: its start and end coincide, or one is past a float's range";
-			}
-			const auto reach = [&](float along, float across, float offset) {
-				return (std::abs(static_cast<double>(along)) + std::abs(static_cast<double>(across))) * reachMeters + std::abs(static_cast<double>(offset));
-			};
-			const double largest = std::max(reach(xform[0], xform[2], xform[4]), reach(xform[1], xform[3], xform[5]));
-			if (largest > static_cast<double>(kLargestGradientCoordinate)) {
-				return formatted(
-					"a gradient on %s whose coordinate (0 at its start, 1 at its end) reaches %g within the drawing's reach, past %g; its start and end are too close for its colours to show",
-					element.c_str(),
-					largest,
-					static_cast<double>(kLargestGradientCoordinate)
-				);
-			}
-			return std::nullopt;
-		}
-
 		float aspectDifference(glm::vec2 drawing, glm::vec2 covered) {
 			return std::abs((drawing.x / drawing.y) / (covered.x / covered.y) - 1.0F);
 		}
@@ -645,20 +614,18 @@ namespace assets {
 							checks.push_back(checkOf(*use));
 						}
 					};
-					const std::filesystem::path relative(file);
-					const std::filesystem::path resolved = (folder / relative).lexically_normal();
-					const std::filesystem::path back = resolved.lexically_relative(folder.lexically_normal());
-					if (file.rfind("@shared/", 0) == 0 || relative.is_absolute() || relative.has_root_name() || back.empty() ||
-						*back.begin() == "..") {
-						fail("drawing " + inQuotes(file) + " is outside the item's folder; parts and their art belong to their item", fileUses.front()->what);
+					const NamedFiles::Resolved named = namedFiles.resolve({.written = file, .folder = folder, .shared = {}});
+					if (!named.problem.empty()) {
+						fail("drawing " + inQuotes(file) + " " + named.problem + "; parts and their art belong to their item", fileUses.front()->what);
 						continue;
 					}
-					std::ifstream in(resolved, std::ios::binary);
-					if (!in) {
+					const std::filesystem::path& resolved = named.path;
+					const std::optional<std::string> read = readSvgFile(resolved);
+					if (!read.has_value()) {
 						fail("drawing " + inQuotes(file) + " does not exist", resolved.string());
 						continue;
 					}
-					const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+					const std::string& bytes = *read;
 					const DrawingFrame frame = frameOf(bytes);
 					if (!frame.viewBox.has_value()) {
 						fail("drawing " + inQuotes(file) + " " + frame.problem, resolved.string());
@@ -709,15 +676,15 @@ namespace assets {
 					// What every use allows, in viewBox units from its corner: points no further than the limit past what it
 					// covers, and strokes no wider than the limit.
 					float		 finestScale = 0.0F;
-					LodSvgLimits limits{
+					size_t		 fills = 0;
+					SvgLimits	 limits{
 						.low = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()},
 						.high = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
 						.widestStroke = std::numeric_limits<float>::max(),
-						.mostPoints = kMostDrawingPoints,
-						.mostShapeVertices = kMostShapeVertices,
 					};
 					for (const DrawingUse* use : fileUses) {
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;
+						fills += use->fills;
 						finestScale = std::max({finestScale, scale.x, scale.y});
 						for (int axis = 0; axis < 2; ++axis) {
 							limits.low[axis] = std::max(limits.low[axis], -kLargestPartsLengthMeters / scale[axis]);
@@ -725,6 +692,7 @@ namespace assets {
 						}
 						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
+					limits.mostSweepSteps /= std::max<size_t>(fills, 1);
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
 					std::vector<cedar::svg::Problem> problems;
 					cedar::svg::checkArt(file, bytes, problems);
@@ -754,7 +722,7 @@ namespace assets {
 					};
 					const LodSvg svg = readLodSvg(
 						{.svg = std::as_bytes(std::span(bytes)),
-						 .curveTolerance = config.curveToleranceMeters / finestScale,
+						 .curveTolerance = config.view.curveToleranceMeters / finestScale,
 						 .name = resolved.string(),
 						 .onElement = checkElement,
 						 .limits = limits},
@@ -776,12 +744,14 @@ namespace assets {
 							"drawing",
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
-									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, its curves "
-									"flatten into at most %zu points, and each shape tessellates into at most %zu vertices",
+									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, "
+									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and its time to fill is "
+									"shared by the %zu times the item's views do",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
-									kMostDrawingPoints,
-									kMostShapeVertices
+									kMostShapePoints,
+									kMostDrawingVertices,
+									fills
 								),
 							resolved.string(),
 							fileParts
@@ -824,7 +794,7 @@ namespace assets {
 						DrawingUseCheck& check = checks.emplace_back(checkOf(*use));
 						check.viewBoxSize = viewBoxSize;
 						check.aspectDifference = aspectDifference(viewBoxSize, use->coversMeters);
-						check.verdict = sameAspect(viewBoxSize, use->coversMeters, config.aspectToleranceRelative) ? DrawingUseCheck::Verdict::Matches
+						check.verdict = sameAspect(viewBoxSize, use->coversMeters, config.view.aspectToleranceRelative) ? DrawingUseCheck::Verdict::Matches
 																												   : DrawingUseCheck::Verdict::Mismatch;
 						if (check.verdict == DrawingUseCheck::Verdict::Mismatch) {
 							use->failed = true;
@@ -912,7 +882,7 @@ namespace assets {
 		  private:
 			/// Rule 8: art past the viewBox by more than overflowMeters is lost to the face's clip; a warning.
 			void checkOverflow(const ItemDrawing& drawing, const std::string& what, const std::string& partName) {
-				const float limit = config.overflowMeters;
+				const float limit = config.view.overflowMeters;
 				for (const ItemDrawingShape& item : drawing.shapes) {
 					const float halfStroke = item.shape.hasStroke ? item.shape.strokeWidth * 0.5F : 0.0F;
 					for (const cedar::VectorPath& path : item.shape.paths) {
@@ -938,6 +908,7 @@ namespace assets {
 			const std::filesystem::path& folder;
 			const std::string&			 defName;
 			const PartsLoadConfig&		 config;
+			NamedFiles					 namedFiles;
 			ValidationReport&			 report;
 		};
 
@@ -1761,14 +1732,14 @@ namespace assets {
 						if (shape.distanceMeters < 0.0F) {
 							error(field, where + formatted(" grows the collider by %g m; the distance can't be negative", static_cast<double>(shape.distanceMeters)));
 						} else {
-							appendGrown(aroundBase, shape.distanceMeters, config.curveToleranceMeters, pending.groups);
+							appendGrown(aroundBase, shape.distanceMeters, config.view.curveToleranceMeters, pending.groups);
 						}
 						break;
 					case AuthoredAreaShape::Kind::Circle:
 						if (!(shape.radius > 0.0F)) {
 							error(field, where + " has a circle with no radius; it needs a radius over 0");
 						} else {
-							pending.groups.push_back({disc({shape.x, shape.y}, shape.radius, config.curveToleranceMeters)});
+							pending.groups.push_back({disc({shape.x, shape.y}, shape.radius, config.view.curveToleranceMeters)});
 						}
 						break;
 					case AuthoredAreaShape::Kind::Rect:
@@ -1844,6 +1815,25 @@ namespace assets {
 			queueAreaDrawings(*authored.clearance, *pendingClearance, "the clearance");
 		}
 
+		// Rule 12's turns hang on which faces have a drawing, so each that names one counts as having it here.
+		for (const DrawingUse& use : uses) {
+			if (use.target != nullptr) {
+				*use.target = 0;
+			}
+		}
+		const std::vector<uint32_t> turns = rule12Turns(asset, config.view);
+		for (DrawingUse& use : uses) {
+			if (use.target == nullptr) {
+				continue;
+			}
+			use.target->reset();
+			use.fills = 0;
+			for (size_t placement = 0; placement < asset.placements.size(); ++placement) {
+				if (asset.placements[placement].part == use.part) {
+					use.fills += use.face.has_value() ? turnsShowingArt(asset, placement, *use.face, turns, config.view) : turns.size();
+				}
+			}
+		}
 		resolver.loadDrawings(uses, asset.drawings, asset.drawingChecks);
 
 		for (PendingArea& pending : pendingUse) {
