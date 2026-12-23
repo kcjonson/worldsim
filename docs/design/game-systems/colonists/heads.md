@@ -11,8 +11,6 @@ Every colonist has the same head today: one smooth egg, differing only in size. 
 
 How the head is drawn is in [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hats and helmets are in [Clothing](./clothing.md#helmets-and-hats).
 
-Rules marked *(draft)* were filled in while writing and haven't been agreed.
-
 ## The shape
 
 The top of the head, from the widest line up, stays a smooth dome. Below that line the sides run down to a **jaw corner**, then taper in to a **chin**. The outline never pinches in on the way: a narrowing above the chin reads as a light bulb.
@@ -45,9 +43,9 @@ The sixth was today's head, for comparison. No colonist keeps it.
 
 ## Who gets which
 
-A colonist's numbers are drawn from ranges, the way height and shoulders are now, so the heads above are points in the range and not a list of types. Heavier people lean toward a fuller jaw *(draft)*. The ranges are data, so a mod can change them.
+A colonist's numbers are drawn from ranges, the way height and shoulders are now, so the heads above are points in the range and not a list of types. Heavier people lean toward a fuller jaw. The ranges are data, so a mod can change them.
 
-The numbers belong to the person and never change. Choosing them in the settler pane waits for that pane *(draft)*.
+The numbers belong to the person and never change. Choosing them in the settler pane waits for that pane.
 
 ## What has to follow
 
@@ -60,7 +58,7 @@ The numbers belong to the person and never change. Choosing them in the settler 
 
 The camera looks down steeply, so a chin is partly hidden under the face. The game already moves the face up the head to show it while someone faces the viewer. The head's shape tips back with it, so the jaw and chin show too.
 
-In the sketch the tip was 34 degrees, and it looked right face on. On a head turned 40 degrees it looked like lolling, so the tip has to ease off sooner as the head turns *(draft)*. From the front, in the Gear tab, there's no tip.
+In the sketch the tip was 34 degrees, and it looked right face on. On a head turned 40 degrees it looked like lolling, so the tip has to ease off sooner as the head turns. From the front, in the Gear tab, there's no tip.
 
 At the normal zoom a head is only about 8 pixels across, so head shapes show when the player zooms in and in the Gear tab.
 
@@ -82,3 +80,5 @@ It also gives the triangle count, since a dressed figure already uses nearly all
 ## Addendum: decisions
 
 Kevin, 2026-12-22: "we need to account for various head geometries. heads are too round now". And of the first shapes, which had no chin: "they kinda need a chin". The second set, with the numbers above, was agreed.
+
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". They were settled on that word as written.

@@ -11,7 +11,7 @@ Colonists wear real clothes. A shirt is woven, sewn, carried home, put on, taken
 
 This doc covers what can be worn together, what a garment is made of, how colonists choose and change clothes, and how a garment is made and modded. Who owns a garment, and where it goes when it's taken off, is [Ownership](./ownership.md). How a garment is drawn on a body is [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hands, belt slots, and pack capacity are [Equipment](./equipment.md).
 
-Rules marked *(draft)* were filled in while writing and haven't been agreed. The rest follows the decisions in the [addendum](#addendum-decisions).
+Two rules marked *(draft)* still need a word from Kevin. The rest follows the decisions in the [addendum](#addendum-decisions).
 
 ## What can be worn together
 
@@ -28,11 +28,11 @@ A garment names the **places** it covers and the **layer** it's worn on. One pla
 | Over | Coats, jackets, gloves, scarves, wool hats |
 | Armour | Breastplates, helmets |
 
-Back and belt have no layers *(draft)*. Each holds one thing, a pack or a tool belt, which is gear and never comes on or off for the weather.
+Back and belt have no layers. Each holds one thing, a pack or a tool belt, which is gear and never comes on or off for the weather.
 
 A garment can cover several places. A dress takes body and legs on the clothes layer, so it clashes with both a shirt and trousers. Putting on something that clashes takes off whatever it clashes with.
 
-The ten garments the game ships *(draft)*:
+The ten garments the game ships:
 
 | Garment | Places | Layer |
 |---|---|---|
@@ -75,15 +75,15 @@ When several sets apply, the order decides. Work down the list; the highest set 
 
 On a cold day at the trees that gives work gloves, a coat, and a shirt, without anyone having to write a "felling trees in the cold" set.
 
-A garment that fills several spots takes all of them when it's chosen, and lower entries choose only from garments that don't clash with it. A dress picked by the first set leaves nothing for "any trousers" lower down, and trousers picked first mean a lower "shirt or dress" can only be a shirt *(draft)*.
+A garment that fills several spots takes all of them when it's chosen, and lower entries choose only from garments that don't clash with it. A dress picked by the first set leaves nothing for "any trousers" lower down, and trousers picked first mean a lower "shirt or dress" can only be a shirt.
 
 A set can be marked **only**. The sets above it still count, the sets under it don't, and any spot that neither it nor a set above it names is left bare.
 
-**When a set stops applying** *(draft)*, the list is worked through again without it. What it put on comes off, unless a set that still applies would accept it, and what it had replaced goes back on where nothing else fills the spot. So a colonist who swaps a cap for a logging hat has the cap on again after the logging. A spot no set has ever named is left as it is: someone who landed in a cap keeps wearing it.
+**When a set stops applying**, the list is worked through again without it. What it put on comes off, unless a set that still applies would accept it, and what it had replaced goes back on where nothing else fills the spot. So a colonist who swaps a cap for a logging hat has the cap on again after the logging. A spot no set has ever named is left as it is: someone who landed in a cap keeps wearing it.
 
 ### The Everyday set
 
-What a new colony's one outfit says *(draft)*:
+What a new colony's one outfit says:
 
 | Spot | Entry |
 |---|---|
@@ -121,19 +121,19 @@ An entry can say as little or as much as the player wants:
 
 Kinds (coat, shirt, gloves, hat) are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one.
 
-An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns *(draft)*.
+An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns.
 
-If nothing can fill an entry, the next set down that names the spot fills it instead. That holds under an only set too, for the spots it names: a missing garment never leaves someone undressed *(draft)*. The only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
+If nothing can fill an entry, the next set down that names the spot fills it instead. That holds under an only set too, for the spots it names: a missing garment never leaves someone undressed. The only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
 
 ## What the default does about weather
 
 Underwear and clothes stay on whatever the weather. Nobody strips down on a hot day unless a set tells them to.
 
-The **over** layer is what comes on and off. In the Everyday set its entries are worn as needed: the coat goes on when the colonist is cold and comes off when they're too warm, judged by that colonist's own comfort band ([Needs](./needs.md#temperature)). The player can switch an entry from "as needed" to "always" *(draft)*.
+The **over** layer is what comes on and off. In the Everyday set its entries are worn as needed: the coat goes on when the colonist is cold and comes off when they're too warm, judged by that colonist's own comfort band ([Needs](./needs.md#temperature)). The player can switch an entry from "as needed" to "always".
 
-Armour isn't part of the Everyday set. Someone who lands in a breastplate keeps it on, since no set names it, and takes it off to sleep *(draft)*.
+Armour isn't part of the Everyday set. Someone who lands in a breastplate keeps it on, since no set names it, and takes it off to sleep.
 
-Until the game has air temperature, as-needed clothes that are on stay on, and nobody goes to fetch any *(draft)*.
+Until the game has air temperature, as-needed clothes that are on stay on, and nobody goes to fetch any.
 
 ## Choosing and changing
 
@@ -159,23 +159,23 @@ Changing happens between jobs, never in the middle of one. Each garment takes a 
 
 Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack. Today an item in a pack or a container is a name and a count, so this is new for the engine.
 
-Every garment has a mass in kilograms and is a one-hand thing, coats and breastplates included, so any of them can go in a pack *(draft)*. Clothing is an item category of its own.
+Every garment has a mass in kilograms and is a one-hand thing, coats and breastplates included, so any of them can go in a pack. Clothing is an item category of its own.
 
 Garments are stored in any container that takes clothing. The Storage Box takes raw materials and food today; it needs to take clothing as well.
 
 On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game puts it together from the same drawings the worn garment uses, with the arms held out a little so it reads as a shirt, so nobody draws a separate lying-down picture.
 
-With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way *(draft)*.
+With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way.
 
 ## Materials and colour
 
 A garment asks for a kind of material, such as "any cloth", and the material it was made from decides its colour. One Shirt definition is a linen shirt or a wool one. Later the material also decides warmth, mass, and how fast it wears.
 
-A material is the item it was cut from, Cotton Cloth for instance. The garment's main colour is the cloth's colour. Its other named colours (trim, lining) are lighter or darker shades of it, or fixed where they're something else, like a buckle *(draft)*.
+A material is the item it was cut from, Cotton Cloth for instance. The garment's main colour is the cloth's colour. Its other named colours (trim, lining) are lighter or darker shades of it, or fixed where they're something else, like a buckle.
 
 There's no dyeing. If it comes later it comes as cloth: a recipe that makes Red Cotton Cloth, and a shirt made from that is red, with no change to the shirt.
 
-Starting clothes follow the same rule *(draft)*. They're made of cloth the crew brought, in more colours than the colony can weave, so a crew still lands looking like different people.
+Starting clothes follow the same rule. They're made of cloth the crew brought, in more colours than the colony can weave, so a crew still lands looking like different people.
 
 ## Making clothes
 
@@ -185,7 +185,7 @@ Starting clothes follow the same rule *(draft)*. They're made of cloth the crew 
 | Weaving | a loom | Plant Fiber, later flax, cotton, and wool | cloth |
 | Tailoring | a tailoring bench | cloth | shirts, trousers, coats, jackets, underclothes, work gloves, and nightshirts |
 
-Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments *(draft)*; without the last two, activity and sleep sets would have nothing to ask for.
+Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments; without the last two, activity and sleep sets would have nothing to ask for.
 
 Amounts stay small and carries few, since one carry stands for more than it shows. An order names the garment and can limit the material.
 
@@ -213,7 +213,7 @@ Every garment draws on the same slots, and a garment can't add its own. It uses 
 | `legs` | one cloth hanging from the hips round both legs | front, back |
 | `left-foot`, `right-foot` | the foot | top, sole |
 
-Kevin set `body`, the legs, and front and back. Splitting the arms, hands, and feet the same way, and where each slot starts and ends, are *(draft)*.
+Kevin set `body`, the legs, and front and back. Splitting the arms, hands, and feet the same way, and where each slot starts and ends, follow from that.
 
 `legs` isn't for trousers. It's a dress, a kilt, the bottom of a long coat, or a tailcoat's tails, drawn on the back only. A garment can use `legs`, `left-leg`, and `right-leg` together, or just one of them.
 
@@ -226,10 +226,10 @@ A slot isn't a place. Places say what a garment clashes with, and slots say wher
 - Each side of each slot has a **template**, an SVG of fixed size with the waist, hip, elbow, knee, and shoulder marked, and on the head the brow, ears, jaw, and chin. A point on the template is always the same point on the body, whatever the body's size.
 - **Where there's drawing there's cloth.** Where there's none, whatever is underneath shows. Necklines, sleeve lengths, hems, open fronts, and holes all come from the outline that was drawn.
 - Front and back meet at the side seam, and over the top of the shoulders. There's no side view to draw.
-- The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams *(draft)*.
+- The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams.
 - Fine detail carries the same `data-lod` tag as every other drawing in the game: the zoom, in pixels a metre, it first shows at. Buttons, stitching, and pleats belong at 48 or closer; 24 is the default zoom. There's one drawing, never a simpler copy for far away.
-- How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare *(draft)*.
-- Within one garment, `body` lies over `legs`, and `legs` over each leg *(draft)*.
+- How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare.
+- Within one garment, `body` lies over `legs`, and `legs` over each leg.
 - From the game's camera the head hides most of the collar. A bow tie barely shows, so detail at the neck is mostly for the front view.
 
 ### Files
@@ -261,11 +261,11 @@ The XML holds what a drawing can't say: the name, places, layer, kind, material,
 
 **One side only.** A slot with no drawing is bare, so a shirt with one sleeve is a shirt with one arm drawn. The XML can say an arm, hand, leg, or foot is the other one mirrored. A mirrored drawing flips any lettering, so a sleeve with writing on it is drawn twice.
 
-**Plain backs.** The XML can ask for a plain back, cut to the front's outline in the main colour. A simple shirt is then two drawings and the XML *(draft)*.
+**Plain backs.** The XML can ask for a plain back, cut to the front's outline in the main colour. A simple shirt is then two drawings and the XML.
 
-**Forgotten drawings.** One arm without the other, or a front without a back, is reported as a warning unless the XML says it's meant *(draft)*.
+**Forgotten drawings.** One arm without the other, or a front without a back, is reported as a warning unless the XML says it's meant.
 
-**Colours.** A shape in the drawing can be tagged with one of the garment's named colours. A shape tagged main takes the colour of the cloth it was made from, and anything untagged stays exactly as drawn *(draft)*.
+**Colours.** A shape in the drawing can be tagged with one of the garment's named colours. A shape tagged main takes the colour of the cloth it was made from, and anything untagged stays exactly as drawn.
 
 ### Helmets and hats
 
@@ -285,14 +285,14 @@ A cap and a helmet are on different layers, and both are drawn on `head`. The he
 
 On the ground a helmet is its front view with the dark inside of its back showing through the face opening.
 
-Horns, a plume, and a crest stick out of the head, so they're measured shapes added to the drawing. A wide brim comes from a Lua script *(draft)*.
+Horns, a plume, and a crest stick out of the head, so they're measured shapes added to the drawing. A wide brim comes from a Lua script.
 
 ### What isn't drawn on slots
 
-- **Solid things**, like a backpack or a breastplate's shoulder plates, are built from measurements in the XML, as every garment is today. One garment can mix the two: a breastplate's chest drawn, its shoulders measured *(draft)*.
+- **Solid things**, like a backpack or a breastplate's shoulder plates, are built from measurements in the XML, as every garment is today. One garment can mix the two: a breastplate's chest drawn, its shoulders measured.
 - **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame.
 
-The garments the game ships are redrawn on slots, all but the Backpack, and the measured way of making cloth goes when they are *(draft)*:
+The garments the game ships are redrawn on slots, all but the Backpack, and the measured way of making cloth goes when they are:
 
 | Garment | Slots |
 |---|---|
@@ -311,19 +311,19 @@ The game can't draw clothes this way yet. From a review of the code on 2026-12-2
 1. **Show what's underneath.** Only the outermost garment is drawn on each stretch of the body, so an open jacket would show no shirt.
 2. **Bend a drawing round the body.** Today's marks are drawn whole or left out, by how much of them faces the viewer. A drawing has to be cut up so it bends, and cut off where it turns out of sight.
 3. **Dress each side separately.** Both arms always get the same sleeve today.
-4. **Draw the far side of hanging cloth behind the legs.** It's always painted over them today, so tails would cover the legs from the front.
-5. **Allow more than one hanging garment.** A dress under a long coat is an error today.
+4. **Draw the far side of hanging cloth behind the legs.** It's always painted over them today, so tails would cover the legs from the front. Legs under hanging cloth also have to be drawn before the body: after it, a heavy person's trousers paint over the back of their jacket.
+5. **Allow more than one hanging garment.** A dress under a long coat is an error today. On the far side the outermost garment is drawn first.
 6. **Cover the head by what's drawn.** A helmet today is a colour painted above a fixed line round the head, with the hair hidden above that line. The drawing replaces the line.
-7. **Outline the figure, not each garment, at the default zoom.** An outline is never thinner than a pixel, and one down each side of an open jacket covers the shirt between them. Close up, a thin line round each garment is fine *(draft)*.
+7. **Outline the figure, not each garment, at the default zoom.** An outline is never thinner than a pixel, and one down each side of an open jacket covers the shirt between them. Close up each garment gets a thin line, and it follows the drawn edge, or it closes an opening.
 
-**What a drawing costs.** A dressed figure is budgeted about 1,540 triangles at the default zoom and uses nearly all of them. The first tuxedo test drew about 35,000. A light version draws 2,177, against 1,673 for today's Long Coat, and looks nearly the same there. Close up it's 12,069 against 10,536. The engine has to do what the light version did:
+**What a drawing costs.** A dressed figure is budgeted about 1,540 triangles at the default zoom and uses nearly all of them. The first tuxedo test drew about 35,000. A light version draws 2,177, against 1,673 for today's Long Coat, and looks nearly the same there. Close up it's about 12,600 against 10,536. The engine has to do what the light version did:
 
 - Leave out what the `data-lod` tags leave out, and use the body's own tags for shading.
 - Cut a drawing only where the body bends, more finely close up, and join the pieces that needn't be separate.
-- Outline each large shape once, not every piece of it.
+- At the default zoom, outline each large shape once, not every piece of it.
 - Skip skin and cloth that's fully covered.
 
-That's still about 40% over budget, for two drawn garments with tails. Either more is found or the budget is raised for clothes like these *(draft)*, and then each garment gets a limit.
+That's still about 40% over budget, and a dress under a long coat draws about 2,570. The budget came from a guess at what fifty figures could cost, never a timing. So the first engine version is timed with fifty dressed figures on an idle machine, and that sets the budget and each garment's limit.
 
 **Caching.** The game already keeps a dressed figure's finished triangles for each pose, direction, and zoom level it's seen in, up to a memory limit, and drawn garments are part of the same figure, so they're kept too. Wrapping is paid once for each. The kept triangles are still drawn every frame and still take memory, so the count matters anyway.
 
@@ -332,10 +332,10 @@ That's still about 40% over budget, for two drawn garments with tails. Either mo
 Each part gets a picture proof on a moving body first, judged from the game's steep camera before the front view, and set beside the colonists as they look today. The look from above is already right, so a proof that's worse there fails, however good it is from the front.
 
 1. An open tuxedo jacket with tails over a shirt, standing and walking, at eight headings. **Done 2026-12-22, results below.**
-2. The same, sitting and asleep
-3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam
-4. A dress under a long coat, mid-stride
-5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts. The base body's is done for the first.
+2. The same, sitting and asleep. **Done.**
+3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam. **Done.**
+4. A dress under a long coat, mid-stride. **Done.**
+5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts. **Done, but for the striped shirt on a lean body.**
 6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet
 7. From Lua: a cape and a wide-brimmed hat
 8. The Helmet and a headband, over a bun and over long hair, on a pointed, a square, and a full head, at eight headings
@@ -349,7 +349,24 @@ If a proof fails, this section changes before the work goes on.
 - It drew about 35,000 triangles at the default zoom. A second version the same day, tagged with `data-lod` and cut as above, drew 2,177 and held together through the same walk at all eight headings. What it lost at the default zoom is the buttons and seams, which barely showed. No frame times were taken.
 - Walking diagonally away, the outline has a small nick on the far side. The cause wasn't found.
 
-It says nothing yet about sitting, sleeping, lean and heavy bodies, or anything else on the list.
+**The rest of the body, 2026-12-22.** The same program, with the light wrapping, one frame of each pose at eight headings. Judged by eye, and Kevin hasn't seen these yet.
+
+| | Default zoom | Close up |
+|---|---|---|
+| Tuxedo, sitting | 2,059 | 12,204 |
+| Tuxedo, asleep | 2,116 | 11,876 |
+| Tuxedo, walking, heavy body | 2,050 | 12,622 |
+| Striped shirt with one sleeve | 2,033 | 12,562 |
+| Dress under an open coat, walking | 2,535 | 14,807 |
+| Dress under an open coat, sitting | 2,568 | 14,685 |
+
+- All of them hold together. Tails and skirts follow the lap when sitting, a sleeve can be left off one arm, and the drawings stretch to a lean or a heavy body without a new drawing.
+- Two faults came up and were fixed: the trousers over a heavy back and the closed opening, both in the list above.
+- The top of an arm template is the ball of the shoulder, so a stripe there comes out as a ring, and an empty strip as a white disc. The template says so.
+- Stripes about 3 cm wide turn to speckle at the default zoom, where a pixel is about 4 cm. A pattern that fine gets a `data-lod` tag, over a plain colour that stands for it from further off.
+- Nobody was drawn in a real chair or bed, only in the pose.
+
+The front view, Lua cloth, and anything on the head aren't tried yet.
 
 ### In the asset manager
 
@@ -361,9 +378,9 @@ Dressing a figure in it is a later extension and no part of the base view. The H
 
 ## First version, and what waits
 
-**In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; outfits with sets, with the always, activity, and sleep conditions *(draft: which conditions come first)*.
+**In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; outfits with sets, with the always, activity, and sleep conditions first.
 
-Drawing garments on slots comes in with the first version once its proofs pass *(draft)*. A dress or a Nightshirt also needs the limit of one hanging garment gone.
+Drawing garments on slots comes in with the first version once its proofs pass. A dress or a Nightshirt also needs the limit of one hanging garment gone.
 
 **Waits:**
 
@@ -421,6 +438,8 @@ Kevin, 2026-12-22, on drawing garments: "think as a creator. I want to make a fa
 Kevin, 2026-12-22, on helmets: agreed, from a sketch of one helmet on six heads, that helmets are drawn on the head slot and fit every head shape, and that what's covered decides what hair shows.
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
+
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two: tucked or loose, and telling a colonist directly.
 
 ## Addendum: prior work
 

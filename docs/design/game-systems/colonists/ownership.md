@@ -11,7 +11,7 @@ Some things belong to somebody. Ana's coat is Ana's: nobody else wears it, nobod
 
 A thing has one owner or none. A thing with no owner is **shared**, and any colonist can use it. Everything starts shared unless a rule below says otherwise.
 
-Rules marked *(draft)* were filled in while writing and haven't been agreed.
+Two rules marked *(draft)* still need a word from Kevin.
 
 ## How a thing gets an owner
 
@@ -20,7 +20,7 @@ Rules marked *(draft)* were filled in while writing and haven't been agreed.
 | Clothes | when a colonist puts them on; starting clothes are owned from landing |
 | Tools | only when the player gives one to someone |
 | Beds | when the player gives one to someone, or when a colonist with no bed sleeps in a shared one *(draft)* |
-| Storage containers | only when the player gives one to someone *(draft)* |
+| Storage containers | only when the player gives one to someone |
 
 Tools stay shared because a new colony may have one axe. If picking it up made it yours, nobody else could fell a tree.
 
@@ -29,7 +29,7 @@ The player can give anything ownable to any colonist, and take it back, at any t
 ## What it changes
 
 - **Nobody else uses it.** Other colonists don't wear it, pick it up to work with, or sleep in it.
-- **Nobody else moves it.** It isn't hauled to shared storage, and storage never pulls it. If it's lying where something is being built, it's set aside and is still owned *(draft)*.
+- **Nobody else moves it.** It isn't hauled to shared storage, and storage never pulls it. If it's lying where something is being built, it's set aside and is still owned.
 - **Its owner reaches for it first.** Owning a thing is a strong pull when choosing between things that would do.
 
 This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-forbidden-state) rules out. The player never has to mark or unmark anything to keep hauling going, and an owned thing is still in use by its owner.
@@ -46,7 +46,7 @@ Any storage container can have an owner. A Storage Box given to Bo is Bo's perso
 
 What the container can hold is unchanged. The [storage rules](../../features/storage-system.md#container-configuration) set on it still apply, to Bo's things only.
 
-When a container is given to someone, the shared things in it are hauled to shared storage, and anything belonging to somebody else is fetched by its owner *(draft)*.
+When a container is given to someone, the shared things in it are hauled to shared storage, and anything belonging to somebody else is fetched by its owner.
 
 ## Where a thing goes when it's put away
 
@@ -55,16 +55,16 @@ When an owner takes something off or puts it down, it goes to the first of these
 1. a container they own that accepts it
 2. their pack
 3. the floor beside their bed
-4. the floor where they are *(draft)*
+4. the floor where they are
 
-It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, and to beside their bed if they have none. Nobody else does it for them *(draft)*.
+It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, and to beside their bed if they have none. Nobody else does it for them.
 
 ## Letting go
 
 A thing becomes shared again when:
 
 - the player takes it back
-- its owner dies, or leaves the colony without it *(draft: leaving)*
+- its owner dies, or leaves the colony without it
 - it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name *(draft)*
 
 A garment that's being worn is never let go, nor is one that's only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
@@ -76,7 +76,7 @@ A garment that becomes shared is hauled to shared storage like anything else.
 ## What the player sees
 
 - Selecting an owned thing shows its owner, and the owner can be changed there.
-- A colonist's Gear tab shows what they own as well as what they're wearing *(draft)*.
+- A colonist's Gear tab shows what they own as well as what they're wearing.
 - A container's storage dialog names its owner.
 - When someone can't do a job because the only tool is owned by someone else, the reason says so: "the only Axe is Ana's".
 
@@ -106,3 +106,5 @@ Kevin, 2026-12-22: "we'll need the concept of owned storage. for instance a pers
 Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if bob falls asleep with the axe, you can't take it. later we should have a system for unequipping things."
 
 Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
+
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two: claiming a bed by sleeping in it, and letting go of clothes that have been replaced.
