@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Reed Cloth - a coarse undyed cloth, woven at the Loom from Plant Fiber: a small bolt, 0.4 kg, the
+     mass of the fiber in it.
+     Unified entity: exists in world (when dropped) or inventory (when carried) -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>ReedCloth</defName>
+    <label>Reed Cloth</label>
+    <assetType>simple</assetType>
+    <svgPath>reed-cloth.svg</svgPath>
+    <worldHeight>0.36</worldHeight>
+
+    <rendering>
+      <complexity>simple</complexity>
+    </rendering>
+
+    <!-- Item category: raw crafting material -->
+    <category>RawMaterial</category>
+
+    <!-- Item properties (when in inventory) -->
+    <item>
+      <stackSize>10</stackSize>
+      <mass>0.4</mass>
+      <!-- The colour of what is made from it. The bolt's and the Loom's cloth drawings match it. -->
+      <color>#C8BB93</color>
+    </item>
+
+    <!-- Entity capabilities -->
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+
+    <!-- No biome rules: cloth is woven, never found. -->
+    <placement>
+      <groups>
+        <group>cloth</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>

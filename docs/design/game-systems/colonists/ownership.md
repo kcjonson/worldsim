@@ -67,9 +67,9 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name
+- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name, or had it last and would still take it
 
-A garment that's being worn is never let go, nor is one that's only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
+A garment that's being worn is never let go, nor is one that hasn't been replaced and is only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
 
 Letting go of what's been replaced matters. In Dwarf Fortress people never do, and the rags pile up in every bedroom.
 

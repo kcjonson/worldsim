@@ -12,8 +12,8 @@ const FLORA = [
   'Flora_TreeOak', 'Flora_TreeMaple', 'Flora_TreePalm',
   'Flora_BerryBush', 'Flora_WoodyBush', 'Groundcover_Grass', 'Flora_Reed',
 ];
-const PLACEABLES = [...FLORA, 'CraftingArea', 'StorageBox', 'Shelf', 'Workbench'];
-const MATERIALS = ['Wood', 'Stick', 'SmallStone', 'Berry', 'PlantFiber', 'Misc_BioPile'];
+const PLACEABLES = [...FLORA, 'CraftingArea', 'StorageBox', 'Shelf', 'Workbench', 'Loom'];
+const MATERIALS = ['Wood', 'Stick', 'SmallStone', 'Berry', 'PlantFiber', 'ReedCloth', 'Misc_BioPile'];
 const GIVE_WHERE = ['site', 'loose', 'colonist', 'storage'];
 
 function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {

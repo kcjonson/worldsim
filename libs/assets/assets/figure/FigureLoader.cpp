@@ -1316,19 +1316,6 @@ namespace assets {
 			return list;
 		}
 
-		/// Whether `written` is one or more words of lower-case letters and hyphens, with one space between two.
-		bool isLowerCaseWords(std::string_view written) {
-			char before = ' ';
-			for (const char character : written) {
-				const bool letter = (character >= 'a' && character <= 'z') || character == '-';
-				if (!letter && (character != ' ' || before == ' ')) {
-					return false;
-				}
-				before = character;
-			}
-			return before != ' ';
-		}
-
 		/// What a garment is, where it is worn, and on which layer (FigureDef.h).
 		void readWhereWorn(pugi::xml_node node, GarmentDef& garment, Problems& problems) {
 			garment.kind = text(node, "kind", problems);

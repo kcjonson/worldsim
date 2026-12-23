@@ -1297,6 +1297,15 @@ namespace assets {
 				ItemProperties itemProps;
 				itemProps.stackSize = itemNode.child("stackSize").text().as_uint(1);
 				itemProps.massKg = itemNode.child("mass").text().as_float(1.0F);
+				if (const pugi::xml_node colorNode = itemNode.child("color")) {
+					const std::string written = colorNode.text().as_string();
+					itemProps.color = parseRgbHexColor(written);
+					if (!itemProps.color.has_value()) {
+						const std::string message = "<item> <color> must be #RRGGBB, got \"" + written + "\", in " + xmlPath;
+						LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+						m_validationReport.add(Severity::Error, def.defName, "color", message, written);
+					}
+				}
 
 				// Parse edible capability within item
 				pugi::xml_node edibleNode = itemNode.child("edible");
