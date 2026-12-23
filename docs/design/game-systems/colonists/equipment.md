@@ -125,8 +125,9 @@ A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: 
 - **Hands:** left and right, or one box for something that takes both.
 - **Belt:** the belt they're wearing, how many of its slots are used, and a row for each tool on it.
 - **Backpack:** what's on their back, how many of its slots are used, and a row for each stack with its amount and weight. Clothes they carry to swap into are rows here too. With nothing on their back there's no pack to list.
-- **Owned, kept elsewhere:** what they [own](./ownership.md) but don't have on them, each with where it is: the storage container it's in, or the ground.
 - **Carrying:** the weight they carry against what they can.
+
+What they [own](./ownership.md) but don't have on them is a section of its own, to the right of a vertical divider. Kevin, 2026-12-23: "owned should be its own section (vertical divider) and could get REALLY long." So it has a count, scrolls by itself, and never makes the dialog taller. Things are grouped by where they are, each place with its own count and closed or opened by a click: a storage container by its name, or the ground. A belt or pack with many slots scrolls the left side the same way, with the weight always in view.
 
 What they're wearing isn't listed here; that's Equipped. The player only looks here, there's nothing to set.
 

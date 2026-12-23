@@ -275,7 +275,7 @@ Bio (user), Needs (heart), Skills (hammer), Social (users), Gear (box), Inventor
 
 The tab set mirrors the real colonist systems (see the data notes in the prototype's `mock.ts`). Needs is the prototype's Health tab, since in-engine health *is* the needs + mood system.
 
-The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Gear, Inventory, and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
+The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Gear, Inventory (its lists scroll, so they don't count), and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
 
 #### Bio tab
 
