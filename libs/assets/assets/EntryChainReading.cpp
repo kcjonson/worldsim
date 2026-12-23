@@ -77,19 +77,32 @@ namespace assets::entry_loading {
 				}
 				step.step = std::move(doStep);
 			} else if (element == "have") {
-				attributesOnly(stepNode, {"item", "capability", "fetch"}, where);
-				HaveStep   have;
-				const bool hasItem = !stepNode.attribute("item").empty();
-				const bool hasCapability = !stepNode.attribute("capability").empty();
-				if (hasItem == hasCapability) {
+				attributesOnly(stepNode, {"item", "capability", "tool", "fetch"}, where);
+				static constexpr std::array<std::string_view, 3> kHaveNames = {"item", "capability", "tool"};
+				std::vector<std::string_view>					 given;
+				for (const std::string_view name : kHaveNames) {
+					if (!stepNode.attribute(std::string(name).c_str()).empty()) {
+						given.push_back(name);
+					}
+				}
+				HaveStep have;
+				if (given.size() != 1) {
 					failAt(
-						where + " names " + (hasItem ? "both an item and a capability" : "neither an item nor a capability") +
-						"; give exactly one"
+						where + (given.empty() ? " names nothing to have" : " names more than one thing to have (" + joined(given) + ")") +
+						"; give exactly one of " + joined(kHaveNames)
 					);
-				} else if (hasItem) {
+				} else if (given.front() == "item") {
 					have.item = itemArgument(stepNode, "item", where, false);
-				} else {
+				} else if (given.front() == "capability") {
 					have.capability = capability(stepNode, "capability", where, true);
+				} else {
+					// The source is a work option's, which only a chain in work/ runs for.
+					have.sourceTool = true;
+					if (kind != FileKind::Work) {
+						failAt(where + " tool is the one a work option's source takes to cut, which only a chain in work/ has");
+					} else if (std::string_view(stepNode.attribute("tool").value()) != "source") {
+						refuse(where, stepNode, "tool", "\"source\", the tool the option's source takes to cut");
+					}
 				}
 				have.fetch = reference<ChainEntry>(stepNode, "fetch", where);
 				step.step = std::move(have);

@@ -193,6 +193,39 @@ namespace ecs {
 		});
 	}
 
+	bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item) {
+		const std::string& defName = registry.getDefName(item);
+		// A tool among his goods is in a hand or the pack, never on the belt (makeRoomToEat, handleChainInterruption).
+		if (std::ranges::any_of(inventory.belt, [&](const auto& slot) { return slot.has_value() && slot->defName == defName; })) {
+			return true;
+		}
+		uint32_t goods = cargoClaimed(task, item);
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		}
+		return availableQuantity(inventory, defName) > goods;
+	}
+
+	uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType) {
+		uint32_t held = 0;
+		forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			held = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) ? item : 0U;
+			return held == 0;
+		});
+		return held;
+	}
+
+	bool holdsOwnToolToCut(
+		const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition
+	) {
+		const std::string& toolType = toolToCut(definition);
+		return toolType.empty() || !forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			return registry.getToolType(item) != toolType || !holdsOwnTool(inventory, task, registry, item);
+		});
+	}
+
 	uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId) {
 		uint32_t cargo = 0;
 		for (const Claim& claim : task.claims) {

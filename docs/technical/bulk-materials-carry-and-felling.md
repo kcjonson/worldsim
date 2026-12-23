@@ -56,8 +56,8 @@ the tree only vanishes once fully drained.
 
 - Worn apparel slots (head/face/body/legs/feet) and the rest of equipment.md.
 - Encumbrance / over-weight movement penalty (note the hook, don't tune it).
-- Tool **acquisition** (colonists still don't fetch/equip tools on their own; they start with an
-  axe — see Open Questions). Stowing/dropping an owned axe is in scope; finding one is not.
+- Tool **acquisition** (added since, see Open Questions). Stowing/dropping an owned axe is in scope;
+  finding one is not.
 - Loose-pile **merging** of adjacent stacks.
 - Strength affecting anything other than carry (melee, labor speed) — attributes.md lists those;
   out of scope here.
@@ -274,8 +274,8 @@ first). Not code — engine touch-points are named so the work is concrete.
   curve, centered so an average colonist ≈ today's 35 kg. Range (weakest → strongest kg)?
 - **Belt size.** How many tool slots (1 is enough for the axe; equipment.md implies a small
   fixed set)?
-- **Tool acquisition.** Colonists don't fetch tools yet; do they **start** with an axe at
-  generation, or is acquisition a separate epic? (Stowing/dropping an owned axe is in scope.)
+- **Tool acquisition.** Settled: a colonist without the tool a cut takes goes and gets one first
+  ([queries-and-chains.md](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)).
 - **Encumbrance.** equipment.md notes over-weight slows movement; do we add the hook now (no
   penalty) or defer entirely?
 - **Felling time.** Confirm a one-shot fell at ~15 s base is the target (vs. the prior multi-chop

@@ -13,7 +13,7 @@ Each row of the work table now says how much of that work is open, how much was 
 - The numbers are pinned beside the labels. Scrolled with the cells, they would have pushed a row's status off the screen just when a player reached for the cell that fixes it.
 - The top rows are always listed. By the rule alone a first day showed an empty table.
 - Rows are only added while the table is open. A tree felled would otherwise take its row from under the pointer.
-- The hover on a status asks `WorkHistorySystem::stallsByColonist`, new here: the same reasons, judged as if the colony were only him. It counts afresh, so it runs when the hover opens, which reads the table again with it, and at each reading while it stays open.
+- The hover on a status asks `WorkHistorySystem::stallsByColonist`, new here: the same reasons, judged as if the colony were only him (a tool lying loose or in storage counts for him, one somebody else holds does not). It counts afresh, so it runs when the hover opens, which reads the table again with it, and at each reading while it stays open.
 - A decision records the rows that were off for the colonist (`DecisionTrace::rowsOff`). With no work he was offered all he could reach, so silence on a goal means no way there, but a decision never offers forbidden work: a row just allowed read "Nobody can reach it" until he decided again. Silence counts only while the rows off are still the same.
 - The heads and the cells are clipped where they scroll, so the first and last of each stand in by the focus ring's reach, and moving by the keys brings the column and row beside the focused one into view, clear of the fades.
 

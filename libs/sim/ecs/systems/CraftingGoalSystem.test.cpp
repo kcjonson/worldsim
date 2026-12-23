@@ -1013,9 +1013,9 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
 }
 
-// A cut nobody who knows a source holds the tool for stays open and Available, so a colonist who takes the tool up is
-// offered it at his next decision; what it waits on is the colony's harvest's to say.
-TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
+// A cut nobody could have the tool for stays open and Available, so a colonist who could is offered it at his next
+// decision; what it waits on is the colony's harvest's to say.
+TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 	registerWoodAndTree();
 	auto&					assetReg = assets::AssetRegistry::Get();
 	assets::AssetDefinition axeTree;
@@ -1047,7 +1047,6 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	const auto	   holdsAxe = member();
 	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
 	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
-	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
@@ -1060,13 +1059,14 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
 		}
 	};
-	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
+	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
+	expectBothCutsWaitOn("Axe", "the axe is the other's, who knows no tree");
 
 	world->getComponent<Inventory>(knowsTree)->addItem("TestAxe", 1);
-	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
+	expectBothCutsWaitOn("", "the one who knows the tree has his own");
 
 	world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1);
-	expectBothCutsWaitOn("Axe", "he put it down");
+	expectBothCutsWaitOn("Axe", "he has it no more");
 }
 
 // =============================================================================

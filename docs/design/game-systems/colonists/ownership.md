@@ -16,7 +16,7 @@ A thing has one owner or none. A thing with no owner is **shared**, and any colo
 | Thing | Becomes owned |
 |---|---|
 | Clothes | when a colonist puts them on; starting clothes are owned from landing |
-| Tools | only when the player gives one to someone |
+| Tools | when a colonist equips one for their work, or when the player gives one to someone |
 | Beds | when the player gives one to someone, or when a colonist with no bed sleeps in a shared one that isn't set communal |
 | Storage containers | only when the player gives one to someone |
 
@@ -24,7 +24,7 @@ The player can set a bed **communal**. Anyone can sleep in it and it never gets 
 
 Owning a bed doesn't make the [bedroom](../world/rooms.md#bedroom) theirs.
 
-Tools stay shared because a new colony may have one axe. If picking it up made it yours, nobody else could fell a tree.
+Tools work like clothes: once equipped, a tool is that colonist's. Hauling one to storage, or having just made one, isn't equipping it.
 
 The player can give anything ownable to any colonist, and take it back, at any time.
 
@@ -36,11 +36,13 @@ The player can give anything ownable to any colonist, and take it back, at any t
 
 This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-forbidden-state) rules out. The player never has to mark or unmark anything to keep hauling going, and an owned thing is still in use by its owner.
 
-## A shared tool somebody is carrying
+## Tools
 
-Carrying a shared tool doesn't make it yours. A colonist whose work needs an axe can fetch one that's lying about or in storage, and keeps it on the belt afterwards, still shared. Another colonist who needs it can get it from them while they're awake and not using it. Nobody takes a tool from someone asleep.
+A tool lying about or in storage is shared until somebody equips it. A colonist whose work needs an axe and who has none fetches a shared one, and from then on it's theirs. They don't fetch a second.
 
-When a shared tool goes back to storage from a belt isn't decided.
+Colonists never take a tool from one another, whether its owner is working, idle, or asleep. With one axe in the colony, one colonist fells the trees until somebody makes another. Only the player can move it to someone else, by changing its owner.
+
+A tool its owner has set down is still theirs, and they go back for it when they need it. An interruption never costs them their tool: whatever they were hauling is dropped first.
 
 ## Owned storage
 
@@ -108,5 +110,7 @@ Kevin, 2026-12-22: "we'll need the concept of owned storage. for instance a pers
 Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if bob falls asleep with the axe, you can't take it. later we should have a system for unequipping things."
 
 Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
+
+Kevin, 2026-12-23, replacing the part of that about tools: "Axes can't be passed around. That's too buggy. Will cause bad behavior. Like clothes, once tools are equipped they are owned by the colonist."
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".

@@ -12,6 +12,7 @@
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../WorkPriorities.h"
+#include "../WorkRowStats.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -25,6 +26,7 @@
 #include "../components/Movement.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
+#include "../components/PlayerControlled.h"
 #include "../components/ResourceStack.h"
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
@@ -42,6 +44,8 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ColonyHarvest.h"
+#include "ObtainableTools.h"
 #include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
@@ -74,6 +78,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -317,6 +322,27 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(child));
 		}
 
+		// Built walls around [min, max] (millimetres) that `colonist` knows. Returns the west side's segments.
+		std::vector<construction::SegmentId> wallIn(construction::ConstructionWorld& walls, geometry::Vec2i64 min, geometry::Vec2i64 max, EntityID colonist) {
+			const std::array<geometry::Vec2i64, 4> corners{{{max.x, min.y}, max, {min.x, max.y}, min}};
+			std::vector<construction::SegmentId>	 west;
+			geometry::Vec2i64						 from = min;
+			for (const geometry::Vec2i64 to : corners) {
+				const auto commit =
+					walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+				EXPECT_TRUE(commit.ok());
+				for (const auto id : commit.createdSegments) {
+					walls.setSegmentState(id, construction::FoundationState::Built);
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+					if (to == min) {
+						west.push_back(id);
+					}
+				}
+				from = to;
+			}
+			return west;
+		}
+
 		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
 		void decide(EntityID colonist) {
 			getTask(colonist)->timeSinceEvaluation = 1.0F;
@@ -501,7 +527,7 @@ namespace ecs::test {
 		/// he carries it in.
 		[[nodiscard]] uint32_t cutLeg(EntityID colonist) {
 			const ChainProgress& chain = getTask(colonist)->chain;
-			return running(colonist, "cut_and_carry_in") && chain.frames[0].step >= 2 ? 1U : 0U;
+			return running(colonist, "cut_and_carry_in") && chain.frames[0].step >= 3 ? 1U : 0U;
 		}
 
 		/// He runs a cut for a goal and has not landed it yet.
@@ -2608,13 +2634,13 @@ namespace ecs::test {
 			}
 		}
 
-		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units) {
+		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units, const char* output = "Berry") {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Flow";
 			recipe.label = recipe.defName;
 			recipe.workAmount = 10.0F;
 			recipe.inputs = inputs;
-			recipe.outputs.push_back({"Berry", 0, 1});
+			recipe.outputs.push_back({output, 0, 1});
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			const EntityID station = world->createEntity();
 			ecs::setPosition(*world, station, kLanding + position);
@@ -4907,7 +4933,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
 		act(cutter, world::offset(kLanding, task.targetPosition));
 		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
-		ASSERT_GE(task.chain.frames[0].step, 2U) << "the cut is being carried in";
+		ASSERT_GE(task.chain.frames[0].step, 3U) << "the cut is being carried in";
 		ASSERT_FALSE(claimOf(task, ClaimKind::Use).has_value()) << "the source is free, the need is not";
 		ASSERT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 3U);
 
@@ -6466,9 +6492,9 @@ namespace ecs::test {
 		EXPECT_EQ(cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, task.suspended->itemDefNameId), 1U);
 	}
 
-	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it
-	// takes the belt all the same, and he eats. Eating comes before the delivery.
-	TEST_F(MakeRoomToEatTest, WithNoHandFreeAToolARecordCarriesTakesTheBeltAndHeEats) {
+	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it is set
+	// down, and he eats. Eating comes before the delivery, and the axe on his belt would pass for his own.
+	TEST_F(MakeRoomToEatTest, WithNoHandFreeAToolARecordCarriesIsSetDownAndHeEats) {
 		assets::AssetDefinition hammer;
 		hammer.defName = "Hammer";
 		hammer.label = "Hammer";
@@ -6487,10 +6513,14 @@ namespace ecs::test {
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
+		std::vector<std::string> setDown;
+		actions->setDropResourceCallback([&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			setDown.insert(setDown.end(), quantity, item);
+		});
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; })) << "he eats";
-		EXPECT_FALSE(pack(colonist).hasItem("Axe"));
-		ASSERT_TRUE(pack(colonist).belt[1].has_value());
-		EXPECT_EQ(pack(colonist).belt[1]->defName, "Axe");
+		EXPECT_FALSE(holdsAxe(colonist));
+		EXPECT_EQ(setDown, std::vector<std::string>{"Axe"});
+		EXPECT_FALSE(getTask(colonist)->suspended.has_value()) << "the station wants one again";
 	}
 
 	// Turning critical on the way to a pile, he keeps the same task but its meal grows to what the
@@ -6926,27 +6956,6 @@ namespace ecs::test {
 			assets::ConstructionRegistry::Get().clear();
 		}
 
-		// Built walls around [min, max] (millimetres) that `colonist` knows. Returns the west side's segments.
-		std::vector<construction::SegmentId> wallIn(geometry::Vec2i64 min, geometry::Vec2i64 max, EntityID colonist) {
-			const std::array<geometry::Vec2i64, 4> corners{{{max.x, min.y}, max, {min.x, max.y}, min}};
-			std::vector<construction::SegmentId>	 west;
-			geometry::Vec2i64						 from = min;
-			for (const geometry::Vec2i64 to : corners) {
-				const auto commit =
-					construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
-				EXPECT_TRUE(commit.ok());
-				for (const auto id : commit.createdSegments) {
-					construction.setSegmentState(id, construction::FoundationState::Built);
-					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
-					if (to == min) {
-						west.push_back(id);
-					}
-				}
-				from = to;
-			}
-			return west;
-		}
-
 		size_t carried(EntityID colonist, const char* item) {
 			return ecs::availableQuantity(*world->getComponent<Inventory>(colonist), item);
 		}
@@ -7025,7 +7034,7 @@ namespace ecs::test {
 		const EntityID hauler = haulerWalking(station, stoneId, 3);
 		ASSERT_FALSE(HasFailure());
 
-		const auto west = wallIn({6000, -2000}, {10000, 2000}, hauler);
+		const auto west = wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		ASSERT_FALSE(west.empty());
 		runUntilHeLetsTheDeliveryGo(hauler, station, stoneId);
 		ASSERT_FALSE(HasFailure());
@@ -7060,7 +7069,7 @@ namespace ecs::test {
 		const EntityID hauler = haulerWalking(station, stoneId, 3);
 		ASSERT_FALSE(HasFailure());
 
-		const auto west = wallIn({6000, -2000}, {10000, 2000}, hauler);
+		const auto west = wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		runUntilHeLetsTheDeliveryGo(hauler, station, stoneId);
 		ASSERT_FALSE(HasFailure());
 		ASSERT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
@@ -7107,7 +7116,7 @@ namespace ecs::test {
 		const EntityID	hauler = haulerWalking(site.blueprint, woodId, 4);
 		ASSERT_FALSE(HasFailure());
 
-		wallIn({6000, -2000}, {10000, 2000}, hauler);
+		wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		runUntilHeLetsTheDeliveryGo(hauler, site.blueprint, woodId);
 		ASSERT_FALSE(HasFailure());
 
@@ -7363,7 +7372,7 @@ namespace ecs::test {
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID	colonist = createColonist({1.0F, 1.0F});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
-		wallIn({-2000, -2000}, {2000, 2000}, colonist);
+		wallIn(construction, {-2000, -2000}, {2000, 2000}, colonist);
 		// 1 cm from both faces: where the walls hold him, 0.4 m out from each, is 0.41 m from it, past his reach.
 		const glm::vec2 inTheCorner{2.0F - 0.10F - 0.01F, 2.0F - 0.10F - 0.01F};
 		EntityID		cornerPile = kInvalidEntity;
@@ -7438,7 +7447,7 @@ namespace ecs::test {
 				}
 			}
 		} else if (wood.walledIn) {
-			wallIn({10000, -4000}, {18000, 4000}, hauler);
+			wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
 			for (const auto& wall : construction.segments()) {
 				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
 			}
@@ -7649,7 +7658,9 @@ namespace ecs::test {
 			));
 		}
 
-		void registerTree(const std::string& name, const std::string& yield, uint32_t amount = 2, const char* cut = "chop") {
+		void registerTree(
+			const std::string& name, const std::string& yield, uint32_t amount = 2, const char* cut = "chop", const char* tool = ""
+		) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -7659,6 +7670,7 @@ namespace ecs::test {
 			def.capabilities.harvestable->amountMax = amount;
 			def.capabilities.harvestable->durability = 100.0F;
 			def.capabilities.harvestable->orderKind = cut;
+			def.capabilities.harvestable->requiredToolType = tool;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
 
@@ -8304,8 +8316,8 @@ namespace ecs::test {
 			return chopper;
 		}
 
-		void update() {
-			world->update(0.016F);
+		void update(float seconds = 0.016F) {
+			world->update(seconds);
 			for (const Falling& goods : std::exchange(falling, {})) {
 				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(goods.item);
 				const EntityID there = actions->loosePiles().find(*world, item, goods.at);
@@ -8343,6 +8355,19 @@ namespace ecs::test {
 		}
 
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+		/// The start he just made failed on the first thing it walked to.
+		void refuseStart(EntityID colonist) {
+			Task& task = *getTask(colonist);
+			ai->chainRefusals.push_back(
+				{.creature = colonist,
+				 .chain = task.chain.frames[0].chain.index,
+				 .goalId = task.chain.goal.goalId,
+				 .kind = task.chain.stepTarget.kind(),
+				 .target = {.identity = task.chain.stepTarget.identity},
+				 .until = 1000000}
+			);
+			task.clear();
+		}
 
 		/// Sees every pile land.
 		EntityID watcher = kInvalidEntity;
@@ -8839,5 +8864,706 @@ namespace ecs::test {
 		),
 		[](const auto& info) { return std::string(info.param.name); }
 	);
+
+	/// Trees that take an axe, and the axe.
+	class FetchToolTest : public CutAndLeaveTest {
+	  protected:
+		static constexpr glm::vec2 kWoodStore{0.0F, 8.0F};
+
+		void SetUp() override {
+			CutAndLeaveTest::SetUp();
+			registerTree("AxeOak", "Wood", kTreeYield, "chop", "Axe");
+			registerItem("Axe", 1, 1.5F, 1, false, assets::ItemCategory::Tool);
+			assets::AssetDefinition axe = *assets::AssetRegistry::Get().getDefinition("Axe");
+			axe.toolType = "Axe";
+			axe.itemProperties->stackSize = 1;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+			axeId = assets::AssetRegistry::Get().getDefNameId("Axe");
+		}
+
+		EntityID createFeller(glm::vec2 position, std::initializer_list<glm::vec2> trees) {
+			const EntityID feller = createColonist(position);
+			for (const glm::vec2 tree : trees) {
+				remember(feller, tree, "AxeOak", assets::CapabilityType::Harvestable);
+			}
+			return feller;
+		}
+
+		/// A storage container that wants `minimum` Wood.
+		EntityID wantWood(uint32_t minimum) {
+			const EntityID container = ruledStorageContainer(kWoodStore, storageBoxRules());
+			setMinimum(container, "Wood", minimum);
+			return container;
+		}
+
+		void looseAxe(glm::vec2 position, std::initializer_list<EntityID> known) {
+			makePile(position, axeId, 1);
+			for (const EntityID colonist : known) {
+				remember(colonist, position, "Axe", assets::CapabilityType::Carryable);
+			}
+		}
+
+		/// A storage container that takes tools alone and keeps `minimum` of its `axes`, which `seenBy` has seen, so the colony
+		/// knows it.
+		EntityID axeShelf(glm::vec2 position, uint32_t axes, uint32_t minimum, EntityID seenBy) {
+			const EntityID shelf = ruledStorageContainer(
+				position, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium, .minAmount = minimum}}
+			);
+			world->getComponent<Inventory>(shelf)->addItem("Axe", axes);
+			ecs::storageChanged(*world);
+			remember(seenBy, position, "StorageContainer", assets::CapabilityType::Storage);
+			return shelf;
+		}
+
+		/// Where he is walking, from the landing.
+		glm::vec2 heading(EntityID colonist) { return world::offset(kLanding, getTask(colonist)->chain.stepTarget.position); }
+
+		/// The tree his cut is of, from the landing.
+		glm::vec2 tree(EntityID colonist) { return world::offset(kLanding, getTask(colonist)->chain.source.position); }
+
+		[[nodiscard]] bool fetching(EntityID colonist) { return running(colonist, "get_tool"); }
+
+		/// Why nobody fells.
+		WorkStall whyNotFelled() {
+			const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
+			return WorkStalls(*world, ecs::testing::shippedEntries(), open).of(rowNamed("fell_trees")).stall;
+		}
+
+		/// The axes in his hands, on his belt, and in his pack.
+		uint32_t axesOn(EntityID colonist) {
+			const auto& inventory = *world->getComponent<Inventory>(colonist);
+			return carried(colonist, "Axe") + static_cast<uint32_t>(std::ranges::count_if(inventory.belt, [](const auto& slot) {
+					   return slot.has_value() && slot->defName == "Axe";
+				   }));
+		}
+
+		uint32_t axeId = 0;
+	};
+
+	struct AxeSource {
+		const char* name;
+		uint32_t	onAShelf; // the axes on a storage container there, 0 for a loose one
+		uint32_t	minimum;
+	};
+	class AxeSourceTest : public FetchToolTest, public ::testing::WithParamInterface<AxeSource> {};
+
+	// A tree beside him and one beside the axe: he takes the one beside the axe, as the shorter walk of the two. It is one
+	// task from the first step, for that tree by name, holding the tree and one axe however much wood is wanted, and as far
+	// as the walk by way of the axe. A storage container's minimum keeps nothing from him.
+	TEST_P(AxeSourceTest, HeSetsOutForTheAxeAndTheTreeBesideIt) {
+		const AxeSource& source = GetParam();
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{-8.0F, 0.0F}, {33.0F, 0.0F}});
+		if (source.onAShelf > 0) {
+			axeShelf({30.0F, 0.0F}, source.onAShelf, source.minimum, feller);
+		} else {
+			looseAxe({30.0F, 0.0F}, {feller});
+		}
+		set(feller, "stock_materials", workPriorityOn());
+		set(feller, "stock_tools", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(running(feller, "cut_and_carry_in"));
+		EXPECT_EQ(heading(feller), glm::vec2(30.0F, 0.0F));
+		EXPECT_EQ(tree(feller), glm::vec2(33.0F, 0.0F));
+		EXPECT_EQ(getTask(feller)->reason, "Cutting AxeOak for Wood");
+		EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 1U);
+		EXPECT_EQ(claimedUnits(feller, ClaimKind::Use), 1U);
+		const EvaluatedOption* option = chainOptionOf(feller, "cut_and_carry_in", OptionStatus::Selected);
+		ASSERT_NE(option, nullptr);
+		EXPECT_EQ(option->targetDefNameId, assets::AssetRegistry::Get().getDefNameId("AxeOak"));
+		EXPECT_NEAR(option->distanceToTarget, 33.0F + glm::distance(glm::vec2(33.0F, 0.0F), kWoodStore), 0.01F);
+
+		// He keeps to it while it stands, though an axe is now by the tree beside him.
+		looseAxe({-5.0F, 0.0F}, {feller});
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		for (int decision = 0; decision < 5; ++decision) {
+			decide(feller);
+		}
+		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+		EXPECT_EQ(heading(feller), glm::vec2(30.0F, 0.0F));
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		FetchTool,
+		AxeSourceTest,
+		::testing::Values(AxeSource{"Loose", 0, 0}, AxeSource{"Stored", 3, 0}, AxeSource{"StoredBelowAMinimum", 1, 2}),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
+	// The player is told the wood waits on an axe exactly where nobody who knows a tree would go and cut it, wherever the
+	// one axe is. Another colonist, who knows no tree and does nothing, stands by.
+	TEST_F(FetchToolTest, TheColonyWaitsOnAToolOnlyWhereNobodyWouldGoForOne) {
+		constexpr glm::vec2 kAt{5.0F, 0.0F};
+		const auto			twoHanded = [&] {
+			 assets::AssetDefinition axe = *assets::AssetRegistry::Get().getDefinition("Axe");
+			 axe.handsRequired = 2;
+			 assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		};
+		struct Place {
+			const char*									name;
+			bool										hisToHave;
+			std::function<void(EntityID feller, EntityID other)> put;
+		};
+		const std::vector<Place> places{
+			{"nowhere", false, [&](EntityID, EntityID) {}},
+			{"lying where he has seen it", true, [&](EntityID feller, EntityID) { looseAxe(kAt, {feller}); }},
+			{"lying where only another has", false, [&](EntityID, EntityID other) { looseAxe(kAt, {other}); }},
+			{"in a storage container", true, [&](EntityID, EntityID other) { axeShelf(kAt, 1, 0, other); }},
+			{"in one short of its minimum", true, [&](EntityID, EntityID other) { axeShelf(kAt, 1, 2, other); }},
+			{"in one nobody has seen", false,
+			 [&](EntityID, EntityID other) {
+				 axeShelf(kAt, 1, 0, other);
+				 world->getComponent<Memory>(other)->clear();
+			 }},
+			{"in a crated one", false, [&](EntityID, EntityID other) { world->addComponent<Packaged>(axeShelf(kAt, 1, 0, other), Packaged{}); }},
+			{"lying, of two hands", false,
+			 [&](EntityID feller, EntityID) {
+				 twoHanded();
+				 looseAxe(kAt, {feller});
+			 }},
+			{"in a storage container, of two hands", false,
+			 [&](EntityID, EntityID other) {
+				 twoHanded();
+				 axeShelf(kAt, 1, 0, other);
+			 }},
+			{"on the other", false, [&](EntityID, EntityID other) { world->getComponent<Inventory>(other)->addItem("Axe", 1); }},
+			{"on the other, of two hands", false,
+			 [&](EntityID, EntityID other) {
+				 twoHanded();
+				 world->getComponent<Inventory>(other)->addItem("Axe", 1);
+			 }},
+			{"in his pack, of two hands", true,
+			 [&](EntityID feller, EntityID) {
+				 twoHanded();
+				 world->getComponent<Inventory>(feller)->addItem("Axe", 1);
+			 }},
+		};
+		for (const Place& place : places) {
+			SCOPED_TRACE(place.name);
+			startOver();
+			wantWood(20);
+			const EntityID other = createColonist({0.0F, -3.0F});
+			world->addComponent<PlayerControlled>(other, PlayerControlled{});
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+			place.put(feller, other);
+			EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), place.hisToHave ? "" : "Axe");
+			EXPECT_EQ(runStill([&] { return running(feller, "cut_and_carry_in"); }), place.hisToHave);
+		}
+	}
+
+	// Two who fell and one axe on a Shelf: whoever takes it has it for good, from one tree to the next and while he hauls, and
+	// the other fells nothing until there is another. Then each keeps to his own.
+	TEST_F(FetchToolTest, TwoFellersNeedTwoAxes) {
+		const EntityID		  container = wantWood(300);
+		std::vector<glm::vec2> trees;
+		for (int tree = 0; tree < 50; ++tree) {
+			trees.push_back({20.0F + (3.0F * static_cast<float>(tree % 10)), 3.0F * static_cast<float>(tree / 10)});
+		}
+		std::vector<EntityID> fellers;
+		for (const float north : {0.0F, 2.0F}) {
+			fellers.push_back(createFeller({0.0F, north}, {}));
+			set(fellers.back(), "stock_tools", kWorkForbidden);
+			for (const glm::vec2 tree : trees) {
+				remember(fellers.back(), tree, "AxeOak", assets::CapabilityType::Harvestable);
+			}
+		}
+		const EntityID shelf = axeShelf({5.0F, 0.0F}, 1, 1, fellers[0]);
+		ASSERT_TRUE(runLanding([&] { return axesOn(fellers[0]) + axesOn(fellers[1]) == 1U; }));
+		const EntityID has = axesOn(fellers[0]) == 1U ? fellers[0] : fellers[1];
+		const EntityID lacks = has == fellers[0] ? fellers[1] : fellers[0];
+		bool changedHands = false;
+		ASSERT_TRUE(runLanding([&] {
+			changedHands = changedHands || axesOn(has) != 1U || running(lacks, "cut_and_carry_in");
+			return changedHands || stored(container, "Wood") >= 30U;
+		}, 20000)) << stored(container, "Wood");
+		EXPECT_FALSE(changedHands);
+		EXPECT_EQ(axesOn(has), 1U);
+		EXPECT_EQ(axesOn(lacks), 0U);
+
+		world->getComponent<Inventory>(shelf)->addItem("Axe", 2);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runLanding([&] { return axesOn(lacks) == 1U; }));
+		EXPECT_TRUE(running(lacks, "cut_and_carry_in"));
+		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") >= 90U; }, 20000)) << stored(container, "Wood");
+		EXPECT_EQ(axesOn(has), 1U);
+		EXPECT_EQ(axesOn(lacks), 1U);
+		EXPECT_EQ(stored(shelf, "Axe"), 1U) << "nobody with an axe fetches a second";
+	}
+
+	// Cid may only craft and Ann only fell, and there is no axe. The one he makes is nobody's: it comes out beside the station,
+	// where she takes it and fells.
+	TEST_F(FetchToolTest, TheAxeTheCrafterMakesIsTheFellersToTake) {
+		const EntityID container = wantWood(kTreeYield);
+		const EntityID cid = createColonist({0.0F, -2.0F});
+		const EntityID ann = createFeller({3.0F, -2.0F}, {{20.0F, 0.0F}});
+		for (const char* row : {"food", "construction", "gathering", "hauling"}) {
+			set(cid, row, kWorkForbidden);
+			set(ann, row, kWorkForbidden);
+		}
+		set(ann, "crafting", kWorkForbidden);
+		set(ann, "fell_trees", workPriorityOn());
+		EXPECT_FALSE(runStill([&] { return fetching(ann); }));
+		const EntityID station = makeStation({0.0F, -4.0F}, {{"Stone", 0, 1}}, 1, "Axe");
+		world->getComponent<Inventory>(station)->addItem("Stone", 1);
+		watcher = ann;
+		ASSERT_TRUE(runLanding([&] { return axesOn(ann) == 1U; }));
+		EXPECT_EQ(axesOn(cid), 0U);
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield || stored(container, "Wood") == kTreeYield; }));
+		EXPECT_EQ(axesOn(ann), 1U);
+	}
+
+	// Two colonists and one axe, loose or on a Shelf: the first to choose it goes, and the other is offered no tree. What he
+	// lacks is an axe; with another too far off he has no way to one.
+	TEST_F(FetchToolTest, OneAxeIsOneColonistsToFetch) {
+		for (const bool stored : {false, true}) {
+			SCOPED_TRACE(stored ? "in storage" : "loose");
+			startOver();
+			wantWood(20);
+			const EntityID first = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
+			if (stored) {
+				axeShelf({5.0F, 0.0F}, 1, 1, first);
+			} else {
+				looseAxe({5.0F, 0.0F}, {first});
+			}
+			ASSERT_TRUE(runStill([&] { return fetching(first); }));
+			const EntityID second = createFeller({1.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
+			if (!stored) {
+				remember(second, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+			}
+			EXPECT_FALSE(runStill([&] { return running(second, "cut_and_carry_in"); }));
+			const auto keeps = [&](EntityID colonist) {
+				const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
+				return WorkStalls(*world, ecs::testing::shippedEntries(), open).of(rowNamed("fell_trees"), colonist);
+			};
+			EXPECT_EQ(keeps(second).stall, WorkStall::Missing);
+			EXPECT_EQ(keeps(second).missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
+			EXPECT_EQ(keeps(first).stall, WorkStall::EveryoneBusy);
+			EXPECT_EQ(whyNotFelled(), WorkStall::EveryoneBusy);
+			looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {second});
+			EXPECT_FALSE(runStill([&] { return running(second, "cut_and_carry_in"); }));
+			EXPECT_EQ(keeps(second).stall, WorkStall::Unreachable);
+			looseAxe({6.0F, 0.0F}, {second});
+			EXPECT_TRUE(runStill([&] { return fetching(second); }));
+		}
+	}
+
+	// The axe he would fell with is also wanted on a Shelf the other way, short of its minimum: it goes with him to the trees,
+	// however far off they and the Shelf are. He hauls it where the player lets him fell nothing or puts hauling first, and so
+	// does somebody with nothing to fell.
+	TEST_F(FetchToolTest, TheAxeHeWouldFellWithIsNotHauledOffFirst) {
+		const auto begin = [&](float shelfAway, std::initializer_list<glm::vec2> trees) {
+			startOver();
+			const EntityID colonist = createFeller({0.0F, 0.0F}, trees);
+			axeShelf({-shelfAway, 0.0F}, 0, 1, colonist);
+			update();
+			wantWood(20);
+			looseAxe({0.0F, -2.0F}, {colonist});
+			return colonist;
+		};
+		for (const float shelfAway : {20.0F, 100.0F, 500.0F}) {
+			for (const float treesAway : {20.0F, 60.0F, 300.0F}) {
+				SCOPED_TRACE(std::to_string(shelfAway) + " m to the Shelf, " + std::to_string(treesAway) + " m to the tree");
+				const EntityID feller = begin(shelfAway, {{treesAway, 0.0F}});
+				ASSERT_TRUE(runStill([&] { return fetching(feller) || running(feller, "haul_from_pile"); }));
+				EXPECT_TRUE(fetching(feller));
+			}
+		}
+		const auto hauls = [&](EntityID colonist) {
+			return runStill([&] { return fetching(colonist) || running(colonist, "haul_from_pile"); }) && !fetching(colonist);
+		};
+		const EntityID forbidden = begin(100.0F, {{60.0F, 0.0F}});
+		set(forbidden, "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(hauls(forbidden));
+		const EntityID haulsFirst = begin(100.0F, {{60.0F, 0.0F}});
+		set(haulsFirst, "stock_tools", workPriorityAt(1));
+		EXPECT_TRUE(hauls(haulsFirst));
+		EXPECT_TRUE(hauls(begin(100.0F, {})));
+	}
+
+	// Going for the axe is part of the cut: it is felling, whatever he may haul, and a colonist who may not fell fetches none.
+	TEST_F(FetchToolTest, TheFetchIsTheCutsOwnRow) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		set(feller, "hauling", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		EXPECT_TRUE(running(feller, "cut_and_leave"));
+		set(feller, "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(runStill([&] { return !fetching(feller); }));
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_leave"); }));
+	}
+
+	// An axe goes in a hand, on the belt, or in the pack, whatever he carries weighs; with all three full he is offered no
+	// tree. Nor is he where the axe, or the walk by way of it to the tree, is past the distance anyone works at.
+	TEST_F(FetchToolTest, HeGoesOnlyForAnAxeHeCouldTake) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		registerItem("Brick", 1, 30.0F, 1, false, assets::ItemCategory::Tool);
+		auto& inventory = *world->getComponent<Inventory>(feller);
+		looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		looseAxe({-(kWorkDistanceLimitMeters - 100.0F), 0.0F}, {feller});
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); })) << "the tree is the other way";
+		EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		looseAxe({5.0F, 0.0F}, {feller});
+		inventory.leftHand = ItemStack{"Brick", 1};
+		inventory.rightHand = ItemStack{"Brick", 1};
+		while (inventory.stowToBelt("Brick")) {}
+		for (uint32_t slot = 0; slot < inventory.maxCapacity; ++slot) {
+			registerItem("Filler" + std::to_string(slot), 1, 0.1F, 1, false, assets::ItemCategory::Tool);
+			inventory.addItem("Filler" + std::to_string(slot), 40);
+		}
+		ASSERT_FALSE(roomForTool(inventory, assets::AssetRegistry::Get(), axeId));
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(whyNotFelled(), WorkStall::NoRoom);
+		inventory.leftHand.reset();
+		EXPECT_TRUE(runStill([&] { return fetching(feller); }));
+	}
+
+	class FetchToolOnRealGroundTest : public FetchToolTest {
+	  protected:
+		EmptyPlacement				   emptyPlacement;
+		construction::ConstructionWorld construction;
+
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			construction = {};
+			FetchToolTest::SetUp();
+		}
+
+		void TearDown() override {
+			FetchToolTest::TearDown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+	};
+
+	// The one axe behind walls, loose or in storage: nobody can get to it, and that is what the row says.
+	TEST_F(FetchToolOnRealGroundTest, AnAxeWalledOffLeavesNobodyAWayToTheCut) {
+		for (const bool stored : {false, true}) {
+			SCOPED_TRACE(stored ? "in storage" : "loose");
+			startOver();
+			NavigationSystem& nav = world->registerSystem<NavigationSystem>();
+			nav.setChunkManager(ecs::testing::openLandChunks());
+			nav.setPlacementData(&emptyPlacement.executor);
+			nav.setConstructionWorld(&construction);
+			ai->setNavigationSystem(&nav);
+			wantWood(20);
+			const EntityID feller = createFeller({-7.0F, 0.0F}, {{-12.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			if (stored) {
+				axeShelf({8.0F, 0.0F}, 1, 0, feller);
+			} else {
+				looseAxe({8.0F, 0.0F}, {feller});
+			}
+			wallIn(construction, {6000, -2000}, {10000, 2000}, feller);
+			nav.finishPendingBuilds();
+			for (int frame = 0; frame < 600; ++frame) {
+				update(0.1F);
+			}
+			EXPECT_FALSE(running(feller, "cut_and_carry_in"));
+			EXPECT_EQ(axesOn(feller), 0U);
+			EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		}
+	}
+
+	// He takes the one axe, cuts with it, and brings the wood in, all in the task he set out in, and keeps the axe.
+	TEST_P(AxeSourceTest, HeTakesOneAndCutsWithIt) {
+		const AxeSource& source = GetParam();
+		const EntityID	 container = wantWood(kTreeYield);
+		const EntityID	 feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		EntityID		 shelf = kInvalidEntity;
+		if (source.onAShelf > 0) {
+			shelf = axeShelf({30.0F, 0.0F}, source.onAShelf, source.minimum, feller);
+		} else {
+			looseAxe({30.0F, 0.0F}, {feller});
+		}
+		set(feller, "stock_tools", kWorkForbidden);
+		ASSERT_TRUE(runLanding([&] { return fetching(feller); }));
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) > 0; }));
+		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+		EXPECT_FALSE(fetching(feller));
+		EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 0U);
+		EXPECT_EQ(claimedUnits(feller, ClaimKind::Use), 1U) << "the tree is still his";
+		EXPECT_EQ(getTask(feller)->chain.takenItem, 0U) << "the axe is none of the goods";
+		ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") == kTreeYield; }));
+		EXPECT_EQ(axesOn(feller), 1U);
+		EXPECT_EQ(lying(axeId), 0U);
+		if (source.onAShelf > 0) {
+			EXPECT_EQ(stored(shelf, "Axe"), source.onAShelf - 1U);
+		}
+	}
+
+	// The axe gone on the way: he goes for the next he knows of, in the same task, and with none he drops the cut, the tree
+	// anybody's again.
+	TEST_F(FetchToolTest, AnAxeGoneOnTheWaySendsHimToTheNext) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		looseAxe({30.0F, 0.0F}, {feller});
+		looseAxe({40.0F, 0.0F}, {feller});
+		const auto lose = [&](glm::vec2 at) {
+			world->destroyEntity(actions->loosePiles().find(*world, axeId, kLanding + at));
+			world->getComponent<Memory>(feller)->forgetWorldEntity(kLanding + at, axeId);
+		};
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		const uint64_t setOutOn = getTask(feller)->instanceId;
+		lose({30.0F, 0.0F});
+		world->update(0.016F);
+		ASSERT_TRUE(fetching(feller));
+		EXPECT_EQ(getTask(feller)->instanceId, setOutOn);
+		EXPECT_EQ(heading(feller), glm::vec2(40.0F, 0.0F));
+		EXPECT_EQ(claimedUnits(feller, ClaimKind::SourceQuantity), 1U);
+		lose({40.0F, 0.0F});
+		world->update(0.016F);
+		EXPECT_FALSE(running(feller, "cut_and_carry_in"));
+		EXPECT_EQ(indexedClaimsOf(feller), 0U);
+	}
+
+	// The walk by way of the next axe is held to the distance anyone works at, as the first one's was.
+	TEST_F(FetchToolTest, TheNextAxeMayNotTakeHimPastTheWorkLimit) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{-300.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		looseAxe({kWorkDistanceLimitMeters - 100.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		ASSERT_EQ(heading(feller), glm::vec2(5.0F, 0.0F));
+		world->destroyEntity(actions->loosePiles().find(*world, axeId, kLanding + glm::vec2{5.0F, 0.0F}));
+		world->getComponent<Memory>(feller)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, axeId);
+		world->update(0.016F);
+		EXPECT_FALSE(fetching(feller));
+		EXPECT_EQ(indexedClaimsOf(feller), 0U);
+	}
+
+	// The tree by the far Shelf's axe is another's to cut, and the other too far by way of there, until the near Shelf has an
+	// axe too. A decision that found nothing to cut for that holds no longer than the axe he would go for stays the same.
+	TEST_F(FetchToolTest, AnAxePutNearerOpensTheCut) {
+		wantWood(200);
+		const EntityID cutter = createFeller({1885.0F, 0.0F}, {{1890.0F, 0.0F}});
+		world->getComponent<Inventory>(cutter)->rightHand = ItemStack{"Axe", 1};
+		ASSERT_TRUE(runStill([&] { return running(cutter, "cut_and_carry_in"); }));
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{1890.0F, 0.0F}, {-300.0F, 0.0F}});
+		set(feller, "stock_tools", kWorkForbidden);
+		axeShelf({kWorkDistanceLimitMeters - 100.0F, 0.0F}, 1, 0, feller);
+		const EntityID near = axeShelf({5.0F, 0.0F}, 0, 0, feller);
+		EXPECT_FALSE(runStill([&] { return fetching(feller); }));
+		decide(feller);
+		decide(feller);
+		ASSERT_FALSE(fetching(feller));
+		ASSERT_TRUE(shippedChains.evaluator->waits(feller)) << "it remembers there is nothing to cut";
+		world->getComponent<Inventory>(near)->addItem("Axe", 1);
+		ecs::storageChanged(*world);
+		decide(feller);
+		EXPECT_TRUE(fetching(feller));
+	}
+
+	// An axe a start failed on gives way to the next one he knows of.
+	TEST_F(FetchToolTest, AnAxeAStartFailedOnGivesWayToTheNext) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		refuseStart(feller);
+		decide(feller);
+		EXPECT_FALSE(fetching(feller));
+		looseAxe({-6.0F, 0.0F}, {feller});
+		decide(feller);
+		ASSERT_TRUE(fetching(feller));
+		EXPECT_EQ(heading(feller), glm::vec2(-6.0F, 0.0F));
+
+		// The only one there is stays his to go for toward another goal: the start failed on the way there for this one.
+		startOver();
+		wantWood(20);
+		const EntityID another = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {another});
+		ASSERT_TRUE(runStill([&] { return fetching(another); }));
+		refuseStart(another);
+		decide(another);
+		ASSERT_FALSE(fetching(another));
+		makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+		EXPECT_TRUE(runStill([&] { return fetching(another); }));
+	}
+
+	// An axe he is carrying to a Shelf is goods, not his. Turning to a cut that takes one he keeps the one in his load, whether
+	// or not another lies by, and needs none of it with his own on his belt. The rest of the load is set down for anybody, and wanted on
+	// the Shelf again.
+	TEST_F(FetchToolTest, AnAxeHeIsCarryingInIsHisOnceHeCutsWithIt) {
+		struct Load {
+			const char* name;
+			bool		hasHisOwn;
+			uint32_t	axes;
+			bool		anotherLies;
+		};
+		for (const Load& load :
+			 {Load{"one", false, 1, true}, Load{"the only one", false, 1, false}, Load{"two", false, 2, true}, Load{"one, and one of his own", true, 1, true}}) {
+			SCOPED_TRACE(load.name);
+			startOver();
+			const EntityID shelf = ruledStorageContainer(
+				{0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}}
+			);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
+			remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			if (load.hasHisOwn) {
+				world->getComponent<Inventory>(feller)->belt[0] = ItemStack{"Axe", 1};
+			}
+			makePile({5.0F, 0.0F}, axeId, load.axes);
+			remember(feller, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+			const uint32_t his = load.hasHisOwn ? 1U : 0U;
+			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
+			ASSERT_TRUE(runStill([&] { return axesOn(feller) == his + load.axes; }, 4000));
+			ASSERT_TRUE(running(feller, "haul_from_pile"));
+			EXPECT_EQ(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller), load.hasHisOwn);
+			const uint64_t shelfGoal = getTask(feller)->chain.goal.rootGoalId;
+			if (load.anotherLies) {
+				looseAxe({5.0F, 1.0F}, {feller});
+			}
+			makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+			bool fetched = false;
+			ASSERT_TRUE(runStill([&] {
+				fetched = fetched || fetching(feller);
+				return running(feller, "cut_and_carry_in");
+			}));
+			update();
+			update();
+			EXPECT_FALSE(fetched || fetching(feller));
+			EXPECT_TRUE(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller));
+			EXPECT_EQ(axesOn(feller), 1U);
+			EXPECT_EQ(lying(axeId), his + load.axes - 1U);
+			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), 0U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(axesOn(feller), 1U);
+			EXPECT_EQ(stored(shelf, "Axe"), 0U);
+			if (load.anotherLies) {
+				EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") >= 1U; }, 12000)) << "it takes another";
+				EXPECT_EQ(axesOn(feller), 1U);
+			}
+		}
+	}
+
+	// Called away before he has it, he leaves the axe to anybody. Called away after, or the tree gone, he keeps it: it is
+	// his, not goods whose delivery ended.
+	TEST_F(FetchToolTest, TheAxeIsHisFromTheTakeOn) {
+		const auto hungry = [&](EntityID colonist) {
+			remember(colonist, {-5.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+			world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
+		};
+		for (const bool calledAway : {true, false}) {
+			SCOPED_TRACE(calledAway ? "hungry" : "the tree gone");
+			startOver();
+			wantWood(20);
+			const EntityID first = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			looseAxe({30.0F, 0.0F}, {first});
+			ASSERT_TRUE(runStill([&] { return fetching(first); }));
+			hungry(first);
+			ASSERT_TRUE(runStill([&] { return !fetching(first); }));
+			const EntityID second = createFeller({28.0F, 5.0F}, {{33.0F, 0.0F}});
+			remember(second, {30.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return fetching(second); })) << "nobody holds it";
+			ASSERT_TRUE(runLanding([&] { return axesOn(second) == 1U; }));
+			ASSERT_TRUE(running(second, "cut_and_carry_in"));
+			if (calledAway) {
+				hungry(second);
+			} else {
+				world->getComponent<Memory>(second)->forgetWorldEntity(kLanding + glm::vec2{33.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("AxeOak"));
+			}
+			ASSERT_TRUE(runStill([&] { return !running(second, "cut_and_carry_in"); }));
+			EXPECT_EQ(axesOn(second), 1U);
+			EXPECT_EQ(lying(axeId), 0U);
+		}
+	}
+
+	// The axe is no part of his load, and needs no room in the pack: laden so that its weight would not fit, or with every
+	// slot of the pack taken, he gets it all the same.
+	TEST_F(FetchToolTest, NeitherAFullLoadNorAFullPackKeepsHimFromAnAxe) {
+		const auto setUpFor = [&](const char* tree, const char* yield) {
+			registerTree(tree, yield, 2, "chop", "Axe");
+			setMinimum(ruledStorageContainer(kWoodStore, storageBoxRules()), yield, 2);
+			const EntityID feller = createColonist({0.0F, 0.0F});
+			remember(feller, {10.0F, 0.0F}, tree, assets::CapabilityType::Harvestable);
+			looseAxe({5.0F, 0.0F}, {feller});
+			return feller;
+		};
+		const EntityID laden = setUpFor("AxeStickTree", "Stick");
+		auto&		   load = *world->getComponent<Inventory>(laden);
+		registerItem("Ballast", 1, load.carryCapacityKg - 1.0F, 1, false, assets::ItemCategory::RawMaterial);
+		ASSERT_EQ(load.addItem("Ballast", 1), 1U);
+		ASSERT_TRUE(runLanding([&] { return carried(laden, "Stick") == 2U; }));
+		EXPECT_EQ(axesOn(laden), 1U);
+
+		startOver();
+		const EntityID packed = setUpFor("AxeWoodTree", "Wood");
+		auto&		   pack = *world->getComponent<Inventory>(packed);
+		for (uint32_t slot = 0; slot < pack.maxCapacity; ++slot) {
+			const std::string filler = "Filler" + std::to_string(slot);
+			registerItem(filler, 1, 0.1F, 1, false, assets::ItemCategory::Tool);
+			ASSERT_EQ(pack.addItem(filler, 1), 1U);
+		}
+		ASSERT_EQ(pack.addableCount("Axe"), 0U);
+		pack.leftHand = ItemStack{"Filler0", 1};
+		pack.rightHand = ItemStack{"Filler1", 1};
+		ASSERT_TRUE(runLanding([&] { return fetching(packed); }));
+		const uint64_t setOutOn = getTask(packed)->instanceId;
+		ASSERT_TRUE(runLanding([&] { return axesOn(packed) == 1U; }));
+		EXPECT_EQ(carried(packed, "Axe"), 0U) << "it is on his belt";
+		EXPECT_EQ(getTask(packed)->instanceId, setOutOn);
+		EXPECT_FALSE(fetching(packed));
+		EXPECT_TRUE(running(packed, "cut_and_carry_in"));
+	}
+
+	// A cut that lands nothing, with goods of the same trip in hand: those are what he puts in the storage container, and the
+	// axe he took on the way stays his.
+	TEST_F(FetchToolTest, TheAxeIsNeverDepositedForTheGoods) {
+		registerTree("AxeStickTree", "Stick", 2, "chop", "Axe");
+		registerTree("StickTree", "Stick", 2, "chop");
+		std::vector<StorageRule> rules = storageBoxRules();
+		rules.push_back({.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium});
+		const EntityID container = ruledStorageContainer({0.0F, 100.0F}, rules);
+		setMinimum(container, "Stick", 6);
+		// The goal to cut for opens once somebody knows a tree: one who does nothing himself, so that the feller begins here.
+		const EntityID onlooker = createColonist({0.0F, 0.0F});
+		world->addComponent<PlayerControlled>(onlooker, PlayerControlled{});
+		remember(onlooker, {1.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest).empty(); }, 5000));
+		const EntityID feller = createColonist({0.0F, 0.0F});
+		remember(feller, {1.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(feller, {7.0F, 0.0F}, "AxeStickTree", assets::CapabilityType::Harvestable);
+		looseAxe({5.0F, 0.0F}, {feller});
+		actions->setTakeSourceCallback([](const std::string& def, world::WorldPoint, ActionSystem::SourceTake, float) {
+			return def == "AxeStickTree" ? ActionSystem::SourceState::Gone : ActionSystem::SourceState::Ready;
+		});
+		set(feller, "stock_tools", kWorkForbidden);
+		ASSERT_TRUE(runLanding([&] { return axesOn(feller) == 1U; })) << "more is close by, by way of the axe";
+		ASSERT_EQ(carried(feller, "Stick"), 2U);
+		ASSERT_TRUE(runLanding([&] { return !running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(stored(container, "Stick"), 2U);
+		EXPECT_EQ(stored(container, "Axe"), 0U);
+		EXPECT_EQ(axesOn(feller), 1U);
+	}
+
+	// The wood in his hands goes where it is wanted. He does not set it down to fell a tree marked meanwhile, more of the same,
+	// the axe elsewhere.
+	TEST_F(FetchToolTest, AnArmfulIsNotSetDownForMoreOfItByWayOfAnAxe) {
+		const EntityID container = wantWood(20);
+		ASSERT_TRUE(runStill([&] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul).empty(); }));
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		ASSERT_EQ(ecs::addArmful(*world->getComponent<Inventory>(feller), assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		ASSERT_TRUE(runStill([&] { return running(feller, "carry_in"); }));
+		GoalTask mark;
+		mark.type = GoalType::Marked;
+		mark.owner = GoalOwner::MarkRegistry;
+		mark.destinationPosition = kLanding + glm::vec2{10.0F, 0.0F};
+		mark.destinationDefNameId = assets::AssetRegistry::Get().getDefNameId("AxeOak");
+		mark.marked = MarkedThing{.key = placeKey(mark.destinationPosition, mark.destinationDefNameId), .kind = ecs::testing::shippedEntries().findMark("chop")};
+		GoalTaskRegistry::Get().createGoal(std::move(mark));
+		decide(feller);
+		ASSERT_NE(chainOptionOf(feller, "cut_marked", OptionStatus::Selected), nullptr) << "committed work outranks stocking";
+		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") == 4U; }));
+		EXPECT_EQ(lying(woodId), 0U);
+		EXPECT_TRUE(runLanding([&] { return running(feller, "cut_marked"); })) << "and then the mark";
+	}
 
 } // namespace ecs::test

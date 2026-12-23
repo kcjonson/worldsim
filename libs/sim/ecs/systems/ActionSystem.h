@@ -126,9 +126,16 @@ enum class ChainRun : uint8_t {
 
 /// Whether a `have` is met for `holder`, a creature holding `inventory`: it carries the chain's planned amount (`goal`)
 /// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or
-/// already at its placement target. The runner and the decision read it alike.
+/// already at its placement target. A `have` of the source's tool is met while he has a tool of his own that cuts `source`, or
+/// `source` takes none. The runner and the decision read it alike.
 [[nodiscard]] bool haveMet(
-	World& world, EntityID holder, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step
+	World&					world,
+	EntityID				holder,
+	const Inventory&		inventory,
+	const ChainTarget&		target,
+	const ChainTarget&		source,
+	const ChainGoal&		goal,
+	const assets::HaveStep& step
 );
 
 class ActionSystem : public ISystem {
@@ -561,6 +568,10 @@ private:
 	/// Units of `item` the creature carries, which `held_gone` watches.
 	[[nodiscard]] static uint32_t heldUnits(const ChainActor& actor, uint32_t item);
 
+	/// The creature starts work that begins by getting it a tool, with one of that kind among the goods its last task leaves
+	/// (Task::abandoned): it keeps one for its own.
+	void keepLeftTool(const ChainActor& actor, const ChainStart& start) const;
+
 	/// Walk `chain` from `from`, taking the claims of every `do` step whose target is known while `claiming`, into the
 	/// chains its unmet `have` steps run (claiming) and its `run` steps run (not claiming); `given` is the target the
 	/// first `go` reached walks to, consumed by it. False (logged) when a claim cannot be taken.
@@ -610,6 +621,9 @@ private:
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
+	/// The root the step the task is on takes goods for, which decides whether it leaves a storage container its minimum; 0
+	/// while he gets a tool, which is for himself.
+	[[nodiscard]] uint64_t rootTakenFor(const Task& task) const;
 
 	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`. With `bursts`,
 	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,
@@ -697,13 +711,14 @@ private:
 	bool completeWork(const WorkRow& row, const struct Action& action);
 
 	/// `<craft>`: the completion service (see craftReady for its start). Checks again that the station's store
-	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, anything
-	/// else to the crafter's hands, belt, pack, then stored or dropped), fires the item-crafted event, and advances the
+	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, a tool into
+	/// storage within reach or down by the station, since it is nobody's yet, anything else to the crafter's hands, belt,
+	/// pack, then stored or dropped), fires the item-crafted event, and advances the
 	/// job. False, making and spending nothing, when the store no longer holds every input.
 	bool applyCraft(const struct Action& action, struct Inventory& inventory);
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
-	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped, as a crafted output is.
+	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped.
 	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
