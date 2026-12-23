@@ -1589,9 +1589,7 @@ namespace world_sim::testing {
 		world.getComponent<ecs::Colonist>(scene.entities().newcomer)->name = "Bartholomew Featherstonehaugh-Blackwood";
 		(void)scene.addColonist("Bo");
 		auto& goals = world.registerSystem<ecs::CraftingGoalSystem>();
-		const auto recipes = assets::RecipeRegistry::Get().getRecipesForStation("CraftingArea");
-		const auto mostInputs = std::ranges::max_element(recipes, {}, [](const assets::RecipeDef* recipe) { return recipe->inputs.size(); });
-		world.getComponent<ecs::WorkQueue>(scene.entities().station)->addJob((*mostInputs)->defName);
+		world.getComponent<ecs::WorkQueue>(scene.entities().station)->addJob("Workbench");
 		for (int tick = 0; tick < 200; ++tick) {
 			goals.update(1.0F / 60.0F);
 		}
