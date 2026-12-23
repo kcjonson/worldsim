@@ -73,7 +73,8 @@ namespace ecs {
 		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs).
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs), but for a haul into storage of the tool
+		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
@@ -211,11 +212,18 @@ namespace ecs {
 		/// All evaluated options, sorted by the (tier, score) key (highest priority first)
 		std::vector<EvaluatedOption> options;
 
+		/// The rows of the work table that were off for him as he decided, by index: he was offered no work of theirs, so
+		/// having no option for some says nothing of it. None while this holds no decision.
+		std::optional<std::vector<uint32_t>> rowsOff;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
-		/// Clear the trace for re-evaluation (lastEvaluationTime is set by the system after building)
-		void clear() { options.clear(); }
+		/// Clear the trace for re-evaluation (rowsOff and lastEvaluationTime are set by the system after building)
+		void clear() {
+			options.clear();
+			rowsOff.reset();
+		}
 
 		/// Get the currently selected option (first with Selected status)
 		[[nodiscard]] const EvaluatedOption* getSelected() const {

@@ -1092,6 +1092,7 @@ namespace ecs {
 		chainOffers.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
+		toolsToGet.clear();
 		fetchedItem = 0;
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
@@ -1152,6 +1153,7 @@ namespace ecs {
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
 		trace.lastEvaluationTime = m_elapsedTime;
+		trace.rowsOff = forbiddenWorkRows(*world, entity);
 		return chainDecision;
 	}
 

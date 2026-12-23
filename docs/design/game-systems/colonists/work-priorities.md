@@ -102,7 +102,7 @@ The tree is data. Categories and subcategories are entries in `assets/config/wor
 
 ### Columns: colonists
 
-A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone.
+A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. The row's numbers stay with its label, since what a player compares most is a row's status and the cells he would change to fix it. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone.
 
 The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
 
@@ -146,6 +146,8 @@ Every row, category or leaf, shows the colony's side of that work, demand beside
 
 The table's header shows the colony's idle count.
 
+The numbers follow the game while the table is open, a game minute behind at most, or a second of the player's own at the faster speeds.
+
 **Idle** means out of work: a colonist who found no work they're allowed to do, and stands idle or wanders for want of it. A colonist with nothing to do nearly always wanders, so **a colonist whose card reads "Wandering" because there was no work for them counts as idle**. These don't:
 
 - one the player has drafted, though their card reads "Idle" while they stand with no order; they're waiting on the player, not on work
@@ -160,14 +162,18 @@ So the count is not how many cards read "Idle". The hover on it should name the 
 Work silently not getting done is the commonest complaint about priorities in every game in this space, and the table has to answer it. A row with open tasks that nobody has worked for two game hours gets a status naming why, the first of these that applies, from what the colonists allowed it know and what the sim records when one passes on an option:
 
 - **nobody allowed**: every colonist has it forbidden. Shown loudly: a row with open work and no one allowed is a mistake the player wants to see at once.
-- **missing tool or input**: the colony hasn't got what the work needs, naming it. A tool one of the forbidden colonists holds is still missing. An input in storage or on its way isn't missing, even when it's the last of a container's minimum or nobody may haul it: the work is not ready yet, and it's the hauling row that says nobody is allowed.
+- **missing tool or input**: the colony hasn't got what the work needs, naming it. A tool is missing while no allowed colonist holds one or could go and get one, from the ground or from storage. One somebody else holds is his, whether he may do that work or not, and one somebody else is on his way to, or is carrying in, is missing for whoever is left without. An input in storage or on its way isn't missing, even when it's the last of a container's minimum or nobody may haul it: the work is not ready yet, and it's the hauling row that says nobody is allowed.
 - **not ready yet**: it waits on other work or on time: ground to clear first, inputs to be carried in, the door in a wall that is to come down, fruit to ripen.
-- **no room**: a colonist with nothing else to do could get to it, and can't take on any of what it gives: their hands or pack are full, or the place it's for is.
+- **no room**: a colonist with nothing else to do could get to it, and can't take on any of what it gives: their hands or pack are full, they have nowhere to put the tool it takes, or the place it's for is full.
 - **nobody allowed has seen it**: only colonists who may not do it know where it is. What a storage container holds everybody knows.
-- **nobody can reach it**: no allowed colonist who has seen it has a route, or there is nowhere to stand to work at it.
-- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead.
+- **nobody can reach it**: no allowed colonist who has seen it has a route, to it or to the tool it takes, or one within the distance they go for work, or there is nowhere to stand to work at it.
+- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead. With somebody allowed the row idle, it reads "those who could are busy": he isn't, and he can't do it.
 
-A row with several tasks says everyone's busy as soon as one of them could be done, and nobody allowed only when that is so of every one: with felling forbidden and the mining out of reach, Gathering says nobody can reach it.
+A row with several tasks says everyone's busy as soon as one of them could be done, and nobody allowed only when that is so of every one: with felling forbidden and the mining out of reach, Gathering says nobody can reach it. A group whose open work nobody may do, with other work under it that somebody may, names the lowest rows it is in, "Fell trees, Mine: not allowed", so it never says nobody beside an Allowed of ten.
+
+What a colonist wasn't offered says he can't get to it only from a decision made with the rows he is allowed now. Until he has made one, after the player lets him do something or as he joins, nobody knows, so the row he could take up has no status, and his line in the hover says he hasn't looked yet.
+
+Nobody allowed is red, a group's names of the rows with it. What the player can act on (a missing tool or input, no room, unseen, unreachable) is orange. Not ready yet is quiet with everyone's busy: the row it waits on carries the trouble.
 
 The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
 
@@ -175,7 +181,15 @@ The hover on a status lists the colonists and the reason for each. A colonist's 
 
 The search field matches row labels at any depth and keeps the path to each match open.
 
-Rows with no open work and none done in the last few game days are hidden by default, with a **Show all work** checkbox that lists the whole tree. Nesting, search, and browsing the tree are what keep it readable; the checkbox is there so a player can set up a row before its work exists. Filters:
+Rows with no open work and none done in the last few game days are hidden by default, with a **Show all work** checkbox that lists the whole tree. Nesting, search, and browsing the tree are what keep it readable; the checkbox is there so a player can set up a row before its work exists. The few days are the sparkline's five. Always listed, whatever they hold:
+
+- the top rows, so on a first day the table is the six kinds of work there are, each one click to turn off, and not an empty box
+- a row anyone has set to something else than the default, Everyone included, so no setting is out of sight
+- the rows above one that is listed
+
+Work that turns up while the table is open adds its row. None goes until the table is opened again, or Show all work is unticked, so a row doesn't vanish under the pointer.
+
+Filters:
 
 - rows with open work now
 - rows where any colonist differs from the default

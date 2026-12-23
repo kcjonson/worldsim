@@ -90,12 +90,13 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 2. Press Chop: the button reads "Cancel chop", and a round badge with an axe sits above the tree's top, readable as an axe at this zoom.
 3. Read `/api/state?what=marks`: one mark, kind "chop", on that tree.
 4. Zoom out and back in: the badge keeps its size on the screen and stays above the tree.
-5. If the colonist holds no axe, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
+5. With no axe anywhere, point at the badge: its plate is dark with a tan rim and axe, and it reads "Needs: Axe".
 6. Press Cancel chop: the button reads "Chop" again and the badge goes.
 7. Read `what=marks`: no marks.
 8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
    (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
 9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls its panel closes.
+10. Take the axe back by relaunching, mark a tree again, and spawn a Shelf he can see with an axe on it (`/api/dev/spawn?def=Shelf&at=<colonist x + 4>,<colonist y>`, `/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<the same>`): the badge turns to the tan plate with the axe still on it, and he takes it and chops the tree.
 
 ---
 
@@ -148,7 +149,7 @@ on screen the sign stands in for the badge; smaller than that, the badge is draw
 1. `/api/dev/mark?kind=chop&box=<colonist x - 40>,<colonist y - 40>;<colonist x + 40>,<colonist y + 40>`: ok with a count.
 2. `/api/state?what=marks`: Flora_TreeOak entries among them; note one's `x`,`y`.
 3. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=8`: every marked oak in view has a tilted wooden plank with a red slash on its trunk and no round badge above it; marked trees of other kinds have their badge; trees outside the box have none.
-4. With the colonist holding no axe, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
+4. With no axe anywhere, point at a marked oak's trunk: "Needs: Axe" shows beside where the badge would be, above the tree. With a build, drawing, or order tool picked, the same point shows no reason.
 5. `/api/control?action=camera&x=<that x>&y=<that y>&zoom=0.25`: each marked oak has its round axe badge above it again, and its sign is still drawn.
 6. Back to `zoom=8`: the oaks' badges go again. `/api/ui/lint` reads count 0 at both zooms (it covers the HUD; the badges and the hover reason are drawn outside the ui tree, so check them by eye).
 7. `/api/dev/mark?clear=1`: the signs are gone from every tree.
@@ -197,7 +198,7 @@ Drive the drag with `/api/input` as in Order tools.
 
 1. `/api/dev/mark?kind=chop&box=<colonist x - 60>,<colonist y - 60>;<colonist x + 60>,<colonist y + 60>`: ok with a count in the hundreds.
 2. `/api/control?action=camera&x=<colonist x>&y=<colonist y>&zoom=0.25`: about ten small round badges with a number in place of the axe (the biggest read "99+"), laid out in a loose grid with ground between them.
-3. With the colonist holding no axe, point at one: "Needs: Axe" beside it.
+3. With no axe anywhere, point at one: "Needs: Axe" beside it.
 4. Pan by 20 m (`x=<colonist x + 20>`): the same badges with the same numbers, moved with the ground.
 5. Back to `x=<colonist x>`, `zoom=1`: a sparse scatter of small counted badges with plenty of forest visible between them, not a carpet.
 6. Note the badge nearest the colonist and its number, then take the mark nearest the colonist off (`/api/state?what=marks`, then `/api/dev/mark?kind=chop&at=<its x>,<its y>&clear=1`): that badge's number drops by one (or the badge goes), and every other badge is unchanged.

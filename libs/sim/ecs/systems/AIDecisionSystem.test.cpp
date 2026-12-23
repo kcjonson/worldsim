@@ -6294,7 +6294,7 @@ namespace ecs::test {
 	}
 
 	// The player's order is no row of the work table: he follows it with every row switched off, the craft he would have
-	// supplied not offered to him.
+	// supplied not offered to him. The decision says which rows were off.
 	TEST_F(PlayerOrderTest, AnOrderRunsWithEveryRowOfTheWorkTableOff) {
 		const auto colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
@@ -6305,6 +6305,8 @@ namespace ecs::test {
 		}
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "carry_in"));
+		ASSERT_TRUE(getTrace(colonist)->rowsOff.has_value());
+		EXPECT_EQ(getTrace(colonist)->rowsOff->size(), rows.size());
 		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "relieve_at_target"));

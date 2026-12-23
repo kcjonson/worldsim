@@ -21,6 +21,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace ecs {
 
@@ -58,6 +59,9 @@ namespace ecs {
 	/// The cell of `column` and `row`. For Everyone it is what a newcomer would get; what the colonists have is
 	/// sharedWorkPriority.
 	[[nodiscard]] WorkPriority workPriorityOf(const World& world, EntityID column, assets::EntryHandle<assets::WorkRow> row);
+
+	/// The rows forbidden in `column`, by index, in the table's order.
+	[[nodiscard]] std::vector<uint32_t> forbiddenWorkRows(const World& world, EntityID column);
 
 	/// Whether the rows under `row` differ from it in `column`: a parent cell's mixed marker. Never for a row with none
 	/// under it.

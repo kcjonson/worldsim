@@ -35,7 +35,7 @@ A bench's own container set to Low and fed from a higher store is therefore refi
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
-- "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them carries.
+- "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them holds or could go and get.
 - "No known source [X]": short of the minimum, and nobody knows of any it can come from.
 - "No room for more": the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
 

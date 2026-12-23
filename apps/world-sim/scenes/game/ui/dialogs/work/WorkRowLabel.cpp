@@ -11,6 +11,7 @@ namespace world_sim {
 
 		constexpr float kIndent = 16.0F;
 		constexpr float kPad = 4.0F;
+		constexpr float kLeftPad = 1.0F; // the table leaves its focus ring the rest
 		constexpr float kChevron = 12.0F;
 		constexpr float kGap = 6.0F;
 
@@ -30,7 +31,7 @@ namespace world_sim {
 		sitka::Layout line = getLayout();
 		line.display = sitka::Display::Flex;
 		line.gap = kGap;
-		line.padding = {0.0F, kPad, 0.0F, kPad + (kIndent * static_cast<float>(row.depth))};
+		line.padding = {0.0F, kPad, 0.0F, kLeftPad + (kIndent * static_cast<float>(row.depth))};
 		line.alignItems = sitka::AlignItems::Center;
 		setLayout(line);
 		if (!row.hasRowsUnder) {

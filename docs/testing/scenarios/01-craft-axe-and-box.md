@@ -97,11 +97,11 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<BOB_ID>&need=Thirst&val
 curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<BOB_ID>&need=Energy&value=95"
 ```
 
-6. Poll colonist inventory until the axe appears (its craft is 6 game hours, 36 s at speed 3, once its inputs are in):
+6. Poll the colonist until his action has been the axe's craft and is over (6 game hours, 36 s at speed 3, once its inputs are in). An axe lies on the ground beside the Crafting Area and Bob has none: a crafted tool is nobody's until somebody's work needs it.
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
-# -> colonists[0].inventory.AxePrimitive >= 1
+# -> colonists[0]: no AxePrimitive in inventory, hands, or belt
 ```
 
 7. Poll placement until a `StorageBox` appears with no `useAreas` (a crate, not yet set up): the crafted storage container beside the Crafting Area. Off its patch: the crate's x,y is more than 1 m from CX,CY. A "Crafted" toast says it is crated and needs placing.
@@ -130,9 +130,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
 GET /api/state?what=stations
   -> stations[0].jobs contained both Recipe_AxePrimitive and StorageBox
 
-# Colonist produced the axe from gathered materials
+# The axe made from gathered materials is on the ground, not on Bob
 GET /api/state?what=colonists
-  -> colonists[0].inventory.AxePrimitive >= 1
+  -> colonists[0] has no AxePrimitive
 
 # Storage container exists as a storage entity, set up where the player placed it
 GET /api/state?what=storage
@@ -143,7 +143,7 @@ GET /api/state?what=storage
 
 ## Pass / fail
 
-**Pass:** axe appears in Bob's inventory; the storage container comes out crated, stays crated until placed, and
+**Pass:** the axe appears on the ground beside the Crafting Area; the storage container comes out crated, stays crated until placed, and
 then a `StorageBox` entry appears in `?what=storage`. The axe and that first storage container are produced by
 gathering: no materials for them are given via `give` (only the creek-bank storage container of steps 11 to 16
 is). The creek-bank crate lands on the bank.

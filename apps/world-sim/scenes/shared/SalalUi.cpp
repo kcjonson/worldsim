@@ -1,6 +1,7 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <cedar/primitives/Primitives.h>
+#include <sitka/theme/Variants.h>
 
 #include <array>
 
@@ -16,6 +17,11 @@ namespace world_sim {
 			.letterSpacing = type.tracking ? size * theme.get(*type.tracking) : 0.0F,
 			.textTransform = type.transform,
 		};
+	}
+
+	float focusRingReach(const sitka::Theme& theme) {
+		const sitka::FocusRing ring = sitka::focusRing(theme);
+		return ring.offset + ring.width;
 	}
 
 	std::optional<cedar::Vec2> Diamond::intrinsicSize(std::optional<float> /*width*/, float /*availableWidth*/) const {

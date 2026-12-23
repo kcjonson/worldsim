@@ -895,6 +895,7 @@ The `<craft>` effect is one engine service with the rules the craft has:
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
+- A tool is nobody's: it goes in a storage container within reach that takes it, else on the ground beside the station.
 - Any other output goes to the crafter's hands, then belt, then pack, then is stored or dropped.
 - The item-crafted event fires, the job's completed count goes up, a finished job is cleaned up, and
   the job's progress resets.
@@ -942,6 +943,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
+| `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
@@ -1070,7 +1072,7 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 
     gives   = min(wanted, what the source holds)
     out     = walk to the source + takes needed for `gives` * time a take takes
-    seconds = (out * wanted / gives + walk in) - walk straight in, when he already carries some
+    seconds = (walk to the tool + out * wanted / gives + walk in) - walk straight in, when he already carries some
     cost    = seconds * (1 - lean) for goods already harvested, seconds for a cut
 
 - `wanted` is what the goal still needs, no more than he can carry or the storage container has room for. While a
@@ -1091,6 +1093,10 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   the one unit (its `<carryable quantity>`) a pickup lifts. A plant holds the mean of its pool (`totalResource`), or one
   cut's mean yield when it has none: a colonist knows what a Woody Bush gives, not what is left on this one.
 - He claims of an uncounted thing no more than the one unit, so a second colonist sees the rest still wanted.
+- A source whose tool he goes for first ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) costs the walk to
+  the tool as well, once however many sources fill the trip, and its walk out is from where the tool lies. With goods in
+  hand, coming back for such a source later is priced without that walk, so he brings the goods in before he goes for a
+  tool.
 - A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
   skilled woodcutter walks past a pile sooner.
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
@@ -1170,7 +1176,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    its traits), and recomputed only when a stamp moves. An exclusion
    on a definition-scoped fact removes every item of that definition before any is visited, and the
    work gates that depend on a definition (room to carry its yield, the tool to cut it, a storage container's room
-   for it) are answered there, before any of its items is visited.
+   for it) are answered there, before any of its items is visited. A gate may answer with a way point, the place he
+   goes first for that definition's things (where the tool for them lies): their `distance`, their `trip_seconds`, and
+   the request's limit then measure the whole walk by way of it, and their nearest-first walk goes out from it rather
+   than from him, so a tree 50 m off by the axe costs a handful of visits and not every tree between.
 2. Walk nearest first and stop early. Candidates are visited nearest first through a spatial index per
    definition over what the creature remembers, kept at the same remember and forget points as
    `Memory::worldEntitiesByDef`. Because the distance weight is declared and every other fact has a
@@ -1283,6 +1292,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
 | `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
+| `<have tool="source" fetch="..."/>` | a goal: met when he has the tool the option's source takes to cut in a hand, on the belt, or in the pack, or it takes none; otherwise it runs the named chain, which gets one. The first step of a chain a work entry names, and nowhere else ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
 | `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile); `to="ground"` leaves it a pile where the creature stands, whatever storage container is within reach |
@@ -1788,8 +1798,9 @@ row decides whether its work is offered and adds to its score
 
 How much of a row's work is open can't be read from the options, as a forbidden row has none. `countOpenWork`
 (libs/sim/ecs/WorkRowStats.h) counts it from the goals and gives each piece its row through `goalWorkRow`, and
-`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Both name rows
-by index, so both are forgotten when the library is replaced, as the player's settings are.
+`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Its
+`table()` is a full count, which the work table on screen asks for at most once a real second while it is open. Both name
+rows by index, so both are forgotten when the library is replaced, as the player's settings are.
 
 ### Engine services
 
@@ -1902,6 +1913,57 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   that does not is passed over for the next, in its query's rank order, that does), and the cargo
   moves from task to task under one instance id ([Batching](./task-claims.md#batching)).
 - A need between legs leaves the suspended record ([What survives an interruption](#what-survives-an-interruption)).
+
+#### A cut whose tool he goes for
+
+A plant may name the tool a cut of it takes (`requiresTool` on its `<harvestable>`). A cut's chain that begins with
+`<have tool="source" fetch="get_tool"/>` is offered to a colonist without it when there is one he could get, and he gets
+it on the way. A chain with no such line is offered only to one who holds it. The shipped cuts begin with it: `cut_and_carry_in`, `cut_and_leave`, and `cut_marked`.
+
+    <chain id="get_tool">
+      <go query="tool_to_get"/>
+      <do action="take" claims="source_quantity"/>
+    </chain>
+    <query id="tool_to_get">
+      <from pile="tool"/>
+      <from container="tool"/>
+      <weigh fact="distance" by="-1"/>
+    </query>
+
+- It is one option, and one task, from the walk for the tool on: the work's own row, rung, skill, and label, which names
+  the source and not the tool. Hauling forbidden does not stop it; the cut's own row does.
+- The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
+  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
+  the answer, which is both what the source query's gate says of those sources and what the option's first target is.
+- He goes for the tool nearest him, and the source is the best one by way of it. The best tool and source together is not
+  searched for.
+- The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
+  the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
+  and the order marks are read in go by the same walk.
+- It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
+  as work does.
+- Holding is owning, so a tool on another colonist is no candidate, whatever he is doing. One the colonist himself only
+  carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
+  cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
+  set down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)).
+- A haul to storage of the tool the cut would fetch, from that same pile, ranks after the cut
+  (`AIDecisionSystem::rankToolHauls`), or he would carry it to a far Shelf and come back for it. Where the player's
+  numbers put the haul's row first, they decide, and a haul of a tool no cut open to him wants is as any other.
+- He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
+  tool has nowhere to go while he works, so none is fetched.
+- The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
+  all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
+  another.
+- Should the tool be gone when he gets there, or on the way, the step asks the query again as any walk does, and he goes for
+  the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
+  again.
+- A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
+- What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
+  chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
+  with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
+  ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
+- An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the same line or neither
+  does. Only that line names a chain that gets a tool; the loader refuses any other use of one.
 
 #### Builder spots and station slots
 

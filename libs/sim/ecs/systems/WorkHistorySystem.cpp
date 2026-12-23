@@ -178,7 +178,8 @@ namespace ecs {
 			who.lastDoneAt = history != nullptr ? history->lastDoneAt : std::vector<std::optional<double>>(rows);
 			table.idle += who.idle ? 1U : 0U;
 			// He may do a row when he may do anything under it: a row over others that takes no work itself has no say.
-			std::vector<bool> may(rows, false);
+			std::vector<bool>& may = who.allowed;
+			may.assign(rows, false);
 			for (uint32_t row = 0; row < rows; ++row) {
 				const bool own = takesWork[row] || entries->workRows[row].branchEnd == row + 1;
 				if (own && !workPriorityOf(*world, colonist, {row}).setting.forbidden) {
@@ -209,6 +210,17 @@ namespace ecs {
 			}
 		}
 		return table;
+	}
+
+	std::vector<ColonistStall> WorkHistorySystem::stallsByColonist(assets::EntryHandle<assets::WorkRow> row) {
+		std::vector<ColonistStall> each;
+		const OpenWorkCount		   count = countOpenWork(*world, *entries);
+		WorkStalls				   stalls(*world, *entries, count);
+		world->visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+			each.push_back({.colonist = colonist, .reason = stalls.of(row, colonist)});
+			return true;
+		});
+		return each;
 	}
 
 } // namespace ecs
