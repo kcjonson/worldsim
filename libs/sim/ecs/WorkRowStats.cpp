@@ -785,7 +785,7 @@ namespace ecs {
 		}
 		if (nearest.standing == Standing::Unseen) {
 			const uint32_t cut = cutOf(work, *goal);
-			if (std::ranges::none_of(who, [&](Colonist* colonist) { return couldHaveToolFor(*colonist, cut); })) {
+			if (std::ranges::none_of(who, [&](Colonist* colonist) { return toolFor(*colonist, cut) != HasTool::No; })) {
 				nearest = {.standing = Standing::NoTool, .tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(cut))};
 			}
 		}
@@ -806,12 +806,17 @@ namespace ecs {
 		return {.stall = WorkStall::EveryoneBusy};
 	}
 
-	bool WorkStalls::couldHaveToolFor(Colonist& who, uint32_t definition) {
-		const auto [found, added] = who.couldHaveToolFor.try_emplace(definition, false);
+	WorkStalls::HasTool WorkStalls::toolFor(Colonist& who, uint32_t definition) {
+		const auto [found, added] = who.tools.try_emplace(definition, HasTool::No);
 		if (added) {
 			++readCount.tools;
-			const std::string& toolType = toolToCut(assets::AssetRegistry::Get().getDefinitionById(definition));
-			found->second = toolType.empty() || (who.memory != nullptr && tools.couldHave(toolType, *who.memory, who.inventory));
+			const auto& definitions = assets::AssetRegistry::Get();
+			const auto* cut = definitions.getDefinitionById(definition);
+			if (toolToCut(cut).empty() || (who.inventory != nullptr && holdsToolToCut(*who.inventory, definitions, cut))) {
+				found->second = HasTool::Yes;
+			} else if (who.memory != nullptr && tools.couldHave(toolToCut(cut), *who.memory, who.inventory)) {
+				found->second = HasTool::ToGet;
+			}
 		}
 		return found->second;
 	}
@@ -819,9 +824,10 @@ namespace ecs {
 	WorkStalls::Sighting WorkStalls::sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal) {
 		const auto& definitions = assets::AssetRegistry::Get();
 		const auto	hasWay = [&](const PlaceKey& key) { return who.reach == nullptr || !who.reach->hasVerdict(key); };
-		const auto	toolFor = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
+		const auto	toolNamed = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
 		++readCount.sightings;
-		bool way = false;
+		bool	way = false;
+		HasTool tool = HasTool::Yes;
 		if (goal.marked.has_value()) {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
@@ -830,8 +836,9 @@ namespace ecs {
 			if (!seen) {
 				return {};
 			}
-			if (!couldHaveToolFor(who, goal.destinationDefNameId)) {
-				return {.standing = Standing::NoTool, .tool = toolFor(goal.destinationDefNameId)};
+			tool = toolFor(who, goal.destinationDefNameId);
+			if (tool == HasTool::No) {
+				return {.standing = Standing::NoTool, .tool = toolNamed(goal.destinationDefNameId)};
 			}
 			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
 		} else {
@@ -847,12 +854,16 @@ namespace ecs {
 						if (definitions.harvestYieldId(source) != work.item || kindOf(source) != kindOf(work.source)) {
 							continue;
 						}
-						if (!couldHaveToolFor(who, source)) {
-							lacks = std::min(lacks.value_or(toolFor(source)), toolFor(source));
+						const HasTool has = toolFor(who, source);
+						if (has == HasTool::No) {
+							lacks = std::min(lacks.value_or(toolNamed(source)), toolNamed(source));
 							continue;
 						}
 						cuttable = true;
-						way = way || std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay);
+						if ((!way || tool != HasTool::Yes) && std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay)) {
+							tool = way ? std::max(tool, has) : has;
+							way = true;
+						}
 					}
 				}
 				if (!cuttable) {
@@ -870,10 +881,10 @@ namespace ecs {
 			}
 			way = way && hasWay(verdictKeyOf(EntityKey{goal.destinationEntity}, goal.destinationPosition));
 		}
-		return {.standing = way ? lastDecisionOn(who, work, goal) : Standing::NoWay};
+		return {.standing = way ? lastDecisionOn(who, work, goal, tool) : Standing::NoWay};
 	}
 
-	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal) const {
+	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal, HasTool tool) const {
 		std::optional<Standing> said;
 		const auto				hear = [&](uint64_t goalId) {
 			 const auto options = who.options.find(goalId);
@@ -911,8 +922,10 @@ namespace ecs {
 		if (work.item != 0 && work.source == 0 && work.rootGoalId != work.goalId) {
 			hear(work.rootGoalId);
 		}
-		// With work to do he was offered only what could outrank it. With none he was offered all he could get to.
-		return said.value_or(who.foundNoWork ? Standing::NoWay : Standing::Able);
+		// With work to do he was offered only what could outrank it. With none he was offered all he could get to, but for what
+		// takes a tool that whoever has it is asleep with or using.
+		const Standing passedOver = tool == HasTool::Yes ? Standing::NoWay : Standing::NotReady;
+		return said.value_or(who.foundNoWork ? passedOver : Standing::Able);
 	}
 
 } // namespace ecs

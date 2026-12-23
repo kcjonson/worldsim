@@ -577,6 +577,12 @@ namespace ecs::test {
 			EXPECT_EQ(why("fell_trees").missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
 			world.getComponent<Inventory>(holder)->addItem("Axe", 1);
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy);
+			// Asleep she says nothing of the way there. Out of work and still not offered it, she waits on the axe.
+			puts(ann, ChainEntryKind::Idle, "common/wander");
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::NotReady);
+			world.getComponent<Inventory>(ann)->addItem("Axe", 1);
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
+			world.getComponent<Inventory>(ann)->removeItem("Axe", 1);
 			world.destroyEntity(holder);
 
 			// Awake with nothing to do, she was offered the crate or she can't get to it.

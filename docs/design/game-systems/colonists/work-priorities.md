@@ -161,7 +161,7 @@ Work silently not getting done is the commonest complaint about priorities in ev
 
 - **nobody allowed**: every colonist has it forbidden. Shown loudly: a row with open work and no one allowed is a mistake the player wants to see at once.
 - **missing tool or input**: the colony hasn't got what the work needs, naming it. A tool is missing while no allowed colonist holds one or could go and get one: from the ground, from storage, or from anybody else who has one, forbidden that work or not. An input in storage or on its way isn't missing, even when it's the last of a container's minimum or nobody may haul it: the work is not ready yet, and it's the hauling row that says nobody is allowed.
-- **not ready yet**: it waits on other work or on time: ground to clear first, inputs to be carried in, the door in a wall that is to come down, fruit to ripen.
+- **not ready yet**: it waits on other work or on time: ground to clear first, inputs to be carried in, a tool whose holder is asleep or using it, the door in a wall that is to come down, fruit to ripen.
 - **no room**: a colonist with nothing else to do could get to it, and can't take on any of what it gives: their hands or pack are full, or the place it's for is.
 - **nobody allowed has seen it**: only colonists who may not do it know where it is. What a storage container holds everybody knows.
 - **nobody can reach it**: no allowed colonist who has seen it has a route, or there is nowhere to stand to work at it.
