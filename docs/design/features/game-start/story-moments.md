@@ -56,7 +56,7 @@ One per scenario. Its button is **Get up**. `{ship}` is the [name picked for the
 
 **Mining expedition: The {ship}**
 
-> Eighteen years out from Outpost 28-B, deep in the forbidden zone, because nobody else was stupid enough to mine it. The computers died first, then the engines.
+> Eighteen years out from Outpost 28-B, deep in the forbidden zone, chasing a tale of riches nobody had touched. The computers died first, then the engines.
 >
 > Three of you got out of the pods. The next ship is eighteen years behind you, if anyone sends one.
 

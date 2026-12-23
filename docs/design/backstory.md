@@ -1,6 +1,6 @@
 # Backstory
 
-The galactic government has marked one area of the galaxy as a forbidden zone. It has never said why. Everyone's cousin has a story about the zone, and no two of the stories agree.
+The galactic government has marked a huge section of space as a forbidden zone. It has never said why. Everyone's cousin has a story about the zone, and no two of the stories agree.
 
 Most ships go around. Some people are still adventurous enough to go in, or stupid enough.
 
@@ -17,7 +17,7 @@ That's all the crew knows, and all the player is told. What made the ship go dar
 | Ship | Why it was there |
 |---|---|
 | Colony ship | A bad chart. It had the edge of the zone in the wrong place, and the route clipped it |
-| Mining expedition | On purpose. Nobody else is allowed to mine there, so the ore is still in the ground. They left Outpost 28-B eighteen years ago, and another ship would take as long |
+| Mining expedition | On purpose. Independent prospectors are often lured into the zone by tales of unexploited riches, and this crew believed one. They left Outpost 28-B eighteen years ago, and another ship would take as long |
 | Private pleasurecraft | It drifted. The guests were asleep between stops, and so was the pilot |
 
 It's the same zone and the same mystery whichever ship the player takes. The ship's name is different from game to game ([Ship names](./features/game-start/scenarios.md#ship-names)).
@@ -38,4 +38,5 @@ How the start tells this is in [Game start](./features/game-start/README.md).
 A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 
 - "the galactic goverment has marked this area of the galaxy as a forbidden zone. some are still adventurous or stupid enough to go there."
+- "the zone is a huge section of space. independant prospectors are often lured by tales of unexploited riches."
 - An earlier version opened by saying nobody had come back to tell what happens there, then told it. Outsiders have only stories; the ship going dark is something the crew lives through.
