@@ -82,7 +82,7 @@ namespace ecs {
 		if (inventory == nullptr || thing == nullptr || standing == nullptr) {
 			return {};
 		}
-		const bool room = roomOnThem(*inventory, item, thing->defName);
+		const bool room = ownerOf(world, item) == colonist && roomOnThem(*inventory, item, thing->defName);
 		if (room && !slotTaken(world, colonist, *inventory, item)) {
 			return {.kind = PutAwayPlace::Kind::OnThem};
 		}

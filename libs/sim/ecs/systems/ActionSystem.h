@@ -283,6 +283,9 @@ public:
 	/// target found, a claim it cannot size).
 	ChainRun startChain(EntityID entity, const ChainStart& start);
 
+	/// Whether `chain` has an `asleep` step from its step `from` on, in the chains it runs too; `depth` chains are around it.
+	[[nodiscard]] bool sleepsFrom(assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) const;
+
 	/// Whether the first action `start` would perform needs free hands (the hands key at selection): the first `do` it
 	/// reaches, through unmet `have` steps and `run` steps, an action group's member for that step's target. False for a
 	/// chain that performs no action, or one the runner is not wired for.
@@ -744,10 +747,19 @@ private:
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
 
 	/// `<wear>`: the garment he holds goes on for the reason its step gives, what it clashes with is settled, and the step
-	/// is done. False when he no longer holds it or it is somebody else's.
+	/// is done. False when he no longer holds it, it is somebody else's, or he is no longer told to.
 	bool applyWear(const Actor& actor, const struct Action& action);
 
-	/// `<undress>`: the garment comes off and is settled, and the step is done. False when it is not on him.
+	/// What he carries of his own that fills a slot `garment`, just put on, does is put away (ecs::whereItGoes), unless he is
+	/// to put it on: a colonist carries no two garments for one slot when there is somewhere for one.
+	void putAwayWhatItReplaces(const Actor& actor, EntityID garment);
+
+	/// He is about to take up `garment`, to put it on or away: with no hand, belt slot, or pack slot free he sets one of
+	/// his own things down where he stands, to pick up again after, or with none a counted stack out of the pack.
+	void makeRoomForGarment(const ChainActor& actor, EntityID garment);
+
+	/// `<undress>`: the garment comes off and is settled, and the step is done. False when it is not on him, or he
+	/// is no longer told to.
 	bool applyUndress(const Actor& actor, const struct Action& action);
 
 	/// `<undress what="gear">`: every pack and piece of armour he has on comes off and lands beside him, each with a step
@@ -759,7 +771,7 @@ private:
 	void settleLaidByPacks();
 
 	/// Put a garment that has come off where it goes (ecs::whereItGoes): one bound for a storage container stays in his
-	/// hand, or his pack, with a step filed to carry it there.
+	/// hand or his pack, or lies beside him when neither has room, with a step filed to carry it there.
 	void settleTakenOff(const Actor& actor, class Goods garment);
 
 	/// `<kill>`: the hunted creature dies, its huntable's yield is dropped where it stands, and its mark is done. False when

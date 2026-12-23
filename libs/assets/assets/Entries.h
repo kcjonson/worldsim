@@ -495,9 +495,10 @@ namespace assets {
 		EntryReference<ChainEntry> takeOff;
 		/// Carries what came off, and has no place on the creature, to the storage container it goes in.
 		EntryReference<ChainEntry> putAway;
+		/// Picks up again what the creature set down to have a hand for a garment.
+		EntryReference<ChainEntry> takeBack;
 		/// The row's rung, as its position in the arbitration ladder.
-		uint8_t		rung = 0;
-		std::string when;
+		uint8_t rung = 0;
 		/// How far the creature takes what came off to a storage container, metres.
 		float putAwayWithin = 0.0F;
 	};

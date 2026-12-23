@@ -74,10 +74,6 @@ namespace conditions {
 		/// The condition of `<idle>` row `row` of the behavior at `behavior` in the library.
 		[[nodiscard]] std::optional<uint32_t> ofIdle(std::size_t behavior, std::size_t row) const { return found(idleRows, behavior, row); }
 
-		/// The condition of the `<changeClothes>` row of the behavior at `behavior` in the library.
-		[[nodiscard]] std::optional<uint32_t> ofChangeClothes(std::size_t behavior) const {
-			return behavior < changeClothesRows.size() ? changeClothesRows[behavior] : std::nullopt;
-		}
 
 		/// The condition of `<weight>` row `row` of the behavior at `behavior`'s `<lowMood>`; none for a `per` row.
 		[[nodiscard]] std::optional<uint32_t> ofLowMoodWeight(std::size_t behavior, std::size_t row) const {
@@ -136,8 +132,6 @@ namespace conditions {
 		std::vector<std::vector<Rows>> satisfiedByRows;
 		std::vector<std::vector<Rows>> rateRows;
 		std::vector<Rows>			   idleRows;
-		/// One a behavior: its `<changeClothes>` row's.
-		Rows changeClothesRows;
 		/// One entry per chain, a row per step.
 		std::vector<Rows> chainStepRows;
 

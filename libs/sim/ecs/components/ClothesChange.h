@@ -18,8 +18,9 @@
 namespace ecs {
 
 	struct ClothesStep {
-		/// PutAway is the game's own: what came off, has no place on them, and is on its way to a storage container.
-		enum class Kind : std::uint8_t { PutOn, TakeOff, PutAway };
+		/// Two are the game's own: PutAway, for what came off, has no place on them, and is on its way to a storage container,
+		/// and TakeBack, for what they set down to have a hand for a garment and pick up again.
+		enum class Kind : std::uint8_t { PutOn, TakeOff, PutAway, TakeBack };
 
 		Kind	 kind = Kind::PutOn;
 		EntityID item = kInvalidEntity;
@@ -28,6 +29,10 @@ namespace ecs {
 		/// Set on what they took off to sleep and will put on again: only its going on, or its being theirs no longer, ends
 		/// the step.
 		bool laidBy = false;
+		/// Set on a PutOn once they have taken the garment up, and whether that made a shared one theirs: what is undone if
+		/// they are told not to put it on after all.
+		bool taken = false;
+		bool madeTheirs = false;
 	};
 
 	struct ClothesChange {

@@ -77,6 +77,8 @@ namespace world_sim {
 					kind = "take off";
 				} else if (step.kind == ecs::ClothesStep::Kind::PutAway) {
 					kind = "put away";
+				} else if (step.kind == ecs::ClothesStep::Kind::TakeBack) {
+					kind = "take back";
 				}
 				json += (json.size() > 1 ? ",{\"step\":\"" : "{\"step\":\"") + std::string(kind) + "\",\"id\":" + idText(step.item) + ",\"for\":\"" +
 						jsonEscape(step.putOnFor) + "\"}";

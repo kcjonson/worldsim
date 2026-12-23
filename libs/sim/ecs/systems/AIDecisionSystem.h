@@ -855,7 +855,6 @@ private:
 			/// The row as the wired library holds it.
 			const assets::ChangeClothesRow* row = nullptr;
 			const char*						label = "";
-			std::optional<uint32_t>			condition;
 		};
 		/// How it changes clothes; none for a creature that never does.
 		std::optional<ChangeClothes> changeClothes;
@@ -967,6 +966,9 @@ private:
 		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
 		std::vector<queries::KnownStorageContainer> ownPack;
 		uint64_t									ownPackStamp = 0;
+		/// Garments he was to put away that no storage container takes any more: they stay with him, or lie where he stands
+		/// (settleGarments).
+		std::vector<EntityID> garmentsToSettle;
 		/// A search the selection came to drew no point that will do.
 		bool searchDrewNothing = false;
 		/// And ended the selection with nothing selected, for him to draw again at the next decision: the search row's label.
@@ -1059,13 +1061,26 @@ private:
 		struct DecisionTrace& trace
 	);
 	/// The first step of his change of clothes (ClothesChange) that can be done now, between jobs: nothing while he is at a
-	/// need, work, an order, or an episode. Steps with nothing left to do are dropped.
-	void addChangeOption(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
-	/// What a step of his change of clothes comes to at this decision.
-	enum class StepOutlook : uint8_t { Offered, NotNow, Over };
-	/// `offer` takes the step's chain and targets when it is Offered.
-	StepOutlook outlookOnPutOn(const ChainDecision& decision, const struct ClothesStep& step, ChainOffer& offer);
-	StepOutlook outlookOnPutAway(const ChainDecision& decision, const struct ClothesStep& step, float within, ChainOffer& offer);
+	/// need, work, an order, or an episode, or would only go to sleep after it (staysForSleep). A sleeper that work is about
+	/// to get up dresses first. Steps with nothing left to do are dropped.
+	void addChangeOption(ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// He sleeps, or sleep is among the options in `trace`, and no work he could take ranks above it: he stays as he is, or
+	/// would put on what he takes off again for bed.
+	[[nodiscard]] bool staysForSleep(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// What a step of his change of clothes comes to at this decision, and why it is over when it could not be done.
+	struct StepOutlook {
+		enum class Kind : uint8_t { Offered, NotNow, Over };
+		Kind		kind = Kind::Over;
+		const char* givenUp = nullptr;
+	};
+	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what
+	/// he goes to and takes up, to put on or to have back; `last` says no other step can still make room for it.
+	[[nodiscard]] StepOutlook outlookOnFetching(const ChainDecision& decision, const struct ClothesStep& step, bool last, ChainOffer& offer);
+	[[nodiscard]] StepOutlook outlookOnPutAway(
+		ChainDecision& decision, const struct ClothesStep& step, const assets::ChangeClothesRow& row, bool last, ChainOffer& offer
+	);
+	/// Let `decision`'s garmentsToSettle go where they stay. True when there were any, so he decides again on what he holds.
+	bool settleGarments(const ChainDecision& decision, struct Inventory& inventory);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
@@ -1151,8 +1166,9 @@ private:
 	/// rung it waits.
 	void settleUnstartedOrder(EntityID colonist, const struct DecisionTrace& trace, const EvaluatedOption* selected);
 	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped), or an episode's chain whose
-	/// episode he no longer holds (ended by its own `<ends>`): no hold keeps it.
-	[[nodiscard]] bool runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const;
+	/// episode he no longer holds (ended by its own `<ends>`), or a change of clothes whose step was taken back: no hold keeps
+	/// it.
+	[[nodiscard]] bool runsWhatIsNoLongerHeld(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
 	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root

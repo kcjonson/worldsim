@@ -269,6 +269,9 @@ namespace ecs {
 			}
 		}
 
+		if (changing) {
+			makeRoomForGarment(actor, target.uniqueItem);
+		}
 		// A garment to put on is no cargo either: its weight is no reason to leave it.
 		const bool asEquipment = changing || toolFetchOf(*chainWiring.library, progress) != nullptr;
 		const auto amountOf = [&](uint32_t item) -> uint32_t {

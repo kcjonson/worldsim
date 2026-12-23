@@ -437,6 +437,9 @@ namespace assets::entry_loading {
 		/// An order's chain walks first to the target the player gave: a first `go` (through `run` and `have` steps) that
 		/// asks a query is a load error.
 		void checkOrderChains();
+		/// A creature that lays its pack and armour by has a `<changeClothes>` to put them on again with, or it would go
+		/// without them from then on.
+		void checkGearIsPutOnAgain();
 		/// A `have tool="source"` begins the chain a work entry cuts its source with, since the tool is chosen with the source;
 		/// its fetch is one walk to a query of nothing but tools and one take of a claimed quantity, by an action that takes from
 		/// all the query draws; and nothing else asks such a query or runs such a fetch, since nothing else says which tool.

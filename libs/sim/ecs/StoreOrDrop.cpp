@@ -131,7 +131,7 @@ namespace ecs {
 	) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 def = registry.getDefinition(goods.defName());
-		if (def == nullptr || def->garment == nullptr || !anyOwned(world, goods)) {
+		if (def == nullptr || def->garment == nullptr) {
 			storeOrDrop(world, std::move(goods), position, drop, stored);
 			return;
 		}

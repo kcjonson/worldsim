@@ -1121,7 +1121,7 @@ namespace world_sim {
 			for (const ecs::EntityID item : refused) {
 				items += (items.empty() ? "#" : ", #") + std::to_string(static_cast<unsigned long long>(item));
 			}
-			return refuse("dress: " + items + " is no garment, somebody else's, or on another colonist; the rest stands");
+			return refuse("dress: " + items + " is no garment, somebody else's, on another colonist, or somewhere they have never seen; the rest stands");
 		}
 		LOG_INFO(Game, "[DevAPI] dress: %zu garments for #%llu", steps.size(), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Told to change clothes", sitka::ToastSeverity::Info);

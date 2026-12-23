@@ -19,8 +19,10 @@ namespace ecs {
 	class World;
 
 	/// `colonist` is to go through `steps`, puts on and takes off, in order. They replace the ones given before that
-	/// aren't done; what already came off is still put away, and what was laid by to sleep still goes back on first. A
-	/// garment that is on already only has its reason changed, and one that is off already is left. Returns the items refused: no garment, somebody else's, or on another colonist.
+	/// aren't done; what already came off is still put away, what was set down is still picked up, and what was laid by to
+	/// sleep still goes back on first. One they had taken up to put on and are to no longer is put away, shared again if it
+	/// was. A garment that is on already only has its reason changed, and one that is off already is left. Returns the items
+	/// refused: no garment, somebody else's, on another colonist, or a shared one `colonist` doesn't know the place of.
 	std::vector<EntityID> changeClothes(World& world, EntityID colonist, std::span<const ClothesStep> steps);
 
 	/// Whether `colonist` still has a garment to put on, take off, or put away.
@@ -34,6 +36,18 @@ namespace ecs {
 
 	/// Files that `item`, which came off `colonist` and is still on them, goes in a storage container.
 	void fileAwayStep(World& world, EntityID colonist, EntityID item);
+
+	/// `colonist` has taken up `item`, which they are to put on, and it is theirs from now on.
+	void noteTakenUp(World& world, EntityID colonist, EntityID item);
+
+	/// `colonist` has set `item` down to have a hand for the garment of the step of `kind` for `garment`: right after that
+	/// step they pick it up again.
+	void fileTakeBackStep(World& world, EntityID colonist, EntityID item, ClothesStep::Kind kind, EntityID garment);
+
+	/// What `colonist` sets down to have a hand for a garment, or a slot, when they have neither (roomForTool): the first
+	/// one-hand thing of theirs in the hands, on the belt, or in the pack that no step of theirs is about. kInvalidEntity
+	/// when there is none.
+	[[nodiscard]] EntityID thingToSetDown(const World& world, EntityID colonist);
 
 	/// The step of `kind` for `item` is over, done or given up.
 	void endClothesStep(World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item);

@@ -659,7 +659,8 @@ namespace ecs {
 				const bool waitsToSearch = decision.waitsToSearch != nullptr;
 
 				// With his hands or pack freed of it he decides again, on what he holds now.
-				if (setDownUnwantedGoods(entity, task, inventory, location.point, *trace)) {
+				const bool settled = settleGarments(decision, inventory);
+				if (setDownUnwantedGoods(entity, task, inventory, location.point, *trace) || settled) {
 					requestDecision(task);
 					continue;
 				}
@@ -716,7 +717,7 @@ namespace ecs {
 				const bool mayHold =
 					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+					!runsWhatIsNoLongerHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
 				const bool offered =
 					mayHold && std::ranges::any_of(chainOffers, [&task](const ChainOffer& offer) { return chainMatches(offer, task); });
 				const bool keepsUnselected =
@@ -868,7 +869,7 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
+					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsWhatIsNoLongerHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless its item has nowhere to stand,
 						// or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
@@ -1722,22 +1723,30 @@ namespace ecs {
 				LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, dropping %s (2-handed)", entityId, item.c_str());
 			}
 
+			// Both hands are emptied before either is settled: a garment may go back in one.
+			std::vector<Goods> lifted;
 			while (inventory.isHolding(item)) {
-				Goods		   dropped = inventory.putDown(item);
-				const uint32_t quantity = dropped.quantity();
+				lifted.push_back(inventory.putDown(item));
+			}
+			bool stayed = false;
+			for (Goods& goods : lifted) {
+				const uint32_t quantity = goods.quantity();
 				// His own is no cargo.
-				const bool own = anyOwned(*world, dropped);
-				if (quantity > 0) {
-					ecs::storeOrDropHeld(*world, inventory, std::move(dropped), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				const bool	   own = anyOwned(*world, goods);
+				const uint32_t before = sharedQuantity(*world, inventory, item);
+				ecs::storeOrDropHeld(*world, inventory, std::move(goods), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				const uint32_t kept = sharedQuantity(*world, inventory, item) - before;
+				stayed = stayed || kept > 0;
+				if (quantity > kept) {
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
 					// what the task has still to lift stays claimed.
-					cargoGone(task, itemId, own ? 0U : std::min(quantity, taskCargo(task)));
+					cargoGone(task, itemId, own ? 0U : std::min(quantity - kept, taskCargo(task)));
 				}
-				if (own) {
-					break; // his own may have gone back in the hand
-				}
+			}
+			if (stayed) {
+				keepGoods();
 			}
 		}
 	}

@@ -1,7 +1,8 @@
 #pragma once
 
-// Where a colonist's own thing goes when they take it off or put it down. The one answer to that: whatever they put
-// away asks here. It stays theirs wherever it goes.
+// Where a garment goes that a colonist has taken off, or no longer puts on. It stays theirs wherever it goes. Two other
+// moments have rules of their own: a garment in a hand that is needed stays with them (storeOrDropHeld), and what they lay
+// by to sleep lies beside the bed (ActionSystem::layGearBy).
 //
 // Related docs:
 // - /docs/design/game-systems/colonists/ownership.md (Where a thing goes when it's put away)
@@ -28,7 +29,8 @@ namespace ecs {
 	/// Whether a colonist can get to a storage container.
 	using ContainerReach = std::function<bool(EntityID container)>;
 
-	/// Where `item`, `colonist`'s own and on them or just off them, goes. The first of these that takes it:
+	/// Where `item`, on `colonist`, just off them, or beside them, goes. The first of these that takes it, 1 and 4 only for
+	/// one that is theirs:
 	///   1. on them, in the pack, while nothing else they carry, wear, or are to put on fills the same slot
 	///   2. the nearest storage container of theirs within `within` metres
 	///   3. the nearest shared one within that they know of

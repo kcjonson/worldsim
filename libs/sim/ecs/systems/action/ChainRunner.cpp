@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 #include "../MarkSystem.h"
 
+#include "../../ClothesChange.h"
 #include "../../ColonyMembership.h"
 #include "../../EntityPosition.h"
 #include "../../FoodServices.h"
@@ -458,28 +459,24 @@ namespace ecs {
 		task.boundForSleep = task.boundForSleep && sleepsAhead(task);
 	}
 
-	bool ActionSystem::sleepsAhead(const Task& task) const {
-		const assets::EntryLibrary& library = *chainWiring.library;
-		const auto sleepsFrom = [&](const auto& self, assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) -> bool {
-			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
-			for (std::size_t index = from; index < steps.size(); ++index) {
-				if (const auto* doStep = std::get_if<assets::DoStep>(&steps[index].step)) {
-					if (!library.actions[doStep->action.handle.index].group && actionEntries.of(doStep->action.handle).asleep) {
-						return true;
-					}
-				} else if (const auto* run = std::get_if<assets::RunStep>(&steps[index].step); run != nullptr && depth < ChainProgress::kMaxDepth) {
-					if (self(self, run->chain.handle, 0, static_cast<uint8_t>(depth + 1))) {
-						return true;
-					}
-				}
+	bool ActionSystem::sleepsFrom(assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) const {
+		const assets::EntryLibrary&			  library = *chainWiring.library;
+		const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
+		return std::any_of(steps.begin() + static_cast<std::ptrdiff_t>(std::min(from, steps.size())), steps.end(), [&](const assets::ChainStep& step) {
+			if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+				return !library.actions[doStep->action.handle.index].group && actionEntries.of(doStep->action.handle).asleep;
 			}
-			return false;
-		};
+			const auto* run = std::get_if<assets::RunStep>(&step.step);
+			return run != nullptr && depth < ChainProgress::kMaxDepth && sleepsFrom(run->chain.handle, 0, static_cast<uint8_t>(depth + 1));
+		});
+	}
+
+	bool ActionSystem::sleepsAhead(const Task& task) const {
 		for (uint8_t depth = task.chain.depth; depth > 0; --depth) {
 			// An outer chain is on the step that runs the one inside it.
 			const ChainFrame& frame = task.chain.frames[depth - 1];
 			const std::size_t			from = depth == task.chain.depth ? frame.step : frame.step + 1U;
-			if (sleepsFrom(sleepsFrom, frame.chain, from, depth)) {
+			if (sleepsFrom(frame.chain, from, depth)) {
 				return true;
 			}
 		}
@@ -1553,8 +1550,9 @@ namespace ecs {
 			return true;
 		}
 		// A garment taken to put on is his from the moment he has it, so nobody's work moves it meanwhile.
-		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0) {
-			setOwner(*world, lifted.uniqueItem, actor.entity);
+		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0 &&
+			clothesStepFor(*world, actor.entity, ClothesStep::Kind::PutOn, lifted.uniqueItem) != nullptr) {
+			noteTakenUp(*world, actor.entity, lifted.uniqueItem);
 		}
 		const bool rewritten = progress.goodsTaken;
 		// A tool or other good taken on the way leaves the goal's goods' claims to be sized from the plan.

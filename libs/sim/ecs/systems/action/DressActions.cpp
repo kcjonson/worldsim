@@ -4,6 +4,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ClothesChange.h"
+#include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
@@ -22,6 +23,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
 #include <assets/figure/FigureDef.h>
+#include <assets/figure/FigureGarments.h>
 
 #include <cedar/utils/Log.h>
 
@@ -52,8 +54,10 @@ namespace ecs {
 	ActionSystem::buildChangeOfClothes(const ChainActor& actor, const ChainTarget& target, bool puttingOn, Action& started) {
 		const EntityID item = target.uniqueItem;
 		const bool	   there = puttingOn ? holdsItem(actor.inventory, item) && mayTake(*world, actor.entity, item) : hasOn(actor.inventory, item);
-		if (!there || !world->hasComponent<Colonist>(actor.entity)) {
-			LOG_DEBUG(Engine, "[Chain] Its garment is not %s him", puttingOn ? "his to put on, or not with" : "on");
+		// The step may have been taken back while he walked: what he is no longer told to do he does not begin.
+		const bool told = clothesStepFor(*world, actor.entity, puttingOn ? ClothesStep::Kind::PutOn : ClothesStep::Kind::TakeOff, item) != nullptr;
+		if (!there || !told || !world->hasComponent<Colonist>(actor.entity)) {
+			LOG_DEBUG(Engine, "[Chain] Its garment is not %s him, or he is no longer told to change it", puttingOn ? "his to put on, or not with" : "on");
 			return DoStart::Refused;
 		}
 		started.targetPosition = actor.position;
@@ -66,22 +70,67 @@ namespace ecs {
 		if (changed == nullptr) {
 			return refuseWithoutTarget(action, "wear");
 		}
-		if (!holdsItem(actor.inventory, changed->item) || !mayTake(*world, actor.entity, changed->item)) {
+		const ClothesStep* step = clothesStepFor(*world, actor.entity, ClothesStep::Kind::PutOn, changed->item);
+		if (step == nullptr || !holdsItem(actor.inventory, changed->item) || !mayTake(*world, actor.entity, changed->item)) {
 			return false;
 		}
-		const ClothesStep* step = clothesStepFor(*world, actor.entity, ClothesStep::Kind::PutOn, changed->item);
-		const std::string  putOnFor = step != nullptr ? step->putOnFor : std::string{};
+		const std::string putOnFor = step->putOnFor;
 		endClothesStep(*world, actor.entity, ClothesStep::Kind::PutOn, changed->item);
 		for (Goods& off : putOn(*world, actor.entity, takeItem(actor.inventory, changed->item), putOnFor)) {
 			settleTakenOff(actor, std::move(off));
 		}
+		putAwayWhatItReplaces(actor, changed->item);
 		return true;
+	}
+
+	void ActionSystem::putAwayWhatItReplaces(const Actor& actor, EntityID garment) {
+		const auto garmentOf = [this](EntityID item) { return assets::AssetRegistry::Get().getDefinition(world->getComponent<UniqueItem>(item)->defName)->garment.get(); };
+		std::vector<EntityID> replaced;
+		forEachStackIn(actor.entity, actor.inventory, [&](const PlacedStack& stack) {
+			if (stack.place == ItemPlace::Worn || stack.uniqueItem == kInvalidEntity || ownerOf(*world, stack.uniqueItem) != actor.entity) {
+				return;
+			}
+			const assets::GarmentDef* spare = garmentOf(stack.uniqueItem);
+			if (spare != nullptr && assets::clashingPlace(*spare, *garmentOf(garment)).has_value() &&
+				clothesStepFor(*world, actor.entity, ClothesStep::Kind::PutOn, stack.uniqueItem) == nullptr) {
+				replaced.push_back(stack.uniqueItem);
+			}
+		});
+		for (const EntityID item : replaced) {
+			fileAwayStep(*world, actor.entity, item);
+		}
+	}
+
+	void ActionSystem::makeRoomForGarment(const ChainActor& actor, EntityID garment) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		if (roomForTool(actor.inventory, registry, registry.getDefNameId(world->getComponent<UniqueItem>(garment)->defName))) {
+			return;
+		}
+		for (const ClothesStep::Kind kind : {ClothesStep::Kind::PutOn, ClothesStep::Kind::PutAway}) {
+			if (clothesStepFor(*world, actor.entity, kind, garment) == nullptr) {
+				continue;
+			}
+			if (const EntityID thing = thingToSetDown(*world, actor.entity); thing != kInvalidEntity) {
+				LOG_INFO(
+					Engine, "[Action] Entity %llu sets down %s to have a hand for a garment", static_cast<unsigned long long>(actor.entity),
+					world->getComponent<UniqueItem>(thing)->defName.c_str()
+				);
+				fileTakeBackStep(*world, actor.entity, thing, kind, garment);
+				storeOrDrop(*world, takeItem(actor.inventory, thing), actor.position, m_onDropResource);
+			} else if (const auto slot = slotToMakeWay(actor.inventory, registry)) {
+				storeOrDrop(*world, actor.inventory.takeFromSlot(*slot, actor.inventory.items[*slot].quantity), actor.position, m_onDropResource);
+			}
+			return;
+		}
 	}
 
 	bool ActionSystem::applyUndress(const Actor& actor, const Action& action) {
 		const ChangedGarment* changed = action.changedGarment();
 		if (changed == nullptr) {
 			return refuseWithoutTarget(action, "undress");
+		}
+		if (clothesStepFor(*world, actor.entity, ClothesStep::Kind::TakeOff, changed->item) == nullptr) {
+			return false;
 		}
 		endClothesStep(*world, actor.entity, ClothesStep::Kind::TakeOff, changed->item);
 		Goods off = takeOff(*world, actor.entity, changed->item);
@@ -167,10 +216,9 @@ namespace ecs {
 		if (place.kind == PutAwayPlace::Kind::OnThem) {
 			garment = actor.inventory.addItem(std::move(garment));
 		} else if (place.kind == PutAwayPlace::Kind::Container) {
+			// With no room on him it waits beside him: he picks it up to carry it there (makeRoomForGarment).
 			garment = actor.inventory.addItem(actor.inventory.pickUp(std::move(garment)));
-			if (garment.empty()) {
-				fileAwayStep(*world, actor.entity, item);
-			}
+			fileAwayStep(*world, actor.entity, item);
 		}
 		// Still his where it lands: what is somebody's goes in no storage by itself.
 		storeOrDrop(*world, std::move(garment), actor.position, m_onDropResource);
