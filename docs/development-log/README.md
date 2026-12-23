@@ -66,6 +66,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 - [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
 - [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
+- [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
 - [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
 - [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
 - [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
@@ -189,7 +190,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 156 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 157 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

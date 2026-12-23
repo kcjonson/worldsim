@@ -633,6 +633,7 @@ namespace assets {
 					if (fills(row, column)) {
 						side.full[cell] = 1;
 					}
+					const bool atEdge = !fills(row, column) || row == 0 || row + 1 == rows || !fills(row - 1, column) || !fills(row + 1, column);
 					join(cells[cell], low, high);
 					for (Ring& ring : cells[cell]) {
 						side.pieces.push_back({
@@ -640,6 +641,7 @@ namespace assets {
 							.shape = shapeIndex,
 							.row = static_cast<uint16_t>(row),
 							.column = static_cast<uint16_t>(column),
+							.atEdge = atEdge,
 						});
 					}
 				}

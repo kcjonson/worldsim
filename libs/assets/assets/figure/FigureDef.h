@@ -633,6 +633,7 @@ namespace assets {
 		uint32_t			   shape = 0;
 		uint16_t			   row = 0;
 		uint16_t			   column = 0;
+		bool				   atEdge = false; ///< its shape doesn't fill the cell and those over and under it
 	};
 
 	/// A run of a big shape's own drawn edge, to be drawn as a line: none of it along a seam or the grid.

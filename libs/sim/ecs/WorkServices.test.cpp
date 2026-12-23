@@ -136,15 +136,16 @@ TEST(WorkServicesAmountsTest, DestinationReachTest) {
 
 // All he holds of an ordinary item is cargo toward any root; of a tool, only what his task's claims carry toward that root.
 TEST_F(WorkServicesTest, CarriedTowardCountsHisOwnToolsOnlyAsClaimed) {
+	World	  world;
 	Inventory inventory;
 	const auto& registry = assets::AssetRegistry::Get();
-	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, woodId), 0U) << "nothing held";
+	EXPECT_EQ(carriedToward(world, Task{}, inventory, registry, rootId, woodId), 0U) << "nothing held";
 	addItem(inventory, "Wood", 5);
 	addItem(inventory, "Axe", 3);
-	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, woodId), 5U);
-	EXPECT_EQ(carriedToward(Task{}, inventory, registry, rootId, axeId), 0U) << "his own tools are his equipment";
-	EXPECT_EQ(carriedToward(carrying(axeId, 2), inventory, registry, rootId, axeId), 2U);
-	EXPECT_EQ(carriedToward(carrying(axeId, 2), inventory, registry, rootId + 1, axeId), 0U) << "carried toward another root";
+	EXPECT_EQ(carriedToward(world, Task{}, inventory, registry, rootId, woodId), 5U);
+	EXPECT_EQ(carriedToward(world, Task{}, inventory, registry, rootId, axeId), 0U) << "his own tools are his equipment";
+	EXPECT_EQ(carriedToward(world, carrying(axeId, 2), inventory, registry, rootId, axeId), 2U);
+	EXPECT_EQ(carriedToward(world, carrying(axeId, 2), inventory, registry, rootId + 1, axeId), 0U) << "carried toward another root";
 }
 
 // He gathers for a root while his work chain carries goods toward it, until he chooses to walk them in, to its own root,

@@ -7,6 +7,7 @@
 #include "../ClaimIndex.h"
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
+#include "../Ownership.h"
 #include "../components/Task.h"
 
 #include <cstdint>
@@ -99,9 +100,22 @@ namespace ecs {
 	/// take the goods of `record` on: cargo for the same root and item, inbound to the same destination?
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
-	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's count, or what the
-	/// storage container holds, less for work the minimum its own rules keep. None when the world has no such source.
-	[[nodiscard]] std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work);
+	/// The target a chain walks to and takes from to fetch `item` itself, wherever it is: a pile, a storage container, a
+	/// station's store, or `colonist`'s own pack or belt, from which a take draws it into his hand. None while
+	/// somebody wears it or another colonist holds it, or when it is another's or gone.
+	[[nodiscard]] std::optional<ChainTarget>
+	targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item);
+
+	/// Whether `claim` is the use or source claim a step takes on `target`: on the target itself, or on the one item the
+	/// target names.
+	[[nodiscard]] bool claimsTarget(const Claim& claim, const ChainTarget& target);
+
+	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's shared count, or
+	/// what the storage container holds that is shared, less for work the minimum its own rules keep; 1 for a target that
+	/// names one item, while it is there. What is in `claimed` is no part of it. None when the world has no such source.
+	[[nodiscard]] std::optional<uint32_t> takeableUnits(
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work,
+		const ItemsClaimed& claimed = {}
+	);
 
 } // namespace ecs

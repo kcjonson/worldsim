@@ -182,7 +182,7 @@ namespace assets {
 				{
 					{"head-front.svg", kHeadSize,
 					 R"(<path data-color="main" d="M0,0 H200 V152 L189,148 Q170,142 149,136 L149,92 Q148,67 128,63 H106 V112 H94 V63 H72 Q52,67 51,92 L51,136 Q30,142 11,148 L0,152 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V60 H95 Z"/>
-						<path data-color="trim" data-lod="24" fill="none" stroke="#000000" stroke-width="6" d="M0,149 L11,145 Q30,139 48,133 L48,92 Q49,64 72,60 H128 Q151,64 152,92 L152,133 Q170,139 189,145 L200,149"/><path data-color="trim" data-lod="24" d="M94,60 H106 V112 H94 Z"/>)"},
+						<path data-color="trim" data-lod="24" d="M0,152 L11,148 L51,136 V92 Q52,67 72,63 H128 Q148,67 149,92 V136 L189,148 L200,152 V146 L189,142 L155,131 V92 Q153,60 130,57 H70 Q47,60 45,92 V131 L11,142 L0,146 Z"/><path data-color="trim" data-lod="24" d="M94,60 H106 V112 H94 Z"/>)"},
 					{"head-back.svg", kHeadSize,
 					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
@@ -212,7 +212,7 @@ namespace assets {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
 	}
 
-	/// Two bands down a drawing with both edges of each toothed: of what a drawing can hold, what takes the most vertices.
+	/// Two bands down a drawing with both edges of each toothed: few pieces, and a lot of drawn edge.
 	inline std::string raggedBands(float width, float height, int teeth) {
 		std::string shapes;
 		for (const bool right : {false, true}) {

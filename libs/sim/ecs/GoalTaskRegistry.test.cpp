@@ -1,5 +1,6 @@
 #include "GoalTaskRegistry.h"
 
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
@@ -333,6 +334,44 @@ namespace ecs::test {
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
 		removeItem(store, "Stone", 3); // a unit consumed its inputs
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 3U) << "the next unit needs them again";
+	}
+
+	// What somebody owns fills no need, in a storage container or a station: the colony still wants its own.
+	TEST_F(RemainingNeedTest, SomebodysOwnItemFillsNoNeed) {
+		assets::AssetDefinition coatDefinition;
+		coatDefinition.defName = "Coat";
+		coatDefinition.category = assets::ItemCategory::RawMaterial;
+		coatDefinition.itemProperties = assets::ItemProperties{};
+		coatDefinition.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coatDefinition));
+		const uint32_t	  coat = assets::AssetRegistry::Get().getDefNameId("Coat");
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_FromCoats";
+		recipe.inputs = {{.defName = "Coat", .count = 2}};
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		assets::RecipeRegistry::Get().registerTestRecipe(std::move(recipe));
+
+		const EntityID container = world.createEntity();
+		StorageConfiguration config;
+		config.setRule(StorageRule{.defName = "Coat", .category = assets::ItemCategory::RawMaterial, .maxAmount = 2});
+		world.addComponent<StorageConfiguration>(container, std::move(config));
+		const EntityID station = world.createEntity();
+		world.addComponent<WorkQueue>(station).addJob("Recipe_FromCoats", 1);
+		const uint64_t stocking = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
+		const uint64_t craft = make(GoalType::Craft, GoalOwner::CraftingGoalSystem, station);
+		for (const EntityID holder : {container, station}) {
+			auto& store = world.addComponent<Inventory>(holder, Inventory::createForStorage());
+			ASSERT_EQ(addItem(world, store, "Coat", 1), 1U);
+		}
+		const auto& registry = GoalTaskRegistry::Get();
+		EXPECT_EQ(registry.remainingNeed(world, stocking, coat, NeedBasis::Stock), 1U);
+		EXPECT_EQ(registry.remainingNeed(world, craft, coat, NeedBasis::Stock), 1U);
+		const EntityID ana = world.createEntity();
+		for (const EntityID holder : {container, station}) {
+			setOwner(world, world.getComponent<Inventory>(holder)->items[0].uniqueItem, ana);
+		}
+		EXPECT_EQ(registry.remainingNeed(world, stocking, coat, NeedBasis::Stock), 2U);
+		EXPECT_EQ(registry.remainingNeed(world, craft, coat, NeedBasis::Stock), 2U);
 	}
 
 	TEST_F(RemainingNeedTest, ConstructionNeedIsTheManifestWhileTheUmbrellaAcceptsTheItem) {

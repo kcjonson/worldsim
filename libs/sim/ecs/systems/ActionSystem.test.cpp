@@ -8,6 +8,7 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
+#include "../Ownership.h"
 #include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
 #include "../World.h"
@@ -3537,8 +3538,12 @@ TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
 	withdraw(colonist, "Wood", 4, woodpile);
 	EXPECT_EQ(placeOf(coat, owner), "pack");
 
+	// By name it goes nowhere while it is somebody's, and is taken once it is shared.
 	put(colonist, "Coat", 1, box);
-	EXPECT_EQ(placeOf(coat, owner), "pack");
+	EXPECT_EQ(held(box).getQuantity("Coat"), 0U);
+	setOwner(*world, coat, kInvalidEntity);
+	put(colonist, "Coat", 1, box);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
 	EXPECT_EQ(held(box).getQuantity("Coat"), 1U);
 
 	// A put into a full container leaves it in the pack, and a withdraw with no room leaves it.
@@ -3552,7 +3557,7 @@ TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
 	withdraw(other, "Coat", 1, box);
 	EXPECT_EQ(held(other).items[0].uniqueItem, spare);
 	EXPECT_EQ(held(box).items[0].uniqueItem, coat);
-	EXPECT_EQ(placeOf(coat, owner), "pack");
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
 
 	// Out of the box, onto the ground because the pack has no room and the belt is full, and up again.
 	withdraw(colonist, "Coat", 1, box);
@@ -3561,11 +3566,11 @@ TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
 	held(colonist).pickUp(held(colonist).removeItem("Coat", 1));
 	held(colonist).maxCapacity = 0;
 	withdraw(colonist, "Wood", 4, woodpile);
-	EXPECT_EQ(placeOf(coat, owner), "pile");
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pile");
 	put(colonist, "Wood", 4, woodpile);
 	held(colonist).maxCapacity = 10;
 	pickUpFromGround(colonist, "Coat");
-	EXPECT_EQ(placeOf(coat, owner), "pack");
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pack");
 
 	// Into the station, and used up by its craft.
 	put(colonist, "Coat", 1, ragPicker);
@@ -3608,7 +3613,7 @@ TEST_F(UniqueItemActionTest, APutNothingTakesLeavesEachItemWhereItIs) {
 			EXPECT_EQ(hand->uniqueItem, inHand);
 			ASSERT_EQ(inventory.items.size(), 1U);
 			EXPECT_EQ(inventory.items[0].uniqueItem, inPack);
-			spend(*world, removeAvailable(inventory, "Coat", 2));
+			spend(*world, removeShared(*world, inventory, "Coat", 2));
 		}
 	}
 	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});

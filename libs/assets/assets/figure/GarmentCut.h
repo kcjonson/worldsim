@@ -53,8 +53,9 @@ namespace assets {
 	[[nodiscard]] bool closedRound(const ClothCut& cut, float hem);
 
 	/// The most corners a drawing is cut into at one level, by cornersOf. A figure is one mesh of 65,535 vertices or isn't
-	/// drawn: in three layers from head to foot, with every drawing nearly this fine and all edges, it takes about 60,000.
-	inline constexpr size_t kMostClothCorners = 1500;
+	/// drawn: in three layers from neck to foot and a hat, with every drawing nearly this fine, it takes at most about 65,000
+	/// of them. A second hat, or a fourth layer, as fine may not fit.
+	inline constexpr size_t kMostClothCorners = 1400;
 
 	/// What is wrong with a drawing once it is cut.
 	struct DrawingIssue {

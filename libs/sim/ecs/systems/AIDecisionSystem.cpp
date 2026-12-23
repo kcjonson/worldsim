@@ -7,6 +7,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
+#include "../Ownership.h"
 #include "../PointText.h"
 #include "../SetDown.h"
 #include "../StoreOrDrop.h"
@@ -34,6 +35,7 @@
 #include "../components/Task.h"
 #include "../components/Location.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WildAnimal.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
@@ -434,6 +436,7 @@ namespace ecs {
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
 			followMovedRoots(task);
+			setDownOthersThings(entity, task, inventory);
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
@@ -1431,6 +1434,9 @@ namespace ecs {
 			return !food || ((holder.needs & served) != 0 && holder.tier <= tier) ||
 				   (holder.tier < tier && assets::PriorityConfig::Get().bumps(holder.tier));
 		};
+		if (choice.uniqueItem != kInvalidEntity) {
+			return m_claims.useHolder(ClaimTarget::entity(choice.uniqueItem), self).has_value();
+		}
 		if (choice.itemDefNameId == 0) {
 			return m_claims.useHolderWhere(ClaimTarget::worldKey(choice.sourceKey), self, eats).has_value();
 		}
@@ -1441,11 +1447,14 @@ namespace ecs {
 			return false;
 		}
 		std::optional<uint32_t> live;
+		const ItemsClaimed		claimed{.index = &m_claims, .self = self};
 		if (choice.storageId != 0) {
 			if (const auto* store = world->getComponent<Inventory>(static_cast<EntityID>(choice.storageId))) {
-				live = store->getQuantity(m_registry.getDefName(choice.itemDefNameId));
+				live = sharedQuantity(*world, *store, m_registry.getDefName(choice.itemDefNameId), claimed);
 			}
-		} else if (const EntityID pile = m_loosePiles != nullptr ? m_loosePiles->find(*world, choice.itemDefNameId, choice.target) : kInvalidEntity;
+		} else if (const EntityID pile = m_loosePiles != nullptr
+											 ? m_loosePiles->find(*world, choice.itemDefNameId, choice.target, kInvalidEntity, claimed)
+											 : kInvalidEntity;
 				   pile != kInvalidEntity) {
 			live = world->getComponent<ResourceStack>(pile)->quantity;
 		}
@@ -1562,7 +1571,7 @@ namespace ecs {
 			if (!keeps) {
 				return;
 			}
-			auto record = suspendableWork(task, ecs::availableQuantity(inventory, item));
+			auto record = suspendableWork(task, sharedQuantity(*world, inventory, item));
 			if (!record) {
 				return;
 			}
@@ -1601,18 +1610,23 @@ namespace ecs {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
 				// then the backpack. A belt stow moves it from the hand to the belt. A tool the task
 				// carries for a root skips the belt: carried goods are counted in the hands and the pack
-				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool
-				// beyond the task's cargo is his own, and takes the belt.
+				// (availableQuantity), so there it would be lost to its record and pass for his own. One he owns, and
+				// a tool beyond the task's cargo, is equipment and takes the belt.
 				const bool	   tool = assetDef != nullptr && assetDef->category == assets::ItemCategory::Tool;
 				const uint32_t cargo = taskCargo(task);
-				while (inventory.isHolding(item)) {
-					const bool cargoTool = tool && ecs::availableQuantity(inventory, item) <= cargo;
-					if (!cargoTool && inventory.beltHasFreeSlot() && inventory.stowToBelt(ecs::removeFromHands(inventory, item, 1)).empty()) {
-						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
-					} else if (inventory.stowToBackpack(item)) {
-						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to backpack", entityId, item.c_str());
-					} else {
-						break;
+				for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
+					while (hand->has_value() && (*hand)->defName == item) {
+						const bool cargoTool =
+							tool && mayTake(*world, kInvalidEntity, (*hand)->uniqueItem) && sharedQuantity(*world, inventory, item) <= cargo;
+						if (!cargoTool && inventory.beltHasFreeSlot()) {
+							[[maybe_unused]] const Goods left = inventory.stowToBelt(liftFrom(*hand, 1));
+							assert(left.empty());
+							LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
+						} else if (inventory.stowToBackpack(*hand)) {
+							LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to backpack", entityId, item.c_str());
+						} else {
+							break;
+						}
 					}
 				}
 				if (!inventory.isHolding(item)) {
@@ -1628,13 +1642,15 @@ namespace ecs {
 			while (inventory.isHolding(item)) {
 				Goods		   dropped = inventory.putDown(item);
 				const uint32_t quantity = dropped.quantity();
+				// His own is no cargo.
+				const bool own = anyOwned(*world, dropped);
 				if (quantity > 0) {
 					ecs::storeOrDrop(*world, std::move(dropped), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
 					// what the task has still to lift stays claimed.
-					cargoGone(task, itemId, std::min(quantity, taskCargo(task)));
+					cargoGone(task, itemId, own ? 0U : std::min(quantity, taskCargo(task)));
 				}
 			}
 		}
@@ -1661,9 +1677,9 @@ namespace ecs {
 			}
 			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
 			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
-			const uint32_t	   held = ecs::availableQuantity(inventory, item);
+			const uint32_t	   held = sharedQuantity(*world, inventory, item);
 			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
-			Goods			   goods = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+			Goods			   goods = removeShared(*world, inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
 			const uint32_t	   setDown = goods.quantity();
 			if (setDown == 0) {
 				continue;
@@ -1673,6 +1689,76 @@ namespace ecs {
 				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
 				item.c_str()
 			);
+		}
+	}
+
+	void AIDecisionSystem::setDownOthersThings(EntityID entity, Task& task, Inventory& inventory) {
+		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->isActive()) {
+			return;
+		}
+		std::vector<EntityID> others;
+		const auto			  note = [&](const std::optional<ItemStack>& slot) {
+			   if (slot.has_value() && !mayTake(*world, entity, slot->uniqueItem) && std::ranges::find(others, slot->uniqueItem) == others.end()) {
+				   others.push_back(slot->uniqueItem);
+			   }
+		};
+		note(inventory.leftHand);
+		note(inventory.rightHand);
+		note(inventory.belt[0]);
+		note(inventory.belt[1]);
+		for (const ItemStack& stack : inventory.items) {
+			if (!mayTake(*world, entity, stack.uniqueItem)) {
+				others.push_back(stack.uniqueItem);
+			}
+		}
+		const auto* standing = !others.empty() && onDropResource ? world->getComponent<Location>(entity) : nullptr;
+		if (standing == nullptr) {
+			return;
+		}
+		const world::WorldPoint position = standing->point;
+		bool					haulEnded = false;
+		for (const EntityID item : others) {
+			const std::string name = world->getComponent<UniqueItem>(item)->defName;
+			const uint32_t	  itemId = m_registry.getDefNameId(name);
+			const bool		  inPack = std::ranges::any_of(inventory.items, [item](const ItemStack& stack) { return stack.uniqueItem == item; });
+			const bool		  onBelt =
+				std::ranges::any_of(inventory.belt, [item](const auto& slot) { return slot.has_value() && slot->uniqueItem == item; });
+			LOG_INFO(
+				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
+				static_cast<unsigned long long>(item)
+			);
+			onDropResource(takeItem(inventory, item), position, position);
+			// A tool he lifts to haul rides in the pack, and one in his hand is his equipment while what else he has covers
+			// the haul; the belt is never cargo.
+			const uint32_t left = sharedQuantity(*world, inventory, name);
+			const auto	   cargoLost = [&](uint32_t cargo) {
+				return onBelt || cargo == 0 ? 0U : inPack ? 1U : cargo > left ? cargo - left : 0U;
+			};
+			if (task.suspended && task.suspended->itemDefNameId == itemId) {
+				const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemId);
+				const uint32_t lost = cargoLost(cargo);
+				for (Claim& claim : task.suspended->claims) {
+					claim.setQuantity(claim.quantity() - std::min(claim.quantity(), lost));
+				}
+				if (cargo == lost) {
+					task.discardSuspended();
+				}
+			}
+			if (chainItem(task) == itemId) {
+				const uint32_t cargo = taskCargo(task);
+				const uint32_t lost = cargoLost(cargo);
+				cargoGone(task, itemId, lost);
+				task.chain.goodsClaimed -= std::min(task.chain.goodsClaimed, lost);
+				haulEnded = haulEnded || (lost > 0 && lost == cargo && task.chain.goodsTaken);
+			}
+		}
+		// With none of its goods left there is nothing to deliver.
+		if (haulEnded) {
+			dropRoute(task);
+			if (auto* navPath = world->getComponent<NavPath>(entity)) {
+				navPath->valid = false;
+			}
+			task.clear();
 		}
 	}
 

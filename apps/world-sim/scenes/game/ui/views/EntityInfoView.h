@@ -59,6 +59,7 @@ namespace world_sim {
 			std::function<void()>				   onDemolishOpening;
 			std::function<void()>				   onCancelRemoval;
 			MarkOrderCallbacks					   markOrders;
+			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // gives an item to a colonist, or shares it
 		};
 
 		explicit EntityInfoView(const Args& args);

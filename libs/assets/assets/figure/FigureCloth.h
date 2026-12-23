@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -61,6 +62,9 @@ namespace assets {
 		/// The surface is a ball: nowhere in front of itself, with no fold in it, and its rows run round its ends. With
 		/// `wholeRows`, what a shape covers of both sides is joined over all rows, where that stays about convex.
 		bool										  ball = false;
+		/// The mean depth of the hollows in a shape's edge that its outline may run across, in view metres. It matters where the outlines go
+		/// over something else: a part's own go under all that is on it.
+		float										  hollow = std::numeric_limits<float>::max();
 	};
 
 	/// A convex piece of cloth on the screen, in view metres.
@@ -70,12 +74,13 @@ namespace assets {
 		bool				   big = false; ///< of an outlined shape, not a mark
 		bool				   stroke = false;
 		uint32_t			   shape = 0; ///< its place among its side's
+		bool				   atEdge = false; ///< ClothPiece's
 	};
 
 	/// The cloth that is seen from one side of it.
 	struct ClothFace {
 		std::vector<ClothPatch>				patches; ///< in painting order
-		std::vector<std::vector<glm::vec2>> hulls;	 ///< round each unbroken run of what a big shape has in a row
+		std::vector<std::vector<glm::vec2>> hulls;	 ///< round what a big shape has in a row, and little else
 		std::vector<std::vector<glm::vec2>> lines;	 ///< the drawn edges
 	};
 
