@@ -56,8 +56,8 @@ the tree only vanishes once fully drained.
 
 - Worn apparel slots (head/face/body/legs/feet) and the rest of equipment.md.
 - Encumbrance / over-weight movement penalty (note the hook, don't tune it).
-- Tool **acquisition** (colonists still don't fetch/equip tools on their own; they start with an
-  axe — see Open Questions). Stowing/dropping an owned axe is in scope; finding one is not.
+- Tool **acquisition** (added since, see Open Questions). Stowing/dropping an owned axe is in scope;
+  finding one is not.
 - Loose-pile **merging** of adjacent stacks.
 - Strength affecting anything other than carry (melee, labor speed) — attributes.md lists those;
   out of scope here.
@@ -92,7 +92,10 @@ Strength (attributes.md) sets how heavy an armful can be. A colonist can carry w
 Felling: chop (axe in hand, work = the tree's `durability` / skill-scaled rate from PR #216) →
 on completion the tree is destroyed, the axe is stowed (belt → pack → drop), the colonist lifts
 an armful (weight-limited), and the rest drops as a loose stack at the stump. Colonists then haul
-the loose stack to storage in armful-sized trips. Crafting consumes wood straight from the hands.
+the loose stack to storage in armful-sized trips. Crafting consumes wood straight from the hands. A
+colonist whom the player forbids hauling leaves the whole yield at the stump and goes on to the next tree, and one with another
+marked tree to fell sets his armful down before he starts on it
+([Cutting without hauling](./queries-and-chains.md#cutting-without-hauling)).
 
 ## Implementation plan
 
@@ -174,7 +177,7 @@ first). Not code — engine touch-points are named so the work is concrete.
   it's gone; the pile is removed when empty.
 - Every loose drop goes through this one path (`DropResourceCallback` on ActionSystem,
   AIDecisionSystem, and ConstructionSystem, plus the dev `give where=loose`), landing in
-  `GameScene::dropResourcePiles`. There is no per-unit Packaged drop any more; `Packaged` is
+  `PlacementSystem::dropPiles`. There is no per-unit Packaged drop any more; `Packaged` is
   crafted furniture only.
 - Store first: when a colonist gets rid of something it holds (freeing its hands for a pickup,
   stowing a tool for an armful, a chain-interrupted carry, crafted output that doesn't fit),
@@ -195,22 +198,37 @@ first). Not code — engine touch-points are named so the work is concrete.
   of the drop, nearest first, to their stackSize before spawning anything.
 - Footprint spacing: the rest spawns as new stack-capped piles on the first clear spot of a
   deterministic spiral (origin, then rings of 6, 12, 18 ... spots) stepped by the dropped item's
-  own footprint diameter plus `kGroundClearanceGap` (0.1 m). Before a ring opens a new pile, any
+  own fullest ground (its diagonal) plus `kGroundClearanceGap` (0.1 m). Before a ring opens a new pile, any
   same-def pile out to that ring's radius with room is topped up, nearest first, so repeated
   drops at one spot fill the partial overflow piles earlier drops left instead of starting more.
-  A spot is clear when it is at least both footprint radii plus the gap from every pile and
+  A spot is clear when the ground it would cover is at least the gap from that of every pile and
   packaged crate nearby, so a different item dropped on a pile lands beside it, never on it.
 - Footprints come from the shared layouts so spacing matches what's drawn:
-  `worldview::pileFootprintRadius` in `PileLayout.h` (the circle around a FULL pile of the item,
-  so top-ups never outgrow it) and `kPackagedFootprintRadius` in `PackagedLayout.h` (half the
-  crate's diagonal, centered on the crate box). `GameScene::dropResourcePiles` gathers every pile
-  and crate. It always passes the nav mesh's `isValidPosition` as the ground test and every
-  unbuilt footprint as ground to keep: the origin itself must pass (a river bank or a wall band
-  doesn't), the search runs `kWalkableSearchRings` rings around the origin, then as many around
+  `worldview::pileBounds` in `PileLayout.h`, the rectangle a pile of so many units is drawn in, and
+  `kPackagedGroundWidth` by `kPackagedGroundDepth` in `PackagedLayout.h`. One test serves both
+  (`ecs::GroundBox`). `PlacementSystem::dropPiles` gathers every pile,
+  crate, and sleeper (`groundSurvey`, the same for a crate set down), a sleeper as a rectangle 0.7 m
+  wide along his body where he is drawn, as long as he is tall. The ground test is the nav mesh's `isValidPosition` on
+  the side of every built wall that the drop, or where the goods came from, is on, and every
+  unbuilt footprint is ground to keep: the origin itself must pass (a river bank or a wall band
+  doesn't). The search runs `kWalkableSearchRings` rings around the origin, then as many around
   the drop's fallback (where the goods came from: the worker for a harvest, a moved pile's old
-  spot), and only past both does clearance alone decide, from the fallback, so a drop where no
-  mesh is loaded still lands. `ResourceStack.h` holds only
-  the merge radius, the gap, and the ring count; tuning is deferred. Deterministic, no RNG.
+  spot), then rings 0.1 m apart out to 3 m around both. It runs first for a spot with room
+  for the pile at its fullest, off walls and unbuilt sites and off every placed item's body, clearance,
+  flat footprint, and use areas (`offWalls` and `offThings`, a crate's rule too), then for the pile as
+  it is drawn now. Walls outrank everything after that: while any spot keeps the whole rectangle off
+  them it is used, first over an item's clearance, then on top of what lies there, off every sleeper
+  and 0.3 m from every other centre so that no two are drawn as one, then off every sleeper without
+  that spacing, then least over a sleeper, then
+  anywhere. A pile crosses a wall's line only where the space is too small to hold it, and the smaller
+  last pile of a split drop looks again from the start. One laid where
+  only its present size fits takes no top-up that would grow it into a wall, furniture, or another
+  thing, or further over a sleeper.
+  Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
+  loaded still lands. `ResourceStack.h` holds the
+  tuning: the merge radius, the gap, the spacing on top of things, and the rings of both searches.
+  Only what is near enough to a search to matter is asked (`dropSearchReach`), so what lies elsewhere
+  costs a drop nothing but the gathering. Deterministic, no RNG.
 - Visual: `worldview::pileLayout` (`libs/world-view/world/rendering/PileLayout.h`) draws a pile
   as 1 sprite for a single unit, otherwise ceil(fill x 5) sprites clamped to 2..5 (one per unit
   up to 5 when unbounded), stacked in overlapping rows 0.3 x worldHeight apart with a small X
@@ -256,8 +274,8 @@ first). Not code — engine touch-points are named so the work is concrete.
   curve, centered so an average colonist ≈ today's 35 kg. Range (weakest → strongest kg)?
 - **Belt size.** How many tool slots (1 is enough for the axe; equipment.md implies a small
   fixed set)?
-- **Tool acquisition.** Colonists don't fetch tools yet; do they **start** with an axe at
-  generation, or is acquisition a separate epic? (Stowing/dropping an owned axe is in scope.)
+- **Tool acquisition.** Settled: a colonist without the tool a cut takes goes and gets one first
+  ([queries-and-chains.md](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)).
 - **Encumbrance.** equipment.md notes over-weight slows movement; do we add the hook now (no
   penalty) or defer entirely?
 - **Felling time.** Confirm a one-shot fell at ~15 s base is the target (vs. the prior multi-chop

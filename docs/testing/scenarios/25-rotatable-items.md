@@ -153,7 +153,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 100. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.
 101. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the Storage Box and `what=storage` shows Wood 10 in it. `what=colonists` `task.standPoint` may be on any side of the box.
 102. `give?material=SmallStone&n=2&where=loose&at=<PX-1>,<PY-2>`, and the same with `Stick` and `PlantFiber`, `n=1`: three loose piles beside the patch.
-103. `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive (the craft is 6 game hours, 6 real minutes at speed 1).
+103. `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and an AxePrimitive lies beside the patch, none on Bob, who may carry it in to the shelf from there (the craft is 6 game hours, 6 real minutes at speed 1).
 104. `give?material=Stick&n=8&where=loose&at=<PX-1>,<PY-2>` and `give?material=PlantFiber&n=3&where=loose&at=<PX-1>,<PY-2>`: two more loose piles.
 105. `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
 106. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its 1.2 m square footprint centred on the spawn point.

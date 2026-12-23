@@ -18,6 +18,13 @@ namespace assets {
 		// A tenth of a mip 0 texel: a flattened curve strays from the true one by less than a texel shows.
 		constexpr float kCurveToleranceTexels = 0.1F;
 
+		// A shape wraps across one edge of the tile, so none reaches far past it.
+		constexpr float kFarthestPastTileMeters = 100.0F;
+		// The bake tessellates a shape once for each place it wraps to: 9 for one past every edge.
+		constexpr std::size_t kMostWraps = 9;
+		// The bake spreads a tile's shapes over as many meshes as they need, so this bounds its time and memory alone.
+		constexpr std::size_t kMostTileVertices = 1'000'000;
+
 		// Elements an author might expect drawn that NanoSVG skips.
 		constexpr std::array<std::string_view, 3> kUndrawn = {"use", "text", "image"};
 		// Containers NanoSVG draws the content of as plain shapes, or doesn't apply, wherever they sit.
@@ -106,7 +113,16 @@ namespace assets {
 		};
 
 		const float tolerance = kCurveToleranceTexels / static_cast<float>(std::max<uint32_t>(args.pixelsPerMeter, 1));
-		LodSvg		svg = readLodSvg({.svg = args.svg, .curveTolerance = tolerance, .name = args.name, .onElement = checkElement}, issues);
+		const SvgLimits limits{
+			.low = {-kFarthestPastTileMeters, -kFarthestPastTileMeters},
+			.high = {args.periodMeters + kFarthestPastTileMeters, args.periodMeters + kFarthestPastTileMeters},
+			.widestStroke = kFarthestPastTileMeters,
+			.mostVertices = kMostTileVertices,
+			.mostSweepSteps = kMostSweepSteps / kMostWraps,
+		};
+		LodSvg svg = readLodSvg(
+			{.svg = args.svg, .curveTolerance = tolerance, .name = args.name, .onElement = checkElement, .limits = limits}, issues
+		);
 		if (!svg.parsed) {
 			return out;
 		}

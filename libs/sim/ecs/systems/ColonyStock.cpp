@@ -3,6 +3,7 @@
 #include "AIDecisionSystem.h"
 #include "GoalSystemHelpers.h"
 
+#include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
@@ -12,6 +13,14 @@
 
 namespace ecs {
 
+	bool leavesMinimum(uint64_t rootGoalId) {
+		if (rootGoalId == 0) {
+			return false;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoal(rootGoalId);
+		return root == nullptr || root->owner == GoalOwner::StorageGoalSystem;
+	}
+
 	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
 		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
 		const auto*	   definition = registry.getDefinitionById(item);
@@ -19,16 +28,22 @@ namespace ecs {
 		return held > minimum ? held - minimum : 0U;
 	}
 
-	std::vector<queries::KnownStorageContainer> collectFetchableStores(World& world, const assets::AssetRegistry& registry) {
+	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {
 		ColonyStorageKnowledge						knowledge;
 		std::vector<queries::KnownStorageContainer> stores;
 		listStorageContainers(world, registry, knowledge, stores);
-		for (queries::KnownStorageContainer& stored : stores) {
-			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
-		}
 		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) {
 			return stored.packaged || stored.nowhereToStand || stored.quantity == 0;
 		});
+		return stores;
+	}
+
+	std::vector<queries::KnownStorageContainer> collectPullableStores(World& world, const assets::AssetRegistry& registry) {
+		std::vector<queries::KnownStorageContainer> stores = collectReachableStores(world, registry);
+		for (queries::KnownStorageContainer& stored : stores) {
+			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
+		}
+		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) { return stored.quantity == 0; });
 		return stores;
 	}
 
@@ -43,7 +58,7 @@ namespace ecs {
 
 	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry) {
 		std::unordered_set<uint32_t> stock = collectLooseSources(world);
-		for (const queries::KnownStorageContainer& stored : collectFetchableStores(world, registry)) {
+		for (const queries::KnownStorageContainer& stored : collectReachableStores(world, registry)) {
 			// Only what can be carried is fetched.
 			if (registry.hasCapability(stored.item, assets::CapabilityType::Carryable)) {
 				stock.insert(stored.item);

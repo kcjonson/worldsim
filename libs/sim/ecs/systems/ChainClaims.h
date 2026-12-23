@@ -86,6 +86,18 @@ namespace ecs {
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 
+	/// Whether some of the tool `item` that `inventory` holds, in a hand, on the belt, or in the pack, is its holder's own:
+	/// more than `task` carries for a root, or has given up carrying and not yet set down.
+	[[nodiscard]] bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item);
+
+	/// The first one-hand tool of `toolType` that `inventory` holds, whoever's it is; 0 for none. For a holder with none of his
+	/// own it is one he carries as goods, which he may keep as he lets the rest go.
+	[[nodiscard]] uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType);
+
+	/// Whether its holder has a tool of his own (holdsOwnTool) that cuts `definition`, or a cut of it takes none.
+	[[nodiscard]] bool
+	holdsOwnToolToCut(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition);
+
 	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.
 	void carryAbandonedOn(Task& task);
@@ -103,8 +115,9 @@ namespace ecs {
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
 	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's count, or what the
-	/// storage container holds, less for work the minimum its own rules keep. None when the world has no such source.
+	/// storage container holds, less the minimum its own rules set when the taker keeps it (`keepsMinimum`, ecs::leavesMinimum).
+	/// None when the world has no such source.
 	[[nodiscard]] std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work);
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum);
 
 } // namespace ecs

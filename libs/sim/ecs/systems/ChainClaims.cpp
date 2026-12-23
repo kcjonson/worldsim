@@ -69,6 +69,7 @@ namespace ecs {
 			// Only work on this root may follow its goal; claims handed for another root have no goal of their own here.
 			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
+			.row = task.chain.row,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
@@ -192,6 +193,39 @@ namespace ecs {
 		});
 	}
 
+	bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item) {
+		const std::string& defName = registry.getDefName(item);
+		// A tool among his goods is in a hand or the pack, never on the belt (makeRoomToEat, handleChainInterruption).
+		if (std::ranges::any_of(inventory.belt, [&](const auto& slot) { return slot.has_value() && slot->defName == defName; })) {
+			return true;
+		}
+		uint32_t goods = cargoClaimed(task, item);
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		}
+		return availableQuantity(inventory, defName) > goods;
+	}
+
+	uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType) {
+		uint32_t held = 0;
+		forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			held = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) ? item : 0U;
+			return held == 0;
+		});
+		return held;
+	}
+
+	bool holdsOwnToolToCut(
+		const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition
+	) {
+		const std::string& toolType = toolToCut(definition);
+		return toolType.empty() || !forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			return registry.getToolType(item) != toolType || !holdsOwnTool(inventory, task, registry, item);
+		});
+	}
+
 	uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId) {
 		uint32_t cargo = 0;
 		for (const Claim& claim : task.claims) {
@@ -234,14 +268,14 @@ namespace ecs {
 	}
 
 	std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
 				return std::nullopt;
 			}
 			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
-			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
+			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
 		const EntityID pile = piles.find(world, target.item, target.position);
 		if (pile == kInvalidEntity) {

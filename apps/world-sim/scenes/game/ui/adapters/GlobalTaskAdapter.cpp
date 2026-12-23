@@ -198,7 +198,7 @@ namespace world_sim::adapters {
 			return count.has_value() && count->needed == 0 ? std::string{} : tool;
 		}
 
-		/// Whether a cut nobody has the tool for is passed over: its root's open Haul brings the same item, with more of it
+		/// Whether a cut nobody could have the tool for is passed over: its root's open Haul brings the same item, with more of it
 		/// known loose or stored, or all that is still needed on its way. Goal status alone can't say so, since a known tree
 		/// keeps a Haul from reading no source after the last stored goods are lifted. `stock` is read on first need.
 		bool haulServesInstead(
@@ -291,7 +291,7 @@ namespace world_sim::adapters {
 		/// shows its build step, not just its material children; a structure being torn down shows its
 		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
 		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool. A
-		/// craft's or a site's cut nobody has the tool for is left out while its Haul serves instead (haulServesInstead).
+		/// craft's or a site's cut nobody could have the tool for is left out while its Haul serves instead (haulServesInstead).
 		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is
 		/// never a row: a decision offers only the marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>

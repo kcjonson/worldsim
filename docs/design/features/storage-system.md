@@ -25,11 +25,17 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Rules:** An item has at most one rule in a container, and so does a category. Adding a rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category. In the storage dialog, Add Rule for an item also removes its category's rule, so the container takes only what is named; Add All puts the category's rule back beside the named ones.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and stock in containers of lower priority. The storage dialog says under each rule that names an item where the item can come from:
+**Minimums:** A minimum is the level the colony refills a container to. It keeps nothing back from work: a craft or a construction site takes what it needs from a container down to its last item. A container that falls short of a minimum is then filled up again with no order from the player, usually by someone other than the colonist who took the goods. While it is short, it ranks above every container that isn't short of its own minimum, whatever their levels: a minimum is what the player must have there, and a level says where the rest goes. Among containers that are short, the levels decide as usual. That goes for the order of the work: filling it goes ahead of ordinary stocking wherever each container stands, whether the goods are hauled in loose, pulled from another container, or cut. It also goes for what may be pulled: a container short of its minimum takes from one of any level, higher ones too. It never goes ahead of a craft, a construction site, or a need. Goods others are already bringing count as there, so a container about to reach its minimum draws nobody else, and a colonist already filling one goes on though it reaches its minimum on his way. Pulling is the one thing that leaves a container its minimum: another container takes only what stands above it, or two containers would empty each other for ever.
+
+**How much a refill brings:** a full load, past the minimum and up to the maximum, so a bench drawing two at a time doesn't cost a trip for every two. Containers don't pass goods to and fro: a pull leaves the giver its minimum, one above its own takes nothing from its equals or from higher ones, and a higher one never takes back what lies within another's minimum. In two cases the refill brings the shortage alone, since the rest belongs higher up. One is goods taken out of a container of a higher level. The other is while a container of a higher level, with room, would take the goods from where they lie. Loose goods, and goods already in a colonist's hands, go to a container that names the item or takes its category. Goods in storage go only to one that names the item, so beside a Storage Box as it starts out, which takes by category, a refill out of another container is still a full load.
+
+A bench's own container set to Low and fed from a higher store is therefore refilled by the shortage alone, a trip for every draw. Give the bench's container the higher level, and each refill is a full load.
+
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. The storage dialog says under each rule that names an item where the item can come from:
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
-- "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them carries.
+- "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them holds or could go and get.
 - "No known source [X]": short of the minimum, and nobody knows of any it can come from.
 - "No room for more": the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
 
@@ -57,6 +63,8 @@ Higher priority containers "pull" items from lower priority ones.
 3. System creates haul task: move wood from A to B
 4. Result: All wood moves to Crate B
 
+Goods leave Crate A only down to its own minimum for wood. Containers of equal priority leave each other alone, except that one short of its minimum ranks above all that aren't until it is filled ([Minimums](#container-configuration)).
+
 **With Max Amounts:**
 1. Crate A has 10 wood at Medium
 2. Crate B set to High priority, max 15 wood
@@ -64,7 +72,7 @@ Higher priority containers "pull" items from lower priority ones.
 4. Only 5 wood moves (hits max of 15)
 5. Remaining 5 stays in Crate A
 
-**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
+**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority and whatever its minimum, down to nothing. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
 ## Allowed vs Not Allowed
 
@@ -128,6 +136,6 @@ Different containers hold different item categories:
 
 **Phase 1:** Stockpile zones only. Simple "allowed/not allowed" per item type. No priority levels.
 
-**Phase 2 (implemented, PR #244):** Priority levels, max amounts, and higher-pulls-from-lower pull behavior. A storage container pulls an item from strictly-lower-priority storage (plus loose piles and harvestables), never laterally or from same/higher priority, so items flow monotonically up the ladder (cycle-free without reservations); clamped by the source's own min and the destination's max. Storage priority orders stocking within the opportunistic work tier, never preempting a need or an active work order. Includes the colony-memory "known source" affordance + unknown-source toast (no magic discovery: a colonist only fetches from a source the colony has seen).
+**Phase 2 (implemented, PR #244):** Priority levels, max amounts, and higher-pulls-from-lower pull behavior. A storage container pulls an item from strictly-lower-priority storage (plus loose piles and harvestables), so items flow up the ladder, clamped by the source's own min and the destination's max. One short of its min ranks above every one that isn't, so it pulls from any level. Nothing cycles: such a pull ends a shortage and never starts one, since the source keeps its min. Storage priority orders stocking within the opportunistic work tier, never preempting a need or an active work order. Includes the colony-memory "known source" affordance + unknown-source toast (no magic discovery: a colonist only fetches from a source the colony has seen).
 
 **Phase 3:** Multiple container types. Preservation effects.

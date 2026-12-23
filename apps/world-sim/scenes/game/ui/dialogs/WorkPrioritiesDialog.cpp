@@ -1,0 +1,641 @@
+#include "WorkPrioritiesDialog.h"
+
+#include "DialogSize.h"
+
+#include "scenes/game/ui/dialogs/work/WorkCell.h"
+#include "scenes/game/ui/dialogs/work/WorkEdgeFade.h"
+#include "scenes/game/ui/dialogs/work/WorkHeader.h"
+#include "scenes/game/ui/dialogs/work/WorkLevelStrip.h"
+#include "scenes/game/ui/dialogs/work/WorkRowLabel.h"
+#include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
+#include "scenes/shared/SalalUi.h"
+
+#include <ecs/WorkPriorities.h>
+
+#include <sitka/Context.h>
+#include <sitka/components/Checkbox.h>
+#include <sitka/components/SegmentedControl.h>
+
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace world_sim {
+
+	namespace {
+
+		using Column = WorkPrioritiesModel::Column;
+		using Row = WorkPrioritiesModel::Row;
+		using Mode = WorkPrioritiesModel::Mode;
+
+		constexpr float kLabelWidth = 190.0F;
+		constexpr float kPinnedWidth = kLabelWidth + WorkRowNumbers::kWidth; // what stays as the cells scroll sideways
+		constexpr float kEveryoneWidth = 72.0F;
+		constexpr float kColonistWidth = 64.0F;
+		constexpr float kRowHeight = 24.0F;
+		constexpr float kCellGap = 1.0F; // round each cell, so 2 px between two
+		constexpr float kHeadGap = 4.0F;
+		constexpr float kScrollbarRoom = 10.0F;
+		constexpr float kContentPad = 16.0F; // sitka::Dialog's, round its content
+		constexpr float kLeastRows = 12.0F;		  // room for as many, however few are listed as it opens
+		constexpr float kNumberHeadHeight = 16.0F; // the names' own
+		constexpr float kToolGap = 16.0F;
+		constexpr float kHeaderInset = 16.0F; // sitka::Dialog's title from the panel's edges
+		constexpr float kCloseRoom = 32.0F;	  // and its close button, with a gap
+		constexpr float kHeaderLine = 24.0F;
+		constexpr float kStatusHoverWidth = 360.0F;
+		constexpr float kHoverNameWidth = 140.0F; // the most of it a name takes
+		constexpr float kHoverLineGap = 4.0F;	   // sitka::Tooltip's own
+
+		float widthOf(const Column& column) {
+			return column.id == ecs::kEveryone ? kEveryoneWidth : kColonistWidth;
+		}
+
+		// The line over each top-level row, drawn in the labels and again in the cells so it crosses both. It fills the gap
+		// between two rows: a 1 px line falls between the screen's pixels at some interface sizes.
+		void addRowLine(sitka::Component& line, const Row& row) {
+			if (row.depth > 0) {
+				return;
+			}
+			const sitka::Theme& theme = line.getContext()->getTheme();
+			line.addChild<sitka::Rectangle>({
+				.size = {sitka::kAuto, 2.0F * kCellGap},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.top = -kCellGap, .right = 0.0F, .left = 0.0F}},
+				.style = {.backgroundColor = theme.get(tokens::color::lineEdge)},
+				.pointerEvents = sitka::PointerEvents::None,
+			});
+		}
+
+		sitka::Layout rowOf(sitka::AlignItems align = sitka::AlignItems::Stretch) {
+			return {.display = sitka::Display::Flex, .alignItems = align, .flexShrink = 0.0F};
+		}
+
+		sitka::Layout columnOf() {
+			return {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexShrink = 0.0F};
+		}
+
+		// The least scroll along one axis that shows a box from `first` to `last` with `beside` more at each end, or as much of
+		// that as `room` has.
+		float scrollToShow(float at, float room, float first, float last, float beside) {
+			const float spare = std::clamp((room - (last - first)) * 0.5F, 0.0F, beside);
+			return std::min(first - spare, std::max(at, last + spare - room));
+		}
+
+		bool isUnder(const sitka::Component& component, const sitka::Component& above) {
+			const sitka::Component* node = &component;
+			while (node != nullptr && node != &above) {
+				node = node->parent().get();
+			}
+			return node != nullptr;
+		}
+
+	} // namespace
+
+	WorkPrioritiesDialog::WorkPrioritiesDialog(const Args& args)
+		: onClose(args.onClose),
+		  onOpenColonist(args.onOpenColonist),
+		  model(args.entries) {}
+
+	WorkPrioritiesDialog::~WorkPrioritiesDialog() = default;
+
+	void WorkPrioritiesDialog::open(sitka::Component& opener, std::optional<ecs::EntityID> colonist, int player) {
+		scrollTo = colonist;
+		openedFor = colonist;
+		if (isOpen()) {
+			showColumns();
+			return;
+		}
+		model.invalidate();
+		sized = false;
+		headsAcross = 0.0F;
+		focusShown = {};
+		dialog = sitka::Dialog::open(
+			opener,
+			{
+				.id = "work_priorities",
+				.onKeyDown =
+					[this](sitka::KeyEvent& event) {
+						// A repeat is the P that opened it, held.
+						if (event.type == sitka::KeyEvent::Type::Down && event.key == sitka::Key::P && event.mods == 0 && !event.repeat) {
+							event.consume();
+							dialog.get()->close();
+						}
+					},
+				.title = "Work",
+				.panelSize = {sitka::kAuto, sitka::kAuto},
+				.onClose =
+					[this] {
+						closed();
+						if (onClose) {
+							onClose();
+						}
+					},
+			},
+			player
+		);
+		if (sitka::Dialog* shown = dialog.get()) {
+			build(*shown);
+		}
+	}
+
+	void WorkPrioritiesDialog::close() {
+		if (sitka::Dialog* shown = dialog.get()) {
+			sitka::Context&					context = *shown->getContext();
+			const sitka::Ref<sitka::Dialog> entry = dialog;
+			closed();
+			context.closeOverlay(entry);
+		}
+	}
+
+	// Everything it built lives under the dialog and reads null from here.
+	void WorkPrioritiesDialog::closed() {
+		dialog = {};
+		world = nullptr;
+	}
+
+	void WorkPrioritiesDialog::build(sitka::Dialog& shown) {
+		const sitka::Ref<sitka::Component> content = shown.content();
+		// Clear of what clips them, for a focus ring round the last of them.
+		const float ring = focusRingReach(shown.getContext()->getTheme());
+
+		const sitka::Ref<sitka::Component> top = content.addChild<sitka::Component>({.layout = rowOf(sitka::AlignItems::End)});
+		const sitka::Ref<sitka::Component> corner = top.addChild<sitka::Component>({
+			.size = {kPinnedWidth, WorkHeader::kHeight},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
+				 .padding = {0.0F, 0.0F, ring, 0.0F}, // the names' too
+				 .justifyContent = sitka::JustifyContent::SpaceBetween,
+				 .flexShrink = 0.0F},
+		});
+		sitka::Layout toolRow = rowOf(sitka::AlignItems::Center);
+		toolRow.gap = kToolGap;
+		const sitka::Ref<sitka::Component> tools = corner.addChild<sitka::Component>({.layout = toolRow});
+		tools.addChild<sitka::SegmentedControl>({
+			.id = "work_mode",
+			.options = {"Simple", "Detailed"},
+			.selected = static_cast<int>(model.mode()),
+			.controlSize = sitka::ControlSize::Sm,
+			.onChange = [this](int chosen) { model.setMode(static_cast<Mode>(chosen)); },
+		});
+		tools.addChild<sitka::Checkbox>({
+			.id = "work_show_all",
+			.label = "Show all work",
+			.checked = model.showsAll(),
+			.onChange = [this](bool checked) { model.setShowsAll(checked); },
+		});
+		sitka::Layout numberHeads = rowOf();
+		numberHeads.padding = {0.0F, 0.0F, 0.0F, kLabelWidth};
+		WorkRowNumbers::addHeads(
+			*corner.addChild<sitka::Component>({.size = {sitka::kAuto, kNumberHeadHeight}, .layout = numberHeads}).get()
+		);
+		// Beside the title: the dialog's header holds only its own.
+		idleBox = shown.panel().addChild<sitka::Component>({
+			.id = "work_idle",
+			.size = {sitka::kAuto, kHeaderLine},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .alignItems = sitka::AlignItems::Center,
+				 .position = sitka::Position::Absolute,
+				 .inset = {.top = kHeaderInset, .right = kHeaderInset + kCloseRoom}},
+			.zIndex = 1,
+			.pointerEvents = sitka::PointerEvents::Auto,
+		});
+		idleCount = idleBox.addChild<sitka::Text>(
+			{.style = world_sim::text(shown.getContext()->getTheme(), {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim})}
+		);
+		heads = top.addChild<sitka::Component>({
+			.id = "work_heads",
+			.size = {0.0F, WorkHeader::kHeight},
+			.layout = {.flexGrow = 1.0F},
+			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto,
+			// The heads are outside `down`, so the wheel over them is handed to it.
+			.onWheel = [this](sitka::PointerEvent& event) { down.get()->scrollBy({0.0F, event.wheel.y}); },
+		});
+		sitka::Layout headLine = rowOf();
+		headLine.padding = {0.0F, ring, 0.0F, 0.0F};
+		headRow = heads.addChild<sitka::Component>({.layout = headLine});
+		top.addChild<sitka::Component>({.size = {kScrollbarRoom, WorkHeader::kHeight}, .layout = {.flexShrink = 0.0F}});
+
+		down = content.addChild<sitka::Component>({
+			.id = "work_table",
+			.size = {sitka::kAuto, 0.0F},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexGrow = 1.0F},
+			.overflow = sitka::Overflow::Scroll,
+		});
+		sitka::Layout table = rowOf(sitka::AlignItems::Start);
+		table.padding = {0.0F, kScrollbarRoom, 0.0F, 0.0F};
+		const float						   ends = ring - kCellGap;
+		const sitka::Ref<sitka::Component> body =
+			down.addChild<sitka::Component>({.minSize = {sitka::kAuto, (kLeastRows * kRowHeight) + (2.0F * ends)}, .layout = table});
+		sitka::Layout labelColumn = columnOf();
+		labelColumn.padding = {ends, 0.0F};
+		sitka::Layout cellColumn = columnOf();
+		cellColumn.padding = {ends, ring, ends, 0.0F}; // as wide as the heads
+		labels = body.addChild<sitka::Component>({
+			.id = "work_labels",
+			.size = {kPinnedWidth, sitka::kAuto},
+			.layout = labelColumn,
+			.pointerEvents = sitka::PointerEvents::Auto,
+			// And the labels outside `across`.
+			.onWheel = [this](sitka::PointerEvent& event) { across.get()->scrollBy({event.wheel.x, 0.0F}); },
+		});
+		across = body.addChild<sitka::Component>({
+			.id = "work_across",
+			.layout = {.flexGrow = 1.0F},
+			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto,
+		});
+		cells = across.addChild<sitka::Component>({
+			.id = "work_cells",
+			.layout = cellColumn,
+			.focusGroup = sitka::FocusGroup{.orientation = sitka::FocusGroup::Orientation::Both},
+		});
+
+		const auto fade = [&content](const char* id, WorkEdgeFade::Side side, sitka::Inset inset) {
+			return content.addChild<WorkEdgeFade>({
+				.id = id,
+				.visible = false,
+				.size = {WorkEdgeFade::kWidth, sitka::kAuto},
+				.layout = {.position = sitka::Position::Absolute, .inset = inset},
+				.zIndex = 1,
+				.pointerEvents = sitka::PointerEvents::None,
+				.side = side,
+			});
+		};
+		moreLeft = fade(
+			"work_more_left", WorkEdgeFade::Side::Left, {.top = kContentPad, .bottom = kContentPad, .left = kContentPad + kPinnedWidth}
+		);
+		moreRight = fade(
+			"work_more_right",
+			WorkEdgeFade::Side::Right,
+			{.top = kContentPad, .right = kContentPad + kScrollbarRoom, .bottom = kContentPad}
+		);
+	}
+
+	void WorkPrioritiesDialog::update(ecs::World& newWorld) {
+		if (!isOpen()) {
+			return;
+		}
+		world = &newWorld;
+		if (model.refresh(newWorld)) {
+			showColumns();
+			showLabels();
+			showCells();
+			closeColumnMenuIfColumnsChanged();
+		}
+		if (readingShown != model.readings()) {
+			showNumbers();
+		}
+		if (!sized) {
+			sizeToContent();
+		}
+		if (scrollTo.has_value()) {
+			scrollToColonist();
+		}
+		showWhatIsFocused();
+		keepHeadsOverCells();
+		showMoreBeyond();
+		closeStripIfItsCellMoved();
+	}
+
+	void WorkPrioritiesDialog::showColumns() {
+		headRow.get()->reconcileChildren(
+			model.columns(),
+			[](const Column& column) { return std::to_string(column.id); },
+			[this](const Column& column) {
+				const bool			   everyone = column.id == ecs::kEveryone;
+				sitka::Ref<WorkHeader> made = headRow.addChild<WorkHeader>({
+					.id = everyone ? std::string("head_everyone") : "head_" + std::to_string(column.id),
+					.size = {widthOf(column), WorkHeader::kHeight},
+					.layout = {.flexShrink = 0.0F},
+					.column = column,
+					.everyone = everyone,
+					.onOpen = [this, id = column.id] { onOpenColonist(id); },
+					.onMenu = [this, id = column.id](sitka::Component& opener, cedar::Vec2 at) { openColumnMenu(opener, at, id); },
+				});
+				made.get()->show(column, column.id == openedFor);
+				return made;
+			},
+			[this](sitka::Component& head, const Column& column) { static_cast<WorkHeader&>(head).show(column, column.id == openedFor); }
+		);
+	}
+
+	void WorkPrioritiesDialog::showLabels() {
+		const float ring = focusRingReach(dialog.get()->getContext()->getTheme());
+		labels.get()->reconcileChildren(
+			model.rows(),
+			// A label is made with its chevron or without.
+			[](const Row& row) { return row.id + (row.hasRowsUnder ? "+" : ""); },
+			[this, ring](const Row& row) {
+				sitka::Ref<sitka::Component> line =
+					labels.addChild<sitka::Component>({.size = {kPinnedWidth, kRowHeight}, .layout = {.flexShrink = 0.0F}});
+				line.addChild<WorkRowLabel>({
+					.id = "label_" + row.id,
+					.position = {ring, kCellGap},
+					.size = {kLabelWidth - ring, kRowHeight - (2.0F * kCellGap)},
+					.row = row,
+					.onFold = [this, handle = row.handle] { model.toggleFold(handle); },
+				});
+				line.addChild<WorkRowNumbers>({
+						.id = "numbers_" + row.id,
+						.position = {kLabelWidth, 0.0F},
+						.size = {WorkRowNumbers::kWidth, kRowHeight},
+						.statusHover = hoverOf({.row = row.handle, .status = true}),
+						.idleHover = hoverOf({.row = row.handle}),
+					})
+					.get()
+					->show(model.numbers(row.handle));
+				addRowLine(*line.get(), row);
+				return line;
+			},
+			[](sitka::Component& line, const Row& row) {
+				static_cast<WorkRowLabel&>(*line.getContext()->find(line.getChildren().front())).setFolded(row.folded);
+			}
+		);
+	}
+
+	void WorkPrioritiesDialog::showNumbers() {
+		readingShown = model.readings();
+		const sitka::Component& lines = *labels.get();
+		for (std::size_t index = 0; index < model.rows().size(); ++index) {
+			const sitka::Component& line = *lines.getContext()->find(lines.getChildren()[index]);
+			static_cast<WorkRowNumbers&>(*line.getContext()->find(line.getChildren()[1])).show(model.numbers(model.rows()[index].handle));
+		}
+		showIdle();
+		refillHover();
+	}
+
+	void WorkPrioritiesDialog::showIdle() {
+		const uint32_t idle = model.idle();
+		idleCount.get()->setText(std::to_string(idle) + " idle");
+		idleBox.get()->setTooltip(idle > 0 ? hoverOf({}) : sitka::Component::TooltipOpener{});
+	}
+
+	sitka::Component::TooltipOpener WorkPrioritiesDialog::hoverOf(HoverOf what) {
+		return [this, what](sitka::Component& owner, cedar::Vec2 at) -> sitka::Ref<sitka::Component> {
+			if (what.status) {
+				// What keeps each colonist from the row is asked of the world now, so its title is too.
+				model.readNumbers(*world);
+			}
+			HoverText text = hoverText(what);
+			if (text == HoverText{}) {
+				return {}; // the row moves again, and shows it from the next update
+			}
+			hover = sitka::Tooltip::open(owner, at, {.maxWidth = kStatusHoverWidth}, [&](sitka::Tooltip& tip) { fillHover(tip, text); });
+			hoverIsOf = what;
+			hoverSays = std::move(text);
+			return hover;
+		};
+	}
+
+	WorkPrioritiesDialog::HoverText WorkPrioritiesDialog::hoverText(HoverOf what) const {
+		HoverText text;
+		if (!what.status) {
+			for (std::string& name : model.idleNames(what.row)) {
+				text.lines.push_back({.name = std::move(name)});
+			}
+		} else if (const WorkPrioritiesModel::Numbers& numbers = model.numbers(*what.row); numbers.held) {
+			text = {.title = numbers.status, .lines = model.heldUp(*world, *what.row)};
+		}
+		return text;
+	}
+
+	void WorkPrioritiesDialog::fillHover(sitka::Tooltip& tip, const HoverText& text) {
+		const sitka::Theme& theme = tip.getContext()->getTheme();
+		const auto			styled = [&theme](sitka::ColorToken color) {
+			 return world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = color});
+		};
+		if (!text.title.empty()) {
+			tip.addChild<sitka::Text>({.style = styled(tokens::color::textBright), .text = text.title, .wrap = true});
+		}
+		sitka::Ref<sitka::Component> list;
+		for (const WorkPrioritiesModel::HeldUp& each : text.lines) {
+			if (each.reason.empty()) {
+				tip.addChild<sitka::Text>({.style = styled(tokens::color::text), .text = each.name, .wrap = true});
+				continue;
+			}
+			if (list.get() == nullptr) {
+				list = tip.addChild<sitka::Component>({
+					.layout =
+						{.display = sitka::Display::Grid, .gap = kHoverLineGap, .gridTemplateColumns = {sitka::kAuto, sitka::fr(1.0F)}},
+				});
+			}
+			list.addChild<sitka::Text>({
+				.maxSize = {kHoverNameWidth, sitka::kAuto},
+				.margin = {0.0F, kToolGap - kHoverLineGap, 0.0F, 0.0F},
+				.style = styled(tokens::color::textDim),
+				.text = each.name,
+				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
+			});
+			list.addChild<sitka::Text>({.style = styled(tokens::color::text), .text = each.reason, .wrap = true});
+		}
+	}
+
+	void WorkPrioritiesDialog::refillHover() {
+		sitka::Tooltip* tip = hover.get();
+		if (tip == nullptr) {
+			return;
+		}
+		HoverText now = hoverText(hoverIsOf);
+		if (now == hoverSays) {
+			return;
+		}
+		sitka::Context& context = *tip->getContext();
+		if (now == HoverText{}) {
+			context.closeOverlay(hover);
+			return;
+		}
+		for (const std::vector<sitka::ComponentId> before = tip->getChildren(); const sitka::ComponentId id : before) {
+			tip->removeChild(context.find(id)->self());
+		}
+		fillHover(*tip, now);
+		hoverSays = std::move(now);
+	}
+
+	void WorkPrioritiesDialog::showCells() {
+		// Everyone's cells are the first across, where they are clipped.
+		const float		   ring = focusRingReach(dialog.get()->getContext()->getTheme());
+		const sitka::Edges everyonesMargin{kCellGap, kCellGap, kCellGap, ring};
+		const auto		   fill = [this, ring, everyonesMargin](sitka::Component& line, const Row& row) {
+			sitka::Component& columns = *line.getContext()->find(line.getChildren().front());
+			columns.reconcileChildren(
+				model.columns(),
+				[](const Column& column) { return std::to_string(column.id); },
+				[&](const Column& column) {
+					const std::string columnId = column.id == ecs::kEveryone ? "everyone" : std::to_string(column.id);
+					sitka::Ref<WorkCell> made = columns.addChild<WorkCell>({
+						.id = "cell_" + row.id + "_" + columnId,
+						.size = {widthOf(column) - (column.id == ecs::kEveryone ? kCellGap + ring : 2.0F * kCellGap), kRowHeight - (2.0F * kCellGap)},
+						.margin = column.id == ecs::kEveryone ? everyonesMargin : sitka::Edges(kCellGap),
+						.layout = {.flexShrink = 0.0F},
+						.onPress =
+							[this, id = column.id, handle = row.handle](WorkCell& cell, int player) { pressCell(cell, id, handle, player); },
+						.onLevel = [this, id = column.id, handle = row.handle](std::optional<int> level) {
+							model.setLevel(*world, id, handle, level);
+						},
+					});
+					made.get()->show(model.cell(*world, column.id, row.handle), model.mode());
+					return made;
+				},
+				[&](sitka::Component& each, const Column& column) {
+					static_cast<WorkCell&>(each).show(model.cell(*world, column.id, row.handle), model.mode());
+				}
+			);
+		};
+		cells.get()->reconcileChildren(
+			model.rows(),
+			[](const Row& row) { return row.id; },
+			[&](const Row& row) {
+				sitka::Ref<sitka::Component> line =
+					cells.addChild<sitka::Component>({.size = {sitka::kAuto, kRowHeight}, .layout = rowOf()});
+				line.addChild<sitka::Component>({.id = "row_" + row.id, .layout = rowOf()});
+				addRowLine(*line.get(), row);
+				fill(*line.get(), row);
+				return line;
+			},
+			fill
+		);
+	}
+
+	// Measured in the mode it opens in: a cell is the same size in both.
+	void WorkPrioritiesDialog::sizeToContent() {
+		DialogSize size(*dialog.get());
+		size.measure({down.get()});
+		size.hold();
+		dialog.get()->getContext()->layout(); // scrollToColonist reads the size `across` has now
+		sized = true;
+	}
+
+	// The least that brings his column into view, with the one beside it.
+	void WorkPrioritiesDialog::scrollToColonist() {
+		const ecs::EntityID colonist = *std::exchange(scrollTo, std::nullopt);
+		float				left = 0.0F;
+		for (const Column& column : model.columns()) {
+			const float right = left + widthOf(column);
+			if (column.id == colonist) {
+				sitka::Component& scroller = *across.get();
+				scroller.scrollTo({scrollToShow(scroller.getScroll().x, scroller.getSize().x, left, right, kEveryoneWidth), 0.0F});
+				return;
+			}
+			left = right;
+		}
+	}
+
+	// The focus moving to a head, a label or a cell brings its box just into view, its ring cut off and a fade over it. What
+	// is beside it comes too, so it is clear of both, and the first across or down has nothing hidden before it.
+	void WorkPrioritiesDialog::showWhatIsFocused() {
+		const sitka::Ref<sitka::Component> now = dialog.get()->getContext()->focused();
+		if (std::exchange(focusShown, now) == now || now.get() == nullptr || !now.get()->isFocusVisible()) {
+			return;
+		}
+		const sitka::Component* shown = now.get();
+		if (isUnder(*shown, *headRow.get())) {
+			while (shown->parent() != headRow) { // his whole head, for his portrait and his arrow alike
+				shown = shown->parent().get();
+			}
+		}
+		const cedar::Rect box = shown->screenBounds();
+		const float		  ring = focusRingReach(shown->getContext()->getTheme()); // no less than the gap from it to what is beside it
+		for (const sitka::Ref<sitka::Component>& each : {heads, across, down}) {
+			sitka::Component& scroller = *each.get();
+			if (!isUnder(*shown, scroller)) {
+				continue;
+			}
+			const cedar::Vec2 at = scroller.getScroll();
+			const cedar::Vec2 first = scroller.screenToLocal({box.x, box.y}) + at;
+			const cedar::Vec2 last = scroller.screenToLocal({box.right(), box.bottom()}) + at;
+			const cedar::Vec2 room = scroller.getSize();
+			scroller.scrollTo({
+				scrollToShow(at.x, room.x, first.x, last.x, kEveryoneWidth + ring),
+				scrollToShow(at.y, room.y, first.y, last.y, kRowHeight + ring),
+			});
+		}
+	}
+
+	// The heads and the cells scroll sideways as one, whichever of them the wheel or the focus moved.
+	void WorkPrioritiesDialog::keepHeadsOverCells() {
+		sitka::Component& head = *heads.get();
+		sitka::Component& body = *across.get();
+		if (head.getScroll().x != headsAcross) {
+			body.scrollTo({head.getScroll().x, body.getScroll().y});
+		}
+		headsAcross = body.getScroll().x;
+		head.scrollTo({headsAcross, 0.0F});
+	}
+
+	void WorkPrioritiesDialog::showMoreBeyond() {
+		constexpr float kSome = 0.5F;
+		const float		at = across.get()->getScroll().x;
+		moreLeft.get()->setVisible(at > kSome);
+		moreRight.get()->setVisible(at < across.get()->getScrollMax().x - kSome);
+	}
+
+	void WorkPrioritiesDialog::pressCell(WorkCell& cell, ecs::EntityID column, WorkPrioritiesModel::RowHandle row, int player) {
+		if (model.mode() == Mode::Simple) {
+			model.toggle(*world, column, row);
+			return;
+		}
+		using Mark = WorkPrioritiesModel::Mark;
+		const WorkPrioritiesModel::Cell& shown = cell.getShown();
+		stripCell = cell.self();
+		stripCellAt = cell.localToScreen({0.0F, 0.0F});
+		strip = WorkLevelStrip::open(
+			*dialog.get(),
+			cell,
+			{.id = "work_levels",
+			 .current = shown.mark == Mark::Level ? std::optional(shown.level) : std::nullopt,
+			 .off = shown.mark == Mark::Off,
+			 .onLevel =
+				 [this, column, row](std::optional<int> level) {
+					 closeStrip();
+					 model.setLevel(*world, column, row, level);
+				 }},
+			[this] { closeStrip(); },
+			player
+		);
+		cell.setPicking(true);
+	}
+
+	void WorkPrioritiesDialog::closeStrip() {
+		if (sitka::Component* cell = stripCell.get()) {
+			static_cast<WorkCell*>(cell)->setPicking(false);
+		}
+		stripCell = {};
+		if (sitka::Dialog* shown = dialog.get(); shown != nullptr && strip.get() != nullptr) {
+			shown->getContext()->closeOverlay(std::exchange(strip, {}));
+		}
+	}
+
+	void WorkPrioritiesDialog::closeStripIfItsCellMoved() {
+		if (strip.get() == nullptr) {
+			return;
+		}
+		const sitka::Component* cell = stripCell.get();
+		if (cell == nullptr || cell->localToScreen({0.0F, 0.0F}) != stripCellAt) {
+			closeStrip();
+		}
+	}
+
+	void WorkPrioritiesDialog::openColumnMenu(sitka::Component& opener, cedar::Vec2 at, ecs::EntityID from) {
+		std::vector<sitka::MenuItem> items;
+		for (const Column& target : model.copyTargets(from)) {
+			items.push_back({
+				.label = "Copy to " + target.name,
+				.onSelect = [this, from, to = target.id] { model.copy(*world, from, to); },
+			});
+		}
+		columnMenu = sitka::ContextMenu::open(opener, at, {.id = "work_column_menu", .items = std::move(items)});
+		columnMenuFor = model.columns();
+	}
+
+	void WorkPrioritiesDialog::closeColumnMenuIfColumnsChanged() {
+		if (sitka::ContextMenu* menu = columnMenu.get(); menu != nullptr && columnMenuFor != model.columns()) {
+			menu->getContext()->closeOverlay(columnMenu);
+		}
+	}
+
+} // namespace world_sim

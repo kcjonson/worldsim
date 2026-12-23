@@ -11,9 +11,13 @@ add_library(assets
     assets/AssetRegistry.cpp
     assets/AssetMarks.cpp
     assets/AssetRenderer.cpp
+    assets/SourceAssets.cpp
     assets/SvgPathNodes.cpp
     assets/MotionEval.cpp
     assets/AssetValidator.cpp
+    assets/CheckedSvg.cpp
+    assets/NamedFiles.cpp
+    assets/SimpleSvg.cpp
     assets/GroundSvg.cpp
     assets/LodSvg.cpp
     assets/PartsAsset.cpp
@@ -69,6 +73,7 @@ add_library(assets
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp
+    assets/WorkRows.cpp
     assets/lua/CoverScript.cpp
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp
@@ -96,8 +101,8 @@ target_compile_features(assets PUBLIC cxx_std_20)
 # Find pugixml
 find_package(pugixml CONFIG REQUIRED)
 
-# NanoSVG's header, which cedar's loadSVG parses with: LodSvg.cpp compiles its own copy, with internal linkage, to check
-# a parts drawing as NanoSVG reads it. Header only: linking the package's library defines NanoSVG twice.
+# NanoSVG's header, which cedar's loadSVG parses with: CheckedSvg.cpp compiles its own copy, with internal linkage, to check
+# a drawing as NanoSVG reads it. Header only: linking the package's library defines NanoSVG twice.
 find_package(NanoSVG CONFIG REQUIRED)
 
 # Find Lua and sol2

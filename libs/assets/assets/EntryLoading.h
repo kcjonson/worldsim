@@ -136,6 +136,25 @@ namespace assets::entry_loading {
 		std::vector<std::string> ownBehaviors;
 	};
 
+	/// A `<match>` as its file writes it: a work match, its work entries and cut by name, or a need match.
+	struct WrittenMatch {
+		std::vector<std::string>				  work;
+		WorkRowMatch							  match;
+		std::optional<EntryReference<MarkEntry>>  cut;
+		std::optional<EntryReference<ChainEntry>> chain;
+		std::optional<NeedId>					  need;
+	};
+
+	/// A `<row>` as its file writes it. `parent` is the row it is written inside, or the one its `parent` attribute names.
+	struct WrittenRow {
+		std::string				  id;
+		std::string				  file;
+		std::string				  label;
+		std::string				  parent;
+		bool					  nested = false;
+		std::vector<WrittenMatch> matches;
+	};
+
 	/// The entries one file holds, appended to the library only when the file has no problem.
 	struct FileEntries {
 		std::vector<BehaviorEntry>				behaviors;
@@ -143,7 +162,7 @@ namespace assets::entry_loading {
 		std::vector<ChainEntry>					chains;
 		std::vector<QueryEntry>					queries;
 		std::vector<ActionEntry>				actions;
-		std::vector<CategoryEntry>				categories;
+		std::vector<WrittenRow>					rows;
 		std::vector<WorkEntry>					work;
 		std::vector<OrderEntry>					orders;
 		std::vector<MarkEntry>					marks;
@@ -346,7 +365,9 @@ namespace assets::entry_loading {
 		std::optional<EffectRow>	   effect(pugi::xml_node node, const std::string& label);
 		std::optional<ActionEntry>	   actionGroup(pugi::xml_node node);
 		std::optional<LowMoodEntry>	   lowMood(pugi::xml_node node, const std::string& behaviorLabel);
-		std::optional<CategoryEntry>   category(pugi::xml_node node);
+		/// A `<row>` and every row nested in it, into `entries.rows`.
+		void						   workRow(pugi::xml_node node, const std::string& parent, bool nested);
+		WrittenMatch				   workRowMatch(pugi::xml_node node, const std::string& label);
 		std::optional<WorkEntry>	   workEntry(pugi::xml_node node);
 		std::optional<OrderEntry>	   order(pugi::xml_node node);
 		std::optional<MarkEntry>	   mark(pugi::xml_node node);
@@ -397,6 +418,12 @@ namespace assets::entry_loading {
 		/// digits, and underscores.
 		bool idPathIsClean(const std::string& source, std::string_view path);
 
+		/// Put the written rows in display order as the library's: each row, the rows nested in it, then the rows that name
+		/// it their `parent`, siblings as their files give them. Fills `rowMatches`.
+		void layOutWorkRows();
+		/// Give each work entry the matches that name it, and the library its need matches, narrowest first. Two that ask the
+		/// same of a task are an error.
+		void resolveRowMatches();
 		void registerIds();
 		void resolve();
 		void resolveCreatures();
@@ -407,6 +434,10 @@ namespace assets::entry_loading {
 		/// An order's chain walks first to the target the player gave: a first `go` (through `run` and `have` steps) that
 		/// asks a query is a load error.
 		void checkOrderChains();
+		/// A `have tool="source"` begins the chain a work entry cuts its source with, since the tool is chosen with the source;
+		/// its fetch is one walk to a query of nothing but tools and one take of a claimed quantity, by an action that takes from
+		/// all the query draws; and nothing else asks such a query or runs such a fetch, since nothing else says which tool.
+		void checkToolFetches();
 		/// A low-mood behavior's target is a weighted draw, so its `<target>` query picks `weighted`; and an effect chain that
 		/// walks to or acts on `target` (in its steps, a chain it runs, or a `have`'s fetch) needs a `<target>` to give it one.
 		void checkLowMood();
@@ -443,6 +474,9 @@ namespace assets::entry_loading {
 		std::vector<CreatureRows> creatureRows;
 		/// Which file tuned each fact, for the duplicate's message.
 		std::array<std::string, kFacts.size()> factSources;
+		/// The rows as their files give them, and each match beside its row once they are laid out.
+		std::vector<WrittenRow>										 writtenRows;
+		std::vector<std::pair<EntryHandle<WorkRow>, WrittenMatch>> rowMatches;
 		/// The need ids some behavior or creature has, and the sim's tracked needs; an effect may name only these.
 		std::set<uint16_t> definedNeeds;
 	};

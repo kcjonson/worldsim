@@ -36,6 +36,12 @@ namespace assets {
 	/// The ellipsoid's outline on the screen, `count` points, in view metres.
 	[[nodiscard]] std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewProjection& view);
 
+	/// The outline of what stands out of `volume` of a lump of `radii` on its axes at `direction`, cut flat where the two
+	/// surfaces meet, about `count` points or up to half as many again: over `volume` or under it, it is the same past
+	/// its outline.
+	[[nodiscard]] std::vector<glm::vec2>
+	outlineOutside(const Ellipsoid& volume, glm::vec3 direction, glm::vec3 radii, int count, const ViewProjection& view);
+
 	/// A direction on a head: bearing from its front toward its left, and elevation above its equator, in degrees.
 	[[nodiscard]] glm::vec3 headDirection(float bearingDegrees, float elevationDegrees);
 
@@ -58,9 +64,9 @@ namespace assets {
 		glm::vec3	 direction{0.0F}; ///< where on the head, times its reach
 		glm::vec3	 radii{0.0F};
 		cedar::Color color;
-		float		 showFrom = 0.0F; ///< it fades in front of the head from this much of facing the viewer, over 0.2
 		bool		 rimmed = true;
 		bool		 flat = false; ///< one tone
+		bool		 rooted = false; ///< only what stands out of the head is drawn, whole at every turn; any other fades in front
 		bool		 behind = false; ///< drawn behind the head at every turn: a beard's mass under the chin
 		bool		 hair = false; ///< a mass of hair: those drawn together show no rim between them
 		bool		 blend = false; ///< in front of the head it has its rim only where it is outside the head's outline

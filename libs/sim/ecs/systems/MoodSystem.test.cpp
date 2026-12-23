@@ -70,7 +70,7 @@ namespace ecs::test {
 <Mood>
   <Easing pointsPerGameHour="5"/>
   <NeedPenalty comfortable="70" warning="30" penaltyAtWarning="0.3"/>
-  <Bands quietGameHours="6">
+  <Bands quietGameHours="6" edgeHold="2">
     <Band name="Content" from="55"/>
     <Band name="Low" from="30"/>
     <Band name="Very low" from="12"/>
@@ -90,7 +90,7 @@ namespace ecs::test {
 <Mood>
   <Easing pointsPerGameHour="10"/>
   <NeedPenalty comfortable="80" warning="40" penaltyAtWarning="0.5"/>
-  <Bands quietGameHours="6">
+  <Bands quietGameHours="6" edgeHold="2">
     <Band name="Bottom" from="0"/>
     <Band name="High" from="80"/>
     <Band name="Middling" from="40"/>
@@ -165,6 +165,8 @@ namespace ecs::test {
 		}
 
 		[[nodiscard]] const Mood& moodOf(EntityID who) const { return *world.getComponent<Mood>(who); }
+		[[nodiscard]] const std::string& bandAt(float mood) const { return config.bands()[config.bandIndexFor(mood)].name; }
+		[[nodiscard]] const std::string& bandOf(EntityID who) const { return config.bands()[moodOf(who).band].name; }
 
 		[[nodiscard]] static std::vector<std::string> validationMessages() {
 			std::vector<std::string> messages;
@@ -425,16 +427,46 @@ namespace ecs::test {
 	}
 
 	TEST_F(MoodSystemTest, BandBoundaries) {
-		EXPECT_EQ(config.bandFor(100.0F).name, "Content");
-		EXPECT_EQ(config.bandFor(55.0F).name, "Content");
-		EXPECT_EQ(config.bandFor(54.0F).name, "Low");
-		EXPECT_EQ(config.bandFor(54.9F).name, "Low");
-		EXPECT_EQ(config.bandFor(30.0F).name, "Low");
-		EXPECT_EQ(config.bandFor(29.0F).name, "Very low");
-		EXPECT_EQ(config.bandFor(12.0F).name, "Very low");
-		EXPECT_EQ(config.bandFor(11.9F).name, "Collapsing");
-		EXPECT_EQ(config.bandFor(11.0F).name, "Collapsing");
-		EXPECT_EQ(config.bandFor(0.0F).name, "Collapsing");
+		EXPECT_EQ(bandAt(100.0F), "Content");
+		EXPECT_EQ(bandAt(55.0F), "Content");
+		EXPECT_EQ(bandAt(54.0F), "Low");
+		EXPECT_EQ(bandAt(54.9F), "Low");
+		EXPECT_EQ(bandAt(30.0F), "Low");
+		EXPECT_EQ(bandAt(29.0F), "Very low");
+		EXPECT_EQ(bandAt(12.0F), "Very low");
+		EXPECT_EQ(bandAt(11.9F), "Collapsing");
+		EXPECT_EQ(bandAt(11.0F), "Collapsing");
+		EXPECT_EQ(bandAt(0.0F), "Collapsing");
+	}
+
+	// A band is held until mood is edgeHold past its edge, either way: Content from 55, Low from 30, Very low from 12.
+	TEST_F(MoodSystemTest, ABandIsHeldAtItsEdge) {
+		for (const float mood : {55.5F, 54.5F, 56.9F, 53.1F}) {
+			EXPECT_EQ(config.heldBandIndex(mood, 0), 0U) << mood;
+			EXPECT_EQ(config.heldBandIndex(mood, 1), 1U) << mood;
+		}
+		EXPECT_EQ(config.heldBandIndex(52.9F, 0), 1U);
+		EXPECT_EQ(config.heldBandIndex(57.1F, 1), 0U);
+		// Past a whole band he is at once in the one mood is in.
+		EXPECT_EQ(config.heldBandIndex(20.0F, 0), 2U);
+		EXPECT_EQ(config.heldBandIndex(5.0F, 0), 3U);
+		EXPECT_EQ(config.heldBandIndex(90.0F, 3), 0U);
+		// At the ends of the scale the hold runs off it and the band there is kept.
+		EXPECT_EQ(config.heldBandIndex(99.5F, 0), 0U);
+		EXPECT_EQ(config.heldBandIndex(0.5F, 3), 3U);
+
+		// The band the sim keeps is the held one; one who arrives is in the band his number is in.
+		world.update(0.0F);
+		Mood& mood = *world.getComponent<Mood>(colonist);
+		for (const auto& [value, band] : {std::pair{54.0F, "Content"}, {52.0F, "Low"}, {56.0F, "Low"}, {58.0F, "Content"}}) {
+			mood.value = value;
+			world.update(0.0F);
+			EXPECT_EQ(bandOf(colonist), band) << value;
+		}
+		const EntityID arriving = spawnColonist();
+		setNeed(arriving, "hunger", 0.0F);
+		world.update(0.0F);
+		EXPECT_EQ(bandOf(arriving), "Low");
 	}
 
 	// A colony member whose mood drops into a band that toasts is told of once a drop: staying in it or rising tells nothing,
@@ -459,14 +491,14 @@ namespace ecs::test {
 		const ThoughtHandle reeks = give("reeks_30");
 		thoughts->create({.colonist = stranger, .eventType = thoughtTypes.type("reeks_30")});
 		advanceGameHours(20.0F);
-		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Very low");
+		EXPECT_EQ(bandOf(colonist), "Very low");
 		EXPECT_EQ(told, once);
 		advanceGameHours(5.0F);
 		EXPECT_EQ(told, once) << "staying in it tells nothing";
 
 		thoughts->end(reeks);
 		advanceGameHours(10.0F);
-		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Low");
+		EXPECT_EQ(bandOf(colonist), "Low");
 		EXPECT_EQ(told, once) << "rising tells nothing";
 		give("reeks_30");
 		advanceGameHours(10.0F);
@@ -474,7 +506,7 @@ namespace ecs::test {
 
 		give("reeks_12");
 		advanceGameHours(5.0F);
-		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Collapsing");
+		EXPECT_EQ(bandOf(colonist), "Collapsing");
 		EXPECT_EQ(told.size(), 2U) << "a band with no toast tells nothing";
 	}
 
@@ -501,22 +533,22 @@ namespace ecs::test {
 		ASSERT_EQ(told, std::vector<std::string>{"Very low"});
 		thoughts->end(reeks);
 		advanceGameHours(3.0F);
-		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Low") << "he rose back over the edge";
+		ASSERT_EQ(bandOf(colonist), "Low") << "he rose back over the edge";
 		reeks = give("reeks_30");
 		advanceGameHours(2.0F);
-		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Very low");
+		ASSERT_EQ(bandOf(colonist), "Very low");
 		EXPECT_EQ(told, std::vector<std::string>{"Very low"}) << "back in the band he was told of, within the quiet hours";
 
 		const ThoughtHandle twelve = give("reeks_12");
-		advanceGameHours(3.0F);
-		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Collapsing");
+		advanceGameHours(4.0F);
+		ASSERT_EQ(bandOf(colonist), "Collapsing");
 		EXPECT_EQ(told, (std::vector<std::string>{"Very low", "Collapsing"})) << "a worse band is news at once, within the quiet hours";
 
 		// Up to Low and down again, the quiet hours long past.
 		thoughts->end(twelve);
 		thoughts->end(reeks);
 		advanceGameHours(10.0F);
-		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Low");
+		ASSERT_EQ(bandOf(colonist), "Low");
 		advanceGameHours(5.0F);
 		give("reeks_30");
 		advanceGameHours(10.0F);
@@ -555,11 +587,19 @@ namespace ecs::test {
 		EXPECT_NE(config.problems().front().find("unknown attribute 'toats'"), std::string::npos) << config.problems().front();
 
 		xml = kTestConfig;
-		const std::string bands = R"(<Bands quietGameHours="6">)";
-		xml.replace(xml.find(bands), bands.size(), "<Bands>");
+		const std::string bands = R"(<Bands quietGameHours="6" edgeHold="2">)";
+		xml.replace(xml.find(bands), bands.size(), R"(<Bands edgeHold="2">)");
 		EXPECT_FALSE(loadConfig(xml)) << "the quiet hours are required";
 		ASSERT_EQ(config.problems().size(), 1U) << ::testing::PrintToString(config.problems());
 		EXPECT_NE(config.problems().front().find("quietGameHours"), std::string::npos) << config.problems().front();
+
+		for (const char* wrong : {R"(<Bands quietGameHours="6">)", R"(<Bands quietGameHours="6" edgeHold="-1">)"}) {
+			xml = kTestConfig;
+			xml.replace(xml.find(bands), bands.size(), wrong);
+			EXPECT_FALSE(loadConfig(xml)) << wrong;
+			ASSERT_EQ(config.problems().size(), 1U) << ::testing::PrintToString(config.problems());
+			EXPECT_NE(config.problems().front().find("edgeHold"), std::string::npos) << config.problems().front();
+		}
 	}
 
 	TEST_F(MoodSystemTest, ConfigValuesAreReadNotConstants) {
@@ -568,10 +608,10 @@ namespace ecs::test {
 		ASSERT_TRUE(assets::ConfigValidator::validateMood(config));
 		setCosts(colonist, costsOf({{"hunger", 25.0F}, {"energy", 75.0F}}));
 
-		EXPECT_EQ(config.bandFor(80.0F).name, "High");
-		EXPECT_EQ(config.bandFor(79.0F).name, "Middling");
-		EXPECT_EQ(config.bandFor(40.0F).name, "Middling");
-		EXPECT_EQ(config.bandFor(39.0F).name, "Bottom");
+		EXPECT_EQ(bandAt(80.0F), "High");
+		EXPECT_EQ(bandAt(79.0F), "Middling");
+		EXPECT_EQ(bandAt(40.0F), "Middling");
+		EXPECT_EQ(bandAt(39.0F), "Bottom");
 
 		setNeed(colonist, "energy", 60.0F);
 		give("reeks_30");
@@ -589,7 +629,7 @@ namespace ecs::test {
 <Mood>
   <Easing pointsPerGameHour="5"/>
   <NeedPenalty comfortable="30" warning="70" penaltyAtWarning="0.3"/>
-  <Bands quietGameHours="6"><Band name="Content" from="55"/></Bands>
+  <Bands quietGameHours="6" edgeHold="2"><Band name="Content" from="55"/></Bands>
   <Episodes>
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
     <Start withinGameHours="1"/>

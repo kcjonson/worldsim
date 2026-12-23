@@ -136,9 +136,79 @@ TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsIts
 	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, nullptr, 0.0F)));
 }
 
+// Section 5.6: an ear is whole or not there, and is past the head's outline, under both rims, where it changes sides.
+TEST_F(FigureHeadTest, AnEarIsNeverSeeThroughAndComesRoundUnderTheRims) {
+	constexpr float	 kDegrees = std::numbers::pi_v<float> / 180.0F;
+	const FigureBody body = person("Bald", Beard::None);
+	const auto		 clearOf = [](cedar::Color color, cedar::Color other) {
+		  return color.a > 0.0F && color.a < 1.0F && color.r == other.r && color.g == other.g && color.b == other.b;
+	};
+	// The ways a head is tilted: level, by each posture, and lying.
+	std::vector<std::pair<const char*, const PostureDef*>> tilts{{"walk", nullptr}, {"sleep", nullptr}, {"stand", nullptr}};
+	for (const PostureDef& posture : human->figure->postures) {
+		tilts.emplace_back("stand", &posture);
+	}
+	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
+		for (const auto& [clip, posture] : tilts) {
+			std::string clear;
+			for (int turn = 0; turn < 360; turn += 24) {
+				const FigureMesh built = buildFigureMesh({
+					.figure = *human->figure,
+					.body = body,
+					.outfit = {},
+					.clip = *human->figure->clip(clip),
+					.phase = static_cast<float>(turn / 24 % 8) / 8.0F,
+					.turnRadians = static_cast<float>(turn) * kDegrees,
+					.posture = posture,
+					.level = detailLevelFor(human->figure->detailLevels, 24.0F),
+					.viewpoint = viewpoint,
+					.view = human->view,
+				});
+				ASSERT_TRUE(built.error.empty()) << built.error;
+				if (std::ranges::any_of(built.mesh.colors, [&](cedar::Color color) {
+						return clearOf(color, body.parameters.skin) || clearOf(color, human->view.outlineColor);
+					})) {
+					clear += " " + std::to_string(turn);
+				}
+			}
+			EXPECT_EQ(clear, "") << clip << ", " << (posture != nullptr ? posture->name : "no posture");
+		}
+
+		const ViewProjection projection = viewProjection(viewpoint, human->view);
+		const FigureHead	 described = head(body, 96.0F, nullptr, projection.steepCheats);
+		int					 changes = 0;
+		for (const HeadLump& ear : described.lumps) {
+			if (!ear.rooted) {
+				continue;
+			}
+			bool before = false;
+			for (int tenth = 0; tenth <= 3600; ++tenth) {
+				const float		turn = (45.0F + static_cast<float>(tenth) / 10.0F) * kDegrees;
+				const glm::vec3 left{std::cos(turn), std::sin(turn), 0.0F};
+				const glm::vec3 front{-std::sin(turn), std::cos(turn), 0.0F};
+				const Ellipsoid volume{.radii = described.radii, .axes = {left, front, glm::vec3{0.0F, 0.0F, 1.0F}}};
+				const bool toward = glm::dot(ear.direction, seenNormal(volume, projection)) >= 0.0F;
+				if (tenth > 0 && toward != before) {
+					++changes;
+					const std::vector<glm::vec2> edge = outlineOf(volume, 360, projection);
+					for (const glm::vec2 point : outlineOutside(volume, ear.direction, ear.radii, 30, projection)) {
+						const auto distance = [&](glm::vec2 other) { return glm::distance(point, other); };
+						const auto nearest = std::ranges::min_element(edge, {}, distance);
+						const float within = glm::length(point) >= glm::length(*nearest) ? 0.0F : distance(*nearest);
+						EXPECT_LT(within, 0.5F * human->view.outlineHalfWidthMeters())
+							<< "at " << 45 + tenth / 10 << ", " << within << " m within the head";
+					}
+				}
+				before = toward;
+			}
+		}
+		EXPECT_EQ(changes, 4) << "each ear goes behind the head and comes back";
+	}
+}
+
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {
 	const std::vector<FigureWorn>	guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F);
+	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F, *human->figure->clip("stand"));
 	ASSERT_TRUE(worn.has_value());
 	const HeadHelmet& helmet = *worn;
 	// The crest stands on the crown, all of it above the helmet's edge; the long style's mass hangs below the edge.
@@ -327,7 +397,8 @@ TEST_F(FigureHeadTest, ACoverReachesTheSeenEdgeOfTheHead) {
 
 // Section 5.8: a fall has explicit rules against the trunk, the arms, and a pack, and none of them may chase another
 // round: every style with a fall, in every outfit on the ends of the body, standing, walking, at a surface, asleep, and
-// seated, and in every posture standing and at a surface.
+// seated, in every posture standing and at a surface, and in each mood's walk. A mood's walk moves its phase with the
+// turn, so every eighth of the cycle is met at six turns.
 TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 	struct Posed {
 		const char*		  clip;
@@ -338,6 +409,9 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 	for (const PostureDef& posture : human->figure->postures) {
 		poses.push_back({"stand", 1, &posture});
 		poses.push_back({"workAtSurface", 1, &posture});
+		if (!posture.walk.empty()) {
+			poses.push_back({posture.walk.c_str(), 2, &posture});
+		}
 	}
 	const uint8_t level = detailLevelFor(human->figure->detailLevels, 24.0F);
 	for (const HairStyleDef& style : human->figure->hair.styles) {
@@ -360,7 +434,7 @@ TEST_F(FigureHeadTest, AFallMakesNoOrderLoopInAnyOutfitAtAnyTurn) {
 								.body = body,
 								.outfit = worn,
 								.clip = *human->figure->clip(posed.clip),
-								.phase = static_cast<float>(frame) / static_cast<float>(posed.frames),
+								.phase = static_cast<float>((frame * 8 / posed.frames + (posed.frames > 1 ? turn : 0)) % 8) / 8.0F,
 								.turnRadians = static_cast<float>(turn) * 15.0F * std::numbers::pi_v<float> / 180.0F,
 								.pins = {.restTop = 0.34F, .handSurface = 0.85F},
 								.posture = posed.posture,
@@ -417,10 +491,16 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 				parameters.hairStyle = style->name;
 				const FigureBody body = resolveBody(*human->figure, parameters);
 				for (const ClipDef& clip : human->figure->clips) {
-					const int frames = clip.name == "walk" ? 4 : 1;
+					const bool moodWalk = std::ranges::any_of(human->figure->postures, [&](const PostureDef& mood) { return mood.walk == clip.name; });
+					const int  frames = clip.name == "walk" ? 4 : moodWalk ? 2 : 1;
 					for (const PostureDef* posture : postures) {
 						// A posture is not laid over a lying clip.
 						if (posture != nullptr && (clip.lying || girth != muscle || std::ranges::find(ordered, &outfit) == ordered.end())) {
+							continue;
+						}
+						// A mood's walk is played whole: its posture lays nothing over it. Its phase moves with the turn, so every
+						// eighth of the cycle is met at six turns.
+						if (moodWalk && posture != nullptr) {
 							continue;
 						}
 						std::string looped;
@@ -431,7 +511,7 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 									.body = body,
 									.outfit = worn,
 									.clip = clip,
-									.phase = static_cast<float>(frame) / static_cast<float>(frames),
+									.phase = static_cast<float>((frame * 8 / frames + (moodWalk ? turn / 15 : 0)) % 8) / 8.0F,
 									.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 180.0F,
 									.pins = {.restTop = 0.34F, .handSurface = 0.85F},
 									.posture = posture,

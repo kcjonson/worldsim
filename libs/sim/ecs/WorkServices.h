@@ -5,6 +5,8 @@
 // destination reach test. See /docs/technical/queries-and-chains.md (Engine services) and
 // /docs/technical/task-claims.md (Availability, Batching).
 
+#include "EntityID.h"
+
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -73,6 +75,16 @@ namespace ecs {
 		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	);
 
+	/// Units of `item` `storageContainer` holds short of its minimum, a category rule's counting for each item.
+	[[nodiscard]] uint32_t
+	unitsBelowMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item);
+
+	/// unitsBelowMinimum of a storage root, net of the in-flight of every task `self` leaves out: goods others are bringing
+	/// count as there, his own do not.
+	[[nodiscard]] uint32_t refillLeft(
+		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	);
+
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 
@@ -92,6 +104,7 @@ namespace ecs {
 	enum class GatheringLeg : uint8_t { Cut, Pile, CarryIn };
 
 	/// Where an option stands in a gathering, within its rung (EvaluatedOption::gatheringRank).
+	constexpr int8_t kGatheringRankHaulsHisTool = -2;  // a haul of the tool a cut open to him would fetch
 	constexpr int8_t kGatheringRankDearerSource = -1;  // a cut or a pile some other way to the goods beats
 	constexpr int8_t kGatheringRankTopUp = 1;		   // the source he adds to his goods from before walking them in
 	constexpr int8_t kGatheringRankChosenDelivery = 2; // the carry-in the colonist has chosen to walk

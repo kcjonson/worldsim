@@ -115,7 +115,7 @@ The primitives:
 
 **Sizes** — `sm`, `md` (default), `lg`, setting the dialog width. The wrap also caps at 92% width and 86% height of the viewport so it never overflows.
 
-**Sizing rule.** A dialog is as big as its content needs, and never resizes once open. Its size is worked out when it opens and held until it closes: switching tabs, new data arriving, or switching it to another subject while it's open doesn't move it; content that later outgrows it scrolls, and content that needs less leaves room. Closed and opened again, it measures afresh. Each dialog's implementation sets its own width and height; a tabbed dialog takes the size its largest tab needs when it opens. The 92% x 86% cap still holds, with the content scrolling past it.
+**Sizing rule.** A dialog is as big as its content needs, and never resizes once open. Its size is worked out when it opens and held until it closes: switching tabs, new data arriving, or switching it to another subject while it's open doesn't move it; content that later outgrows it scrolls, and content that needs less leaves room. Closed and opened again, it measures afresh. Each dialog's implementation sets its own width and height; a tabbed dialog takes the size its largest tab needs when it opens, and one with a list to choose from the size its largest choice needs, with every category in the list open. The 92% x 86% cap still holds, with the content scrolling past it.
 
 **Accents** — `accent` (default) or `data`, passed straight through to the underlying Panel.
 
@@ -428,7 +428,7 @@ Full glyph reference and the extracted path data live in [icons.md](./icons.md) 
 
 **Anatomy** — a relative inline wrapper around the trigger, plus an absolutely-positioned bubble at z-index `--z-tooltip`. The bubble is `--bg-panel-raised` with a `--line-strong` border, `--radius-sm`, `--shadow-pop`, text `--text` at `--fs-xs`, normal-case (it explicitly resets `text-transform`), max-width 240px, `pointer-events: none`. Each side positions the bubble `calc(100% + 8px)` off the matching edge and centers it on the cross axis.
 
-**Behavior** — pure CSS hover/focus, no JS, no delay, no edge-clamping. The source notes this is fine for the prototype but the C++ side is expected to have a real tooltip manager with a hover delay and viewport clamping; this primitive is the visual contract for the bubble, not the trigger logic.
+**Behavior** — pure CSS hover/focus, no JS, no delay, no edge-clamping. The source notes this is fine for the prototype but the C++ side is expected to have a real tooltip manager with a hover delay and viewport clamping; this primitive is the visual contract for the bubble, not the trigger logic. In the game a tooltip opens when the pointer rests on its owner and not on keyboard focus.
 
 ---
 

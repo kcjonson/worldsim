@@ -339,8 +339,8 @@ Estimated Time Remaining: 14 seconds
 - Other players can recreate exact same world
 
 **UX Notes**:
-- Autosave most recent generation
-- Limit saved worlds (storage management)
+- Landing on a world saves it by itself, with no button and no wait. Generating one and moving on doesn't
+- The 10 most recent worlds are kept. Once saved games exist, a world that a saved game uses is kept whatever its age ([data-model.md](./data-model.md#data-persistence))
 - Preview thumbnails crucial for selection
 
 ---

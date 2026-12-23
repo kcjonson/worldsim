@@ -3,7 +3,7 @@
 // GameUI - the game scene's ui, mounted under the scene's root: the top bar, the roster down the left,
 // the selected entity's panel and its task list at the bottom left, the minimap, resources and global
 // task list down the right, the gameplay bar, construction strip and key guide at the bottom middle, the zoom
-// column at the bottom right, the build menu, toasts, the three dialogs and the pause menu. It feeds
+// column at the bottom right, toasts, the four dialogs and the pause menu. It feeds
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
@@ -11,11 +11,11 @@
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
+#include "scenes/game/ui/dialogs/WorkPrioritiesDialog.h"
 #include "scenes/game/ui/models/ColonistListModel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 #include "scenes/game/ui/models/ResourcesModel.h"
 #include "scenes/game/ui/models/TimeModel.h"
-#include "scenes/game/ui/views/BuildMenu.h"
 #include "scenes/game/ui/views/ColonistListView.h"
 #include "scenes/game/ui/views/ConstructionConfigStrip.h"
 #include "scenes/game/ui/views/DebugOverlay.h"
@@ -57,6 +57,7 @@ namespace world_sim {
 		struct Args {
 			sitka::Ref<sitka::Component>					root; // the scene's root, which the views mount under
 			const assets::TraitRegistry&			traits; // the world's, for the colonist dossier's Bio tab
+			const assets::EntryLibrary&				entries; // the world's, for the work table's rows
 			std::function<void()>					onZoomIn;
 			std::function<void()>					onZoomOut;
 			std::function<void()>					onZoomReset;
@@ -64,7 +65,6 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>		onColonistSelected;
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
-			std::function<void(const std::string&)> onBuildItemSelected;	 ///< Called when item selected from build menu
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
 			QueueRecipeCallback						onQueueRecipe;			 ///< Called when recipe queued at station
@@ -135,9 +135,6 @@ namespace world_sim {
 			std::function<void()> onClick = nullptr
 		);
 
-		void			   showBuildMenu(const std::vector<BuildMenuItem>& items);
-		void			   hideBuildMenu();
-		[[nodiscard]] bool isBuildMenuVisible() const;
 		// What the bottom dock offers: the stations the player places directly, the construction materials, the
 		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
 		/// The Orders menu: each kind the order tools can pick things for, then Cancel.
@@ -167,6 +164,10 @@ namespace world_sim {
 		void			   showStorageConfigDialog(ecs::EntityID containerId, const std::string& containerDefName);
 		void			   hideStorageConfigDialog();
 		[[nodiscard]] bool isStorageConfigVisible() const;
+		// The work table; with a colonist, at his column.
+		void			   showWorkPriorities(std::optional<ecs::EntityID> colonist = std::nullopt);
+		void			   hideWorkPriorities();
+		[[nodiscard]] bool isWorkPrioritiesVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
 		// The selected colonist's task list, over the info panel.
@@ -179,7 +180,7 @@ namespace world_sim {
 		void			   toggleStoragePanel();
 
 	  private:
-		// What depends on the viewport's size: the task list's cap and the build menu's centring.
+		// What depends on the viewport's size: the most the bottom left takes of the left column.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
 
@@ -190,7 +191,6 @@ namespace world_sim {
 		sitka::Ref<GameplayBar>				   gameplayBar;
 		sitka::Ref<DrawingKeyGuide>			   keyGuide;
 		sitka::Ref<ConstructionConfigStrip>	   configStrip;
-		sitka::Ref<BuildMenu>					   buildMenu;
 		sitka::Ref<ColonistListView>			   colonistList;
 		sitka::Ref<sitka::Component>				   bottomLeft;
 		sitka::Ref<EntityInfoView>				   infoPanel;
@@ -202,6 +202,7 @@ namespace world_sim {
 		std::unique_ptr<ColonistDetailsDialog> colonistDetailsDialog;
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
+		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

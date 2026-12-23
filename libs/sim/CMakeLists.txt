@@ -31,10 +31,12 @@ add_library(sim
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
     ecs/systems/MarkSystem.cpp
+    ecs/systems/ObtainableTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
+    ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
@@ -54,14 +56,18 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/GoalWorkRow.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
+    ecs/SetDown.cpp
     ecs/StorageChanges.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/WildAnimals.cpp
+    ecs/WorkPriorities.cpp
+    ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp

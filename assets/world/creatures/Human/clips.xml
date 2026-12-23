@@ -23,6 +23,76 @@
     <drive channel="arm.out" offset="8" perGirth="9"/>
   </clip>
 
+  <!-- The walks of the moods (a posture's walk, below). The thigh's triangle is the stride, as above; what lifts a foot
+       higher is a halfsine a quarter cycle on, while it is in the air, and starts gently so the foot is off the ground
+       first. A walker's speed is his own whatever his mood, so a shorter stride is a quicker step. -->
+  <!-- Tired: bent over, feet barely off the ground, the arms hanging and the head lolling from side to side. -->
+  <clip name="trudge" stride="1.369">
+    <drive channel="lean" offset="13"/>
+    <drive channel="headPitch" offset="15" fn="sine" amp="4" freq="2"/>
+    <drive channel="headRoll" offset="4" fn="sine" amp="11"/>
+    <drive channel="shoulderDrop" offset="0.08"/>
+    <drive channel="shoulderForward" offset="0.10"/>
+    <drive channel="leg.swing" side="alternate" offset="15" fn="triangle" amp="24"/>
+    <drive channel="leg.bend"  side="alternate" offset="4" fn="halfsine" amp="54" phase="0.25"/>
+    <drive channel="leg.out" offset="2"/>
+    <drive channel="arm.swing" side="alternate" offset="16" fn="sine" amp="-6"/>
+    <drive channel="arm.bend" offset="5"/>
+    <drive channel="arm.out" offset="1" perGirth="7"/>
+  </clip>
+  <!-- Upset: a stomp, the knees high, the arms stiff and out from the sides, the chin down. -->
+  <clip name="stomp" stride="1.446">
+    <drive channel="lean" offset="2"/>
+    <drive channel="headPitch" offset="9"/>
+    <drive channel="shoulderDrop" offset="-0.03"/>
+    <drive channel="leg.swing" side="alternate" offset="1" fn="triangle" amp="25"/>
+    <drive channel="leg.swing" side="alternate" fn="halfsine" power="2" amp="28" phase="0.25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.3" amp="104" phase="0.25"/>
+    <drive channel="leg.out" offset="5"/>
+    <drive channel="arm.swing" side="alternate" fn="sine" amp="-34"/>
+    <drive channel="arm.bend" offset="4"/>
+    <drive channel="arm.out" offset="20" perGirth="6"/>
+    <drive channel="arm.lowerOut" offset="20"/>
+  </clip>
+  <!-- Hurt: a limp, short steps with the arms across the middle. The left knee stays bent under him, so he throws his
+       weight over the good right leg while that one stands and comes upright on the left. -->
+  <clip name="limp" stride="1.268">
+    <drive channel="lean" offset="11"/>
+    <drive channel="sway" offset="-7" fn="sine" amp="-10" phase="0.25"/>
+    <drive channel="headPitch" offset="8" fn="sine" amp="5" phase="0.25"/>
+    <drive channel="headRoll" offset="-4" fn="sine" amp="-8" phase="0.25"/>
+    <drive channel="shoulderDrop" offset="0.02"/>
+    <drive channel="shoulderForward" offset="0.05"/>
+    <drive channel="leg.swing" side="left" offset="19" fn="triangle" amp="21.5"/>
+    <drive channel="leg.bend"  side="left" offset="14" fn="halfsine" amp="48" phase="0.25"/>
+    <drive channel="leg.swing" side="right" offset="12" fn="triangle" amp="21.5" phase="0.5"/>
+    <drive channel="leg.bend"  side="right" offset="8" fn="halfsine" amp="54" phase="0.75"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" side="left" offset="26"/>
+    <drive channel="arm.bend" side="left" offset="82"/>
+    <drive channel="arm.out" side="left" offset="3"/>
+    <drive channel="arm.inward" side="left" offset="1.25"/>
+    <drive channel="arm.swing" side="right" offset="20"/>
+    <drive channel="arm.bend" side="right" offset="88"/>
+    <drive channel="arm.out" side="right" offset="4"/>
+    <drive channel="arm.inward" side="right" offset="1.4"/>
+    <drive channel="arm.lowerOut" offset="0"/>
+  </clip>
+  <!-- Joyful: knees up and arms swinging wide, the head back. -->
+  <clip name="bounce" stride="1.501">
+    <drive channel="lean" offset="-3"/>
+    <drive channel="headPitch" offset="-8" fn="sine" amp="4" freq="2"/>
+    <drive channel="headRoll" fn="sine" amp="7"/>
+    <drive channel="shoulderDrop" offset="-0.02"/>
+    <drive channel="leg.swing" side="alternate" offset="-4" fn="triangle" amp="26"/>
+    <drive channel="leg.swing" side="alternate" fn="halfsine" power="1.4" amp="14" phase="0.25"/>
+    <drive channel="leg.bend"  side="alternate" offset="5" fn="halfsine" power="1.2" amp="96" phase="0.25"/>
+    <drive channel="leg.out" offset="3"/>
+    <drive channel="arm.swing" side="alternate" offset="14" fn="sine" amp="-46"/>
+    <drive channel="arm.bend" offset="45"/>
+    <drive channel="arm.out" offset="24" perGirth="6"/>
+  </clip>
+
   <!-- Working at something with no surface for the hands: a tree, a bush, a wall being built. -->
   <clip name="work" period="0.85">
     <drive channel="lean" offset="5"/>
@@ -102,7 +172,8 @@
 
   <!-- Moods as stances (section 4.10). A posture is laid over whatever clip plays: each channel it drives takes its
        value in place of the clip's. Its lean, head, and shoulder drives hold over every clip, and its arm and leg
-       drives only while he stands, so a walk keeps its stride and a worker his hands. Which one a colonist holds is
+       drives only while he stands, so a walk keeps its stride and a worker his hands. walk names the clip he walks by
+       in place of walk, with nothing laid over it; carrying in both arms he keeps carry. Which one a colonist holds is
        the <postures> table in Human.xml. -->
   <posture name="content" expression="content">
     <drive channel="headRoll" offset="7"/>
@@ -110,7 +181,7 @@
     <drive channel="arm.swing" side="right" offset="6"/>
     <drive channel="arm.bend" side="right" offset="16"/>
   </posture>
-  <posture name="tired" expression="tired">
+  <posture name="tired" expression="tired" walk="trudge">
     <drive channel="lean" offset="9"/>
     <drive channel="headPitch" offset="5"/>
     <drive channel="headRoll" offset="14"/>
@@ -123,7 +194,7 @@
     <drive channel="arm.bend" offset="6"/>
     <drive channel="arm.out" offset="0" perGirth="6"/>
   </posture>
-  <posture name="upset" expression="upset">
+  <posture name="upset" expression="upset" walk="stomp">
     <drive channel="lean" offset="4"/>
     <drive channel="headPitch" offset="4"/>
     <drive channel="shoulderDrop" offset="-0.025"/>
@@ -134,7 +205,7 @@
     <drive channel="arm.lowerOut" offset="0"/>
     <drive channel="arm.inward" offset="1.2"/>
   </posture>
-  <posture name="hurt" expression="hurt">
+  <posture name="hurt" expression="hurt" walk="limp">
     <drive channel="lean" offset="10"/>
     <drive channel="headPitch" offset="6"/>
     <drive channel="headRoll" offset="-15"/>
@@ -156,8 +227,7 @@
     <drive channel="arm.inward" side="right" offset="1.4"/>
     <drive channel="arm.lowerOut" offset="0"/>
   </posture>
-  <!-- Held by nobody yet: nothing in the game says a colonist is joyful. -->
-  <posture name="joyful" expression="joyful">
+  <posture name="joyful" expression="joyful" walk="bounce">
     <drive channel="lean" offset="-5"/>
     <drive channel="headPitch" offset="-8"/>
     <drive channel="headRoll" offset="-6"/>

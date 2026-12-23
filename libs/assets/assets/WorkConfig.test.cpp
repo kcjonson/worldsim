@@ -73,6 +73,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
     <StoragePriority><weight>300</weight></StoragePriority>
     <MarkBonus><bonus>60</bonus></MarkBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
+    <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority>
   </Bonuses>
 </arbitration>)";
 
@@ -121,24 +122,68 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ShippedConfigLoadsClean) {
 	EXPECT_TRUE(ConstructionRegistry::Get().materialsLoaded());
 }
 
+TEST_F(WorkConfigTest, LoadWorkConfig_ReportsWhatIsWrongInAConstructionFile) {
+	const std::filesystem::path root = temporary.path() / "broken-construction";
+	std::filesystem::copy(shippedConfigRoot(), root, std::filesystem::copy_options::recursive);
+	std::ofstream(root / "construction" / "constraints.xml") << "<ConstructionConstraint/>";
+	EXPECT_EQ(
+		loadWorkConfig(root, shippedHuman()),
+		std::vector<std::string>{"[construction] constraints.xml: the root element is not <ConstructionConstraints>"}
+	);
+}
+
+// The look is told of beside the rest, and beside a materials.xml refused for its rates too.
+TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
+	const std::filesystem::path root = temporary.path() / "all-broken-construction";
+	std::filesystem::copy(shippedConfigRoot(), root, std::filesystem::copy_options::recursive);
+	const auto drop = [&](const char* file, const std::string& element) {
+		const std::filesystem::path path = root / "construction" / file;
+		std::ifstream				shipped(path);
+		std::string					xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		shipped.close();
+		const std::size_t found = xml.find(element);
+		ASSERT_NE(found, std::string::npos) << element;
+		std::ofstream(path) << xml.erase(found, element.size());
+	};
+	drop("materials.xml", "<hp>40.0</hp>");
+	drop("materials.xml", "<boardWidthMeters>0.25</boardWidthMeters>");
+	drop("rendering.xml", "<progressAlphaMax>0.9</progressAlphaMax>");
+	std::ofstream(root / "construction" / "snapping.xml") << "<ConstructionSnap/>";
+	const std::uint64_t floorRevision = ConstructionRegistry::Get().floorPatternRevision();
+	EXPECT_EQ(
+		loadWorkConfig(root, shippedHuman()),
+		(std::vector<std::string>{
+			"[construction] materials.xml: <Foundation> <Material name=\"Wood\"> hp is missing",
+			"[construction] snapping.xml: the root element is not <ConstructionSnapping>",
+			"[ConstructionMaterials] materials.xml: <Foundation> <Material name=\"Wood\"> <pattern> boardWidthMeters is missing",
+			"[ConstructionRendering] rendering.xml: <Foundation> progressAlphaMax is missing",
+		})
+	);
+	EXPECT_TRUE(ConstructionRegistry::Get().getAllMaterials().empty());
+	EXPECT_FALSE(ConstructionRegistry::Get().renderingLoaded());
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1) << "loadWorkConfig's clear alone moves it";
+}
+
 namespace {
 	/// Every bonus an <arbitration> file must give, at the shipped values.
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"
 								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
 								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
-								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses>";
+								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses>";
 
 	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
 		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
 			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
 			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
-			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>";
+			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>";
 	}
 
 	std::string moodWith(const std::string& easing) {
 		return "<Mood>" + easing +
 			   "<NeedPenalty comfortable=\"70\" warning=\"30\" penaltyAtWarning=\"0.3\"/>"
-			   "<Bands quietGameHours=\"6\"><Band name=\"Content\" from=\"0\"/></Bands></Mood>";
+			   "<Bands quietGameHours=\"6\" edgeHold=\"2\"><Band name=\"Content\" from=\"0\"/></Bands></Mood>";
 	}
 } // namespace
 
@@ -167,6 +212,14 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.getStoragePriorityWeight(), 300);
 	EXPECT_EQ(config.getMarkBonus(), 60);
 	EXPECT_FLOAT_EQ(config.getHarvestedLean(), 0.2F);
+	EXPECT_EQ(config.workValueAt(1), 900);
+	EXPECT_EQ(config.workValueOn(), 500);
+	EXPECT_EQ(config.workValueAt(9), 100);
+	EXPECT_EQ(config.workLevelOf(860), 1);
+	EXPECT_EQ(config.workLevelOf(0), 9);
+	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueOn()), 0.0F);
+	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueAt(4)), 60.0F);
+	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueAt(9)), -240.0F);
 	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
 	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
@@ -197,6 +250,7 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	ASSERT_EQ(config.bands().size(), 4U);
 	EXPECT_FLOAT_EQ(config.bands().front().from, 55.0F);
 	EXPECT_FLOAT_EQ(config.bandQuietGameHours(), 6.0F);
+	EXPECT_FLOAT_EQ(config.bandEdgeHold(), 2.0F);
 	EXPECT_EQ(config.bands()[2].toast, ToastLevel::Warn) << "Very low warns";
 	EXPECT_EQ(config.bands()[3].toast, ToastLevel::Warn) << "Collapsing warns";
 	// The design's roll curve, relief table, and affinity, with the plan's drift and the owner's slide of the curve and
@@ -236,7 +290,7 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 	const auto problemsFor = [this](const std::string& episodes) {
 		const std::string path = writeTempFile(
 			"<Mood><Easing pointsPerGameHour=\"5\"/><NeedPenalty comfortable=\"70\" warning=\"30\" penaltyAtWarning=\"0.3\"/>"
-			"<Bands quietGameHours=\"6\"><Band name=\"Content\" from=\"0\"/></Bands>" +
+			"<Bands quietGameHours=\"6\" edgeHold=\"2\"><Band name=\"Content\" from=\"0\"/></Bands>" +
 				episodes + "</Mood>",
 			".xml"
 		);
@@ -356,7 +410,8 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), path));
@@ -373,7 +428,8 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
 	EXPECT_FALSE(loadTemp(PriorityConfig::Get(), path));

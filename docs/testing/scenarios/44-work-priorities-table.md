@@ -1,0 +1,47 @@
+# Scenario 44: The work table
+
+**Status:** ready  
+**Last verified:** 2026-12-23 (RelWithDebInfo): steps 18 to 29, and 1, 4 to 10, 14, and 16 (sideways) again with the numbers in, with 3 and 12 colonists; the rest before the numbers, with 3, 12, and 24. By injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots
+
+The player sets who does what in one table: a row per kind of work, a column per colonist, Everyone first. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
+
+---
+
+## Steps
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) and resize its window to 1280 by 720, its smallest; the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). `/api/dev/colonist?n=1&name=Ann&at=<x,y>` and the same for Cid, on open ground by Bob. A cell is `cell_<row>_<colonist id>`, or `cell_<row>_everyone`. A step that opens the table expects `/api/ui/lint` to have nothing under `root/work_priorities`.
+
+1. Press P: the table opens in Simple, a check in every cell, Everyone then the three colonists. Only the six top rows are listed. P again closes it. Open it, tick Show all work, and leave it ticked to step 17: every row is there, and the table keeps its size.
+2. The bottom bar's Work opens it. Escape closes it.
+3. Select Bob and press Priorities in his panel: it opens with his name marked. Close it, open his dossier, press Work Priorities: it opens over the dossier. Escape twice closes both. Deselect him. With the table open, press his head, then Work Priorities in his dossier: the dossier closes and no row goes.
+4. Ann: click Hauling, Crafting, and Construction off. Each branch goes to crosses, and Everyone shows `~` in those rows.
+5. Bob: Food, Gathering, Crafting, Construction, and Supply off. His Hauling shows `~`, and Stock stays on.
+6. Cid: Food, Gathering, Construction, and Hauling off, then Workbenches under Supply on. His Supply and Hauling show `~`. That is 13 clicks for the three.
+7. Click the arrow beside Construction: its rows go, the rows above don't move, and the table keeps its size. Click it again: they're back.
+8. Detailed: the checks are 5s, the crosses stay. Click Bob's Stock: X and 1 to 9 open under it. Press 1: Stock and the rows under it read 1, in green.
+9. Click Bob's Stock, then Ann's Mine: the first strip closes and Ann's opens. Escape closes the strip and not the table.
+10. With a cell focused, 3 sets it, X forbids it, and the arrows move to the next cell.
+11. Simple, then Detailed: Bob's Stock is still 1.
+12. The arrow by Ann's name, Copy to Bob: his column is hers. Copy to Everyone: every column is.
+13. Click Bob's head: his dossier opens over the table. Arrows, X, and P do nothing to the table under it. Escape goes back to the table, and P closes it.
+14. P again. Simple: set Everyone's Mine to a cross, then Cid's on, so Everyone shows `~` there. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, the table keeps its size, and Everyone's Mine is a cross.
+15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, Mine a cross in each, and the table keeps its size. The right edge fades where there are more. Lint has nothing under `root/work_priorities` (the colonist list on the left runs over at 24).
+16. Roll the wheel over the cells, the names, and the row labels: the rows move, the names stay. With Shift held, over each of the three: the columns move sideways with their names, the row labels stay, and an edge with more past it fades. (Injected, send a `move` there before the `scroll`, and `keydown,shift` and `keyup,shift` round it.) Click a cell now: that cell changes and no other. Lint as in step 15.
+17. Close it, leave 12 colonists, and set Interface size to 120% (Menu, Settings): open it, and the rows scroll, as do the columns sideways. Again at 1920 by 1080, then set it back to 100%.
+
+## The row's numbers
+
+A fresh launch, 1280 by 720, set up and run as steps 19 to 22 of [scenario 43](./43-work-priorities.md) with the table open, needs kept up. `numbers_<row>` in `/api/ui/tree` holds what a row shows. Compare it with `/api/state?what=work-rows` with time stopped: `open`, `allowed`, and `idle` the same, `done` within 0.1 h.
+
+18. Before anybody has a setting: the six top rows, and Gathering and Fell trees with 1 open once the box is short. Forbid Ann Hauling: that row and the rows under it are listed.
+19. While they work, Done/day grows on Fell trees, then on Materials as Bob hauls. The header's idle count is the colonists with no work, and its hover names them. A row's Idle does the same for that row.
+20. Tick, then untick Show all work: every row, then the short list, and the table keeps its size.
+21. A row whose work ends stays while the table is open. Turn everything back on, close it, and open it five days later: the row has gone.
+22. Give the box `min=300&max=400` and forbid everyone `fell_trees`. Two game hours on, Fell trees says NOBODY ALLOWED on a red badge, and Gathering, its Allowed over 0, "Fell trees: not allowed" in red. The hover on either lists Bob, Ann, and Cid, each "Not allowed", and changes a line as you forbid or allow one with it open (`/api/dev/work-priority`). Pause and turn Everyone's Fell trees on: neither row says that nobody can reach it.
+23. A fresh launch set up as above but with no axe: two hours on, Fell trees says "Missing Axe" in orange, and Ann's line in the hover "Has no Axe".
+24. Pause: the numbers stand still, and `columnsDrawn` with them. At 1x it goes up only on the rows whose numbers changed.
+25. Scroll the cells sideways with 12 colonists: the labels, the numbers, and their heads stay, and the left edge fades beside Status.
+26. With 12 colonists, Tab along the heads and into the cells, and back with Shift: each focus ring is whole on all four sides and under no fade, and on the first colonist's head or Everyone's cell the columns are at the start with no fade at the left.
+27. Rest on the status of a row missing three things, with a colonist called Bartholomew Blackwood: one line a colonist, his name and his reason side by side, all of it in the bubble.
+28. A row left two hours with an idle colonist who can't do it and one who could at other work reads "Those who could are busy".
+29. `/api/ui/lint` is `"count":0` with 3 and with 12 colonists, at 1280 by 720, 1920 by 1080, and the default size, each at 100% and 120% interface size. Nothing is cut off, and at 1280 by 720 eleven of the 12 columns are whole.

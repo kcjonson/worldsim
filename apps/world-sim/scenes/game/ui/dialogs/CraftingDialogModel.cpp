@@ -85,13 +85,13 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 
 	// Extract all data
 	extractRecipeList(materials, registry);
-	extractSelectedDetails(materials, registry);
+	details = detailsOf(selectedRecipe, materials, registry);
 	extractQueue(world, registry, materials);
 
 	// Auto-select first recipe if none selected
 	if (selectedRecipe.empty() && !recipeList.empty()) {
 		selectedRecipe = recipeList[0].defName;
-		extractSelectedDetails(materials, registry);
+		details = detailsOf(selectedRecipe, materials, registry);
 		return UpdateType::Full;
 	}
 
@@ -171,16 +171,23 @@ void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials
 	});
 }
 
-void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
-	details = {};
-
-	if (selectedRecipe.empty()) {
-		return;
+std::vector<SelectedRecipeDetails> CraftingDialogModel::everyRecipesDetails(ecs::World& world, const assets::RecipeRegistry& registry) const {
+	const ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
+	std::vector<SelectedRecipeDetails> every;
+	every.reserve(recipeList.size());
+	for (const RecipeListItem& recipe : recipeList) {
+		every.push_back(detailsOf(recipe.defName, materials, registry));
 	}
+	return every;
+}
 
-	const auto* recipe = registry.getRecipe(selectedRecipe);
+SelectedRecipeDetails CraftingDialogModel::detailsOf(
+	const std::string& defName, const ObtainableMaterials& materials, const assets::RecipeRegistry& registry
+) {
+	SelectedRecipeDetails details{};
+	const auto* recipe = registry.getRecipe(defName);
 	if (recipe == nullptr) {
-		return;
+		return details;
 	}
 
 	details.name = recipe->label;
@@ -190,7 +197,7 @@ void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& mate
 	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
 	// Materials. obtainable means "the colony can source this input" (known loose or stored goods, a
-	// known harvestable it holds the tool for, or all of it already here), not a counted stockpile - colonists
+	// known harvestable it could have the tool for, or all of it already here), not a counted stockpile - colonists
 	// only act on materials they've discovered and can cut, so an unsourced input is what
 	// actually blocks the craft.
 	details.materials.reserve(recipe->inputs.size());
@@ -212,6 +219,7 @@ void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& mate
 		out.count = output.count;
 		details.outputs.push_back(out);
 	}
+	return details;
 }
 
 void CraftingDialogModel::extractQueue(
@@ -250,7 +258,7 @@ void CraftingDialogModel::extractQueue(
 	}
 }
 
-bool CraftingDialogModel::checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) const {
+bool CraftingDialogModel::checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) {
 	return unobtainableInputs(materials, recipe).empty();
 }
 

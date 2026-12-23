@@ -22,8 +22,8 @@ See [README.md](./README.md) for the environment setup and dev API reference.
   creates nothing, while colonists still walk through that creek
   (`/api/dev/ground?pts=7.9,8` reads `valid` true, `buildable` and `buildableNow` false).
 - [ ] Nothing else is built in that creek either: `walls?pts=7.9,5;7.9,11&host=0&close=0` and
-  `spawn?def=<a storage container>&at=7.9,8` answer 400, and with the build menu a storage container or a
-  crafting station held over the creek shows the invalid (red) ghost and a click places nothing.
+  `spawn?def=<a storage container>&at=7.9,8` answer 400, and a storage container (`place?def=StorageBox`) or a
+  Crafting Area (the Production menu) held over the creek shows the invalid (red) ghost and a click places nothing.
   Two metres onto the bank each is accepted. `spawn?def=Flora_Reed&at=7.9,8` and
   `spawn?def=SmallStone&at=7.9,8` still succeed: putting those down builds nothing.
 - [ ] A Storage Box crafted at a station on the bank within a metre of that creek comes out as a
@@ -37,8 +37,8 @@ can never be completed and may leave the colonist stuck.
 
 ### Belt stow-on-fell
 
-- [ ] Colonist has a crafted `AxePrimitive` seated in hand (from [scenarios/01](./scenarios/01-craft-axe-and-box.md)
-  or via `give ... &where=colonist&slot=hands`). After a tree fell:
+- [ ] Colonist has an `AxePrimitive` seated in hand (via `give ... &where=colonist&slot=hands`; a crafted one lies by the
+  station). After a tree fell:
   - `?what=colonists` -> `colonists[0].hands.Wood >= 1` (carried armful, not 0)
   - `?what=colonists` -> `colonists[0].belt` contains `"AxePrimitive"` (stowed to belt)
   - No log entry matching "Collected 0 ... carry-limited" (the zero-collect bug is fixed)

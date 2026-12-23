@@ -53,7 +53,7 @@ namespace assets {
 			move(entries.chains, library.chains);
 			move(entries.queries, library.queries);
 			move(entries.actions, library.actions);
-			move(entries.categories, library.categories);
+			move(entries.rows, writtenRows);
 			move(entries.work, library.work);
 			move(entries.orders, library.orders);
 			move(entries.marks, library.marks);
@@ -203,14 +203,17 @@ namespace assets {
 				checkFactTuning();
 			}
 			if (result.errors.empty()) {
+				layOutWorkRows();
 				registerIds();
 				resolve();
+				resolveRowMatches();
 				resolveCreatures();
 				checkNeedReferences();
 				checkChains();
 				// They walk the chains an order or an episode runs, so they wait until none runs itself.
 				if (result.errors.empty()) {
 					checkOrderChains();
+					checkToolFetches();
 					checkLowMood();
 					checkMealTakes();
 				}
@@ -225,13 +228,14 @@ namespace assets {
 			const EntryLibrary& library = result.library;
 			LOG_INFO(
 				Engine,
-				"Loaded %zu behaviors, %zu needs, %zu chains, %zu queries, %zu actions, %zu work entries, %zu orders, %zu creatures",
+				"Loaded %zu behaviors, %zu needs, %zu chains, %zu queries, %zu actions, %zu work entries, %zu work rows, %zu orders, %zu creatures",
 				library.behaviors.size(),
 				library.needs.size(),
 				library.chains.size(),
 				library.queries.size(),
 				library.actions.size(),
 				library.work.size(),
+				library.workRows.size(),
 				library.orders.size(),
 				library.creatures.size()
 			);

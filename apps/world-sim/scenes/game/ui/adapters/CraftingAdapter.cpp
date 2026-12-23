@@ -5,6 +5,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/WorkServices.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
@@ -75,9 +76,10 @@ bool isHaulSourceKnown(
 	if (itemDef == nullptr || destination == nullptr) {
 		return false;
 	}
-	const auto priority = static_cast<uint8_t>(destination->getPriorityFor(itemDefName, itemDef->category));
+	const bool	  refills = ecs::unitsBelowMinimum(world, registry, destinationContainer, itemId) > 0;
+	const uint8_t rank = ecs::destinationRank(destination->getPriorityFor(itemDefName, itemDef->category), refills);
 	return std::ranges::any_of(stores, [&](const queries::KnownStorageContainer& stored) {
-		return stored.item == itemId && stored.storageContainer != destinationContainer && stored.priority < priority;
+		return stored.item == itemId && stored.storageContainer != destinationContainer && stored.priority < rank;
 	});
 }
 

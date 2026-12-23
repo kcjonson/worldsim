@@ -99,7 +99,7 @@ namespace world_sim {
 		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
 		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
-		// GameScene::dropResourcePiles: the one loose-ground drop path (merge, then stack-capped piles).
+		// PlacementSystem::dropPiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(const std::string& defName, world::WorldPoint at, uint32_t quantity)> dropLoose;
 		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
 		std::function<void(worldview::WallLook)> setWallLook;
@@ -171,7 +171,7 @@ namespace world_sim {
 		// a colonist, animal, station, piece of furniture, crate, pile, or loose thing): one of the three, else a 400, as is
 		// a colonist who is no colony member. Answers the colonist or the entity it selected.
 		DevRefusal devSelect(const DevCall& cmd);
-		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
+		// place?def=<asset>: starts placing the def as the Production menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
 		DevRefusal devPlace(const DevCall& cmd);
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed
@@ -206,6 +206,8 @@ namespace world_sim {
 		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
 		// optional), or every mark with neither at nor box.
 		DevRefusal devMark(const DevCall& cmd);
+		// work-priority?colonist=<id>|everyone&row=<id>&set=1..9|on|forbid|inherit (WorkPriorityCommand.h)
+		DevRefusal devWorkPriority(const DevCall& cmd);
 		DevRefusal devComplete(const DevCall& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
 		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is

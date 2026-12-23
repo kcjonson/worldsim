@@ -1670,6 +1670,7 @@ namespace ecs {
 				assert(it->second >= 0);
 				detailRemovals.push_back(it->second);
 				obstacleInMesh.erase(it);
+				++obstacleKeysVersion;
 			}
 		});
 	}
@@ -1697,6 +1698,7 @@ namespace ecs {
 				assert(ringKey->second >= 0);
 				colliderEntityRemovals.push_back(ringKey->second);
 				ringKey = obstacleInMesh.erase(ringKey);
+				++obstacleKeysVersion;
 			}
 		}
 		return std::move(changes.added);
@@ -1731,6 +1733,7 @@ namespace ecs {
 				}
 				ObstacleKey key = colliderEntityKey(entry, index);
 				obstacleInMesh.emplace(key, kGatheredRing);
+				++obstacleKeysVersion;
 				keys.push_back(std::move(key));
 				edits.adds.push_back(std::move(ring));
 			}
@@ -1754,6 +1757,7 @@ namespace ecs {
 	}
 
 	void NavigationSystem::notePlacedObstaclesAdded(const std::vector<ObstacleKey>& keys, const std::vector<RingId>& added, std::int64_t arrived) {
+		++obstacleKeysVersion;
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		// An obstacle's rings are consecutive keys, and it is in nav, collision, and sight whole or not at all: one
 		// refused ring takes the rest out (the patch never refuses a blocked ring, but the rule holds), and its rings
@@ -1930,6 +1934,7 @@ namespace ecs {
 			}
 			edits.adds.push_back(std::move(found[k].ring));
 			obstacleInMesh.emplace(found[k].key, kGatheredRing);
+			++obstacleKeysVersion;
 			keys.push_back(std::move(found[k].key));
 		}
 		std::vector<world::ChunkCoordinate> waterChunks;
@@ -2554,7 +2559,8 @@ namespace ecs {
 	}
 
 	BasicStandPoints<glm::vec2> NavigationSystem::standPointsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, world::WorldPoint key,
-																   glm::vec2 from, float agentRadiusMeters) const {
+																   glm::vec2 from, float agentRadiusMeters,
+																   std::optional<geometry::nav::ComponentLabel> on) const {
 		join();
 		const Anchored				mesh{detailMesh, anchor};
 		const glm::vec2				target = asked;
@@ -2606,7 +2612,7 @@ namespace ecs {
 		}
 		std::sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		for (const auto& [d2, spot] : spots) {
-			if (standable(spot)) {
+			if (standable(spot) && (!on.has_value() || detailMesh.components().label(mesh.locate(spot)) == *on)) {
 				stands.push(spot);
 				return stands;
 			}
@@ -2802,6 +2808,44 @@ namespace ecs {
 		for (std::size_t index = 0; index < found.size(); ++index) {
 			stands.push(*at.answer(target, found[index]));
 		}
+		return stands;
+	}
+
+	std::size_t NavigationSystem::StandAskedHash::operator()(const StandAsked& asked) const noexcept {
+		const std::size_t mover = std::hash<float>{}(asked.radiusMeters) ^ (static_cast<std::size_t>(asked.label) * 0x9e3779b97f4a7c15ULL);
+		return std::hash<world::WorldPoint>{}(asked.target) ^ (mover * 0xbf58476d1ce4e5b9ULL);
+	}
+
+	bool NavigationSystem::hasStandPointOn(geometry::nav::ComponentLabel label, world::WorldPoint target, float agentRadiusMeters) const {
+		if (label == geometry::nav::kNoComponent) {
+			return false;
+		}
+		join();
+		const StandsReadFrom readFrom{
+			.meshEpoch = detailMesh.epoch(),
+			.obstacleKeys = obstacleKeysVersion,
+			.walls = constructionWorld,
+			.wallsVersion = constructionWorld != nullptr ? constructionWorld->version() : 0,
+		};
+		if (keptStands.readFrom != readFrom) {
+			keptStands.readFrom = readFrom;
+			keptStands.answers.clear();
+		}
+		const StandAsked asked{.target = target, .label = label, .radiusMeters = agentRadiusMeters};
+		if (const auto kept = keptStands.answers.find(asked); kept != keptStands.answers.end()) {
+			return kept->second;
+		}
+		const geometry::nav::ComponentLabel ground = componentAt(target);
+		bool								stands = false;
+		if ((ground == geometry::nav::kNoComponent || ground == label) && isOnMesh(target)) {
+			const AskedAt	at = askedAt(target);
+			const Anchored	mesh{detailMesh, at.anchor};
+			const BasicStandPoints<glm::vec2> spots = standPointsNear(at.anchor, at.asked, target, at.asked, agentRadiusMeters, label);
+			for (std::size_t index = 0; index < spots.size(); ++index) {
+				stands = stands || detailMesh.components().label(mesh.locate(spots[index])) == label;
+			}
+		}
+		keptStands.answers.emplace(asked, stands);
 		return stands;
 	}
 

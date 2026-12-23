@@ -56,7 +56,7 @@ namespace ecs {
 		if (config.bands().empty()) {
 			return;
 		}
-		const std::size_t band = config.bandIndexFor(mood.value);
+		const std::size_t band = config.heldBandIndex(mood.value, mood.band);
 		const bool		  dropped = band > mood.band;
 		mood.band = band;
 		const assets::MoodBand& reached = config.bands()[band];

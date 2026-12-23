@@ -6,11 +6,11 @@ add_library(world-sim-game STATIC
     NewGameSetup.cpp
     GameBootstrap.cpp
     UserSettings.cpp
+    WorldSaver.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
     scenes/game/ui/views/TaskListView.cpp
-    scenes/game/ui/views/BuildMenu.cpp
     scenes/game/ui/views/GameplayBar.cpp
     scenes/game/ui/views/DebugOverlay.cpp
     scenes/game/ui/views/ZoomControlPanel.cpp
@@ -47,9 +47,19 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
+    scenes/game/ui/dialogs/DialogSize.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
+    scenes/game/ui/dialogs/WorkPrioritiesDialog.cpp
+    scenes/game/ui/dialogs/WorkPrioritiesModel.cpp
+    scenes/game/ui/dialogs/work/WorkCell.cpp
+    scenes/game/ui/dialogs/work/WorkEdgeFade.cpp
+    scenes/game/ui/dialogs/work/WorkHeader.cpp
+    scenes/game/ui/dialogs/work/WorkLevelStrip.cpp
+    scenes/game/ui/dialogs/work/WorkRowLabel.cpp
+    scenes/game/ui/dialogs/work/WorkRowNumbers.cpp
+    scenes/game/ui/dialogs/work/WorkSparkline.cpp
     scenes/game/ui/dialogs/tabs/BioTabView.cpp
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
@@ -125,6 +135,8 @@ add_library(world-sim-game STATIC
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
     scenes/game/dev/WallViewCommand.cpp
+    scenes/game/dev/WorkPriorityCommand.cpp
+    scenes/game/dev/WorkRowsJson.cpp
     scenes/game/GameScene.cpp
     scenes/settings/SettingsScene.cpp
 )
@@ -186,6 +198,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
@@ -204,6 +217,8 @@ if(BUILD_TESTING)
         scenes/game/dev/TestBase.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
+        scenes/game/dev/WorkPriorityCommand.test.cpp
+        scenes/game/dev/WorkRowsJson.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
@@ -231,6 +246,7 @@ if(BUILD_TESTING)
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
+        scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp

@@ -79,7 +79,7 @@ TEST(GroundSvgTest, ElementsNestedPastTheLimitAreRefusedAndAtItRead) {
 	};
 	std::vector<std::string> deep;
 	EXPECT_TRUE(read(nested(20000), deep).paths.empty());
-	EXPECT_NE(std::find(deep.begin(), deep.end(), "elements nest more than 128 deep"), deep.end()) << ::testing::PrintToString(deep);
+	EXPECT_NE(std::find(deep.begin(), deep.end(), "nests elements more than 128 deep"), deep.end()) << ::testing::PrintToString(deep);
 
 	// The root, the groups, and the square: 128 deep.
 	std::vector<std::string> atLimit;

@@ -1,33 +1,18 @@
 #include "assets/LodSvg.h"
 
-#include <glm/vec2.hpp>
 #include <pugixml.hpp>
-
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-
-// The game reads a parts drawing as NanoSVG does, to check it before salal's loadSVG flattens it. salal's NanoSVG is
-// compiled into its renderer and not exported (the engine-side fix is tracked against salal), so this file compiles
-// its own from the same vcpkg header, as C++ in an anonymous namespace: nothing of it links outside this file.
-#define NANOSVG_CPLUSPLUS
-#define NANOSVG_IMPLEMENTATION
-namespace {
-#include <nanosvg.h>
-} // namespace
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <system_error>
+#include <utility>
 
 namespace assets {
 
 	namespace {
-
-		// The elements NanoSVG draws, each into one shape at most.
-		constexpr std::array<std::string_view, 7> kDrawables = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"};
 
 		bool isSpace(char character) {
 			return character == ' ' || character == '\t' || character == '\n' || character == '\r';
@@ -35,116 +20,6 @@ namespace assets {
 
 		bool isDigit(char character) {
 			return character >= '0' && character <= '9';
-		}
-
-		/// How many points salal's flattenCubicBezier makes of a cubic, mirroring Bezier.cpp at the pinned salal tag step for
-		/// step (its flatness test, its subdivision, its depth of 16), counting instead of storing, and stopping once past
-		/// `budget`.
-		struct Cubic {
-			glm::vec2 start;
-			glm::vec2 first;
-			glm::vec2 second;
-			glm::vec2 end;
-		};
-
-		float distanceToLine(glm::vec2 point, glm::vec2 lineStart, glm::vec2 lineEnd) {
-			const glm::vec2 line = lineEnd - lineStart;
-			const float		lengthSquared = line.x * line.x + line.y * line.y;
-			if (lengthSquared < 1e-10F) {
-				const glm::vec2 apart = point - lineStart;
-				return std::sqrt(apart.x * apart.x + apart.y * apart.y);
-			}
-			const glm::vec2 toPoint = point - lineStart;
-			return std::abs(line.x * toPoint.y - line.y * toPoint.x) / std::sqrt(lengthSquared);
-		}
-
-		std::size_t flattenedPoints(const Cubic& curve, float tolerance, int depth, std::size_t budget) {
-			constexpr int kDeepest = 16;
-			if (depth >= kDeepest ||
-				std::max(distanceToLine(curve.first, curve.start, curve.end), distanceToLine(curve.second, curve.start, curve.end)) <= tolerance) {
-				return 1;
-			}
-			const glm::vec2	  firstMiddle = (curve.start + curve.first) * 0.5F;
-			const glm::vec2	  controlMiddle = (curve.first + curve.second) * 0.5F;
-			const glm::vec2	  lastMiddle = (curve.second + curve.end) * 0.5F;
-			const glm::vec2	  leftControl = (firstMiddle + controlMiddle) * 0.5F;
-			const glm::vec2	  rightControl = (controlMiddle + lastMiddle) * 0.5F;
-			const glm::vec2	  middle = (leftControl + rightControl) * 0.5F;
-			const std::size_t left = flattenedPoints({curve.start, firstMiddle, leftControl, middle}, tolerance, depth + 1, budget);
-			if (left > budget) {
-				return left;
-			}
-			return left + flattenedPoints({middle, rightControl, lastMiddle, curve.end}, tolerance, depth + 1, budget - left);
-		}
-
-		struct ParsedImage {
-			NSVGimage* image = nullptr;
-			~ParsedImage() { nsvgDelete(image); }
-		};
-
-		std::string number(float value) {
-			std::array<char, 32> buffer{};
-			std::snprintf(buffer.data(), buffer.size(), "%g", static_cast<double>(value));
-			return buffer.data();
-		}
-
-		/// The drawing as NanoSVG reads it, which is what loadSVG flattens, against the limits; the first thing past them.
-		std::optional<std::string> pastLimits(std::string text, float tolerance, const LodSvgLimits& limits) {
-			// NanoSVG parses in place, so it gets its own copy.
-			const ParsedImage parsed{nsvgParse(text.data(), "px", 96.0F)};
-			if (parsed.image == nullptr) {
-				return std::nullopt; // loadSVG reports it
-			}
-			std::size_t points = 0;
-			for (const NSVGshape* shape = parsed.image->shapes; shape != nullptr; shape = shape->next) {
-				const bool stroked = shape->stroke.type != NSVG_PAINT_NONE && shape->strokeWidth > 0.0F;
-				// What appendShapeMesh puts in the one mesh it builds of the shape, as far as it can be counted before: the fill's
-				// flattened points, and a centroid for a gradient fill of one subpath, which fans from it; then each subpath's
-				// stroke band at its own bound, 4 vertices a segment and 3 a join. An outline crossing itself adds a vertex at each
-				// crossing, which this doesn't count; a view that meets such a shape tessellated to nothing refuses itself.
-				const bool	 gradientFill = shape->fill.type == NSVG_PAINT_LINEAR_GRADIENT || shape->fill.type == NSVG_PAINT_RADIAL_GRADIENT;
-				std::size_t shapeVertices = gradientFill && shape->paths != nullptr && shape->paths->next == nullptr ? 1 : 0;
-				if (shape->stroke.type != NSVG_PAINT_NONE && !(std::abs(shape->strokeWidth) <= limits.widestStroke)) {
-					return "a stroke " + number(shape->strokeWidth) + " viewBox units wide, past the widest it may be, " + number(limits.widestStroke);
-				}
-				for (const NSVGpath* path = shape->paths; path != nullptr; path = path->next) {
-					for (int index = 0; index < path->npts; ++index) {
-						const float x = path->pts[index * 2];
-						const float y = path->pts[index * 2 + 1];
-						if (!(x >= limits.low[0] && x <= limits.high[0] && y >= limits.low[1] && y <= limits.high[1])) {
-							return "a point at (" + number(x) + ", " + number(y) + ") viewBox units from its corner, outside (" + number(limits.low[0]) +
-								   ", " + number(limits.low[1]) + ") to (" + number(limits.high[0]) + ", " + number(limits.high[1]) + ")";
-						}
-					}
-					// As loadSVG counts them: no path under one segment, its start, each segment's points, and a closed one's
-					// last point dropped as the first again.
-					if (path->npts < 4) {
-						continue;
-					}
-					std::size_t pathPoints = path->closed != 0 ? 0 : 1;
-					for (int segment = 0; segment + 3 < path->npts; segment += 3) {
-						const float* at = &path->pts[segment * 2];
-						pathPoints += flattenedPoints(
-							{{at[0], at[1]}, {at[2], at[3]}, {at[4], at[5]}, {at[6], at[7]}}, tolerance, 0, limits.mostPoints - std::min(points + pathPoints, limits.mostPoints)
-						);
-						if (points + pathPoints > limits.mostPoints) {
-							return "curves that flatten into more than " + std::to_string(limits.mostPoints) + " points";
-						}
-					}
-					points += pathPoints;
-					shapeVertices += pathPoints;
-					if (stroked && pathPoints >= 2) {
-						const std::size_t segments = path->closed != 0 ? pathPoints : pathPoints - 1;
-						const std::size_t joins = path->closed != 0 ? pathPoints : pathPoints - 2;
-						shapeVertices += segments * 4 + joins * 3;
-					}
-				}
-				if (shapeVertices > limits.mostShapeVertices) {
-					return "a shape that tessellates into up to " + std::to_string(shapeVertices) + " vertices, past the " +
-						   std::to_string(limits.mostShapeVertices) + " one shape's mesh holds, so it would be dropped; split it into smaller shapes";
-				}
-			}
-			return std::nullopt;
 		}
 
 		class Walk {
@@ -165,7 +40,7 @@ namespace assets {
 				}
 				const std::string_view name = node.name();
 				defined = defined || name == "defs";
-				const bool				   drawable = std::find(kDrawables.begin(), kDrawables.end(), name) != kDrawables.end();
+				const bool				   drawable = std::ranges::find(kDrawnSvgElements, name) != kDrawnSvgElements.end();
 				std::optional<std::size_t> index;
 				if (drawable) {
 					index = elements.size();
@@ -295,47 +170,16 @@ namespace assets {
 		return count == box.size() ? std::optional(box) : std::nullopt;
 	}
 
-	std::size_t svgNestingDepth(const pugi::xml_node& root) {
-		std::size_t deepest = 0;
-		std::size_t depth = 0;
-		// Down to the first child, else across to the next sibling, else back up until one has a next sibling.
-		for (pugi::xml_node node = root; node;) {
-			if (node.type() == pugi::node_element) {
-				deepest = std::max(deepest, depth + 1);
-			}
-			if (node.first_child()) {
-				node = node.first_child();
-				++depth;
-				continue;
-			}
-			while (node && node != root && !node.next_sibling()) {
-				node = node.parent();
-				--depth;
-			}
-			node = node == root ? pugi::xml_node() : node.next_sibling();
-		}
-		return deepest;
-	}
-
 	LodSvg readLodSvg(const LodSvgArgs& args, std::vector<std::string>& issues) {
 		LodSvg out;
 
-		pugi::xml_document			 doc;
-		const pugi::xml_parse_result parsed = doc.load_buffer(args.svg.data(), args.svg.size());
-		if (!parsed) {
-			issues.push_back(std::string("not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset));
-			return out;
-		}
-		pugi::xml_node root = doc.document_element();
-		if (std::string_view(root.name()) != "svg") {
-			issues.emplace_back("no <svg> root element");
+		pugi::xml_document doc;
+		if (std::optional<std::string> problem = parseSvg(args.svg, doc); problem.has_value()) {
+			issues.push_back(std::move(*problem));
 			return out;
 		}
 		out.parsed = true;
-		if (svgNestingDepth(root) > kDeepestSvgNesting) {
-			issues.push_back("elements nest more than " + std::to_string(kDeepestSvgNesting) + " deep");
-			return out;
-		}
+		pugi::xml_node root = doc.document_element();
 		if (const pugi::xml_attribute viewBox = root.attribute("viewBox")) {
 			out.viewBoxText = viewBox.value();
 			out.viewBox = parseViewBox(viewBox.value());
@@ -350,19 +194,17 @@ namespace assets {
 
 		TextWriter written;
 		doc.save(written, "", pugi::format_raw | pugi::format_no_declaration);
-		if (args.limits.has_value()) {
-			if (const std::optional<std::string> past = pastLimits(written.text, args.curveTolerance, *args.limits); past.has_value()) {
-				issues.push_back("has " + *past);
-				out.pastLimits = true;
-				return out;
-			}
+		BoundedSvg bounded = loadBoundedSvg({.svg = written.text, .curveTolerance = args.curveTolerance, .name = args.name, .limits = args.limits});
+		if (bounded.pastLimits.has_value()) {
+			issues.push_back("has " + *bounded.pastLimits);
+			out.pastLimits = true;
+			return out;
 		}
-		std::vector<cedar::LoadedSVGShape> shapes;
-		if (!cedar::loadSVG(std::as_bytes(std::span(written.text)), args.curveTolerance, shapes, args.name)) {
+		if (bounded.shapes.empty()) {
 			issues.emplace_back("draws no shapes");
 			return out;
 		}
-		for (cedar::LoadedSVGShape& shape : shapes) {
+		for (cedar::LoadedSVGShape& shape : bounded.shapes) {
 			const std::string& id = shape.id;
 			size_t			   index = 0;
 			const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), index);

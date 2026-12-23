@@ -178,22 +178,6 @@ namespace world_sim {
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
 
-			/// Whether the work system offers `who` a tree to cut for Wood: he remembers a harvestable yielding it and holds the
-			/// tool its cut needs, the gate a cut's source query puts on each definition.
-			[[nodiscard]] bool offeredACut(ecs::EntityID who) {
-				const auto&			  registry = assets::AssetRegistry::Get();
-				const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(who);
-				for (const uint32_t harvestable : world.getComponent<ecs::Memory>(who)->definitionsWith(assets::CapabilityType::Harvestable)) {
-					const auto* definition = registry.getDefinitionById(harvestable);
-					if (definition != nullptr && definition->capabilities.harvestable.has_value() &&
-						registry.harvestYieldId(harvestable) == registry.getDefNameId(kWood) &&
-						ecs::inventoryHoldsToolType(inventory, registry, definition->capabilities.harvestable->requiredToolType)) {
-						return true;
-					}
-				}
-				return false;
-			}
-
 			/// The station panel's "Blocked" value; empty when it shows none.
 			[[nodiscard]] std::string panelBlocked() {
 				for (const InfoSlot& slot : adaptCraftingStatus(world, station, kStation).slots) {
@@ -281,10 +265,9 @@ namespace world_sim {
 			EXPECT_EQ(workTimeText(-5.0F), "0 min") << "the loader refuses a negative work amount; the text never shows one";
 		}
 
-		TEST_F(CraftingDialogModelTest, WoodFromATreeIsBlockedWhileNoColonistHoldsAnAxe) {
+		TEST_F(CraftingDialogModelTest, WoodFromATreeIsBlockedWhileNoColonistCouldHaveAnAxe) {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
-			ASSERT_FALSE(offeredACut(colonist)) << "the work system offers no cut without the tool";
 
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FALSE(recipe.canCraft);
@@ -305,7 +288,6 @@ namespace world_sim {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
 			giveAxe(colonist);
-			ASSERT_TRUE(offeredACut(colonist)) << "the work system offers the cut to a colonist with the tool in the pack";
 
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_TRUE(recipe.canCraft);
@@ -317,38 +299,46 @@ namespace world_sim {
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		// The work system reads one colonist's memory and inventory: knowing the tree and holding the axe must meet
-		// in one colonist.
-		TEST_F(CraftingDialogModelTest, ATreeOneColonistKnowsAndAnAxeAnotherHoldsCutNothing) {
+		// An axe is its holder's: it cuts the trees he knows, and nobody else's.
+		TEST_F(CraftingDialogModelTest, AnAxeAFellowColonistHoldsCutsOnlyTheTreesHeKnows) {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
 			const ecs::EntityID holder = addHuman();
-			ecs::joinColony(world, holder);
 			giveAxe(holder);
-			ASSERT_FALSE(offeredACut(colonist));
-			ASSERT_FALSE(offeredACut(holder));
 
 			EXPECT_FALSE(details().canCraft);
 			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(panelBlocked(), "needs a tool");
 
+			ecs::joinColony(world, holder);
+			EXPECT_FALSE(details().canCraft);
+			EXPECT_EQ(panelBlocked(), "needs a tool");
+
 			remember(holder, kTree, kTreeAt);
-			ASSERT_TRUE(offeredACut(holder));
-			EXPECT_TRUE(details().canCraft) << "once the colonist with the axe has seen the tree";
+			EXPECT_TRUE(details().canCraft);
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		// Colonists never fetch a tool.
-		TEST_F(CraftingDialogModelTest, AnAxeInAStorageContainerCutsNothing) {
+		// He would go and get it. An axe only another has seen lying is none of his.
+		TEST_F(CraftingDialogModelTest, AnAxeAColonistCouldGetUnblocksTheWood) {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
-			store(kAxe, 1);
-			ASSERT_FALSE(offeredACut(colonist));
-
-			const SelectedRecipeDetails& recipe = details();
-			EXPECT_FALSE(recipe.canCraft);
-			EXPECT_EQ(recipe.materials[0].missingTool, kAxeToolType);
+			const ecs::EntityID other = addHuman();
+			ecs::joinColony(world, other);
+			remember(other, kAxe, {2.0F, 0.0F});
+			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(panelBlocked(), "needs a tool");
+
+			remember(colonist, kAxe, {2.0F, 0.0F});
+			EXPECT_TRUE(details().canCraft) << "lying where he has seen it";
+			EXPECT_TRUE(panelBlocked().empty());
+
+			world.getComponent<ecs::Memory>(colonist)->clear();
+			remember(colonist, kTree, kTreeAt);
+			ASSERT_FALSE(details().canCraft);
+			store(kAxe, 1);
+			EXPECT_TRUE(details().canCraft) << "in storage";
+			EXPECT_TRUE(panelBlocked().empty());
 		}
 
 		// Colony work is offered to colonists only, so what a human outside the colony knows and holds is no source.
@@ -400,8 +390,8 @@ namespace world_sim {
 			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
 				{.defName = kWood, .category = assets::ItemCategory::RawMaterial, .minAmount = kWoodNeeded}
 			);
-			EXPECT_FALSE(details().canCraft) << "its own minimum keeps every one";
-			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+			EXPECT_TRUE(details().canCraft) << "a craft takes from a storage container at its minimum";
+			EXPECT_TRUE(panelBlocked().empty());
 		}
 
 		// A station's store is its own.

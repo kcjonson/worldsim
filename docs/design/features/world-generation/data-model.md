@@ -422,6 +422,10 @@ Position 600m from boundary (inside Tile B):
 **Save Game** (not built): Stores where things are as places, three whole numbers from the planet's centre, with the planet's radius and the game state ([World coordinates](../../../technical/world-coordinates.md) sections 3 and 10.3). Latitude and longitude are worked out from a place, never stored
 
 **World Data**: Stored separately from save game
+- A world is kept when the player lands on it, not on every Generate, as one file in `worlds/` in the game's user data folder (`%LOCALAPPDATA%\kcjonson\world-sim\worlds` on Windows)
+- The file is named by its seed and a hash of the tile data and every planet parameter, since one seed with other settings is another planet. Landing on the same world again makes it the newest and adds no second file
+- The 10 newest worlds are kept, and the oldest past that are deleted after each save
+- There are no saved games yet. Once there are, a world that a saved game uses is kept whatever its age
 - Can generate new colony on same world (different landing site)
 - Can share worlds between players (send world file or seed+parameters)
 

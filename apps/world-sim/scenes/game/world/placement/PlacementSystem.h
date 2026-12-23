@@ -3,12 +3,11 @@
 // PlacementSystem - Manages entity placement in the world.
 //
 // Coordinates placement mode, ghost rendering, and entity spawning.
-// Handles both new entity placement (via build menu) and furniture
+// Handles both new entity placement (via the Production menu) and furniture
 // relocation (via Place button on packaged items).
 
 #include "GhostRenderer.h"
 #include "PlacementMode.h"
-#include "PlacementTypes.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ItemClearance.h>
@@ -53,7 +52,7 @@ namespace world_sim {
 /// PlacementSystem - Coordinates entity placement workflow.
 ///
 /// Responsibilities:
-/// - Build menu flow (B key → select item → place)
+/// - New items (Production menu, then a click to place)
 /// - Furniture relocation (Place button → select position → place)
 /// - Turning a parts item while placing it: Q/E, and press-drag to face the pointer, with the turn and flush
 ///   snaps (rotatable-placed-items 14.3)
@@ -62,12 +61,6 @@ namespace world_sim {
 class PlacementSystem {
   public:
 	struct Callbacks {
-		/// Called to show/hide the build menu
-		std::function<void(bool)> onBuildMenuVisibility;
-		/// Called to show build menu with items
-		std::function<void(const std::vector<BuildMenuItem>&)> onShowBuildMenu;
-		/// Called to hide build menu
-		std::function<void()> onHideBuildMenu;
 		/// Called when selection should be cleared (after placing)
 		std::function<void()> onSelectionCleared;
 	};
@@ -93,12 +86,10 @@ class PlacementSystem {
 		roomsVersion = UINT64_MAX;
 	}
 
-	// --- Build Menu Flow ---
+	// --- New Item Flow ---
 
-	/// Toggle build menu visibility (B key)
-	void toggleBuildMenu();
-
-	/// Select item from build menu for placement, its ghost at the turn last used for it this game.
+	/// Begin placing a new `defName` in place of whatever was being placed, its ghost at the turn last used for it this
+	/// game.
 	void selectBuildItem(const std::string& defName);
 
 	// --- Furniture Relocation Flow ---
@@ -212,19 +203,41 @@ class PlacementSystem {
 		float turnRadians, ecs::EntityID ignore, const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
+	/// Where a drop looks: within `reach` of either point (ecs::dropSearchReach).
+	struct DropReach {
+		world::WorldPoint at;
+		world::WorldPoint fallback;
+		float			  reach;
+	};
+
+	/// Whether a point `within` is past a built wall from `at`: the straight line to it crosses one. A wall `at` stands in
+	/// (a doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
+	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at, const DropReach& within) const;
+
+	/// Lays `quantity` x `defName` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
+	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
+	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
+	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
+	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
+	/// it lies on top of something before that rectangle crosses a wall. A def with no
+	/// itemProperties is one unbounded pile. The single loose-drop path: every sim drop callback, a cancelled site's
+	/// salvage, and the dev `give where=loose`.
+	void dropPiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity);
+
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every construction site, clear of `occupants` (the piles and crates already down), of every wall,
+	/// a doorway), off every construction site, clear of the piles, crates, and sleepers already down, of every wall,
 	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
 	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
-	/// reach, reachable clear ground (isValidPosition at its centre), then any clear ground, whose search's own last
-	/// resort is clearance alone, so a set-down never fails.
-	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at, const std::vector<ecs::GroundOccupant>& occupants) const;
+	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a
+	/// wall's edge. Only then any clear ground on that side of the walls, whose last resort is clearance alone, so a
+	/// set-down never fails.
+	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at) const;
 
 	/// A freshly crafted `defName` in its crate, set down from `station` (crateSetDownSpot) with no target: it stays a
 	/// crate until the player places it.
-	ecs::EntityID spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants);
+	ecs::EntityID spawnCrate(const std::string& defName, world::WorldPoint station);
 
 	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
 	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
@@ -302,6 +315,25 @@ class PlacementSystem {
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.
 	[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
+
+	/// What lies on the ground, for a drop to space around: every pile and set-down crate, the ground each covers from the
+	/// shared layouts so spacing matches what's drawn, and every sleeper where he is drawn. Only a pile of `dropDef` off `sites`
+	/// can take a top-up; an empty `dropDef` tops up nothing.
+	struct GroundSurvey {
+		std::vector<ecs::GroundOccupant> occupants;
+		std::vector<ecs::ResourceStack*> stacks;			///< the piles' stacks, in occupants' order
+		ecs::DroppedGround				 dropped;	///< `dropDef`'s at scale 1
+	};
+	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
+
+	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built. `frame` is the
+	/// drop's.
+	[[nodiscard]] ecs::DropGround::AtBox offWalls(const world::Frame& frame, const DropReach& within) const;
+
+	/// Whether it is off every construction site and every placed item's reserved region (its body among it), flat
+	/// footprint, and use area.
+	[[nodiscard]] ecs::DropGround::AtBox
+	offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const;
 
 	/// The walls' outlines in `frame`'s metres (construction::wallOutlines), kept until the construction world's version
 	/// moves or another frame asks.

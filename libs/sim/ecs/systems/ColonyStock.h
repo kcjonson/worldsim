@@ -18,20 +18,31 @@ namespace ecs {
 
 	class World;
 
-	/// How many of the `held` units of `item` in `storageContainer` colony work may take: those beyond the minimum its own
-	/// rules keep.
+	/// Whether goods taken from storage for the root goal `rootGoalId` leave the storage container the minimum its own rules
+	/// set: only those bound for another storage container do, or two would empty each other by turns. A craft, a building
+	/// site, and a colonist fetching for himself (no root, 0) may take the last unit, which opens the work that fills it up
+	/// again. Goods for a goal that is gone leave it too, as nothing wants them now.
+	[[nodiscard]] bool leavesMinimum(uint64_t rootGoalId);
+
+	/// How many of the `held` units of `item` in `storageContainer` are beyond the minimum its own rules set: what a taker
+	/// that leaves it (leavesMinimum) may have.
 	[[nodiscard]] uint32_t
 	unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held);
 
-	/// Every storage container and item a colonist could fetch for colony work now, each with the units it may give up: one the
-	/// colony knows, set up, with room to stand at it, holding more than its own minimum.
-	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectFetchableStores(World& world, const assets::AssetRegistry& registry);
+	/// Every storage container a colonist could take goods from now, with each item it holds and how many, its minimum
+	/// included: one the colony knows, set up, with room to stand at it.
+	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry);
+
+	/// Every storage container and item a colonist could fetch for another storage container now, whatever the two's
+	/// priorities, each with the units it may give up: one the colony knows, set up, with room to stand at it, holding more
+	/// than its own minimum.
+	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectPullableStores(World& world, const assets::AssetRegistry& registry);
 
 	/// The items, by defNameId, some colony member remembers lying loose.
 	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world);
 
 	/// The items, by defNameId, a colonist could fetch for a destination that is no storage container: lying loose, or in a
-	/// storage container whatever its priority. What a crafting station holds is that station's.
+	/// storage container whatever its priority and its minimum. What a crafting station holds is that station's.
 	[[nodiscard]] std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry);
 
 } // namespace ecs

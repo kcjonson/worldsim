@@ -14,8 +14,10 @@ namespace world_sim {
 		constexpr float kButtonSpacing = 8.0F;
 		constexpr float kHorizontalPadding = 12.0F;
 
-		sitka::MenuItem item(std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
+		sitka::MenuItem
+		item(std::string id, std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
 			return {
+				.id = std::move(id),
 				.label = std::move(label),
 				.onSelect = [callback, value = std::move(value)]() { callback(value); },
 				.enabled = static_cast<bool>(callback),
@@ -38,6 +40,7 @@ namespace world_sim {
 		: onOrderSelected(args.onOrderSelected),
 		  onProductionSelected(args.onProductionSelected),
 		  onStructureSelected(args.onStructureSelected),
+		  onWork(args.onWork),
 		  onRoomsToggle(args.onRoomsToggle),
 		  onWallViewStep(args.onWallViewStep),
 		  wallLook(worldview::WallLook::ShortWalls) {}
@@ -75,19 +78,29 @@ namespace world_sim {
 		dropdown(
 			"build_dropdown",
 			"Build",
-			{item("Foundation", onStructureSelected, "foundation"),
-			 item("Wall", onStructureSelected, "wall"),
-			 item("Door", onStructureSelected, "door"),
-			 item("Window", onStructureSelected, "window")}
+			{item("build_menu_foundation", "Foundation", onStructureSelected, "foundation"),
+			 item("build_menu_wall", "Wall", onStructureSelected, "wall"),
+			 item("build_menu_door", "Door", onStructureSelected, "door"),
+			 item("build_menu_window", "Window", onStructureSelected, "window")}
 		);
 		production = dropdown("production_dropdown", "Production", {});
 		// Placeholders: no zone system exists yet, this holds the slot the zones work will fill.
 		dropdown(
 			"zones_dropdown",
 			"Zones",
-			{{.label = "Stockpile", .enabled = false}, {.label = "Growing", .enabled = false}, {.label = "Dumping", .enabled = false}}
+			{{.id = "zones_menu_stockpile", .label = "Stockpile", .enabled = false},
+			 {.id = "zones_menu_growing", .label = "Growing", .enabled = false},
+			 {.id = "zones_menu_dumping", .label = "Dumping", .enabled = false}}
 		);
 
+		addChild<sitka::Button>({
+			.id = "work_button",
+			.enabled = static_cast<bool>(onWork),
+			.size = {sitka::kAuto, kButtonHeight},
+			.label = "Work",
+			.variant = sitka::ButtonVariant::Secondary,
+			.onPress = onWork,
+		});
 		rooms = addChild<sitka::Button>({
 			.id = "rooms_toggle",
 			.enabled = static_cast<bool>(onRoomsToggle),
@@ -146,9 +159,9 @@ namespace world_sim {
 		std::vector<sitka::MenuItem> menu;
 		menu.reserve(kinds.size() + 1);
 		for (const auto& [id, label] : kinds) {
-			menu.push_back(item(label, onOrderSelected, id));
+			menu.push_back(item("orders_menu_" + id, label, onOrderSelected, id));
 		}
-		menu.push_back(item("Cancel", onOrderSelected, ""));
+		menu.push_back(item("orders_menu_cancel", "Cancel", onOrderSelected, ""));
 		shown->setItems(std::move(menu));
 	}
 
@@ -160,7 +173,7 @@ namespace world_sim {
 		std::vector<sitka::MenuItem> menu;
 		menu.reserve(items.size());
 		for (const auto& [defName, label] : items) {
-			menu.push_back(item(label, onProductionSelected, defName));
+			menu.push_back(item("production_menu_" + defName, label, onProductionSelected, defName));
 		}
 		shown->setItems(std::move(menu));
 	}

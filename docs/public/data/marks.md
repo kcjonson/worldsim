@@ -15,12 +15,11 @@ A mark is the player asking for a thing to be worked: a tree chopped, a bush har
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| id | string | - | - | - | yes | The kind's id, which a harvestable's `order` and a work entry's `mark` name. |
+| id | string | - | - | - | yes | The kind's id, which a harvestable's `order`, a work entry's `mark`, and a work table row's `<match cut>` name. |
 | label | string | - | - | - | yes | The player's name for the order (Chop). |
 | icon | string | - | - | an icon in the UI icon set | yes | The badge and button icon. |
 | colour | string | - | - | a theme colour token name (mark-chop) | yes | The badge's plate colour. |
 | on | string | - | - | a capability: harvestable, huntable | yes | The capability a thing needs for this kind to take it. A kind on `huntable` marks a creature, and its mark follows the creature as it moves. |
-| row | string | - | - | - | yes | The work-priorities row the kind's work falls under (fell_trees, foraging, mine, hunting). |
 
 `<mark>` takes no child element.
 
@@ -32,7 +31,7 @@ A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/>
 </orders>
 ```
 
@@ -41,9 +40,11 @@ A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it
   <work id="chop_marked" goal="marked" mark="chop" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
         label="Chopping {source}" card="Chopping">
     <source query="marked_thing"/>
-    <chain id="cut_marked"/>
+    <chain id="cut_marked" withoutHauling="cut_and_leave"/>
   </work>
 </colonyWork>
 ```
+
+`withoutHauling` names the chain run instead by a colonist whom the player lets carry the goods nowhere. It goes only on work whose own chain starts by harvesting. The chain it names must start by harvesting too, end in `<drop to="ground"/>`, and name no `inbound` or `in_flight` claim, so the goods lie where they were cut for someone else to haul. Leave it out and he keeps them.
 
 The `marked` query fact is 1 for a thing the player marked and 0 otherwise, so a query can weigh marked sources up: `cut_for_goal` has `<weigh fact="marked" by="9000"/>` beside `<weigh fact="trip_seconds" by="-1"/>`, so a marked tree wins over an unmarked one, or a loose pile of the same goods, whose trip is up to 9,000 game seconds shorter, which is 300 m of walk. `<MarkBonus><bonus>` in `assets/config/arbitration/priority-tuning.xml` is the score marked work gains within its rung (60).

@@ -146,15 +146,23 @@ namespace ecs {
 		/// drops it just outside the region's footprint, off the ground the site will stand on.
 		std::optional<world::WorldPoint> dropAt;
 
+		/// The cut's goods are left where they are cut (AIDecisionSystem::leavesItsGoods): its whole yield drops at `dropAt`,
+		/// none of it through his hands or pack, whatever they hold.
+		bool leavesGoods = false;
+
 		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
 		/// collection removes `quantity` of `itemDefName` from that storage container's Inventory (clamped to the live
 		/// quantity) instead of touching a ground entity; the pile/pool/single-shot ground paths are bypassed. 0 for a
 		/// take from the ground.
 		uint64_t sourceStorageId = 0;
 
-		/// The take is colony work's, which leaves a storage container the minimum its own rules keep of the item, as they
-		/// stand when it lands.
+		/// The take leaves the storage container the minimum its own rules set for the item, as they stand when it lands:
+		/// one bound for another storage container (ecs::leavesMinimum).
 		bool leavesMinimum = false;
+
+		/// The item is a tool he takes for himself: it goes where a tool is kept (ecs::seatOneHandItem), whatever he carries
+		/// weighs, and is none of the task's goods.
+		bool asEquipment = false;
 	};
 
 	/// The blueprint a `<work>` row works on (Build, Deconstruct).

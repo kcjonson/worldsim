@@ -163,7 +163,7 @@ asset folder.
 |---|---|---|
 | `assets/config/behaviors/<folder>/` | `<behavior>` | one behavior a file, holding its `<need>`, `<chain>`, `<query>`, `<action>`, `<idle>`, and `<lowMood>` entries |
 | `assets/config/actions/` | `<actions>` | `<action>`, `<actionGroup>`: the actions colony work and many behaviors share (take, put, work, install) |
-| `assets/config/work/` | `<colonyWork>` | `<category>`, `<work>`, and the `<chain>`, `<query>`, and `<action>` entries colony work uses |
+| `assets/config/work/` | `<colonyWork>` | `<row>`, `<work>`, and the `<chain>`, `<query>`, and `<action>` entries colony work uses |
 | `assets/config/orders/` | `<orders>` | `<order>` and the `<chain>` entries orders use |
 | `assets/config/facts/` | `<facts>` | `<fact>` tuning values the engine's facts read |
 | `assets/config/arbitration/` | `<arbitration>` | `<ladder>` and the within-rung bonuses (moved from `work/priority-tuning.xml`) |
@@ -178,7 +178,7 @@ entry silently replaces another.
 The library loads first, then the creatures. Need ids are collected from every behavior and every
 creature folder before the condition vocabulary loads, because they fill its owned `need` set. The
 references between entries (a need naming a chain, a chain naming a query or an action, a creature
-naming a behavior, a work entry naming a category) are resolved once all are read, so no folder order
+naming a behavior, a work entry naming a row) are resolved once all are read, so no folder order
 matters for them.
 
 Any problem in a file (an unknown element or attribute, a name that does not exist, a bad number)
@@ -197,7 +197,7 @@ case as written; anything else is a load error showing the text. The entries of 
 `orders/`, and `facts/` take top-level ids, so a subfolder in one of those folders is a load error.
 
 Ids are unique per entry type: behavior, chain, query, action (actions and action groups together), work,
-order, and category. A need is keyed by its behavior and its id, so two behaviors may each bring a need of
+order, and row. A need is keyed by its behavior and its id, so two behaviors may each bring a need of
 one id, and the creature that includes both settles which one it takes. The attribute that refers to an
 entry names its type (`chain="human/sleep"`, `action="human/sleep"`, `query=`, `work=`), so a chain and an
 action may share an id, and a work entry and its chain often do.
@@ -825,8 +825,8 @@ finish.
   that is not yields to nothing until it ends (requirement 4).
 - `pays="end"`, the default, applies the effects when the action completes, so an interrupted action
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
-- `asleep="true"` marks the creature asleep while the action runs: its suspended record counts for no
-  one else ([What survives an interruption](#what-survives-an-interruption)).
+- `asleep="true"` marks the creature asleep while the action runs: as it starts it puts down what fills
+  both hands, and its suspended record counts for no one else ([What survives an interruption](#what-survives-an-interruption)).
 - `holds="target"` holds the creature the action is done to still while it runs: it drops what it was doing and
   starts nothing until the action is over (`hunt` holds its quarry). On a target that is no creature it does nothing.
 - `motion` names the motion clip the creature plays while the action runs (`motion="work"`, `motion="sleep"`);
@@ -895,6 +895,7 @@ The `<craft>` effect is one engine service with the rules the craft has:
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
+- A tool is nobody's: it goes in a storage container within reach that takes it, else on the ground beside the station.
 - Any other output goes to the crafter's hands, then belt, then pack, then is stored or dropped.
 - The item-crafted event fires, the job's completed count goes up, a finished job is cleaned up, and
   the job's progress resets.
@@ -942,6 +943,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
+| `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
@@ -998,7 +1000,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's; 1 for any storage container when the destination is not one (a craft's station, a build site) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and it is not the destination itself; 1 for any storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1070,25 +1072,31 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 
     gives   = min(wanted, what the source holds)
     out     = walk to the source + takes needed for `gives` * time a take takes
-    seconds = (out * wanted / gives + walk in) - walk straight in, when he already carries some
+    seconds = (walk to the tool + out * wanted / gives + walk in) - walk straight in, when he already carries some
     cost    = seconds * (1 - lean) for goods already harvested, seconds for a cut
 
 - `wanted` is what the goal still needs, no more than he can carry or the storage container has room for. While a
-  storage container's minimum is short, every source for it is weighed for the shortfall, though a pile he picks is
-  still taken whole: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
+  storage container's minimum is short, every source for it is weighed for the shortfall, though what he picks of
+  loose or stored goods is still a full load, or the shortfall alone while a storage container of a higher level would take
+  the rest from where it lies: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
   for the cheaper trip.
 - The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
   source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
   work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
-  trips and turn back at every decision. While he is on a haul, a cut is still weighed for the shortfall alone, all it
+  trips and turn back at every decision. On a refill that holds even when another has promised all that was lacking.
+  While he is on a haul, a cut is still weighed for the shortfall alone, all it
   would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
-- A pile holds what is on it, and a storage container what stands above its minimum, less what others have
-  claimed. A loose thing he remembers that nobody has counted, a stone the world scattered, holds the one unit (its
-  `<carryable quantity>`) a pickup lifts. A plant holds the mean of its pool (`totalResource`), or one cut's mean yield when it has none: a
-  colonist knows what a Woody Bush gives, not what is left on this one.
+- A pile holds what is on it, and a storage container everything in it (for a pull, what stands above its minimum),
+  less what others have claimed. A loose thing he remembers that nobody has counted, a stone the world scattered, holds
+  the one unit (its `<carryable quantity>`) a pickup lifts. A plant holds the mean of its pool (`totalResource`), or one
+  cut's mean yield when it has none: a colonist knows what a Woody Bush gives, not what is left on this one.
 - He claims of an uncounted thing no more than the one unit, so a second colonist sees the rest still wanted.
+- A source whose tool he goes for first ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) costs the walk to
+  the tool as well, once however many sources fill the trip, and its walk out is from where the tool lies. With goods in
+  hand, coming back for such a source later is priced without that walk, so he brings the goods in before he goes for a
+  tool.
 - A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
   skilled woodcutter walks past a pile sooner.
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
@@ -1110,9 +1118,30 @@ For a colonist with no skill, goods wanted where he stands, and a Woody Bush (on
 A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanceLimitMeters`) is none of his,
 whatever it holds.
 
-What else a source query weighs counts between a cut, a pile, and stored goods as it does within the query: a marked
-tree is worth 9,000 seconds of trip against a pile as it is against another tree. It is no time he saves, so with goods
-in hand he sets the bare trip against the bare trip back for the source he would then come back for.
+What else a source query weighs, and the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)
+for each source's row, count between a cut, a pile, and stored goods too. Both are seconds of trip that come off the
+finished cost (`queries::weighedCostPerUnit`): a marked tree is worth 9,000 against a pile as it is against another tree,
+and one step of priority 360, the 12 m of walking at 2 m a second it is worth in the score. They are taken off once, never
+inside the sum, where they would count again for every source the trip needs.
+
+The cost is a unit's, so the seconds are spread over units, the same number of them for every source compared: what the
+largest of the trips is for. The trips are for different amounts while he is on a haul that promised more than the minimum
+still lacks, as a cut beside it brings the shortfall alone. Spread over its own units the smaller trip would gain more from
+the same seconds: two rows on one number would change what he picks, and a marked tree far off, asked for two Sticks, would
+turn him from the ten he is on his way to. So a crafter with Fell trees at 9 and Supply at 1 fetches stored Wood with a tree
+up to 96 m nearer when each trip is for as much, and a trip for fewer units than the largest gains less than that.
+
+It is no time he saves. The source he would come back for is picked by the same rule, and whether to add one more source
+before walking in then compares what the two take him, the bare trips. Two plants of different rows giving one item inside
+one query are passed over when forbidden but not weighed by priority; no item has two such sources today.
+
+While he walks to a source, another source of the same goods for the same goal counts for no better a number than the one he
+is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority never does. That holds for a pull between
+storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
+otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
+then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
+changes counts from his next trip, while a kind of work switched off stops at his next decision, and its number then holds
+nothing else back.
 
 ### Picking: the best, or a weighted draw
 
@@ -1147,7 +1176,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    its traits), and recomputed only when a stamp moves. An exclusion
    on a definition-scoped fact removes every item of that definition before any is visited, and the
    work gates that depend on a definition (room to carry its yield, the tool to cut it, a storage container's room
-   for it) are answered there, before any of its items is visited.
+   for it) are answered there, before any of its items is visited. A gate may answer with a way point, the place he
+   goes first for that definition's things (where the tool for them lies): their `distance`, their `trip_seconds`, and
+   the request's limit then measure the whole walk by way of it, and their nearest-first walk goes out from it rather
+   than from him, so a tree 50 m off by the axe costs a handful of visits and not every tree between.
 2. Walk nearest first and stop early. Candidates are visited nearest first through a spatial index per
    definition over what the creature remembers, kept at the same remember and forget points as
    `Memory::worldEntitiesByDef`. Because the distance weight is declared and every other fact has a
@@ -1260,6 +1292,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
 | `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
+| `<have tool="source" fetch="..."/>` | a goal: met when he has the tool the option's source takes to cut in a hand, on the belt, or in the pack, or it takes none; otherwise it runs the named chain, which gets one. The first step of a chain a work entry names, and nowhere else ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
 | `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile); `to="ground"` leaves it a pile where the creature stands, whatever storage container is within reach |
@@ -1539,7 +1572,7 @@ The loader refuses, besides the rules above:
 - A need option's query names a nearest-of round, kept per creature by that query: the query of the first
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
-- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
+- An option's label is its entry's: the need's, the work's own or the row its category names, the idle row's behavior's. A need's
   option reads as its need's level and how far its target is, and names no target; any
   other option names its target by the target definition's label, and names none whose definition has no
   label.
@@ -1598,7 +1631,7 @@ per goal, item, and work entry to every colony member.
 
 ```xml
 <colonyWork>
-  <category id="hauling" label="Hauling" order="6"/>
+  <row id="hauling" label="Hauling"/>
 
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true">
     <source query="pile_for_goal"/>
@@ -1624,7 +1657,7 @@ per goal, item, and work entry to every colony member.
   thing its goal works on (a packaged thing by its label, a craft's station's current job by its recipe's label, or the
   source its query picked for an entry with a source query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
   label; `carrying` is its text while the creature carries the goal's packaged thing; `card` is the colonist card's
-  text while its chain runs. Left out, the option reads as its category's label and its target, and the card as any
+  text while its chain runs. Left out, the option reads as the label of the row its category names and its target, and the card as any
   work chain's.
 - The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
   source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
@@ -1655,14 +1688,14 @@ The gathering and the pull, with their texts:
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
+  <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming"
         label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
         noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
@@ -1682,8 +1715,8 @@ The gathering and the pull, with their texts:
           noRoom="Fetching {item} from storage for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} from storage for crafting"
           noRoom="Fetching from storage for crafting ({item}: no room to carry it)"/>
-    <text root="storage" label="Pulling {item} from lower-priority storage"
-          noRoom="Pulling from lower-priority storage ({item}: no room to carry it)"/>
+    <text root="storage" label="Pulling {item} from other storage"
+          noRoom="Pulling from other storage ({item}: no room to carry it)"/>
     <source query="container_to_pull_from"/>
     <chain id="haul_from_container"/>
   </work>
@@ -1695,14 +1728,79 @@ The gathering and the pull, with their texts:
   teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
-- `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
-  work settings name categories and work entries.
+- `category` names the row its tasks fall under when no row's `<match>` fits them ([The work table's rows](#the-work-tables-rows)).
+- `<chain withoutHauling>` names the chain a cut runs for a colonist forbidden to carry its goods in
+  ([Cutting without hauling](#cutting-without-hauling)). The loader refuses one on work whose own chain does not
+  start by harvesting, and one that does not start by harvesting itself, does not end in `<drop to="ground"/>`, or names
+  an `inbound` or `in_flight` claim.
 
-The work categories are `<category>` entries (`assets/config/work/categories.xml`) because [Work Priorities](../design/game-systems/colonists/work-priorities.md)
-needs them: the player turns a category on or off for a colonist and, in detailed mode, sets a 1 to 9
-priority per work type. A work entry names its category, and a category is the unit those settings
-attach to. The per-colonist priority is a within-rung score factor for the work it covers, as
-[Colonist task arbitration](./colonist-task-arbitration.md#work-priorities) records.
+### The work table's rows
+
+The player's table of [work priorities](../design/game-systems/colonists/work-priorities.md) is a tree of rows, as data:
+`assets/config/work/tree.xml`, and any row another file adds. Every colony work option falls under exactly one row.
+
+```xml
+<colonyWork>
+  <row id="hauling" label="Hauling">
+    <row id="stock" label="Stock">
+      <match work="haul_pile carry_in pull_from_container" root="storage"/>
+      <row id="stock_food" label="Food">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Food"/>
+      </row>
+    </row>
+  </row>
+</colonyWork>
+```
+
+A `<row>` has an `id` and a `label`, and holds rows to any depth, shown in the order written. It says what falls under it
+with any number of `<match>` elements, whether or not it holds rows. What a match names is what a task must be:
+
+| Attribute | What it names |
+|---|---|
+| `work` | one or more work entries, separated by spaces; required, but for a match on a need |
+| `recipe` | the recipe being made at the station the work is for |
+| `station` | the definition of the station the work is for |
+| `item` | the item carried, that a cut gives, or that a placing puts down |
+| `skill` | that recipe's `<skill>` |
+| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), or a storage container (`storage`) |
+| `itemCategory` | the item's category |
+| `cut` | the kind of cut: a mark's id, which the harvestable names with `order` |
+| `chain`, `need` | a need's chain, or any chain of that need. Such a match names no work |
+
+- **Which row.** Of the matches that fit a task the narrowest decides. Two are compared by what they name, down the table
+  from `recipe`: the first thing one names and the other doesn't decides, however much else the other names. So a station's
+  row wins over the row of all crafting, and a site's clear over the kind of cut. A match naming only its work is the
+  widest.
+- **A tie is a load error** naming both rows: two matches that name the same things with the same values for one work entry.
+- **With no match** the task falls under the row its work entry's `category` names, so work a mod adds is always in the
+  table.
+- **A need** falls under a row only when a match names it: recreation does, eating and sleeping don't.
+- `recipe` and `skill` are matched as written. The recipes load apart from the library, so a name no recipe has is no load
+  error; it matches nothing.
+
+A mod adds a row with a top-level `<row>` naming its `parent`, which shows after the ones the parent has:
+
+```xml
+<colonyWork>
+  <row id="supply_kiln" parent="supply_workbenches" label="Kiln">
+    <match work="haul_pile carry_in pull_from_container" station="Kiln"/>
+  </row>
+</colonyWork>
+```
+
+`EntryLibrary::workRows` holds the rows as one list in the order they show, each with its parent, its depth, and
+`branchEnd`, so everything under a row is the range from it to there. `assets::workRowOf` (WorkRows.h) finds a task's row, and
+`goalWorkRow` (libs/sim/ecs/GoalWorkRow.h) reads the task from a goal, its root, the item, and the source. The decision sets
+`EvaluatedOption::row` once a source is picked, as a cut's row is by what is cut, and a task keeps the row it was picked under
+(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. The player's setting for a
+row decides whether its work is offered and adds to its score
+([Within-tier score](./colonist-task-arbitration.md#4-within-tier-score)).
+
+How much of a row's work is open can't be read from the options, as a forbidden row has none. `countOpenWork`
+(libs/sim/ecs/WorkRowStats.h) counts it from the goals and gives each piece its row through `goalWorkRow`, and
+`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Its
+`table()` is a full count, which the work table on screen asks for at most once a real second while it is open. Both name
+rows by index, so both are forgotten when the library is replaced, as the player's settings are.
 
 ### Engine services
 
@@ -1773,7 +1871,10 @@ item to the belt, else the pack; a two-hand armful, or one-hand goods with no ro
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
 delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A creature about to idle with a two-hand armful no root wants puts it down first. A
+the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
+sets each tree's wood down at the stump and hauls it once no mark is left. A need, an order, or an episode
+leaves it to him unless its chain needs free hands. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession),
@@ -1812,6 +1913,57 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   that does not is passed over for the next, in its query's rank order, that does), and the cargo
   moves from task to task under one instance id ([Batching](./task-claims.md#batching)).
 - A need between legs leaves the suspended record ([What survives an interruption](#what-survives-an-interruption)).
+
+#### A cut whose tool he goes for
+
+A plant may name the tool a cut of it takes (`requiresTool` on its `<harvestable>`). A cut's chain that begins with
+`<have tool="source" fetch="get_tool"/>` is offered to a colonist without it when there is one he could get, and he gets
+it on the way. A chain with no such line is offered only to one who holds it. The shipped cuts begin with it: `cut_and_carry_in`, `cut_and_leave`, and `cut_marked`.
+
+    <chain id="get_tool">
+      <go query="tool_to_get"/>
+      <do action="take" claims="source_quantity"/>
+    </chain>
+    <query id="tool_to_get">
+      <from pile="tool"/>
+      <from container="tool"/>
+      <weigh fact="distance" by="-1"/>
+    </query>
+
+- It is one option, and one task, from the walk for the tool on: the work's own row, rung, skill, and label, which names
+  the source and not the tool. Hauling forbidden does not stop it; the cut's own row does.
+- The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
+  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
+  the answer, which is both what the source query's gate says of those sources and what the option's first target is.
+- He goes for the tool nearest him, and the source is the best one by way of it. The best tool and source together is not
+  searched for.
+- The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
+  the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
+  and the order marks are read in go by the same walk.
+- It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
+  as work does.
+- Holding is owning, so a tool on another colonist is no candidate, whatever he is doing. One the colonist himself only
+  carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
+  cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
+  set down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)).
+- A haul to storage of the tool the cut would fetch, from that same pile, ranks after the cut
+  (`AIDecisionSystem::rankToolHauls`), or he would carry it to a far Shelf and come back for it. Where the player's
+  numbers put the haul's row first, they decide, and a haul of a tool no cut open to him wants is as any other.
+- He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
+  tool has nowhere to go while he works, so none is fetched.
+- The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
+  all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
+  another.
+- Should the tool be gone when he gets there, or on the way, the step asks the query again as any walk does, and he goes for
+  the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
+  again.
+- A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
+- What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
+  chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
+  with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
+  ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
+- An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the same line or neither
+  does. Only that line names a chain that gets a tool; the loader refuses any other use of one.
 
 #### Builder spots and station slots
 
@@ -1890,21 +2042,41 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
 
 The haul goal's destination is a storage container for a storage root, a station's store for a craft
 fetch, and a blueprint for a site delivery. A pull between storage containers only ever moves goods to one of strictly higher
-priority, never past the destination's maximum, never below the source's minimum, and only from a storage container
-the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
+priority, or of any priority while the destination is short of its minimum, never past the destination's maximum, never below the source's minimum, and only from a storage container
+the colony knows. Pulls never form a cycle: an equal or lower storage container takes only to end its own shortage, and
+since the source keeps its minimum no pull starts one. When two destinations want one source, the higher one
 wins.
 
 A craft and a build site take their materials from a storage container by the same entry. Neither has a
-priority to compare, so a source of any priority serves, still only one the colony knows and never
-below its minimum. That fetch is a leg of the gathering as a loose pile's pickup is: loose goods, stored
+priority to compare, so a source of any priority serves, still only one the colony knows, and
+everything it holds, its minimum included. That fetch is a leg of the gathering as a loose pile's pickup is: loose goods, stored
 goods, and a cut are weighed against each other by what the whole trip costs, and any of them tops a trip up. Nothing
 is ever taken out of a station's store or a site, so what was fetched is not hauled back.
 
-A work entry's queries read each storage container's stock of an item above the minimum its own rules
-keep of it, one holding no more being no source, and others' source claims count against that stock,
-so two pulls never drain a storage container below its minimum together. A work withdraw takes no more than
-stands above the minimum as it starts and again as it lands, so one raised, or stock taken, since the
-fetch was planned holds; left with nothing it lifts nothing, and he goes on with what he already carries.
+A minimum is the level a storage container is filled up to, and it holds back only goods bound for another
+storage container. `ecs::leavesMinimum`, asked of the goal the goods are for, is the one rule: a pull's query
+reads each storage container's stock of an item above the minimum its own rules set for it, one holding no more
+being no source, and its withdraw takes no more than stands above the minimum as it starts and again as it
+lands, so one raised since the pull was planned holds. A fetch for a craft or a build site, and a hungry
+colonist's, reads and takes everything held. Others' source claims count against the stock either way, so two
+pulls never drain a storage container below its minimum together. A withdraw left with nothing lifts nothing,
+and he goes on with what he already carries.
+
+Work toward a storage container ranks by the storage container's priority for the item, and above every storage container
+that has its minimum while it is short of its own, a category rule's counted for each item. `ecs::destinationRank` is the one
+place that says so: the score within the rung, `below_destination` at the decision and again as he walks, and the storage
+dialog's source line all read it, so what is scored and what is allowed cannot differ.
+Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
+work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
+puts the work down ends it, and the goods he still holds are ranked afresh.
+
+A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
+while a storage container of a higher priority would take the goods from where they lie is it the shortage alone
+(`higherStorageTakes`): loose goods, a cut's, and those in his hands go to one that names the item or takes its category, goods
+in storage only to one that names it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
+out of a storage container of a higher priority. Work
+begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
+
 A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
@@ -1914,9 +2086,9 @@ which the carry-in takes on.
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming">
+  <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <chain id="cut_and_carry_in">
     <go to="source"/>
@@ -1940,9 +2112,72 @@ rewritten when the cut lands to what it landed, capped at the root's need: the i
 a second colonist from cutting what this one's cut covers. The site clear is the same shape with the
 `clear` action and no deposit: it brings nothing toward a need and is never a leg of a gathering.
 
+### Cutting without hauling
+
+```xml
+<chain id="cut_and_leave">
+  <go to="source"/>
+  <do action="harvest" claims="use"/>
+  <drop to="ground"/>
+</chain>
+```
+
+A colonist the player forbids carrying a cut's goods in sets them down where he cut them, and goes on to the next plant.
+Whoever may haul carries them from there. The whole yield lands beside the plant as it is cut, none of it by way of his
+hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut nor keeps part of it.
+
+- **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
+  with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
+  has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
+- **When the player changes it in mid-cut** the cut under way goes on, as a harvest is not interruptable; still walking to the
+  plant, he takes the other chain at his next decision. Switched on in mid-cut, he sets the goods down there and may then
+  carry them in; switched off, he ends with goods nothing claims, and sets them down.
+- **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need
+  while nobody is bringing them, and a crafter with the same goods in a box beside him would wait for the tree.
+- **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
+  what is short past the goods at hand (`AIDecisionSystem::cutShortfallOf`, worked out once an item a decision): what every
+  goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units
+  lying loose that anyone in the colony remembers, less the most the other cuts under way to be left can give. An armful
+  someone holds counts as lying for what he is not on his way to deliver. Crafts and sites have the goods first, storage
+  containers what is over. So two choppers together never pass the need by more than one plant. A colonist who carries his
+  own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
+  (`countLying`), and only until it covers the need.
+- **Stored goods count for whoever may take them**, by the rules a fetch follows (`ecs::leavesMinimum`,
+  `ecs::destinationRank`). A bench or a site may take the last unit, so one beside a box at its minimum is never his to
+  cut for; the box is once goods have gone out of it. A storage container short of its minimum may draw on any other,
+  whatever the two's levels, for what that one holds past its own, which is why one that takes any wood and asks for none
+  doesn't keep the cutting going: the hauler fills the short one first, and what lies in the other is there for it. What
+  is stored is summed once an item a decision, so a colony with many storage containers short of the item reads them all
+  once and not once for each.
+- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+  `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
+  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
+  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
+  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
+  carry it the chopper's own reach is asked. No route is asked for.
+- **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
+  as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
+  (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
+  that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
+  changes (the mesh's `epoch`, which every patch moves; the count of changes to the obstacles' keys; the construction
+  world's `version`). The mesh's `connectivityEpoch` would not do, as it stays put when an obstacle lands in open ground.
+  What else decides (memos, memories, claims, what a pile holds, who may carry) is read each time, and so is the room
+  beside a storage container with a use area, which placed items change with no patch.
+- **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
+  shorter, does not turn him from a plant he has set out for.
+- **The pile is known as it lands.** Sight looks at a colonist one update in five; until it did the goods would be neither
+  claimed nor known, and he would set out to cut the same again. `rememberLandedPile` files a landed pile in the memory of
+  each colonist standing where it was let go.
+
+Goods he already has when the player forbids him to carry them (one-hand goods in the pack too) are set down at his next
+decision, once every row they could be carried in under is off (`setDownForbiddenGoods`). What a delivery under way claims
+goes on, and his own food and tools stay on him. With some row still on he keeps them for it, and they count toward no root
+he may not bring them to, or a spare stick in his pack would meet the bench's need for good and leave him idle.
+
 ### The craft and its carry-ins
 
-The craft ships in `assets/config/work/crafting.xml`, in the `crafting` category:
+The craft ships in `assets/config/work/crafting.xml`, category `crafting`:
 
 ```xml
 <colonyWork>
@@ -1975,7 +2210,7 @@ decides again at once.
 
 ### The build
 
-The build ships in `assets/config/work/building.xml`, in the `construction` category:
+The build ships in `assets/config/work/building.xml`, category `construction`:
 
 ```xml
 <colonyWork>
@@ -2017,11 +2252,11 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
 | `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
 
-The placement ships in `assets/config/work/placing.xml`, in the `hauling` category:
+The placement ships in `assets/config/work/placing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
         label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="place_packaged"/>
   </work>
@@ -2037,7 +2272,7 @@ The placement ships in `assets/config/work/placing.xml`, in the `hauling` catego
 </colonyWork>
 ```
 
-The teardown ships in `assets/config/work/deconstructing.xml`, in the `construction` category:
+The teardown ships in `assets/config/work/deconstructing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
@@ -2054,7 +2289,7 @@ The teardown ships in `assets/config/work/deconstructing.xml`, in the `construct
 
 A foundation's site is cleared by marks ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)): the
 site marks what stands on its footprint, and the marked entries in `assets/config/work/orders.xml` cut each, under the
-build's `construction` row by their `<text root="build" category="construction">`. Their `marked_thing` query weighs
+Clear site row by its `<match root="build">`. Their `marked_thing` query weighs
 `destination_distance`, and a region's mark's goal stands inside its footprint, so the site's things rank by the whole
 trip, to the thing and on to the site; a work option whose source query weighs `destination_distance` and whose chain
 walks first to that source is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the
@@ -2136,7 +2371,7 @@ the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and
 Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
 more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
 margin, a storage container's storage priority for stocking, and the colony member's priority for the work's
-category.
+row.
 
 ---
 
@@ -2373,14 +2608,24 @@ whatever code they drive.
 28. A site ordered demolished offers no build, and a builder on it stops
     (`ABuilderIsNotOfferedASiteOrderedDemolished`, `BuilderMidActionStopsWhenSiteOrderedDemolished`,
     `WalkingBuilderDoesNotStartOnDemolishedSite`).
-29. Pulls between storage containers go only to one of strictly higher priority, from a storage container the colony knows, never past the
+29. Pulls between storage containers go only to one of strictly higher priority, or of any while it is short of its minimum, from a storage container the colony knows, never past the
     destination's maximum and never below the source's minimum, the higher destination winning a
     conflict (`NoPullBetweenSamePriorityStorageContainers`, `NoPullFromHigherPriorityStorageContainer`,
     `PullDoesNotDrainSourceBelowItsMin`, `PullDoesNotOverfillDestinationMax`,
     `PullConflictHigherDestinationWins`, `PullRequiresColonyToKnowSourceStorageContainer`,
     `StockingFillsToTheMinimumAndHaulingNeverPassesTheMaximum`, `LooseStockGoesToTheHigherPriorityStorageContainerFirst`).
-    A craft's fetch takes from one of any priority that the colony knows, above its minimum
-    (`CraftFromStorageTest`).
+    A craft's fetch takes from one of any priority that the colony knows, down to nothing, and the storage container
+    is filled up again (`CraftFromStorageTest`). Filling one up to its minimum goes before ordinary stocking of
+    any level and never before a craft (`AStorageContainerShortOfItsMinimumIsFilledBeforeANearerHigherOne`,
+    `AShortStorageContainerDrawsItsShortageAloneFromAHigherOne`, `TwoShortStorageContainersTakeNothingFromEachOther`,
+    `HeKeepsFillingAStorageContainerThatReachesItsMinimumOnTheWay`, `AStorageContainerShortOfItsMinimumIsFilledFromOneOfItsLevel`,
+    `HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes`, `ACategoryRulesMinimumIsFilledForEachItem`,
+    `ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest`,
+    `ARefillKeepsItsSizeOnTheWayAndIsNotAddedToOnceTaken`, `AStorageContainerIsNeverItsOwnSource`,
+    `WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory`,
+    `ARefillOutOfStorageIsAFullLoadBesideAHigherContainerThatTakesTheCategory`,
+    `APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage`, `WhatARefillMayBringIsAskedOfNoMark`,
+    `FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft`).
 30. A goal visits only the remembered entries of the definitions that give its item, answering the
     per-definition gates first (`WorkGatesComeBeforeTheSources`, `HaulGoalsOfferEachPileOnce`,
     `HarvestGoalSeesEveryDefThatYieldsItsItem`, `FindsANeedSourceInALargeMemory`).
@@ -2979,7 +3224,7 @@ sums are gone, and with them `place="grid"`.
 - [AI behavior](../design/game-systems/colonists/ai-behavior.md): when a colonist decides, and what it can get to
 - [Memory](../design/game-systems/colonists/memory.md): where candidates come from
 - [Task chains](../design/game-systems/colonists/task-chains.md): the hands rules
-- [Work priorities](../design/game-systems/colonists/work-priorities.md): categories and the player's work settings
+- [Work priorities](../design/game-systems/colonists/work-priorities.md): the table's rows and the player's work settings
 - [Player control](../design/features/player-control.md): orders and direct control
 - [Colonist task arbitration](./colonist-task-arbitration.md): the (rung, score) key and the switch gate
 - [Task claims](./task-claims.md): claims, amounts, interruption, and the suspended record, the authority for every service under Work
@@ -3382,7 +3627,7 @@ Made in building the wandering chain, where colonists differ from before:
 Made in building the placing chain, each matching what colonists did before:
 
 - 2026-12-04: A work entry may give its option's text (`label`, with `{}` for the thing its goal works on, and `carrying` while the creature carries that packaged thing) and the card's (`card`); the placing entry reads "Placing {}", "Delivering {}", and "Placing".
-- 2026-12-04: The placing entry is in the `hauling` category.
+- 2026-12-04: The placing entry is in the `hauling` category. Changed 2026-12-22: it is in `construction`.
 - 2026-12-04: A placement goal is kept up at every frame, before the decision, so its work is offered at the decision the player's spot is first seen by and taken back at the one it is cancelled by.
 - 2026-12-04: A placement's option reads the spot and turn from the packaged thing at each decision, and offers nothing for a thing another colonist carries or one with no spot.
 - 2026-12-04: The install puts the thing down at the spot and turn its option took, position and turn together.
@@ -3478,14 +3723,14 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 - 2026-12-04: The cargo a leg takes on is counted on its goal from the decision that offers it, so a `have` is met only by goods beyond the cargo, and its claims are sized from it at the start: a cut claims the cargo inbound and the cargo with its expected yield in flight, a pickup the cargo with what it lifts, a carry-in what it delivers.
 - 2026-12-04: Work whose chain names an inbound claim (it brings goods to its goal) is offered for a goal waiting on its materials as for an available one; other work waits for the goal to be available. So a carry-in reaches a craft or build waiting on materials, and a `goal="build"` entry fetches a site's due materials.
 - 2026-12-04: A gathering's take with no room to carry what it lifts is a NoRoom row, before any source is asked; a source a gathering's cut could take is passed over, as the query's definition gate, when its cut does not fit his carry while he gathers or the storage container's room, and with every known source so passed over the option is a NoRoom row.
-- 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
+- 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does. Added 2026-12-22: above every one that has its minimum while the storage container is short of its own.
 - 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering. Changed 2026-12-22: toward a craft it is a pile pickup's leg.
 - 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
 
 Made in closing the gathering's and the pull's engine pieces before their entries ship, each matching what the hand-written gathering and pull do:
 
 - 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone. Changed 2026-12-22: toward a craft it is a pile pickup's leg, beside piles or not.
-- 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock.
+- 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock. Changed 2026-12-22: only a pull leaves the minimum; a craft and a build site take everything held.
 - 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
 - 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.
 - 2026-12-04: While he gathers, a pile too big for his carry is passed over for the next pile, in rank order, that fits; a pile holds a fresh cut back when any pile the leg would take is connected to him, a refused start included. The second half replaced 2026-12-22: no pile holds a cut back, the cheaper whole trip goes first.
@@ -3594,12 +3839,13 @@ Choices made in writing this document, not put to the owner:
 - The step end events `held_gone`, `target_gone`, and `target_left`; an unanswered fact reading 0.
 - Nothing of a chain surviving `Task::clear()`; resuming work being the suspended record's adoption.
 - The retired, kept, and reshaped lines as drawn under Scope.
-- `work-types.xml` deleted, with its categories kept as `<category>` entries in the work folder.
+- `work-types.xml` deleted, its categories now the top rows of the work table.
 - Facts doubling as condition terms on a target; `per` on weight rows and `count_of(query)`.
 - The weighted pick's formula: score less the lowest, plus 1, over the best 16, with a distance bound
   required.
 - The values under Changes to behavior: the food weights, `against_diet` weighed by -20, eating to 95,
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
+- 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 
 ## Historical addendum
 

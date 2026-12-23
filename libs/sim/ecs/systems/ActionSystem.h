@@ -13,6 +13,7 @@
 #include "../ISystem.h"
 #include "../LoosePileIndex.h"
 #include "../NeedLevels.h"
+#include "../SetDownSpotCallback.h"
 #include "../components/Action.h"
 #include "../components/ChainProgress.h"
 #include "../components/Task.h"
@@ -100,6 +101,7 @@ struct ChainStart {
 	assets::EntryHandle<assets::WorkEntry>	   work;
 	assets::EntryHandle<assets::OrderEntry>	   order;
 	assets::EntryHandle<assets::BehaviorEntry> lowMood;
+	assets::EntryHandle<assets::WorkRow>	   row;
 	NeedMask								   needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
@@ -124,9 +126,16 @@ enum class ChainRun : uint8_t {
 
 /// Whether a `have` is met for `holder`, a creature holding `inventory`: it carries the chain's planned amount (`goal`)
 /// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or
-/// already at its placement target. The runner and the decision read it alike.
+/// already at its placement target. A `have` of the source's tool is met while he has a tool of his own that cuts `source`, or
+/// `source` takes none. The runner and the decision read it alike.
 [[nodiscard]] bool haveMet(
-	World& world, EntityID holder, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step
+	World&					world,
+	EntityID				holder,
+	const Inventory&		inventory,
+	const ChainTarget&		target,
+	const ChainTarget&		source,
+	const ChainGoal&		goal,
+	const assets::HaveStep& step
 );
 
 class ActionSystem : public ISystem {
@@ -171,6 +180,9 @@ public:
 	/// Set callback for dropping loose units on the ground (fell remainder, hand overflow,
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
+
+	/// Where a packaged thing a creature sets down before it sleeps lands.
+	void setSetDownSpotCallback(SetDownSpotCallback callback) { onSetDownSpot = std::move(callback); }
 
 	/// Told with the colonist as his episode's act begins, once an episode, so a behavior that never reaches its act is
 	/// never announced to the player: the scene raises the behavior's toast. Fires from inside the system's update.
@@ -556,6 +568,10 @@ private:
 	/// Units of `item` the creature carries, which `held_gone` watches.
 	[[nodiscard]] static uint32_t heldUnits(const ChainActor& actor, uint32_t item);
 
+	/// The creature starts work that begins by getting it a tool, with one of that kind among the goods its last task leaves
+	/// (Task::abandoned): it keeps one for its own.
+	void keepLeftTool(const ChainActor& actor, const ChainStart& start) const;
+
 	/// Walk `chain` from `from`, taking the claims of every `do` step whose target is known while `claiming`, into the
 	/// chains its unmet `have` steps run (claiming) and its `run` steps run (not claiming); `given` is the target the
 	/// first `go` reached walks to, consumed by it. False (logged) when a claim cannot be taken.
@@ -605,6 +621,9 @@ private:
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
+	/// The root the step the task is on takes goods for, which decides whether it leaves a storage container its minimum; 0
+	/// while he gets a tool, which is for himself.
+	[[nodiscard]] uint64_t rootTakenFor(const Task& task) const;
 
 	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`. With `bursts`,
 	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,
@@ -617,9 +636,9 @@ private:
 	/// storage container is within reach, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor, bool toGround);
 
-	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
-	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, bool work);
+	/// The world a runner's query reads for a chain serving `rootGoalId` (0 for none), the colony's storage containers listed
+	/// only when `readsStorageContainers`.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId);
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 
@@ -692,13 +711,14 @@ private:
 	bool completeWork(const WorkRow& row, const struct Action& action);
 
 	/// `<craft>`: the completion service (see craftReady for its start). Checks again that the station's store
-	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, anything
-	/// else to the crafter's hands, belt, pack, then stored or dropped), fires the item-crafted event, and advances the
+	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, a tool into
+	/// storage within reach or down by the station, since it is nobody's yet, anything else to the crafter's hands, belt,
+	/// pack, then stored or dropped), fires the item-crafted event, and advances the
 	/// job. False, making and spending nothing, when the store no longer holds every input.
 	bool applyCraft(const struct Action& action, struct Inventory& inventory);
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
-	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped, as a crafted output is.
+	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped.
 	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
@@ -757,6 +777,11 @@ private:
 	/// walls that are gone or complete.
 	void forgetWall(EntityID blueprintEntity);
 	void forgetGoneWalls();
+
+	/// Put down what a creature falling asleep has in both arms, in a bed or where it stands: a packaged thing as it is,
+	/// an armful into storage within reach or onto the ground (ecs::storeOrDrop). What one hand holds stays in it. The
+	/// delivery it was on ends, so whoever wants the goods, the sleeper too once awake, fetches them from there.
+	void setDownForSleep(const ChainActor& actor);
 
 	/// Clear colonist hands for two-handed pickup
 	/// Stows items to backpack if possible, drops if not (2-handed or full backpack)
@@ -819,6 +844,7 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+	SetDownSpotCallback	 onSetDownSpot = nullptr;
 
 	EpisodeActCallback m_onEpisodeAct = nullptr;
 

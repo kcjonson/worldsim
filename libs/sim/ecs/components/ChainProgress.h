@@ -108,6 +108,10 @@ namespace ecs {
 		/// The planned amount is goods the creature already carries (a `source="carried"` entry's option), so the
 		/// chain holds them from its start and not from a take.
 		bool carried = false;
+		/// The work fills a storage container up to its minimum: it was short of it, counting what others were bringing, when
+		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork), and ranks the
+		/// storage container above every one that is not short (ecs::destinationRank).
+		bool refills = false;
 	};
 
 	/// What the player sees a running chain as until whoever started it names it.
@@ -130,6 +134,8 @@ namespace ecs {
 		assets::EntryHandle<assets::WorkEntry>	   work;
 		assets::EntryHandle<assets::OrderEntry>	   order;
 		assets::EntryHandle<assets::BehaviorEntry> lowMood;
+		/// The work table's row the option fell under when it was picked (EvaluatedOption::row).
+		assets::EntryHandle<assets::WorkRow> row;
 		/// For an idle row's chain, the row as the wired library holds it (its card text); none for every other entry.
 		const assets::IdleRow* idleRow = nullptr;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.

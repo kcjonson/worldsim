@@ -79,10 +79,16 @@ namespace ecs {
 		// (tools are equipment and don't count), and the pack's stack/slot headroom or, for a two-hand
 		// good, the armful's. Clamping by it means a pool is only debited by what truly lands in the
 		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: take nothing and leave
-		// the source for the next trip rather than dropping items on the floor.
+		// the source for the next trip rather than dropping items on the floor. A cut whose goods are left takes none of
+		// them on, so all it cuts drops.
 		const uint32_t room =
-			ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
+			source.leavesGoods	 ? 0U
+			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
+								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
+		const auto	   seat = [&](uint32_t quantity) {
+			  return source.asEquipment ? ecs::seatOneHandItem(inventory, source.itemDefName, quantity) : inventory.addItem(source.itemDefName, quantity);
+		};
 
 		uint32_t added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
@@ -127,11 +133,12 @@ namespace ecs {
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
-		// Inventory, not a ground entity. It is held to the storage container's live quantity, less for work the minimum
-		// its rules keep now, so a concurrent second colonist that beat us to it, or a minimum raised meanwhile, just
-		// withdraws less and the AI re-evaluates next tick -- the same self-correcting race handling the loose pickup
-		// relies on. Add exactly what we removed to the colonist (sized by pickupUnitsThatFit via `wanted`). This
-		// intercepts before every ground path; a Withdraw never touches a pile, pool, or single-shot source.
+		// Inventory, not a ground entity. It is held to the storage container's live quantity, less the minimum its
+		// rules set now for goods bound for another one, so a concurrent second colonist that beat us to it, or a
+		// minimum raised meanwhile, just withdraws less and the AI re-evaluates next tick -- the same self-correcting
+		// race handling the loose pickup relies on. Add exactly what we removed to the colonist (sized by
+		// pickupUnitsThatFit via `wanted`). This intercepts before every ground path; a Withdraw never touches a pile,
+		// pool, or single-shot source.
 		if (source.sourceStorageId != 0) {
 			const auto sourceContainer = static_cast<EntityID>(source.sourceStorageId);
 			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;
@@ -161,7 +168,7 @@ namespace ecs {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, removed);
 			} else {
-				added = inventory.addItem(source.itemDefName, removed);
+				added = seat(removed);
 			}
 			if (added < removed) {
 				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
@@ -207,7 +214,7 @@ namespace ecs {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, requested);
 			} else {
-				added = inventory.addItem(source.itemDefName, std::min(requested, room));
+				added = seat(std::min(requested, room));
 			}
 
 			pile.stack->quantity -= added; // mutate the live component so the pile tracks what is left
@@ -244,7 +251,7 @@ namespace ecs {
 			// whole pool in one pass and removes the bush: the pack takes all that fits (not one cut's
 			// yield) and the rest drops. The source must still stand before its pool pays, as for a
 			// single-shot source. Removing the source erases its pool, so the removal follows the draw.
-			const uint32_t	  request = clears ? UINT32_MAX : wanted;
+			const uint32_t	  request = clears ? UINT32_MAX : source.leavesGoods ? source.quantity : wanted;
 			const uint32_t	  packRoom = clears ? room : wanted;
 			const SourceState state = takeSource(SourceTake::Keep);
 			if (state != SourceState::Ready) {
@@ -300,8 +307,10 @@ namespace ecs {
 					// Felling yields a two-hand armful (wood) that needs both hands. If the colonist
 					// crafted/holds a one-hand axe, it sits in a hand and would block the lift; stow it
 					// (belt -> pack -> drop) first so the wood goes into the hands rather than dropping.
-					stowHeldToolsForArmful(inventory, colonistPosition);
-					added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, source.quantity);
+					if (!source.leavesGoods) {
+						stowHeldToolsForArmful(inventory, colonistPosition);
+						added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, source.quantity);
+					}
 					dropUncarried(source.quantity - added);
 					took = true;
 				}
@@ -327,8 +336,8 @@ namespace ecs {
 				// A cut gives its whole yield: what the pack can't take drops beside the plant as a loose pile,
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
 				const bool cut = source.sourceDefName != source.itemDefName;
-				if ((take > 0 || clears) && takeSource(leaves) == SourceState::Ready) {
-					added = inventory.addItem(source.itemDefName, take);
+				if ((take > 0 || clears || source.leavesGoods) && takeSource(leaves) == SourceState::Ready) {
+					added = seat(take);
 					if (cut || clears) {
 						dropUncarried(source.quantity - added);
 					}

@@ -21,6 +21,7 @@
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
+#include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
 
@@ -244,6 +245,7 @@ namespace ecs {
 			}
 		}
 
+		const bool tool = toolFetchOf(*chainWiring.library, progress) != nullptr;
 		const auto amountOf = [&](uint32_t item) -> uint32_t {
 			if (step.amount == assets::StepAmount::Carried) {
 				return carriedForChain(actor, item);
@@ -288,12 +290,14 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
+			const bool keepsMinimum = leavesMinimum(rootTakenFor(task));
 			const auto sizedFor = [&](uint32_t item) {
 				const uint32_t held = world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item));
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
-				return work ? std::min(amountOf(item), unitsAboveMinimum(*world, registry, target.entity(), item, held)) : amountOf(item);
+				const uint32_t takeable = keepsMinimum ? unitsAboveMinimum(*world, registry, target.entity(), item, held) : held;
+				return work ? std::min(amountOf(item), takeable) : amountOf(item);
 			};
 			uint32_t quantity = sizedFor(target.item);
 			// An `every` take whose next item went while he took the last goes on to the one after; with none left, what it
@@ -329,7 +333,8 @@ namespace ecs {
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
-			withdraw.leavesMinimum = work;
+			withdraw.leavesMinimum = keepsMinimum;
+			withdraw.asEquipment = tool;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
@@ -378,6 +383,8 @@ namespace ecs {
 			// What he can't carry drops where he stands to work the source. A cut for a region's mark clears the thing, and
 			// what he can't carry of it drops just outside the region's footprint.
 			collection.dropAt = actor.position;
+			const AIDecisionSystem* decisions = decisionSystem();
+			collection.leavesGoods = decisions != nullptr && decisions->leavesItsGoods(task);
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
 			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
 				goal->marked->region.has_value()) {
@@ -402,6 +409,7 @@ namespace ecs {
 			collection.itemDefName = def->defName;
 			collection.quantity = quantity;
 			collection.destroySource = true;
+			collection.asEquipment = tool;
 		}
 		started.rowTarget =collection;
 		return DoStart::Started;

@@ -63,11 +63,8 @@
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
-#include <world/rendering/PackagedLayout.h> // crate footprint (drop spacing)
-#include <world/rendering/PileLayout.h>	   // pile footprint (drop spacing)
 #include <world/rendering/RoomFillCache.h>
 #include <world/rendering/RoomShadeRenderer.h>
-#include <world/rendering/TemplateBounds.h>
 #include <world/rendering/VisibilityCoverRenderer.h>
 
 #include <assets/AssetRegistry.h>
@@ -110,7 +107,6 @@
 #include <ecs/components/Movement.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
-#include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
 #include <ecs/components/Skills.h>
 #include <ecs/components/SourceReachMemo.h>
@@ -147,6 +143,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/WallCollisionSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <cstdlib>
@@ -229,6 +226,7 @@ namespace {
 			gameUI = std::make_unique<world_sim::GameUI>(world_sim::GameUI::Args{
 				.root = root(),
 				.traits = *colonistRules.traits,
+				.entries = entries,
 				.onZoomIn = [this]() { m_camera->zoomIn(); },
 				.onZoomOut = [this]() { m_camera->zoomOut(); },
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
@@ -259,14 +257,6 @@ namespace {
 							}
 							m_controlledColonist = entityId;
 						}
-					},
-				.onBuildItemSelected =
-					[this](const std::string& defName) {
-						if (m_drawingSystem) {
-							m_drawingSystem->deactivate();
-						}
-						orderTool.leave();
-						m_placementSystem->selectBuildItem(defName);
 					},
 				.onOrderSelected = [this](const std::string& kind) { pickOrderTool(kind); },
 				.onProductionSelected =
@@ -414,11 +404,7 @@ namespace {
 				.placementExecutor = m_placementExecutor.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.worldSeed = m_chunkManager->worldSeed(),
-				.callbacks = {
-					.onShowBuildMenu = [this](const std::vector<world_sim::BuildMenuItem>& items) { gameUI->showBuildMenu(items); },
-					.onHideBuildMenu = [this]() { gameUI->hideBuildMenu(); },
-					.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }
-				},
+				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
 				.constructionSites = [this] { return constructionSites(); }
 			});
 
@@ -716,7 +702,7 @@ namespace {
 				.landing = &landingSite,
 				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
 				.dropLoose = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity) {
-					dropResourcePiles(defName, at, at, quantity);
+					m_placementSystem->dropPiles(defName, at, at, quantity);
 				},
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
@@ -1578,15 +1564,11 @@ namespace {
 					wallDoubleClick.forget();
 					m_drawingSystem->finishChain();
 					return true;
-				case sitka::Key::B: // build mode, never while the drawing tool owns world input
-					if (m_drawingSystem->isActive()) {
-						return false;
-					}
-					orderTool.leave();
-					m_placementSystem->toggleBuildMenu();
-					return true;
 				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
 					setRoomOverlayActive(!m_roomOverlay->isActive());
+					return true;
+				case sitka::Key::P: // the work table, which closes itself on the same key
+					gameUI->showWorkPriorities();
 					return true;
 				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());
@@ -1754,6 +1736,7 @@ namespace {
 			ecsWorld->registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());		// Priority 360 - the stance a mood gives
 			ecsWorld->registerSystem<ecs::ThoughtSourceSystem>(*colonistRules.thoughtTypes, systemSeeds.thoughtSource)
 				.listenTo(ecsWorld->getSystem<ecs::ActionSystem>(), ecsWorld->getSystem<ecs::VisionSystem>()); // Priority 360
+			ecsWorld->registerSystem<ecs::WorkHistorySystem>();								// Priority 370 - the work table's hours and open work
 			ecsWorld->registerSystem<world_sim::DeferredEditsSystem>([this] { drainDeferredEdits(); }); // Priority 800
 			ecsWorld->registerSystem<worldview::DynamicEntityRenderSystem>(); // Priority 900
 
@@ -1831,15 +1814,16 @@ namespace {
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
 			// carry, a cancelled build site's staged materials) lands as a ResourceStack pile, not
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
-			// drain runs dropResourcePiles (the single loose-drop path) in drainDeferredEdits.
+			// drain runs PlacementSystem::dropPiles (the single loose-drop path) in drainDeferredEdits.
 			auto enqueueResourceDrop = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
 				m_pendingSpawns.push_back({defName, at, quantity, /*packaged=*/false, fallback});
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
-			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
-			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return packageSetDownSpot(at); });
+			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
+			actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
+			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
 			const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
 			};
@@ -1871,6 +1855,7 @@ namespace {
 			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
 			// A foundation clearing its ground marks each thing with the kind its harvestable names.
 			ecsWorld->getSystem<ecs::MarkSystem>().setEntries(&entries);
+			ecsWorld->getSystem<ecs::WorkHistorySystem>().setEntries(&entries);
 			actionSystem.setChains({
 				.library = &entries,
 				.chains = &chainEntries,
@@ -2343,67 +2328,10 @@ namespace {
 			LOG_INFO(Game, "Canceled job '%s' at station '%s'", recipeDefName.c_str(), stationSel->defName.c_str());
 		}
 
-		/// What a ground drop keeps off and spaces around: every construction site, and every pile and
-		/// set-down crate (footprints from the shared layouts, so spacing matches what's drawn). Only
-		/// a pile of `dropDef` off the sites can take a top-up; an empty `dropDef` tops up nothing.
-		struct GroundSurvey {
-			std::vector<ecs::FootprintBounds> sites;
-			std::vector<ecs::GroundOccupant>  occupants;
-			std::vector<ecs::ResourceStack*>  stacks; // the piles' stacks, in occupants' order
-			float							  dropRadius = 0.0F; // `dropDef`'s full-pile footprint at scale 1
-
-			[[nodiscard]] bool onSite(world::WorldPoint p) const { return ecs::anyFootprintContains(sites, p); }
-		};
-
 		/// Every construction site (ecs::constructionSiteFootprints): what a ground drop keeps off and
 		/// what furniture is never set up on.
 		std::vector<ecs::FootprintBounds> constructionSites() const {
 			return m_drawingSystem ? ecs::constructionSiteFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
-		}
-
-		GroundSurvey surveyGround(const std::string& dropDef) {
-			auto& registry = assets::AssetRegistry::Get();
-
-			// Computed at each pile's own scale, from the pile layout itself.
-			std::unordered_map<std::string, std::pair<cedar::Rect, worldview::PileItem>> layoutInputsByDef;
-			auto pileRadius = [&](const std::string& pileDef, float scale) {
-				auto it = layoutInputsByDef.find(pileDef);
-				if (it == layoutInputsByDef.end()) {
-					it = layoutInputsByDef
-							 .emplace(
-								 pileDef,
-								 std::make_pair(
-									 worldview::templateBounds(registry.getTemplate(pileDef, {})), worldview::pileItem(registry.getDefinition(pileDef))
-								 )
-							 )
-							 .first;
-				}
-				return worldview::pileFootprintRadius(it->second.first, scale, it->second.second);
-			};
-
-			GroundSurvey survey;
-			survey.sites = constructionSites();
-
-			// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so
-			// any cutoff could leave out something a crowded drop ends up next to.
-			for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-				const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !survey.onSite(location.point);
-				survey.occupants.push_back({location.point, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
-				survey.stacks.push_back(&stack);
-			}
-			for (auto [entity, location, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
-				if (packaged.beingCarried) {
-					continue;
-				}
-				const world::Frame frame = world::Frame::at(location.point);
-				survey.occupants.push_back(
-					{frame.point(worldview::packagedFootprintCenter(frame.meters(location.point))), worldview::kPackagedFootprintRadius, 0, false}
-				);
-			}
-			if (!dropDef.empty()) {
-				survey.dropRadius = pileRadius(dropDef, 1.0F);
-			}
-			return survey;
 		}
 
 		/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
@@ -2426,57 +2354,19 @@ namespace {
 			}
 
 			// Crafted furniture lands as a crate set down by the station; a loose drop routes through
-			// dropResourcePiles (merge, then stack-capped split). Each crate is surveyed after the one
+			// PlacementSystem::dropPiles (merge, then stack-capped split). Each crate is surveyed after the one
 			// before it is down, so a run of them sits side by side.
 			if (!m_pendingSpawns.empty()) {
 				for (const PendingSpawn& spawn : m_pendingSpawns) {
 					if (spawn.packaged) {
-						m_placementSystem->spawnCrate(spawn.defName, spawn.at, surveyGround({}).occupants);
+						m_placementSystem->spawnCrate(spawn.defName, spawn.at);
 					} else {
-						dropResourcePiles(spawn.defName, spawn.at, spawn.fallback, spawn.quantity);
+						m_placementSystem->dropPiles(spawn.defName, spawn.at, spawn.fallback, spawn.quantity);
 					}
 				}
 				m_pendingSpawns.clear();
 			}
 		}
-
-		/// Lay `quantity` x `defName` on the ground at `at` as loose, haulable ResourceStack piles
-		/// (not Packaged). Same-def piles near the spot are topped up to the item's stackSize first,
-		/// then the rest spawns as new stack-capped piles on walkable spots (isValidPosition) off every
-		/// construction site and clear of every pile and packaged crate around, searched outward from
-		/// `at`, then from `fallback` (resourcePileDrops). No def / no itemProperties means unbounded
-		/// -> one pile. The SINGLE loose-drop path: every sim drop callback, the cancelled site's
-		/// salvage, and the dev `give where=loose` route through it.
-		void dropResourcePiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity) {
-			auto&		   registry = assets::AssetRegistry::Get();
-			const auto*	   def = registry.getDefinition(defName);
-			const uint32_t cap = (def != nullptr && def->itemProperties.has_value()) ? def->itemProperties->stackSize : UINT32_MAX;
-
-			const GroundSurvey survey = surveyGround(defName);
-			const auto		   onSite = [&survey](world::WorldPoint p) { return survey.onSite(p); };
-			const auto&		   nav = ecsWorld->getSystem<ecs::NavigationSystem>();
-			const auto		   isGround = [&nav](world::WorldPoint p) { return nav.isValidPosition(p); };
-			const auto plan = ecs::resourcePileDrops(cap, quantity, at, survey.dropRadius, survey.occupants, isGround, onSite, fallback);
-			for (const auto& [index, added] : plan.topUps) {
-				survey.stacks[index]->quantity += added;
-			}
-			const uint32_t defNameId = registry.getDefNameId(defName);
-			for (const auto& [pos, qty] : plan.spawns) {
-				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, pos, 0), defNameId, pos, qty);
-			}
-			LOG_INFO(
-				Game,
-				"Dropped %u x '%s' at %s: topped up %zu piles, spawned %zu",
-				quantity,
-				defName.c_str(),
-				ecs::pointText(at).c_str(),
-				plan.topUps.size(),
-				plan.spawns.size()
-			);
-		}
-
-		/// Where a packaged item a colonist sets down at his feet (`at`) goes (PlacementSystem::crateSetDownSpot).
-		world::WorldPoint packageSetDownSpot(world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
 
 		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
 		void despawnCancelledRemoval(ecs::EntityID order) {
@@ -2980,7 +2870,7 @@ namespace {
 		// spawnEntity grows the component pools, which would reallocate and dangle the live view's
 		// bound refs -- so the callbacks ENQUEUE here and the real spawn happens at the drain,
 		// in drainDeferredEdits, after the removal drain. `packaged` is crafted furniture
-		// only (a crate set down from `at`); loose drops route through dropResourcePiles.
+		// only (a crate set down from `at`); loose drops route through PlacementSystem::dropPiles.
 		struct PendingSpawn {
 			std::string		  defName;
 			world::WorldPoint at;

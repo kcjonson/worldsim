@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
+**Last verified:** 2026-12-23, steps 32 to 41 (WOR-1568), the Shelf of step 40 42 m off. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -10,14 +10,13 @@ target quantity via a storage rule.
 
 ## Preconditions
 
-Colonist has an `AxePrimitive`. Either run [01-craft-axe-and-box.md](./01-craft-axe-and-box.md)
-first, or give the axe directly:
+Colonist has an `AxePrimitive`. Give it to him:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"
 ```
 
-`slot=hands` seats the axe in hand, where a crafted one lands. The default (`slot=pack`) leaves
+`slot=hands` seats the axe in hand. The default (`slot=pack`) leaves
 it in the backpack: Bob still chops with it, but there's nothing in hand to stow on a fell, so the
 belt stays empty.
 
@@ -144,7 +143,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 24. Teleport Bob beside it again (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): his task reads the haul again, and once he has picked the axe up `what=colonists` shows two on him (`inventory.AxePrimitive` 2 with his own in a hand, 1 with it on his belt).
 
-25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): within a second he stops hauling and sets that axe down where he stands; the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies at that spot.
+25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he walks on to the Shelf with it, the Shelf refuses it (the log reads "Storage took 0 of 1 x AxePrimitive"), and he puts it down there: the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies beside the Shelf.
 
 26. Read `what=colonists`: Bob carries only the axe he had, in `hands` or on `belt`.
 
@@ -157,6 +156,31 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 30. Open the Tasks panel: within a few seconds the storage container's "Haul Wood" row is listed (it lists only while a colonist knows loose Wood or carries some toward the storage container).
 
 31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
+
+## Two fellers and one axe
+
+On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in step 12. Pick a clear spot `<SX>,<SY>` about 8 m from Bob for the storage container.
+
+32. Pause. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` at `<SX>,<SY>` with `/api/dev/storage?at=<SX>,<SY>&item=Wood&min=400&max=0`, and a `Shelf` at `<SX+4>,<SY>` with an axe on it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<SX+4>,<SY>`).
+33. Resume at `speed=3`: one of them goes to the Shelf, his task "Cutting ... for Wood" from the first step, takes the axe, fells a tree, and brings the Wood in.
+34. Watch five trees fall: `what=colonists` has the axe on the same one all along, and the other never cuts, whatever the first is doing and when he sleeps too.
+35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe", its hover "Not allowed" for him and "Has no Axe" for the other. Trees near them marked with `/api/dev/mark?kind=chop&box=<x0>,<y0>;<x1>,<y1>` read `needs_tool` in `what=marks`, though he has the axe; forbid the other `fell_trees` too and they read `ready`, as the axe isn't what's wrong. Set hers back to `on`.
+36. Put another axe on the Shelf as in step 32: the other takes it and fells. Set the first's `fell_trees` to `on`: both fell, each with his own axe.
+
+## Whose axe a crafted one is
+
+On a fresh launch with no axe.
+
+37. Pause. Spawn Ann and Cid beside Bob. Forbid Cid `gathering` and `construction`, and Ann `crafting`; `kill?colonist=<Bob's id>`. Spawn a `CraftingArea` and a `StorageBox` a few metres off, the box with `item=Wood&min=60&max=0`, and give 2 SmallStone, 1 Stick, and 1 PlantFiber with `where=loose` beside the Crafting Area.
+38. Order one axe (`/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>`) and resume at `speed=3`: Cid makes it, and it lies on the ground by the Crafting Area with none on him.
+39. Ann picks it up, her task "Cutting ... for Wood", and fells. Cid never has it. (`what=colonists` lists what is in a hand under `inventory` too: one axe there and in `hands` is one axe.)
+
+## An axe in his load
+
+On a fresh launch with no axe.
+
+40. Pause. A `Shelf` 60 m from Bob with `/api/dev/storage?at=<Shelf>&item=AxePrimitive&min=1&max=0`, and an axe loose beside him (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<x+2>,<y>`). Resume: he picks it up, his task "Hauling" it to the Shelf.
+41. On the way, mark a tree he has seen (`/api/dev/mark?kind=chop&at=<x>,<y>`): he turns to the tree with that axe, which never leaves him, fells it, and keeps the axe. The Shelf's rule stays short of one.
 
 ---
 
@@ -180,7 +204,7 @@ GET /api/state?what=colonists
 and hauling armfuls. The axe was stowed to belt after at least one fell.
 
 **Fail:** Bob stops acting; storage container inventory does not increase over several real minutes at speed 3;
-or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
+an axe that goes from one colonist to another; a crafted axe that stays on a crafter who may not fell; or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
 belt-stow regression in [../regressions.md](../regressions.md)).
 
 ---

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <map>
+#include <tuple>
 #include <type_traits>
 
 namespace assets {
@@ -54,6 +56,114 @@ namespace assets {
 					   return doStep != nullptr ? doStep->amount == StepAmount::Meal : takesMealWithin(library, nestedChain(step), depth + 1);
 				   });
 		}
+
+		/// `action`, or each member of the group it is.
+		std::vector<const ActionEntry*> performedBy(const EntryLibrary& library, const ActionEntry& action) {
+			if (!action.group) {
+				return {&action};
+			}
+			std::vector<const ActionEntry*> performed;
+			for (const EntryReference<ActionEntry>& member : action.members) {
+				if (member.handle.valid()) {
+					performed.push_back(&library.actions[member.handle.index]);
+				}
+			}
+			return performed;
+		}
+
+		bool takes(const ActionEntry& action) {
+			return std::ranges::any_of(action.effects, [](const EffectRow& row) { return std::holds_alternative<TakeEffect>(row); });
+		}
+
+		/// What an action must act on to take what `from` draws; none for a row that draws nothing one acts on.
+		std::optional<ActionTarget> targetDrawnBy(const FromRow& from) {
+			switch (from.source) {
+				case CandidateSource::Yields:
+					return ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Harvestable};
+				case CandidateSource::Pile:
+					return ActionTarget{.kind = ActionTarget::Kind::LooseItem};
+				case CandidateSource::StorageContainer:
+					return ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
+				case CandidateSource::Capability:
+					return ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = from.capability};
+				default:
+					return std::nullopt;
+			}
+		}
+
+		/// The first action a chain does, in its own steps or in a chain it runs, which decides what the work is, and where the
+		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool for the work
+		/// is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
+		struct FirstAction {
+			const ActionEntry*		  action = nullptr;
+			std::optional<StepTarget> at;
+		};
+		FirstAction firstActionOf(const EntryLibrary& library, uint32_t chain, std::optional<StepTarget> startsAt = {}) {
+			FirstAction first{.at = startsAt};
+			for (const ChainStep& step : library.chains[chain].steps) {
+				if (const auto* go = std::get_if<GoStep>(&step.step)) {
+					first.at = go->to;
+				} else if (const auto* doStep = std::get_if<DoStep>(&step.step); doStep != nullptr && doStep->action.handle.valid()) {
+					const ActionEntry& action = library.actions[doStep->action.handle.index];
+					if (!action.group) {
+						return {.action = &action, .at = doStep->on ? doStep->on : first.at};
+					}
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->sourceTool) {
+					if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid()) {
+						const FirstAction found = firstActionOf(library, nested.index, first.at);
+						if (found.action != nullptr) {
+							return found;
+						}
+						// A fetch is skipped when its `have` is met.
+						if (have == nullptr) {
+							first.at = found.at;
+						}
+					}
+				}
+			}
+			return first;
+		}
+
+		bool cuts(const FirstAction& first) {
+			return first.action != nullptr && first.action->on.has_value() && first.action->on->kind == ActionTarget::Kind::Capability &&
+				   first.action->on->capability == CapabilityType::Harvestable && takes(*first.action);
+		}
+
+		/// Every chain something other than a chain starts, and what does.
+		template <typename Visit> void forEachStarted(const EntryLibrary& library, Visit visit) {
+			const auto rows = [&](const std::vector<SatisfiedBy>& satisfiedBy) {
+				for (const SatisfiedBy& row : satisfiedBy) {
+					if (row.chain) {
+						visit(*row.chain, "a need");
+					}
+				}
+			};
+			for (const NeedEntry& need : library.needs) {
+				rows(need.satisfiedBy);
+			}
+			for (const BehaviorEntry& behavior : library.behaviors) {
+				for (const IdleRow& idle : behavior.idle) {
+					visit(idle.chain, "an idle row");
+				}
+				if (behavior.lowMood) {
+					visit(behavior.lowMood->effect, "a low mood");
+				}
+			}
+			for (const WorkEntry& work : library.work) {
+				visit(work.chain, "a work entry");
+				if (work.chainWithoutHauling) {
+					visit(*work.chainWithoutHauling, "a work entry");
+				}
+			}
+			for (const OrderEntry& order : library.orders) {
+				visit(order.chain, "an order");
+			}
+			for (const CreatureEntry& creature : library.creatures) {
+				for (const CreatureNeed& need : creature.needs) {
+					rows(need.satisfiedBy);
+				}
+			}
+		}
 	} // namespace
 
 	std::optional<StepFill> mealFill(const EntryLibrary& library, EntryHandle<ChainEntry> chain) {
@@ -98,6 +208,81 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::layOutWorkRows() {
+		EntryLibrary& library = result.library;
+		const auto	  labelOf = [](const WrittenRow& row) { return row.file + ": " + entryLabel("row", row.id); };
+		// An id given twice is registerIds' error, and leaves which row a parent names open.
+		bool								  sound = true;
+		std::map<std::string, std::size_t>	  positions;
+		std::vector<std::size_t>			  topLevel;
+		std::vector<std::vector<std::size_t>> under(writtenRows.size());
+		for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+			sound = positions.try_emplace(writtenRows[position].id, position).second && sound;
+		}
+		for (const bool nested : {true, false}) {
+			for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+				const WrittenRow& row = writtenRows[position];
+				if (row.nested != nested) {
+					continue;
+				}
+				if (row.parent.empty()) {
+					topLevel.push_back(position);
+				} else if (const auto parent = positions.find(row.parent); parent != positions.end()) {
+					under[parent->second].push_back(position);
+				} else {
+					fail(labelOf(row) + " parent " + inQuotes(row.parent) + " names no row");
+					sound = false;
+				}
+			}
+		}
+		const auto place = [&](auto& self, std::size_t position, EntryHandle<WorkRow> parent, uint32_t depth) -> void {
+			const WrittenRow&		   written = writtenRows[position];
+			const EntryHandle<WorkRow> row{static_cast<uint32_t>(library.workRows.size())};
+			library.workRows.push_back(
+				WorkRow{.id = written.id, .file = written.file, .label = written.label, .parent = parent, .depth = depth}
+			);
+			for (const WrittenMatch& match : written.matches) {
+				rowMatches.emplace_back(row, match);
+			}
+			for (const std::size_t child : under[position]) {
+				self(self, child, row, depth + 1);
+			}
+			library.workRows[row.index].branchEnd = static_cast<uint32_t>(library.workRows.size());
+		};
+		if (sound) {
+			for (const std::size_t position : topLevel) {
+				place(place, position, {}, 0);
+			}
+			if (library.workRows.size() == writtenRows.size()) {
+				return;
+			}
+			// A row no top-level row leads to is under itself, or under a row that is.
+			std::vector<bool> placed(writtenRows.size(), false);
+			for (const WorkRow& row : library.workRows) {
+				placed[positions.at(row.id)] = true;
+			}
+			std::size_t at = static_cast<std::size_t>(std::ranges::find(placed, false) - placed.begin());
+			std::set<std::size_t> seen;
+			while (seen.insert(at).second) {
+				at = positions.at(writtenRows[at].parent);
+			}
+			const std::size_t start = at;
+			std::string		  loop = inQuotes(writtenRows[start].id);
+			do {
+				at = positions.at(writtenRows[at].parent);
+				loop += " -> " + inQuotes(writtenRows[at].id);
+			} while (at != start);
+			fail(labelOf(writtenRows[start]) + " is under itself: " + loop);
+		}
+		// The load has failed; every row still stands, so nothing naming one is reported as well.
+		library.workRows.clear();
+		rowMatches.clear();
+		under.assign(writtenRows.size(), {});
+		for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+			place(place, position, {}, 0);
+		}
+	}
+
 	void Loader::registerIds() {
 		EntryLibrary& library = result.library;
 		registerEach(library.behaviors, library.behaviorIds, "behavior", "behavior");
@@ -127,7 +312,7 @@ namespace assets::entry_loading {
 				);
 			}
 		}
-		registerEach(library.categories, library.categoryIds, "category", "category");
+		registerEach(library.workRows, library.workRowIds, "row", "row");
 		registerEach(library.work, library.workIds, "work", "work entry");
 		registerEach(library.orders, library.orderIds, "order", "order");
 		registerEach(library.marks, library.markIds, "mark", "mark");
@@ -271,22 +456,99 @@ namespace assets::entry_loading {
 		}
 		for (WorkEntry& work : library.work) {
 			const std::string label = work.file + ": " + entryLabel("work", work.id);
-			resolveReference(work.category, library.categoryIds, "", label, "category", "category");
-			for (WorkRootText& text : work.rootTexts) {
-				if (text.category) {
-					resolveReference(*text.category, library.categoryIds, "", label + " <text>", "category", "category");
-				}
-			}
+			resolveReference(work.category, library.workRowIds, "", label, "category", "row");
 			if (work.source) {
 				resolveReference(*work.source, library.queryIds, "", label + " <source>", "query", "query");
 			}
 			resolveReference(work.chain, library.chainIds, "", label + " <chain>", "id", "chain");
+			if (work.chainWithoutHauling) {
+				resolveReference(*work.chainWithoutHauling, library.chainIds, "", label + " <chain>", "withoutHauling", "chain");
+			}
 			if (work.mark) {
 				resolveReference(*work.mark, library.markIds, "", label, "mark", "mark");
 			}
 		}
 		for (OrderEntry& order : library.orders) {
 			resolveReference(order.chain, library.chainIds, "", order.file + ": " + entryLabel("order", order.id), "chain", "chain");
+		}
+	}
+
+	namespace {
+
+		/// What a match names, a bit each, the narrowest the highest: of two that fit one task, the one with the higher number
+		/// decides its row.
+		unsigned int narrowness(const WorkRowMatch& match) {
+			unsigned int bits = 0;
+			for (const bool named :
+				 {!match.recipe.empty(),
+				  match.station.has_value(),
+				  match.item.has_value(),
+				  !match.skill.empty(),
+				  match.root.has_value(),
+				  match.itemCategory.has_value(),
+				  match.cut.valid()}) {
+				bits = (bits << 1U) | (named ? 1U : 0U);
+			}
+			return bits;
+		}
+
+		unsigned int narrowness(const NeedRowMatch& match) { return (match.chain.valid() ? 2U : 0U) | (match.need.has_value() ? 1U : 0U); }
+
+		bool asksTheSame(const WorkRowMatch& left, const WorkRowMatch& right) {
+			const auto asked = [](const WorkRowMatch& match) {
+				return std::tie(match.recipe, match.station, match.item, match.skill, match.root, match.itemCategory, match.cut.index);
+			};
+			return asked(left) == asked(right);
+		}
+
+		bool asksTheSame(const NeedRowMatch& left, const NeedRowMatch& right) { return left.chain == right.chain && left.need == right.need; }
+
+	} // namespace
+
+	void Loader::resolveRowMatches() {
+		EntryLibrary& library = result.library;
+		const auto	  labelOf = [&](EntryHandle<WorkRow> row) {
+			   return library.workRows[row.index].file + ": " + entryLabel("row", library.workRows[row.index].id) + " <match>";
+		};
+		// Into `matches`, before the first that is less narrow.
+		const auto add = [&](auto& matches, auto match, const std::string& of) {
+			const auto same = std::ranges::find_if(matches, [&](const auto& other) { return asksTheSame(other, match); });
+			if (same != matches.end()) {
+				fail(
+					labelOf(match.row) + " asks the same of " + of + " as " + labelOf(same->row) + ", so neither is narrower; give one of them more to ask"
+				);
+				return;
+			}
+			matches.insert(
+				std::ranges::find_if(matches, [&](const auto& other) { return narrowness(other) < narrowness(match); }), std::move(match)
+			);
+		};
+		for (auto& [row, written] : rowMatches) {
+			const std::string label = labelOf(row);
+			if (written.chain || written.need) {
+				NeedRowMatch match{.row = row, .chain = {}, .need = written.need};
+				if (written.chain) {
+					if (!resolveReference(*written.chain, library.chainIds, "", label, "chain", "chain")) {
+						continue;
+					}
+					match.chain = written.chain->handle;
+				}
+				add(library.needRowMatches, match, "a need");
+				continue;
+			}
+			written.match.row = row;
+			if (written.cut) {
+				if (!resolveReference(*written.cut, library.markIds, "", label, "cut", "mark")) {
+					continue;
+				}
+				written.match.cut = written.cut->handle;
+			}
+			for (const std::string& name : written.work) {
+				EntryReference<WorkEntry> work{.written = name, .handle = {}};
+				if (resolveReference(work, library.workIds, "", label, "work", "work entry")) {
+					add(library.work[work.handle.index].rowMatches, written.match, inQuotes(name));
+				}
+			}
 		}
 	}
 
@@ -315,6 +577,12 @@ namespace assets::entry_loading {
 		for (const WorkEntry& work : library.work) {
 			if (work.need) {
 				checkNeedDefined(*work.need, work.file + ": " + entryLabel("work", work.id), "need");
+			}
+		}
+		for (const NeedRowMatch& match : library.needRowMatches) {
+			if (match.need) {
+				const WorkRow& row = library.workRows[match.row.index];
+				checkNeedDefined(*match.need, row.file + ": " + entryLabel("row", row.id) + " <match>", "need");
 			}
 		}
 	}
@@ -418,16 +686,7 @@ namespace assets::entry_loading {
 					continue;
 				}
 				const ActionEntry&				action = library.actions[doStep->action.handle.index];
-				std::vector<const ActionEntry*> performed;
-				if (action.group) {
-					for (const EntryReference<ActionEntry>& member : action.members) {
-						if (member.handle.valid()) {
-							performed.push_back(&library.actions[member.handle.index]);
-						}
-					}
-				} else {
-					performed.push_back(&action);
-				}
+				const std::vector<const ActionEntry*> performed = performedBy(library, action);
 				const std::string where = label + " " + stepLabel(index, "do");
 				if (doStep->amount) {
 					const bool movesGoods = std::ranges::any_of(performed, [](const ActionEntry* candidate) {
@@ -461,23 +720,7 @@ namespace assets::entry_loading {
 				}
 				std::vector<std::string_view> uncovered;
 				for (const FromRow& from : library.queries[go->query->handle.index].from) {
-					std::optional<ActionTarget> target;
-					switch (from.source) {
-						case CandidateSource::Yields:
-							target = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Harvestable};
-							break;
-						case CandidateSource::Pile:
-							target = ActionTarget{.kind = ActionTarget::Kind::LooseItem};
-							break;
-						case CandidateSource::StorageContainer:
-							target = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
-							break;
-						case CandidateSource::Capability:
-							target = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = from.capability};
-							break;
-						default:
-							break;
-					}
+					const std::optional<ActionTarget> target = targetDrawnBy(from);
 					if (!target) {
 						continue;
 					}
@@ -494,6 +737,30 @@ namespace assets::entry_loading {
 						", which query " + inQuotes(go->query->written) + " can return"
 					);
 				}
+			}
+		}
+
+		// A cut whose goods are left claims nothing toward its goal: a claim would hold the goal's need from whoever may
+		// carry while the goods lie where nobody is bringing them.
+		for (const WorkEntry& work : library.work) {
+			if (!work.chainWithoutHauling || !work.chainWithoutHauling->handle.valid()) {
+				continue;
+			}
+			const uint32_t	  leaving = work.chainWithoutHauling->handle.index;
+			const std::string label = work.file + ": " + entryLabel("work", work.id) + " <chain> withoutHauling " +
+									  inQuotes(work.chainWithoutHauling->written);
+			if (!anyCycle && work.chain.handle.valid() && !cuts(firstActionOf(library, work.chain.handle.index))) {
+				fail(label + " stands in for a cut, and chain " + inQuotes(work.chain.written) + " does not start by harvesting");
+			} else if (!anyCycle && !cuts(firstActionOf(library, leaving))) {
+				fail(label + " does not start by harvesting, so the plant is never cut");
+			}
+			const auto& steps = library.chains[leaving].steps;
+			const auto* last = steps.empty() ? nullptr : std::get_if<DropStep>(&steps.back().step);
+			if (last == nullptr || !last->toGround) {
+				fail(label + " does not end in <drop to=\"ground\"/>, so the goods stay with a colonist forbidden to carry them in");
+			}
+			if (!anyCycle && claimTotal(claimTotal, leaving).second > 0) {
+				fail(label + " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal");
 			}
 		}
 	}
@@ -547,6 +814,120 @@ namespace assets::entry_loading {
 					order.file + ": " + entryLabel("order", order.id) + " chain " + inQuotes(order.chain.written) + " walks first to query " +
 					inQuotes(go->query->written) + "; an order's chain walks to the target it is given (go to=\"target\")"
 				);
+			}
+		}
+	}
+
+	void Loader::checkToolFetches() {
+		const EntryLibrary& library = result.library;
+		const auto			asksForTool = [&](const std::optional<EntryReference<QueryEntry>>& query) {
+			 return query && std::ranges::any_of(library.queries[query->handle.index].from, &FromRow::asksForTool);
+		};
+		std::vector<bool> fetchesTool(library.chains.size(), false);
+		std::vector<bool> worked(library.chains.size(), false);
+		for (const ChainEntry& chain : library.chains) {
+			for (const ChainStep& step : chain.steps) {
+				if (const auto* have = std::get_if<HaveStep>(&step.step); have != nullptr && have->sourceTool) {
+					fetchesTool[have->fetch.handle.index] = true;
+				}
+			}
+		}
+		// What a chain that gets a tool is told only as such a fetch: which tool, and that it is his from then on.
+		const std::string onlyAFetch = " gets a tool, which only the fetch of a <have tool=\"source\"> does; ";
+		const auto		  chainLabel = [&](uint32_t index) {
+			   return library.chains[index].file + ": " + entryLabel("chain", library.chains[index].id);
+		};
+		forEachStarted(library, [&](const EntryReference<ChainEntry>& chain, std::string_view starter) {
+			if (fetchesTool[chain.handle.index]) {
+				fail(chainLabel(chain.handle.index) + onlyAFetch + std::string(starter) + " starts it");
+			}
+		});
+		for (const WorkEntry& work : library.work) {
+			const std::string label = work.file + ": " + entryLabel("work", work.id);
+			worked[work.chain.handle.index] = true;
+			const HaveStep* const tool = toolStepOf(library, work.chain.handle);
+			if (work.chainWithoutHauling) {
+				worked[work.chainWithoutHauling->handle.index] = true;
+				const HaveStep* const leaving = toolStepOf(library, work.chainWithoutHauling->handle);
+				if ((tool != nullptr) != (leaving != nullptr) || (tool != nullptr && tool->fetch.handle != leaving->fetch.handle)) {
+					fail(
+						label + " chains " + inQuotes(work.chain.written) + " and " + inQuotes(work.chainWithoutHauling->written) +
+						" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"
+					);
+				}
+			}
+			const FirstAction first = firstActionOf(library, work.chain.handle.index);
+			if (tool != nullptr && (!work.source || !cuts(first) || first.at != StepTarget::Source)) {
+				fail(
+					label + " chain " + inQuotes(work.chain.written) +
+					" has the tool its source takes to cut, so the work has a <source> and the chain walks to it and harvests it"
+				);
+			}
+			if (asksForTool(work.source)) {
+				fail(
+					label + " <source> query " + inQuotes(work.source->written) +
+					" asks for a tool, which only the fetch of a <have tool=\"source\"> looks for"
+				);
+			}
+		}
+		for (uint32_t index = 0; index < library.chains.size(); ++index) {
+			const ChainEntry& chain = library.chains[index];
+			const std::string label = chainLabel(index);
+			for (std::size_t position = 0; position < chain.steps.size(); ++position) {
+				const ChainStep& step = chain.steps[position];
+				const auto*		 have = std::get_if<HaveStep>(&step.step);
+				if (have != nullptr && have->sourceTool && (position != 0 || !worked[index])) {
+					fail(
+						label + " " + stepLabel(position, "have") +
+						" tool is chosen with the source, before he sets out, so it is the first step of a chain a work entry names"
+					);
+				}
+				if (const auto* go = std::get_if<GoStep>(&step.step); go != nullptr && !fetchesTool[index] && asksForTool(go->query)) {
+					fail(
+						label + " " + stepLabel(position, "go") + " query " + inQuotes(go->query->written) +
+						" asks for a tool, which only the fetch of a <have tool=\"source\"> looks for"
+					);
+				}
+				if (const EntryHandle<ChainEntry> nested = nestedChain(step);
+					nested.valid() && fetchesTool[nested.index] && (have == nullptr || !have->sourceTool)) {
+					fail(chainLabel(nested.index) + onlyAFetch + entryLabel("chain", chain.id) + " step " + std::to_string(position + 1) + " runs it");
+				}
+				if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid() && toolStepOf(library, nested) != nullptr) {
+					fail(
+						label + " step " + std::to_string(position + 1) + " runs chain " + inQuotes(library.chains[nested.index].id) +
+						", which begins with a <have tool=\"source\">; only a work entry runs one"
+					);
+				}
+			}
+			if (!fetchesTool[index]) {
+				continue;
+			}
+			const auto* go = !chain.steps.empty() ? std::get_if<GoStep>(&chain.steps.front().step) : nullptr;
+			const auto* take = chain.steps.size() == 2 ? std::get_if<DoStep>(&chain.steps[1].step) : nullptr;
+			const bool	toolsOnly =
+				 go != nullptr && go->query && std::ranges::all_of(library.queries[go->query->handle.index].from, &FromRow::asksForTool);
+			const bool claimsIt = take != nullptr && !take->on && !take->amount && !take->every && take->when.empty() &&
+								  take->claims == (1U << static_cast<uint8_t>(ClaimKind::SourceQuantity));
+			if (!toolsOnly || !claimsIt) {
+				fail(
+					label + " gets a tool, so it is two steps: a <go> to a query whose every <from> is pile=\"tool\" or "
+							"container=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else"
+				);
+				continue;
+			}
+			const std::vector<const ActionEntry*> performed = performedBy(library, library.actions[take->action.handle.index]);
+			for (const FromRow& from : library.queries[go->query->handle.index].from) {
+				const ActionTarget target = *targetDrawnBy(from);
+				const bool		   takesIt = std::ranges::any_of(performed, [&](const ActionEntry* action) {
+					return action->on && sameTarget(*action->on, target) && takes(*action);
+				});
+				if (!takesIt) {
+					fail(
+						label + " " + stepLabel(1, "do") + " action " + inQuotes(take->action.written) + " takes nothing from " +
+						std::string(targetName(target)) + ", which query " + inQuotes(go->query->written) + " can return"
+					);
+					break;
+				}
 			}
 		}
 	}
@@ -743,35 +1124,7 @@ namespace assets::entry_loading {
 				   pending.push_back(chain.handle.index);
 			   }
 		};
-		const auto startRows = [&](const std::vector<SatisfiedBy>& rows) {
-			for (const SatisfiedBy& row : rows) {
-				if (row.chain) {
-					start(*row.chain);
-				}
-			}
-		};
-		for (const NeedEntry& need : library.needs) {
-			startRows(need.satisfiedBy);
-		}
-		for (const BehaviorEntry& behavior : library.behaviors) {
-			for (const IdleRow& idle : behavior.idle) {
-				start(idle.chain);
-			}
-			if (behavior.lowMood) {
-				start(behavior.lowMood->effect);
-			}
-		}
-		for (const WorkEntry& work : library.work) {
-			start(work.chain);
-		}
-		for (const OrderEntry& order : library.orders) {
-			start(order.chain);
-		}
-		for (const CreatureEntry& creature : library.creatures) {
-			for (const CreatureNeed& need : creature.needs) {
-				startRows(need.satisfiedBy);
-			}
-		}
+		forEachStarted(library, [&](const EntryReference<ChainEntry>& chain, std::string_view) { start(chain); });
 		while (!pending.empty()) {
 			const uint32_t chain = pending.back();
 			pending.pop_back();
