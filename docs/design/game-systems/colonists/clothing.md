@@ -116,8 +116,9 @@ An entry can say as little or as much as the player wants:
 - **any**: whatever fits this spot
 - **a kind**: a coat
 - **a garment**: a Long Coat
-- **with limits**: a Long Coat in wool, or any coat, in wool
 - **this one**: that exact coat
+
+An entry can't ask for a material or a colour. A player who cares which coat someone wears names that coat.
 
 Kinds (coat, shirt, gloves, hat) are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one.
 
@@ -437,6 +438,8 @@ Kevin, 2026-12-22, on outfits: "it will default to one outfit for all climate co
 Kevin, 2026-12-22, on the default: "I don't want colonists stripping down as the default scenario, even in hot weather. if we have the concept of layers, base clothes (pants and shirt) and over layers then the default could be that over layers are removable".
 
 Kevin, 2026-12-22, on entries: they need to run from "a coat" to "only this exact coat". "this will be a UI challenge mostly, but the code will need to support it".
+
+Kevin, 2026-12-23, on limiting an entry by material and colour, from the mock of the outfits screen: "no on material and color. too complicated."
 
 Kevin, 2026-12-22, on sets: "a set should only fill the places it names. so if you had a set with a hat, when that set activates it would not remove everything else. actually we can make this a property of the set 'only' or 'exclusive' sets would remove everything else". The list is ordered, and the order is the priority.
 
