@@ -43,6 +43,7 @@ add_library(assets
     assets/figure/FigureSlices.cpp
     assets/figure/GarmentCut.cpp
     assets/figure/GarmentSlots.cpp
+    assets/figure/HeadCloth.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp

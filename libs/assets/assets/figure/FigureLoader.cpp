@@ -1600,9 +1600,6 @@ namespace assets {
 		/// Reports the slots that don't go together, or are likely not what was meant.
 		void checkSlots(const GarmentSlots& slots, const SlotIntent& intent, Problems& problems) {
 			for (const GarmentSlotDef& slot : slots) {
-				if (isDrawn(slot) && slot.slot == GarmentSlot::Head) {
-					problems.warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
-				}
 				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
 					const SlotSide drawn = hasSide(slot, SlotSide::Front) ? SlotSide::Front : SlotSide::Back;
 					const SlotSide missing = drawn == SlotSide::Front ? SlotSide::Back : SlotSide::Front;

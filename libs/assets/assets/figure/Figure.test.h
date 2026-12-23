@@ -9,16 +9,21 @@
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLoft.h"
+#include "assets/figure/FigureMesh.h"
 #include "assets/figure/GarmentCut.h"
 
+#include <glm/vec2.hpp>
 #include <pugixml.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -116,6 +121,23 @@ namespace assets {
 		}
 		human.view = *read.config;
 		return human;
+	}
+
+	/// The colour painted last at a point of the view.
+	inline std::optional<cedar::Color> topColorAt(const FigureMesh& built, glm::vec2 point) {
+		std::optional<cedar::Color> top;
+		for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
+			const auto at = [&](size_t which) {
+				const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[corner + which]];
+				return glm::vec2{vertex.x, vertex.y};
+			};
+			const auto side = [&](glm::vec2 from, glm::vec2 to) { return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x); };
+			const std::array<float, 3> sides = {side(at(0), at(1)), side(at(1), at(2)), side(at(2), at(0))};
+			if (std::ranges::all_of(sides, [](float value) { return value > 0.0F; }) || std::ranges::all_of(sides, [](float value) { return value < 0.0F; })) {
+				top = built.mesh.colors[built.mesh.indices[corner]];
+			}
+		}
+		return top;
 	}
 
 } // namespace assets

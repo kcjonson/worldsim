@@ -453,6 +453,7 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main + mirrored, body(""), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
 		{main + mirrored, body("<path fill=\"none\" d=\"M0,0 H100 V200 H0 Z\"/>"), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
 		{main + mirrored, body("<path d=\"M0,-9 H100 V-2 H0 Z\"/>"), "draws only outside its template, 0 0 200 260", "body-front.svg"},
+		{main + mirrored, with({{"head-front.svg", "200 200", "<path d=\"M0,0 H20 V20 H0 Z\"/>"}}), "head-front.svg: draws only outside its template, the circle of radius 100", "head-front.svg"},
 		{main + mirrored, body("<style>.a { fill: #112233 }</style>" + cloth), "<style> is not drawn", "body-front.svg"},
 		{main + mirrored, body("<g clip-path=\"url(#a)\">" + cloth + "</g>"), "clip-path", "body-front.svg"},
 		{main + mirrored, body("<text>shirt</text>" + cloth), "<text> is not drawn", "body-front.svg"},
@@ -499,7 +500,6 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, "<path d=\"M0,0 H200 V260 H0 Z\"/>"}}),
 		 "legs-back.svg has cloth at its top, and body-back.svg has none at its bottom", "Vest.xml", Severity::Warning},
 		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}}), "legs-back.svg starts at y 20", "Vest.xml", Severity::Warning},
-		{main + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "head isn't drawn on a figure yet", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {
 		const auto loaded = load(fault.children, fault.drawings);
@@ -561,9 +561,7 @@ TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
 	}
 	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
 		EXPECT_EQ(issue.message.find("orphan"), std::string::npos) << issue.context;
-		if (issue.message.find("isn't drawn on a figure yet") == std::string::npos) {
-			EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
-		}
+		EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
 	}
 	registry.clear();
 

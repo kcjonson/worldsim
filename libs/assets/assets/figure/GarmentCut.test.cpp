@@ -46,7 +46,7 @@ namespace {
 		void SetUp() override {
 			ASSERT_NE(human->figure, nullptr);
 			for (const ValidationIssue& issue : human->report.issues) {
-				EXPECT_NE(issue.message.find("isn't drawn on a figure yet"), std::string::npos) << issue.defName << ": " << issue.message;
+				ADD_FAILURE() << issue.defName << ": " << issue.message;
 			}
 		}
 

@@ -12,6 +12,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <span>
@@ -58,7 +59,10 @@ namespace assets {
 		bool										  keepFarSide = false;
 		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
 		bool										  wholeRows = false;
-		/// How deep a hollow in a shape's edge its outline may run across, in view metres. It matters where the outlines go
+		/// The surface is a ball: nowhere in front of itself, with no fold in it, and its rows run round its ends. With
+		/// `wholeRows`, what a shape covers of both sides is joined over all rows, where that stays about convex.
+		bool										  ball = false;
+		/// The mean depth of the hollows in a shape's edge that its outline may run across, in view metres. It matters where the outlines go
 		/// over something else: a part's own go under all that is on it.
 		float										  hollow = std::numeric_limits<float>::max();
 	};
@@ -68,6 +72,8 @@ namespace assets {
 		std::vector<glm::vec2> ring;
 		cedar::Color		   color;
 		bool				   big = false; ///< of an outlined shape, not a mark
+		bool				   stroke = false;
+		uint32_t			   shape = 0; ///< its place among its side's
 		bool				   atEdge = false; ///< ClothPiece's
 	};
 

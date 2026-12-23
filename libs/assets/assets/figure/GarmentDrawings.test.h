@@ -56,7 +56,9 @@ namespace assets {
 		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
 		const std::string skirtBody = R"(<path data-color="main" d="M0,165 H200 V260 H0 Z"/>)";
 		const std::string skirtLegs = R"(<path data-color="main" d="M0,0 H200 V145 H0 Z"/>)";
-		const std::string band = R"(<path data-color="main" d="M0,54 H200 V72 H0 Z"/>)";
+		// A ring round the head, higher in front than behind: a ring's edge is a curve on its drawing, and straight it would kink at the seam.
+		const std::string bandFront = R"(<path data-color="main" d="M25,21.6 L33.9,24.9 C54,31 77,33.3 100,33.3 C123,33.3 146,31 166.1,24.9 L175,21.6 L205,63.2 H-5 Z"/>)";
+		const std::string bandBack = R"(<path data-color="main" d="M31,16 L33.9,24.9 C43,46 70,62.2 100,62.2 C130,62.2 157,46 166.1,24.9 L169,16 L201,54 L193,63.2 C170,81 135,91.1 100,91.1 C65,91.1 30,81 7,63.2 L-1,54 Z"/>)";
 		return {
 			{
 				"TuxedoShirt",
@@ -187,30 +189,35 @@ namespace assets {
 			{
 				"SlotHelmet",
 				"#9AA4AC",
-				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="cloth">
+				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="metal">
 					<color name="main"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
 				{
 					{"head-front.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H152 L153,92 Q151,64 128,60 H72 Q49,64 47,92 L48,146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V60 H95 Z"/>
-						<path data-color="trim" fill="none" stroke="#000000" stroke-width="7" d="M0,146 H48 L47,92 Q49,64 72,60 H128 Q151,64 153,92 L152,146 H200"/><path data-color="trim" d="M94,60 H106 V112 H94 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V152 L189,148 Q170,142 149,136 L149,92 Q148,67 128,63 H106 V112 H94 V63 H72 Q52,67 51,92 L51,136 Q30,142 11,148 L0,152 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V60 H95 Z"/>
+						<path data-color="trim" data-lod="24" d="M0,152 L11,148 L51,136 V92 Q52,67 72,63 H128 Q148,67 149,92 V136 L189,148 L200,152 V146 L189,142 L155,131 V92 Q153,60 130,57 H70 Q47,60 45,92 V131 L11,142 L0,146 Z"/><path data-color="trim" data-lod="24" d="M94,60 H106 V112 H94 Z"/>)"},
 					{"head-back.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V143 H95 Z"/><path data-color="trim" d="M0,143 H200 V150 H0 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
 			},
 			{
 				"SlotCap",
 				"#5E4A78",
-				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="head" loose="0.005"/></garment>)",
+				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="cuff" shade="1.35"/><color name="rib" shade="0.75"/><slot name="head" loose="0.005"/></garment>)",
 				{
-					{"head-front.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V110 H170 Q160,62 100,58 Q40,62 30,110 H0 Z"/>)"},
-					{"head-back.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V120 H0 Z"/>)"},
+					{"head-front.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/><path data-color="cuff" data-lod="24" d="M0,92 H18 Q42,54 100,52 Q158,54 182,92 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V52 M70,0 L72,55 M40,10 L48,67 M130,0 L128,55 M160,10 L152,67"/>)"},
+					{"head-back.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V114 Q100,98 0,114 Z"/><path data-color="cuff" data-lod="24" d="M0,92 Q100,32 200,92 V114 Q100,98 0,114 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V62 M70,0 V65 M40,10 V73 M130,0 V65 M160,10 V73"/>)"},
 				},
 			},
 			{
 				"Headband",
 				"#B5382E",
 				R"(<garment fits="Human" kind="headband" places="head" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="head" loose="0.004"/></garment>)",
-				{{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}},
+				{{"head-front.svg", kHeadSize, bandFront}, {"head-back.svg", kHeadSize, bandBack}},
 			},
 		};
 	}
@@ -219,7 +226,7 @@ namespace assets {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
 	}
 
-	/// Two bands down a drawing with both edges of each toothed: of what a drawing can hold, what takes the most vertices.
+	/// Two bands down a drawing with both edges of each toothed: few pieces, and a lot of drawn edge.
 	inline std::string raggedBands(float width, float height, int teeth) {
 		std::string shapes;
 		for (const bool right : {false, true}) {

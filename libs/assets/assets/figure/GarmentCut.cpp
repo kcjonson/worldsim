@@ -45,6 +45,8 @@ namespace assets {
 		constexpr float		  kOpaque = 0.999F;
 		// A shape over this share of its template is big: it is outlined, and the rest are marks on it.
 		constexpr float kBigShare = 0.12F;
+		// On the head, where a headband is a garment with nothing bigger.
+		constexpr float kBigHeadShare = 0.05F;
 		// A cell is full when one shape covers all but this share of it.
 		constexpr float kFullShort = 0.001F;
 		// Square template units: a piece this small is dropped.
@@ -227,13 +229,6 @@ namespace assets {
 					}
 				}
 			}
-			const auto cellAt = [](const std::vector<float>& lines, float at) {
-				size_t cell = 0;
-				while (cell + 2 < lines.size() && at > lines[cell + 1]) {
-					++cell;
-				}
-				return static_cast<uint16_t>(cell);
-			};
 			std::vector<ClothLine> out;
 			while (!single.empty()) {
 				ClothLine line;
@@ -257,6 +252,19 @@ namespace assets {
 					};
 					stopAt(grid.columns, from.x, to.x);
 					stopAt(grid.rows, from.y, to.y);
+					if (slot == GarmentSlot::Head) {
+						// Where it crosses the circle, so the two sides' lines meet there.
+						const float		radius = slotSize(slot).x / 2.0F;
+						const glm::vec2 along = (to - from) / length;
+						const float		nearest = glm::dot(glm::vec2{radius} - from, along);
+						const float		past = glm::distance(from + along * nearest, glm::vec2{radius});
+						const float		half = std::sqrt(std::max(radius * radius - past * past, 0.0F));
+						for (const float at : {nearest - half, nearest + half}) {
+							if (at > 0.0F && at < length) {
+								stops.push_back(at / length);
+							}
+						}
+					}
 					std::ranges::sort(stops);
 					bool begun = false; ///< the line's last point is on this edge
 					for (size_t stop = 0; stop + 1 < stops.size(); ++stop) {
@@ -334,6 +342,11 @@ namespace assets {
 			return list;
 		}
 
+		float leastBigArea(GarmentSlot slot) {
+			const glm::vec2 size = slotSize(slot);
+			return (slot == GarmentSlot::Head ? kBigHeadShare : kBigShare) * size.x * size.y;
+		}
+
 		/// The front as its own plain back: the big shapes, or all when none is big, seen from behind in main.
 		std::vector<DrawnShape> plainBack(std::vector<DrawnShape> front, GarmentSlot slot) {
 			const glm::vec2 size = slotSize(slot);
@@ -342,7 +355,7 @@ namespace assets {
 				 for (size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3) {
 					 area += std::abs(signedArea(std::span(shape.triangles).subspan(corner, 3)));
 				 }
-				 return !shape.stroke && area > kBigShare * size.x * size.y;
+				 return !shape.stroke && area > leastBigArea(slot);
 			};
 			if (std::ranges::any_of(front, big)) {
 				std::erase_if(front, [&](const DrawnShape& shape) { return !big(shape); });
@@ -488,9 +501,21 @@ namespace assets {
 				add(true);
 			}
 		}
-		if (issues.size() == before && std::ranges::all_of(shapes, [&](const DrawnShape& shape) { return insideTemplate(shape.triangles, size).empty(); })) {
+		const bool onHead = args.slot == GarmentSlot::Head;
+		const auto offTemplate = [&](const DrawnShape& shape) {
+			const std::vector<glm::vec2> inside = insideTemplate(shape.triangles, size);
+			for (size_t corner = 0; onHead && corner < inside.size(); corner += 3) {
+				if (keptOnHead({inside[corner], inside[corner + 1], inside[corner + 2]}).size() >= 3) {
+					return false;
+				}
+			}
+			return onHead || inside.empty();
+		};
+		if (issues.size() == before && std::ranges::all_of(shapes, offTemplate)) {
 			issues.push_back(
-				prefix + "draws only outside its template, 0 0 " + numberText(size.x) + " " + numberText(size.y) + ", where there is no body: move it inside, or delete the file"
+				prefix + "draws only outside its template, " +
+				(onHead ? "the circle of radius 100 about 100 100, where there is no head" : "0 0 " + numberText(size.x) + " " + numberText(size.y) + ", where there is no body") +
+				": move it inside, or delete the file"
 			);
 		}
 		return shapes;
@@ -582,7 +607,8 @@ namespace assets {
 				const size_t cell = grid.cell(row, column);
 				return !shape.stroke && covered[cell] >= cellAreas[cell] * (1.0F - kFullShort);
 			};
-			if (!shape.stroke && area > kBigShare * size.x * size.y) {
+			const bool big = !shape.stroke && area > leastBigArea(slot);
+			if (big) {
 				const auto clothPast = [&](glm::vec2 at) {
 					const bool overSeam = at.x < 0.0F || at.x > size.x;
 					if (at.y < 0.0F || at.y > size.y || (overSeam && slot == GarmentSlot::Head)) {
@@ -598,7 +624,7 @@ namespace assets {
 				std::ranges::move(edgesOf(insideTemplate(shape.triangles, size), slot, grid, clothPast), std::back_inserter(side.lines));
 			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
-			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y, .stroke = shape.stroke});
+			side.shapes.push_back({.color = shape.color, .big = big, .stroke = shape.stroke});
 			for (size_t row = 0; row < rows; ++row) {
 				for (size_t column = 0; column < columns; ++column) {
 					const size_t cell = grid.cell(row, column);

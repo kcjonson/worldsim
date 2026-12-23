@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
 - [2026-12-23 - A garment's material decides its colour](./entries/2026-12-23-garment-materials.md)
 - [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
 - [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
@@ -190,8 +191,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 152 (entry files; the Major Milestones list below highlights notable ones)
-- **Latest Entry:** 2026-12-22
+- **Total Entries:** 158 (entry files; the Major Milestones list below highlights notable ones)
+- **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)
   - Behavior data migration: everything a colonist does on purpose is chains, queries, and action entries in XML (2026-12-13)

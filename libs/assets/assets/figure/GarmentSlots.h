@@ -36,8 +36,10 @@ namespace assets {
 	[[nodiscard]] std::pair<bool, bool> closedEnds(GarmentSlot slot);
 	/// The cells one side of a slot is cut into, at one entry of <tessellation>'s clothColumns and clothSteps.
 	[[nodiscard]] ClothGrid slotGrid(GarmentSlot slot, int columns, int step);
+	/// The cell between a grid's `lines`, its rows or its columns, that a place is in. A place on a line is in the one before it.
+	[[nodiscard]] uint16_t cellAt(std::span<const float> lines, float at);
 
-	// Where some of the body is on the templates of `body` and `legs`, whose grids have a row at each.
+	// Where some of the body is on the templates of `body` and `legs`, whose grids have a row start or end at each from step 1.
 	inline constexpr float kBodyHips = 235.0F;
 	inline constexpr float kBodyCrotch = 260.0F;
 	inline constexpr float kLegsMidThigh = 75.0F;
