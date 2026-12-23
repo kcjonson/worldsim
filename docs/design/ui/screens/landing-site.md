@@ -1,123 +1,109 @@
 # Landing site
 
-![Landing site selection](../mocks/landing-site.png)
-
-The final step before the session begins. The player clicks anywhere on the planet's solid surface to set a descent vector, reads the local conditions for that spot, and then commits. The copy makes it unambiguous that this choice is permanent.
+The last screen of a new game, and the only one with a planet on it. The player lands where the marker already is, moves it first, or makes a planet of their own to land on. All of it happens on this one screen.
 
 ## Purpose & flow
 
-Comes after [World generation](./world-generation.md) and leads to [In-game](./in-game.md). The header kicker reads `// Expedition · Final Approach`. The planet is the same seed used in WorldGen (2480 in the prototype), now non-rotating and click-interactive.
+Comes after [Party selection](./party-selection.md), through the [awakening](../../features/game-start/story-scenes.md#awakening), and leads to [In-game](./in-game.md) through the [crash](../../features/game-start/story-scenes.md#crash).
+
+It opens on the default planet, already loaded, with a good landing site selected and Confirm Landing Site lit. A player who wants nothing else presses it. Generating is there for players who want it, in the same place as always, and takes a while.
+
+How much the globe and the right-hand panels tell depends on the scenario and the crew ([How much the player sees](../../features/game-start/landing.md#how-much-the-player-sees)). This page describes the Full level, then [what the others leave out](#less-to-go-on).
 
 ## Layout & regions
 
-Full-bleed [Starfield](../../../ui-prototype/src/scene/Starfield.tsx) (seed 5, `dim`) behind a two-column CSS grid:
+A dim starfield behind three columns, with a header above and a footer below. The layout is the same in every state.
 
-```
-grid-template-columns: 1fr 360px
-grid-template-rows: auto 1fr auto
-grid-template-areas:
-  "head  head"
-  "stage info"
-  "foot  foot"
-padding: var(--space-6) var(--space-8)
-gap: var(--space-4)
-```
+- **Header**: kicker and title left; "ESC: Back to crew" right.
+- **Parameters** (left, 360px): a `Panel`, kicker "Survey Config." The planet's settings.
+- **Stage** (centre, takes the rest): the globe.
+- **Right column** (360px): the World Survey panel, with the Landing Zone panel under it once a site is picked.
+- **Footer**: Back left, status text centre, Regenerate (ghost, icon `refresh`) and Confirm Landing Site (primary, icon `rocket`) right.
 
-**Head** — kicker + h1 left, "Back to Survey" button (ghost, icon `chevronLeft`, navigates to worldgen) right.
+The prototype drew this as two screens, one for [making the planet](../mocks/world-generation.png) and one for [picking the site](../mocks/landing-site.png). Its panels are still the reference for look.
 
-**Stage** (left, flexible) — the planet globe centered, with a crosshair hint at top and the viz switcher at bottom.
+## States
 
-**Info panel** (right, 360px) — a `Panel` titled "Landing Zone," kicker "Site Analysis," accent `accent`. Shows coordinates, biome name, recommendation badge, stats, difficulty, field report, and hazards.
+| State | When | Stage | Buttons |
+|---|---|---|---|
+| Ready | on opening, and after a planet is generated | the globe, its marker, the map modes | Regenerate, Confirm Landing Site |
+| Generating | after Regenerate | a progress strip: stage name left, percent right | Cancel, at the foot of Parameters |
 
-**Foot** — footer note text left, "Confirm Landing Site" button right. No Back button; the Back is in the header.
+Cancelling, or a generation that fails, goes back to the planet the player had, with the site they had picked. A failure also says so on the stage. There is never a moment without a planet to land on, apart from the generation itself.
 
-## Components used
+The default planet's site is known beforehand, so it's selected from the first frame. On a planet just generated the good sites have to be found first: the footer reads "Surveying landing sites...", nothing is selected, and Confirm Landing Site is disabled until one is. The globe can be turned and clicked meanwhile. Then the best site is selected, unless the player has already picked one. A planet with no good sites says so in the footer and selects nothing.
 
-See [components.md](../design-system/components.md).
+## Parameters
 
-- `Badge` — Recommended (ok, icon `check`); hazard badges (warn, icon `alert`).
-- `Button` — "Back to Survey" (ghost, icon `chevronLeft`); "Confirm Landing Site" (primary, stencil, icon `rocket`); "Begin Descent" (primary, stencil, icon `rocket`) in the confirmation modal; Cancel (secondary) in the modal.
-- `Divider` — labeled sections in the info panel ("Field Report," "Hazards").
-- `Icon` — crosshair (14px) in the coordinate display and the crosshair hint label; skull icons for difficulty pips.
-- `Panel` — landing zone info panel (accent `accent`); the confirmation modal panel (accent `accent`, glow, corners).
-- `SegmentedControl` — four-option viz mode switcher (Biomes/leaf, Terrain/mountain, Temp/temp, Rain/rain; tone `data`, size `sm`), docked at the bottom of the stage.
-- `Stat` — Temp Range, Rainfall (two stats in a flex row).
+One scrolling column, disabled while a planet generates. It opens showing the default planet's own settings, and changing one does nothing to the globe until Regenerate.
 
-## Stage region
+- **Preset**: a two-column grid of buttons, the active one selected. A preset sets every slider.
+- **Planet properties**: sliders for water, tectonic plates, radius, rotation, axial tilt, planet age, and atmosphere. Under rotation and tilt, a line says what they come to once the star's tides have acted on the planet.
+- **Seed**: a text field and a Random button. A blank seed picks a new one each time.
+- **Advanced**, folded: the planet's resolution, the star's temperature, and the orbit's size and eccentricity.
 
-The [Planet](../../../ui-prototype/src/scene/Planet.tsx) component (460px, seed 2480) with `rotate={false}`, a `marker` prop, and an `onPick` handler.
+What each does is in [Parameters](../../features/world-generation/planet-parameters.md).
 
-**Crosshair hint** — fixed at top-center of the stage, dimmed mono text: a crosshair icon + "Click the surface to set your descent vector." This is always visible.
+## Stage
 
-**Landing marker** — a translucent crosshair widget on the globe at the picked location: a pulsing outer ring (`--accent`), a small filled dot, and four tick lines (SVG paths). The marker starts at `{ x: 0.43, y: 0.47 }` (the default landing position, which maps to the temperate zone). The player's click anywhere inside the planet disk updates the marker and the coordinate readout.
+The globe turns slowly on its own until the player first touches it.
 
-The click names a rough area to land in, not a coordinate. The game lands the crew beside that area's river or lake when it has one; the marker stays where the player clicked, and nothing on screen shows the adjustment. See [landing-sites.md](../../../technical/landing-sites.md).
+- **Marker**: a pulsing crosshair (`--accent`) on the picked site.
+- **Hint** at the top: "Click the surface to set your descent vector."
+- **Map modes** at the foot: a `SegmentedControl` with Terrain, Biomes, Temp, and Rain.
+- **Orbital position slider** beside the globe ([Season system](../../features/season-system.md)).
+- **Suggested site markers**: only when the Settings switch "Show suggested landing sites" is on (off by default). Up to ten good starting spots, each a small static outline in `--data` with a `--data-bright` centre dot: a diamond for a river site, a circle for a lake site. No pulse; the crosshair is the selection, drawn on top. Markers on the far side of the globe are hidden. There is no list of them anywhere else.
+
+A click names a rough area to land in, not a coordinate. The game lands the crew beside that area's river or lake when it has one, and the marker stays where the player clicked. Nothing on screen shows the adjustment. See [Landing sites](../../../technical/landing-sites.md).
 
 **No-landing ground**: the ground within 50 km of each pole is marked on the globe before the player clicks, because landing there is refused. On the smallest planet it reaches 4.5 degrees from the pole; on an Earth-size one, under half a degree. (Not built.)
 
-**Suggested site markers**: shown only when the Settings switch "Show suggested landing sites" is on (off by default). Up to ten good starting spots, each a small static outline in `--data` with a `--data-bright` centre dot: a diamond for a river site, a circle for a lake site. No pulse; the pulsing crosshair is the selection, drawn on top. Markers on the far side of the globe are hidden. Clicking a marker selects that site exactly as a click on the globe there does. There is no list of them anywhere else.
+## World Survey
 
-**Viz switcher** — `SegmentedControl` docked at the bottom of the stage, centered. Switching modes updates the planet overlay (biome coloring, temperature gradient, precipitation gradient).
+The planet as a whole: land and water, mean temperature, how much of it has rivers, a habitability row, the climate distribution as labelled `Meter` bars, and badges for water and habitability.
 
-## Info panel
+## Landing Zone
 
-Scrollable internally. Content in order:
+The picked place. Its biome, stats, and difficulty describe where the crew will really land; the coordinates are the player's pick.
 
-**Coordinates** — mono teal text (`--data-bright`), crosshair icon inline. Derived from the marker's `x, y` (0–1 within the disk box):
-- Latitude = `(0.5 - y) × 180`; suffix N/S.
-- Longitude = `(x - 0.5) × 360`; suffix E/W.
-- Format: `14.7°N  79.2°W` (two spaces between lat and lon, one decimal place).
+- **Coordinates**, mono, `--data-bright`.
+- **Biome name**, display face.
+- **Recommended** badge (ok), when the landing has fresh water beside it, food and wood, and a livable temperature through the year.
+- **Temp range** and **Rainfall** as `Stat`s, then fresh water and provisions.
+- **Difficulty**, a row of five.
+- **Field report**, a short paragraph, and **Hazards** as warn `Badge`s.
 
-**Biome name** — Chakra Petch, `--fs-xl`, bold. Mock value: "Temperate Coastal Shelf."
+A site too close to a pole says "Too close to the pole to land," and Confirm Landing Site is disabled.
 
-**Recommendation badge** — `Badge` tone `ok`, icon `check`, label "Recommended." Shown when the landing has fresh water (a river or lake the crew land beside), food and wood, and a livable temperature through the year. The pane's biome, stats, and difficulty describe where the crew will really land; the coordinates are the player's pick.
+## Less to go on
 
-**Stat row** — Temp Range and Rainfall as `Stat` components (sm). Mock: "9°C – 22°C" and "Moderate" (data tone).
+The screen is laid out the same at every level. What the ship can't tell the player is missing from its place: a line reads "No data," and a map mode that doesn't work is disabled. Parameters, Regenerate, and Confirm Landing Site always work.
 
-**Difficulty row** — inset box with "DIFFICULTY" label and five skull icons. Skulls at or below the difficulty value are `--status-warn`; skulls above are `--text-faint`. Mock difficulty: 2.
+| Level | Stage | World Survey | Landing Zone |
+|---|---|---|---|
+| Dark | an unlit globe; no map modes, no slider, no suggested sites | no data | coordinates |
+| Rough | the lit globe; no map modes, no slider, no suggested sites | no data | also the biome's name |
+| Clear | map modes and the slider; no suggested sites | everything | also temperature range, rainfall, and fresh water |
+| Full | everything | everything | everything |
 
-**Field Report** — `Divider` labeled "Field Report," then a paragraph. Mock: "Flat alluvial ground beside a river mouth. Fresh water, soft soil, scattered hardwood analogues. A kind place to crash."
+## Confirmation dialog
 
-**Hazards** — `Divider` labeled "Hazards," then `Badge` components (warn, icon `alert`). Mock hazards: "Seasonal storms," "Tidal flats."
-
-## Confirmation modal
-
-Clicking "Confirm Landing Site" sets `confirming = true`, which mounts a full-screen scrim (backdrop-filter blur 2px, `--scrim` background, `--z-modal` z-index) with a centered Panel.
-
-The panel (440px wide, `Panel` with title "Commit to Descent," kicker "Confirm," accent `accent`, glow, corners) contains:
-
-- Body text: "Your colony will begin at **{coords}** — {biome}. Once you commit, there is no turning back." The coordinate text is amber-bright mono.
-- Actions row (right-aligned): Cancel (secondary) and Begin Descent (primary, stencil, icon `rocket`).
-
-Clicking the scrim outside the panel dismisses it (sets `confirming = false`). Cancel does the same. Begin Descent → `go("game")`.
-
-The scrim fades in (opacity 0 → 1, `--dur`). The panel scales and rises into place (`scale(0.96) translateY(8px)` → `scale(1) translateY(0)`, `--dur`, `--ease-out`).
-
-## States & variants
-
-The screen itself has no phases (unlike WorldGen). The only state change is the marker position as the player clicks around. The confirmation modal is additive, not a phase.
-
-While the suggested sites are being found, just after the planet is ready, the footer reads "Surveying landing sites...", no site is selected, and Confirm Landing Site is disabled until one is; the globe can be turned and clicked meanwhile. Then the best suggested site is selected unless the player has already picked one. A planet with no suggested sites says so in the footer and selects nothing.
+Confirm Landing Site opens a 440px dialog, "Commit to Descent," with the coordinates and biome, that there is no turning back, and Cancel and Begin Descent. Where the biome isn't known the dialog leaves it out. Cancel, Escape, or a click outside closes it.
 
 ## Interactions & transitions
 
-- Click inside planet disk → update marker position and coordinate readout.
-- Clicking a suggested site marker selects that site, as a click there would.
-- Dragging the globe turns it and picks nothing; only a press released where it went down picks.
-- `SegmentedControl` → update planet visualization mode.
-- "Back to Survey" → `go("worldgen")`
-- "Confirm Landing Site" → show confirmation modal.
-- Cancel / click scrim → hide confirmation modal.
-- "Begin Descent" → `go("game")`
+- A click on land moves the marker. A click on water keeps the selection and shows "Select a land tile to start the colony." At Dark, a click on water is taken like any other.
+- A click on a suggested site marker selects that site.
+- Dragging turns the globe and picks nothing; only a press released where it went down picks. The wheel zooms.
+- Regenerate makes a planet from the settings as they stand.
+- Back and Escape go to Party selection. The planet and the site are kept for when the player returns.
+- Begin Descent plays the crash, then the game begins.
 
 ## Copy
 
-- Kicker: `// Expedition · Final Approach`
+- Kicker: `// Final Approach`
 - Title: `Select Landing Site`
-- Stage hint: "Click the surface to set your descent vector"
-- Footer note: "You can land anywhere on solid ground. Choose well — there is no second descent."
-- "Confirm Landing Site" button
-- Dialog title: `Commit to Descent`
-- Dialog kicker: `Confirm`
-- Dialog body: "Your colony will begin at **{coords}** — {biome}. Once you commit, there is no turning back."
-- "Begin Descent" button
+- Footer, ready: "World ready - suitable for colonization," or "World ready - no recommended landing sites"; at Dark and Rough, "World ready"
+- Footer, generating: "Generating world..."
+- Dialog title: `Commit to Descent`, kicker `Confirm`
+- Dialog body: "Your colony will begin at **{coords}** - {biome}. Once you commit, there is no turning back."

@@ -81,7 +81,7 @@ Preconditions: asset-manager running with World selected, a fresh launch, and th
 58. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
 59. Drag every body slider to its right end: he is broad and tall, and still inside the view.
 60. Click Base body: he is as he was in step 54.
-61. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps at his shoulders with the pack behind him.
+61. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps at his shoulders with the pack behind him. In every one with a shirt and trousers showing at the waist the belt is over the shirt.
 62. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
 63. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
 64. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.

@@ -4,7 +4,7 @@
 <RecipeDef>
     <defName>Workbench</defName>
     <label>Workbench</label>
-    <description>A timber bench on log legs, lashed with plant fiber. Shelves are made at it, worked standing at its front.</description>
+    <description>A timber bench on log legs, lashed with plant fiber. Shelves, chairs, straw beds, and looms are made at it, worked standing at its front.</description>
 
     <!-- Required materials -->
     <inputs>

@@ -5,9 +5,17 @@
     <defName>Helmet</defName>
     <label>Helmet</label>
     <assetType>garment</assetType>
-    <garment fits="Human" armor="true">
-      <color name="main" value="#9AA4AC"/>
-      <color name="trim" value="#6A737B"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="metal">
+      <color name="main"/>
+      <color name="trim" shade="0.7"/>
       <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->
       <cover edge="helmet" scale="1.07">
         <edgeLine lod="24" width="0.024" trimWidth="0.013"/>

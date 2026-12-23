@@ -3,6 +3,10 @@
 // and DecisionTrace generation for task queue display.
 
 #include "AIDecisionSystem.h"
+#include "ChainClaims.h"
+#include "ColonyStock.h"
+#include "../Ownership.h"
+#include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
@@ -93,6 +97,8 @@
 #include <worldgen/sampling/PondNetwork2D.h>
 
 #include <cedar/utils/Log.h>
+
+#include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -408,7 +414,7 @@ namespace ecs::test {
 
 			auto inv = Inventory::createForStorage();
 			if (initialQty > 0) {
-				inv.addItem(item, initialQty);
+				addItem(inv, item, initialQty);
 			}
 			world->addComponent<Inventory>(container, std::move(inv));
 
@@ -649,7 +655,7 @@ namespace ecs::test {
 
 		// Give colonist berries in inventory so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3);
+		addItem(*inventory, "Berry", 3);
 
 		// Add known water source (for thirst)
 		addKnownEntity(colonist, {10.0F, 10.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -896,7 +902,7 @@ namespace ecs::test {
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3);
+		addItem(*inventory, "Berry", 3);
 
 		// Start with all needs satisfied - will wander
 		setNeedValue(colonist, "hunger", 100.0F);
@@ -925,7 +931,7 @@ namespace ecs::test {
 	// crosses into critical, not at the next interval.
 	TEST_F(AIDecisionSystemTest, CrossingIntoCriticalDecidesAtOnce) {
 		auto colonist = createHuman({0.0F, 0.0F});
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 3);
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, "hunger", 100.0F);
 		setNeedValue(colonist, "thirst", 40.0F);
@@ -948,7 +954,7 @@ namespace ecs::test {
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3);
+		addItem(*inventory, "Berry", 3);
 
 		// Critical hunger
 		setNeedValue(colonist, "hunger", 5.0F);
@@ -1204,7 +1210,7 @@ namespace ecs::test {
 		auto colonist = createHuman({5.0F, 5.0F});
 
 		// Hunger with food in the pack - eats where he stands (already at position)
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "hunger", 20.0F); // Actionable, eats from the pack
 		setNeedValue(colonist, "thirst", 100.0F);
 		setNeedValue(colonist, "energy", 100.0F);
@@ -1386,8 +1392,8 @@ namespace ecs::test {
 		for (int i = 0; i < kColonists; ++i) {
 			const EntityID colonist = createHuman({static_cast<float>(i), 0.0F});
 			auto&		   inventory = *world->getComponent<Inventory>(colonist);
-			inventory.addItem("Clay", 1);
-			inventory.addItem("Flint", 1);
+			addItem(inventory, "Clay", 1);
+			addItem(inventory, "Flint", 1);
 			addKnownEntity(colonist, {-5.0F, 0.0F}, ore, assets::CapabilityType::Carryable);
 			addKnownEntity(colonist, {-6.0F, 0.0F}, clay, assets::CapabilityType::Carryable);
 			addKnownEntity(colonist, {-7.0F, 0.0F}, registry.getDefNameId("OreBush"), assets::CapabilityType::Harvestable);
@@ -1524,7 +1530,7 @@ namespace ecs::test {
 		// (otherwise we'd get 9 options: 7 needs + gather food + wander)
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Berry", 1);
+		addItem(*inventory, "Berry", 1);
 
 		world->update(0.016F);
 
@@ -1557,7 +1563,7 @@ namespace ecs::test {
 		auto colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Appearance>(colonist, Appearance{"Human"});
 		world->addComponent<Action>(colonist, Action{});
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		addKnownEntity(colonist, {4.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, "hygiene", 20.0F);
 
@@ -1864,7 +1870,7 @@ namespace ecs::test {
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Berry", 1);
+		addItem(*inventory, "Berry", 1);
 
 		// Add berry bush for hunger - uses Harvestable
 		addKnownEntity(colonist, {5.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
@@ -1895,7 +1901,7 @@ namespace ecs::test {
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3);
+		addItem(*inventory, "Berry", 3);
 
 		// Hunger needs attention
 		setNeedValue(colonist, "hunger", 40.0F);
@@ -1959,7 +1965,7 @@ namespace ecs::test {
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Berry", 1);
+		addItem(*inventory, "Berry", 1);
 
 		// All needs fully satisfied
 		setNeedValue(colonist, "hunger", 100.0F);
@@ -2080,7 +2086,7 @@ namespace ecs::test {
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Berry", 1);
+		addItem(*inventory, "Berry", 1);
 
 		setNeedValue(colonist, "hunger", 100.0F);
 		setNeedValue(colonist, "thirst", 100.0F);
@@ -2275,7 +2281,7 @@ namespace ecs::test {
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3);
+		addItem(*inventory, "Berry", 3);
 
 		// Add water source for thirst
 		addKnownEntity(colonist, {0.0F, 5.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -2705,7 +2711,7 @@ namespace ecs::test {
 		const uint64_t instance = task->instanceId;
 
 		// B gets 13 from elsewhere: it still wants 7 of the 14 carried.
-		world->getComponent<Inventory>(destinationContainer)->addItem("Wood", 13);
+		addItem(*world->getComponent<Inventory>(destinationContainer), "Wood", 13);
 		task->timeSinceEvaluation = 1.0F; // > kReEvalInterval (0.5) -> force a re-eval this tick
 		world->update(0.016F);
 
@@ -2880,7 +2886,7 @@ namespace ecs::test {
 	// A need is critical below its own threshold from config, not a fixed line.
 	TEST_F(AIDecisionSystemTest, NeedIsCriticalBelowItsOwnThreshold) {
 		auto colonist = createHuman({0.0F, 0.0F});
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 3);
 
 		setNeedValue(colonist, "hunger", 12.0F);
 		setNeedValue(colonist, "thirst", 100.0F);
@@ -2909,7 +2915,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, CriticalNeedClassifiesCriticalNeed) {
 		auto colonist = createHuman({0.0F, 0.0F});
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 3); // a valid hunger fulfillment path (eat from inventory)
+		addItem(*inventory, "Berry", 3); // a valid hunger fulfillment path (eat from inventory)
 
 		setNeedValue(colonist, "hunger", 5.0F); // critical
 		setNeedValue(colonist, "thirst", 100.0F);
@@ -3348,7 +3354,7 @@ namespace ecs::test {
 		auto colonist = createColonist({0.0F, 0.0F});
 
 		// Set up low hunger with food in the pack (eaten where he stands, so arrives immediately)
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "hunger", 20.0F); // Actionable - eats from the pack
 		setNeedValue(colonist, "thirst", 100.0F);
 		setNeedValue(colonist, "energy", 100.0F);
@@ -3406,7 +3412,7 @@ namespace ecs::test {
 
 		// Give colonist berries in inventory - the primary eating path now
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Berry", 5);
+		addItem(*inventory, "Berry", 5);
 
 		// Set up low hunger
 		setNeedValue(colonist, "hunger", 30.0F); // Actionable
@@ -3604,14 +3610,14 @@ namespace ecs::test {
 			registry.registerTestDefinition(std::move(stickDef));
 
 			// Capture drops through the real callback the handler fires.
-			world->getSystem<AIDecisionSystem>().setDropResourceCallback(
+			world->getSystem<AIDecisionSystem>().setDropResourceCallback(countedDrops(
 				[this](const std::string& defName, world::WorldPoint /*at*/, uint32_t quantity, world::WorldPoint) {
 					++dropCalls;
 					droppedDef = defName;
 					droppedQty = quantity;
 					droppedTotal += quantity;
 				}
-			);
+			));
 		}
 
 		std::string droppedDef;
@@ -3632,8 +3638,8 @@ namespace ecs::test {
 		// Put the colonist mid-Haul with one Stick in each hand.
 		Task* armMidHaulCarryingStickPair(EntityID colonist) {
 			auto* inventory = world->getComponent<Inventory>(colonist);
-			inventory->pickUp("Stick", 1);
-			inventory->pickUp("Stick", 1);
+			pickUp(*inventory, "Stick", 1);
+			pickUp(*inventory, "Stick", 1);
 			auto* task = armMidHaulCarryingAxe(colonist);
 			task->chain.goal.item = assets::AssetRegistry::Get().getDefNameId("Stick");
 			return task;
@@ -3669,7 +3675,7 @@ namespace ecs::test {
 	TEST_F(ChainInterruptionFixture, ASwitchToBuildFreesTheHands) {
 		auto  colonist = createColonist({5.0F, 5.0F});
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->pickUp("Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		auto* task = armMidHaulCarryingAxe(colonist);
 		makeHuman(colonist);
 		const EntityID site = world->createEntity();
@@ -3688,8 +3694,9 @@ namespace ecs::test {
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
 
-		inventory->pickUp("Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
+		const EntityID held = (inventory->leftHand.has_value() ? inventory->leftHand : inventory->rightHand)->uniqueItem;
 
 		auto* task = armMidHaulCarryingAxe(colonist);
 		interruptForHarvest(colonist, *task);
@@ -3698,6 +3705,7 @@ namespace ecs::test {
 		// and nothing fell through to the backpack.
 		EXPECT_TRUE(inventory->belt[0].has_value()) << "Axe stows to the first belt slot";
 		EXPECT_EQ(inventory->belt[0]->defName, "Axe");
+		EXPECT_EQ(inventory->belt[0]->uniqueItem, held) << "the same axe";
 		EXPECT_FALSE(inventory->isHolding("Axe")) << "Hand freed for the new task";
 		EXPECT_FALSE(inventory->hasItem("Axe")) << "Belt stow does not also hit the backpack";
 	}
@@ -3710,7 +3718,7 @@ namespace ecs::test {
 		// Belt full: both quick-draw slots taken, so the Axe must fall back to the backpack.
 		inventory->belt[0] = ItemStack{"Knife", 1};
 		inventory->belt[1] = ItemStack{"Hammer", 1};
-		inventory->pickUp("Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
 
 		auto* task = armMidHaulCarryingAxe(colonist);
@@ -3730,10 +3738,10 @@ namespace ecs::test {
 		inventory->belt[0] = ItemStack{"Knife", 1};
 		inventory->belt[1] = ItemStack{"Hammer", 1};
 		inventory->maxCapacity = 1;
-		inventory->addItem("Berry", 1); // fills the only backpack slot with a different type
+		addItem(*inventory, "Berry", 1); // fills the only backpack slot with a different type
 		ASSERT_FALSE(inventory->canAdd("Axe", 1));
 
-		inventory->pickUp("Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
 
 		auto* task = armMidHaulCarryingAxe(colonist);
@@ -3744,6 +3752,37 @@ namespace ecs::test {
 		EXPECT_EQ(dropCalls, 1) << "Axe dropped via the drop callback";
 		EXPECT_EQ(droppedDef, "Axe");
 		EXPECT_EQ(droppedQty, 1U);
+	}
+
+	// His own axe in one hand, the shared one he hauls in the other: his own is equipment and takes the belt, the other is
+	// cargo and takes the pack, or the ground with no room there.
+	TEST_F(ChainInterruptionFixture, HisOwnAxeGoesToTheBeltAndTheOneHeHaulsDoesNot) {
+		for (const bool ownInRight : {true, false}) {
+			for (const uint32_t slots : {1U, 0U}) {
+				SCOPED_TRACE(std::string(ownInRight ? "right" : "left") + " hand, " + std::to_string(slots) + " slots");
+				auto  colonist = createColonist({5.0F, 5.0F});
+				auto* inventory = world->getComponent<Inventory>(colonist);
+				inventory->maxCapacity = slots;
+				pickUp(*world, *inventory, "Axe", 1);
+				pickUp(*world, *inventory, "Axe", 1);
+				const EntityID own = (ownInRight ? inventory->rightHand : inventory->leftHand)->uniqueItem;
+				const EntityID hauled = (ownInRight ? inventory->leftHand : inventory->rightHand)->uniqueItem;
+				setOwner(*world, own, colonist);
+				auto*		   task = armMidHaulCarryingAxe(colonist);
+				const uint32_t axe = task->chain.goal.item;
+				ASSERT_TRUE(task->claims.push(Claim::inbound(900, axe, 1)));
+				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, axe, 1)));
+				interruptForHarvest(colonist, *task);
+
+				inventory = world->getComponent<Inventory>(colonist);
+				EXPECT_FALSE(inventory->isHolding("Axe"));
+				ASSERT_TRUE(inventory->belt[0].has_value());
+				EXPECT_EQ(inventory->belt[0]->uniqueItem, own);
+				EXPECT_FALSE(inventory->belt[1].has_value()) << "cargo on the belt would pass for his own";
+				EXPECT_EQ(holdsItem(*inventory, hauled), slots > 0);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), axe), slots) << "what went to the ground is on its way no longer";
+			}
+		}
 	}
 
 	// One Stick in each hand: both units leave the hands, by belt, then pack, then ground.
@@ -3793,7 +3832,7 @@ namespace ecs::test {
 		inventory->belt[0] = ItemStack{"Knife", 1};
 		inventory->belt[1] = ItemStack{"Hammer", 1};
 		inventory->maxCapacity = 1;
-		inventory->addItem("Berry", 1);
+		addItem(*inventory, "Berry", 1);
 		auto* task = armMidHaulCarryingStickPair(colonist);
 		interruptForHarvest(colonist, *task);
 
@@ -4153,7 +4192,7 @@ namespace ecs::test {
 
 		// Pack at its weight cap (30 x 1.5 kg > 35 kg), hands holding a Log armful.
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Ballast", 30);
+		addItem(*inventory, "Ballast", 30);
 		inventory->leftHand = ItemStack{"Log", 1};
 		inventory->rightHand = ItemStack{"Log", 1};
 		world->update(0.016F);
@@ -4162,7 +4201,7 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "haul_from_pile"));
 
 		// Room again: both hauls are offered.
-		inventory->removeItem("Ballast", 30);
+		removeItem(*inventory, "Ballast", 30);
 		inventory->leftHand.reset();
 		inventory->rightHand.reset();
 		getTask(colonist)->timeSinceEvaluation = 1.0F;
@@ -4190,7 +4229,7 @@ namespace ecs::test {
 		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		inventory->addItem("Ballast", 20);
+		addItem(*inventory, "Ballast", 20);
 
 		const glm::vec2 containerAt{4.0F, 0.0F};
 		auto			storage = world->createEntity();
@@ -4256,7 +4295,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, storage, fromLanding(4.0F, 0.0F));
 		Inventory storageInv;
 		storageInv.maxCapacity = 2;
-		storageInv.addItem("Pellet", 80);
+		addItem(storageInv, "Pellet", 80);
 		ASSERT_EQ(storageInv.addableCount("Pellet"), 0U);
 		world->addComponent<Inventory>(storage, storageInv);
 		world->addComponent<StorageConfiguration>(storage, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
@@ -4296,7 +4335,7 @@ namespace ecs::test {
 		setNeedValue(colonist, "thirst", 100.0F);
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
-		world->getComponent<Inventory>(colonist)->addItem("Plank", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Plank", 3);
 
 		auto site = world->createEntity();
 		ecs::setPosition(*world, site, fromLanding(4.0F, 0.0F));
@@ -4561,7 +4600,7 @@ namespace ecs::test {
 		// further pickup of SmallStone lifts 0.
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Ballast", 30);
+		addItem(*inventory, "Ballast", 30);
 		ASSERT_EQ(ecs::cargoUnitsThatFit(*inventory, registry, "SmallStone"), 0U)
 			<< "precondition: the over-loaded colonist can lift no SmallStone";
 		ASSERT_EQ(ecs::availableQuantity(*inventory, "SmallStone"), 0U)
@@ -4738,7 +4777,7 @@ namespace ecs::test {
 	// structurally forbidden from abandoning, which taking control abandons unconditionally.
 	TEST_F(AIDecisionSystemTest, EnterControlClearsInProgressAction) {
 		auto colonist = createHuman({0.0F, 0.0F});
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "hunger", 20.0F);
 		ChainTarget here;
 		here.identity = PointPlace{};
@@ -4813,6 +4852,17 @@ namespace ecs::test {
 			claimed += claim.kind() == ClaimKind::SourceQuantity ? claim.quantity() : 0U;
 		}
 		EXPECT_EQ(claimed, meal) << "the claim on the other pile follows the meal";
+
+		// A choice that is one item by its id is walked to and claimed as that item, whole.
+		const EntityID his = world->createEntity();
+		task.sourceChoices.push({.target = kLanding + nearPile, .goal = kLanding + nearPile, .sourceKey = placeKey(kLanding + nearPile, berry), .itemDefNameId = berry, .quantity = 1, .uniqueItem = his});
+		ASSERT_TRUE(moveToSourceChoice(colonist, 2));
+		EXPECT_EQ(task.chain.stepTarget.uniqueItem, his);
+		EXPECT_EQ(task.chain.stepTarget.claimQuantity, 1U);
+		EXPECT_TRUE(std::ranges::any_of(task.claims, [his](const Claim& claim) {
+			return claim.kind() == ClaimKind::Use && claim.target() == ClaimTarget::entity(his);
+		}));
+		EXPECT_TRUE(std::ranges::none_of(task.claims, [](const Claim& claim) { return claim.kind() == ClaimKind::SourceQuantity; }));
 	}
 
 	// =============================================================================
@@ -5052,7 +5102,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionFirstMeshTest, AWanderBatchPassedOverRecordsNoWait) {
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		nav->finishPendingBuilds();
 
@@ -5082,7 +5132,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionFirstMeshTest, ANeedTurningCriticalWakesTheHoldAtOnce) {
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 2);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 2);
 		withholdChunks();
 
 		world->update(kTick);
@@ -5237,7 +5287,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWater{12.0F, 0.0F};
 		const auto			colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -5271,7 +5321,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWater{10.0F, 0.0F};
 		const auto			colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
 
@@ -5330,7 +5380,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionFirstMeshTest, AwaitingARouteDecidesOnTheIntervalNotEveryFrame) {
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		nav->finishPendingBuilds();
 
 		world->update(kTick);
@@ -5621,7 +5671,7 @@ namespace ecs::test {
 			ecs::setPosition(*world, station, kLanding + (kCrafter + glm::vec2{2.0F, 0.0F}));
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
 			world->addComponent<Inventory>(station, Inventory::createForStorage());
-			world->getComponent<Inventory>(station)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(station), "Berry", 1);
 			GoalTaskRegistry::Get().getGoalMutable(craftGoalAt(station))->status = GoalStatus::Available;
 		}
 
@@ -5636,7 +5686,7 @@ namespace ecs::test {
 		EntityID crafterAtWork() {
 			const EntityID colonist = createActingColonist(kCrafter);
 			addKnownShore(colonist, kWater);
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 10);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 10);
 			for (int i = 0; i < 200 && !crafting(colonist); ++i) {
 				world->update(kTick);
 			}
@@ -5719,7 +5769,7 @@ namespace ecs::test {
 		world->destroyEntity(first);
 
 		const EntityID second = createActingColonist(kCrafter + glm::vec2{0.0F, 1.0F});
-		world->getComponent<Inventory>(second)->addItem("Berry", 10);
+		addItem(*world->getComponent<Inventory>(second), "Berry", 10);
 		for (int i = 0; i < 200 && !crafting(second); ++i) {
 			world->update(kTick);
 		}
@@ -6253,7 +6303,7 @@ namespace ecs::test {
 			haul.status = GoalStatus::Available;
 			GoalTaskRegistry::Get().createGoal(std::move(haul));
 
-			world->getComponent<Inventory>(colonist)->addItem("Order_Pebble", 2);
+			addItem(*world->getComponent<Inventory>(colonist), "Order_Pebble", 2);
 		}
 
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
@@ -6999,7 +7049,7 @@ namespace ecs::test {
 	// nearer meal ranks first, as on main, where the relief options competed on score like any need.
 	TEST_F(ReliefOnArrivalTest, ANearerMealOnTheSameRungComesBeforeTheReliefForBoth) {
 		const auto colonist = createRelieving();
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		getNeeds(colonist)->get("hunger").value = 40.0F;
 		getNeeds(colonist)->get("bladder").value = 20.0F;
 		getNeeds(colonist)->get("digestion").value = 25.0F;
@@ -7151,7 +7201,7 @@ namespace ecs::test {
 		// With `need` at 20 (food in his pack keeps gather-food out of the way), the task he takes serves it at
 		// `expected`: Energy the sleeping chain's, Bladder and Digestion the relief chains' (a Human's).
 		void expectNeedTarget(EntityID colonist, std::string_view need, glm::vec2 expected) {
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 			setNeedValue(colonist, need, 20.0F);
 			world->update(kTick);
 			const Task* task = getTask(colonist);
@@ -7191,7 +7241,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionRiverTest, ThirstSkipsUnreachableNearestWaterForReachableFartherOne) {
 		const auto colonist = makeColonistBetweenRivers();
 		makeHuman(colonist);
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1); // no gather-food option in the way
 		setNeedValue(colonist, "thirst", 40.0F);
 		addKnownEntity(colonist, northBank(0.0F), kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, kReachable, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -7219,7 +7269,7 @@ namespace ecs::test {
 		const glm::vec2 start{0.0F, 6.0F};
 		const auto		colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 20.0F);
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->hasMesh());
@@ -7253,7 +7303,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionRiverTest, UnreachableBedAndToiletFallBackToGround) {
 		const auto colonist = makeColonistBetweenRivers();
 		makeHuman(colonist);
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "energy", 20.0F);
 		setNeedValue(colonist, "bladder", 20.0F);
 		addKnownEntity(colonist, northBank(0.0F), kBedDefId, assets::CapabilityType::Sleepable);
@@ -7364,7 +7414,7 @@ namespace ecs::test {
 		// With `need` at 20 and no latrine known, the task he takes serves it at a spot drawn on the ground: within 20 m of
 		// where he stands, off the shore, and not the fallback.
 		void expectGroundSpot(EntityID colonist, std::string_view need) {
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 			setNeedValue(colonist, need, 20.0F);
 			world->update(kTick);
 			const Task* task = getTask(colonist);
@@ -7919,7 +7969,7 @@ namespace ecs::test {
 		// A builder at `at` with the opening's Wood in his pack, his needs met.
 		EntityID addBuilderWithWood(glm::vec2 at) {
 			const auto colonist = addBuilder(at);
-			world->getComponent<Inventory>(colonist)->addItem("Wood", 3);
+			addItem(*world->getComponent<Inventory>(colonist), "Wood", 3);
 			return colonist;
 		}
 
@@ -8237,7 +8287,7 @@ namespace ecs::test {
 
 		const auto colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 40.0F);
 		addKnownEntity(colonist, nearOther, kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, farther, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -9433,7 +9483,7 @@ namespace ecs::test {
 			addLookout(rock, 3.0F * kDefaultSightRadius);
 			const auto colonist = createHuman(rock + glm::vec2{0.0F, -10.0F});
 			satisfyAllNeeds(*getNeeds(colonist));
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 			setNeedValue(colonist, "thirst", 30.0F);
 			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
 			nav->finishPendingBuilds();
@@ -9583,7 +9633,7 @@ namespace ecs::test {
 		placeTrees(placed);
 		const auto colonist = createHuman({8.0F, 20.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kRinged, kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -9621,7 +9671,7 @@ namespace ecs::test {
 		// Ground he has walked round about, so his wandering while sealed in brings no new ground.
 		addLookout({8.0F, 30.0F}, 3.0F * kDefaultSightRadius);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kRingedA, kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, kRingedB, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -9686,7 +9736,7 @@ namespace ecs::test {
 		placeTrees(placed);
 		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		for (const glm::vec2 at : ringed) {
 			ASSERT_LT(glm::distance(kStart, at), glm::distance(kStart, kOpen));
@@ -9725,7 +9775,7 @@ namespace ecs::test {
 		placeTrees(placed);
 		const auto colonist = createHuman({8.0F, 20.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 5.0F);
 		addKnownEntity(colonist, kRinged, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -9809,7 +9859,7 @@ namespace ecs::test {
 		startChurn();
 		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		for (const glm::vec2 at : ringed) {
 			addKnownEntity(colonist, at, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -10387,7 +10437,7 @@ namespace ecs::test {
 		const float gained = recreation(colonist);
 		ASSERT_GT(gained, atStart + 2.0F) << "gained nothing to keep";
 
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 3);
 		setNeedValue(colonist, "hunger", 5.0F);
 		for (int i = 0; i < 20 && enjoyingNature(colonist); ++i) {
 			world->update(kTick);
@@ -10650,7 +10700,7 @@ namespace ecs::test {
 		startChurn();
 		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		for (size_t i = 0; i < kNearestOfCount + 1; ++i) {
 			addKnownEntity(colonist, {14.0F + 4.0F * static_cast<float>(i), 20.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -10678,7 +10728,7 @@ namespace ecs::test {
 		placeTrees(placed);
 		const auto colonist = createHuman(kInside);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kInside + glm::vec2{-15.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -10744,7 +10794,7 @@ namespace ecs::test {
 		placeTrees({{boulder, kRock}});
 		const auto colonist = createHuman(kRock + glm::vec2{0.0F, -10.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -10881,7 +10931,7 @@ namespace ecs::test {
 		placeTrees({{registerBoulder(1.0F), kRock}});
 		const EntityID colonist = createHuman({85.0F, 100.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		const EntityID pile = world->createEntity();
 		ecs::setPosition(*world, pile, kLanding + kRock);
 		makeLoosePile(*world, pile, stoneId, kLanding + kRock, 3);
@@ -10938,11 +10988,11 @@ namespace ecs::test {
 		tree.capabilities.harvestable->regrowthTime = 600.0F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 		std::vector<glm::vec2> drops;
-		world->getSystem<ActionSystem>().setDropResourceCallback(
+		world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops(
 			[&](const std::string&, world::WorldPoint at, uint32_t, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
-				const float		y = landed.y; drops.emplace_back(x, y); });
+				const float		y = landed.y; drops.emplace_back(x, y); }));
 
 		constexpr glm::vec2 kTree{20.0F, 20.0F};
 		placeTrees({{"Test_LadenBerryTree", kTree}});
@@ -11011,7 +11061,7 @@ namespace ecs::test {
 		world->getSystem<ActionSystem>().setStructureDeconstructedCallback([&](EntityID entity) { tornDown += entity == structure ? 1 : 0; });
 		const EntityID colonist = createHuman({92.0F, 100.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1); // no gather-food option in the way
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->isValidPosition(kLanding + kPlace)) << "test setup: the structure's place is inside the boulder";
 		const std::optional<glm::vec2> stand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + kPlace));
@@ -11445,7 +11495,7 @@ namespace ecs::test {
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		nav->finishPendingBuilds();
 		const EntityID station = addStation();
-		world->getComponent<Inventory>(station)->addItem("Berry", 2);
+		addItem(*world->getComponent<Inventory>(station), "Berry", 2);
 		world->addComponent<Packaged>(station, Packaged{});
 		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 2.0F});
 		world->addComponent<Action>(colonist, Action{});
@@ -11561,7 +11611,7 @@ namespace ecs::test {
 		EXPECT_EQ(umbrella->status, GoalStatus::NowhereToStand);
 
 		// No source while blocked, but its berries are still the colony's stock: the storage container list chain queries read keeps it.
-		world->getComponent<Inventory>(storage)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(storage), "Berry", 3);
 		const EntityID knower = createColonist({12.0F, 18.0F});
 		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaStorageContainer"), assets::CapabilityType::Storage);
 		ColonyStorageKnowledge knowledge;
@@ -11643,7 +11693,7 @@ namespace ecs::test {
 		const uint32_t	   stoneId = registry.getDefNameId(kStone);
 		const glm::vec2	   pileAt{-30.0F, 0.0F};
 		uint32_t		   dropped = 0;
-		const DropResourceCallback drop = [&dropped](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; };
+		const DropResourceCallback drop = [&dropped](Goods goods, world::WorldPoint, world::WorldPoint) { dropped += unitsOf(std::move(goods)); };
 		for (int update = 0; update < 120; ++update) {
 			world->update(0.05F);
 			if (update == 10) {
@@ -11655,12 +11705,13 @@ namespace ecs::test {
 				ecs::setPosition(*world, pile, kLanding + pileAt);
 				world->addComponent<Appearance>(pile, Appearance{kStone});
 				makeLoosePile(*world, pile, stoneId, kLanding + pileAt, 4);
-				world->getComponent<Inventory>(walker)->addItem(kStone, 4);
+				addItem(*world->getComponent<Inventory>(walker), kStone, 4);
 				destroyWorldEntity(*world, pile);
 			}
 			if (update == 30) {
-				ASSERT_EQ(world->getComponent<Inventory>(walker)->removeItem(kStone, 4), 4U);
-				EXPECT_EQ(storeOrDrop(*world, kStone, 4, kLanding + pileAt, drop), 0U) << "no storage container within reach";
+				Goods stones = world->getComponent<Inventory>(walker)->removeItem(kStone, 4);
+				EXPECT_EQ(stones.quantity(), 4U);
+				EXPECT_EQ(storeOrDrop(*world, std::move(stones), kLanding + pileAt, drop), 0U) << "no storage container within reach";
 			}
 			EXPECT_EQ(listed(container)->quantity, 5U);
 		}
@@ -11712,6 +11763,43 @@ namespace ecs::test {
 		EXPECT_TRUE(listed(container).has_value()) << "and is back";
 	}
 
+	// Each item somebody owns is a row of its own, so the shared ones are counted without it, and a thing given or taken
+	// back is seen by the next read.
+	TEST_F(StorageContainerListTest, ListsAnOwnedItemApartFromTheSharedOnes) {
+		assets::AssetDefinition coat;
+		coat.defName = "Test_ListCoat";
+		coat.category = assets::ItemCategory::RawMaterial;
+		coat.capabilities.carryable = assets::CarryableCapability{1};
+		coat.itemProperties = assets::ItemProperties{};
+		coat.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 0, "Test_ListCoat");
+		ASSERT_EQ(addItem(*world, *world->getComponent<Inventory>(container), "Test_ListCoat", 3), 3U);
+		storageChanged(*world);
+		const auto rows = [&] {
+			uint64_t stamp = 0;
+			const auto known = world->getSystem<AIDecisionSystem>().storageContainers(stamp);
+			return std::vector<queries::KnownStorageContainer>(known.begin(), known.end());
+		};
+		ASSERT_EQ(rows().size(), 1U);
+		EXPECT_EQ(rows()[0].quantity, 3U);
+
+		const EntityID hers = world->getComponent<Inventory>(container)->items[1].uniqueItem;
+		setOwner(*world, hers, knower);
+		ASSERT_EQ(rows().size(), 2U);
+		for (const queries::KnownStorageContainer& row : rows()) {
+			EXPECT_EQ(row.quantity, row.owner == knower ? 1U : 2U);
+			EXPECT_EQ(row.uniqueItem, row.owner == knower ? hers : kInvalidEntity);
+		}
+		const auto fetchable = collectReachableStores(*world, assets::AssetRegistry::Get());
+		ASSERT_EQ(fetchable.size(), 1U) << "hers is no source for work";
+		EXPECT_EQ(fetchable[0].quantity, 2U);
+
+		setOwner(*world, hers, kInvalidEntity);
+		ASSERT_EQ(rows().size(), 1U);
+		EXPECT_EQ(rows()[0].quantity, 3U);
+	}
+
 	TEST_F(StorageContainerListTest, SeesADepositAndAWithdrawal) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		auto&		   actions = world->getSystem<ActionSystem>();
@@ -11720,7 +11808,7 @@ namespace ecs::test {
 		ASSERT_EQ(listed(container)->quantity, 5U);
 
 		world->addComponent<Action>(knower, Action{});
-		world->getComponent<Inventory>(knower)->addItem(kStone, 3);
+		addItem(*world->getComponent<Inventory>(knower), kStone, 3);
 		if (shippedChains.evaluator == nullptr) {
 			wireShippedChains();
 		}
@@ -11792,7 +11880,7 @@ namespace ecs::test {
 		ASSERT_EQ(listed(container)->quantity, 5U);
 
 		Inventory& inventory = *world->getComponent<Inventory>(knower);
-		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		ASSERT_EQ(liftArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
 		Task& task = *getTask(knower);
 		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 		task.chain.entryKind = ChainEntryKind::Work;
@@ -12006,7 +12094,7 @@ namespace ecs::test {
 		const glm::vec2 waterAt{0.0F, 20.0F};
 		const auto		colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 20.0F);
 		for (const auto id : commit.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
@@ -12175,7 +12263,7 @@ namespace ecs::test {
 		const glm::vec2 near{5.0F, 0.0F};
 		const auto		colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 20.0F);
 		addKnownEntity(colonist, far, waterId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, near, waterId, assets::CapabilityType::Drinkable);
@@ -12205,7 +12293,7 @@ namespace ecs::test {
 		const glm::vec2 waterAt{560.0F, 250.0F};
 		const auto		colonist = createHuman(kAt);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 20.0F);
 		addKnownEntity(colonist, waterAt, assets::AssetRegistry::Get().getDefNameId("Water"), assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -12241,7 +12329,7 @@ namespace ecs::test {
 			const uint32_t waterId	= assets::AssetRegistry::Get().getDefNameId("Water");
 			const auto	   colonist = createHuman(kAt);
 			satisfyAllNeeds(*getNeeds(colonist));
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 			setNeedValue(colonist, "thirst", 20.0F);
 			addKnownEntity(colonist, kAt + glm::vec2{-30.0F, 0.0F}, waterId, assets::CapabilityType::Drinkable);
 			addKnownEntity(colonist, kAt + glm::vec2{-30.0F, 1.0F}, waterId, assets::CapabilityType::Drinkable);
@@ -12396,7 +12484,7 @@ namespace ecs::test {
 		constexpr float kShortTick = 0.01F;
 		const auto		colonist   = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -12473,7 +12561,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kFar{-20.0F, 0.0F};
 		const auto			colonist = createHuman(kSpot);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kNear, kWaterDefId, assets::CapabilityType::Drinkable);
 		addKnownEntity(colonist, kFar, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -12543,7 +12631,7 @@ namespace ecs::test {
 		}
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
 		addLookout(kWater);
@@ -12664,7 +12752,7 @@ namespace ecs::test {
 
 		const auto colonist = createHuman(kSpot);
 		satisfyAllNeeds(*getNeeds(colonist));
-		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "thirst", 30.0F);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
@@ -12751,7 +12839,7 @@ namespace ecs::test {
 
 			const auto colonist = createHuman(kStart);
 			satisfyAllNeeds(*getNeeds(colonist));
-			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 			setNeedValue(colonist, "thirst", 40.0F);
 			auto* memory = world->getComponent<Memory>(colonist);
 			for (const auto id : walls) {

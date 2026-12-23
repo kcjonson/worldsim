@@ -522,8 +522,10 @@ namespace assets {
 				continue;
 			}
 
-			// SVGs referenced by this folder's defs, to find orphans afterward.
+			// SVGs referenced by this folder's defs, to find orphans afterward. A garment's are named for their slots, and
+			// its loader reports the rest.
 			std::set<std::string> referencedSvgs;
+			bool				  garmentFolder = false;
 
 			for (pugi::xml_node assetDef : root.children("AssetDef")) {
 				const std::string defName = assetDef.child("defName").text().as_string();
@@ -542,6 +544,7 @@ namespace assets {
 
 				// Unknown assetType silently becomes Procedural.
 				const std::string assetType = assetDef.child("assetType").text().as_string();
+				garmentFolder = garmentFolder || assetDef.child("garment");
 				if (!assetType.empty() && !isKnownAssetType(assetType)) {
 					report.add(Severity::Warning, defName, "assetType", "Unknown assetType; the loader treats it as Procedural", assetType);
 				}
@@ -551,6 +554,24 @@ namespace assets {
 				const std::string role = assetDef.child("role").text().as_string();
 				if (!role.empty() && !isKnownRole(role)) {
 					report.add(Severity::Warning, defName, "role", "Unknown role; the loader treats it as WorldObject", role);
+				}
+
+				if (const pugi::xml_node item = assetDef.child("item")) {
+					const uint32_t stackSize = item.child("stackSize").text().as_uint(1);
+					const bool	   isTool = std::string(assetDef.child("category").text().as_string()) == "Tool" ||
+										*assetDef.child("toolType").text().as_string() != '\0';
+					if (stackSize != 1 && isTool) {
+						report.add(
+							Severity::Error, defName, "stackSize", "A tool stacks to 1, so that each has its own owner",
+							fileCtx + ": " + std::to_string(stackSize)
+						);
+					}
+					// A crate is the furniture's own entity, so a unique item of the same furniture would be a second one.
+					if (stackSize == 1 && std::string(assetDef.child("category").text().as_string()) == "Furniture") {
+						report.add(
+							Severity::Error, defName, "stackSize", "Furniture is never an item that stacks to 1; leave out its <item>", fileCtx
+						);
+					}
 				}
 
 				if (isGroundRole(role)) {
@@ -641,7 +662,7 @@ namespace assets {
 				}
 				const fs::directory_entry& f = *dit;
 				std::error_code			   fEc;
-				if (!f.is_regular_file(fEc) || f.path().extension() != ".svg") {
+				if (garmentFolder || !f.is_regular_file(fEc) || f.path().extension() != ".svg") {
 					continue;
 				}
 				if (!systemEncodes(f.path())) {

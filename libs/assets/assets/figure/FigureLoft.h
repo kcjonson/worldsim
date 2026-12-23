@@ -45,6 +45,9 @@ namespace assets {
 	/// The keys at `at`, by a Catmull-Rom spline with one-sided end tangents. `keys` has at least two.
 	[[nodiscard]] LoftSection sectionAt(std::span<const SectionKey> keys, float at);
 
+	/// A later layer clears the ones under it by this much, in metres.
+	inline constexpr float kLayerClearance = 0.005F;
+
 	/// How finely one detail level cuts a part (FigureTessellation).
 	struct LoftDetail {
 		int roundEndRings = 2;
@@ -97,14 +100,14 @@ namespace assets {
 	/// toward the figure's left), lifted off it by `lift`.
 	[[nodiscard]] SurfacePoint surfaceAt(const LoftSpec& spec, const StandOff& standOff, float fraction, float bearingDegrees, float lift);
 
-	/// A garment as one figure wears it: its def and its colours with the wear's overrides applied.
+	/// A garment as one figure wears it: its def and its colours, main the colour of what it is made of.
 	struct FigureWorn {
 		const GarmentDef*		  garment = nullptr;
 		std::vector<cedar::Color> colors;
 	};
 
-	/// `garment` as `wear` wears it.
-	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear);
+	/// `garment` made of something of the colour `main`.
+	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, cedar::Color main);
 
 	/// One layer on a bone's part: the bare body (no garment), a garment's piece, or a shell, which shows only its marks.
 	struct PartLayer {
@@ -115,6 +118,17 @@ namespace assets {
 		const std::vector<GarmentDecalDef>* decals = nullptr;
 	};
 
+	/// Drawn cloth on a bone's part: a slot's, or the part of it on one of the slot's two bones.
+	struct ClothLayer {
+		const GarmentSlotDef* slot = nullptr;
+		const FigureWorn*	  worn = nullptr;
+		size_t				  bone = 0;			 ///< of the slot's (SlotBones)
+		float				  looseStart = 0.0F; ///< as it is worn, clear of what is under it
+		float				  looseEnd = 0.0F;
+		StandOff			  standOff; ///< the same between the ends of the drawing, by the bone's fractions
+		CoveredCells		  covered;	///< what the layers over it hide
+	};
+
 	/// A stretch of a bone and the layer that shows on it.
 	struct PartStretch {
 		size_t layer = 0;
@@ -122,19 +136,28 @@ namespace assets {
 		float  to = 1.0F;
 	};
 
-	struct DressedBone {
+	/// What one part wears: each side of a limb has its own.
+	struct DressedPart {
 		std::vector<PartLayer>	 layers; ///< the bare body first
-		std::vector<PartStretch> stretches; ///< in order along the bone
+		std::vector<PartStretch> stretches; ///< in order along the bone, without the skin that cloth hides
+		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
+		/// The torso's: the cloth that hangs from it round the legs (`legs`), innermost first. Its stand-off runs from
+		/// its top to its hem.
+		std::vector<ClothLayer>	 hanging;
 		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
 		std::vector<PartLayer> shells;
 
-		/// The largest stand-off any layer has between two fractions of the bone; 0 on the bare body.
+		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
 	};
 
-	/// Every bone's layers and visible stretches under `outfit` (innermost garment first), with the pieces a level of
-	/// `pixelsPerMeter` draws, but for the garments put by during `clip` (GarmentDef::wornDuring).
-	[[nodiscard]] std::vector<DressedBone>
-	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip);
+	/// The fraction along the torso its root joint, the hips, is at.
+	[[nodiscard]] float hipsOnTorso(const SkeletonDef& skeleton, const FigureBody& body);
+
+	/// Every part's layers and visible stretches (SkeletonDef's part numbers) under `outfit` (innermost garment first),
+	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
+	/// (GarmentDef::wornDuring).
+	[[nodiscard]] std::vector<DressedPart>
+	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
 
 } // namespace assets

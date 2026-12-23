@@ -9,7 +9,7 @@
 
 Every colonist has the same head today: one smooth egg, differing only in size. This gives people heads of different shapes, each with a jaw and a chin, so faces can be told apart by more than hair and skin.
 
-How the head is drawn is in [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hats and helmets are in [Clothing](./clothing.md#helmets-and-hats).
+How the head is drawn is in [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hats and helmets are in [Clothing](./clothing/garment-art.md#helmets-and-hats).
 
 ## The shape
 

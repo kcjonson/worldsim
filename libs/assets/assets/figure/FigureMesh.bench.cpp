@@ -1,5 +1,6 @@
 // One build of the base human's mesh in the Settler outfit, walking, at each of the figure's detail levels
-// (skeleton-figures.md, section 5.15). The triangle and vertex counts are reported beside the time. Then a sleeper
+// (skeleton-figures.md, section 5.15). The triangle and vertex counts are reported beside the time. The same in clothes
+// drawn on slots from neck to foot, and the cutting of a jacket, which is once a load (garment-slots.md). Then a sleeper
 // under the Straw Bed's blanket: readying the cover's script, which is once an asset load; one run of it, which is
 // once each time he lies down; and one build of his mesh over the cloth it gave, which is once a detail level
 // (section 5.16).
@@ -7,6 +8,8 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/GarmentCut.h"
+#include "assets/figure/GarmentDrawings.test.h"
 
 #include <benchmark/benchmark.h>
 #include <test-support/TempFolder.h>
@@ -14,12 +17,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 namespace {
 
-	void buildWalkingSettler(benchmark::State& state) {
-		const assets::HumanFigure human = assets::loadHumanFigure();
-		const auto				  level = static_cast<uint8_t>(state.range(0));
+	void buildWalker(benchmark::State& state, const assets::HumanFigure& human, const std::vector<assets::FigureWorn>& outfit) {
+		const auto level = static_cast<uint8_t>(state.range(0));
 		if (human.figure == nullptr || level >= human.figure->detailLevels.size()) {
 			state.SkipWithError("the human figure did not load, or has no such level");
 			return;
@@ -28,7 +31,7 @@ namespace {
 			return assets::buildFigureMesh({
 				.figure = *human.figure,
 				.body = human.body,
-				.outfit = human.settler,
+				.outfit = outfit,
 				.clip = *human.figure->clip("walk"),
 				.phase = phase,
 				.turnRadians = turnRadians,
@@ -48,6 +51,45 @@ namespace {
 		state.counters["pxPerMeter"] = human.figure->detailLevels[level];
 		state.counters["triangles"] = static_cast<double>(counted.mesh.indices.size() / 3);
 		state.counters["vertices"] = static_cast<double>(counted.mesh.vertices.size());
+	}
+
+	void buildWalkingSettler(benchmark::State& state) {
+		const assets::HumanFigure human = assets::loadHumanFigure();
+		buildWalker(state, human, human.settler);
+	}
+
+	[[nodiscard]] assets::HumanFigure withDrawnGarments() {
+		assets::HumanFigure			   human = assets::loadHumanFigure();
+		const test_support::TempFolder folder{"garment-bench"};
+		if (human.figure != nullptr) {
+			assets::addTestGarments(human, folder.path());
+		}
+		return human;
+	}
+
+	void buildWalkingInDrawnClothes(benchmark::State& state) {
+		const assets::HumanFigure		human = withDrawnGarments();
+		std::vector<assets::FigureWorn> outfit;
+		for (const char* name : {"TuxedoShirt", "SlotTrousers", "SlotGloves", "SlotBoots", "TuxedoJacket"}) {
+			if (!human.garments.contains(name)) {
+				state.SkipWithError("a drawn garment did not load");
+				return;
+			}
+			outfit.push_back(human.worn(name));
+		}
+		buildWalker(state, human, outfit);
+	}
+
+	void cutAJacket(benchmark::State& state) {
+		const assets::HumanFigure human = withDrawnGarments();
+		if (!human.garments.contains("TuxedoJacket")) {
+			state.SkipWithError("a drawn garment did not load");
+			return;
+		}
+		for (auto pass : state) {
+			std::vector<assets::DrawingIssue> issues;
+			benchmark::DoNotOptimize(assets::cutGarment(*human.garments.at("TuxedoJacket"), *human.figure, issues));
+		}
 	}
 
 	[[nodiscard]] assets::UseCover blanket() {
@@ -144,6 +186,8 @@ namespace {
 } // namespace
 
 BENCHMARK(buildWalkingSettler)->DenseRange(0, 4)->Unit(benchmark::kMicrosecond);
+BENCHMARK(buildWalkingInDrawnClothes)->DenseRange(0, 4)->Unit(benchmark::kMicrosecond);
+BENCHMARK(cutAJacket)->Unit(benchmark::kMillisecond);
 BENCHMARK(readyABlanketScript)->Unit(benchmark::kMicrosecond);
 BENCHMARK(spreadABlanket)->Arg(0)->Arg(1)->Unit(benchmark::kMicrosecond);
 BENCHMARK(poseASleeperForACover)->Unit(benchmark::kMicrosecond);

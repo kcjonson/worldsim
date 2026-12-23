@@ -19,7 +19,7 @@ namespace world_sim {
 		// Lays the dialog out as it is now and keeps the tallest content of `scrollers`, which lie side by side.
 		void measure(std::initializer_list<const sitka::Component*> scrollers);
 
-		// Gives the panel the size measured, capped at 92% x 86% of the window; past the cap the scrollers scroll.
+		// Gives the panel the size measured, capped at 92% x 88% of the window; past the cap the scrollers scroll.
 		void hold();
 
 	  private:

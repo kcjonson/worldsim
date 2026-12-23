@@ -5,8 +5,10 @@
 // the Tool Belt's two quick-draw slots, and the total carry load. Built once on mount; update() sets the
 // kept children.
 
+#include "scenes/game/ui/adapters/ItemLabel.h"
+
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/WornLooks.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/ProgressBar.h>
@@ -21,23 +23,24 @@ namespace world_sim {
 
 	// Leaf components, in GearTabView.cpp.
 	class GearFigure;
+	class GearNameLine;
 	class GearSlotBox;
 	class GearTextRow;
 	class GearStackRow;
 	class GearBeltCell;
 
-	// One gear entry: its label, quantity and mass.
+	// One gear entry: its name, quantity and mass.
 	struct GearItem {
-		std::string name; // asset label (defName fallback)
+		ItemName	name;
 		uint32_t	quantity = 0;
 		float		totalKg = 0.0F;
 	};
 
 	// Who the paperdoll draws: a figure def, and the person of it. None of a body or of worn is the def's own.
 	struct GearPerson {
-		std::string				 defName;
-		std::optional<ecs::Body> body;
-		std::optional<ecs::Worn> worn;
+		std::string					  defName;
+		std::optional<ecs::Body>	  body;
+		std::optional<ecs::WornLooks> worn;
 
 		bool operator==(const GearPerson&) const = default;
 	};
@@ -45,9 +48,9 @@ namespace world_sim {
 	struct GearData {
 		GearPerson person;
 
-		// What is worn, by each garment's label, outermost first, but for the pack on the back.
-		std::vector<std::string>   worn;
-		std::optional<std::string> back;
+		// What is worn, each garment with what it is made of and whose it is, outermost first, but for the pack on the back.
+		std::vector<ItemName>	worn;
+		std::optional<ItemName> back;
 
 		// Hands. A two-hand item mirrors across both hands in the Inventory; the model collapses that
 		// mirror into bothHands and leftHand, counted once.
@@ -58,7 +61,7 @@ namespace world_sim {
 		// Belt quick-draw tool slots.
 		std::array<std::optional<GearItem>, 2> belt;
 
-		// Backpack stacks, one per material.
+		// Backpack stacks, one per material, and one for each unique item.
 		std::vector<GearItem> items;
 		uint32_t			  slotCount = 0;
 		uint32_t			  maxSlots = 0;
@@ -89,7 +92,7 @@ namespace world_sim {
 		static constexpr size_t kPackRowPool = 7; // stack rows shown before "+N more"
 		static constexpr size_t kWornRowPool = 8; // garments shown before "+N more"
 
-		std::array<sitka::Ref<GearTextRow>, kWornRowPool> wornRows;
+		std::array<sitka::Ref<GearNameLine>, kWornRowPool> wornRows;
 		sitka::Ref<GearTextRow>							  wornMoreRow;
 		sitka::Ref<GearTextRow>							  wornEmptyRow;
 

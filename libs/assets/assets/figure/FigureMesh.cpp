@@ -6,20 +6,27 @@
 #include "assets/PartsAsset.h"
 #include "assets/StrokeBands.h"
 #include "assets/ViewProjection.h"
+#include "assets/figure/FigureCloth.h"
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureHead.h"
 #include "assets/figure/FigureOrder.h"
 #include "assets/figure/FigureScratch.h"
+#include "assets/figure/GarmentSlots.h"
+#include "assets/figure/HeadCloth.h"
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
+#include <utility>
 
 namespace assets {
 
@@ -47,12 +54,25 @@ namespace assets {
 		constexpr float kMostToneShift = 0.4F;
 		constexpr glm::vec2 kCrescentShare{0.75F, 0.6F};
 		const cedar::Color	kCrescentColor{0.102F, 0.059F, 0.031F, 0.2F};
+		// The back of the head this far down, in degrees: with cloth there a fall leaves the skull under it.
+		constexpr float kNapeElevation = -30.0F;
 		// A lump's rim is a stroke this many rim widths wide, centred on its outline.
 		constexpr float kLumpRimWidths = 1.5F;
 		// A seam redraws the neighbour's segments within this many seam radii of the joint; a masked one inside a disc
 		// of this many sides.
 		constexpr float kSeamReach = 1.6F;
 		constexpr int	kSeamDiscSides = 16;
+		// Cloth's own drawn edges are a line this far past them, from this density up.
+		constexpr float kClothEdgeWidth = 0.008F;
+		constexpr float kClothEdgeLod = 48.0F;
+		// Below this density a row of cloth is painted whole, not cell by cell.
+		constexpr float kClothCellsLod = 24.0F;
+		// Pixels: hanging cloth is outlined over the legs, and a hollow in its edge this deep on average is not seen filled in.
+		constexpr float kOutlineHollow = 0.15F;
+		// Square pixels: one outline round all of a hat may cover this much past the skull that its pieces' own don't.
+		constexpr float kOutlineSpill = 1.0F;
+		// Cloth is at a joint when it comes this near it, as a share of the bone.
+		constexpr float kAtJoint = 0.03F;
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
 		// a sharp end does not grow a spike.
 		constexpr float kRoundCornerCosine = 0.5F;
@@ -86,14 +106,9 @@ namespace assets {
 			return share * share * (3.0F - 2.0F * share);
 		}
 
-		float signedArea(std::span<const glm::vec2> ring) {
-			float area = 0.0F;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 current = ring[i];
-				const glm::vec2 next = ring[i + 1 < ring.size() ? i + 1 : 0];
-				area += current.x * next.y - next.x * current.y;
-			}
-			return area / 2.0F;
+		/// Which way a ring turns, as insideConvex takes it.
+		float turnOf(std::span<const glm::vec2> ring) {
+			return signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
 		}
 
 		struct Box {
@@ -141,7 +156,7 @@ namespace assets {
 			// The box of `whole` past an edge by more than this, either way, says the side of every point without a look
 			// at them, rounding included.
 			constexpr float		 kClear = 1.0e-6F;
-			const float			 sign = signedArea(clip) >= 0.0F ? 1.0F : -1.0F;
+			const float			 sign = turnOf(clip);
 			const Box			 box = boxOf(whole);
 			const glm::vec2		 middle = (box.low + box.high) / 2.0F;
 			const glm::vec2		 half = (box.high - box.low) / 2.0F;
@@ -183,7 +198,7 @@ namespace assets {
 				}
 				return pieces;
 			}
-			const float			 sign = signedArea(hole) >= 0.0F ? 1.0F : -1.0F;
+			const float			 sign = turnOf(hole);
 			ScratchVector<float> inward;
 			ScratchVector<float> outward;
 			for (size_t i = 0; i < hole.size() && subject.size() >= 3; ++i) {
@@ -204,13 +219,38 @@ namespace assets {
 			return pieces;
 		}
 
+		/// The convex hull of `points`.
+		Ring hullOf(Ring points) {
+			std::ranges::sort(points, beforeInHull);
+			points.erase(std::unique(points.begin(), points.end()), points.end());
+			Ring hull(points.size() * 2);
+			hull.resize(hullOfSorted(points, hull));
+			return hull;
+		}
+
+		/// The convex `pieces` less every one of the convex `holes`.
+		ScratchVector<Ring> convexDifference(ScratchVector<Ring> pieces, const ScratchVector<Ring>& holes) {
+			for (const Ring& hole : holes) {
+				ScratchVector<Ring> left;
+				for (Ring& piece : pieces) {
+					if (boxOf(piece).apartFrom(boxOf(hole))) {
+						left.push_back(std::move(piece));
+						continue;
+					}
+					std::ranges::move(convexDifference(piece, hole), std::back_inserter(left));
+				}
+				pieces = std::move(left);
+			}
+			return pieces;
+		}
+
 		/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
 		Ring grown(std::span<const glm::vec2> ring, float distance) {
 			const size_t count = ring.size();
 			if (count < 3) {
 				return {ring.begin(), ring.end()};
 			}
-			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+			const float sign = turnOf(ring);
 			const auto	outward = [&](size_t index) {
 				 const glm::vec2 edge = ring[index + 1 < count ? index + 1 : 0] - ring[index];
 				 const float	 length = glm::length(edge);
@@ -273,15 +313,10 @@ namespace assets {
 			return out;
 		}
 
-		/// Whether `point` is inside the convex `ring`.
-		bool insideConvex(std::span<const glm::vec2> ring, glm::vec2 point) {
-			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				if (sign * sideOf(ring[(i + 1) % ring.size()] - ring[i], ring[i], point) < 0.0F) {
-					return false;
-				}
-			}
-			return true;
+		/// An opaque colour under the head's shadow crescent.
+		cedar::Color inCrescent(cedar::Color color) {
+			const float share = kCrescentColor.a;
+			return {std::lerp(color.r, kCrescentColor.r, share), std::lerp(color.g, kCrescentColor.g, share), std::lerp(color.b, kCrescentColor.b, share), 1.0F};
 		}
 
 		bool sameColor(cedar::Color first, cedar::Color second) {
@@ -303,22 +338,35 @@ namespace assets {
 			ScratchVector<Segment> segments;
 		};
 
+		/// One garment's cloth on a part, on the screen.
+		struct PartCloth {
+			const ClothLayer* layer = nullptr;
+			WrappedCloth	  wrapped;
+			Ring			  lit; ///< what is in the full colour; empty where the level draws one tone
+			bool			  onHead = false; ///< shaded as the head is, not as a part
+			ScratchVector<Ring> rims;
+			std::optional<size_t> skirt; ///< of `parts`: the hang its garment goes on as, when its foot lies on that
+		};
+
 		struct Part {
 			size_t			   bone = 0;
 			LoftSpec		   spec;
 			std::vector<Chunk> chunks; ///< in painting order
+			std::vector<PartCloth> cloths; ///< innermost first, over the chunks
 			const BodyPartDef* def = nullptr; ///< whose rim and tone tags it is drawn by
 			bool			   drawn = false;
 			bool			   hidden = false; ///< a cover says it is not drawn under it
 			/// The bone's layers, for a bone's part: its shells are drawn over it.
-			const DressedBone* dressed = nullptr;
-			/// The one layer of a hang, a pack, or a hair fall, and the stretch of the part it is on.
+			const DressedPart* dressed = nullptr;
+			/// The one layer of a measured hang, a pack, or a hair fall, and the stretch of the part it is on.
 			const PartLayer* whole = nullptr;
 			float			 from = 0.0F;
 			float			 to = 1.0F;
-			/// A hang's: the parts under it, which leave the order and are drawn just before it.
-			std::vector<size_t> covers;
-			bool				covered = false; ///< under a hang
+			/// A drawn hang's; its cloth is its one of `cloths`.
+			const FigureHang* hang = nullptr;
+			bool			  insideSeen = true; ///< whether any of a drawn hang's far side can be
+			/// Hanging cloth and the legs under it leave the order: they are drawn at its two entries.
+			bool covered = false;
 			/// A pack's, whose far end is drawn as a cap.
 			const FigurePack* pack = nullptr;
 			/// The caps drawn after it, into the figure's garments.
@@ -377,8 +425,27 @@ namespace assets {
 				work.append(band);
 			}
 
-			void				  cutPart(Part& part, const DressedBone& dressed);
+			void				  cutPart(Part& part, const DressedPart& dressed);
 			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
+			void				  wrapSlots(Part& part);
+			void				  wrapHang(Part& part);
+			[[nodiscard]] float	  bodyFootOn(const FigureHang& hang) const;
+			[[nodiscard]] HangSurface surfaceOf(const Part& hang) const;
+			[[nodiscard]] LoftGeometry hangRings(HangSurface& surface, float to) const;
+			void				  addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped);
+			void				  lightCloth(Part& part, const LoftGeometry& geometry) const;
+			void				  leaveOutInside();
+			void				  addHangingEntries(std::span<const FigurePartSpan> spans);
+			void				  outlineFarSides();
+			void				  drawFarSide(const Part& part);
+			void				  drawClothEdges(const ClothFace& face, const Ring* within = nullptr);
+			void				  paintSkirtOver(const Part& part, const PartCloth& cloth, bool rimmed);
+			void				  paintHangOutlines(const Ring* within);
+			void				  paintHangsOver(const Ring& region);
+			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
+			[[nodiscard]] bool	  clothAt(const Part& part, glm::vec3 joint) const;
+			void				  joinCloth(size_t index);
+			void				  paintCloth(const PartCloth& cloth, const Ring* within);
 			[[nodiscard]] ScratchVector<Segment> segmentsOf(const LoftGeometry& geometry) const;
 			[[nodiscard]] glm::vec3 turned(glm::vec3 point) const;
 			[[nodiscard]] bool	  seen(const CoverShape& shape) const;
@@ -388,6 +455,7 @@ namespace assets {
 			void				  drawPart(size_t index);
 			void				  drawDecals(const Part& part, const PartLayer& layer, float from, float to);
 			void				  drawHead();
+			[[nodiscard]] std::vector<PartCloth> wrapHead(const Ellipsoid& head) const;
 			void				  drawLump(
 								 std::span<const glm::vec2> outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod,
 								 std::span<const glm::vec2> rimOutside = {}
@@ -409,17 +477,22 @@ namespace assets {
 			FigureGarments		  garments;
 			std::deque<PartLayer> garmentLayers; ///< a hang's and a pack's one layer each
 			std::optional<HeadHelmet> helmet;
+			std::vector<HeadClothLayer> headCloth; ///< innermost first
 			std::optional<HairFall> fall;
 			/// The rim and tone tags a hair fall is drawn by: the head's, whose hair it is.
 			BodyPartDef			  hairPart;
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
 			FigurePose			  pose;
-			std::vector<DressedBone> dressed;
+			std::vector<DressedPart> dressed; ///< by part
 			std::vector<OrderPart> order; ///< the parts, then the head, a cover, and what he carries
 			std::vector<size_t>	  drawOrder; ///< of `order`, back to front, without the parts under a hang
 			size_t				  headIndex = 0;
 			std::optional<size_t> coverIndex;
+			std::vector<size_t>	  hangParts;  ///< innermost first
+			std::vector<size_t>	  hangLegs;	  ///< the parts under hanging cloth, back to front
+			std::optional<size_t> hangFar;	  ///< of `order`: the inside of hanging cloth, and the legs in it
+			std::optional<size_t> hangNear;	  ///< and the side of it toward the viewer
 			std::optional<size_t> carriedIndex;
 			glm::vec2			  carriedPoint{0.0F};
 			bool				  carriedHandsOver = false;
@@ -631,7 +704,7 @@ namespace assets {
 			}
 		}
 
-		void Builder::cutPart(Part& part, const DressedBone& dressed) {
+		void Builder::cutPart(Part& part, const DressedPart& dressed) {
 			for (const PartStretch& stretch : dressed.stretches) {
 				Chunk& chunk = part.chunks.emplace_back();
 				chunk.layer = &dressed.layers[stretch.layer];
@@ -656,6 +729,364 @@ namespace assets {
 			chunk.from = from;
 			chunk.to = to;
 			chunk.segments = segmentsOf(loftGeometry(part.spec, from, to, layer.standOff, detail, ringShares));
+		}
+
+		/// Wraps the cloth of the slots a bone's part wears. The other bone of a slot is looked at too, for its bend.
+		void Builder::wrapSlots(Part& part) {
+			const SkeletonDef& skeleton = args.figure.skeleton;
+			for (const ClothLayer& layer : part.dressed->cloth) {
+				const SlotBones		  bones = *slotBones(layer.slot->slot, skeleton, args.body);
+				std::vector<LoftSpec> specs;
+				for (size_t bone = 0; bone < bones.boneCount; ++bone) {
+					// Every key a bone has, so cloth has one shape at every level.
+					LoftSpec& spec = specs.emplace_back(parts[bones.part(skeleton, bone)].spec);
+					spec.keys = args.body.sections[parts[bones.part(skeleton, bone)].bone];
+				}
+				SlotSurface		surface(layer.slot->slot, bones, specs, {.start = layer.looseStart, .end = layer.looseEnd});
+				const ClothCut& cut = *layer.slot->cuts[level];
+				const auto		joint = std::ranges::find(cut.grid.rows, bones.marks[1]);
+				const size_t	jointRow = bones.boneCount == 2 ? static_cast<size_t>(joint - cut.grid.rows.begin()) : cut.grid.rowCount();
+				const bool		mirrored = layer.slot->mirrorOf.has_value();
+				// Below the hips the cloth of a garment with a skirt is on the skirt: the trunk draws in there and the skirt
+				// goes out, and one drawn edge down both would have a step in it.
+				std::optional<HangSurface> skirt;
+				const auto				   ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
+				if (layer.slot->slot == GarmentSlot::Body && !args.clip.seated && ownHang != hangParts.end()) {
+					skirt = surfaceOf(parts[*ownHang]);
+				}
+				// How far down `legs` the bottom of `body` is.
+				const float overlap = skirt.has_value() ? bodyFootOn(*parts[*ownHang].hang) : 0.0F;
+				addCloth(part, layer, wrapCloth({
+					.cut = cut,
+					.firstRow = layer.bone == 0 ? 0 : jointRow,
+					.rowCount = layer.bone == 0 ? jointRow : cut.grid.rowCount() - jointRow,
+					.mirrored = mirrored,
+					.place = [&](SlotSide side, glm::vec2 at) {
+						const float around = aroundBody(layer.slot->slot, side, at.x, mirrored);
+						return skirt.has_value() && at.y > kBodyHips ? skirt->point(around, overlap * (at.y - kBodyHips) / (kBodyCrotch - kBodyHips)) : surface.point(around, at.y);
+					},
+					.view = projection,
+					.colors = layer.worn->colors,
+					.leftOut = &layer.covered,
+					.wholeRows = !draws(kClothCellsLod),
+				}));
+				if (skirt.has_value()) {
+					part.cloths.back().skirt = *ownHang;
+				}
+				if (draws(part.def->toneLod)) {
+					lightCloth(part, loftGeometry(part.spec, skirt.has_value() ? hipsOnTorso(skeleton, args.body) : 0.0F, 1.0F, layer.standOff, detail, ringShares));
+					if (skirt.has_value()) {
+						lightCloth(part, hangRings(*skirt, overlap));
+					}
+				}
+			}
+		}
+
+		/// How far down the template of `legs` the bottom of `body` is.
+		float Builder::bodyFootOn(const FigureHang& hang) const {
+			return kLegsKnee * args.figure.skeleton.spineBelow / args.body.boneLengths[SkeletonDef::limbBone(hang.limb, 0)];
+		}
+
+		/// What a drawn hang's cloth lies on.
+		HangSurface Builder::surfaceOf(const Part& hang) const {
+			// Over a seated lap the top ring stands upright before the trunk, whose own lies flat.
+			std::optional<ClothRing> waist;
+			if (!args.clip.seated) {
+				const LoftSpec&	  torso = parts[kTorsoPart].spec;
+				const float		  hips = hipsOnTorso(args.figure.skeleton, args.body);
+				const LoftSection section = sectionAt(args.body.sections[SkeletonDef::kSpineBone], hips);
+				waist = ClothRing(
+					torso.start + torso.along * (hips * torso.length) + torso.front * section.forward, torso.across, torso.front,
+					glm::vec2{section.width, section.depth} + hang.hang->cloth->looseStart, torso.exponent
+				);
+			}
+			return HangSurface(hang.spec, hang.hang->marks, waist);
+		}
+
+		/// The rings a hang's cloth is lit by, from its top to `to` on the template of `legs`.
+		LoftGeometry Builder::hangRings(HangSurface& surface, float to) const {
+			LoftGeometry	 geometry;
+			std::vector<float> rows;
+			for (const float mark : {0.0F, kLegsMidThigh / 2.0F, kLegsMidThigh, kLegsKnee, kLegsMidShin}) {
+				if (mark < to) {
+					rows.push_back(mark);
+				}
+			}
+			rows.push_back(to);
+			const int ringPoints = args.figure.tessellation.ringPoints[level];
+			for (const float row : rows) {
+				std::vector<glm::vec3>& ring = geometry.rings.emplace_back();
+				for (int point = 0; point < ringPoints; ++point) {
+					ring.push_back(surface.point(4.0F * static_cast<float>(point) / static_cast<float>(ringPoints), row));
+				}
+				geometry.centres.push_back((surface.point(0.0F, row) + surface.point(2.0F, row)) / 2.0F);
+			}
+			return geometry;
+		}
+
+		/// Wraps a drawn hang's cloth on its loft, the inside of it too where that can be seen.
+		void Builder::wrapHang(Part& part) {
+			const ClothLayer& layer = *part.hang->cloth;
+			HangSurface		  surface = surfaceOf(part);
+			const ClothCut&	  cut = *layer.slot->cuts[level];
+			addCloth(part, layer, wrapCloth({
+				.cut = cut,
+				.firstRow = 0,
+				.rowCount = cut.grid.rowCount(),
+				.place = [&](SlotSide side, glm::vec2 at) { return surface.point(aroundBody(GarmentSlot::Legs, side, at.x, false), at.y); },
+				.view = projection,
+				.colors = layer.worn->colors,
+				.leftOut = &layer.covered,
+				.keepFarSide = part.insideSeen,
+				.wholeRows = !draws(kClothCellsLod),
+				.hollow = kOutlineHollow / pixelsPerMeter,
+			}));
+			if (draws(part.def->toneLod)) {
+				lightCloth(part, hangRings(surface, part.hang->marks.back()));
+			}
+		}
+
+		void Builder::addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped) {
+			PartCloth& cloth = part.cloths.emplace_back();
+			cloth.layer = &layer;
+			cloth.wrapped = std::move(wrapped);
+			for (const std::vector<glm::vec2>& hull : cloth.wrapped.nearSide.hulls) {
+				cloth.rims.push_back(grown(hull, rimWidth));
+			}
+		}
+
+		/// Has the cloth last put on a part in its full colour where the light falls on `geometry`, and wherever it did
+		/// already.
+		void Builder::lightCloth(Part& part, const LoftGeometry& geometry) const {
+			PartCloth& cloth = part.cloths.back();
+			for (const Segment& segment : segmentsOf(geometry)) {
+				cloth.lit.insert(cloth.lit.end(), segment.lit.begin(), segment.lit.end());
+			}
+			cloth.lit = hullOf(std::move(cloth.lit));
+		}
+
+		void Builder::outlineFarSides() {
+			for (const size_t index : hangParts) {
+				for (const PartCloth& cloth : parts[index].cloths) {
+					for (const std::vector<glm::vec2>& hull : cloth.wrapped.farSide.hulls) {
+						const Ring rim = grown(hull, rimWidth);
+						if (draws(parts[index].def->rimLod)) {
+							appendConvexFill(rim, view.outlineColor, work);
+						}
+						keepHull(rim);
+					}
+				}
+			}
+		}
+
+		/// The inside of a drawn hang, which is seen past an opening, below a shorter side, and up its mouth.
+		void Builder::drawFarSide(const Part& part) {
+			const float shade = args.figure.shade * args.figure.shade;
+			for (const PartCloth& cloth : part.cloths) {
+				const ClothFace& face = cloth.wrapped.farSide;
+				if (draws(part.def->rimLod)) {
+					drawClothEdges(face);
+				}
+				for (const ClothPatch& patch : face.patches) {
+					appendConvexFill(patch.ring, shaded(patch.color, shade), work);
+				}
+			}
+		}
+
+		/// The outlines of all drawn hangs, which go under the cloth of every one: a row's runs across what shows between
+		/// a coat's two sides.
+		void Builder::paintHangOutlines(const Ring* within) {
+			for (const size_t index : hangParts) {
+				if (!draws(parts[index].def->rimLod)) {
+					continue;
+				}
+				for (const PartCloth& cloth : parts[index].cloths) {
+					for (const Ring& rim : cloth.rims) {
+						appendConvexFill(within != nullptr ? clipConvex(rim, *within) : rim, view.outlineColor, work);
+					}
+				}
+			}
+		}
+
+		/// Hanging cloth that is drawn already goes back over a leg inside it that has been painted again within `region`.
+		void Builder::paintHangsOver(const Ring& region) {
+			if (!parts[hangParts.front()].drawn) {
+				return;
+			}
+			paintHangOutlines(&region);
+			for (const size_t index : hangParts) {
+				for (const PartCloth& cloth : parts[index].cloths) {
+					paintCloth(cloth, &region);
+				}
+			}
+		}
+
+		/// Whether a part's cloth comes to a joint at or near its end.
+		bool Builder::wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const {
+			const float at = std::clamp(glm::dot(joint - part.spec.start, part.spec.along) / part.spec.length, 0.0F, 1.0F);
+			return at >= layer.standOff.from - kAtJoint && at <= layer.standOff.to + kAtJoint;
+		}
+
+		bool Builder::clothAt(const Part& part, glm::vec3 joint) const {
+			return std::ranges::any_of(part.cloths, [&](const PartCloth& cloth) { return wornAt(part, *cloth.layer, joint); });
+		}
+
+		/// Paints a layer's pieces: the shaded tone, then the full one where the part is lit. `within` holds it inside a
+		/// convex shape.
+		void Builder::paintCloth(const PartCloth& cloth, const Ring* within) {
+			const std::vector<ClothPatch>& patches = cloth.wrapped.nearSide.patches;
+			const bool					   twoTone = !cloth.lit.empty();
+			const auto					   inShade = [&](cedar::Color color) {
+				return cloth.onHead ? inCrescent(color) : shaded(color, args.figure.shade);
+			};
+			const float					   litTurn = turnOf(cloth.lit);
+			ScratchVector<Ring>			   held; ///< by patch, its part in `within`
+			if (within != nullptr) {
+				held.reserve(patches.size());
+				for (const ClothPatch& patch : patches) {
+					held.push_back(clipConvex(patch.ring, *within));
+				}
+			}
+			const auto ringOf = [&](size_t index) {
+				return within != nullptr ? std::span<const glm::vec2>(held[index]) : std::span<const glm::vec2>(patches[index].ring);
+			};
+			std::vector<uint8_t> allLit(patches.size(), 1);
+			for (size_t index = 0; index < patches.size(); ++index) {
+				const std::span<const glm::vec2> ring = ringOf(index);
+				if (twoTone && !std::ranges::all_of(ring, [&](glm::vec2 point) { return insideConvex(cloth.lit, litTurn, point); })) {
+					allLit[index] = 0;
+					appendConvexFill(ring, inShade(patches[index].color), work);
+				}
+			}
+			for (size_t index = 0; index < patches.size(); ++index) {
+				if (allLit[index] != 0) {
+					appendConvexFill(ringOf(index), patches[index].color, work);
+					continue;
+				}
+				appendConvexFill(clipConvex(ringOf(index), cloth.lit), patches[index].color, work);
+			}
+		}
+
+		/// Where this part and one already drawn wear one garment at their joint, the other's is painted again over this
+		/// part's rim, so the cloth runs on with no line across it.
+		void Builder::joinCloth(size_t index) {
+			const Part& part = parts[index];
+			for (const Seam& seam : seams) {
+				if (seam.first != index && seam.second != index) {
+					continue;
+				}
+				const Part& other = parts[seam.first == index ? seam.second : seam.first];
+				if (!other.drawn) {
+					continue;
+				}
+				// The other's outermost at the joint. With something else of its own over the garment they share, this
+				// part's edge belongs over it.
+				const auto theirs = std::find_if(other.cloths.rbegin(), other.cloths.rend(), [&](const PartCloth& cloth) { return wornAt(other, *cloth.layer, seam.point); });
+				if (theirs == other.cloths.rend()) {
+					continue;
+				}
+				const auto mine = std::ranges::find_if(part.cloths, [&](const PartCloth& cloth) {
+					return cloth.layer->worn == theirs->layer->worn && wornAt(part, *cloth.layer, seam.point);
+				});
+				if (mine == part.cloths.end()) {
+					continue;
+				}
+				// As far as anything this part wears reaches: a jacket's outline goes past the seat of the trousers.
+				float off = 0.0F;
+				for (const PartCloth& cloth : part.cloths) {
+					off = std::max({off, cloth.layer->standOff.start, cloth.layer->standOff.end});
+				}
+				const float		radius = seam.radius + off + rimWidth;
+				const glm::vec2 centre = project(seam.point);
+				const Box		discBox{.low = centre - radius, .high = centre + radius};
+				Ring			disc;
+				for (int side = 0; side < kSeamDiscSides; ++side) {
+					const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(side) / static_cast<float>(kSeamDiscSides);
+					disc.push_back(centre + glm::vec2{std::cos(angle), std::sin(angle)} * radius);
+				}
+				Ring reach;
+				for (const PartCloth& cloth : part.cloths) {
+					for (const Ring& rim : cloth.rims) {
+						if (!boxOf(rim).apartFrom(discBox)) {
+							reach.insert(reach.end(), rim.begin(), rim.end());
+						}
+					}
+				}
+				if (const Ring region = clipConvex(disc, hullOf(std::move(reach))); region.size() >= 3) {
+					// What it wears over that further from the joint (trousers over a shirt's tail) goes back on, and this
+					// part's rim over it.
+					paintCloth(*theirs, &region);
+					for (auto cloth = theirs.base(); cloth != other.cloths.end(); ++cloth) {
+						paintCloth(*cloth, &region);
+						for (const ClothPatch& patch : cloth->wrapped.nearSide.patches) {
+							if (!patch.big) {
+								continue;
+							}
+							const Ring over = clipConvex(patch.ring, region);
+							for (const Ring& rim : mine->rims) {
+								appendConvexFill(clipConvex(over, rim), view.outlineColor, work);
+							}
+						}
+					}
+					if (other.covered && other.hang == nullptr) {
+						paintHangsOver(region);
+					}
+				}
+			}
+		}
+
+		/// The trunk is painted after hanging cloth, and lying down it is behind it: the seat, and what is worn there, go
+		/// under the skirt of a garment over them again.
+		void Builder::paintSkirtOver(const Part& part, const PartCloth& cloth, bool rimmed) {
+			const Part& skirt = parts[*cloth.skirt];
+			if (!skirt.drawn) {
+				return;
+			}
+			HangSurface surface = surfaceOf(skirt);
+			Ring		seat;
+			for (const LoftGeometry& below : {loftGeometry(part.spec, 0.0F, hipsOnTorso(args.figure.skeleton, args.body), cloth.layer->standOff, detail, ringShares), hangRings(surface, bodyFootOn(*skirt.hang))}) {
+				for (const Segment& segment : segmentsOf(below)) {
+					seat.insert(seat.end(), segment.hull.begin(), segment.hull.end());
+				}
+			}
+			seat = grown(hullOf(std::move(seat)), rimWidth);
+			for (const PartCloth& hanging : skirt.cloths) {
+				if (rimmed) {
+					drawClothEdges(hanging.wrapped.nearSide, &seat);
+				}
+				paintCloth(hanging, &seat);
+			}
+		}
+
+		/// The line along cloth's own drawn edges. Its inner half goes under the cloth.
+		void Builder::drawClothEdges(const ClothFace& face, const Ring* within) {
+			if (!draws(kClothEdgeLod)) {
+				return;
+			}
+			for (const std::vector<glm::vec2>& line : face.lines) {
+				// It is broken where it doubles back, as a cuff seen edge on does, since a mitre there is a spike.
+				size_t from = 0;
+				for (size_t point = 1; point < line.size(); ++point) {
+					if (point + 1 < line.size() && glm::dot(line[point] - line[point - 1], line[point + 1] - line[point]) > 0.0F) {
+						continue;
+					}
+					cedar::TessellatedMesh band;
+					appendOpenStroke(std::span(line).subspan(from, point + 1 - from), view.outlineColor, 2.0F * lineWidth(kClothEdgeWidth), 0.0F, band);
+					if (within == nullptr) {
+						work.append(band);
+					} else {
+						for (size_t corner = 0; corner + 2 < band.indices.size(); corner += 3) {
+							Ring triangle;
+							for (size_t next = 0; next < 3; ++next) {
+								const cedar::Vec2 vertex = band.vertices[band.indices[corner + next]];
+								triangle.emplace_back(vertex.x, vertex.y);
+							}
+							appendConvexFill(clipConvex(triangle, *within), view.outlineColor, work);
+						}
+					}
+					from = point;
+				}
+			}
 		}
 
 		Chunk* Builder::chunkAt(Part& part, glm::vec3 point) const {
@@ -707,6 +1138,22 @@ namespace assets {
 			const bool		   rimmed = draws(part.def->rimLod);
 			const cedar::Color rimColor = view.outlineColor;
 
+			// Cloth's outlines go first, and the skin's with them, under everything the part wears: painted in turn, a
+			// jacket's would run across the shirt in its opening.
+			const auto outlinedFirst = [&](const Chunk& chunk) { return !part.cloths.empty() && chunk.layer->worn == nullptr; };
+			if (rimmed && !part.cloths.empty() && part.hang == nullptr) {
+				for (const Chunk& chunk : part.chunks) {
+					for (size_t segment = 0; segment < chunk.segments.size() && outlinedFirst(chunk); ++segment) {
+						appendConvexFill(grown(chunk.segments[segment].hull, rimWidth), rimColor, work);
+					}
+				}
+				for (const PartCloth& cloth : part.cloths) {
+					for (const Ring& rim : cloth.rims) {
+						appendConvexFill(rim, rimColor, work);
+					}
+				}
+				joinCloth(index);
+			}
 			for (Chunk& chunk : part.chunks) {
 				const cedar::Color	color = chunk.layer->color;
 				ScratchVector<Ring> rims;
@@ -714,7 +1161,7 @@ namespace assets {
 				for (const Segment& segment : chunk.segments) {
 					rims.push_back(grown(segment.hull, rimWidth));
 				}
-				if (rimmed) {
+				if (rimmed && !outlinedFirst(chunk)) {
 					for (const Ring& rim : rims) {
 						appendConvexFill(rim, rimColor, work);
 					}
@@ -723,12 +1170,22 @@ namespace assets {
 				// A neighbour of the same colour that is already drawn is painted again over this part's rim near the
 				// joint, so the joint shows no line.
 				std::vector<const Segment*> patches;
+				const auto fill = [&](std::span<const Segment* const> segments) {
+					for (const Segment* segment : segments) {
+						appendConvexFill(segment->hull, twoTone ? shaded(color, shade) : color, work);
+					}
+					if (twoTone) {
+						for (const Segment* segment : segments) {
+							appendConvexFill(segment->lit, color, work);
+						}
+					}
+				};
 				for (const Seam& seam : seams) {
 					if (seam.first != index && seam.second != index) {
 						continue;
 					}
 					Part& other = parts[seam.first == index ? seam.second : seam.first];
-					if (!other.drawn || !rimmed || chunkAt(part, seam.point) != &chunk) {
+					if (!other.drawn || !rimmed || chunkAt(part, seam.point) != &chunk || clothAt(part, seam.point) || clothAt(other, seam.point)) {
 						continue;
 					}
 					const Chunk* theirs = chunkAt(other, seam.point);
@@ -736,10 +1193,20 @@ namespace assets {
 						continue;
 					}
 					if (!seam.masked) {
+						std::vector<const Segment*> near;
 						for (const Segment& segment : theirs->segments) {
 							if (glm::distance(segment.centre, seam.point) < seam.radius * kSeamReach) {
-								patches.push_back(&segment);
+								near.push_back(&segment);
 							}
+						}
+						if (other.covered && hangFar.has_value()) {
+							fill(near);
+							// A little past it: along one and the same edge a thread of the leg would show.
+							for (const Segment* segment : near) {
+								paintHangsOver(grown(segment->hull, rimWidth));
+							}
+						} else {
+							patches.insert(patches.end(), near.begin(), near.end());
 						}
 						continue;
 					}
@@ -788,16 +1255,22 @@ namespace assets {
 				for (const Segment& segment : chunk.segments) {
 					patches.push_back(&segment);
 				}
-				for (const Segment* segment : patches) {
-					appendConvexFill(segment->hull, twoTone ? shaded(color, shade) : color, work);
-				}
-				if (twoTone) {
-					for (const Segment* segment : patches) {
-						appendConvexFill(segment->lit, color, work);
-					}
-				}
+				fill(patches);
 				drawDecals(part, *chunk.layer, chunk.from, chunk.to);
 				for (const Ring& rim : rims) {
+					keepHull(rim);
+				}
+			}
+			for (const PartCloth& cloth : part.cloths) {
+				// With no skin there and nothing worn inside it, there is no seat to cover.
+				if (cloth.skirt.has_value() && (!part.chunks.empty() || &cloth != &part.cloths.front())) {
+					paintSkirtOver(part, cloth, rimmed);
+				}
+				if (rimmed) {
+					drawClothEdges(cloth.wrapped.nearSide);
+				}
+				paintCloth(cloth, nullptr);
+				for (const Ring& rim : cloth.rims) {
 					keepHull(rim);
 				}
 			}
@@ -860,7 +1333,8 @@ namespace assets {
 				return;
 			}
 			// From a point inside the shape round to itself, so no run outside it is cut in two at the ring's seam.
-			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(rimOutside, point); });
+			const float	 turn = turnOf(rimOutside);
+			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(rimOutside, turn, point); });
 			if (inside == outline.end()) {
 				stroke(outline, rimColor, width, true);
 				return;
@@ -869,7 +1343,7 @@ namespace assets {
 			Ring		 run;
 			for (size_t step = 1; step <= outline.size(); ++step) {
 				const glm::vec2 point = outline[(first + step) % outline.size()];
-				if (!insideConvex(rimOutside, point)) {
+				if (!insideConvex(rimOutside, turn, point)) {
 					if (run.empty()) {
 						run.push_back(outline[(first + step - 1) % outline.size()]);
 					}
@@ -882,6 +1356,60 @@ namespace assets {
 					run.clear();
 				}
 			}
+		}
+
+		/// The drawn cloth on the head, innermost first, with the outlines of what of it reaches past the skull.
+		std::vector<PartCloth> Builder::wrapHead(const Ellipsoid& head) const {
+			const float			   tip = headTip(args.figure.face, pose.strength);
+			const std::vector<glm::vec2> skull = outlineOf(head, args.figure.tessellation.lumpPoints[level], projection);
+			const float			   skullTurn = turnOf(skull);
+			std::vector<PartCloth> cloths;
+			for (const HeadClothLayer& layer : headCloth) {
+				Ellipsoid surface = head;
+				surface.radii += layer.loose;
+				PartCloth& cloth = cloths.emplace_back();
+				cloth.onHead = true;
+				cloth.wrapped = wrapCloth({
+					.cut = *layer.cut,
+					.firstRow = 0,
+					.rowCount = layer.cut->grid.rowCount(),
+					.place = [&](SlotSide side, glm::vec2 at) { return surfacePoint(surface, headDirectionAt({.side = side, .at = at}, tip)); },
+					.view = projection,
+					.colors = layer.worn->colors,
+					.leftOut = &layer.covered,
+					.wholeRows = !draws(kClothCellsLod),
+					.ball = true,
+					.hollow = kOutlineHollow / pixelsPerMeter,
+				});
+				if (draws(args.figure.body.headToneLod)) {
+					const std::vector<glm::vec2> outline = outlineOf(surface, args.figure.tessellation.lumpPoints[level], projection);
+					cloth.lit = shifted(outline, -kCrescentShare * toneShift(outline, kCrescentShift, pixelsPerMeter));
+				}
+				Ring all;
+				for (const ClothPatch& patch : cloth.wrapped.nearSide.patches) {
+					all.insert(all.end(), patch.ring.begin(), patch.ring.end());
+				}
+				Ring whole = hullOf(std::move(all));
+				if (whole.size() < 3) {
+					continue;
+				}
+				whole = grown(whole, rimWidth);
+				for (const std::vector<glm::vec2>& hull : cloth.wrapped.nearSide.hulls) {
+					Ring rim = grown(hull, rimWidth);
+					if (!std::ranges::all_of(rim, [&](glm::vec2 point) { return insideConvex(skull, skullTurn, point); })) {
+						cloth.rims.push_back(std::move(rim));
+					}
+				}
+				// Round all of it is one shape to paint, but where an opening is at the skull's edge it would be filled in.
+				float spill = 0.0F;
+				for (const Ring& piece : convexDifference(convexDifference(whole, skull), cloth.rims)) {
+					spill += std::abs(signedArea(piece));
+				}
+				if (spill * pixelsPerMeter * pixelsPerMeter < kOutlineSpill) {
+					cloth.rims.assign(1, std::move(whole));
+				}
+			}
+			return cloths;
 		}
 
 		void Builder::drawHead() {
@@ -907,6 +1435,7 @@ namespace assets {
 					static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats)
 				)),
 				.helmet = helmet.has_value() ? &*helmet : nullptr,
+				.cloth = headCloth,
 			});
 			const int		lumpPoints = figure.tessellation.lumpPoints[level];
 			const Ellipsoid volume{.centre = pose.joints[kHeadJoint], .radii = head.radii, .axes = pose.headAxes};
@@ -957,6 +1486,16 @@ namespace assets {
 				}
 			}
 			joinHair(behind);
+			const std::vector<PartCloth> cloths = wrapHead(volume);
+			for (const PartCloth& cloth : cloths) {
+				for (const Ring& rim : cloth.rims) {
+					if (draws(figure.body.headRimLod)) {
+						appendConvexFill(rim, view.outlineColor, work);
+					}
+					noteOutline(rim);
+					keepHull(rim);
+				}
+			}
 
 			const std::vector<glm::vec2> outline = outlineOf(volume, lumpPoints, projection);
 			noteOutline(outline);
@@ -1029,15 +1568,20 @@ namespace assets {
 			if (draws(figure.body.headRimLod)) {
 				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
 			}
-			for (const PlacedLump& placed : lumps) {
-				if (placed.show > 0.0F && !placed.lump->behind) {
-					drawLump(
-						placed.outline, placed.lump->color, placed.lump->flat, placed.show, placed.lump->rimmed, figure.body.headToneLod, figure.body.headRimLod,
-						placed.lump->blend ? std::span<const glm::vec2>(outline) : std::span<const glm::vec2>()
-					);
+			// What stands off the head (a bun, a crest) is over its cloth; hair that lies on it, and an ear, are under.
+			const auto overCloth = [&](const PlacedLump& placed) { return !cloths.empty() && placed.lump->hair && !placed.lump->blend; };
+			const auto drawFront = [&](bool over) {
+				for (const PlacedLump& placed : lumps) {
+					if (placed.show > 0.0F && !placed.lump->behind && overCloth(placed) == over) {
+						drawLump(
+							placed.outline, placed.lump->color, placed.lump->flat, placed.show, placed.lump->rimmed, figure.body.headToneLod,
+							figure.body.headRimLod, placed.lump->blend ? std::span<const glm::vec2>(outline) : std::span<const glm::vec2>()
+						);
+					}
 				}
-			}
-			joinHair(inFront);
+				joinHair([&](const PlacedLump& placed) { return inFront(placed) && overCloth(placed) == over; });
+			};
+			drawFront(false);
 			// From above a mass behind the head stands well clear of it. At eye level little of it does, and the rims of the
 			// head and of a mass in front would cover that, so what is past the head is painted again.
 			if (projection.steepCheats < 1.0F && draws(figure.body.headRimLod)) {
@@ -1045,10 +1589,23 @@ namespace assets {
 					if (!placed.lump->hair || !behind(placed)) {
 						continue;
 					}
-					for (const Ring& piece : convexDifference(grown(placed.outline, -rimInset), outline)) {
+					ScratchVector<Ring> past = convexDifference(grown(placed.outline, -rimInset), outline);
+					for (const PartCloth& cloth : cloths) {
+						past = convexDifference(std::move(past), cloth.rims);
+					}
+					for (const Ring& piece : past) {
 						fillLump(placed.outline, piece, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
 					}
 				}
+			}
+			for (const PartCloth& cloth : cloths) {
+				if (draws(figure.body.headRimLod)) {
+					drawClothEdges(cloth.wrapped.nearSide);
+				}
+				paintCloth(cloth, nullptr);
+			}
+			if (!cloths.empty()) {
+				drawFront(true);
 			}
 		}
 
@@ -1057,8 +1614,9 @@ namespace assets {
 			const FigureBody&  body = args.body;
 			const SkeletonDef& skeleton = figure.skeleton;
 			pose = poseOf(args);
-			dressed = dressFigure(figure, args.outfit, body.parameters.skin, pixelsPerMeter, args.clip);
+			dressed = dressFigure(figure, body, args.outfit, pixelsPerMeter, args.clip);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter, args.clip);
+			headCloth = dressHead(args.outfit, level, args.clip);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
 			}
@@ -1156,8 +1714,8 @@ namespace assets {
 					});
 				}
 			}
-			for (Part& part : parts) {
-				part.dressed = &dressed[part.bone];
+			for (size_t index = 0; index < parts.size(); ++index) {
+				parts[index].dressed = &dressed[index];
 			}
 
 			// What the outfit adds to the parts: caps on joints, a pack on the back, a hang over the legs.
@@ -1204,21 +1762,18 @@ namespace assets {
 				order[index].group = trunkGroup;
 				order[index].trunk = true;
 			}
-			std::vector<size_t> hangParts;
 			for (const FigureHang& hang : garments.hangs) {
 				const size_t index = addGarmentPart(
-					makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false), hang.keys, torsoDef->exponent, hang.color, hang.worn, &hang.def->decals,
-					0.0F, 1.0F, hang.proxies
+					loftOf(hang, pose, torsoDef->exponent), hang.keys, torsoDef->exponent, hang.color, hang.worn,
+					hang.def != nullptr ? &hang.def->decals : nullptr, 0.0F, 1.0F, hang.proxies
 				);
-				order[index].group = trunkGroup;
-				order[index].trunk = true;
+				parts[index].hang = hang.cloth != nullptr ? &hang : nullptr;
+				parts[index].covered = true;
 				hangParts.push_back(index);
-				// The limbs it hangs over are inside it: they leave the order and are drawn just before it.
 				for (size_t under = 0; under < spans.size(); ++under) {
 					const FigurePartSpan& span = spans[under];
-					if (span.limb == hang.limb && (span.limbBone == 0 || (span.limbBone == 1 && hang.coversSecond)) && !parts[under].covered) {
+					if (span.limb == hang.limb && (span.limbBone == 0 || (span.limbBone == 1 && hang.coversSecond))) {
 						parts[under].covered = true;
-						parts[index].covers.push_back(under);
 					}
 				}
 				if (draws(skeleton.limbs[hang.limb].bones[0].seamLod)) {
@@ -1242,7 +1797,7 @@ namespace assets {
 				.body = body,
 				.pose = pose,
 				.wornOnBack = dressed[SkeletonDef::kSpineBone].wornBetween(kFallRestsFrom, 1.0F),
-				.helmeted = helmet.has_value(),
+				.covered = helmet.has_value() || underHeadCloth(headCloth, headDirection(180.0F, kNapeElevation)),
 				.pixelsPerMeter = pixelsPerMeter,
 			});
 			if (fall.has_value()) {
@@ -1255,11 +1810,16 @@ namespace assets {
 					makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false), fall->keys, 2.0F, fall->color, nullptr, nullptr, 0.0F, 1.0F, proxies, &hairPart,
 					true
 				);
+			}
+			if (!hangParts.empty()) {
+				addHangingEntries(spans);
+			}
+			if (fallPart.has_value()) {
 				orderHairFall(
 					order,
 					*fallPart,
 					kNeckPart,
-					hangParts,
+					hangNear.has_value() ? std::span<const size_t>(&*hangNear, 1) : std::span<const size_t>(),
 					packParts,
 					glm::dot(pose.front, ray) < -kEdgeOn * (1.0F - projection.steepCheats)
 				);
@@ -1303,10 +1863,10 @@ namespace assets {
 						parts[hidden].hidden = true;
 					}
 				}
-				// A hang whose limbs are all under the cloth is under it too.
-				for (Part& part : parts) {
-					if (!part.covers.empty() && std::ranges::all_of(part.covers, [&](size_t under) { return parts[under].hidden; })) {
-						part.hidden = true;
+				// Hanging cloth whose limbs are all under the cover is under it too.
+				if (std::ranges::all_of(hangLegs, [&](size_t under) { return parts[under].hidden; })) {
+					for (const size_t hang : hangParts) {
+						parts[hang].hidden = true;
 					}
 				}
 			}
@@ -1355,7 +1915,7 @@ namespace assets {
 				}
 			}
 
-			// The parts under a hang are not sorted: the rest are, under their own numbers.
+			// Hanging cloth and what is under it are not sorted: the rest are, under their own numbers.
 			constexpr size_t	   kUnsorted = std::numeric_limits<size_t>::max();
 			std::vector<size_t>	   sortedAs(order.size(), kUnsorted);
 			std::vector<size_t>	   entries;
@@ -1378,9 +1938,82 @@ namespace assets {
 				entry.after = std::move(after);
 			}
 			const PartOrder sorted = orderParts(sorting, projection);
-			loops = sorted.loops;
+			loops += sorted.loops;
 			for (const size_t entry : sorted.order) {
 				drawOrder.push_back(entries[entry]);
+			}
+		}
+
+		/// The two places hanging cloth has in the order, for all of it together: its far side with the legs in it, and
+		/// its near side.
+		void Builder::addHangingEntries(std::span<const FigurePartSpan> spans) {
+			std::vector<OrderPart> legs;
+			std::vector<size_t>	   legParts;
+			OrderPart			   hanging{.group = order[kTorsoPart].group, .trunk = true};
+			for (const size_t hang : hangParts) {
+				hanging.proxies.insert(hanging.proxies.end(), order[hang].proxies.begin(), order[hang].proxies.end());
+			}
+			for (size_t part = 0; part < spans.size(); ++part) {
+				if (parts[part].covered) {
+					legParts.push_back(part);
+					legs.push_back({.proxies = order[part].proxies, .group = order[part].group});
+				}
+			}
+			if (std::ranges::none_of(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr; })) {
+				// A measured hang goes all the way round and has no far side to see: its legs go just before it.
+				hangLegs = std::move(legParts);
+				hangNear = order.size();
+				order.push_back(std::move(hanging));
+				return;
+			}
+			hangFar = order.size();
+			hangNear = order.size() + 1;
+			// What comes out below the cloth is past the plane its hem is in, so it is in front of the cloth or behind it as
+			// the viewer is on that side of the plane or this one. Cloth over a seated lap falls from the knees, and its hem
+			// is over the feet.
+			const FigureHang& longest = *std::ranges::max_element(garments.hangs, {}, &FigureHang::hem);
+			const bool		  hemFirst = !longest.fallsTo.has_value() && glm::dot(longest.end - longest.start, ray) > 0.0F;
+			for (size_t part = 0; part < spans.size(); ++part) {
+				if (parts[part].covered || spans[part].limb != longest.limb) {
+					continue;
+				}
+				order[part].after.push_back(*hangFar);
+				if (hemFirst) {
+					order[part].after.push_back(*hangNear);
+				} else {
+					hanging.after.push_back(part);
+				}
+			}
+			const PartOrder sorted = orderParts(legs, projection);
+			loops += sorted.loops;
+			for (const size_t leg : sorted.order) {
+				hangLegs.push_back(legParts[leg]);
+			}
+			order.push_back({.proxies = hanging.proxies, .group = hanging.group, .trunk = true});
+			hanging.after.push_back(*hangFar);
+			order.push_back(std::move(hanging));
+			order[kTorsoPart].after.push_back(*hangNear);
+		}
+
+		/// Cloth with no gap in it and its mouth turned from the viewer hides its own inside, that of any no longer under
+		/// it, and the thighs.
+		void Builder::leaveOutInside() {
+			for (size_t outer = 0; outer < hangParts.size(); ++outer) {
+				const FigureHang* hang = parts[hangParts[outer]].hang;
+				if (hang == nullptr || glm::dot(hang->end - hang->start, ray) >= 0.0F ||
+					!hang->cloth->slot->cuts[level]->closed) {
+					continue;
+				}
+				for (size_t inner = 0; inner <= outer; ++inner) {
+					Part& under = parts[hangParts[inner]];
+					under.insideSeen = under.insideSeen && under.hang != nullptr && under.hang->hem > hang->hem;
+				}
+				// Down to the middle of the shin it has both knees well inside it.
+				for (const size_t leg : hangLegs) {
+					if (leg == args.figure.skeleton.limbPart(hang->limb, kLeftSide, 0) || leg == args.figure.skeleton.limbPart(hang->limb, kRightSide, 0)) {
+						parts[leg].hidden = parts[leg].hidden || hang->marks.back() >= kLegsMidShin;
+					}
+				}
 			}
 		}
 
@@ -1391,8 +2024,16 @@ namespace assets {
 				.midStations = tessellation.midStations[level],
 			};
 			rimWidth = lineWidth(view.outlineHalfWidthMeters());
+			leaveOutInside();
 			for (Part& part : parts) {
-				part.dressed != nullptr ? cutPart(part, *part.dressed) : cutWhole(part, *part.whole, part.from, part.to);
+				if (part.dressed != nullptr) {
+					cutPart(part, *part.dressed);
+					wrapSlots(part);
+				} else if (part.hang != nullptr) {
+					wrapHang(part);
+				} else {
+					cutWhole(part, *part.whole, part.from, part.to);
+				}
 			}
 			const auto drawn = [&](const std::vector<OrderProxy>& proxies, const auto& draw) {
 				const size_t firstIndex = work.indices.size();
@@ -1406,6 +2047,13 @@ namespace assets {
 					.hullCount = hulls.size() - firstHull,
 				});
 			};
+			const auto drawLegs = [&] {
+				for (const size_t leg : hangLegs) {
+					if (!parts[leg].hidden) {
+						drawn(order[leg].proxies, [&] { drawPart(leg); });
+					}
+				}
+			};
 			for (const size_t index : drawOrder) {
 				if (index == carriedIndex) {
 					carry = FigureCarry{
@@ -1417,12 +2065,38 @@ namespace assets {
 					drawn(order[index].proxies, [&] { drawHead(); });
 				} else if (index == coverIndex) {
 					drawn(order[index].proxies, [&] { drawCover(); });
-				} else if (!parts[index].hidden) {
-					for (const size_t under : parts[index].covers) {
-						if (!parts[under].hidden) {
-							drawn(order[under].proxies, [&] { drawPart(under); });
+				} else if (index == hangFar) {
+					// From inside, the outermost is the furthest.
+					bool outlined = false;
+					for (const size_t hang : hangParts | std::views::reverse) {
+						if (parts[hang].hidden) {
+							continue;
 						}
+						drawn(order[hang].proxies, [&] {
+							if (!std::exchange(outlined, true)) {
+								outlineFarSides();
+							}
+							drawFarSide(parts[hang]);
+						});
 					}
+					drawLegs();
+				} else if (index == hangNear) {
+					if (!hangFar.has_value()) {
+						drawLegs();
+					}
+					bool outlined = false;
+					for (const size_t hang : hangParts) {
+						if (parts[hang].hidden) {
+							continue;
+						}
+						drawn(order[hang].proxies, [&] {
+							if (!std::exchange(outlined, true)) {
+								paintHangOutlines(nullptr);
+							}
+							drawPart(hang);
+						});
+					}
+				} else if (!parts[index].hidden) {
 					drawn(order[index].proxies, [&] { drawPart(index); });
 				}
 			}
@@ -1468,6 +2142,11 @@ namespace assets {
 			result.hullSlices = std::move(cut.hullSlices);
 		}
 		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+			if (args.level > 0) {
+				FigureMeshArgs coarser = args;
+				--coarser.level;
+				return buildFigureMesh(coarser);
+			}
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
 		}
@@ -1488,6 +2167,7 @@ namespace assets {
 			result.maxX = std::max(result.maxX, vertex.x);
 		}
 		result.orderLoops = builder.loops;
+		result.level = args.level;
 		result.paintsPastOutline = builder.paintsPastOutline;
 		if (args.outlineHulls) {
 			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);

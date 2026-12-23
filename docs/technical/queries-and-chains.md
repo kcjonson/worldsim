@@ -953,7 +953,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from item="Berry"/>` | remembered things of one asset definition |
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
-| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
+| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
@@ -1030,7 +1030,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `gave_up_on` | item | 0 or 1 | for a creature candidate, 1 when the asker's episode in bursts gave up on it since its latest burst landed (a walk after it that did not close, or a spell it did not see begin); 0 otherwise |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
-| `owned_by_self` | item | 0 or 1 | the creature owns it |
+| `owned_by_self` | item | 0 or 1 | the creature owns it; weighed by how much farther its own is worth walking for |
 | `owner_present` | item | 0 or 1 | the owner was seen beside it within the recent-sighting window |
 | `built_by_self` | item | 0 or 1 | the creature built it |
 | `flammable` | definition | 0 or 1 | the thing burns |
@@ -1865,9 +1865,9 @@ A take asks for its amount and takes what is there up to it; the claims that fol
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
-remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
-to the carrier (the hands it left, then the pack, and the ground where it stands when neither has room, so a put never
-loses goods), and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
+remaining need and the rest stays carried with no claim. A put takes from the carrier only what its target has room
+for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full storage
+container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
@@ -1953,7 +1953,11 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- Holding is owning, so a tool on another colonist is no candidate, whatever he is doing. One the colonist himself only
+- He goes for a shared tool only. One on the ground or in storage that has an owner
+  ([Owner and material](./physical-stack-inventory.md#owner-and-material)) is no candidate, his own included, which he
+  can't go back for yet (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+- A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
+  the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
   cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
   set down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)).
@@ -2183,7 +2187,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
 
 Goods he already has when the player forbids him to carry them (one-hand goods in the pack too) are set down at his next
 decision, once every row they could be carried in under is off (`setDownForbiddenGoods`). What a delivery under way claims
-goes on, and his own food and tools stay on him. With some row still on he keeps them for it, and they count toward no root
+goes on, and his food, his tools, and anything he owns stay on him. With some row still on he keeps them for it, and they count toward no root
 he may not bring them to, or a spare stick in his pack would meet the bench's need for good and leave him idle.
 
 ### The craft and its carry-ins
@@ -2672,8 +2676,10 @@ whatever code they drive.
 40. A storage container of food is a source item by item, and stops being one when it is packaged or has no
     appearance (`AStorageContainerWithTwoFoodsHandsOutTheLowerItemId`, `AStorageContainerPackagedOnTheWaySendsHimToOtherFood`,
     `AStorageContainerWithNoAppearanceIsNoFoodSource`).
-41. The task panel shows work for a goal only while a colonist is offered some
-    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`).
+41. The task panel shows work for a goal while a colonist is offered some
+    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`), and for a storage container short of a minimum, what each
+    item nobody is offered waits on (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`,
+    `AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait`, `AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods`).
 
 ---
 
@@ -3798,6 +3804,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-19: The site clear runs on marks (WOR-1476): `clear_site`, its `clear` action, `<take clears>`, `<from goal="blockers"/>`, and the clear goal are gone; a foundation marks what stands on its footprint, the marked entries cut it under the build's row, and a cut for a region's mark removes its source and drops what can't be carried off the footprint. Marked work whose own goal goes stops when withdrawn.
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
+- 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
 
 Choices made in writing this document, not put to the owner:
 
