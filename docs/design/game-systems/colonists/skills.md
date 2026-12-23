@@ -217,6 +217,6 @@ Colonists start with skills based on backstory:
 ## Related Documents
 
 - [Priority Config](./priority-config.md) — Skill bonus formula
-- [Work Types Config](./work-types-config.md) — Skill requirements per work type
+- [Work Types Config](./work-types-config.md) — Work entries and the skill each names
 - [Task Registry](./task-registry.md) — How skills affect task filtering
 - [Technology Discovery](./technology-discovery.md) — How skills unlock recipes

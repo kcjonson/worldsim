@@ -74,11 +74,11 @@ Crafting
     (each: its crafts)
 Construction
   Build
-    Clear site, Foundations, Walls, Furniture install
+    Clear site, Raise structures, Furniture install
   Deconstruct
   Repair
 Gathering
-  Fell trees, Mine, Clear areas
+  Fell trees, Mine, Gather plants, Clear areas
 Research
   Study at bench
 Hauling
@@ -212,7 +212,7 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 - [Schedules](./schedules.md): blocks of hours that raise or lower these priorities
 - [Preferences](./preferences.md): the colonist's own likes and dislikes, of work and everything else
 - [Priority Config](./priority-config.md): the score terms priorities and preferences add
-- [Work Types Config](./work-types-config.md): work entries and categories as XML
+- [Work Types Config](./work-types-config.md): the work entries and the table's rows as XML
 - [Colonist task arbitration](../../../technical/colonist-task-arbitration.md): the rungs priorities sit inside
 - [Queries and chains](../../../technical/queries-and-chains.md): work entries, root goals
 - [Skills](./skills.md): the skill a cell shows

@@ -370,7 +370,7 @@ Configs must load in dependency order. Each stage validates references to previo
 │ 3. ConfigValidator: the cross-references                        │
 └─────────────────────────────────────────────────────────────────┘
 
-The work categories and work entries (`work/`) load with the rest of the behavior
+The work table's rows and the work entries (`work/`) load with the rest of the behavior
 entries, not here.
 ```
 
@@ -410,5 +410,5 @@ Base: assets/config/actions/*.xml, assets/config/work/*.xml
 Mods: mods/my-mod/config/actions/*.xml, mods/my-mod/config/work/*.xml (alphabetical order)
 ```
 
-A mod adds entries, work categories among them, and never replaces one: an entry with a shipped entry's full id is
+A mod adds entries, rows of the work table among them, and never replaces one: an entry with a shipped entry's full id is
 the duplicate-id error ([Config Loading](./config-loading.md#mod-paths-future)).
