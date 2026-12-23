@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The names a ship can have. Each new game picks one at random for the ship it starts with.
+
+  <ship id>       which ship: colony_ship, mining_ship, pleasurecraft
+    <name>        one name, without "the": the game's text writes it as "the Long Meadow",
+                  so every name has to read well after "the"
+
+  See /docs/design/features/game-start/scenarios.md, Ship names.
+-->
+<shipNames>
+  <ship id="colony_ship">
+    <name>Long Meadow</name>
+    <name>Far Orchard</name>
+    <name>First Furrow</name>
+    <name>Good Neighbor</name>
+    <name>Open Gate</name>
+    <name>Patient Harvest</name>
+    <name>Plenty of Room</name>
+    <name>Wide Porch</name>
+  </ship>
+
+  <ship id="mining_ship">
+    <name>Calculated Risk</name>
+    <name>Acceptable Loss</name>
+    <name>Double Overtime</name>
+    <name>Fourteenth Shift</name>
+    <name>Hazard Pay</name>
+    <name>Honest Living</name>
+    <name>Rich Seam</name>
+    <name>Sunk Cost</name>
+  </ship>
+
+  <ship id="pleasurecraft">
+    <name>Second Honeymoon</name>
+    <name>Complimentary Upgrade</name>
+    <name>Do Not Disturb</name>
+    <name>Late Checkout</name>
+    <name>Open Bar</name>
+    <name>Out of Office</name>
+    <name>Tax Deduction</name>
+    <name>Third Martini</name>
+  </ship>
+</shipNames>

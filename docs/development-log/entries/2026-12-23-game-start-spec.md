@@ -2,12 +2,13 @@
 
 ## Summary
 
-The start of the game is now designed as one story, from New Game to the first night indoors. It covers three ships and a custom option, a full crew editor, three scenes drawn live, a landing whose information depends on the ship and crew, the crash site, a reusable story panel, and a tutorial. Design only; nothing is built.
+The start of the game is now designed as one story, from New Game to the first night indoors. It covers three ships and a custom option, a full crew editor, three scenes drawn live, a landing whose information depends on the ship and crew, the crash site, a reusable story panel, and a tutorial. Design only, apart from the list of ship names; nothing reads it yet.
 
 ## Details
 
 - `docs/design/features/game-start/` replaces `game-start-experience.md`: an overview and a doc for each part. Each doc ends with an addendum of what was decided and what was turned down.
 - `docs/design/backstory.md` settles the forbidden sector as the setting for all three ships. The settings considered before it moved to an addendum in `game-overview.md`.
+- `assets/config/scenarios/ship-names.xml` holds eight names for each of the three ships. A new game picks one at random, and the opening texts take it as `{ship}`.
 - `scenario-select.md` and `party-selection.md` are rewritten for the new screens. Their old mocks are gone, and new ones are still to be drawn.
 - `landing-site.md` and `world-generation.md` follow the new order: landing first on the default planet, generating another one optional.
 - Smaller updates where a system is touched: farming, mood, needs, skills, attributes, memory, and the in-game screen's lesson panel.

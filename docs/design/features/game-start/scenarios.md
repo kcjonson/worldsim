@@ -29,6 +29,16 @@ The goods are ordinary items lying where they fell. Nothing marks them as coming
 
 A scenario is a data definition: these values, its ship, its launch site and card art, its opening [story moment](./story-moments.md), and its backstories. A mod adds one with a file, and it appears on the screen beside the others.
 
+## Ship names
+
+Each of the three ships has a list of names, in `assets/config/scenarios/ship-names.xml`, and every new game picks one at random. A mod adds names to the lists, or a list for its own ship.
+
+- The name is picked when the scenario screen opens, one for each ship, and holds for that game. Going back and forward between screens doesn't change it.
+- Custom uses the name of whichever ship is chosen.
+- Everything that names the ship uses that name: the hull on the pad, the opening [story moment](./story-moments.md#the-opening), and anything the colony says about it later.
+- Names suit the ship. Colony ships are hopeful and homely, mining ships are named by people who know the odds, and pleasurecraft are named by people on holiday.
+- Text always writes "the" before the name, so a name has to read well after it.
+
 ## Easing options
 
 Four switches change how hard the game is without leaving a story scenario. They're on the scenario screen, all start off, and any of them can be combined with any scenario. They're set once: they can't be changed after the colony lands.
@@ -104,3 +114,4 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 - Basic needs is a mood floor only; every need stays. Removing the comfort needs was offered and turned down.
 - Easing options are fixed at the start. Changing them during play was offered and turned down.
 - Crew sizes 5, 3, and 1, with 1 to 8 in Custom.
+- Ship names: "make sure these ship names are in a config file somewhere, generate a few for each scenario then randomly pick one."

@@ -16,11 +16,11 @@ That's all the crew knows, and all the player is told. Why the sector does this,
 
 | Ship | Why it was there |
 |---|---|
-| Colony ship, the *Long Meadow* | A bad chart. The sector's edge was drawn in the wrong place, and the route clipped it |
-| Mining expedition, the *Calculated Risk* | On purpose. Nobody else mines there, so the ore is still in the ground. They left Outpost 28-B eighteen years ago, and another ship would take as long |
-| Private pleasurecraft, the *Second Honeymoon* | It drifted. The guests were asleep between stops, and so was the pilot |
+| Colony ship | A bad chart. The sector's edge was drawn in the wrong place, and the route clipped it |
+| Mining expedition | On purpose. Nobody else mines there, so the ore is still in the ground. They left Outpost 28-B eighteen years ago, and another ship would take as long |
+| Private pleasurecraft | It drifted. The guests were asleep between stops, and so was the pilot |
 
-It's the same sector and the same mystery whichever ship the player takes.
+It's the same sector and the same mystery whichever ship the player takes. The ship's name is different from game to game ([Ship names](./features/game-start/scenarios.md#ship-names)).
 
 ## What it means for the game
 

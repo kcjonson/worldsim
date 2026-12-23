@@ -46,23 +46,23 @@ A story moment is data: an id, what triggers it (the same [conditions](../../gam
 
 ## The opening
 
-One per scenario. Its button is **Get up**.
+One per scenario. Its button is **Get up**. `{ship}` is the [name picked for the ship](./scenarios.md#ship-names).
 
-**Colony ship: The Long Meadow**
+**Colony ship: The {ship}**
 
-> Four hundred people went to sleep on the *Long Meadow*, bound for somewhere with a school already built. The chart said this route was fine. Then every light on the ship went out at once.
+> Four hundred people went to sleep on the *{ship}*, bound for somewhere with a school already built. The chart said this route was fine. Then every light on the ship went out at once.
 >
 > Five pods opened. You're down, you're in one piece, and some of the cargo even came with you.
 
-**Mining expedition: The Calculated Risk**
+**Mining expedition: The {ship}**
 
 > Eighteen years out from Outpost 28-B, in a sector the charts mark *do not enter*, because that's where the good ore would be. The computers died first, then the engines.
 >
 > Three of you got out of the pods. The next ship is eighteen years behind you, if anyone sends one.
 
-**Private pleasurecraft: The Second Honeymoon**
+**Private pleasurecraft: The {ship}**
 
-> The *Second Honeymoon* drifted off course somewhere after dessert. Nobody noticed, because everybody was asleep.
+> The *{ship}* drifted off course somewhere after dessert. Nobody noticed, because everybody was asleep.
 >
 > You woke up. The ship did not survive the landing, and neither did the bar. There's some luggage in the trees. Most of it is yours.
 
