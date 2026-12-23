@@ -13,7 +13,7 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 ## Some control: one person
 
 6. **Limits a slot.** "Bo only wears dress shirts."
-7. **Rules one thing out.** "Anything but the straw hat."
+7. **Rules one thing out.** "Anything but the straw hat", or no hat at all.
 8. **Undoes it.** Back to Auto.
 
 ## Some control: one garment

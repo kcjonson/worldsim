@@ -55,6 +55,7 @@ A garment in several slots says which comes first, and is drawn there. A coat hi
 Types of clothing are a nested tree of checkboxes, from broad to narrow:
 
 ```
+Nothing
 All outerwear
   Coats
     Bulletproof Coat
@@ -63,6 +64,18 @@ All outerwear
 
 The ticked types are an "or": wearing any one of them is what the slot asks for, on a colonist and in an outfit alike.
 
+**Nothing** is one of the choices, at the top of every slot's list:
+
+| Ticked | Means |
+|---|---|
+| Heavy Coat | they wear the heavy coat, however hot it gets |
+| Heavy Coat and Nothing | the heavy coat or bare: they take it off when they're too hot, and don't go looking for one until something like the cold gives them a reason |
+| every hat but the Straw Hat, and Nothing | any hat but that one, or no hat |
+| only Nothing | the slot stays bare |
+| no box at all | no say: the slot is on Auto, or the outfit leaves it alone |
+
+A slot taken off Auto starts with everything ticked, Nothing included. In Underwear, Tops, Bottoms, and Footwear, Nothing starts unticked, since those don't just come off.
+
 Ticking a branch ticks everything under it, and the player can open it and untick some. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions: each garment names the branches it's under, nobody keeps a list of them, and a mod's coat turns up under Coats by itself. A garment that fills two slots is in both trees. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
 
 ## Open
@@ -70,6 +83,8 @@ Ticking a branch ticks everything under it, and the player can open it and untic
 - Where a cape goes. The [proof](./garment-proofs.md) hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 
 ## Decisions
+
+Kevin, 2026-12-23: "in the list we need to have a 'nothing' option. so it would be heavy coat or nothing. and they would take it off. but if it was just heavy coat, they would not".
 
 Kevin, 2026-12-23, on the checkboxes: "what those controls are is an 'or' for that slot".
 
