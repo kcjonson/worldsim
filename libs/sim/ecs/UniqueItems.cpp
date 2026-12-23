@@ -40,6 +40,9 @@ namespace ecs {
 					show(ItemPlace::Belt, *slot);
 				}
 			}
+			for (const ItemStack& garment : inventory.worn) {
+				show(ItemPlace::Worn, garment);
+			}
 			for (const ItemStack& stack : inventory.items) {
 				show(ItemPlace::Pack, stack);
 			}
@@ -113,6 +116,8 @@ namespace ecs {
 				return "both hands";
 			case ItemPlace::Belt:
 				return "belt";
+			case ItemPlace::Worn:
+				return "worn";
 			case ItemPlace::Pack:
 				return "pack";
 			case ItemPlace::Pile:

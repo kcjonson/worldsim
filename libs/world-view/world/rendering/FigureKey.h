@@ -12,7 +12,7 @@
 #include <assets/figure/FigureMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/Worn.h>
 
 #include <glm/vec2.hpp>
 

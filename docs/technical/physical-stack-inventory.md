@@ -115,20 +115,19 @@ An item in a hand, belt, pack, or container is a name and a count (`ItemStack` i
 
 An item whose definition says `<stackSize>1</stackSize>` is a **unique item**. It never shares a stack, so there's nothing to gain by counting it, and no new flag is needed. A definition with no `<item>` block isn't one (furniture is already an entity).
 
-Shipped definitions that qualify today are AxePrimitive and Carcass. Every garment will say 1 when it gets its `<item>` block. A Carcass gains nothing yet, but one rule with no exceptions is simpler than a list of categories, and freshness can use it later.
+Shipped definitions that qualify today are AxePrimitive, Carcass, and every garment. A Carcass gains nothing yet, but one rule with no exceptions is simpler than a list of categories, and freshness can use it later.
 
-The validator refuses a tool or a garment whose `stackSize` is over 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals.
+The validator refuses a garment with no `<item>` or outside the Clothing category, a tool or a garment whose `stackSize` is over 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals.
 
 ### What it is
 
-Each unique item is an entity that only holds data. It has a `UniqueItem` component (`defName`, `material`, later wear and quality) and, when somebody owns it, an `Owner`. It never has a `Location` or an `Appearance`, so drawing, sight, selection, and collision never meet it.
+Each unique item is an entity that only holds data. It has a `UniqueItem` component (`defName`, `material`, later wear and quality), when somebody owns it an `Owner`, and for a garment made in colours of its own a `GarmentColors`. It never has a `Location` or an `Appearance`, so drawing, sight, selection, and collision never meet it.
 
 What moves is its id. The place that has the item holds the id:
 
-- an `ItemStack` gains `uniqueItem`, which covers hands, belt, pack, storage containers, and a station's store
+- an `ItemStack` gains `uniqueItem`, which covers hands, belt, pack, what is worn, storage containers, and a station's store
 - a pile's `ResourceStack` gains `uniqueItem`; the pile is still spawned and removed as it is now, and is only the place
 - goods on their way (below) hold it, including a drop waiting for the end of the tick
-- `Worn` will hold it too (WOR-1599 "Garments are real things: worn, carried, stored, and lying on the ground")
 
 Reasons:
 
@@ -150,7 +149,7 @@ A move used to be two steps, a count removed here and a count added there, and s
 
 There are three ways to get or get rid of goods that aren't a move:
 
-- `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a behavior's spawn into the hands, and the dev give verb, which asks what fits (`giveRoom`) and makes no more. It creates the entities.
+- `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a new colonist's clothes, a behavior's spawn into the hands, and the dev give verb, which asks what fits (`giveRoom`) and makes no more. It creates the entities.
 - `spend(world, goods)` is the only place they end by being used: craft inputs, food, and what a building site takes, which it keeps as totals. Goods with nowhere to go end there too: no drop callback, or drops still queued as the scene exits. It destroys the entities.
 - A destroy observer ends what a destroyed holder still has, so nothing is left behind.
 
@@ -183,7 +182,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Salvage of a torn-down structure | `apps/world-sim/scenes/game/GameScene.cpp` `structureDeconstructed` | made there, then dropped; counted only |
 | Leaving the game with drops still queued | same file, `onExit` | spent |
 | Crates | `systems/action/HaulActions.cpp` `liftPackaged`, `applyInstall`; `SetDown.cpp`; `PlacementSystem::spawnCrate` | unchanged: a crate is the furniture's own entity, so its owner stays on it |
-| Worn | `components/Worn.h`, `figure/WornRoll.h` | unchanged here: looks only until WOR-1599 |
+| Worn | `Wearing.h` `putOn`, `takeOff`, `dressIn` | what clashes comes off as goods, for the caller to put somewhere |
 | Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | unchanged: counts |
 | Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | unchanged here; owners are added by WOR-1586 "Owners: a thing belongs to one colonist or is shared, and nobody else uses or moves it" |
 | Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
@@ -201,6 +200,16 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 There is no pointer from an item back to its place. That would be a second record to keep in step, and only a screen listing what somebody owns needs the answer. It can look through the holders.
 
+### Worn
+
+What a colonist has on is `Inventory::worn`: one stack a garment, innermost first, no two clashing. It isn't carried, so no count, slot, mass, or free hand includes it. It is a place like the others to `forEachPlacedStack`, the faults, and the destroy observer (`ItemPlace::Worn`).
+
+`Wearing.h` has the only two ways on and off. `putOn` keeps to the places and layers with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
+
+The colours a garment was made in are a component of its own, `GarmentColors`, on the item. It is separate from `UniqueItem` so that it can go when the material decides the colour (WOR-1600 "A garment's material decides its colour"). A garment without one has its definition's colours. A garment never changes its look once it is made, so what draws a colonist compares the ids it has with the ids worn (`wearsOnly`), and reads names and colours only when they differ.
+
+How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs can lay one down. Taking clothes off and making them both wait for that drawing.
+
 ### Asking by count, and asking for one
 
 Counts work as they do now, and each unique item is one. `getQuantity`, `availableQuantity`, `inventoryHoldsToolType` ("any Axe"), demand, and claims don't change. A take by name takes the last matching slot first, as `removeItem` does today, so which of two shared axes goes is always the same.
@@ -214,7 +223,7 @@ Work asks by name, so it must never be handed somebody's own coat. A colonist ha
 - Mass comes from the definition. If material changes it later, `carriedCargoMassKg` reads it from the item.
 - One unique item takes one slot. Two never merge, in a container or on the ground, because the stack cap is already 1.
 - A two-hand unique item shows the same id in both hands and is one item. Tools still don't count toward cargo.
-- Nothing draws a random number, and items are made in tick order, so runs repeat. A colonist's looks are seeded by entity id (`GameScene`), so making garments between two colonists' spawns would change the second one: make them after all the colonists.
+- Nothing draws a random number, and items are made in tick order, so runs repeat. A colonist's looks are seeded by entity id (`GameScene`), so making garments between two colonists' spawns would change the second one: `GameScene::spawnColonists` spawns every arrival before it dresses any.
 - There is no work per colonist per tick. An `ItemStack` grows by 8 bytes, and an item's data is read only when something asks for it.
 
 ### What must always hold

@@ -98,6 +98,7 @@ namespace world_sim {
 		NeedsData	 needsData;
 		SocialData	 socialData;
 		GearData	 gearData;
+		std::vector<ecs::EntityID> wornItems; // the garments gearData's person and lists were read from
 		MemoryData	 memoryData;
 		TasksTabData tasksData;
 

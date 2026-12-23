@@ -111,21 +111,4 @@ namespace ecs {
 		EXPECT_EQ(guard.garments[2].colors[0].toVec4(), assets::parseRgbHexColor("#4E3524")->toVec4()) << "the Boots' own";
 	}
 
-	// The rules are the assets library's (FigureGarments.test.cpp); this is that a colonist's garment keeps its colours,
-	// comes back when it comes off, and survives a def that is gone.
-	TEST_F(WornRollTest, AGarmentPutOnGivesBackWhatItClashedWith) {
-		const cedar::Color	 red{0.8F, 0.1F, 0.1F, 1.0F};
-		Worn				 worn = wornOutfit(*figure->outfit("Coat"), registry);
-		const Worn::Garment	 coat = worn.garments.back();
-		const Worn::Garment	 jacket{.defName = "PaddedJacket", .colors = {red, red}};
-		EXPECT_EQ(putOn(worn, jacket, registry), std::vector<Worn::Garment>{coat});
-		EXPECT_EQ(worn.garments.back(), jacket);
-		EXPECT_EQ(worn.garments.size(), 4U);
-
-		EXPECT_TRUE(putOn(worn, {.defName = "Gone", .colors = {}}, registry).empty());
-		EXPECT_TRUE(putOn(worn, {.defName = "Helmet", .colors = {}}, registry).empty());
-		EXPECT_EQ(putOn(worn, coat, registry), std::vector<Worn::Garment>{jacket});
-		EXPECT_EQ(worn.garments.size(), 6U);
-	}
-
 } // namespace ecs

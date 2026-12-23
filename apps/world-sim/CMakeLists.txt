@@ -117,6 +117,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/RoomStateJson.cpp
     scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
+    scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
@@ -196,6 +197,7 @@ if(BUILD_TESTING)
         scenes/game/dev/DevWorldRefusal.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
         scenes/game/dev/EpisodeJson.test.cpp
+        scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp

@@ -11,6 +11,7 @@
 #include "scenes/game/dev/ChunkDrawMemory.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevParams.h"
+#include "scenes/game/world/Arrival.h"
 
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
@@ -24,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -99,7 +101,8 @@ namespace world_sim {
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
 		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
-		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
+		// GameScene::spawnColonists: the ids, in the order asked.
+		std::function<std::vector<ecs::EntityID>(std::span<const Arrival>)> spawnColonists;
 		// PlacementSystem::dropPiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(ecs::Goods goods, world::WorldPoint at)> dropLoose;
 		// The unique items in drops waiting for the end of the tick (PendingSpawns).
@@ -162,6 +165,7 @@ namespace world_sim {
 		DevRefusal devAttribute(const DevCall& cmd);
 		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it.
 		DevRefusal devWear(const DevCall& cmd);
+		DevRefusal devStow(const DevCall& cmd);
 		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.
 		DevRefusal devMood(const DevCall& cmd);
 		/// posture?colonist=&posture=: holds one colonist in one of the human's postures whatever his mood, until

@@ -6,7 +6,7 @@
 // kept children.
 
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/Worn.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/ProgressBar.h>

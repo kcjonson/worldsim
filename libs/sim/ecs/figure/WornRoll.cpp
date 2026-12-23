@@ -19,13 +19,6 @@ namespace ecs {
 
 	} // namespace
 
-	std::vector<Worn::Garment> putOn(Worn& worn, Worn::Garment garment, const assets::AssetRegistry& registry) {
-		return assets::putOn(worn.garments, std::move(garment), [&](const Worn::Garment& other) -> const assets::GarmentDef* {
-			const assets::AssetDefinition* def = registry.getDefinition(other.defName);
-			return def != nullptr ? def->garment.get() : nullptr;
-		});
-	}
-
 	Worn wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry) {
 		Worn worn;
 		for (const assets::OutfitWearDef& wear : outfit.wears) {
@@ -43,7 +36,9 @@ namespace ecs {
 				}
 			}
 			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
-			static_cast<void>(putOn(worn, std::move(garment), registry));
+			static_cast<void>(assets::putOn(worn.garments, std::move(garment), [&](const Worn::Garment& other) {
+				return registry.getDefinition(other.defName)->garment.get();
+			}));
 		}
 		return worn;
 	}

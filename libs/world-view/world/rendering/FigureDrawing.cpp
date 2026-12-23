@@ -12,6 +12,7 @@
 #include <assets/ViewConfig.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
@@ -203,29 +204,32 @@ namespace worldview {
 		}
 	}
 
-	const FigureDrawing::Look* FigureDrawing::lookOf(ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn) {
-		// Nearly always who he was last frame, which is told without copying what he wears.
-		const auto same = [](const auto& kept, const auto* now) { return kept.has_value() ? now != nullptr && *kept == *now : now == nullptr; };
-		if (const auto mine = held.find(entity); mine != held.end() && mine->second.look != nullptr) {
-			const Look&	  last = *mine->second.look;
-			const Person& who = *last.who;
-			if (who.figure == def.figure.get() && same(who.body, body) && same(who.worn, worn)) {
-				last.usedFrame = frameIndex;
-				return &last;
+	const FigureDrawing::Look* FigureDrawing::lookOf(const ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, Held& mine) {
+		const auto* body = world.getComponent<ecs::Body>(entity);
+		const auto* inventory = world.getComponent<ecs::Inventory>(entity);
+		// Nearly always who he was last frame in the same garments, which is told without reading how they look.
+		if (mine.look != nullptr) {
+			const Person& who = *mine.look->who;
+			const bool	  sameBody = who.body.has_value() ? body != nullptr && *who.body == *body : body == nullptr;
+			const bool	  sameWorn = who.worn.has_value() ? inventory != nullptr && ecs::wearsOnly(*inventory, mine.worn) : inventory == nullptr;
+			if (who.figure == def.figure.get() && sameBody && sameWorn) {
+				mine.look->usedFrame = frameIndex;
+				return mine.look;
 			}
 		}
+		mine.worn = inventory != nullptr ? ecs::wornItems(*inventory) : std::vector<ecs::EntityID>{};
 		Person person{
 			.figure = def.figure.get(),
 			.body = body != nullptr ? std::optional<ecs::Body>(*body) : std::nullopt,
-			.worn = worn != nullptr ? std::optional<ecs::Worn>(*worn) : std::nullopt,
+			.worn = inventory != nullptr ? std::optional<ecs::Worn>(ecs::wornLooks(world, *inventory)) : std::nullopt,
 		};
 		if (const auto found = looks.find(person); found != looks.end()) {
 			found->second.usedFrame = frameIndex;
 			return &found->second;
 		}
 		// Once a person, when his look is made, so a hair style the data no longer has is logged once.
-		Look look{.drawn = personLook(def, body, worn), .usedFrame = frameIndex};
-		if (body != nullptr || worn != nullptr) {
+		Look look{.drawn = personLook(def, body, person.worn.has_value() ? &*person.worn : nullptr), .usedFrame = frameIndex};
+		if (body != nullptr || person.worn.has_value()) {
 			look.person = ++peopleNumbered;
 		}
 		if (!def.figure->skeleton.limbs.empty()) {
@@ -325,10 +329,11 @@ namespace worldview {
 		ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose, std::vector<assets::EntitySprite>& records
 	) {
 		const auto* location = world.getComponent<ecs::Location>(entity);
-		const Look* look = def.figure != nullptr ? lookOf(entity, def, world.getComponent<ecs::Body>(entity), world.getComponent<ecs::Worn>(entity)) : nullptr;
-		if (look == nullptr || location == nullptr) {
+		if (def.figure == nullptr || location == nullptr) {
 			return 0;
 		}
+		Held&		mine = held[entity];
+		const Look* look = lookOf(world, entity, def, mine);
 		const assets::FigureDef& figure = *look->drawn.figure;
 
 		// The clip: the walk while it moves, else the clip of what it is doing, else standing (section 5.1).
@@ -347,7 +352,6 @@ namespace worldview {
 		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Seated he
 		// has no arms for it: it is drawn on the ground before him (finish). A sleeper has put it down.
 		// What he carries is read only for a figure in view: out of view he walks as with empty arms.
-		Held& mine = held[entity];
 		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
 		mine.inView = mine.ground.x + look->reach >= frame.visibleLow.x && mine.ground.x - look->reach <= frame.visibleHigh.x &&
 					  mine.ground.y + look->reach >= frame.visibleLow.y && mine.ground.y - look->reach <= frame.visibleHigh.y;

@@ -21,13 +21,13 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
-#include <ecs/components/Worn.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <ecs/InventoryMass.h>
+#include <ecs/Wearing.h>
 
 #include <algorithm>
 #include <bit>
@@ -325,19 +325,22 @@ namespace world_sim {
 		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn), .back = std::move(gearData.back)};
 		GearPerson&				 person = gearData.person;
 		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
-		const auto*				 worn = world.getComponent<ecs::Worn>(colonistId);
+		const auto*				 inventory = world.getComponent<ecs::Inventory>(colonistId);
 		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
 		bool					 personChanged = person.defName != defName;
 		if (personChanged) {
 			person.defName = defName;
 		}
 		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
-		if (copyIfChanged(person.worn, worn)) {
+		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsOnly(*inventory, wornItems))) {
 			personChanged = true;
 			gearData.worn.clear();
 			gearData.back.reset();
-			if (worn != nullptr) {
-				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
+			person.worn.reset();
+			if (inventory != nullptr) {
+				wornItems = ecs::wornItems(*inventory);
+				person.worn = ecs::wornLooks(world, *inventory);
+				for (const ecs::Worn::Garment& garment : std::views::reverse(person.worn->garments)) {
 					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
 					const bool					   onBack = def != nullptr && def->garment != nullptr &&
 										std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();
@@ -350,7 +353,6 @@ namespace world_sim {
 			}
 		}
 
-		const auto* inventory = world.getComponent<ecs::Inventory>(colonistId);
 		if (inventory == nullptr) {
 			return personChanged;
 		}

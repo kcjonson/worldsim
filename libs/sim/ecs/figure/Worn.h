@@ -1,9 +1,9 @@
 #pragma once
 
-// Worn Component - what a colonist has on (docs/technical/rendering/skeleton-figures.md, sections 4.8 and 4.13): the
-// garments, innermost first and none clashing, each by its def's name with its colours as this colonist wears them.
-// Rolled at spawn and changed by putOn (figure/WornRoll.h). Plain values a save can hold: the layers and meshes they
-// make are not kept here.
+// How what someone has on looks (docs/technical/rendering/skeleton-figures.md, sections 4.8 and 4.13): the garments,
+// innermost first and none clashing, each by its def's name with its colours. A figure is drawn from it, and a new
+// colonist's clothes are rolled as one and made from it (Wearing.h). The garments themselves are the unique items in
+// Inventory::worn.
 
 #include <cedar/graphics/Color.h>
 

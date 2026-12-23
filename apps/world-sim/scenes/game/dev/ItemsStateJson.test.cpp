@@ -3,6 +3,7 @@
 #include <ecs/ItemCounts.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
+#include <ecs/components/GarmentColors.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/UniqueItem.h>
@@ -33,6 +34,7 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	ecs::Goods coats = ecs::makeGoods(world, "Coat", 3, "Leather");
 	const std::vector<ecs::EntityID> ids(coats.uniqueItems().begin(), coats.uniqueItems().end());
 	ecs::setOwner(world, ids[0], colonist);
+	world.addComponent<ecs::GarmentColors>(ids[0], ecs::GarmentColors{{{0.0F, 0.2F, 1.0F, 1.0F}, {1.0F, 1.0F, 1.0F, 1.0F}}});
 	EXPECT_TRUE(world.getComponent<ecs::Inventory>(colonist)->pickUp(coats.split(1)).empty());
 	EXPECT_TRUE(world.getComponent<ecs::Inventory>(box)->addItem(coats.split(1)).empty());
 
@@ -43,11 +45,13 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	EXPECT_EQ(held.at("id").get<ecs::EntityID>(), ids[0]);
 	EXPECT_EQ(held.at("defName"), "Coat");
 	EXPECT_EQ(held.at("material"), "Leather");
+	EXPECT_EQ(held.at("colors"), (std::vector<std::string>{"#0033FF", "#FFFFFF"}));
 	EXPECT_EQ(held.at("owner").get<ecs::EntityID>(), colonist);
 	EXPECT_EQ(held.at("places").at(0).at("place"), "right hand");
 	EXPECT_EQ(held.at("places").at(0).at("holder").get<ecs::EntityID>(), colonist);
 	const auto& stored = json.at("items").at(1);
 	EXPECT_TRUE(stored.at("owner").is_null());
+	EXPECT_TRUE(stored.at("colors").empty());
 	EXPECT_EQ(stored.at("places").at(0).at("place"), "storage container");
 	EXPECT_EQ(json.at("items").at(2).at("places").at(0).at("place"), "on its way");
 

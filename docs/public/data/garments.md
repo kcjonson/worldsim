@@ -16,6 +16,15 @@ Lengths are metres and colours are `#RRGGBB`. A garment is loaded whole or not a
 
 Children of `<AssetDef>`, beside `defName` and `label`.
 
+### category and item
+
+A garment is an item, one thing each, that a colonist can wear, carry in one hand or a pack, and keep in a container that takes clothing. So it needs these [asset definition](asset-definitions.md) elements as well, or it is a validation error:
+
+- `<category>Clothing</category>`
+- `<item>` with `<stackSize>1</stackSize>` and its `<mass>` in kilograms
+
+Give it `<capabilities><carryable quantity="1"/></capabilities>` too, so that colonists can pick it up. What a colonist wears doesn't count toward what they carry.
+
 ### garment
 
 | Attribute | Type | Unit | Default | Values | Required | Description |

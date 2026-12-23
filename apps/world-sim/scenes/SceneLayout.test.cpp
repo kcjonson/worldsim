@@ -1204,7 +1204,8 @@ namespace world_sim::testing {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
 		ASSERT_TRUE(scene.hud().isStorageConfigVisible());
 		EXPECT_EQ(lintEverywhere(), "");
-		EXPECT_EQ(unexpectedScrollbars({}), "");
+		// A Storage Box holds more items than the dialog has rows for.
+		EXPECT_EQ(unexpectedScrollbars({{.id = "storage_items"}}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
 	}
 
