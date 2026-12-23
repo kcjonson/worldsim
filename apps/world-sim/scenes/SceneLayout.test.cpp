@@ -595,7 +595,7 @@ namespace world_sim::testing {
 
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
-		constexpr float kDialogMaxHeightShare = 0.86F;
+		constexpr float kDialogMaxHeightShare = 0.88F;
 
 	} // namespace
 
@@ -1379,11 +1379,7 @@ namespace world_sim::testing {
 
 	// Newcomers past the size it opened at, which was all its rows and columns needed.
 	TEST_F(SceneLayout, TheWorkTableHoldsItsSizeAndFadesWhereColonistsRunOnPastIt) {
-		HudScene& scene = openHud();
-		(void)app::lintAt(*app, *platform, 1920, 1440); // room for every row
-		scene.hud().showWorkPriorities();
-		frame();
-		frame();
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("work_priorities");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();

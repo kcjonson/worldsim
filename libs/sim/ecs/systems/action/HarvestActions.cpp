@@ -185,14 +185,17 @@ namespace ecs {
 				);
 				return false;
 			}
-			const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName, claimed);
-			const uint32_t takeable =
-				source.leavesMinimum
-					? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
-					: held;
-			Goods goods = source.uniqueItem == kInvalidEntity ? removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable), claimed)
-						  : wanted > 0						  ? takeItem(*sourceInv, source.uniqueItem)
-															  : Goods{};
+			Goods goods;
+			if (source.uniqueItem == kInvalidEntity) {
+				const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName, claimed);
+				const uint32_t takeable =
+					source.leavesMinimum
+						? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
+						: held;
+				goods = removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable), claimed);
+			} else if (wanted > 0 && (!source.leavesMinimum || isBeyondMinimum(*world, harvestRegistry, sourceContainer, source.uniqueItem))) {
+				goods = takeItem(*sourceInv, source.uniqueItem);
+			}
 			const uint32_t removed = goods.quantity();
 			if (removed == 0) {
 				return false;

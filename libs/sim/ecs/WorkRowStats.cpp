@@ -1,5 +1,6 @@
 #include "WorkRowStats.h"
 
+#include "ClaimIndex.h"
 #include "ColonyMembership.h"
 #include "GoalTaskRegistry.h"
 #include "GoalWorkRow.h"
@@ -92,6 +93,7 @@ namespace ecs {
 				  kinds(entryLibrary),
 				  reading{.world = countedWorld, .library = entryLibrary, .definitions = definitions, .recipes = assets::RecipeRegistry::Get()} {
 				count.open.assign(library.workRows.size(), 0U);
+				claims.rebuild(world);
 			}
 
 			OpenWorkCount take() {
@@ -459,9 +461,14 @@ namespace ecs {
 			void gatherStored() {
 				count.reads.storageContainers = static_cast<uint32_t>(world.count<StorageConfiguration>());
 				for (const queries::KnownStorageContainer& known : collectReachableStores(world, definitions)) {
-					if (definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
+					if (!definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
+						continue;
+					}
+					const auto&	   store = *world.getComponent<Inventory>(known.storageContainer);
+					const uint32_t units = sharedQuantity(world, store, definitions.getDefName(known.item), claimedById);
+					if (units > 0) {
 						stored[known.item].push_back(
-							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = known.quantity}
+							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = units}
 						);
 					}
 				}
@@ -477,8 +484,9 @@ namespace ecs {
 				return *looseKnown;
 			}
 
-			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for. A pile gone since
-			/// it was seen is one unit: the colony still believes in it, and somebody will go to look.
+			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for and what somebody
+			/// is on their way for by its id. A pile gone since it was seen is one unit: the colony still believes in it, and
+			/// somebody will go to look.
 			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
 				const auto [found, asked] = loose.try_emplace(item, 0U);
 				if (asked && std::ranges::binary_search(looseItems(), item)) {
@@ -491,11 +499,10 @@ namespace ecs {
 							}
 							++count.reads.piles;
 							const world::WorldPoint at = memory.getWorldEntity(key)->position;
-							const EntityID			pile = actions != nullptr ? actions->loosePiles().find(world, item, at) : kInvalidEntity;
-							if (pile != kInvalidEntity) {
-								found->second += world.getComponent<ResourceStack>(pile)->quantity;
-							} else if (actions == nullptr || actions->loosePiles().mayHoldShared(world, item, at)) {
+							if (actions == nullptr || actions->loosePiles().any(world, item, at) == kInvalidEntity) {
 								++found->second;
+							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
+								found->second += world.getComponent<ResourceStack>(pile)->quantity;
 							}
 						}
 					}
@@ -562,6 +569,8 @@ namespace ecs {
 			WorkKinds					 kinds;
 			GoalWorkReading				 reading;
 			OpenWorkCount				 count;
+			ClaimIndex					 claims;
+			const ItemsClaimed			 claimedById{.index = &claims, .self = {}};
 
 			std::map<std::pair<uint64_t, uint32_t>, std::vector<Load>> carried;
 			std::unordered_map<uint32_t, std::vector<Stored>>		   stored;

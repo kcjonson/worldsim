@@ -6881,6 +6881,42 @@ namespace ecs::test {
 		EXPECT_TRUE(uniqueItemFaults(*world).empty());
 	}
 
+	// Fetched by its id for another storage container, a shared hatchet leaves the minimum as one fetched by name does, as
+	// he sets out and as he lifts it. Ana's own is no part of the minimum.
+	TEST_F(ChainOwnerTest, ATakeByIdForStorageLeavesTheMinimum) {
+		EntityID					container = kInvalidEntity;
+		const std::vector<EntityID> stored = hatchetsStoredAt({5.0F, 0.0F}, {kInvalidEntity, kInvalidEntity, ana}, container);
+		const StorageRoot			high = ruledRoot(bo, {0.0F, 8.0F}, "Hatchet", 0, StoragePriority::High);
+		const auto&					registry = assets::AssetRegistry::Get();
+		const auto					takeable = [&](EntityID colonist, EntityID item, bool keepsMinimum) {
+			 return takeableUnits(*world, actionSystem->loosePiles(), registry, *targetOfItem(*world, registry, colonist, item), keepsMinimum);
+		};
+		const auto goFor = [&](EntityID colonist, EntityID item) {
+			const ChainGoal goal{.goalId = high.goal, .rootGoalId = high.goal, .item = id("Hatchet")};
+			return startChainAt(colonist, "take_target", 0, *targetOfItem(*world, registry, colonist, item), {.goal = goal});
+		};
+		setMinimum(container, 1);
+		EXPECT_EQ(takeable(bo, stored[0], true), 1U);
+		setMinimum(container, 2);
+		EXPECT_EQ(takeable(bo, stored[0], true), 0U);
+		EXPECT_EQ(takeable(bo, stored[0], false), 1U);
+		EXPECT_EQ(takeable(ana, stored[2], true), 1U);
+
+		ASSERT_TRUE(goFor(bo, stored[0]));
+		ASSERT_TRUE(runUntil([&] { return !running(bo, "take_target"); }));
+		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "the minimum was two when he got there";
+		setMinimum(container, 1);
+		ASSERT_TRUE(goFor(bo, stored[0]));
+		ASSERT_TRUE(runUntil([&] { return action(bo).isActive(); }));
+		setMinimum(container, 2);
+		ASSERT_TRUE(runUntil([&] { return !running(bo, "take_target"); }));
+		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "raised as he bent down";
+		ASSERT_TRUE(goFor(ana, stored[2]));
+		ASSERT_TRUE(runUntil([&] { return !running(ana, "take_target"); }));
+		EXPECT_TRUE(holdsItem(inventory(ana), stored[2]));
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
 	// Of two shirts in his pack the shared one goes to a storage container that takes shirts, and his own stays with him.
 	TEST_F(ChainOwnerTest, HisOwnShirtStaysInHisPackWhenStorageTakesClothes) {
 		const EntityID shared = stackInPack(bo, "Shirt");

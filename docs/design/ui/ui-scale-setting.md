@@ -62,7 +62,7 @@ Considered and rejected:
 - Crisp: the scale reaches the renderer, so text and tessellated shapes are drawn at the device size they end up at, not stretched from a smaller one.
 - Bounds and reset: `kInterfaceSizes` holds the factor to 0.6 through 1.2, and the Interface size row in `apps/world-sim/scenes/settings/SettingsScene.cpp` is a segmented control over the seven stops with a Reset button back to 100%. A saved value that isn't a stop is snapped to the nearest one (`nearestInterfaceSize`) at startup, and Settings shows that stop. Settings is reached from the main menu only.
 
-The colonist dossier is 760 ui px wide and as tall as its tallest tab needs, measured when it opens and held until it closes (opening it for another colonist while it's open keeps it), capped at 92% x 86% of the canvas with its tab area scrolling in what's left (`ColonistDetailsDialog.cpp`), so it fits the smallest canvas. The hold is in ui px, so a change of interface size or window while it's open moves only the cap.
+The colonist dossier is 760 ui px wide and as tall as its tallest tab needs, measured when it opens and held until it closes (opening it for another colonist while it's open keeps it), capped at 92% x 88% of the canvas with its tab area scrolling in what's left (`ColonistDetailsDialog.cpp`), so it fits the smallest canvas. The hold is in ui px, so a change of interface size or window while it's open moves only the cap.
 
 ## What the tests cover
 
@@ -76,7 +76,7 @@ The colonist dossier is 760 ui px wide and as tall as its tallest tab needs, mea
 - The crafting, storage and pause dialogs over the HUD.
 - The work table with 20 colonists, over the HUD, where it scrolls both ways on the smallest canvas.
 
-Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area only on canvases too short for its held height under the 86% cap. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1080 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
+Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area only on canvases too short for its held height under the 88% cap. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1080 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
 
 Scenario `docs/testing/scenarios/17-interface-size.md` is the by-hand pass: the setting applies at once, is saved, and the HUD holds at 60 and 120%.
 

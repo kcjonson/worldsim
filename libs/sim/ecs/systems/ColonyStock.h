@@ -29,6 +29,10 @@ namespace ecs {
 	[[nodiscard]] uint32_t
 	unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held);
 
+	/// Whether `item`, held in `storageContainer`, may be taken from it by its id and the minimum still be left: a shared one
+	/// only while there are more than that, one that is somebody's always, as it is no part of the minimum.
+	[[nodiscard]] bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item);
+
 	/// Every storage container a colonist could take goods from now, with each shared item it holds and how many, its minimum
 	/// included: one the colony knows, set up, with room to stand at it.
 	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry);

@@ -11,9 +11,11 @@
 #include "../PlaceKey.h"
 #include "../UniqueItems.h"
 #include "../World.h"
+#include "../components/Inventory.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/UniqueItem.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -35,6 +37,18 @@ namespace ecs {
 		const auto*	   definition = registry.getDefinitionById(item);
 		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
 		return held > minimum ? held - minimum : 0U;
+	}
+
+	bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item) {
+		if (!mayTake(world, kInvalidEntity, item)) {
+			return true;
+		}
+		const auto* thing = world.getComponent<UniqueItem>(item);
+		const auto* store = world.getComponent<Inventory>(storageContainer);
+		return thing != nullptr && store != nullptr &&
+			   unitsAboveMinimum(
+				   world, registry, storageContainer, registry.getDefNameId(thing->defName), sharedQuantity(world, *store, thing->defName)
+			   ) > 0;
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {

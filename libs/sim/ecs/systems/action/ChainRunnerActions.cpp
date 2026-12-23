@@ -298,7 +298,7 @@ namespace ecs {
 			const bool keepsMinimum = leavesMinimum(progress.goal.rootGoalId);
 			const auto sizedFor = [&](uint32_t item) -> uint32_t {
 				if (target.uniqueItem != kInvalidEntity) {
-					return 1;
+					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
 				}
 				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item), claimedItems());
 				if (sizedHere) {

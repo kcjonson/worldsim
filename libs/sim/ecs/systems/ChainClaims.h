@@ -115,7 +115,7 @@ namespace ecs {
 
 	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's shared count, or
 	/// what the storage container holds that is shared, less the minimum its own rules set when the taker keeps it
-	/// (`keepsMinimum`, ecs::leavesMinimum); 1 for a target that names one item, while it is there. What is in `claimed` is
+	/// (`keepsMinimum`, ecs::leavesMinimum); for a target that names one item, 1 while it is there to take. What is in `claimed` is
 	/// no part of it. None when the world has no such source.
 	[[nodiscard]] std::optional<uint32_t> takeableUnits(
 		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum,

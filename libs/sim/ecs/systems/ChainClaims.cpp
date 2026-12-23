@@ -293,7 +293,9 @@ namespace ecs {
 				return std::nullopt;
 			}
 			if (target.uniqueItem != kInvalidEntity) {
-				return holdsItem(*store, target.uniqueItem) ? 1U : 0U;
+				const bool may = holdsItem(*store, target.uniqueItem) &&
+								 (!keepsMinimum || isBeyondMinimum(world, registry, target.entity(), target.uniqueItem));
+				return may ? 1U : 0U;
 			}
 			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item), claimed);
 			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;

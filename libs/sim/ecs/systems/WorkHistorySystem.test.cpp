@@ -527,6 +527,41 @@ namespace ecs::test {
 			EXPECT_EQ(stocked(), std::vector{low}) << "hers in it is no part of the minimum";
 		}
 
+		// A thing somebody is on their way for by its id is theirs, though it is nobody's: none is open for it lying loose or in
+		// a storage container, and the others there are left.
+		TEST_F(WorkHistoryTest, AThingClaimedByItsIdIsNoStock) {
+			using enum assets::ItemCategory;
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			const auto	   goesFor = [&](EntityID who, EntityID item) {
+				puts(who, ChainEntryKind::Need, "human/sleep");
+				ASSERT_TRUE(world.getComponent<Task>(who)->claims.push(Claim::use(item)));
+			};
+			container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::High}});
+			knows(ann, "Axe", {4.0F, 0.0F});
+			const EntityID lying = pile("Axe", {4.0F, 0.0F}, 1);
+			const EntityID loose = world.getComponent<ResourceStack>(lying)->uniqueItem;
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
+			goesFor(ann, loose);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
+			world.destroyEntity(lying);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U) << "gone, and the colony hasn't seen that yet";
+			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, definitions.getDefNameId("Axe"));
+
+			const EntityID low = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::Low}});
+			setPosition(world, low, fromLanding(0.0F, 14.0F));
+			world.addComponent<Appearance>(low, Appearance{"Box"});
+			knows(ann, "Box", {0.0F, 14.0F});
+			Goods					axes = makeGoods(world, "Axe", 2);
+			const std::vector<EntityID> stored(axes.uniqueItems().begin(), axes.uniqueItems().end());
+			ASSERT_TRUE(world.getComponent<Inventory>(low)->addItem(std::move(axes)).empty());
+			goesFor(ann, stored[0]);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U) << "the other one";
+			goesFor(bob, stored[1]);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
+		}
+
 		// Out of work is standing or wandering for want of it: not drafted, not doing anything for a need, not with a need he
 		// can't meet, and not held up.
 		TEST_F(WorkHistoryTest, OnlyAColonistOutOfWorkIsIdle) {
