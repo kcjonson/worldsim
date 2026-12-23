@@ -251,9 +251,6 @@ struct ChainOffer {
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
-	/// The chain the same cut would run were his hauling set the other way; none for work whose entry gives one chain only.
-	/// A cut under way on it goes on when the player changes the setting (chainMatches).
-	assets::EntryHandle<assets::ChainEntry> otherChain;
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that

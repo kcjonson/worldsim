@@ -456,13 +456,6 @@ namespace ecs {
 		return library.queries[go->query->handle.index].drawsOnlyAround();
 	}
 
-	namespace {
-		/// `progress` runs the offer's entry on the chain it runs with his hauling set the other way (ChainOffer::otherChain).
-		bool runsOtherChain(const ChainOffer& offer, const ChainProgress& progress) {
-			return offer.otherChain.valid() && progress.frames[0].chain == offer.otherChain;
-		}
-	} // namespace
-
 	bool chainMatches(const ChainOffer& offer, const Task& task) {
 		const ChainProgress& progress = task.chain;
 		if (!progress.active()) {
@@ -471,9 +464,8 @@ namespace ecs {
 		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
 		// is an episode, by the target its behavior drew.
 		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
-		const bool otherChain = runsOtherChain(offer, progress);
-		const bool sameEntry = progress.entryKind == offer.kind && (progress.frames[0].chain == offer.chain || otherChain) &&
-							   progress.work == offer.work && progress.order == offer.order && progress.lowMood == offer.lowMood &&
+		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
+							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
 							   (!targeted || sameChainTarget(progress.target, offer.target));
 		// A need's chain walking to a remembered thing or storage container is another trip once its query picks another:
 		// the one it walks to no longer survives (regrowing, held, gone), as its query asks it first.
@@ -489,7 +481,7 @@ namespace ecs {
 		// A bush gives over several cuts, so once one has landed another from it is the trip's next leg, not the walk in.
 		const bool furtherCut = offer.gatheringLeg == GatheringLeg::Cut && progress.goodsTaken;
 		// Goods left where they are cut are for whoever wants them, so cutting one plant is one trip whichever goal asks.
-		const bool sameGoal = offer.leavesGoods || otherChain || (progress.goal.goalId == offer.goal.goalId && sameChainTarget(progress.destination, offer.destination));
+		const bool sameGoal = offer.leavesGoods || (progress.goal.goalId == offer.goal.goalId && sameChainTarget(progress.destination, offer.destination));
 		if (sameEntry && !needTargetMoved && !furtherCut && sameGoal && progress.goal.item == offer.goal.item &&
 			sameChainTarget(progress.source, offer.source)) {
 			return true;
@@ -2073,8 +2065,7 @@ namespace ecs {
 			.kind = ChainEntryKind::Work,
 			.work = {static_cast<uint32_t>(workIndex)},
 			.carriesIn = work.sourceCarried,
-			.leavesGoods = leaves,
-			.otherChain = leaves ? work.chain.handle : resolved.leaving
+			.leavesGoods = leaves
 		};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = wanted};
 		offer.ages = work.ages;
@@ -2550,11 +2541,9 @@ namespace ecs {
 		}
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
-		const bool			 otherChain = runsOtherChain(offer, running);
 		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
-								 (running.frames[0].chain == offer.chain || otherChain) && running.work == offer.work &&
-								 (offer.leavesGoods || otherChain || running.goal.goalId == offer.goal.goalId) &&
-								 running.goal.item == offer.goal.item;
+								 running.frames[0].chain == offer.chain && running.work == offer.work &&
+								 (offer.leavesGoods || running.goal.goalId == offer.goal.goalId) && running.goal.item == offer.goal.item;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<PlaceKey> {
 			const PlaceKey* key = placeKeyOf(chosen.identity);
 			return sameEntry && key != nullptr ? std::optional(*key) : std::nullopt;

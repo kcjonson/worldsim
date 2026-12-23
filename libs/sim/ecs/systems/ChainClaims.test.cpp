@@ -7513,7 +7513,7 @@ namespace ecs::test {
 	// armful he would set down before the cut is there for the bench already, so he puts it down and cuts nothing.
 	TEST_F(CutAndLeaveTest, OnlyAnArmfulHeWouldSetDownCountsForTheBenchHeMayNotSupply) {
 		registerTree("StickTree", "Stick", 2);
-		const EntityID chopper = createChopper({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{5.0F, 0.0F}}); // the oak nearer, so it would be cut first
 		set(chopper, "hauling", workPriorityOn());
 		set(chopper, "supply", kWorkForbidden);
 		remember(chopper, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
