@@ -165,9 +165,7 @@ namespace worldview {
 		if (person.worn.has_value()) {
 			for (const ecs::WornLooks::Garment& garment : person.worn->garments) {
 				mix(std::hash<std::string>{}(garment.defName));
-				for (const cedar::Color& color : garment.colors) {
-					mix(std::hash<float>{}(color.r + 2.0F * color.g + 4.0F * color.b));
-				}
+				mix(std::hash<std::string>{}(garment.material));
 			}
 		}
 		return hash;

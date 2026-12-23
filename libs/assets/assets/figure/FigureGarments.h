@@ -19,6 +19,7 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -61,7 +62,8 @@ namespace assets {
 	std::vector<FigureWorn> putOn(std::vector<FigureWorn>& worn, FigureWorn garment);
 
 	/// A hang as one figure wears it at one pose: a loft from just above the root joint to the middle of the limbs it
-	/// covers at its hem, wide enough at its middle and its hem to hold both.
+	/// covers at its hem, wide enough at its middle and its hem to hold both, and any hang under it. It is a measured one
+	/// (`def`) or a drawn one (`cloth`).
 	struct FigureHang {
 		glm::vec3				start{0.0F};
 		glm::vec3				end{0.0F};
@@ -69,10 +71,18 @@ namespace assets {
 		cedar::Color			color;
 		const FigureWorn*		worn = nullptr;
 		const GarmentHangDef*	def = nullptr;
+		const ClothLayer*		cloth = nullptr;	///< of the torso's DressedPart::hanging
+		std::array<float, 3>	marks{};			///< a drawn one's: the template's y at each ring
+		float					hem = 0.0F;			///< how far down it hangs, in lengths of the limb's first bone
 		size_t					limb = 0;			///< the limb it hangs over, both sides
 		bool					coversSecond = false; ///< its hem is past the limb's first bone
+		/// Over a seated lap, the height it falls to from the knees.
+		std::optional<float> fallsTo;
 		std::vector<OrderProxy> proxies;
 	};
+
+	/// The loft a hang is, on the torso's `exponent`. Its keys are the hang's own, which has to outlive it.
+	[[nodiscard]] LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent);
 
 	/// A cap on one side's joint.
 	struct FigureCap {
@@ -94,7 +104,7 @@ namespace assets {
 	};
 
 	struct FigureGarments {
-		std::vector<FigureHang> hangs;
+		std::vector<FigureHang> hangs; ///< innermost first
 		std::vector<FigureCap>	caps;
 		std::vector<FigurePack> packs;
 	};

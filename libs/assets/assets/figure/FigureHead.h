@@ -7,6 +7,7 @@
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/HeadCloth.h"
 
 #include <cedar/graphics/Color.h>
 
@@ -15,6 +16,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace assets {
@@ -100,6 +102,7 @@ namespace assets {
 		int					 coverColumns = 60;
 		int					 coverRows = 3;
 		const HeadHelmet*	 helmet = nullptr; ///< null for a bare head
+		std::span<const HeadClothLayer> cloth; ///< the drawn cloth on it: an ear or a mass of hair under it is left out
 	};
 
 	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);
@@ -117,7 +120,7 @@ namespace assets {
 		const FigureBody& body;
 		const FigurePose& pose;
 		float			  wornOnBack = 0.0F; ///< the stand-off of what the back wears where the fall lies on it
-		bool			  helmeted = false;	 ///< under a helmet it leaves the skull lower and further back
+		bool			  covered = false;	 ///< under a helmet or a hat it leaves the skull lower and further back
 		float			  pixelsPerMeter = 0.0F;
 	};
 

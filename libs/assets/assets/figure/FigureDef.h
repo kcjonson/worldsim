@@ -587,11 +587,12 @@ namespace assets {
 		float		nasalTrimWidth = 0.0F;
 	};
 
+	/// One of a garment's colours. `main` is the first, and is what the garment is made of: it has neither a value nor
+	/// a shade here (wornGarment, FigureLoft.h).
 	struct GarmentColorDef {
-		std::string	 name;
-		cedar::Color value; ///< for one with a `shade`, main's value times it
-		/// Set for a colour that follows main as it is worn: this many times it (followMain).
-		std::optional<float> shade;
+		std::string			 name;
+		cedar::Color		 value; ///< a fixed colour's
+		std::optional<float> shade; ///< set for one that is main this many times as light
 	};
 
 	[[nodiscard]] inline std::optional<size_t> colorIndex(std::span<const GarmentColorDef> colors, std::string_view name) {
@@ -624,6 +625,7 @@ namespace assets {
 	struct ClothShape {
 		ClothColor color;
 		bool	   big = false; ///< outlined; the rest are marks
+		bool	   stroke = false; ///< a line's band, whose pieces can lie over each other
 	};
 
 	/// A convex piece of one shape inside one cell.
@@ -632,6 +634,7 @@ namespace assets {
 		uint32_t			   shape = 0;
 		uint16_t			   row = 0;
 		uint16_t			   column = 0;
+		bool				   atEdge = false; ///< its shape doesn't fill the cell and those over and under it
 	};
 
 	/// A run of a big shape's own drawn edge, to be drawn as a line: none of it along a seam or the grid.
@@ -657,6 +660,7 @@ namespace assets {
 	struct ClothCut {
 		ClothGrid				 grid;
 		std::array<ClothSide, 2> sides; ///< by SlotSide
+		bool					 closed = false; ///< closedRound, down to the slot's drawnTo
 	};
 
 	/// The cells of a cut whose cloth is not drawn, by side and then as ClothSide::full.
@@ -666,6 +670,8 @@ namespace assets {
 	struct SlotDrawing {
 		std::string file; ///< its name, for a message
 		std::string svg;
+		float		drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float		drawnTo = 0.0F;
 	};
 
 	/// One slot a garment is drawn on (<slot>, or a slot's drawings with no row).
@@ -676,7 +682,7 @@ namespace assets {
 		std::optional<GarmentSlot>				 mirrorOf;			///< this side is that one, mirrored
 		bool									 plainBack = false;
 		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot
-		float									 drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float									 drawnFrom = 0.0F; ///< of its two drawings together
 		float									 drawnTo = 0.0F;
 		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
 	};
@@ -698,6 +704,7 @@ namespace assets {
 		std::string					 kind; ///< what an outfit can ask for any of: coat, shirt, gloves
 		std::vector<GarmentPlace>	 places; ///< one at least, each once
 		std::optional<GarmentLayer>	 layer; ///< none for one worn only on the back or the belt
+		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -717,8 +724,8 @@ namespace assets {
 	};
 
 	struct OutfitWearDef {
-		std::string					 garment; ///< a garment def's name
-		std::vector<GarmentColorDef> colors; ///< the colours this wear overrides
+		std::string garment;  ///< a garment def's name
+		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (usualMaterial, FigureLook.h)
 	};
 
 	/// Garments that can be worn together, in any order: their layers and places say what lies over what.
@@ -734,19 +741,16 @@ namespace assets {
 		float		weight = 1.0F;
 	};
 
-	/// The colours one of a garment's colours is drawn from when a figure is dressed at its start.
-	struct WardrobeDyeDef {
-		std::string				  garment;
-		std::string				  color; ///< the colour of the garment that is dyed
-		std::string				  shade; ///< another of its colours, set to the dye times `shadeFactor`; empty for none
-		float					  shadeFactor = 1.0F;
-		std::vector<cedar::Color> values;
+	/// The items a garment may be made of when a figure is dressed at its start.
+	struct WardrobeMaterialsDef {
+		std::string				 garment;
+		std::vector<std::string> values;
 	};
 
 	/// What a figure is dressed from when it is made (<wardrobe>): empty for a figure that always starts in its first outfit.
 	struct WardrobeDef {
-		std::vector<WardrobeStartDef> starts;
-		std::vector<WardrobeDyeDef>	  dyes;
+		std::vector<WardrobeStartDef>	  starts;
+		std::vector<WardrobeMaterialsDef> materials;
 	};
 
 	// ─── The figure ──────────────────────────────────────────────────────────────────────────────────────

@@ -65,7 +65,35 @@ namespace world_sim {
 			}
 			return lifted;
 		}
+
+		/// `garment` goes on, and what comes off goes in the pack, which has room for it.
+		void putOnAndPack(ecs::World& world, ecs::EntityID colonist, ecs::Goods garment) {
+			ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonist);
+			for (ecs::Goods& off : ecs::putOn(world, colonist, std::move(garment))) {
+				const ecs::Goods left = inventory.addItem(std::move(off));
+				assert(left.empty() && "a garment that came off has no slot");
+			}
+		}
+
+		constexpr const char* kNoRoomForOff = "their pack has no room for what comes off";
 	} // namespace
+
+	std::string wearNewGarment(ecs::World& world, ecs::EntityID colonist, const std::string& garment, const std::string& madeOf) {
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* definition = registry.getDefinition(garment);
+		if (definition == nullptr || definition->garment == nullptr) {
+			return "'" + garment + "' is no garment";
+		}
+		if (std::string refusal = giveMadeOfRefusal(*definition, registry.getDefinition(madeOf), madeOf); !refusal.empty()) {
+			return refusal;
+		}
+		const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonist);
+		if (ecs::wouldComeOff(inventory, garment).size() > inventory.freeSlots()) {
+			return kNoRoomForOff;
+		}
+		putOnAndPack(world, colonist, ecs::makeGoods(world, garment, 1, materialGiven(garment, madeOf)));
+		return {};
+	}
 
 	std::string wearGarmentItem(ecs::World& world, ecs::EntityID colonist, ecs::EntityID garment) {
 		Found found;
@@ -75,15 +103,12 @@ namespace world_sim {
 		if (found.place == ecs::ItemPlace::Worn && found.holder == colonist) {
 			return "they have " + numbered(garment) + " on";
 		}
-		ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonist);
-		const std::uint32_t room = inventory.freeSlots() + (found.holder == colonist ? 1U : 0U);
+		const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(colonist);
+		const std::uint32_t	  room = inventory.freeSlots() + (found.holder == colonist ? 1U : 0U);
 		if (ecs::wouldComeOff(inventory, found.definition->defName).size() > room) {
-			return "their pack has no room for what comes off";
+			return kNoRoomForOff;
 		}
-		for (ecs::Goods& off : ecs::putOn(world, colonist, lift(world, garment, found))) {
-			const ecs::Goods left = inventory.addItem(std::move(off));
-			assert(left.empty() && "a garment that came off has no slot");
-		}
+		putOnAndPack(world, colonist, lift(world, garment, found));
 		return {};
 	}
 

@@ -13,9 +13,9 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="breastplate" places="body legs" layer="Armour">
-      <color name="main" value="#9AA4AC"/>
-      <color name="trim" value="#6A737B"/>
+    <garment fits="Human" kind="breastplate" places="body legs" layer="Armour" materialGroup="metal">
+      <color name="main"/>
+      <color name="trim" shade="0.7"/>
       <color name="strap" value="#4A3424"/>
       <piece bone="torso" from="0.46" to="0.97" standOff="0.03">
         <line color="trim" width="0.012" points="0.95,0 0.8,0 0.65,0 0.5,0" lod="48"/>

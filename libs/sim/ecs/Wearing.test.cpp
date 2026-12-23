@@ -9,7 +9,6 @@
 #include "components/UniqueItem.h"
 
 #include <assets/AssetRegistry.h>
-#include <assets/PartsAsset.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -79,11 +78,9 @@ namespace ecs::test {
 		expectNoFaults();
 	}
 
-	// The same shirt, by its id and its colours, on, in the pack, in a storage container, and on somebody else.
-	TEST_F(WearingTest, AGarmentKeepsItsIdAndColoursWhereverItGoes) {
-		const cedar::Color main = *assets::parseRgbHexColor("#224466");
-		const cedar::Color trim = *assets::parseRgbHexColor("#112233");
-		const WornLooks		   looks{{{.defName = "Shirt", .colors = {main, trim}}, {.defName = "Boots", .colors = {main}}}};
+	// The same shirt, by its id and its cloth, on, in the pack, in a storage container, and on somebody else.
+	TEST_F(WearingTest, AGarmentKeepsItsIdAndMaterialWhereverItGoes) {
+		const WornLooks looks{{{.defName = "Shirt", .material = "ReedCloth"}, {.defName = "Boots", .material = "Leather"}}};
 		dressIn(world, ada, looks);
 		EXPECT_EQ(wornLooks(world, of(ada)), looks);
 		const EntityID shirt = wornItems(of(ada)).front();
@@ -91,7 +88,8 @@ namespace ecs::test {
 		const auto	   sameShirt = [&](const std::vector<ItemStack>& stacks) {
 			ASSERT_EQ(stacks.size(), 1U);
 			EXPECT_EQ(stacks[0].uniqueItem, shirt);
-			EXPECT_EQ((WornLooks{{{.defName = stacks[0].defName, .colors = garmentColors(world, stacks[0].uniqueItem)}}}), (WornLooks{{looks.garments[0]}}));
+			EXPECT_EQ(stacks[0].defName, "Shirt");
+			EXPECT_EQ(world.getComponent<UniqueItem>(shirt)->material, "ReedCloth");
 			expectNoFaults();
 		};
 

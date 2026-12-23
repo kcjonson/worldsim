@@ -3,9 +3,10 @@
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
+#include <assets/figure/FigureLook.h>
 #include <ecs/UniqueItems.h>
-#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -47,8 +48,10 @@ namespace world_sim {
 
 	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment) {
 		std::string json = "[";
-		for (const cedar::Color& color : ecs::garmentColors(world, garment)) {
-			json += (json.size() > 1 ? ",\"" : "\"") + assets::formatRgbHexColor(color) + "\"";
+		if (const auto* item = world.getComponent<ecs::UniqueItem>(garment)) {
+			for (const cedar::Color& color : assets::garmentColors(assets::AssetRegistry::Get(), item->defName, item->material)) {
+				json += (json.size() > 1 ? ",\"" : "\"") + assets::formatRgbHexColor(color) + "\"";
+			}
 		}
 		return json + "]";
 	}
@@ -56,8 +59,10 @@ namespace world_sim {
 	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory) {
 		std::string json = "[";
 		for (const ecs::ItemStack& garment : inventory.worn) {
+			const auto*		  item = world.getComponent<ecs::UniqueItem>(garment.uniqueItem);
+			const std::string material = item != nullptr ? jsonEscape(item->material) : std::string{};
 			json += (json.size() > 1 ? ",{" : "{") + ("\"garment\":\"" + jsonEscape(garment.defName)) + "\",\"id\":" + idText(garment.uniqueItem) +
-					",\"colors\":" + garmentColorsJson(world, garment.uniqueItem) + "}";
+					",\"material\":\"" + material + "\",\"colors\":" + garmentColorsJson(world, garment.uniqueItem) + "}";
 		}
 		return json + "]";
 	}

@@ -16,6 +16,7 @@ namespace outfits {
 	struct OutfitNames {
 		std::span<const std::string> garments;	   ///< every garment's defName
 		std::span<const std::string> materials;	   ///< every item's defName
+		std::span<const std::string> colors;	   ///< the name of every item's <color>
 		std::span<const std::string> activityRows; ///< the ids of the work table's rows
 	};
 

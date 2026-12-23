@@ -470,28 +470,23 @@ This is how the shipped garments are made. A garment can also be drawn, on slots
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
 ```xml
-<AssetDef>
-  <defName>LongCoat</defName>
-  <label>Long Coat</label>
-  <assetType>garment</assetType>
-  <garment fits="Human" kind="coat" places="body legs" layer="Over">
-    <color name="main" value="#6A4F3A"/>
-    <color name="trim" value="#2B2119"/>
-    <color name="lining" value="#3C2C20"/>
+<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+  <color name="main"/>
+  <color name="trim" shade="0.41"/>
+  <color name="lining" shade="0.56"/>
 
-    <piece bone="torso" from="0" to="1" standOff="0.028">
-      <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
-      <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
-    </piece>
-    <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
-      <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
-    </hang>
-    <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
-    <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
-    <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
-    <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
-  </garment>
-</AssetDef>
+  <piece bone="torso" from="0" to="1" standOff="0.028">
+    <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
+    <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
+  </piece>
+  <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
+    <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
+  </hang>
+  <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
+  <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
+  <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
+  <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
+</garment>
 ```
 
 A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing.md#what-can-be-worn-together)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.
@@ -604,19 +599,19 @@ A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and ev
 
 ### 4.8 Outfits
 
-An outfit is a list of garments that don't clash, in any order. A `<wear>` may override colours. What is worn is always kept innermost first, by `assets::wornInside`: an inner layer inside an outer one, and on one layer by place, body, legs, feet, hands, neck, face, head, so the garment on the legs lies outside the one on the body (shirts are always tucked) and boots outside trousers. A garment that covers several places goes by the first of them; two on one layer never share a place, so no two tie. What is worn only on the belt or the back is outside every layer, the back last.
+An outfit is a list of garments that don't clash, in any order. A `<wear>` may name what its garment is made of. What is worn is always kept innermost first, by `assets::wornInside`: an inner layer inside an outer one, and on one layer by place, body, legs, feet, hands, neck, face, head, so the garment on the legs lies outside the one on the body (shirts are always tucked) and boots outside trousers. A garment that covers several places goes by the first of them; two on one layer never share a place, so no two tie. What is worn only on the belt or the back is outside every layer, the back last.
 
 ```xml
 <outfit name="Guard">
-  <wear garment="Shirt"><color name="main" value="#7B6A55"/><color name="trim" value="#57493A"/></wear>
-  <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+  <wear garment="Shirt" material="TaupeWool"/>
+  <wear garment="Trousers" material="CharcoalWool"/>
   <wear garment="Boots"/>
   <wear garment="Breastplate"/>
   <wear garment="Helmet"/>
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt `#B9B08F` trim `#857D62`, Trousers `#6F6048`, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest.
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Sand Linen, Trousers in Khaki Twill, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
 
 One outfit at most is written `under="true"` (Underclothes): what a garment shown by itself goes over, on its page in the asset manager and in its picture in the list. In the game nothing reads it.
 
@@ -628,13 +623,14 @@ What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
   <start outfit="Coat" weight="2"/>
   <start outfit="Jacket" weight="2"/>
   <start outfit="Traveller" weight="1"/>
-  <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62"
-       values="#C8623F #5F8291 #B9A04A #7D5A8A #4F7A55 #B9B08F #8C3F3F #3F6A8C"/>
-  <dye garment="Trousers" color="main" values="#465068 #6F6048 #4A443C #59523F"/>
+  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen PlumCotton MossWool SandLinen BrickCotton BlueDenim"/>
+  <materials garment="Trousers" values="NavyTwill KhakiTwill CharcoalWool OliveTwill"/>
+  <materials garment="Boots" values="Leather"/>
+  <!-- and a row for each of the other garments -->
 </wardrobe>
 ```
 
-A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<dye>` gives one colour of one garment a list to draw from, and `shade` names another of its colours that follows as the drawn colour times `shadeFactor`, 0 to 1 (a shirt's trim). A dye leaves alone a colour the outfit's own `<wear>` sets, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit in the garments' own colours. Both the weights and the lists are this stage's, to be judged by the owner.
+A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). Both the weights and the lists are this stage's, to be judged by the owner.
 
 Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
 
@@ -938,14 +934,14 @@ struct Body {
     Beard beard;
 };
 struct WornLooks {   // ecs/figure/WornLooks.h: how what he has on looks, a value and not a component
-    struct Garment { std::string defName; std::vector<cedar::Color> colors; };   // every colour of the garment def, in its order
+    struct Garment { std::string defName; std::string material; };   // the garment def, and the item it is made of
     std::vector<Garment> garments;   // innermost first, no two clashing
 };
 ```
 
 The garments themselves are unique items in his `ecs::Inventory::worn` ([Worn](../physical-stack-inventory.md#worn)); `ecs::wornLooks` reads a `WornLooks` from them.
 
-- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `WornLooks` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one a dye in the order they are written, whether or not the outfit has the dye's garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. `ecs::dressIn` makes the garments of a `WornLooks` and puts them on him, after every arrival is spawned, since each takes an entity id and an id is what the next colonist is rolled from. A `WornLooks` garment is named by its def name and holds its colours as a list, where this section first had a def name id and four fixed colours: the id is a number of this run's registry and a garment has as many colours as its def says.
+- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `WornLooks` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one for each `<materials>` in the order they are written, whether or not the outfit has its garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. `ecs::dressIn` makes the garments of a `WornLooks` and puts them on him, after every arrival is spawned, since each takes an entity id and an id is what the next colonist is rolled from. A `WornLooks` garment is its def name and its material's, and `assets::garmentColors` works its colours out from the two; this section first had a def name id and four fixed colours.
 - **Ranges** come from the figure's `body.xml`, as attribute ranges come from `attributes.xml`.
 - **The seed** today is the entity id, so the third colonist of a landing is always the same person. One who comes later isn't: garments and everything else made since have taken ids too. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
 - **A save** will hold `Body` as plain values, and what he wears as items. Nothing derived (lengths, sections, meshes) is saved.
@@ -1087,7 +1083,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
-**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it.
+**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it. Cloth drawn on the `legs` slot has a place before them too, for its far side ([Garments drawn on slots](./garment-slots.md), section 4).
 
 **Explicit rules.**
 
@@ -1439,7 +1435,7 @@ Scenario `39-colonist-bodies.md`: spawn six colonists; they differ in height, bu
 
 ### Stage 3: garments and outfits
 
-Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::WornLooks` from it after the body in `GameScene::spawnColonist` (the garments are items since 2026-12-23, [Worn](../physical-stack-inventory.md#worn)). `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment and its colours), and the Gear tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The plan as it was written:
+Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::WornLooks` from it after the body in `GameScene::spawnColonist` (the garments are items since 2026-12-23, [Worn](../physical-stack-inventory.md#worn)). `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment, its material, and its colours), and the Gear tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The plan as it was written:
 
 Create the remaining garment defs (Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack), `figure/FigureGarments.cpp/.h/.test.cpp` (hang, cap, pack, shell, cover, decals; any order of the garments on the lean, heavy, and brawny extremes leaves no layer inside another), `ecs/components/Worn.h`. Change `FigureLoft.cpp` (layers beyond one per bone), `Human.xml` (the six outfits), `GameScene.cpp` (a rolled starting outfit and colours), `GearTabView.cpp` (lists what is worn; stage 8 deleted its fixed silhouette). Touches `FigureLoft` and `FigureHead` (the helmet cover), so it does not run beside stage 5.
 

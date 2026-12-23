@@ -46,7 +46,7 @@ namespace {
 		void SetUp() override {
 			ASSERT_NE(human->figure, nullptr);
 			for (const ValidationIssue& issue : human->report.issues) {
-				EXPECT_NE(issue.message.find("isn't drawn on a figure yet"), std::string::npos) << issue.defName << ": " << issue.message;
+				ADD_FAILURE() << issue.defName << ": " << issue.message;
 			}
 		}
 
@@ -155,7 +155,13 @@ TEST_F(GarmentCutTest, ALevelHoldsWhatItsLodsDraw) {
 }
 
 TEST_F(GarmentCutTest, APlainBackIsTheFrontSeenFromBehindInMain) {
-	const ClothCut& cut = *slotOf("OpenCoat", GarmentSlot::Legs).cuts[levelOf(24.0F)];
+	GarmentDef coat = *human->garments.at("OpenCoat");
+	const auto legs = std::ranges::find(coat.slots, GarmentSlot::Legs, &GarmentSlotDef::slot);
+	legs->drawings[1].reset();
+	legs->plainBack = true;
+	std::vector<DrawingIssue>				issues;
+	const std::shared_ptr<const GarmentDef> plain = cutGarment(coat, *human->figure, issues);
+	const ClothCut&							cut = *plain->slots[static_cast<size_t>(legs - coat.slots.begin())].cuts[levelOf(24.0F)];
 	ASSERT_EQ(cut.sides[1].shapes.size(), cut.sides[0].shapes.size());
 	float front = 0.0F;
 	float back = 0.0F;
@@ -283,7 +289,18 @@ TEST_F(GarmentCutTest, ADrawingInTooManyPiecesIsSaidOnceAndLeftOff) {
 	EXPECT_TRUE(cutGarment(garment, *human->figure, issues)->slots.front().cuts.empty());
 	ASSERT_EQ(issues.size(), 1U);
 	EXPECT_EQ(issues.front().file, "body-front.svg");
-	EXPECT_NE(issues.front().message.find("at most 2000"), std::string::npos) << issues.front().message;
+	EXPECT_NE(issues.front().message.find("at most 1400"), std::string::npos) << issues.front().message;
+
+	// A drawn edge takes more of a mesh than a piece does, so far fewer pieces are too many when their edges are ragged.
+	const auto cutTeeth = [&](int teeth) {
+		garment.slots.front().drawings[0] = SlotDrawing{.file = "body-front.svg", .svg = drawingText({"body-front.svg", kBodySize, raggedBands(200.0F, 260.0F, teeth)})};
+		issues.clear();
+		return cutGarment(garment, *human->figure, issues);
+	};
+	EXPECT_FALSE(cutTeeth(20)->slots.front().cuts.empty());
+	EXPECT_TRUE(issues.empty());
+	EXPECT_TRUE(cutTeeth(60)->slots.front().cuts.empty());
+	EXPECT_EQ(issues.size(), 1U);
 }
 
 TEST_F(GarmentCutTest, CuttingAgainGivesTheSameCloth) {

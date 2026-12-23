@@ -25,7 +25,7 @@ namespace outfits {
 				std::ofstream(path) << "<Outfits>" << text << "</Outfits>";
 			}
 			[[nodiscard]] OutfitsLoad load() const {
-				return loadOutfits(folder.path(), {.garments = garments, .materials = materials, .activityRows = rows});
+				return loadOutfits(folder.path(), {.garments = garments, .materials = materials, .colors = colors, .activityRows = rows});
 			}
 			/// The one error of a colony whose only set is `set`.
 			[[nodiscard]] std::string errorOf(const std::string& set) const {
@@ -38,6 +38,7 @@ namespace outfits {
 			test_support::TempFolder folder{"outfit-loader"};
 			std::vector<std::string> garments = {"LongCoat"};
 			std::vector<std::string> materials = {"WoolCloth"};
+			std::vector<std::string> colors = {"Olive"};
 			std::vector<std::string> rows = {"gathering", "fell_trees"};
 			const std::string		 choosing = R"(<choosing farthest="100" toHand="10" ownWorth="50" changeWorth="25"/>)";
 		};
@@ -101,6 +102,7 @@ namespace outfits {
 			EXPECT_EQ(errorOf(wear + "<nothing/><any/></wear></set>"), coat + "must hold either <nothing/> or one <any> or more");
 			EXPECT_EQ(errorOf(wear + R"(<any garment="LongCote"/></wear></set>)"), coat + "<any> garment \"LongCote\" names no garment");
 			EXPECT_EQ(errorOf(wear + R"(<any material="Wol"/></wear></set>)"), coat + "<any> material \"Wol\" names no item");
+			EXPECT_EQ(errorOf(wear + R"(<any color="Olvie"/></wear></set>)"), coat + "<any> color \"Olvie\" names no item's <color>");
 			EXPECT_EQ(
 				errorOf(wear + R"(<any kind="Coat"/></wear></set>)"),
 				coat + "<any> kind is lower-case words, one space between two, got \"Coat\""

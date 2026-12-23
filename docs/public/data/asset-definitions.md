@@ -70,7 +70,7 @@ Lua generator settings for a procedural asset.
 |---|---|---|---|---|---|---|
 | name | string | - | - | - | - | Child element `<name>`: generator name. |
 | scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. A run of it stops with a script error past 500,000,000 Lua instructions, 64 MiB of memory held or 1 GiB allocated in all, 1 MiB in one string, or 5,000,000 vertices. The game's heaviest take about a tenth of the instructions and of the vertices. |
-| params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script. |
+| params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script, but for `color`: an item's script is given the [`<item>`'s `<color>`](#item) as it, and a `<color>` here as well is a load error. |
 
 ### svgPath
 
@@ -146,7 +146,7 @@ Properties of the asset when it is carried or stored.
 |---|---|---|---|---|---|---|
 | stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. 1 makes each unit its own thing: it never shares a stack, and it keeps its own material and owner wherever it goes. A tool or a garment must be 1. A construction material and furniture must not. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
-| color | color | - | none | `#RRGGBB` | no | Child element `<color>`: the colour of what is made from it. A cloth gives one. It is read but not used yet. It does not colour the item's own drawing: draw that to match. Any other text is a load error. |
+| color | color | - | none | `#RRGGBB`, with a `name` | no | Child element `<color name="Straw">#C8BB93</color>`: the colour of what is made from it, and what that colour is called. A [garment's material](garments.md#what-it-is-made-of) needs one. A script that draws the item gets it as its `color` parameter; an SVG file is drawn to match by hand. Any other text, or a `name` that is missing or blank, is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities
@@ -224,7 +224,7 @@ Where and how the asset appears in the world. Ground assets have no placement.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | biome | element list | - | - | - | - | One `<biome>` per biome. |
-| groups | element | - | - | - | no | `<group>` children: names this asset belongs to. An empty group is skipped. |
+| groups | element | - | - | - | no | `<group>` children: names this asset belongs to. An empty group is skipped. A garment's [`materialGroup`](garments.md#what-it-is-made-of) is one of these: what it can be made of is every item in the group with a `<color>` in its `<item>`. Whatever else is in the group shares it for placement alone; an item with no `<color>` there is a warning, and a group no item of which has one is an error on the garment. |
 | relationships | element | - | - | - | no | `<affinity>`, `<avoids>`, and `<requires>` children. |
 | scale | element | - | - | - | no | Attributes min and max. |
 | samplePitch | number | metres | - | 1, 2, 4 | no | Spacing of the placement sample grid. Any other text drops the element. |
@@ -537,6 +537,8 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture, Clothing)` | A storage `<category>` is not one of the five values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <item> <color> must be #RRGGBB, got "%s", in %s` | An item's color is written any other way. Logged as an error and listed in the validation report, naming the file; the item then has no color. |
+| `AssetDef '%s' <item> <color> needs a 'name', what the colour is called, in %s` | The `name` is missing or blank. Logged and listed the same way, and the item has no color. |
+| `AssetDef '%s' its script is given the <item>'s <color>, so <params> has no <color>, in %s` | The color is written twice. Logged and listed the same way. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |

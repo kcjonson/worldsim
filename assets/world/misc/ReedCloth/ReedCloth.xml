@@ -22,7 +22,7 @@
       <stackSize>10</stackSize>
       <mass>0.4</mass>
       <!-- The colour of what is made from it. The bolt's and the Loom's cloth drawings match it. -->
-      <color>#C8BB93</color>
+      <color name="Straw">#C8BB93</color>
     </item>
 
     <!-- Entity capabilities -->

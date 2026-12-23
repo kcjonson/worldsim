@@ -20,21 +20,36 @@ namespace world_sim {
 		return owner != nullptr ? owner->name : std::string{};
 	}
 
-	/// The label of what the unique item `item` is made of; empty for one made of several things, and for no item.
-	inline std::string materialLabel(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID item) {
+	/// The defName of what the unique item `item` is made of; empty for one made of several things, and for no item.
+	inline std::string materialOf(const ecs::World& world, ecs::EntityID item) {
 		const auto* data = world.getComponent<ecs::UniqueItem>(item);
-		return data != nullptr && !data->material.empty() ? registry.labelOf(data->material) : std::string{};
+		return data != nullptr ? data->material : std::string{};
+	}
+
+	/// "Shirt, Reed Cloth": a `defName` made of `material`, or the definition's label alone for no material.
+	inline std::string kindLabel(const assets::AssetRegistry& registry, const std::string& defName, const std::string& material) {
+		return registry.labelOf(defName) + (material.empty() ? "" : ", " + registry.labelOf(material));
+	}
+
+	/// An item's label in its two parts, for a row that cuts a long one short: what it is, and whose.
+	struct ItemName {
+		std::string kind;  ///< kindLabel's
+		std::string owner; ///< "(Ana's)"; empty when it is shared
+
+		bool operator==(const ItemName&) const = default;
+	};
+
+	inline ItemName itemName(const ecs::World& world, const assets::AssetRegistry& registry, const ecs::ItemStack& stack) {
+		const std::string owner = ownerName(world, stack.uniqueItem);
+		return {
+			.kind = kindLabel(registry, stack.defName, materialOf(world, stack.uniqueItem)),
+			.owner = owner.empty() ? std::string{} : "(" + owner + "'s)",
+		};
 	}
 
 	inline std::string itemLabel(const ecs::World& world, const assets::AssetRegistry& registry, const ecs::ItemStack& stack) {
-		std::string label = registry.labelOf(stack.defName);
-		if (const std::string material = materialLabel(world, registry, stack.uniqueItem); !material.empty()) {
-			label += ", " + material;
-		}
-		if (const std::string owner = ownerName(world, stack.uniqueItem); !owner.empty()) {
-			label += " (" + owner + "'s)";
-		}
-		return label;
+		const ItemName name = itemName(world, registry, stack);
+		return name.kind + (name.owner.empty() ? "" : " " + name.owner);
 	}
 
 } // namespace world_sim

@@ -4,6 +4,7 @@
 // and load it from there. None is shipped.
 
 #include "assets/AssetValidator.h"
+#include "assets/PartsAsset.h"
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/GarmentCut.h"
@@ -27,6 +28,7 @@ namespace assets {
 
 	struct TestGarment {
 		std::string				 name;
+		std::string				 main;	  ///< the colour of what it is made of, #RRGGBB
 		std::string				 garment; ///< the <garment> element
 		std::vector<TestDrawing> drawings;
 	};
@@ -52,13 +54,18 @@ namespace assets {
 		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
 		const std::string dressBody = R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,160 H200 V176 H0 Z"/>)";
 		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
-		const std::string band = R"(<path data-color="main" d="M0,54 H200 V72 H0 Z"/>)";
+		const std::string skirtBody = R"(<path data-color="main" d="M0,165 H200 V260 H0 Z"/>)";
+		const std::string skirtLegs = R"(<path data-color="main" d="M0,0 H200 V145 H0 Z"/>)";
+		// A ring round the head, higher in front than behind: a ring's edge is a curve on its drawing, and straight it would kink at the seam.
+		const std::string bandFront = R"(<path data-color="main" d="M25,21.6 L33.9,24.9 C54,31 77,33.3 100,33.3 C123,33.3 146,31 166.1,24.9 L175,21.6 L205,63.2 H-5 Z"/>)";
+		const std::string bandBack = R"(<path data-color="main" d="M31,16 L33.9,24.9 C43,46 70,62.2 100,62.2 C130,62.2 157,46 166.1,24.9 L169,16 L201,54 L193,63.2 C170,81 135,91.1 100,91.1 C65,91.1 30,81 7,63.2 L-1,54 Z"/>)";
 		return {
 			{
 				"TuxedoShirt",
-				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes">
-					<color name="main" value="#F3EFE6"/><color name="tie" value="#8E2430"/><color name="fold" shade="0.85"/>
-					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				"#F3EFE6",
+				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="tie" value="#8E2430"/><color name="fold" shade="0.85"/>
+					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014" back="plain"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>
@@ -68,14 +75,14 @@ namespace assets {
 						<circle data-lod="48" fill="#6C1822" cx="100" cy="27" r="5"/>)"},
 					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>)"},
 					{"left-arm-front.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
-					{"left-arm-back.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
 				},
 			},
 			{
 				"TuxedoJacket",
-				R"(<garment fits="Human" kind="jacket" places="body" layer="Over">
-					<color name="main" value="#343B4E"/><color name="lapel" value="#171B27"/><color name="seam" shade="0.6"/>
-					<slot name="body" loose="0.028"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				"#343B4E",
+				R"(<garment fits="Human" kind="jacket" places="body legs" layer="Over" materialGroup="cloth">
+					<color name="main"/><color name="lapel" value="#171B27"/><color name="seam" shade="0.6"/>
+					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.034" sides="back"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<g data-color="main"><path d="M0,0 L68,0 Q80,80 97,146 Q84,176 44,196 L0,206 Z"/><path d="M200,0 L132,0 Q120,80 103,146 Q116,176 156,196 L200,206 Z"/></g>
@@ -83,17 +90,21 @@ namespace assets {
 						<path data-lod="48" fill="#F3EFE6" d="M160,92 L176,88 L178,98 L162,101 Z"/>
 						<g data-lod="48" fill="#C9A24A"><circle cx="84" cy="150" r="4"/><circle cx="116" cy="150" r="4"/><circle cx="78" cy="166" r="4"/><circle cx="122" cy="166" r="4"/></g>)"},
 					{"body-back.svg", kBodySize,
-					 R"(<path data-color="main" d="M0,0 L200,0 L200,206 L180,240 L20,240 L0,206 Z"/><path data-color="lapel" d="M20,0 L180,0 L150,16 L50,16 Z"/>
-						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,240"/><path d="M22,60 Q66,110 62,240"/><path d="M178,60 Q134,110 138,240"/></g>
+					 R"(<path data-color="main" d="M0,0 L200,0 L200,206 L164,214 L164,260 L36,260 L36,214 L0,206 Z"/><path data-color="lapel" d="M20,0 L180,0 L150,16 L50,16 Z"/>
+						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,260"/><path d="M22,60 Q66,110 62,260"/><path d="M178,60 Q134,110 138,260"/></g>
 						<g data-lod="48" fill="#C9A24A"><circle cx="72" cy="214" r="5"/><circle cx="128" cy="214" r="5"/></g>)"},
+					{"legs-back.svg", kLegsSize,
+					 R"(<g data-color="main"><path d="M36,0 L99,0 Q97,90 86,300 L60,300 Q46,150 36,0 Z"/><path d="M164,0 L101,0 Q103,90 114,300 L140,300 Q154,150 164,0 Z"/></g>
+						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M62,0 L74,290"/><path d="M138,0 L126,290"/></g>)"},
 					{"left-arm-front.svg", kArmSize, jacketArm},
 					{"left-arm-back.svg", kArmSize, jacketArm + R"(<g data-lod="48" fill="#C9A24A"><circle cx="22" cy="204" r="4"/><circle cx="22" cy="192" r="4"/></g>)"},
 				},
 			},
 			{
 				"StripedShirt",
-				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes">
-					<color name="main" value="#F3EFE6"/><color name="stripe" value="#8E2430"/>
+				"#F3EFE6",
+				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="stripe" value="#8E2430"/>
 					<slot name="body" loose="0.014"/><slot name="left-arm" bare="true"/><slot name="right-arm" loose="0.013 0.016"/></garment>)",
 				{
 					{"body-front.svg", kBodySize, stripedBody},
@@ -104,8 +115,9 @@ namespace assets {
 			},
 			{
 				"SlotTrousers",
-				R"(<garment fits="Human" kind="trousers" places="legs" layer="Clothes">
-					<color name="main" value="#5B5F6C"/><color name="belt" value="#3A2E26"/><color name="crease" shade="0.8"/>
+				"#5B5F6C",
+				R"(<garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="belt" value="#3A2E26"/><color name="crease" shade="0.8"/>
 					<slot name="body" loose="0.014"/><slot name="left-leg" loose="0.014 0.024"/><slot name="right-leg" mirror="left-leg"/></garment>)",
 				{
 					{"body-front.svg", kBodySize, trouserSeat},
@@ -116,15 +128,17 @@ namespace assets {
 			},
 			{
 				"SlotGloves",
-				R"(<garment fits="Human" kind="gloves" places="hands" layer="Clothes">
-					<color name="main" value="#7A5230"/><color name="cuff" shade="0.7"/>
+				"#7A5230",
+				R"(<garment fits="Human" kind="gloves" places="hands" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="cuff" shade="0.7"/>
 					<slot name="left-hand" loose="0.007"/><slot name="right-hand" mirror="left-hand"/></garment>)",
 				{{"left-hand-front.svg", kHandSize, glove}, {"left-hand-back.svg", kHandSize, glove}},
 			},
 			{
 				"SlotBoots",
-				R"(<garment fits="Human" kind="boots" places="feet" layer="Clothes">
-					<color name="main" value="#6B4226"/><color name="cuff" value="#8A5A36"/><color name="sole" shade="0.54"/>
+				"#6B4226",
+				R"(<garment fits="Human" kind="boots" places="feet" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="cuff" value="#8A5A36"/><color name="sole" shade="0.54"/>
 					<slot name="left-leg" loose="0.02"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot" loose="0.014"/><slot name="right-foot" mirror="left-foot"/></garment>)",
 				{
 					{"left-leg-front.svg", kLegSize, bootLeg},
@@ -135,7 +149,8 @@ namespace assets {
 			},
 			{
 				"SlotDress",
-				R"(<garment fits="Human" kind="dress" places="body legs" layer="Clothes"><color name="main" value="#A8553F"/><color name="trim" value="#E3C9A0"/></garment>)",
+				"#A8553F",
+				R"(<garment fits="Human" kind="dress" places="body legs" layer="Clothes" materialGroup="cloth"><color name="main"/><color name="trim" value="#E3C9A0"/></garment>)",
 				{
 					{"body-front.svg", kBodySize, dressBody},
 					{"body-back.svg", kBodySize, dressBody},
@@ -144,50 +159,90 @@ namespace assets {
 				},
 			},
 			{
+				"SlotSkirt",
+				"#7C6A9C",
+				R"(<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="body" loose="0.014"/><slot name="legs" loose="0.014 0.05"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, skirtBody},
+					{"body-back.svg", kBodySize, skirtBody},
+					{"legs-front.svg", kLegsSize, skirtLegs},
+					{"legs-back.svg", kLegsSize, skirtLegs},
+				},
+			},
+			{
 				"OpenCoat",
-				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over">
-					<color name="main" value="#46584A"/><color name="trim" value="#2C3A30"/>
-					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06" back="plain"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+				"#46584A",
+				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+					<color name="main"/><color name="trim" value="#2C3A30"/>
+					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<g data-color="main"><path d="M0,0 L62,0 L76,120 L76,260 L0,260 Z"/><path d="M200,0 L138,0 L124,120 L124,260 L200,260 Z"/></g>
 						<g data-color="trim"><path d="M62,0 L42,0 L52,90 L76,120 Z"/><path d="M138,0 L158,0 L148,90 L124,120 Z"/></g>)"},
 					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,165 H200 V178 H0 Z"/>)"},
-					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L134,240 L200,240 Z"/></g>)"},
+					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L76,45 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L124,45 L134,240 L200,240 Z"/></g>)"},
+					{"legs-back.svg", kLegsSize, R"(<path data-color="main" d="M0,0 H200 V240 H0 Z"/>)"},
 					{"left-arm-front.svg", kArmSize, coatArm},
 					{"left-arm-back.svg", kArmSize, coatArm},
 				},
 			},
 			{
 				"SlotHelmet",
-				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour">
-					<color name="main" value="#9AA4AC"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
+				"#9AA4AC",
+				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="metal">
+					<color name="main"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
 				{
 					{"head-front.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H152 L153,92 Q151,64 128,60 H72 Q49,64 47,92 L48,146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V60 H95 Z"/>
-						<path data-color="trim" fill="none" stroke="#000000" stroke-width="7" d="M0,146 H48 L47,92 Q49,64 72,60 H128 Q151,64 153,92 L152,146 H200"/><path data-color="trim" d="M94,60 H106 V112 H94 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V152 L189,148 Q170,142 149,136 L149,92 Q148,67 128,63 H106 V112 H94 V63 H72 Q52,67 51,92 L51,136 Q30,142 11,148 L0,152 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V60 H95 Z"/>
+						<path data-color="trim" data-lod="24" d="M0,152 L11,148 L51,136 V92 Q52,67 72,63 H128 Q148,67 149,92 V136 L189,148 L200,152 V146 L189,142 L155,131 V92 Q153,60 130,57 H70 Q47,60 45,92 V131 L11,142 L0,146 Z"/><path data-color="trim" data-lod="24" d="M94,60 H106 V112 H94 Z"/>)"},
 					{"head-back.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V143 H95 Z"/><path data-color="trim" d="M0,143 H200 V150 H0 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
 			},
 			{
 				"SlotCap",
-				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes"><color name="main" value="#5E4A78"/><slot name="head" loose="0.005"/></garment>)",
+				"#5E4A78",
+				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes" materialGroup="cloth">
+					<color name="main"/><color name="cuff" shade="1.35"/><color name="rib" shade="0.75"/><slot name="head" loose="0.005"/></garment>)",
 				{
-					{"head-front.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V110 H170 Q160,62 100,58 Q40,62 30,110 H0 Z"/>)"},
-					{"head-back.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V120 H0 Z"/>)"},
+					{"head-front.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/><path data-color="cuff" data-lod="24" d="M0,92 H18 Q42,54 100,52 Q158,54 182,92 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V52 M70,0 L72,55 M40,10 L48,67 M130,0 L128,55 M160,10 L152,67"/>)"},
+					{"head-back.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V114 Q100,98 0,114 Z"/><path data-color="cuff" data-lod="24" d="M0,92 Q100,32 200,92 V114 Q100,98 0,114 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V62 M70,0 V65 M40,10 V73 M130,0 V65 M160,10 V73"/>)"},
 				},
 			},
 			{
 				"Headband",
-				R"(<garment fits="Human" kind="headband" places="head" layer="Clothes"><color name="main" value="#B5382E"/><slot name="head" loose="0.004"/></garment>)",
-				{{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}},
+				"#B5382E",
+				R"(<garment fits="Human" kind="headband" places="head" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="head" loose="0.004"/></garment>)",
+				{{"head-front.svg", kHeadSize, bandFront}, {"head-back.svg", kHeadSize, bandBack}},
 			},
 		};
 	}
 
 	inline std::string drawingText(const TestDrawing& drawing) {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
+	}
+
+	/// Two bands down a drawing with both edges of each toothed: few pieces, and a lot of drawn edge.
+	inline std::string raggedBands(float width, float height, int teeth) {
+		std::string shapes;
+		for (const bool right : {false, true}) {
+			std::string down;
+			std::string up;
+			for (int tooth = 0; tooth <= teeth; ++tooth) {
+				const float in = tooth % 2 == 0 ? 0.0F : 0.06F;
+				const auto	corner = [&](float across) {
+					 return std::to_string(width * (right ? 1.0F - across : across)) + "," + std::to_string(height * static_cast<float>(tooth) / static_cast<float>(teeth)) + " ";
+				};
+				down += corner(0.40F + in);
+				up.insert(0, corner(0.04F + in));
+			}
+			shapes += "<path data-color=\"main\" d=\"M" + down + up + "Z\"/>";
+		}
+		return shapes;
 	}
 
 	/// What every garment's def has beside its <garment>.
@@ -221,6 +276,7 @@ namespace assets {
 		for (const TestGarment& garment : testGarments()) {
 			if (const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(root, garment, human.report); loaded != nullptr) {
 				human.garments[garment.name] = cutForHim(human, *loaded);
+				human.mains[garment.name] = *parseRgbHexColor(garment.main);
 			}
 		}
 	}

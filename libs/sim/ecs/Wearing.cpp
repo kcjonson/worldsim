@@ -3,7 +3,6 @@
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Colonist.h"
-#include "components/GarmentColors.h"
 #include "components/Inventory.h"
 #include "components/UniqueItem.h"
 
@@ -70,34 +69,19 @@ namespace ecs {
 
 	void dressIn(World& world, EntityID colonist, const WornLooks& looks) {
 		for (const WornLooks::Garment& look : looks.garments) {
-			Goods garment = makeGoods(world, look.defName, 1);
-			for (const EntityID item : garment.uniqueItems()) {
-				world.addComponent<GarmentColors>(item, GarmentColors{look.colors});
-			}
 			// Nothing comes off: no two garments of a look clash.
-			for (Goods& unworn : putOn(world, colonist, std::move(garment))) {
+			for (Goods& unworn : putOn(world, colonist, makeGoods(world, look.defName, 1, look.material))) {
 				spend(world, std::move(unworn));
 			}
 		}
-	}
-
-	std::vector<cedar::Color> garmentColors(const World& world, EntityID garment) {
-		if (const auto* own = world.getComponent<GarmentColors>(garment)) {
-			return own->colors;
-		}
-		std::vector<cedar::Color> colors;
-		const auto*				  item = world.getComponent<UniqueItem>(garment);
-		if (const assets::GarmentDef* def = item != nullptr ? garmentDefOf(item->defName) : nullptr) {
-			std::ranges::transform(def->colors, std::back_inserter(colors), &assets::GarmentColorDef::value);
-		}
-		return colors;
 	}
 
 	WornLooks wornLooks(const World& world, const Inventory& inventory) {
 		WornLooks looks;
 		looks.garments.reserve(inventory.worn.size());
 		for (const ItemStack& garment : inventory.worn) {
-			looks.garments.push_back({.defName = garment.defName, .colors = garmentColors(world, garment.uniqueItem)});
+			const auto* item = world.getComponent<UniqueItem>(garment.uniqueItem);
+			looks.garments.push_back({.defName = garment.defName, .material = item != nullptr ? item->material : std::string{}});
 		}
 		return looks;
 	}

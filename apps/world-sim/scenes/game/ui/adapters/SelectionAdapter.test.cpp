@@ -108,18 +108,18 @@ namespace world_sim {
 		const ecs::EntityID pile = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.belt[0], 1));
 		const OwnerChosenCallback give = [this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); };
-		const auto				  slotsOf = [&](ecs::EntityID entity, const char* defName) {
-			   return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = entity, .defName = defName, .point = {}}, give).slots;
+		const auto				  panelOf = [&](ecs::EntityID entity, const char* defName) {
+			   return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = entity, .defName = defName, .point = {}}, give);
 		};
 		const auto choiceOf = [&](ecs::EntityID entity, const char* defName) -> std::optional<ChoiceSlot> {
-			for (const InfoSlot& slot : slotsOf(entity, defName)) {
+			for (const InfoSlot& slot : panelOf(entity, defName).slots) {
 				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
 					return *choice;
 				}
 			}
 			return std::nullopt;
 		};
-		EXPECT_EQ(std::get<TextSlot>(slotsOf(pile, "Shirt")[1]).value, "Leather");
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "as in the pack; the Owner row says whose";
 
 		// Its owner is a choice of the colony's colonists and Shared, which the player changes there.
 		const auto colonistNamed = [this](const char* name) {
@@ -150,6 +150,16 @@ namespace world_sim {
 		owner->onChoose(owner->options[0].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
 		EXPECT_EQ(choiceOf(pile, "Shirt")->value, choiceOf(pile, "Shirt")->options[0].value);
+		EXPECT_EQ(panelOf(pile, "Shirt").title, "Shirt, Leather") << "it stays what it was through every owner";
+
+		// One made of nothing is given and shared the same way.
+		const ecs::EntityID plain = world.createEntity();
+		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(plain), inventory.takeFromSlot(0, 1));
+		EXPECT_EQ(panelOf(plain, "Shirt").title, "Shirt");
+		choiceOf(plain, "Shirt")->onChoose(std::to_string(static_cast<uint64_t>(bo)));
+		EXPECT_EQ(ecs::ownerOf(world, plain), bo);
+		choiceOf(plain, "Shirt")->onChoose("");
+		EXPECT_EQ(ecs::ownerOf(world, plain), ecs::kInvalidEntity);
 
 		const ecs::EntityID axe = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(axe), ecs::makeGoods(world, "Axe", 1));

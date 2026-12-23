@@ -86,10 +86,10 @@ namespace world_sim {
 		if (sitka::Component* column = list.get()) {
 			column->reconcileChildren(
 				rows,
-				[](const adapters::ResourceRowData& row) { return row.defName; },
+				[](const adapters::ResourceRowData& row) { return row.key; },
 				[&](const adapters::ResourceRowData& row) -> sitka::Ref<sitka::Component> {
 					return column->addChild<sitka::ListRow>({
-						.id = "resource_row_" + row.defName,
+						.id = "resource_row_" + row.key,
 						.size = {sitka::kAuto, kRowHeight},
 						.label = row.displayName,
 						.trailing = std::to_string(row.count),

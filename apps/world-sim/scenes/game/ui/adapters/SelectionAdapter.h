@@ -60,7 +60,7 @@ struct WorldEntityPanelArgs {
 /// Give `item` to a colonist, or share it (kInvalidEntity).
 using OwnerChosenCallback = std::function<void(ecs::EntityID item, ecs::EntityID colonist)>;
 
-/// Convert a loose ground pile into panel content: the item's label, its live quantity,
+/// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,
 /// and total mass when the item has itemProperties. Read live from the entity's
 /// ResourceStack so the panel tracks a colonist hauling from it. A garment or a tool that
 /// is its own thing has an Owner choice too: Shared, or one of the colony's colonists.

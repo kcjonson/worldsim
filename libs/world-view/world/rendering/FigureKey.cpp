@@ -161,7 +161,7 @@ namespace worldview {
 			look.garments.clear();
 			look.outfit.clear();
 			for (const ecs::WornLooks::Garment& garment : worn->garments) {
-				assets::wearGarment(look, registry, garment.defName, garment.colors);
+				assets::wearGarment(look, registry, garment.defName, garment.material);
 			}
 		}
 		return look;

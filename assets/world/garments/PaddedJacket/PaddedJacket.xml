@@ -13,9 +13,9 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="jacket" places="body" layer="Over">
-      <color name="main" value="#5F8291"/>
-      <color name="trim" value="#3D5661"/>
+    <garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+      <color name="main"/>
+      <color name="trim" shade="0.66"/>
       <piece bone="torso" from="0.2" to="1" standOff="0.042">
         <ring color="trim" width="0.009" at="0.34" lod="48"/>
         <ring color="trim" width="0.009" at="0.48" lod="48"/>
