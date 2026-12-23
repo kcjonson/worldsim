@@ -223,4 +223,14 @@ namespace ecs {
 		return each;
 	}
 
+	std::vector<WorkStallReason> WorkHistorySystem::stallsOf(EntityID colonist) {
+		const OpenWorkCount			 count = countOpenWork(*world, *entries);
+		WorkStalls					 stalls(*world, *entries, count);
+		std::vector<WorkStallReason> each;
+		for (uint32_t row = 0; row < entries->workRows.size(); ++row) {
+			each.push_back(stalls.of({row}, colonist));
+		}
+		return each;
+	}
+
 } // namespace ecs
