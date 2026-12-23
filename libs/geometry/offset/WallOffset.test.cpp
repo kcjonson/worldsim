@@ -3316,6 +3316,11 @@ TEST(WallProperties, WallsAlongEachOtherJoinInAFewCorners) {
 		{{{0, 0}, {4482, -226}, 150}, {{0, 0}, {4395, -97}, 75}},
 		{{{0, 0}, {79, 2833}, 150}, {{0, 0}, {58, 1240}, 150}, {{0, 0}, {27, 973}, 150}},
 		{{{0, 0}, {-367, 3743}, 75}, {{0, 0}, {-133, 3113}, 100}, {{0, 0}, {-53, 1238}, 100}},
+		{{{0, 0}, {3232, -1654}, 75},
+		 {{0, 0}, {2421, -1266}, 75},
+		 {{0, 0}, {868, -435}, 150},
+		 {{0, 0}, {3620, -1852}, 75},
+		 {{0, 0}, {4588, -1910}, 75}},
 	};
 	std::mt19937 rng(1544);
 	for (const std::vector<WallSegment>& segments : alongEachOther) {
@@ -3324,6 +3329,8 @@ TEST(WallProperties, WallsAlongEachOtherJoinInAFewCorners) {
 		ASSERT_EQ(plain.junctions.size(), 1u);
 		EXPECT_LE(plain.junctions.front().size(), 10u) << describe(segments, {});
 	}
+	// Unioned without snapRounded the last one takes 1.5 s, not 5 ms, and the only other sign is two corners more.
+	EXPECT_EQ(resolveWallBands(alongEachOther.back(), kDefaultMiterLimit).junctions.front().size(), 8u);
 }
 
 TEST(WallProperties, ACornerKeepsOutOfAnOpening) {
