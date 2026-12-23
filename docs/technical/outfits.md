@@ -40,7 +40,7 @@ What was asked for is settled first, by its order. Then everything they'd have o
 | Putting something on | 1 |
 | Nobody owns it | 150 |
 | They have it on | 75 the other way |
-| Going without a granted ask | 11000 by hand or assigned, 4000 for a condition |
+| Going without a granted ask | 11000 by hand or assigned, 4000 for a condition; the one garment they were told to wear always wins |
 | Only for another time | 400 for each slot it goes in |
 | An empty slot | 1000 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
 | Too cold: each degree short of the amount and a tenth more | 90, and 1500 past 40 degrees short |
@@ -68,15 +68,16 @@ Ana has a shirt and trousers on, 4 degrees each, and a breastplate (0) and a swe
 
 She fights in the breastplate at 26 and in the sweater at 48.
 
-**The crossover.** In cold the order holds until they'd be about 42 degrees short in what a condition asks for, and about 47 in what was set by hand or assigned. That is for a sweater. Two asks for the same thing hold no longer than one, and from the first rank to the third it takes a few degrees more. Something with little warmth in it, like gloves, never beats what was set by hand or assigned.
+**The crossover.** In cold the order holds until they'd be about 42 degrees short in what a condition asks for, and about 47 in what was ticked by hand or assigned. That is for a sweater. Two asks for the same thing hold no longer than one, and from the first rank to the third it takes a few degrees more. Something with little warmth in it, like gloves, never beats what was ticked by hand or assigned.
 
 ## Told to wear one garment
 
-The player can tell a colonist to wear one actual garment. `tellToWear` takes its id and the slots it goes in, and in all of them it is the first ask there is, which only that garment meets. How far it is and whose it is don't count, and for everybody else it is out. It gives way to extreme cold as ticks by hand do.
+The player can tell a colonist to wear one actual garment. `tellToWear` takes its id and the slots it goes in, and in all of them it is the first ask there is, which only that garment meets. How far it is and whose it is don't count, and for everybody else it is out. Nothing outweighs it, neither heat nor any cold; only what ends it takes it off. Told to wear a shirt while they're in a dress, with no trousers in reach, they stay in the dress.
 
 It ends, in all its slots at once, when
 
-- one of them is set back to Auto or to ticked types, or an outfit that names one is assigned,
+- one of them is set back to Auto or to ticked types,
+- an outfit that names one of them is assigned: naming Tops ends a dress in Bottoms too,
 - they are told to wear something else in one of them,
 - somebody else is told to wear it, or
 - the caller says it is gone (`garmentIsGone`) or somebody else's (`ownerChanged`).
@@ -87,14 +88,14 @@ Copying a colonist's setup leaves it out, since two can't wear one garment.
 
 What is only for another time comes off, if there is something to put in its place or the slot can be bare. That is a garment nothing asks for now, and
 
-- if it is on: it went on for a condition that is over or deleted, like a nightshirt or a radiation suit,
+- if it is on: it went on only for a condition, and that is over or deleted, like a nightshirt or a radiation suit,
 - if it isn't: a condition that isn't so asks for it.
 
 So the coat Ana landed in stays on when the player makes a logging outfit that names it. An ask that a bare slot meets too, a hat or nothing, isn't a reason to keep a garment on.
 
 `staysOn` in a condition's definition is for one with an opposite, as cold and heat have. A coat that went on for the cold stays on when the cold ends, even if the logging outfit names it, until something else gives a reason.
 
-For that a garment has to remember what it went on for. `chooseClothes` says so in `Worn::putOnFor` when it goes on: the first condition that asks for it, or for one no outfit asks for, the condition with an amount it helps with. It is empty for what was asked by hand or assigned first, for what nothing asked for and they'd have put on anyway, and for what cold or heat would have put on without the condition. The last two it finds by choosing again. The caller keeps it with the garment while it's on, whatever else comes along, and gives it back in `Candidate::putOnFor`.
+For that a garment has to remember what it went on for. `chooseClothes` says so in `Worn::putOnFor` when it goes on: the first condition that asks for it, or for one no outfit asks for, the condition with an amount it helps with. It is empty for whatever they'd have picked with no conditions but cold and heat, which it finds by choosing again. So an ordinary shirt stays on after Logging, and nobody swaps it for another. The caller keeps it with the garment while it's on, whatever else comes along, and gives it back in `Candidate::putOnFor`.
 
 ## Choosing
 
@@ -104,7 +105,7 @@ One change at a time finds a good answer and not always the best. A test checks 
 
 For each slot the result also says which ask it met, and, when one above that isn't met, which one that was and why.
 
-**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. All of that happens once, and twice more when something new goes on. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
+**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. All of that happens once, and once more when something new goes on. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
 
 ## What the caller does
 

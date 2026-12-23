@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <utility>
@@ -16,6 +15,9 @@ namespace outfits {
 
 		/// Against putting anything on, in metres, so nobody puts on what makes no difference.
 		constexpr double kPuttingOn = 1.0;
+
+		/// What the one garment they were told to wear is worth: more than any cold, or anything else, can count against it.
+		constexpr float kForced = 1.0e12F;
 
 		using SlotMask = uint32_t;
 
@@ -98,7 +100,7 @@ namespace outfits {
 			const ColonistClothing& clothing = colony.clothingOf(args.colonist);
 			Asks					asks;
 
-			Ask told{.by = {.from = AskedFrom::Hand}, .worth = args.weights.askedOfThem, .slots = {}};
+			Ask told{.by = {.from = AskedFrom::Hand}, .worth = kForced, .slots = {}};
 			for (const ToldToWear& each : clothing.told) {
 				for (const assets::ClothingSlot slot : each.slots) {
 					told.slots[static_cast<size_t>(slot)].garment = each.item;
@@ -498,51 +500,36 @@ namespace outfits {
 			SlotMask					 covered = 0; ///< of kNeverBared, when they started
 		};
 
-		/// What they would wear, as indices of candidates, if only the conditions that `mayHold` allows were so.
-		template <typename MayHold>
-		std::vector<size_t> wornIfOnly(const ChooseClothesArgs& args, const MayHold& mayHold) {
+		/// What they'd wear, as indices of candidates, if there were no conditions but those whose clothes stay on.
+		std::vector<size_t> wornWithoutConditions(const ChooseClothesArgs& args) {
 			const std::vector<ClothingCondition>& definitions = args.colony.definitions().all;
 			Moment								  moment = args.moment;
 			for (size_t definition = 0; definition < definitions.size(); ++definition) {
-				moment.holds[definition] = moment.holds[definition] && std::invoke(mayHold, definitions[definition]);
+				moment.holds[definition] = moment.holds[definition] && definitions[definition].staysOn();
 			}
 			std::erase_if(moment.amounts, [&](const AmountNow& each) { return !moment.holds[each.definition]; });
-			const ChooseClothesArgs other{
+			const ChooseClothesArgs without{
 				.colony = args.colony, .colonist = args.colonist, .moment = moment, .candidates = args.candidates, .weights = args.weights
 			};
-			const Asks asks = whatIsAsked(other);
-			return Chooser(other, asks).choose();
+			Asks asks = whatIsAsked(without);
+			asks.forAnotherTime.clear();
+			return Chooser(without, asks).choose();
 		}
 
-		/// Fills in what each garment that isn't on yet goes on for: the condition that calls for it, unless the cold or
-		/// another one whose clothes stay on would have put it on as well.
-		void sayWhatFor(std::vector<Worn>& wear, const Asks& asks, const ChooseClothesArgs& args) {
-			const std::vector<size_t> inTheCold = wornIfOnly(args, &ClothingCondition::staysOn);
-			const std::vector<size_t> inNothing = wornIfOnly(args, [](const ClothingCondition&) { return false; });
-			for (Worn& each : wear) {
-				const Candidate& candidate = args.candidates[each.candidate];
-				if (hasOn(candidate, args)) {
-					continue;
-				}
-				const bool isIn = std::ranges::find(inTheCold, each.candidate) != inTheCold.end();
-				const bool isForTheCold = isIn && std::ranges::find(inNothing, each.candidate) == inNothing.end();
-				const Ask* callsForIt = firstCallingFor(asks.now, candidate);
-				callsForIt = callsForIt == nullptr ? firstCallingFor(asks.forAnotherTime, candidate) : callsForIt;
-				if (callsForIt != nullptr) {
-					if (callsForIt->by.from == AskedFrom::Condition && !callsForIt->staysOn && !isForTheCold) {
-						each.putOnFor.condition = callsForIt->by.condition;
-					}
-					continue;
-				}
-				for (const AmountNow& amount : args.moment.amounts) {
-					const ClothingCondition& definition = args.colony.definitions().all[amount.definition];
-					const bool helps = definition.amount->atMost || effectOf(*candidate.garment, candidate.material, definition.amount->effect) > 0.0F;
-					if (!isIn && !definition.staysOn() && helps) {
-						each.putOnFor.definition = definition.id;
-						break;
-					}
+		/// What `candidate`, which goes on now and wouldn't without the conditions, goes on for: the first condition that calls for
+		/// it, or else an amount it helps with.
+		PutOnFor reasonFor(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
+			if (const Ask* ask = firstCallingFor(asks.now, candidate)) {
+				return ask->by.from == AskedFrom::Condition && !ask->staysOn ? PutOnFor{.definition = {}, .condition = ask->by.condition} : PutOnFor{};
+			}
+			for (const AmountNow& amount : args.moment.amounts) {
+				const ClothingCondition& definition = args.colony.definitions().all[amount.definition];
+				if (!definition.staysOn() &&
+					(definition.amount->atMost || effectOf(*candidate.garment, candidate.material, definition.amount->effect) > 0.0F)) {
+					return {.definition = definition.id, .condition = {}};
 				}
 			}
+			return {};
 		}
 
 		/// Whether a slot of somebody's own, set by hand, rules `candidate` out.
@@ -635,7 +622,13 @@ namespace outfits {
 			isSomethingNew = isSomethingNew || !hasOn(candidate, args);
 		}
 		if (isSomethingNew) {
-			sayWhatFor(choice.wear, asks, args);
+			const std::vector<size_t> without = wornWithoutConditions(args);
+			for (Worn& each : choice.wear) {
+				const Candidate& candidate = args.candidates[each.candidate];
+				if (!hasOn(candidate, args) && std::ranges::find(without, each.candidate) == without.end()) {
+					each.putOnFor = reasonFor(candidate, asks, args);
+				}
+			}
 		}
 		for (size_t slot = 0; slot < choice.slots.size(); ++slot) {
 			choice.slots[slot] = answerFor(args, asks, choice.wear, slot);

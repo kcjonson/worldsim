@@ -487,6 +487,42 @@ namespace {
 		EXPECT_EQ(wears(), asLanded);
 	}
 
+	TEST_F(ChooseClothesTest, OnlyWhatTheyWouldntHavePickedWithoutTheWorkComesOffAfterIt) {
+		const ConditionId logging = colony.addCondition(triggers("activity", {outfit({"Shirt"})}, "fell_trees"));
+		shared("Shirt", 10.0F);
+		shared("DressShirt", 60.0F);
+		moment.work = {"fell_trees"};
+		EXPECT_EQ(wears(), Names{"Shirt"});
+		change();
+		calm();
+		EXPECT_EQ(wears(), Names{"Shirt"}) << "the nearer one, so they'd have picked it anyway";
+
+		colony.setOutfits(logging, {outfit({"DressShirt"})});
+		candidates.clear();
+		shared("Shirt", 10.0F);
+		shared("DressShirt", 60.0F);
+		moment.work = {"fell_trees"};
+		EXPECT_EQ(wears(), Names{"DressShirt"});
+		change();
+		calm();
+		EXPECT_EQ(wears(), Names{"Shirt"}) << "it was only for the work";
+	}
+
+	TEST_F(ChooseClothesTest, WhatTwoConditionsAskForComesOffWhenBothAreOver) {
+		colony.addCondition(triggers("activity", {outfit({"WorkGloves"})}, "fell_trees"));
+		colony.addCondition(triggers("combat", {outfit({"WorkGloves"})}));
+		inPack("WorkGloves");
+		moment.work = {"fell_trees"};
+		holds("combat");
+		EXPECT_EQ(wears(), Names{"WorkGloves"});
+		change();
+		moment.work = {};
+		EXPECT_EQ(wears(), Names{"WorkGloves"});
+		change();
+		calm();
+		EXPECT_EQ(wears(), Names{});
+	}
+
 	TEST_F(ChooseClothesTest, WhatWentOnForWorkComesOffWhenThatWorkEndsOrItsConditionGoes) {
 		colony.addCondition(triggers("activity", {outfit({"Helmet"})}, "mine"));
 		const ConditionId logging = colony.addCondition(triggers("activity", {outfit({"WorkGloves"})}, "fell_trees"));
@@ -539,11 +575,13 @@ namespace {
 			ticks.set(nightshirt, true);
 			const ConditionId sleep = colony.addCondition(triggers("sleep", {outfitOf(slot, ticks)}));
 			candidates.clear();
+			wearing({"Shirt", "Trousers"});
 			inPack("Nightshirt");
 			holds("sleep");
 			EXPECT_EQ(wears(), Names{"Nightshirt"});
 			change();
 			calm();
+			candidates.erase(candidates.begin(), candidates.begin() + 2);
 			shared("Shirt", 99.0F);
 			EXPECT_EQ(wears(), Names{"Nightshirt"}) << "nothing for the legs";
 			shared("Trousers", 99.0F);
@@ -554,9 +592,13 @@ namespace {
 
 	TEST_F(ChooseClothesTest, BootsForWorkStayOnWithNoOtherShoes) {
 		colony.addCondition(triggers("activity", {outfit({"Boots"})}, "fell_trees"));
+		wearing({"Shoes"});
 		inPack("Boots");
+		moment.work = {"fell_trees"};
 		EXPECT_EQ(wears(), Names{"Boots"});
 		change();
+		calm();
+		candidates.erase(candidates.begin());
 		EXPECT_EQ(wears(), Names{"Boots"});
 		shared("Shoes", 99.0F);
 		EXPECT_EQ(wears(), Names{"Shoes"});
@@ -752,6 +794,11 @@ namespace {
 			EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "Coat"})) << degrees;
 			EXPECT_TRUE(isOn(4)) << "only that very coat will do";
 			EXPECT_EQ(answer(ClothingSlot::Outerwear).metFor->from, AskedFrom::Hand);
+		}
+		for (const float degrees : {60.0F, 500.0F}) {
+			calm();
+			cold(degrees);
+			EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "Coat"})) << "however cold it is: " << degrees;
 		}
 		EXPECT_EQ(wears(kBo), Names{"TShirt"}) << "it is no longer Bo's to wear";
 

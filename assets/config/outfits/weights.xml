@@ -11,7 +11,7 @@
   <!-- For a garment they have on, so nobody swaps for something only a little better. -->
   <alreadyOn>75</alreadyOn>
 
-  <!-- Against going without what was asked for in a slot: by hand or by the assigned outfit, and by a
+  <!-- Against going without what was asked for in a slot: by the types ticked by hand or the assigned outfit, and by a
        condition. Which of several comes first isn't decided here; that is their order. These say how cold it has to get
        before warmth wins over what was asked for. Heat never does. -->
   <askedOfThem>11000</askedOfThem>
