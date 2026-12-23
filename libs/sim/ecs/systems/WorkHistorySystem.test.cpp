@@ -580,7 +580,6 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "construction").stalled.stall, WorkStall::EveryoneBusy) << "one of its two could be done";
 			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
-
 			// Awake with nothing to do, she was offered the crate or she can't get to it.
 			puts(ann, ChainEntryKind::Idle, "common/wander");
 			findsNothing(ann);
@@ -609,6 +608,45 @@ namespace ecs::test {
 			puts(ann, ChainEntryKind::Need, "human/sleep");
 			passMinutes(100);
 			EXPECT_EQ(at(history->table(), "furniture_install").stalled.stall, WorkStall::None);
+		}
+
+		// Out of work, she was offered no felling though there is an axe she could get: she has no way to it, or nowhere to put
+		// it, once she has decided with the row on. One out of her knowledge or in somebody's hands is missing.
+		TEST_F(WorkHistoryTest, ACutWhoseToolSheCouldGetHasNoWayToItOrNoRoomForIt) {
+			const EntityID ann = colonist();
+			knows(ann, "Tree", {24.0F, 0.0F});
+			mark("chop", "Tree", {24.0F, 0.0F});
+			puts(ann, ChainEntryKind::Idle, "common/wander");
+			raiseGoals();
+			world.getComponent<Inventory>(colonist())->addItem("Axe", 1);
+			ASSERT_EQ(why("fell_trees").stall, WorkStall::Missing);
+
+			const auto expectNoWayOnceSheHasLooked = [&](const char* where) {
+				SCOPED_TRACE(where);
+				forbid(ann, "fell_trees");
+				findsNothing(ann);
+				setWorkPriority(world, library().workRows, ann, row("fell_trees"), workPriorityOn());
+				EXPECT_EQ(why("fell_trees").stall, WorkStall::YetToLook);
+				findsNothing(ann);
+				EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
+			};
+			const PlaceKey loose = knows(ann, "Axe", {4.0F, 0.0F});
+			expectNoWayOnceSheHasLooked("lying loose");
+			const auto fillUp = [&] {
+				auto& hers = *world.getComponent<Inventory>(ann);
+				hers.leftHand = hers.rightHand = hers.belt[0] = hers.belt[1] = ItemStack{"Berry", 1};
+				hers.maxCapacity = 0;
+			};
+			fillUp();
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
+			*world.getComponent<Inventory>(ann) = Inventory::createForColonist();
+			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, loose.defNameId);
+
+			const EntityID shelf = containerOfWood(ann, 0, {.defName = "Axe", .category = assets::ItemCategory::Tool});
+			world.getComponent<Inventory>(shelf)->addItem("Axe", 1);
+			expectNoWayOnceSheHasLooked("in a storage container");
+			fillUp();
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
 		}
 
 		// Bob may do everything and has seen nothing; Ann has seen it all and may do none of it.

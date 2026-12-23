@@ -349,6 +349,21 @@ TEST_F(GiveItemCascadeTest, StowHeldTool_BeltFull_FallsBackToPack) {
 	EXPECT_EQ(drops.total, 0U);
 }
 
+// Laden to the cap, he still has a slot for the axe he works with, and doesn't lay it down where anybody could take it.
+TEST_F(GiveItemCascadeTest, StowHeldTool_BeltFullAndLaden_StillGoesInThePack) {
+	Inventory inv = Inventory::createForColonist();
+	auto&	  reg = assets::AssetRegistry::Get();
+	inv.rightHand = ItemStack{"Axe", 1};
+	inv.belt[0] = ItemStack{"Axe", 1};
+	inv.belt[1] = ItemStack{"Axe", 1};
+	inv.carryCapacityKg = 31.0F;
+	inv.addItem("Brick", 3); // 1 kg short of the cap, the axe 1.5 kg
+	DropLog drops;
+	stowHeldOneHandItemsToFreeHands(inv, reg, std::ref(drops));
+	EXPECT_EQ(inv.getQuantity("Axe"), 1U);
+	EXPECT_EQ(drops.total, 0U);
+}
+
 TEST_F(GiveItemCascadeTest, StowHeldTool_NoRoomAnywhere_Drops) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();

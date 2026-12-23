@@ -109,6 +109,19 @@ namespace assets::entry_loading {
 			argument.kind = ItemArgument::Kind::Goal;
 			return argument;
 		}
+		if (written == "tool" && capabilityAllowed) {
+			const std::string_view source = attribute;
+			if (kind != FileKind::Work || (source != "pile" && source != "container")) {
+				fail(
+					label,
+					std::string(attribute) + " " + inQuotes(written) +
+						" is the tool a work option's source takes to cut, which only a pile or container of a query in work/ has"
+				);
+				return std::nullopt;
+			}
+			argument.kind = ItemArgument::Kind::Tool;
+			return argument;
+		}
 		if (const std::optional<CapabilityType> named = capabilityFromName(written); named && capabilityAllowed) {
 			argument.kind = ItemArgument::Kind::Capability;
 			argument.capability = *named;

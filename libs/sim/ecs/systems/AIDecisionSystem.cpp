@@ -1092,6 +1092,7 @@ namespace ecs {
 		chainOffers.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
+		toolsToGet.clear();
 		fetchedItem = 0;
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.

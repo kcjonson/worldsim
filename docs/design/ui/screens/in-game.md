@@ -194,7 +194,7 @@ Each row is two lines, both wrapping to the row's width:
 - `Waiting (all known sources claimed)` — a colonist knows a source, but another colonist holds every one known; not shown while any colonist found one free (even if his own load keeps him from it) or regrowing.
 - `Waiting (no source found)` — more is needed than is on its way, and no source of it is known; the detail names whoever is bringing part of it.
 - `Blocked` — a craft waiting on its materials; the detail reads "2/5 materials".
-- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source carries the tool it takes; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
+- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source holds the tool it takes or could go and get one; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
 - A build site reads `Needs materials` (the detail names whoever delivers), `Building` ("Mara (40%)"), or `Ready to build` ("40%").
 
 **Detail**, its parts joined with "; ":
