@@ -1563,6 +1563,8 @@ namespace world_sim::testing {
 		EXPECT_EQ(marked(), Ids{});
 		press("work_filter");
 		restAt(middleOf("cell_deconstruct_" + grace));
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
 		EXPECT_EQ(tooltip(), nullptr) << "with a menu open";
 	}
 
