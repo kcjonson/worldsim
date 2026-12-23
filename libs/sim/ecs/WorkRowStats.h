@@ -151,9 +151,9 @@ namespace ecs {
 		/// How near a colonist is to doing a piece of work, the nearest last. What keeps it from moving is what holds up the
 		/// one nearest to it. One yet to look may take it up at once, so nobody else's reason is given before his.
 		enum class Standing : uint8_t { Unseen, NoTool, NoWay, NotReady, NoRoom, Able, YetToLook };
-		/// The tool a cut takes: he neither has it nor could get one (ObtainableTools), or he could but has nowhere to put it,
-		/// or he has it or could.
-		enum class HasTool : uint8_t { No, NoRoom, Yes };
+		/// The tool a cut takes: he neither has it nor could get one (ObtainableTools), or other colonists are getting each
+		/// there is, or he could but has nowhere to put it, or he has it or could.
+		enum class HasTool : uint8_t { No, OthersGet, NoRoom, Yes };
 		struct Colonist {
 			EntityID			   entity = kInvalidEntity;
 			const Memory*		   memory = nullptr;

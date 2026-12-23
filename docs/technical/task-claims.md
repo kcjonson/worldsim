@@ -335,6 +335,9 @@ tools):
   from the belt, and never units the task's claims or its record carry, so the colonist's own tool
   stays with it.
 
+One tool of those noted he keeps, when the work he turns to begins with getting one of that kind and he has none of his
+own: it is his from there, and the rest are set down (`ActionSystem::keepLeftTool`).
+
 The claims name only cargo the colonist holds. Units that leave him while the task lives come off its
 Inbound and In-flight at once (`cargoGone`): what a deposit put in, and what an interruption put away
 or dropped from his hands. So a unit already delivered or already on the ground is never noted as
@@ -406,7 +409,8 @@ a player's mark on it is worth) goes first ([What a source costs](./queries-and-
 the walk and the work, a little less for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
 before score) is: the carry-in the colonist has already chosen (2), then the cheapest source for the root he
 gathers for (1), then every other option, the carry-in it has not chosen yet and the cheapest source of a fresh
-trip included (0), then last a source that another known one for the same root and item beats (-1). A pile is
+trip included (0), then last a source that another known one for the same root and item beats (-1), and after that the haul to storage of the tool a cut open to him would fetch (-2,
+[A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)). A pile is
 offered for every root that wants the item, construction sites included. A pile known unreachable (a "no known
 way" verdict in `SourceReachMemo`, or ground not connected to him) is no source and holds nothing back. A pickup
 is decided again at once, like a landed cut, the trip's first included, as the price of a small source counts on
@@ -1343,9 +1347,6 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
 - A chain's take that lifts more of a tool than its root still needs claims only the need: what it
   lifted (`takenQuantity`) is above its claims, and the surplus is noted nowhere when the chain ends, so
   it stays with the creature as its own.
-- Making room to eat with both hands full and only a tool a suspended record carries left to move puts
-  that tool on the belt, where the record loses count of it: the delivery is lost and the tool stays
-  with the colonist as its own.
 - Before its take, a chain's Inbound is sized from its plan, and a take step that claims only Use leaves
   no SourceQuantity to subtract from it. For a tool or food the creature already owns, `carriedForChain`
   then reads its own as the cargo: the take is skipped as already held and the put deposits its own. No
@@ -1395,8 +1396,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   is not set down after it; a carry-in chain that ends holding a tool sets it down.
 - A deposit that takes fewer than were brought, at a storage container or a crafting station, gives the
   rest back to the hands they left with the pack full, and no unit is lost.
-- A tool carried for a root is never stowed on the belt by an interruption; making room to eat puts it
-  there only when no hand is free; cargo that is no tool takes the belt slot.
+- A tool carried for a root is never stowed on the belt by an interruption; making room to eat moves
+  it to a free hand, and sets it down when none is; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
 
 - Bumping, in `LowMoodEpisodes.test.cpp` on test entries: an episode bumping a hungry colonist walking to its bush

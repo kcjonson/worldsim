@@ -73,7 +73,8 @@ namespace ecs {
 		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs).
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs), but for a haul into storage of the tool
+		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many

@@ -568,6 +568,10 @@ private:
 	/// Units of `item` the creature carries, which `held_gone` watches.
 	[[nodiscard]] static uint32_t heldUnits(const ChainActor& actor, uint32_t item);
 
+	/// The creature starts work that begins by getting it a tool, with one of that kind among the goods its last task leaves
+	/// (Task::abandoned): it keeps one for its own.
+	void keepLeftTool(const ChainActor& actor, const ChainStart& start) const;
+
 	/// Walk `chain` from `from`, taking the claims of every `do` step whose target is known while `claiming`, into the
 	/// chains its unmet `have` steps run (claiming) and its `run` steps run (not claiming); `given` is the target the
 	/// first `go` reached walks to, consumed by it. False (logged) when a claim cannot be taken.
@@ -707,13 +711,14 @@ private:
 	bool completeWork(const WorkRow& row, const struct Action& action);
 
 	/// `<craft>`: the completion service (see craftReady for its start). Checks again that the station's store
-	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, anything
-	/// else to the crafter's hands, belt, pack, then stored or dropped), fires the item-crafted event, and advances the
+	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, a tool into
+	/// storage within reach or down by the station, since it is nobody's yet, anything else to the crafter's hands, belt,
+	/// pack, then stored or dropped), fires the item-crafted event, and advances the
 	/// job. False, making and spending nothing, when the store no longer holds every input.
 	bool applyCraft(const struct Action& action, struct Inventory& inventory);
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
-	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped, as a crafted output is.
+	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped.
 	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False

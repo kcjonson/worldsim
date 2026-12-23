@@ -1,20 +1,25 @@
 #include "ObtainableTools.h"
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "GoalSystemHelpers.h"
 
+#include "../ClaimIndex.h"
 #include "../ColonyMembership.h"
+#include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
+#include "../components/ResourceStack.h"
 #include "../components/Task.h"
 
 #include <assets/AssetRegistry.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace ecs {
@@ -47,6 +52,33 @@ namespace ecs {
 			   std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
 				   return registry.getToolType(item) == toolType && fits(item);
 			   });
+	}
+
+	bool ObtainableTools::othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory) {
+		const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+		auto* actions = world.tryGetSystem<ActionSystem>();
+		const Task* task = world.getComponent<Task>(colonist);
+		if (decisions == nullptr || actions == nullptr || task == nullptr ||
+			heldToolOf(*world.getComponent<Inventory>(colonist), registry, toolType) != 0) {
+			return false;
+		}
+		const auto claimed = [&](const ClaimTarget& source, uint32_t item) {
+			return decisions->claimIndex().sourceClaimed(source, item, ClaimExclusion::of(*task));
+		};
+		if (const Kind* kind = kindOf(toolType); kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
+				return stored.quantity > claimed(ClaimTarget::entity(stored.storageContainer), stored.item);
+			})) {
+			return false;
+		}
+		return std::ranges::none_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
+			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) &&
+				   std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
+					   const auto*	  pile = world.getComponent<ResourceStack>(actions->loosePiles().find(world, item, placeKeyCentre(key)));
+					   const uint32_t taken = claimed(ClaimTarget::worldKey(key), item);
+					   // One gone since he saw it is there for all he knows, until somebody claims it.
+					   return sourceAvailability(pile != nullptr ? std::optional(pile->quantity) : std::nullopt, taken, taken, 1).left > 0;
+				   });
+		});
 	}
 
 	const ObtainableTools::Kind* ObtainableTools::kindOf(const std::string& toolType) {
@@ -88,6 +120,9 @@ namespace ecs {
 		for (const queries::KnownStorageContainer& stored : stores) {
 			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
 				isAnybodys(stored.item);
+				if (Kind* kind = itemIsTwoHand(registry, stored.item) ? nullptr : kindFor(stored.item); kind != nullptr) {
+					kind->stored.push_back({stored.storageContainer, stored.item, stored.quantity});
+				}
 			}
 		}
 		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {

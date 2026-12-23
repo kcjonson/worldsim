@@ -1514,6 +1514,7 @@ namespace ecs {
 			}
 		}
 		rankGatheringLegs(decision, firstOffer, trace);
+		rankToolHauls(decision, firstOffer, trace);
 	}
 
 	assets::EntryHandle<assets::WorkRow> AIDecisionSystem::workRowOf(const GoalWork& work) const {
@@ -2034,6 +2035,33 @@ namespace ecs {
 				option.gatheringRank = gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken});
 			}
 			first = at;
+		}
+	}
+
+	void AIDecisionSystem::rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, DecisionTrace& trace) const {
+		if (toolsToGet.empty()) {
+			return;
+		}
+		const auto offered = [&](const EvaluatedOption& option) -> const ChainOffer* {
+			const bool work = option.status == OptionStatus::Available && option.chainOffer >= firstOffer && option.chainOffer < chainOffers.size();
+			return work ? &chainOffers[option.chainOffer] : nullptr;
+		};
+		for (EvaluatedOption& haul : trace.options) {
+			const ChainOffer* lifts = offered(haul);
+			if (lifts == nullptr || !lifts->stocks || lifts->carriesIn || m_registry.getToolType(lifts->goal.item).empty()) {
+				continue;
+			}
+			const bool hisTool = std::ranges::any_of(trace.options, [&](const EvaluatedOption& cut) {
+				const ChainOffer* fells = offered(cut);
+				if (fells == nullptr || !workChains[fells->work.index].cutsSource || haul.workPriorityBonus > cut.workPriorityBonus) {
+					return false;
+				}
+				const ToolToGet* tool = toolFirst(decision, fells->chain, m_registry.getDefinitionById(fells->source.defNameId));
+				return tool != nullptr && !tool->carried && sameChainTarget(tool->source, lifts->source);
+			});
+			if (hisTool) {
+				haul.gatheringRank = kGatheringRankHaulsHisTool;
+			}
 		}
 	}
 
@@ -2604,7 +2632,14 @@ namespace ecs {
 		if (std::ranges::any_of(toolsToGet, [&](const ToolToGet& each) { return each.toolType == toolType && each.fetch == step.fetch.handle; })) {
 			return;
 		}
-		ToolToGet	tool{.toolType = toolType, .fetch = step.fetch.handle};
+		ToolToGet tool{.toolType = toolType, .fetch = step.fetch.handle};
+		// One among his goods, set down as he turns to the work, would be the nearest there is.
+		if (heldToolOf(decision.inventory, m_registry, toolType) != 0) {
+			tool.through.position = decision.position;
+			tool.carried = true;
+			toolsToGet.push_back(tool);
+			return;
+		}
 		const auto& steps = library->chains[tool.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
 		const ToolSearch search{decision.inventory, m_registry};
@@ -2664,7 +2699,7 @@ namespace ecs {
 			lookForTool(decision, *step, toolToCut(source));
 			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
 			mix(definition);
-			mix(tool != nullptr ? std::hash<world::WorldPoint>{}(tool->through.position) : 0U);
+			mix(tool == nullptr ? 0U : tool->carried ? 1U : std::hash<world::WorldPoint>{}(tool->through.position));
 		};
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(offer.goal.goalId);
 		if (goal != nullptr && goal->marked.has_value()) {
@@ -2687,7 +2722,7 @@ namespace ecs {
 		const auto found = std::ranges::find_if(toolsToGet, [&](const ToolToGet& each) {
 			return each.toolType == toolToCut(definition) && each.fetch == step->fetch.handle;
 		});
-		return found != toolsToGet.end() && found->source.resolved() ? &*found : nullptr;
+		return found != toolsToGet.end() && (found->carried || found->source.resolved()) ? &*found : nullptr;
 	}
 
 	queries::QueryWorld AIDecisionSystem::queryWorldOf(const ChainDecision& decision) {
@@ -2928,7 +2963,9 @@ namespace ecs {
 		// An episode's first walk goes to the target its pick drew, and a burst's walk to the one the chain runner drew for it:
 		// the option asks no query of its own, which would draw another at each decision.
 		const bool episodeWalk = offer.kind == ChainEntryKind::LowMood && offer.target.resolved() && reached.go != nullptr && !reached.go->to;
-		if (tool != nullptr) {
+		if (tool != nullptr && tool->carried) {
+			first = offer.source;
+		} else if (tool != nullptr) {
 			first = tool->source;
 			offer.target = first;
 		} else if (keepsPlace) {

@@ -164,7 +164,7 @@ On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in ste
 32. Pause. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` at `<SX>,<SY>` with `/api/dev/storage?at=<SX>,<SY>&item=Wood&min=400&max=0`, and a `Shelf` at `<SX+4>,<SY>` with an axe on it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<SX+4>,<SY>`).
 33. Resume at `speed=3`: one of them goes to the Shelf, his task "Cutting ... for Wood" from the first step, takes the axe, fells a tree, and brings the Wood in.
 34. Watch five trees fall: `what=colonists` has the axe on the same one all along, and the other never cuts, whatever the first is doing and when he sleeps too.
-35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe", its hover "Not allowed" for him and "Has no Axe" for the other. Trees only the other has seen (`teleport` her 600 m off and back), marked with `/api/dev/mark?kind=chop&box=<x0>,<y0>;<x1>,<y1>`, read `needs_tool` in `what=marks`.
+35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe", its hover "Not allowed" for him and "Has no Axe" for the other. Trees near them marked with `/api/dev/mark?kind=chop&box=<x0>,<y0>;<x1>,<y1>` read `needs_tool` in `what=marks`, though he has the axe; forbid the other `fell_trees` too and they read `ready`, as the axe isn't what's wrong. Set hers back to `on`.
 36. Put another axe on the Shelf as in step 32: the other takes it and fells. Set the first's `fell_trees` to `on`: both fell, each with his own axe.
 
 ## Whose axe a crafted one is
@@ -174,6 +174,13 @@ On a fresh launch with no axe.
 37. Pause. Spawn Ann and Cid beside Bob. Forbid Cid `gathering` and `construction`, and Ann `crafting`; `kill?colonist=<Bob's id>`. Spawn a `CraftingArea` and a `StorageBox` a few metres off, the box with `item=Wood&min=60&max=0`, and give 2 SmallStone, 1 Stick, and 1 PlantFiber with `where=loose` beside the Crafting Area.
 38. Order one axe (`/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>`) and resume at `speed=3`: Cid makes it, and it lies on the ground by the Crafting Area with none on him.
 39. Ann picks it up, her task "Cutting ... for Wood", and fells. Cid never has it. (`what=colonists` lists what is in a hand under `inventory` too: one axe there and in `hands` is one axe.)
+
+## An axe in his load
+
+On a fresh launch with no axe.
+
+40. Pause. A `Shelf` 60 m from Bob with `/api/dev/storage?at=<Shelf>&item=AxePrimitive&min=1&max=0`, and an axe loose beside him (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<x+2>,<y>`). Resume: he picks it up, his task "Hauling" it to the Shelf.
+41. On the way, mark a tree he has seen (`/api/dev/mark?kind=chop&at=<x>,<y>`): he turns to the tree with that axe, which never leaves him, fells it, and keeps the axe. The Shelf's rule stays short of one.
 
 ---
 

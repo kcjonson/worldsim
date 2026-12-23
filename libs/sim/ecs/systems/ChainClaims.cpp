@@ -195,7 +195,7 @@ namespace ecs {
 
 	bool holdsOwnTool(const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item) {
 		const std::string& defName = registry.getDefName(item);
-		// Goods are never on the belt.
+		// A tool among his goods is in a hand or the pack, never on the belt (makeRoomToEat, handleChainInterruption).
 		if (std::ranges::any_of(inventory.belt, [&](const auto& slot) { return slot.has_value() && slot->defName == defName; })) {
 			return true;
 		}
@@ -204,6 +204,16 @@ namespace ecs {
 			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
 		}
 		return availableQuantity(inventory, defName) > goods;
+	}
+
+	uint32_t heldToolOf(const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType) {
+		uint32_t held = 0;
+		forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			held = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) ? item : 0U;
+			return held == 0;
+		});
+		return held;
 	}
 
 	bool holdsOwnToolToCut(

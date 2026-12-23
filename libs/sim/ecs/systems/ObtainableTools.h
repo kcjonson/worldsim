@@ -43,6 +43,9 @@ namespace ecs {
 		/// Whether `colonist`, who could get a tool of `toolType` (couldHave) and holds none, has a hand, belt slot, or pack slot
 		/// for one of them.
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
+		/// Whether each tool of `toolType` that `colonist` could get (couldHave) is one another colonist is on his way to or
+		/// carrying as goods, by the claims of the last decisions, so there is none for him now.
+		[[nodiscard]] bool othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 	  private:
 		/// The tools of one type the colony has, those lying loose aside.
@@ -51,6 +54,12 @@ namespace ecs {
 			std::vector<EntityID> holders;
 			/// Those in storage or carried as goods, but for one of two hands: anybody could get one, wherever he has been.
 			std::vector<uint32_t> anybodys;
+			struct Stored {
+				EntityID storageContainer = kInvalidEntity;
+				uint32_t item = 0;
+				uint32_t quantity = 0;
+			};
+			std::vector<Stored> stored;
 		};
 		/// Null for a type the colony has none of but what may lie loose.
 		[[nodiscard]] const Kind* kindOf(const std::string& toolType);

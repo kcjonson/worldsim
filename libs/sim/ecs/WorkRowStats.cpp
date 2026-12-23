@@ -829,7 +829,9 @@ namespace ecs {
 			if (toolToCut(cut).empty() || tools.hasOwn(toolToCut(cut), who.entity)) {
 				found->second = HasTool::Yes;
 			} else if (who.memory != nullptr && tools.couldHave(toolToCut(cut), who.entity, *who.memory)) {
-				found->second = tools.hasRoomForOne(toolToCut(cut), who.entity, *who.memory) ? HasTool::Yes : HasTool::NoRoom;
+				found->second = tools.othersHaveEach(toolToCut(cut), who.entity, *who.memory) ? HasTool::OthersGet
+								: tools.hasRoomForOne(toolToCut(cut), who.entity, *who.memory) ? HasTool::Yes
+																							   : HasTool::NoRoom;
 			}
 		}
 		return found->second;
@@ -840,8 +842,9 @@ namespace ecs {
 		const auto	hasWay = [&](const PlaceKey& key) { return who.reach == nullptr || !who.reach->hasVerdict(key); };
 		const auto	toolNamed = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
 		++readCount.sightings;
-		bool	way = false;
-		HasTool tool = HasTool::Yes;
+		bool		way = false;
+		HasTool		tool = HasTool::Yes;
+		std::string taking;
 		if (goal.marked.has_value()) {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
@@ -854,6 +857,7 @@ namespace ecs {
 			if (tool == HasTool::No) {
 				return {.standing = Standing::NoTool, .tool = toolNamed(goal.destinationDefNameId)};
 			}
+			taking = toolNamed(goal.destinationDefNameId);
 			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
 		} else {
 			// Its row is by the kind of cut, so only a source of that kind is one.
@@ -875,7 +879,10 @@ namespace ecs {
 						}
 						cuttable = true;
 						if ((!way || tool != HasTool::Yes) && std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay)) {
-							tool = way ? std::max(tool, has) : has;
+							if (!way || has > tool || (has == tool && toolNamed(source) < taking)) {
+								tool = has;
+								taking = toolNamed(source);
+							}
 							way = true;
 						}
 					}
@@ -895,7 +902,8 @@ namespace ecs {
 			}
 			way = way && hasWay(verdictKeyOf(EntityKey{goal.destinationEntity}, goal.destinationPosition));
 		}
-		return {.standing = way ? lastDecisionOn(who, work, goal, tool) : Standing::NoWay};
+		const Standing standing = way ? lastDecisionOn(who, work, goal, tool) : Standing::NoWay;
+		return {.standing = standing, .tool = standing == Standing::NoTool ? std::move(taking) : std::string{}};
 	}
 
 	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal, HasTool tool) const {
@@ -938,9 +946,11 @@ namespace ecs {
 		if (work.item != 0 && work.source == 0 && work.rootGoalId != work.goalId) {
 			hear(work.rootGoalId);
 		}
-		// With work to do he was offered only what could outrank it. With none he was offered all he could get to, and had
-		// somewhere to put a tool for.
-		const Standing passedOver = tool == HasTool::NoRoom ? Standing::NoRoom : Standing::NoWay;
+		// With work to do he was offered only what could outrank it. With none he was offered all he could get to, but
+		// for a cut whose tool he has no room for, or others are getting.
+		const Standing passedOver = tool == HasTool::NoRoom		 ? Standing::NoRoom
+									: tool == HasTool::OthersGet ? Standing::NoTool
+																 : Standing::NoWay;
 		return said.value_or(who.yetToLook ? Standing::YetToLook : who.foundNoWork ? passedOver : Standing::Able);
 	}
 

@@ -114,7 +114,7 @@ container, whichever is nearest.
   has to be a second axe.
 - One on the ground or in storage is nobody's. Whoever's work needs one takes it.
 - One he only carries as goods, to a Shelf say, isn't his. It goes where it was going, or is put down on the way if
-  something else comes up.
+  something else comes up; if that is work that takes one, he keeps it and it's his.
 - A crafted tool is nobody's either: it comes out beside the station, and a crafter who wants one for himself fetches it
   as anybody would.
 - A colonist who has one never fetches a second.

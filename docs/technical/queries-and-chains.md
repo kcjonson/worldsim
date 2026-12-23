@@ -1943,8 +1943,12 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
 - Holding is owning, so a tool on another colonist is no candidate, whatever he is doing. One the colonist himself only
-  carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h): the cut isn't open to him by it, nor is it one he
-  could fetch while he carries it.
+  carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
+  cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
+  set down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)).
+- A haul to storage of the tool the cut would fetch, from that same pile, ranks after the cut
+  (`AIDecisionSystem::rankToolHauls`), or he would carry it to a far Shelf and come back for it. Where the player's
+  numbers put the haul's row first, they decide, and a haul of a tool no cut open to him wants is as any other.
 - He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
   tool has nowhere to go while he works, so none is fetched.
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,

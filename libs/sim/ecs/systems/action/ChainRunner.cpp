@@ -259,6 +259,7 @@ namespace ecs {
 		progress.row = start.row;
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
+		keepLeftTool(actor, start);
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
 		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
 		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
@@ -274,6 +275,15 @@ namespace ecs {
 			return ChainRun::Failed;
 		}
 		return runSteps(actor, given);
+	}
+
+	void ActionSystem::keepLeftTool(const ChainActor& actor, const ChainStart& start) const {
+		const assets::HaveStep* step = assets::toolStepOf(*chainWiring.library, start.chain);
+		if (step == nullptr || haveMet(*world, actor.entity, actor.inventory, start.target, start.source, start.goal, *step)) {
+			return;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		carryAbandonedOn(actor.task, heldToolOf(actor.inventory, registry, toolToCut(registry.getDefinitionById(start.source.defNameId))), 1);
 	}
 
 	bool ActionSystem::takeKnownClaims(

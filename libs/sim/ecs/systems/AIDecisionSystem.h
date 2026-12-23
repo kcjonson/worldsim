@@ -917,6 +917,9 @@ private:
 		ChainTarget source;
 		/// Where it lies and how far that is: every distance to a source that takes it is by way of there.
 		queries::WayPoint through;
+		/// It is among the goods he carries, which other work has him let go of: he keeps it, and walks nowhere for it
+		/// (ActionSystem::startChain).
+		bool carried = false;
 	};
 	/// Look for a tool of `toolType` with the fetch chain of `step`, unless this decision has: the one place that lists
 	/// where a tool may come from, which is what that chain's query names. It runs a query, so it is asked before another
@@ -1242,6 +1245,11 @@ private:
 	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
 	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// A haul into storage of the very tool a cut offered him would fetch comes after that cut: the tool goes with him to the
+	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers
+	/// for the two, keeps its place.
+	void rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace) const;
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
 	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.

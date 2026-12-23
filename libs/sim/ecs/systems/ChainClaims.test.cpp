@@ -6491,9 +6491,9 @@ namespace ecs::test {
 		EXPECT_EQ(cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, task.suspended->itemDefNameId), 1U);
 	}
 
-	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it
-	// takes the belt all the same, and he eats. Eating comes before the delivery.
-	TEST_F(MakeRoomToEatTest, WithNoHandFreeAToolARecordCarriesTakesTheBeltAndHeEats) {
+	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it is set
+	// down, and he eats. Eating comes before the delivery, and the axe on his belt would pass for his own.
+	TEST_F(MakeRoomToEatTest, WithNoHandFreeAToolARecordCarriesIsSetDownAndHeEats) {
 		assets::AssetDefinition hammer;
 		hammer.defName = "Hammer";
 		hammer.label = "Hammer";
@@ -6512,10 +6512,14 @@ namespace ecs::test {
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
+		std::vector<std::string> setDown;
+		actions->setDropResourceCallback([&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			setDown.insert(setDown.end(), quantity, item);
+		});
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; })) << "he eats";
-		EXPECT_FALSE(pack(colonist).hasItem("Axe"));
-		ASSERT_TRUE(pack(colonist).belt[1].has_value());
-		EXPECT_EQ(pack(colonist).belt[1]->defName, "Axe");
+		EXPECT_FALSE(holdsAxe(colonist));
+		EXPECT_EQ(setDown, std::vector<std::string>{"Axe"});
+		EXPECT_FALSE(getTask(colonist)->suspended.has_value()) << "the station wants one again";
 	}
 
 	// Turning critical on the way to a pile, he keeps the same task but its meal grows to what the
@@ -9107,6 +9111,74 @@ namespace ecs::test {
 		EXPECT_EQ(axesOn(ann), 1U);
 	}
 
+	// Two colonists and one axe, loose or on a Shelf: the first to choose it goes, and the other is offered no tree. What he
+	// lacks is an axe; with another too far off he has no way to one.
+	TEST_F(FetchToolTest, OneAxeIsOneColonistsToFetch) {
+		for (const bool stored : {false, true}) {
+			SCOPED_TRACE(stored ? "in storage" : "loose");
+			startOver();
+			wantWood(20);
+			const EntityID first = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
+			if (stored) {
+				axeShelf({5.0F, 0.0F}, 1, 1, first);
+			} else {
+				looseAxe({5.0F, 0.0F}, {first});
+			}
+			ASSERT_TRUE(runStill([&] { return fetching(first); }));
+			const EntityID second = createFeller({1.0F, 0.0F}, {{10.0F, 0.0F}, {10.0F, 9.0F}});
+			if (!stored) {
+				remember(second, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+			}
+			EXPECT_FALSE(runStill([&] { return running(second, "cut_and_carry_in"); }));
+			const auto keeps = [&](EntityID colonist) {
+				const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
+				return WorkStalls(*world, ecs::testing::shippedEntries(), open).of(rowNamed("fell_trees"), colonist);
+			};
+			EXPECT_EQ(keeps(second).stall, WorkStall::Missing);
+			EXPECT_EQ(keeps(second).missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
+			EXPECT_EQ(keeps(first).stall, WorkStall::EveryoneBusy);
+			EXPECT_EQ(whyNotFelled(), WorkStall::EveryoneBusy);
+			looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {second});
+			EXPECT_FALSE(runStill([&] { return running(second, "cut_and_carry_in"); }));
+			EXPECT_EQ(keeps(second).stall, WorkStall::Unreachable);
+			looseAxe({6.0F, 0.0F}, {second});
+			EXPECT_TRUE(runStill([&] { return fetching(second); }));
+		}
+	}
+
+	// The axe he would fell with is also wanted on a Shelf the other way, short of its minimum: it goes with him to the trees,
+	// however far off they and the Shelf are. He hauls it where the player lets him fell nothing or puts hauling first, and so
+	// does somebody with nothing to fell.
+	TEST_F(FetchToolTest, TheAxeHeWouldFellWithIsNotHauledOffFirst) {
+		const auto begin = [&](float shelfAway, std::initializer_list<glm::vec2> trees) {
+			startOver();
+			const EntityID colonist = createFeller({0.0F, 0.0F}, trees);
+			axeShelf({-shelfAway, 0.0F}, 0, 1, colonist);
+			update();
+			wantWood(20);
+			looseAxe({0.0F, -2.0F}, {colonist});
+			return colonist;
+		};
+		for (const float shelfAway : {20.0F, 100.0F, 500.0F}) {
+			for (const float treesAway : {20.0F, 60.0F, 300.0F}) {
+				SCOPED_TRACE(std::to_string(shelfAway) + " m to the Shelf, " + std::to_string(treesAway) + " m to the tree");
+				const EntityID feller = begin(shelfAway, {{treesAway, 0.0F}});
+				ASSERT_TRUE(runStill([&] { return fetching(feller) || running(feller, "haul_from_pile"); }));
+				EXPECT_TRUE(fetching(feller));
+			}
+		}
+		const auto hauls = [&](EntityID colonist) {
+			return runStill([&] { return fetching(colonist) || running(colonist, "haul_from_pile"); }) && !fetching(colonist);
+		};
+		const EntityID forbidden = begin(100.0F, {{60.0F, 0.0F}});
+		set(forbidden, "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(hauls(forbidden));
+		const EntityID haulsFirst = begin(100.0F, {{60.0F, 0.0F}});
+		set(haulsFirst, "stock_tools", workPriorityAt(1));
+		EXPECT_TRUE(hauls(haulsFirst));
+		EXPECT_TRUE(hauls(begin(100.0F, {})));
+	}
+
 	// Going for the axe is part of the cut: it is felling, whatever he may haul, and a colonist who may not fell fetches none.
 	TEST_F(FetchToolTest, TheFetchIsTheCutsOwnRow) {
 		wantWood(20);
@@ -9314,41 +9386,59 @@ namespace ecs::test {
 		EXPECT_TRUE(runStill([&] { return fetching(another); }));
 	}
 
-	// An axe he is carrying to a Shelf is goods, not his. With none of his own he brings it in, though a cut that takes one
-	// comes up, and fetches it from there. With his own on his belt he turns to the cut, and the other is set down for anybody
-	// and wanted on the Shelf again.
-	TEST_F(FetchToolTest, AnAxeHeIsCarryingInIsNotHis) {
-		for (const bool hasHisOwn : {false, true}) {
-			SCOPED_TRACE(hasHisOwn ? "with an axe of his own" : "with none");
+	// An axe he is carrying to a Shelf is goods, not his. Turning to a cut that takes one he keeps the one in his load, whether
+	// or not another lies by, and needs none of it with his own on his belt. The rest of the load is set down for anybody, and wanted on
+	// the Shelf again.
+	TEST_F(FetchToolTest, AnAxeHeIsCarryingInIsHisOnceHeCutsWithIt) {
+		struct Load {
+			const char* name;
+			bool		hasHisOwn;
+			uint32_t	axes;
+			bool		anotherLies;
+		};
+		for (const Load& load :
+			 {Load{"one", false, 1, true}, Load{"the only one", false, 1, false}, Load{"two", false, 2, true}, Load{"one, and one of his own", true, 1, true}}) {
+			SCOPED_TRACE(load.name);
 			startOver();
 			const EntityID shelf = ruledStorageContainer(
 				{0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}}
 			);
 			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
 			remember(feller, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
-			if (hasHisOwn) {
+			if (load.hasHisOwn) {
 				world->getComponent<Inventory>(feller)->belt[0] = ItemStack{"Axe", 1};
 			}
-			looseAxe({5.0F, 0.0F}, {feller});
+			makePile({5.0F, 0.0F}, axeId, load.axes);
+			remember(feller, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+			const uint32_t his = load.hasHisOwn ? 1U : 0U;
 			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
-			ASSERT_TRUE(runStill([&] { return axesOn(feller) == (hasHisOwn ? 2U : 1U); }, 4000));
+			ASSERT_TRUE(runStill([&] { return axesOn(feller) == his + load.axes; }, 4000));
 			ASSERT_TRUE(running(feller, "haul_from_pile"));
+			EXPECT_EQ(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller), load.hasHisOwn);
 			const uint64_t shelfGoal = getTask(feller)->chain.goal.rootGoalId;
+			if (load.anotherLies) {
+				looseAxe({5.0F, 1.0F}, {feller});
+			}
 			makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
-			EXPECT_EQ(runStill([&] { return running(feller, "cut_and_carry_in"); }), hasHisOwn);
+			bool fetched = false;
+			ASSERT_TRUE(runStill([&] {
+				fetched = fetched || fetching(feller);
+				return running(feller, "cut_and_carry_in");
+			}));
 			update();
 			update();
-			EXPECT_EQ(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller), hasHisOwn);
-			EXPECT_FALSE(fetching(feller));
+			EXPECT_FALSE(fetched || fetching(feller));
+			EXPECT_TRUE(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", feller));
 			EXPECT_EQ(axesOn(feller), 1U);
-			EXPECT_EQ(lying(axeId), hasHisOwn ? 1U : 0U);
-			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), hasHisOwn ? 0U : 1U);
-			ASSERT_TRUE(runLanding([&] { return stored(shelf, "Axe") == 1U || carried(feller, "Wood") > 0; }));
-			EXPECT_EQ(stored(shelf, "Axe"), hasHisOwn ? 0U : 1U);
-			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }, 12000));
+			EXPECT_EQ(lying(axeId), his + load.axes - 1U);
+			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), 0U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
 			EXPECT_EQ(axesOn(feller), 1U);
-			looseAxe({-5.0F, 0.0F}, {feller});
-			EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") >= 1U; }, 12000)) << "it takes another";
+			EXPECT_EQ(stored(shelf, "Axe"), 0U);
+			if (load.anotherLies) {
+				EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") >= 1U; }, 12000)) << "it takes another";
+				EXPECT_EQ(axesOn(feller), 1U);
+			}
 		}
 	}
 
