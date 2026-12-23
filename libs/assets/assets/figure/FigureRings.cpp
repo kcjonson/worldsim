@@ -4,9 +4,11 @@
 
 #include <glm/geometric.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -94,6 +96,17 @@ namespace assets {
 				pieces.push_back(std::move(outside));
 			}
 			subject = clipToLine(subject, from, to, sign);
+		}
+		return pieces;
+	}
+
+	std::vector<Ring> convexDifference(std::vector<Ring> pieces, const std::vector<Ring>& holes) {
+		for (const Ring& hole : holes) {
+			std::vector<Ring> left;
+			for (Ring& piece : pieces) {
+				std::ranges::move(convexDifference(std::move(piece), hole), std::back_inserter(left));
+			}
+			pieces = std::move(left);
 		}
 		return pieces;
 	}

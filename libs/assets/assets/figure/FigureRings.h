@@ -48,6 +48,9 @@ namespace assets {
 	/// that is no polygon.
 	[[nodiscard]] std::vector<Ring> convexDifference(Ring subject, const Ring& hole);
 
+	/// The convex `pieces` less every one of the convex `holes`.
+	[[nodiscard]] std::vector<Ring> convexDifference(std::vector<Ring> pieces, const std::vector<Ring>& holes);
+
 	/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
 	[[nodiscard]] Ring grown(const Ring& ring, float distance);
 
