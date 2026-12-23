@@ -17,7 +17,6 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -422,23 +421,6 @@ namespace assets {
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
 		};
 
-		std::string withoutSpaces(std::string_view text) {
-			std::string out;
-			for (const char character : text) {
-				if (std::isspace(static_cast<unsigned char>(character)) == 0) {
-					out.push_back(character);
-				}
-			}
-			return out;
-		}
-
-		/// Whether an element sets fill-rule to evenodd, as an attribute or in its inline style.
-		bool fillsEvenOdd(const pugi::xml_node& node) {
-			if (withoutSpaces(node.attribute("fill-rule").value()) == "evenodd") {
-				return true;
-			}
-			return withoutSpaces(node.attribute("style").value()).find("fill-rule:evenodd") != std::string::npos;
-		}
 
 		/// A drawing's root viewBox, read before anything else of it, or why it has none a parts drawing may have.
 		struct DrawingFrame {

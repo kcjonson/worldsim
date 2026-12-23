@@ -13,10 +13,12 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <random>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -109,6 +111,33 @@ namespace ecs {
 		EXPECT_EQ(guard.garments[3].defName, "Breastplate");
 		EXPECT_EQ(guard.garments[0].colors[0].toVec4(), assets::parseRgbHexColor("#7B6A55")->toVec4()) << "the wear's override";
 		EXPECT_EQ(guard.garments[2].colors[0].toVec4(), assets::parseRgbHexColor("#4E3524")->toVec4()) << "the Boots' own";
+	}
+
+	// A colour that is a shade of main follows it, dyed or as an outfit says.
+	TEST_F(WornRollTest, AShadeFollowsMainAsItIsWorn) {
+		const std::filesystem::path file = temporary.path() / "garments" / "Trousers" / "Trousers.xml";
+		std::stringstream			text;
+		text << std::ifstream(file).rdbuf();
+		std::string		  def = text.str();
+		const std::string trim = "<color name=\"trim\" value=\"#2B2119\"/>";
+		ASSERT_NE(def.find(trim), std::string::npos);
+		def.replace(def.find(trim), trim.size(), "<color name=\"trim\" shade=\"0.5\"/>");
+		std::ofstream(file) << def;
+		registry.clear();
+		registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
+
+		const Worn guard = wornOutfit(*figure->outfit("Guard"), registry);
+		EXPECT_NEAR(garmentOf(guard, "Trousers")->colors[1].g, assets::parseRgbHexColor("#4A443C")->g / 2.0F, 1.0e-5F);
+		std::set<float> mains;
+		for (uint32_t seed = 0; seed < 32; ++seed) {
+			std::mt19937		 rng(seed);
+			const Worn			 worn = rollWorn(*figure, registry, rng);
+			const Worn::Garment* trousers = garmentOf(worn, "Trousers");
+			ASSERT_NE(trousers, nullptr);
+			mains.insert(trousers->colors[0].b);
+			EXPECT_NEAR(trousers->colors[1].b, trousers->colors[0].b / 2.0F, 1.0e-5F);
+		}
+		EXPECT_GT(mains.size(), 1U);
 	}
 
 } // namespace ecs

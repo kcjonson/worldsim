@@ -8,6 +8,7 @@
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLoft.h"
+#include "assets/figure/GarmentCut.h"
 
 #include <pugixml.hpp>
 
@@ -48,6 +49,16 @@ namespace assets {
 		}
 	};
 
+	/// `garment` cut for him; what is wrong with its drawings goes in his report.
+	inline std::shared_ptr<const GarmentDef> cutForHim(HumanFigure& human, const GarmentDef& garment) {
+		std::vector<DrawingIssue>				issues;
+		const std::shared_ptr<const GarmentDef> cut = cutGarment(garment, *human.figure, issues);
+		for (const DrawingIssue& issue : issues) {
+			human.report.add(Severity::Error, "", "garment", issue.message, issue.file);
+		}
+		return cut;
+	}
+
 	/// Null members and a report with errors when a file does not load.
 	inline HumanFigure loadHumanFigure() {
 		HumanFigure					human;
@@ -66,11 +77,12 @@ namespace assets {
 			pugi::xml_document garment;
 			const std::filesystem::path file = folder.path() / (name + ".xml");
 			garment.load_file(file.string().c_str());
-			human.garments[name] = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), file, name, human.report);
-			if (human.garments[name] == nullptr) {
+			const std::shared_ptr<const GarmentDef> loaded = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), file, name, human.report);
+			if (loaded == nullptr) {
 				human.figure = nullptr;
 				return human;
 			}
+			human.garments[name] = cutForHim(human, *loaded);
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);

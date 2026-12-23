@@ -105,7 +105,8 @@ assets/world/creatures/Human/
   <assetType>figure</assetType>
   <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
     <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
-                  lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+                  lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"
+                  clothColumns="4 4 4 8 8" clothSteps="0 1 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
   </figure>
   <detailLevels>4, 8, 24, 48, 96</detailLevels>
   <outfit name="Settler">
@@ -119,7 +120,7 @@ assets/world/creatures/Human/
 
 `<detailLevels>` and `<tessellation>` are the figure's level of detail (5.13). A figure has no template, so the registry's own per-template levels stay empty for it and the figure keeps the list (`FigureDef::detailLevels`).
 
-Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one whole number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
+Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
 
 A `figure`-typed def without a `<figure>` is a load error, and so is a `<figure>` on a def of any other type. A figure has no template mesh: `AssetRegistry::templateId` files it a template that holds no mesh and names its def, which is how the mover stream tells a figure from a cutout creature with the one name lookup it always made.
 
@@ -464,7 +465,7 @@ The feature shapes are fixed in code for the first version (a face editor is not
 
 ### 4.7 Garments
 
-This is how garments are made today. [Garments drawn on slots](./garment-slots.md) is the design that replaces everything here but caps, packs, and shells.
+This is how the shipped garments are made. A garment can also be drawn, on slots, and [Garments drawn on slots](./garment-slots.md) is the design by which that replaces everything here but caps, packs, and shells.
 
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
@@ -524,7 +525,7 @@ A piece and a decal each take a `lod` (5.13). A decal's is the larger of its own
 </piece>
 ```
 
-`<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` take a `lod` as a piece does, and a pack's ring and back line come in at its `trimLod`. A garment has at least one of the six elements. In the stage 3 garments: the coat's belt, collar piece, and collar patch are 24 and its seams 48; the jacket's hem band and collar 24 and its quilting 48; the breastplate's skirt and pauldrons 24 and its lines 48; a boot's cuff 24; the helmet's edge line and nose bar 24 and its ridge 48; the pack's straps 24 and its trim 48.
+`<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` take a `lod` as a piece does, and a pack's ring and back line come in at its `trimLod`. A garment has at least one of the six elements, or a drawing. In the stage 3 garments: the coat's belt, collar piece, and collar patch are 24 and its seams 48; the jacket's hem band and collar 24 and its quilting 48; the breastplate's skirt and pauldrons 24 and its lines 48; a boot's cuff 24; the helmet's edge line and nose bar 24 and its ridge 48; the pack's straps 24 and its trim 48.
 
 The garments and their numbers:
 
@@ -1166,7 +1167,7 @@ There is one figure, and no simpler copy of it for far zooms. It is thinned the 
 | A pack's ring and back line; a helmet's edge line, ridge, and nose bar | `trimLod` on `<pack>`; `lod` on `<edgeLine>`, `<ridge>`, `<nasal>` | does not draw it |
 | A decal | `lod` on `<line>`, `<patch>`, `<ring>` | does not draw it |
 
-**Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds six lists, each one whole number a detail level, in the levels' order:
+**Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds nine lists, each one number a detail level, in the levels' order:
 
 | List | What it sets | Range |
 |---|---|---|
@@ -1175,6 +1176,7 @@ There is one figure, and no simpler copy of it for far zooms. It is thinned the 
 | `midStations` | stations added between neighbouring keys | 0 to 4 |
 | `lumpPoints` | points round the head's outline and a lump's | 6 to 48 |
 | `coverColumns`, `coverRows` | the hair cover's quads round the head and up it (5.6) | 4 to 90, 1 to 6 |
+| `clothColumns`, `clothSteps`, `clothCurve` | how a garment's drawings are cut ([Garments drawn on slots, section 3](./garment-slots.md#3-cutting-and-wrapping)) | 1 to 16, 0 to 2, 0.5 to 20 |
 
 A list whose length is not the number of detail levels is a load error, as is a figure with no `<detailLevels>` or one that does not list 24, the density the outline hulls are cut at (5.11).
 
