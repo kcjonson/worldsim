@@ -143,9 +143,9 @@ See [user-experience.md](./user-experience.md) for complete UI/UX design.
 The world generation system interfaces with:
 
 **Game Start Flow**:
-1. Main menu → "New Game"
-2. World generation UI (adjust parameters, generate, view)
-3. Accept world → transition to gameplay
+1. New Game reaches the landing screen on the default planet ([Game start](../game-start/README.md))
+2. Optional: on the same screen, the player adjusts the parameters and generates a different planet
+3. The player picks a site, or keeps the one already picked, and lands
 4. 2D game loads, samples world at landing coordinates
 
 **Colony Building**: Buildings and colonists interact with terrain (slopes, water, biomes) sampled from the world model.
