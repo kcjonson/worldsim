@@ -1462,19 +1462,25 @@ namespace assets {
 					continue;
 				}
 				std::ifstream stream(path, std::ios::binary);
-				SlotDrawing	  drawing{.file = name, .svg = std::string(std::istreambuf_iterator<char>(stream), {})};
+				SlotDrawing	  drawing;
+				drawing.file = name;
+				drawing.svg = std::string(std::istreambuf_iterator<char>(stream), {});
 				std::vector<std::string>	  issues;
 				const std::vector<DrawnShape> shapes = readSlotDrawing({.svg = drawing.svg, .file = name, .slot = found->second.first, .colors = garment.colors}, issues);
 				for (const std::string& issue : issues) {
 					problem(issue);
 				}
 				GarmentSlotDef& slot = slots[static_cast<size_t>(found->second.first)];
+				drawing.drawnFrom = std::numeric_limits<float>::max();
+				drawing.drawnTo = std::numeric_limits<float>::lowest();
 				for (const DrawnShape& shape : shapes) {
 					for (const glm::vec2 corner : shape.triangles) {
-						slot.drawnFrom = std::min(slot.drawnFrom, std::max(corner.y, 0.0F));
-						slot.drawnTo = std::max(slot.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
+						drawing.drawnFrom = std::min(drawing.drawnFrom, std::max(corner.y, 0.0F));
+						drawing.drawnTo = std::max(drawing.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
 					}
 				}
+				slot.drawnFrom = std::min(slot.drawnFrom, drawing.drawnFrom);
+				slot.drawnTo = std::max(slot.drawnTo, drawing.drawnTo);
 				slot.drawings[static_cast<size_t>(found->second.second)] = std::move(drawing);
 			}
 		}
@@ -1586,7 +1592,7 @@ namespace assets {
 		/// Reports the slots that don't go together, or are likely not what was meant.
 		void checkSlots(const GarmentSlots& slots, const SlotIntent& intent, Problems& problems) {
 			for (const GarmentSlotDef& slot : slots) {
-				if (isDrawn(slot) && (slot.slot == GarmentSlot::Head || slot.slot == GarmentSlot::Legs)) {
+				if (isDrawn(slot) && slot.slot == GarmentSlot::Head) {
 					problems.warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
 				}
 				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
@@ -1618,8 +1624,28 @@ namespace assets {
 					));
 				}
 			}
-			if (isDrawn(legs) && legs.drawnFrom < kAtEdge && !(isDrawn(body) && body.drawnTo > slotSize(body.slot).y - kAtEdge)) {
-				problems.warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
+			// A plain back is as its front is, and what the front is told isn't said of it again.
+			const auto drawingOf = [](const GarmentSlotDef& slot, SlotSide side) -> const std::optional<SlotDrawing>& {
+				return slot.drawings[slot.plainBack ? 0 : static_cast<size_t>(side)];
+			};
+			const auto unread = [](const std::optional<SlotDrawing>& drawing) { return drawing.has_value() && drawing->drawnFrom > drawing->drawnTo; };
+			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+				const std::optional<SlotDrawing>& skirt = drawingOf(legs, side);
+				const std::optional<SlotDrawing>& waist = drawingOf(body, side);
+				const bool						  plain = side == SlotSide::Back && legs.plainBack;
+				if (!skirt.has_value() || unread(skirt)) {
+					continue;
+				}
+				if (skirt->drawnFrom >= kAtEdge) {
+					if (!plain) {
+						problems.warn(std::format("{} starts at y {:g}: start it at 0, or there is a gap at the waist, or body's cloth hides its top", skirt->file, skirt->drawnFrom));
+					}
+				} else if (!unread(waist) && (!waist.has_value() || waist->drawnTo <= kBodyCrotch - kAtEdge) && !(plain && (body.plainBack || !isDrawn(body)))) {
+					problems.warn(
+						skirt->file + " has cloth at its top, and " + (waist.has_value() ? waist->file : slotFile(body.slot, side)) +
+						" has none at its bottom: what is worn under it at the waist shows over it"
+					);
+				}
 			}
 		}
 
@@ -2232,8 +2258,7 @@ namespace assets {
 			for (const OutfitDef& outfit : def->figure->outfits) {
 				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
 				const auto		  problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "outfit", where + message, file); };
-				// One hang and one pack an outfit: two would be sized alike from the same body and tie in the part order.
-				size_t hangs = 0;
+				// Two packs would be sized alike from the same body and tie in the part order.
 				size_t packs = 0;
 				std::vector<const AssetDefinition*> garments;
 				for (const OutfitWearDef& wear : outfit.wears) {
@@ -2242,7 +2267,6 @@ namespace assets {
 						continue;
 					}
 					const GarmentDef& garment = *worn->second.garment;
-					hangs += garment.hangs.size();
 					packs += garment.packs.size();
 					for (const AssetDefinition* other : garments) {
 						if (const std::optional<GarmentPlace> place = clashingPlace(*other->garment, garment); place.has_value()) {
@@ -2255,9 +2279,6 @@ namespace assets {
 						}
 					}
 					garments.push_back(&worn->second);
-				}
-				if (hangs > 1) {
-					problem("its garments have more than one <hang>");
 				}
 				if (packs > 1) {
 					problem("its garments have more than one <pack>");

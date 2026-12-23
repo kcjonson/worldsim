@@ -31,6 +31,10 @@ namespace assets {
 
 	namespace {
 
+		// A cell a hem crosses has no gap in it when a shape covers this share of what is above the hem.
+		constexpr float kClosedShare = 0.99F;
+		// A point on a drawn edge takes up to this many times the vertices of a piece's corner.
+		constexpr size_t kEdgeCorners = 4;
 		using Ring = std::vector<glm::vec2>;
 
 		// What a drawing may hold: this far past its template, this many points, and a stroke this wide.
@@ -360,7 +364,7 @@ namespace assets {
 			corners += piece.ring.size();
 		}
 		for (const ClothLine& line : side.lines) {
-			corners += line.points.size();
+			corners += kEdgeCorners * line.points.size();
 		}
 		return corners;
 	}
@@ -594,7 +598,7 @@ namespace assets {
 				std::ranges::move(edgesOf(insideTemplate(shape.triangles, size), slot, grid, clothPast), std::back_inserter(side.lines));
 			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
-			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y});
+			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y, .stroke = shape.stroke});
 			for (size_t row = 0; row < rows; ++row) {
 				for (size_t column = 0; column < columns; ++column) {
 					const size_t cell = grid.cell(row, column);
@@ -603,6 +607,7 @@ namespace assets {
 					if (fills(row, column)) {
 						side.full[cell] = 1;
 					}
+					const bool atEdge = !fills(row, column) || row == 0 || row + 1 == rows || !fills(row - 1, column) || !fills(row + 1, column);
 					join(cells[cell], low, high);
 					for (Ring& ring : cells[cell]) {
 						side.pieces.push_back({
@@ -610,12 +615,38 @@ namespace assets {
 							.shape = shapeIndex,
 							.row = static_cast<uint16_t>(row),
 							.column = static_cast<uint16_t>(column),
+							.atEdge = atEdge,
 						});
 					}
 				}
 			}
 		}
 		return side;
+	}
+
+	bool closedRound(const ClothCut& cut, float hem) {
+		const ClothGrid& grid = cut.grid;
+		return std::ranges::all_of(cut.sides, [&](const ClothSide& side) {
+			for (size_t row = 0; row < grid.rowCount() && grid.rows[row] < hem; ++row) {
+				for (size_t column = 0; column < grid.columnCount(); ++column) {
+					if (side.full[grid.cell(row, column)] != 0) {
+						continue;
+					}
+					// The hem's own row is cut short by the hem.
+					const float		   whole = (grid.columns[column + 1] - grid.columns[column]) * (std::min(hem, grid.rows[row + 1]) - grid.rows[row]);
+					std::vector<float> covered(side.shapes.size(), 0.0F);
+					for (const ClothPiece& piece : side.pieces) {
+						if (piece.row == row && piece.column == column && !side.shapes[piece.shape].stroke) {
+							covered[piece.shape] += std::abs(signedArea(piece.ring));
+						}
+					}
+					if (std::ranges::none_of(covered, [&](float area) { return area >= whole * kClosedShare; })) {
+						return false;
+					}
+				}
+			}
+			return true;
+		});
 	}
 
 	std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure, std::vector<DrawingIssue>& issues) {
@@ -629,7 +660,7 @@ namespace assets {
 			for (size_t level = 0; level < figure.detailLevels.size(); ++level) {
 				const FigureTessellation& tessellation = figure.tessellation;
 				const float				  density = figure.detailLevels[level];
-				ClothCut				  levelCut{.grid = slotGrid(slot.slot, tessellation.clothColumns[level], tessellation.clothSteps[level]), .sides = {}};
+				ClothCut				  levelCut{.grid = slotGrid(slot.slot, tessellation.clothColumns[level], tessellation.clothSteps[level]), .sides = {}, .closed = false};
 				std::array<std::vector<DrawnShape>, 2> shapes;
 				for (size_t side = 0; side < shapes.size(); ++side) {
 					if (const std::optional<SlotDrawing>& drawing = slot.drawings[side]; drawing.has_value()) {
@@ -654,12 +685,13 @@ namespace assets {
 						issues.push_back({
 							.file = file,
 							.message = std::format(
-								"{}: at {:g} pixels a metre it is cut into pieces with {} corners, and a drawing's have at most {}: draw it with fewer shapes, or give its small ones a data-lod",
+								"{}: at {:g} pixels a metre its pieces and edges come to {} corners, and a drawing's have at most {}: draw it with fewer shapes and plainer edges, or give its small ones a data-lod",
 								file, density, corners, kMostClothCorners
 							),
 						});
 					}
 				}
+				levelCut.closed = closedRound(levelCut, slot.drawnTo);
 				slot.cuts.push_back(std::make_shared<const ClothCut>(std::move(levelCut)));
 			}
 			if (std::ranges::any_of(slot.drawings, [&](const std::optional<SlotDrawing>& drawing) { return drawing.has_value() && tooFine.contains(drawing->file); })) {
