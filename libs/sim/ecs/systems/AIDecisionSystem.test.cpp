@@ -35,6 +35,7 @@
 #include "../StorageChanges.h"
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -6290,6 +6291,23 @@ namespace ecs::test {
 		const std::string* label = world->getSystem<AIDecisionSystem>().orderLabelOf(*getTask(colonist));
 		ASSERT_NE(label, nullptr);
 		EXPECT_EQ(*label, "Relieve self");
+	}
+
+	// The player's order is no row of the work table: he follows it with every row switched off, the craft he would have
+	// supplied not offered to him.
+	TEST_F(PlayerOrderTest, AnOrderRunsWithEveryRowOfTheWorkTableOff) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		joinColony(*world, colonist);
+		const auto& rows = ecs::testing::shippedEntries().workRows;
+		for (std::uint32_t row = 0; row < rows.size(); row = rows[row].branchEnd) {
+			setWorkPriority(*world, rows, colonist, {row}, kWorkForbidden);
+		}
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "carry_in"));
+		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
 	}
 
 	// Carrying pebbles a craft station's job needs, he hauls them on the committed_work rung; an order outranks the haul.

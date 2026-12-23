@@ -1112,9 +1112,29 @@ For a colonist with no skill, goods wanted where he stands, and a Woody Bush (on
 A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanceLimitMeters`) is none of his,
 whatever it holds.
 
-What else a source query weighs counts between a cut, a pile, and stored goods as it does within the query: a marked
-tree is worth 9,000 seconds of trip against a pile as it is against another tree. It is no time he saves, so with goods
-in hand he sets the bare trip against the bare trip back for the source he would then come back for.
+What else a source query weighs, and the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)
+for each source's row, count between a cut, a pile, and stored goods too. Both are seconds of trip that come off the
+finished cost (`queries::weighedCostPerUnit`): a marked tree is worth 9,000 against a pile as it is against another tree,
+and one step of priority 360, the 12 m of walking at 2 m a second it is worth in the score. They are taken off once, never
+inside the sum, where they would count again for every source the trip needs.
+
+The cost is a unit's, so the seconds are spread over units, the same number of them for every source compared: what the
+largest of the trips is for. The trips are for different amounts while he is on a haul that promised more than the minimum
+still lacks, as a cut beside it brings the shortfall alone. Spread over its own units the smaller trip would gain more from
+the same seconds: two rows on one number would change what he picks, and a marked tree far off, asked for two Sticks, would
+turn him from the ten he is on his way to. So a crafter with Fell trees at 9 and Supply at 1 fetches stored Wood with a tree
+up to 96 m nearer when each trip is for as much, and a trip for fewer units than the largest gains less than that.
+
+It is no time he saves. The source he would come back for is picked by the same rule, and whether to add one more source
+before walking in then compares what the two take him, the bare trips. Two plants of different rows giving one item inside
+one query are passed over when forbidden but not weighed by priority; no item has two such sources today.
+
+While he walks to a source, another source of the same goods for the same goal counts for no better a number than the one he
+is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority never does. That holds for a pull between
+storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
+otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
+then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
+changes counts from his next trip, while a kind of work switched off stops at his next decision.
 
 ### Picking: the best, or a weighted draw
 
@@ -1757,8 +1777,9 @@ A mod adds a row with a top-level `<row>` naming its `parent`, which shows after
 `branchEnd`, so everything under a row is the range from it to there. `assets::workRowOf` (WorkRows.h) finds a task's row, and
 `goalWorkRow` (libs/sim/ecs/GoalWorkRow.h) reads the task from a goal, its root, the item, and the source. The decision sets
 `EvaluatedOption::row` once a source is picked, as a cut's row is by what is cut, and a task keeps the row it was picked under
-(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. Nothing scores or refuses by
-row yet.
+(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. The player's setting for a
+row decides whether its work is offered and adds to its score
+([Within-tier score](./colonist-task-arbitration.md#4-within-tier-score)).
 
 ### Engine services
 
