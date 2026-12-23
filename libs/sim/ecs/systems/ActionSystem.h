@@ -219,6 +219,7 @@ public:
 	/// The loose ground piles a pickup draws from, filed by makeLoosePile and unfiled by
 	/// destroyWorldEntity.
 	[[nodiscard]] LoosePileIndex& loosePiles() { return m_loosePiles; }
+	[[nodiscard]] const LoosePileIndex& loosePiles() const { return m_loosePiles; }
 
 	/// Result of withdrawing from a harvestable's resource pool.
 	struct ResourceDraw {
@@ -304,8 +305,9 @@ public:
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
 	/// The `<craft>` guard a start passes: the station's store (none: no store) holds every input of `recipe`, an item on
-	/// several lines summed. The decision offers a craft only where it passes.
-	[[nodiscard]] static bool craftInputsHeld(const struct Inventory* store, const assets::RecipeDef& recipe);
+	/// several lines summed, and one in `claimed` is not held. The decision offers a craft only where it passes.
+	[[nodiscard]] static bool
+	craftInputsHeld(const World& world, const struct Inventory* store, const assets::RecipeDef& recipe, const ItemsClaimed& claimed = {});
 
 	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
 	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
@@ -420,6 +422,8 @@ private:
 	struct ChainLift {
 		uint32_t item = 0;
 		uint32_t quantity = 0;
+		/// The item itself, when the take was of one by its id.
+		EntityID uniqueItem = kInvalidEntity;
 	};
 
 	/// The creature's components the runner reads and changes.
@@ -606,6 +610,9 @@ private:
 	[[nodiscard]] AIDecisionSystem* decisionSystem();
 	AIDecisionSystem*				aiDecisionSystem = nullptr;
 
+	/// The items the tasks are on their way for by their ids, which every take and count by name leaves to them.
+	[[nodiscard]] ItemsClaimed claimedItems();
+
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
@@ -675,12 +682,17 @@ private:
 		/// removal whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
 		/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
 		/// off the source and no clear removed it, or the package is gone, placed, or carried.
-		bool applyTake(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
+		bool applyTake(EntityID taker, const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
+
+		/// Move an item he has on the belt or in the pack into a hand, one-hand items in the way stowed first. Whether it is
+		/// in his hand now; his hands full of what can't be stowed leave it in the pack.
+		bool drawToHand(struct Inventory& inventory, EntityID item, world::WorldPoint colonistPosition);
 
 		/// Take from a harvestable, a loose pile, or a storage container, a clear (TakeSource::clears) removing the source
-		/// whatever it is.
+		/// whatever it is. By name it takes shared goods; one item by its id (TakeSource::uniqueItem) is that item, while
+		/// `taker` may take it.
 		bool
-		takeFromSource(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
+		takeFromSource(EntityID taker, const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory, struct Memory& memory);
 
 	/// Lift the packaged item into both hands, cleared first.
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
@@ -725,7 +737,7 @@ private:
 
 	/// The `<craft>` service's start: the recipe at the station, when the station's store holds every input; none
 	/// (logged) otherwise.
-	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const;
+	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId);
 
 	/// A running craft's tick: `gameSeconds` of work at the job rate onto its station's current job, which keeps it
 	/// when the craft is interrupted, up to the recipe's work amount.

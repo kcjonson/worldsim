@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "Ownership.h"
 #include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
@@ -25,7 +26,7 @@
 namespace ecs {
 
 	uint32_t storageRoomFor(
-		const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
+		const World& world, const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
 	) {
 		if (!config.acceptsItem(defName, category)) {
 			return 0;
@@ -35,7 +36,7 @@ namespace ecs {
 		if (maxAmount == 0) {
 			return physical;
 		}
-		const uint32_t held = inventory.getQuantity(defName);
+		const uint32_t held = sharedQuantity(world, inventory, defName);
 		const uint32_t underMax = maxAmount > held ? maxAmount - held : 0U;
 		return std::min(physical, underMax);
 	}
@@ -50,7 +51,9 @@ namespace ecs {
 
 		const std::string defName = goods.defName();
 		const uint32_t	  quantity = goods.quantity();
-		if (const auto* def = assets::AssetRegistry::Get().getDefinition(defName)) {
+		// Somebody's own goes to no shared storage: it is set down, and stays his.
+		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
+		if (def != nullptr) {
 			struct Candidate {
 				float	   distSq = 0.0F;
 				EntityID   entity = kInvalidEntity;
@@ -81,7 +84,7 @@ namespace ecs {
 				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, vision::nearestCopy(vision::millimetersOf(location.point), fromMm), reachMm, walls)) {
 					continue;
 				}
-				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);
+				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);
 				if (room > 0) {
 					inReach.push_back({distSq, entity, &inventory, room});
 				}

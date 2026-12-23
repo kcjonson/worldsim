@@ -655,7 +655,7 @@ TEST_F(InventoryHandsTest, StowToBackpackTakesOneStickFromAPair) {
 	Inventory inv;
 	pickUp(inv, "Stick");
 	pickUp(inv, "Stick");
-	EXPECT_TRUE(inv.stowToBackpack("Stick"));
+	EXPECT_TRUE(inv.stowToBackpack(inv.rightHand));
 	EXPECT_EQ(inv.getQuantity("Stick"), 1U);
 	EXPECT_NE(inv.leftHand.has_value(), inv.rightHand.has_value());
 }
@@ -664,11 +664,11 @@ TEST_F(InventoryHandsTest, StowToBackpackTakesOneStickFromAPair) {
 TEST_F(InventoryHandsTest, StowToBackpackTakesOneUnitOfAHandsStack) {
 	Inventory inv;
 	inv.rightHand = ItemStack{"Stick", 2};
-	EXPECT_TRUE(inv.stowToBackpack("Stick"));
+	EXPECT_TRUE(inv.stowToBackpack(inv.rightHand));
 	EXPECT_EQ(inv.getQuantity("Stick"), 1U);
 	ASSERT_TRUE(inv.rightHand.has_value());
 	EXPECT_EQ(inv.rightHand->quantity, 1U);
-	EXPECT_TRUE(inv.stowToBackpack("Stick"));
+	EXPECT_TRUE(inv.stowToBackpack(inv.rightHand));
 	EXPECT_EQ(inv.getQuantity("Stick"), 2U);
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
@@ -676,7 +676,7 @@ TEST_F(InventoryHandsTest, StowToBackpackTakesOneUnitOfAHandsStack) {
 TEST_F(InventoryHandsTest, StowToBackpackRefusesATwoHandItem) {
 	Inventory inv;
 	pickUp(inv, "Log", 2);
-	EXPECT_FALSE(inv.stowToBackpack("Log"));
+	EXPECT_FALSE(inv.stowToBackpack(inv.rightHand));
 	EXPECT_TRUE(inv.leftHand.has_value());
 	EXPECT_TRUE(inv.rightHand.has_value());
 }

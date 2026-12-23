@@ -30,6 +30,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
 - "None to haul yet": the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
 - "Needs a tool [no Axe]": short of the minimum, and the only sources known have to be cut with a tool that none of the colonists who know them carries.
+- "The only Axe is Ana's": short of the minimum, and every one the colony knows of belongs to a colonist, so none of them is stock. Several of hers read "Every Axe is Ana's", and several people's "Every Axe is somebody's". It raises no toast.
 - "No known source [X]": short of the minimum, and nobody knows of any it can come from.
 - "No room for more": the container is full, or holds the rule's maximum, or is in its crate, so nobody brings or cuts any, whatever its minimum. There is no warning.
 

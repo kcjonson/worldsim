@@ -941,7 +941,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from item="Berry"/>` | remembered things of one asset definition |
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
-| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
+| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
@@ -1017,7 +1017,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `gave_up_on` | item | 0 or 1 | for a creature candidate, 1 when the asker's episode in bursts gave up on it since its latest burst landed (a walk after it that did not close, or a spell it did not see begin); 0 otherwise |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
-| `owned_by_self` | item | 0 or 1 | the creature owns it |
+| `owned_by_self` | item | 0 or 1 | the creature owns it; weighed by how much farther its own is worth walking for |
 | `owner_present` | item | 0 or 1 | the owner was seen beside it within the recent-sighting window |
 | `built_by_self` | item | 0 or 1 | the creature built it |
 | `flammable` | definition | 0 or 1 | the thing burns |
@@ -1695,9 +1695,9 @@ A take asks for its amount and takes what is there up to it; the claims that fol
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
-remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
-to the carrier (the hands it left, then the pack, and the ground where it stands when neither has room, so a put never
-loses goods), and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
+remaining need and the rest stays carried with no claim. A put takes from the carrier only what its target has room
+for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full storage
+container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
@@ -3481,6 +3481,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-19: The site clear runs on marks (WOR-1476): `clear_site`, its `clear` action, `<take clears>`, `<from goal="blockers"/>`, and the clear goal are gone; a foundation marks what stands on its footprint, the marked entries cut it under the build's row, and a cut for a region's mark removes its source and drops what can't be carried off the footprint. Marked work whose own goal goes stops when withdrawn.
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
+- 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
 
 Choices made in writing this document, not put to the owner:
 

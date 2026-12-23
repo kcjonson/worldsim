@@ -235,6 +235,7 @@ namespace ecs {
 	queries::QueryRequest AIDecisionSystem::askerOf(EntityID entity, world::WorldPoint position, const Memory& memory) const {
 		queries::QueryRequest request;
 		request.creature = entity;
+		request.sharedOnly = sharedGoodsOnly(ChainEntryKind::LowMood);
 		request.position = position;
 		if (const auto* radius = world->getComponent<AgentRadius>(entity)) {
 			request.agentRadius = radius->radiusMeters;
