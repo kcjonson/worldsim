@@ -1425,6 +1425,7 @@ namespace ecs {
 		std::ranges::sort(nearGoals);
 		nearGoals.erase(std::ranges::unique(nearGoals).begin(), nearGoals.end());
 		storageRoots.clear();
+		highestLevelsTaking.clear();
 		std::ranges::copy_if(nearGoals, std::back_inserter(storageRoots), [&](uint64_t goalId) {
 			const GoalTask* goal = goals.getGoal(goalId);
 			return goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem && !goal->parentGoalId.has_value() &&
@@ -1750,16 +1751,32 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self) {
-		const auto level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
-		return std::ranges::any_of(storageRoots, [&](uint64_t goalId) {
+		return highestLevelTaking(item, stored, self) > m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
+	}
+
+	std::optional<StoragePriority> AIDecisionSystem::highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self) {
+		const auto known = std::ranges::find_if(highestLevelsTaking, [&](const HighestLevelTaking& each) {
+			return each.item == item && each.stored == stored;
+		});
+		if (known != highestLevelsTaking.end()) {
+			return known->level;
+		}
+		std::optional<StoragePriority> highest;
+		for (const uint64_t goalId : storageRoots) {
 #ifdef DEVELOPMENT_BUILD
 			++higherStorageReads;
 #endif
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
-			return goal != nullptr && (!stored || std::ranges::find(goal->acceptedDefNameIds, item) != goal->acceptedDefNameIds.end()) &&
-				   m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item) > level &&
-				   rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0;
-		});
+			if (goal == nullptr || (stored && std::ranges::find(goal->acceptedDefNameIds, item) == goal->acceptedDefNameIds.end())) {
+				continue;
+			}
+			const auto level = m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item);
+			if (level > highest && rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0) {
+				highest = level;
+			}
+		}
+		highestLevelsTaking.push_back({.item = item, .stored = stored, .level = highest});
+		return highest;
 	}
 
 	void AIDecisionSystem::offerWork(

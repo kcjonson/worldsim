@@ -1011,6 +1011,10 @@ private:
 	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
 	/// loose, cut, or in his hands go to either.
 	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
+	/// The highest level of the storage containers in storageRoots that would take more of `item` (higherStorageTakes);
+	/// nullopt when none would. Worked out once a decision for each item and `stored`, as nothing it reads moves while
+	/// work is offered.
+	[[nodiscard]] std::optional<StoragePriority> highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1189,6 +1193,13 @@ private:
 	std::vector<uint64_t> nearGoals;
 	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
 	std::vector<uint64_t> storageRoots;
+	/// What highestLevelTaking has worked out from storageRoots; emptied when they are found.
+	struct HighestLevelTaking {
+		uint32_t					   item = 0;
+		bool						   stored = false;
+		std::optional<StoragePriority> level;
+	};
+	std::vector<HighestLevelTaking> highestLevelsTaking;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
@@ -1283,7 +1294,8 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
-	/// Goals higherStorageTakes has read since construction. Tests read it to show it reads storage containers' alone.
+	/// Goals highestLevelTaking has read since construction. Tests read it to show it reads storage containers' alone, and
+	/// each no more than once a decision for an item and where it lies.
 	uint64_t higherStorageReads = 0;
 #endif
 

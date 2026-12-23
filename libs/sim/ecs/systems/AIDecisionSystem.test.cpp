@@ -2499,7 +2499,8 @@ namespace ecs::test {
 	}
 
 #ifdef DEVELOPMENT_BUILD
-	// How much a refill may bring is asked of the storage containers alone, however many marks stand about.
+	// How much a refill may bring is asked of the storage containers alone, however many marks stand about, and of each once
+	// for the Wood lying loose and once for the stored, however many are short of it.
 	TEST_F(AIDecisionSystemTest, WhatARefillMayBringIsAskedOfNoMark) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
@@ -2520,6 +2521,7 @@ namespace ecs::test {
 		};
 		const uint64_t reads = readsInADecision();
 		EXPECT_GT(reads, 0U);
+		EXPECT_LE(reads, 10U);
 		for (int index = 0; index < 50; ++index) {
 			const glm::vec2 at{static_cast<float>(index), 20.0F};
 			regionMark(woodId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
