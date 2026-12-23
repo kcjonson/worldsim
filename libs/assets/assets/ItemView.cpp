@@ -653,15 +653,32 @@ namespace assets {
 		return faces;
 	}
 
+	namespace {
+
+		constexpr double kFullTurn = 2.0 * std::numbers::pi;
+
+		/// The item's turns, in [0, a full turn), at which a face starts and stops drawing its art; nothing for one never wide
+		/// enough to. A face draws it while its edge, turned, runs leftward at least the width: along.x(t) = length cos(t + angle)
+		/// at most -width (visibleFaces).
+		std::optional<std::array<double, 2>> artTurns(const std::vector<glm::vec2>& footprint, size_t face, double width) {
+			const glm::dvec2 along(footprint[(face + 1) % footprint.size()] - footprint[face]);
+			const double	 length = std::hypot(along.x, along.y);
+			if (length <= width) {
+				return std::nullopt;
+			}
+			const double angle = std::atan2(along.y, along.x);
+			const double edge = std::acos(-width / length);
+			const auto	 wrapped = [](double turn) { return std::fmod(std::fmod(turn, kFullTurn) + kFullTurn, kFullTurn); };
+			return std::array<double, 2>{wrapped(edge - angle), wrapped(-edge - angle)};
+		}
+
+	} // namespace
+
 	std::vector<uint32_t> rule12Turns(const PartsAsset& parts, const ViewConfig& config) {
 		std::vector<uint32_t> turns;
 		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += kRule12StopQuanta) {
 			turns.push_back(turn);
 		}
-		// A face draws its art while its edge, turned, runs leftward at least the width: along.x(t) = length cos(t + angle) at
-		// most -width (visibleFaces). It starts and stops where that is equal.
-		constexpr double   kFullTurn = 2.0 * std::numbers::pi;
-		const double	   width = config.faceDetailMinWidthMeters;
 		std::vector<double> changes;
 		for (size_t placement = 0; placement < parts.placements.size(); ++placement) {
 			const PartDefinition&		  part = parts.parts[parts.placements[placement].part];
@@ -670,15 +687,11 @@ namespace assets {
 				continue;
 			}
 			for (size_t face = 0; face < part.faces.size() && face < footprint.size(); ++face) {
-				const glm::dvec2 along(footprint[(face + 1) % footprint.size()] - footprint[face]);
-				const double	 length = std::hypot(along.x, along.y);
-				if (!part.faces[face].drawing.has_value() || length <= width) {
+				if (!part.faces[face].drawing.has_value()) {
 					continue;
 				}
-				const double angle = std::atan2(along.y, along.x);
-				const double edge = std::acos(-width / length);
-				for (const double turn : {edge - angle, -edge - angle}) {
-					changes.push_back(std::fmod(std::fmod(turn, kFullTurn) + kFullTurn, kFullTurn));
+				if (const std::optional<std::array<double, 2>> art = artTurns(footprint, face, config.faceDetailMinWidthMeters)) {
+					changes.insert(changes.end(), art->begin(), art->end());
 				}
 			}
 		}
@@ -691,6 +704,21 @@ namespace assets {
 		std::sort(turns.begin(), turns.end());
 		turns.erase(std::unique(turns.begin(), turns.end()), turns.end());
 		return turns;
+	}
+
+	size_t turnsShowingArt(const PartsAsset& parts, size_t placement, size_t face, const std::vector<uint32_t>& turns, const ViewConfig& config) {
+		const std::vector<glm::vec2>& footprint = parts.placedFootprints[placement];
+		const std::optional<std::array<double, 2>> art =
+			face < footprint.size() ? artTurns(footprint, face, config.faceDetailMinWidthMeters) : std::nullopt;
+		if (!art.has_value()) {
+			return 0;
+		}
+		const double starts = art->front();
+		const double stops = art->back();
+		return static_cast<size_t>(std::ranges::count_if(turns, [&](uint32_t turn) {
+			const double at = turn * (kFullTurn / kTurnQuantaPerTurn);
+			return starts <= stops ? at >= starts && at <= stops : at >= starts || at <= stops;
+		}));
 	}
 
 	float itemReachMeters(const AssetDefinition& def, const ViewConfig& config) {

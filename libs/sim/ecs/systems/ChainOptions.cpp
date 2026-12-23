@@ -1622,6 +1622,10 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::listFetchers(const ChainDecision& decision, uint32_t item) {
+		if (fetchedItem == item) {
+			return;
+		}
+		fetchedItem = item;
 		fetchers.clear();
 		if (!decision.haveMesh) {
 			return;
@@ -1631,7 +1635,6 @@ namespace ecs {
 			fetchers.push_back({
 				.reach = &reach,
 				.memory = &memory,
-				.position = at,
 				.label = m_navSystem->componentAt(at),
 				.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 			});
@@ -1656,10 +1659,7 @@ namespace ecs {
 			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
 				return false;
 			}
-			if (fetcher.label == decision.hisLabel) {
-				return routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, at).has_value();
-			}
-			return askRouteEnd(fetcher.position, fetcher.label, fetcher.radius, at).has_value();
+			return standsBesideGoods(fetcher.label, fetcher.radius, at, stored);
 		});
 	}
 
@@ -1695,7 +1695,7 @@ namespace ecs {
 		return coming;
 	}
 
-	const AIDecisionSystem::CutShortfall& AIDecisionSystem::cutShortfallOf(const ChainDecision& decision, uint32_t item) {
+	AIDecisionSystem::CutShortfall& AIDecisionSystem::cutShortfallOf(const ChainDecision& decision, uint32_t item) {
 		if (const auto counted = std::ranges::find(cutShortfalls, item, &CutShortfall::item); counted != cutShortfalls.end()) {
 			return *counted;
 		}
@@ -1733,41 +1733,66 @@ namespace ecs {
 		stored.spare -= std::min(stored.spare, shortfall.supplying);
 		shortfall.stocking -= std::min(shortfall.stocking, stored.spare);
 		shortfall.supplying -= std::min(shortfall.supplying, stored.all);
-		if (holdsArmful(decision.inventory) && m_registry.getDefNameId(decision.inventory.leftHand->defName) == item) {
-			shortfall.lying = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
-		}
-		knownPiles.clear();
-		if (m_loosePiles != nullptr && shortfall.supplying + shortfall.stocking > 0) {
-			for (auto [colonist, memory, member] : colonyMemories(*world)) {
-				const auto& known = memory.worldEntitiesOfDef(item);
-				knownPiles.insert(knownPiles.end(), known.begin(), known.end());
-			}
-			std::ranges::sort(knownPiles);
-			knownPiles.erase(std::ranges::unique(knownPiles).begin(), knownPiles.end());
-		}
-		for (const PlaceKey& key : knownPiles) {
-			const world::WorldPoint at = placeKeyCentre(key);
-			const EntityID			pile = m_loosePiles->find(*world, item, at);
-			if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
-				continue;
-			}
-			const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
-			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
-			if (units > claimed && someoneCanFetch(decision, key, at, false)) {
-				shortfall.lying += units - claimed;
-			}
-		}
 		cutShortfalls.push_back(shortfall);
 		return cutShortfalls.back();
+	}
+
+	uint32_t AIDecisionSystem::countLying(const ChainDecision& decision, const CutShortfall& shortfall) {
+		const uint32_t	   item = shortfall.item;
+		const std::string& name = m_registry.getDefName(item);
+		const uint32_t	   wanted = shortfall.supplying + shortfall.stocking;
+		uint32_t		   lying = 0;
+		const auto		   covered = [&] { return shortfall.coming + lying >= wanted; };
+		const auto		   armfulOf = [&](const Inventory& inventory) {
+			return holdsArmful(inventory) && inventory.leftHand->defName == name ? ecs::availableQuantity(inventory, name) : 0U;
+		};
+		lying += armfulOf(decision.inventory);
+		for (auto [other, task, inventory, member, location] : world->view<Task, Inventory, ColonyMember, Location>()) {
+			const uint32_t held = other != decision.entity ? armfulOf(inventory) : 0U;
+			if (held > 0 && metersApart(decision.position, location.point) <= kWorkDistanceLimitMeters) {
+				lying += held - std::min(held, cargoClaimed(task, item));
+			}
+		}
+		if (m_loosePiles == nullptr || covered()) {
+			return lying;
+		}
+		listFetchers(decision, item);
+		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		countedPiles.clear();
+		for (auto [colonist, memory, member] : colonyMemories(*world)) {
+			for (const PlaceKey& key : memory.worldEntitiesOfDef(item)) {
+				if (!countedPiles.insert(key).second) {
+					continue;
+				}
+				const world::WorldPoint at = placeKeyCentre(key);
+				const EntityID			pile = m_loosePiles->find(*world, item, at);
+				if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
+					continue;
+				}
+				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
+				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
+				if (units <= claimed || !someoneCanFetch(decision, key, at, false)) {
+					continue;
+				}
+				lying += units - claimed;
+				if (covered()) {
+					return lying;
+				}
+			}
+		}
+		return lying;
 	}
 
 	uint32_t AIDecisionSystem::stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves) {
 		if (!leaves && comingFromCutsLeft(decision, item) == 0) {
 			return std::numeric_limits<uint32_t>::max();
 		}
-		const CutShortfall& shortfall = cutShortfallOf(decision, item);
+		CutShortfall& shortfall = cutShortfallOf(decision, item);
+		if (leaves && !shortfall.lying.has_value()) {
+			shortfall.lying = countLying(decision, shortfall);
+		}
 		// Crafts and sites have what there is first, as work for them outranks stocking.
-		const uint32_t there = shortfall.coming + (leaves ? shortfall.lying : 0U);
+		const uint32_t there = shortfall.coming + (leaves ? *shortfall.lying : 0U);
 		if (root.owner != GoalOwner::StorageGoalSystem) {
 			return shortfall.supplying - std::min(shortfall.supplying, there);
 		}
@@ -1807,7 +1832,7 @@ namespace ecs {
 					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 				);
 				if (decision.priorities != nullptr) {
-					option.workPriorityBonus = workPriorityPoints(decision.priorities->settings[option.row.index]);
+					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 				}
 			}
 		};
@@ -2080,16 +2105,24 @@ namespace ecs {
 			  .item = offer.goal.item,
 			  .source = source.defNameId}
 		 );
-		float points = workPriorityPoints(decision.priorities->settings[row.index]);
+		trip->favoredSeconds += metersWorth(priorityPointsOf(decision, offer, row)) * decision.secondsPerMeter;
+		return trip;
+	}
+
+	float AIDecisionSystem::priorityPointsOf(
+		const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row
+	) {
+		const float points = workPriorityPoints(decision.priorities->settings[row.index]);
 		// On his way to a source he turns to another for the same goods only for a cheaper trip, never for a better number, or
 		// two colonists would go on taking up what the other lets go of: each covers the shortfall the other set out for.
-		const auto& running = decision.currentTask.chain;
-		if (running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried &&
-			running.goal.rootGoalId == offer.goal.rootGoalId && running.goal.item == offer.goal.item) {
-			points = std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool onHisWay = running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried;
+		if (!onHisWay || offer.goal.carried || running.goal.item == 0 || running.goal.rootGoalId != offer.goal.rootGoalId ||
+			running.goal.item != offer.goal.item) {
+			return points;
 		}
-		trip->favoredSeconds += metersWorth(points) * decision.secondsPerMeter;
-		return trip;
+		const WorkPrioritySetting& fetching = decision.priorities->settings[running.row.index];
+		return fetching.forbidden ? points : std::min(points, workPriorityPoints(fetching));
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {

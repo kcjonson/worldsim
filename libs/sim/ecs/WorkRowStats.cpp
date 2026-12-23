@@ -1,0 +1,917 @@
+#include "WorkRowStats.h"
+
+#include "ColonyMembership.h"
+#include "GoalTaskRegistry.h"
+#include "GoalWorkRow.h"
+#include "InventoryMass.h"
+#include "LoosePileIndex.h"
+#include "WorkPriorities.h"
+#include "WorkServices.h"
+#include "World.h"
+#include "components/DecisionTrace.h"
+#include "components/Inventory.h"
+#include "components/Memory.h"
+#include "components/PlayerControlled.h"
+#include "components/ResourceStack.h"
+#include "components/SourceReachMemo.h"
+#include "components/StorageConfiguration.h"
+#include "components/StructureBlueprint.h"
+#include "components/Task.h"
+#include "components/WorkQueue.h"
+#include "systems/ActionSystem.h"
+#include "systems/ColonyStock.h"
+#include "systems/GoalSystemHelpers.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/RecipeRegistry.h>
+#include <assets/WorkRows.h>
+
+#include <algorithm>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+
+namespace ecs {
+
+	namespace {
+
+		using RowHandle = assets::EntryHandle<assets::WorkRow>;
+		using WorkHandle = assets::EntryHandle<assets::WorkEntry>;
+
+		[[nodiscard]] bool bringsGoods(const GoalTask& child) {
+			return child.type == GoalType::Haul || child.type == GoalType::Harvest;
+		}
+
+		/// The library's entry for each way a goal is worked; not valid for one it has none for, whose work is not counted,
+		/// since nobody could do it.
+		class WorkKinds {
+		  public:
+			explicit WorkKinds(const assets::EntryLibrary& entryLibrary)
+				: library(entryLibrary) {}
+
+			[[nodiscard]] WorkHandle forGoal(assets::WorkGoal goal) const {
+				return first([&](const assets::WorkEntry& work) { return work.goal == goal; });
+			}
+			[[nodiscard]] WorkHandle forMark(assets::EntryHandle<assets::MarkEntry> kind) const {
+				return first([&](const assets::WorkEntry& work) {
+					return work.goal == assets::WorkGoal::Marked && work.mark.has_value() && work.mark->handle == kind;
+				});
+			}
+			[[nodiscard]] WorkHandle carriedIn() const {
+				return first([](const assets::WorkEntry& work) { return work.sourceCarried; });
+			}
+			/// A haul from a loose pile, or from a storage container.
+			[[nodiscard]] WorkHandle haulFrom(assets::CandidateSource source) const {
+				return first([&](const assets::WorkEntry& work) {
+					return work.goal == assets::WorkGoal::Haul && work.source.has_value() &&
+						   std::ranges::any_of(library.queries[work.source->handle.index].from, [&](const assets::FromRow& row) {
+							   return row.source == source;
+						   });
+				});
+			}
+
+		  private:
+			template <typename Matches>
+			[[nodiscard]] WorkHandle first(Matches&& matches) const {
+				const auto found = std::ranges::find_if(library.work, matches);
+				return found != library.work.end() ? WorkHandle{static_cast<uint32_t>(found - library.work.begin())} : WorkHandle{};
+			}
+
+			const assets::EntryLibrary& library;
+		};
+
+		class OpenWorkCounter {
+		  public:
+			OpenWorkCounter(World& countedWorld, const assets::EntryLibrary& entryLibrary)
+				: world(countedWorld),
+				  library(entryLibrary),
+				  kinds(entryLibrary),
+				  reading{.world = countedWorld, .library = entryLibrary, .definitions = definitions, .recipes = assets::RecipeRegistry::Get()} {
+				count.open.assign(library.workRows.size(), 0U);
+			}
+
+			OpenWorkCount take() {
+				gatherCarried();
+				gatherStored();
+				countMarks();
+				countGoals(GoalType::Craft, assets::WorkGoal::Craft);
+				countGoals(GoalType::Build, assets::WorkGoal::Build);
+				countGoals(GoalType::Deconstruct, assets::WorkGoal::Deconstruct);
+				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
+				// What a craft or a build needs of the stock is theirs before a storage container's.
+				stockContainers();
+				return std::move(count);
+			}
+
+		  private:
+			struct Stored {
+				EntityID storageContainer = kInvalidEntity;
+				PlaceKey key;
+				uint8_t	 priority = 0;
+				/// What is left of all it holds, its minimum included.
+				uint32_t units = 0;
+			};
+			/// Goods in one colonist's hands or pack, and the row he brings them under; none for goods an order left him with.
+			struct Load {
+				RowHandle row;
+				uint32_t  units = 0;
+			};
+			/// What of an item is coming to a destination: the rows of those holding some, and what it takes of the stock.
+			struct Coming {
+				std::vector<RowHandle> inHand;
+				uint32_t			   taken = 0;
+				/// The haul that brings what is taken, and the storage containers it takes from.
+				WorkHandle			  haul;
+				std::vector<PlaceKey> stores;
+				/// In hand and taken together, no more than was wanted.
+				uint32_t units = 0;
+			};
+			/// An item a storage container may be brought.
+			struct Stocking {
+				const GoalTask* root = nullptr;
+				uint32_t		item = 0;
+				const GoalTask* cut = nullptr;
+				/// The units it has room for, asked only once some could come.
+				std::optional<uint32_t> room;
+				Coming					coming;
+			};
+
+			void open(WorkHandle work, const GoalTask& goal, const GoalTask& root) {
+				if (work.valid()) {
+					openIn({.row = goalWorkRow(reading, {.work = work, .goal = goal, .root = root}), .goalId = goal.id, .rootGoalId = root.id});
+				}
+			}
+
+			void openIn(OpenWork piece) {
+				for (RowHandle above = piece.row; above.valid(); above = library.workRows[above.index].parent) {
+					++count.open[above.index];
+				}
+				count.work.push_back(std::move(piece));
+			}
+
+			/// Open what brings `item` to `root`: its haul from stock, its cut (`cut`, null for none), and what is in hand,
+			/// which joins the one of those done under its holder's row.
+			void openGoods(const GoalTask& root, uint32_t item, Coming coming, const GoalTask& haul, const GoalTask* cut) {
+				std::vector<OpenWork> pieces;
+				const auto			  add = [&](WorkHandle work, const GoalTask& goal, uint32_t source) {
+					   if (work.valid()) {
+						   pieces.push_back({
+							   .row = goalWorkRow(reading, {.work = work, .goal = goal, .root = root, .item = item, .source = source}),
+							   .goalId = goal.id,
+							   .rootGoalId = root.id,
+							   .item = item,
+							   .source = source,
+						   });
+					   }
+				};
+				if (coming.taken > 0) {
+					add(coming.haul, haul, 0);
+				}
+				if (!pieces.empty()) {
+					pieces.front().stores = std::move(coming.stores);
+				}
+				if (cut != nullptr) {
+					add(kinds.forGoal(assets::WorkGoal::Harvest), *cut, sourceOf(item));
+				}
+				for (const RowHandle holders : coming.inHand) {
+					auto piece = std::ranges::find(pieces, holders, &OpenWork::row);
+					if (piece == pieces.end()) {
+						pieces.push_back({.row = holders, .goalId = haul.id, .rootGoalId = root.id, .item = item});
+						piece = std::prev(pieces.end());
+					}
+					piece->inHand = true;
+				}
+				for (OpenWork& piece : pieces) {
+					openIn(std::move(piece));
+				}
+			}
+
+			/// The goals of a type with no parent, by id, so goods in stock go to the same ones every time.
+			[[nodiscard]] std::vector<const GoalTask*> rootsOf(GoalType type) {
+				std::vector<const GoalTask*> roots;
+				goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
+					if (!goal.parentGoalId.has_value()) {
+						roots.push_back(&goal);
+					}
+				});
+				count.reads.goals += static_cast<uint32_t>(roots.size());
+				std::ranges::sort(roots, {}, &GoalTask::id);
+				return roots;
+			}
+
+			void countMarks() {
+				struct MarkRow {
+					assets::EntryHandle<assets::MarkEntry> kind;
+					uint32_t							   defNameId = 0;
+					bool								   region = false;
+					RowHandle							   row;
+				};
+				// Marks fall under a row by their kind, their thing, and whether a site asked: a few rows however many marks.
+				std::vector<MarkRow> rows;
+				goals.forEachGoalOfType(GoalType::Marked, [&](const GoalTask& goal) {
+					++count.reads.goals;
+					// Nobody knows the thing.
+					if (goal.status == GoalStatus::NoSource || !goal.marked.has_value()) {
+						return;
+					}
+					const GoalTask*	 parent = goal.parentGoalId.has_value() ? goals.getGoal(*goal.parentGoalId) : nullptr;
+					const GoalTask&	 root = parent != nullptr ? *parent : goal;
+					const WorkHandle work = kinds.forMark(goal.marked->kind);
+					if (!work.valid()) {
+						return;
+					}
+					const bool region = goal.marked->region.has_value();
+					auto	   known = std::ranges::find_if(rows, [&](const MarkRow& each) {
+						  return each.kind == goal.marked->kind && each.defNameId == goal.destinationDefNameId && each.region == region;
+					  });
+					if (known == rows.end()) {
+						rows.push_back(
+							{.kind = goal.marked->kind,
+							 .defNameId = goal.destinationDefNameId,
+							 .region = region,
+							 .row = goalWorkRow(reading, {.work = work, .goal = goal, .root = root})}
+						);
+						known = std::prev(rows.end());
+					}
+					openIn({.row = known->row, .goalId = goal.id, .rootGoalId = root.id});
+				});
+			}
+
+			void countGoals(GoalType type, assets::WorkGoal worked) {
+				const WorkHandle work = kinds.forGoal(worked);
+				for (const GoalTask* goal : rootsOf(type)) {
+					// A structure whose last bit of work is done keeps its goal until its system next looks.
+					const auto* blueprint = world.getComponent<StructureBlueprint>(goal->destinationEntity);
+					const bool	finished = (type == GoalType::Deconstruct && blueprint != nullptr && blueprint->workDone <= 0.0F) ||
+										  (type == GoalType::Build && blueprint != nullptr && blueprint->phase == StructureBlueprint::BuildPhase::Complete);
+					if (finished) {
+						continue;
+					}
+					open(work, *goal, *goal);
+					if ((type == GoalType::Craft || type == GoalType::Build) && goal->status != GoalStatus::NowhereToStand) {
+						supply(*goal);
+					}
+				}
+			}
+
+			/// What `root`, a station's craft or a build site, is still short of.
+			void supply(const GoalTask& root) {
+				struct Ways {
+					const GoalTask* haul = nullptr;
+					const GoalTask* cut = nullptr;
+				};
+				std::map<uint32_t, Ways> wanted;
+				for (const GoalTask* child : goals.getChildGoals(root.id)) {
+					++count.reads.goals;
+					// Held while the site is cleared: not asked for yet.
+					if (!bringsGoods(*child) || child->status == GoalStatus::Blocked || child->acceptedDefNameIds.empty()) {
+						continue;
+					}
+					Ways& ways = wanted[child->acceptedDefNameIds.front()];
+					(child->type == GoalType::Haul ? ways.haul : ways.cut) = child;
+				}
+				for (const auto& [item, ways] : wanted) {
+					const uint32_t need = goals.remainingNeed(world, root.id, item, NeedBasis::Stock);
+					Coming		   coming = inHandFor(root, item, need);
+					takeStock(coming, root, item, need, std::nullopt);
+					const bool	   lacking = coming.units < need;
+					if (lacking) {
+						count.missing[root.id].push_back(item);
+					}
+					openGoods(root, item, std::move(coming), ways.haul != nullptr ? *ways.haul : root, lacking ? ways.cut : nullptr);
+				}
+			}
+
+			/// What the storage containers have room for. Stock is dealt in the order the sim fills them (destinationRank): what
+			/// each is short of its minimum first, then what else they take, the highest level first.
+			void stockContainers() {
+				std::vector<Stocking> stockings;
+				for (const GoalTask* root : rootsOf(GoalType::Haul)) {
+					if (root->status != GoalStatus::NowhereToStand) {
+						gatherStockings(*root, stockings);
+					}
+				}
+				struct Turn {
+					Stocking* stocking = nullptr;
+					uint8_t	  rank = 0;
+					/// The units it is for; none for as many as there is room for.
+					std::optional<uint32_t> shortage;
+				};
+				std::vector<Turn> turns;
+				for (Stocking& each : stockings) {
+					const EntityID		  container = each.root->destinationEntity;
+					const StoragePriority level = priorityOf(container, each.item);
+					const uint32_t		  below = unitsBelowMinimum(world, definitions, container, each.item);
+					if (below > each.coming.units) {
+						turns.push_back({.stocking = &each, .rank = destinationRank(level, true), .shortage = below - each.coming.units});
+					}
+					turns.push_back({.stocking = &each, .rank = destinationRank(level, false)});
+				}
+				std::ranges::stable_sort(turns, std::ranges::greater{}, &Turn::rank);
+				for (const Turn& turn : turns) {
+					Stocking& stocking = *turn.stocking;
+					if (!available(*stocking.root, stocking.item, turn.rank)) {
+						continue;
+					}
+					const uint32_t room = roomFor(stocking);
+					const uint32_t wanted = turn.shortage.has_value() ? std::min(room, stocking.coming.units + *turn.shortage) : room;
+					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
+				}
+				for (Stocking& each : stockings) {
+					const GoalTask* wantsCut = nullptr;
+					if (each.cut != nullptr) {
+						++count.reads.roomChecks;
+						wantsCut = goals.remainingNeed(world, each.root->id, each.item, NeedBasis::Harvest) > each.coming.units ? each.cut : nullptr;
+					}
+					openGoods(*each.root, each.item, std::move(each.coming), *each.root, wantsCut);
+				}
+			}
+
+			/// Each item there is any of, or any to cut, that the storage container of `root` takes, with what is in hand for it.
+			void gatherStockings(const GoalTask& root, std::vector<Stocking>& stockings) {
+				std::vector<uint32_t> items = root.acceptedDefNameIds;
+				for (const uint32_t item : looseItems()) {
+					const assets::AssetDefinition* definition = definitions.getDefinitionById(item);
+					if (definition != nullptr && std::ranges::find(root.acceptedCategories, definition->category) != root.acceptedCategories.end()) {
+						items.push_back(item);
+					}
+				}
+				std::unordered_map<uint32_t, const GoalTask*> cuts;
+				for (const GoalTask* child : goals.getChildGoals(root.id)) {
+					++count.reads.goals;
+					if (child->type == GoalType::Harvest) {
+						cuts.emplace(child->yieldDefNameId, child);
+						items.push_back(child->yieldDefNameId);
+					}
+				}
+				// Taken up by its category, the last pile of an item is no longer lying loose.
+				for (auto held = carried.lower_bound({root.id, 0U}); held != carried.end() && held->first.first == root.id; ++held) {
+					items.push_back(held->first.second);
+				}
+				std::unordered_set<uint32_t> asked;
+				for (const uint32_t item : items) {
+					if (!asked.insert(item).second) {
+						continue;
+					}
+					const auto cut = cuts.find(item);
+					const bool inHand = carried.contains({root.id, item});
+					if (cut == cuts.end() && !inHand && looseUnits(item) == 0 && !stored.contains(item)) {
+						continue;
+					}
+					Stocking& stocking = stockings.emplace_back(Stocking{.root = &root, .item = item, .cut = cut != cuts.end() ? cut->second : nullptr});
+					if (inHand) {
+						stocking.coming = inHandFor(root, item, roomFor(stocking));
+					}
+				}
+			}
+
+			[[nodiscard]] uint32_t roomFor(Stocking& stocking) {
+				if (!stocking.room.has_value()) {
+					++count.reads.roomChecks;
+					stocking.room = goals.remainingNeed(world, stocking.root->id, stocking.item, NeedBasis::Stock);
+				}
+				return *stocking.room;
+			}
+
+			/// Goods on their way in a colonist's arms or pack, by the root they are for. A sleeper's are not coming, as the
+			/// claims read them.
+			void gatherCarried() {
+				const auto note = [&](const auto& claims, RowHandle row) {
+					for (const Claim& claim : claims) {
+						if (claim.kind() != ClaimKind::InFlight) {
+							continue;
+						}
+						const uint32_t units = cargoOnClaims(claims, claim.target().goalId(), claim.itemDefNameId());
+						if (units > 0) {
+							carried[{claim.target().goalId(), claim.itemDefNameId()}].push_back({.row = row, .units = units});
+						}
+					}
+				};
+				for (auto [colonist, task, member] : world.view<Task, ColonyMember>()) {
+					note(task.claims, task.chain.row);
+					if (task.suspended.has_value() && !task.boundForSleep) {
+						note(task.suspended->claims, task.suspended->row);
+					}
+				}
+			}
+
+			/// What of `item` is in hand for `root`, up to `wanted` units.
+			[[nodiscard]] Coming inHandFor(const GoalTask& root, uint32_t item, uint32_t wanted) const {
+				Coming coming;
+				if (const auto loads = carried.find({root.id, item}); loads != carried.end()) {
+					for (const Load& load : loads->second) {
+						if (coming.units == wanted) {
+							break;
+						}
+						coming.units += std::min(load.units, wanted - coming.units);
+						const RowHandle row = rowOf(load, root, item);
+						if (row.valid() && std::ranges::find(coming.inHand, row) == coming.inHand.end()) {
+							coming.inHand.push_back(row);
+						}
+					}
+				}
+				return coming;
+			}
+
+			/// Speak for stock of `item` for `root` until `wanted` units are coming: loose ones, then stored ones. `rank` is a
+			/// storage container's (destinationRank), none for any other destination.
+			void takeStock(Coming& coming, const GoalTask& root, uint32_t item, uint32_t wanted, std::optional<uint8_t> rank) {
+				if (coming.units >= wanted) {
+					return;
+				}
+				uint32_t&	   lying = looseUnits(item);
+				const uint32_t picked = std::min(wanted - coming.units, lying);
+				lying -= picked;
+				coming.taken += picked;
+				coming.units += picked;
+				if (const auto held = stored.find(item); held != stored.end()) {
+					for (Stored& each : held->second) {
+						const uint32_t units = std::min(wanted - coming.units, unitsToPull(each, root, item, rank));
+						if (units > 0) {
+							each.units -= units;
+							coming.taken += units;
+							coming.units += units;
+							if (std::ranges::find(coming.stores, each.key) == coming.stores.end()) {
+								coming.stores.push_back(each.key);
+							}
+						}
+					}
+				}
+				if (picked > 0 || !coming.haul.valid()) {
+					coming.haul = kinds.haulFrom(picked > 0 ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
+				}
+			}
+
+			/// The row a load is brought in under. An order's chain has none, and one from before a config was replaced may not be
+			/// in it: that load is carried in.
+			[[nodiscard]] RowHandle rowOf(const Load& load, const GoalTask& root, uint32_t item) const {
+				if (load.row.valid() && load.row.index < library.workRows.size()) {
+					return load.row;
+				}
+				const WorkHandle work = kinds.carriedIn();
+				return work.valid() ? goalWorkRow(reading, {.work = work, .goal = root, .root = root, .item = item}) : RowHandle{};
+			}
+
+			void gatherStored() {
+				count.reads.storageContainers = static_cast<uint32_t>(world.count<StorageConfiguration>());
+				for (const queries::KnownStorageContainer& known : collectReachableStores(world, definitions)) {
+					if (definitions.hasCapability(known.item, assets::CapabilityType::Carryable)) {
+						stored[known.item].push_back(
+							{.storageContainer = known.storageContainer, .key = known.key, .priority = known.priority, .units = known.quantity}
+						);
+					}
+				}
+			}
+
+			/// The items some member remembers lying loose, by id.
+			[[nodiscard]] const std::vector<uint32_t>& looseItems() {
+				if (!looseKnown.has_value()) {
+					const std::unordered_set<uint32_t> remembered = collectLooseSources(world);
+					looseKnown.emplace(remembered.begin(), remembered.end());
+					std::ranges::sort(*looseKnown);
+				}
+				return *looseKnown;
+			}
+
+			/// Units of `item` lying in the piles the colony remembers, less what is already spoken for. A pile gone since it was
+			/// seen is one unit: the colony still believes in it, and somebody will go to look.
+			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
+				const auto [found, asked] = loose.try_emplace(item, 0U);
+				if (asked && std::ranges::binary_search(looseItems(), item)) {
+					auto*						 actions = world.tryGetSystem<ActionSystem>();
+					std::unordered_set<PlaceKey> read;
+					for (auto [colonist, memory, member] : colonyMemories(world)) {
+						for (const PlaceKey key : memory.worldEntitiesOfDef(item)) {
+							if (!read.insert(key).second) {
+								continue;
+							}
+							++count.reads.piles;
+							const EntityID pile =
+								actions != nullptr ? actions->loosePiles().find(world, item, memory.getWorldEntity(key)->position) : kInvalidEntity;
+							found->second += pile != kInvalidEntity ? world.getComponent<ResourceStack>(pile)->quantity : 1U;
+						}
+					}
+				}
+				return found->second;
+			}
+
+			/// Whether any of `item` that work for `root` would take is left, lying loose or in a storage container.
+			[[nodiscard]] bool available(const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) {
+				const auto held = stored.find(item);
+				return looseUnits(item) > 0 || (held != stored.end() && std::ranges::any_of(held->second, [&](const Stored& each) {
+						   return unitsToPull(each, root, item, rank) > 0;
+					   }));
+			}
+
+			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
+			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
+			/// nothing; a storage container only an item one of its rules names, from one of a level below its rank, which keeps its
+			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
+			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
+				if (rank.has_value()) {
+					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
+					if (!named || from.priority >= *rank) {
+						return 0;
+					}
+				}
+				return leavesMinimum(root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units) : from.units;
+			}
+
+			[[nodiscard]] StoragePriority priorityOf(EntityID container, uint32_t item) const {
+				const auto* config = world.getComponent<StorageConfiguration>(container);
+				const auto* definition = definitions.getDefinitionById(item);
+				return config != nullptr && definition != nullptr ? config->getPriorityFor(definition->defName, definition->category)
+																  : StoragePriority::Low;
+			}
+
+			/// What a cut for `item` would be of, which its row goes by: a harvestable some member can cut, or failing that one a
+			/// member knows of; the lowest id of either.
+			[[nodiscard]] uint32_t sourceOf(uint32_t item) {
+				const auto [found, asked] = sources.try_emplace(item, 0U);
+				if (asked) {
+					bool cuttable = false;
+					for (auto [colonist, memory, member] : colonyMemories(world)) {
+						const auto* inventory = world.getComponent<Inventory>(colonist);
+						for (const uint32_t source : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
+							if (definitions.harvestYieldId(source) != item) {
+								continue;
+							}
+							const bool holds = inventory != nullptr && holdsToolToCut(*inventory, definitions, definitions.getDefinitionById(source));
+							if (found->second == 0 || (holds && !cuttable) || (holds == cuttable && source < found->second)) {
+								found->second = source;
+							}
+							cuttable = cuttable || holds;
+						}
+					}
+				}
+				return found->second;
+			}
+
+			World&						 world;
+			const assets::EntryLibrary&	 library;
+			const assets::AssetRegistry& definitions = assets::AssetRegistry::Get();
+			const GoalTaskRegistry&		 goals = GoalTaskRegistry::Get();
+			WorkKinds					 kinds;
+			GoalWorkReading				 reading;
+			OpenWorkCount				 count;
+
+			std::map<std::pair<uint64_t, uint32_t>, std::vector<Load>> carried;
+			std::unordered_map<uint32_t, std::vector<Stored>>		   stored;
+			std::unordered_map<uint32_t, uint32_t>					   loose;
+			std::optional<std::vector<uint32_t>>					   looseKnown;
+			std::unordered_map<uint32_t, uint32_t>					   sources;
+		};
+
+		/// The definition work on `goal` cuts, whose tool it takes: the marked thing's, or `source`; 0 for work that cuts
+		/// nothing.
+		[[nodiscard]] uint32_t cutOf(const OpenWork& work, const GoalTask& goal) {
+			return goal.marked.has_value() ? goal.destinationDefNameId : work.source;
+		}
+
+	} // namespace
+
+	bool standsIdle(const World& world, EntityID colonist) {
+		const auto* task = world.getComponent<Task>(colonist);
+		return task == nullptr || (!task->isActive() && task->reason.empty());
+	}
+
+	bool foundNoWork(const World& world, EntityID colonist) {
+		if (world.hasComponent<PlayerControlled>(colonist)) {
+			return false;
+		}
+		const auto* task = world.getComponent<Task>(colonist);
+		return standsIdle(world, colonist) || (task->isActive() && task->chain.entryKind == ChainEntryKind::Idle);
+	}
+
+	bool isIdle(const World& world, const assets::EntryLibrary& library, EntityID colonist) {
+		if (!foundNoWork(world, colonist)) {
+			return false;
+		}
+		// An idle row of a behavior that has a need is for that need: food gathered for the next meal.
+		const auto* task = world.getComponent<Task>(colonist);
+		const bool	forANeed = task != nullptr && task->isActive() && std::ranges::any_of(library.behaviors, [&](const assets::BehaviorEntry& behavior) {
+			 return !behavior.needs.empty() && std::ranges::any_of(behavior.idle, [&](const assets::IdleRow& row) {
+				 return row.chain.handle == task->chain.frames[0].chain;
+			 });
+		});
+		if (forANeed) {
+			return false;
+		}
+		// Needs rank over idling, so one he looked to meet and couldn't is in the trace, and not taken.
+		const auto* trace = world.getComponent<DecisionTrace>(colonist);
+		return trace == nullptr || std::ranges::none_of(trace->options, [](const EvaluatedOption& option) {
+				   return option.needSlot != kNoNeedSlot && option.status != OptionStatus::Satisfied;
+			   });
+	}
+
+	OpenWorkCount countOpenWork(World& world, const assets::EntryLibrary& library) {
+		return OpenWorkCounter(world, library).take();
+	}
+
+	std::vector<bool> rowsTakingWork(const assets::EntryLibrary& library) {
+		std::vector<bool> taking(library.workRows.size(), false);
+		const auto		  take = [&](RowHandle row) {
+			   if (row.valid()) {
+				   taking[row.index] = true;
+			   }
+		};
+		const auto rootsOf = [](assets::WorkGoal goal) -> std::vector<std::optional<assets::WorkRoot>> {
+			using enum assets::WorkRoot;
+			switch (goal) {
+				case assets::WorkGoal::Haul:
+				case assets::WorkGoal::Harvest:
+				case assets::WorkGoal::Root: return {Build, Craft, Storage};
+				case assets::WorkGoal::Craft: return {Craft};
+				case assets::WorkGoal::Build: return {Build};
+				case assets::WorkGoal::Marked: return {std::nullopt, Build};
+				case assets::WorkGoal::Deconstruct:
+				case assets::WorkGoal::PlacePackaged:
+				case assets::WorkGoal::Care: break;
+			}
+			return {std::nullopt};
+		};
+		for (uint32_t index = 0; index < library.work.size(); ++index) {
+			const assets::WorkEntry& work = library.work[index];
+			// There is always another recipe, station, item, or skill than those the matches name, so a row that names one takes
+			// some, and what no match names is asked about with them left empty, as every root, kind of cut, and category.
+			for (const assets::WorkRowMatch& match : work.rowMatches) {
+				if (!match.recipe.empty() || match.station.has_value() || match.item.has_value() || !match.skill.empty()) {
+					take(match.row);
+				}
+			}
+			std::vector<assets::EntryHandle<assets::MarkEntry>> cuts;
+			if (work.goal == assets::WorkGoal::Marked && work.mark.has_value()) {
+				cuts.push_back(work.mark->handle);
+			} else if (work.goal == assets::WorkGoal::Harvest) {
+				for (uint32_t mark = 0; mark < library.marks.size(); ++mark) {
+					if (library.marks[mark].on == assets::CapabilityType::Harvestable) {
+						cuts.push_back({mark});
+					}
+				}
+			} else {
+				cuts.emplace_back();
+			}
+			for (const std::optional<assets::WorkRoot> root : rootsOf(work.goal)) {
+				for (const auto cut : cuts) {
+					for (uint8_t category = 0; category < static_cast<uint8_t>(assets::ItemCategory::Count); ++category) {
+						assets::WorkTask task{.work = {index}, .root = root, .cut = cut};
+						if (category != static_cast<uint8_t>(assets::ItemCategory::None)) {
+							task.itemCategory = static_cast<assets::ItemCategory>(category);
+						}
+						take(assets::workRowOf(library, task));
+					}
+				}
+			}
+		}
+		for (const assets::NeedEntry& need : library.needs) {
+			for (const assets::SatisfiedBy& way : need.satisfiedBy) {
+				if (way.chain.has_value()) {
+					take(assets::needRowOf(library, need.id, way.chain->handle));
+				}
+			}
+		}
+		return taking;
+	}
+
+	WorkStalls::WorkStalls(World& judgedWorld, const assets::EntryLibrary& entryLibrary, const OpenWorkCount& openWork)
+		: world(judgedWorld),
+		  library(entryLibrary),
+		  count(openWork),
+		  judged(openWork.work.size()) {}
+
+	WorkStallReason WorkStalls::of(RowHandle row) {
+		WorkStallReason	   reason;
+		bool			   forbidden = false;
+		const assets::WorkRow& branch = library.workRows[row.index];
+		for (std::size_t index = 0; index < count.work.size(); ++index) {
+			const uint32_t under = count.work[index].row.index;
+			if (under < row.index || under >= branch.branchEnd) {
+				continue;
+			}
+			const WorkStallReason& piece = judge(index);
+			if (piece.stall == WorkStall::EveryoneBusy) {
+				return piece;
+			}
+			if (piece.stall == WorkStall::NobodyAllowed) {
+				forbidden = true;
+			} else if (reason.stall == WorkStall::None || piece.stall < reason.stall) {
+				reason = piece;
+			} else if (piece.stall == reason.stall) {
+				reason.missing.insert(reason.missing.end(), piece.missing.begin(), piece.missing.end());
+			}
+		}
+		if (reason.stall == WorkStall::None && forbidden) {
+			reason.stall = WorkStall::NobodyAllowed;
+		}
+		std::ranges::sort(reason.missing);
+		const auto repeats = std::ranges::unique(reason.missing);
+		reason.missing.erase(repeats.begin(), repeats.end());
+		return reason;
+	}
+
+	const std::vector<WorkStalls::Colonist*>& WorkStalls::allowedOn(RowHandle row) {
+		const auto				found = allowed.try_emplace(row.index);
+		std::vector<Colonist*>& allowedHere = found.first->second;
+		if (found.second) {
+			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+				if (workPriorityOf(world, colonist, row).setting.forbidden) {
+					return true;
+				}
+				const auto [known, first] = colonists.try_emplace(colonist);
+				Colonist& who = known->second;
+				if (first) {
+					who.memory = world.getComponent<Memory>(colonist);
+					who.inventory = world.getComponent<Inventory>(colonist);
+					who.reach = world.getComponent<SourceReachMemo>(colonist);
+					who.foundNoWork = foundNoWork(world, colonist);
+					if (const auto* trace = world.getComponent<DecisionTrace>(colonist)) {
+						for (const EvaluatedOption& option : trace->options) {
+							++readCount.options;
+							if (option.chainGoalId != 0) {
+								who.options[option.chainGoalId].push_back(&option);
+							}
+						}
+					}
+				}
+				allowedHere.push_back(&who);
+				return true;
+			});
+		}
+		return allowedHere;
+	}
+
+	const WorkStallReason& WorkStalls::judge(std::size_t index) {
+		if (!judged[index].has_value()) {
+			judged[index] = reasonFor(count.work[index]);
+		}
+		return *judged[index];
+	}
+
+	WorkStallReason WorkStalls::reasonFor(const OpenWork& work) {
+		const GoalTask*				  goal = GoalTaskRegistry::Get().getGoal(work.goalId);
+		const std::vector<Colonist*>& who = allowedOn(work.row);
+		if (who.empty()) {
+			return {.stall = WorkStall::NobodyAllowed};
+		}
+		// Whoever holds it brings it in once he is done with what took him away.
+		if (work.inHand) {
+			return {.stall = WorkStall::EveryoneBusy};
+		}
+		if (goal->status == GoalStatus::NowhereToStand) {
+			return {.stall = WorkStall::Unreachable};
+		}
+		if (const auto lacks = count.missing.find(goal->id); work.item == 0 && lacks != count.missing.end()) {
+			WorkStallReason reason{.stall = WorkStall::Missing};
+			for (const uint32_t item : lacks->second) {
+				reason.missing.push_back({.item = item});
+			}
+			return reason;
+		}
+		Sighting nearest;
+		for (Colonist* colonist : who) {
+			Sighting sighting = sightingOf(*colonist, work, *goal);
+			// Of two who would need different tools, the same one is named every time.
+			if (sighting.standing > nearest.standing || (sighting.standing == nearest.standing && sighting.tool < nearest.tool)) {
+				nearest = std::move(sighting);
+			}
+			if (nearest.standing == Standing::Able) {
+				break;
+			}
+		}
+		if (nearest.standing == Standing::Unseen) {
+			const uint32_t cut = cutOf(work, *goal);
+			if (std::ranges::none_of(who, [&](Colonist* colonist) { return holdsToolFor(*colonist, cut); })) {
+				nearest = {.standing = Standing::NoTool, .tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(cut))};
+			}
+		}
+		if (nearest.standing == Standing::NoTool) {
+			return {.stall = WorkStall::Missing, .missing = {{.tool = nearest.tool}}};
+		}
+		if (goal->status == GoalStatus::Blocked && work.item == 0) {
+			return {.stall = WorkStall::NotReady};
+		}
+		switch (nearest.standing) {
+			case Standing::Unseen: return {.stall = WorkStall::Unseen};
+			case Standing::NoTool:
+			case Standing::NoWay: return {.stall = WorkStall::Unreachable};
+			case Standing::NotReady: return {.stall = WorkStall::NotReady};
+			case Standing::NoRoom: return {.stall = WorkStall::NoRoom};
+			case Standing::Able: break;
+		}
+		return {.stall = WorkStall::EveryoneBusy};
+	}
+
+	bool WorkStalls::holdsToolFor(Colonist& who, uint32_t definition) {
+		const auto [found, added] = who.holdsToolFor.try_emplace(definition, false);
+		if (added) {
+			++readCount.tools;
+			const auto&		   definitions = assets::AssetRegistry::Get();
+			const auto*		   cut = definitions.getDefinitionById(definition);
+			found->second = toolToCut(cut).empty() || (who.inventory != nullptr && holdsToolToCut(*who.inventory, definitions, cut));
+		}
+		return found->second;
+	}
+
+	WorkStalls::Sighting WorkStalls::sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal) {
+		const auto& definitions = assets::AssetRegistry::Get();
+		const auto	hasWay = [&](const PlaceKey& key) { return who.reach == nullptr || !who.reach->hasVerdict(key); };
+		const auto	toolFor = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
+		++readCount.sightings;
+		bool way = false;
+		if (goal.marked.has_value()) {
+			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
+			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
+			const bool	seen = who.memory != nullptr &&
+							  (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity) : who.memory->getWorldEntity(*thing) != nullptr);
+			if (!seen) {
+				return {};
+			}
+			if (!holdsToolFor(who, goal.destinationDefNameId)) {
+				return {.standing = Standing::NoTool, .tool = toolFor(goal.destinationDefNameId)};
+			}
+			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
+		} else {
+			// Its row is by the kind of cut, so only a source of that kind is one.
+			if (work.source != 0) {
+				const auto kindOf = [&](uint32_t definition) -> const std::string& {
+					return definitions.getDefinitionById(definition)->capabilities.harvestable->orderKind;
+				};
+				bool					   cuttable = false;
+				std::optional<std::string> lacks;
+				if (who.memory != nullptr) {
+					for (const uint32_t source : who.memory->definitionsWith(assets::CapabilityType::Harvestable)) {
+						if (definitions.harvestYieldId(source) != work.item || kindOf(source) != kindOf(work.source)) {
+							continue;
+						}
+						if (!holdsToolFor(who, source)) {
+							lacks = std::min(lacks.value_or(toolFor(source)), toolFor(source));
+							continue;
+						}
+						cuttable = true;
+						way = way || std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay);
+					}
+				}
+				if (!cuttable) {
+					return lacks.has_value() ? Sighting{.standing = Standing::NoTool, .tool = *lacks} : Sighting{};
+				}
+			} else if (work.item != 0) {
+				// What a storage container holds the whole colony knows.
+				const auto piles = who.memory != nullptr ? who.memory->worldEntitiesOfDef(work.item) : std::span<const PlaceKey>{};
+				if (piles.empty() && work.stores.empty()) {
+					return {};
+				}
+				way = std::ranges::any_of(work.stores, hasWay) || std::ranges::any_of(piles, hasWay);
+			} else {
+				way = true;
+			}
+			way = way && hasWay(verdictKeyOf(EntityKey{goal.destinationEntity}, goal.destinationPosition));
+		}
+		return {.standing = way ? lastDecisionOn(who, work, goal) : Standing::NoWay};
+	}
+
+	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal) const {
+		std::optional<Standing> said;
+		const auto				hear = [&](uint64_t goalId) {
+			 const auto options = who.options.find(goalId);
+			 if (options == who.options.end()) {
+				 return;
+			 }
+			 for (const EvaluatedOption* option : options->second) {
+				 // A mark's option names what its cut gives, which the mark doesn't.
+				 if (option->chainItem != work.item && !goal.marked.has_value()) {
+					 continue;
+				 }
+				 Standing standing = Standing::Able;
+				 switch (option->status) {
+					 case OptionStatus::Selected:
+					 case OptionStatus::Available:
+					 case OptionStatus::Reserved: break;
+					 case OptionStatus::Regrowing: standing = Standing::NotReady; break;
+					 // Hands full of what he is at work on are busy, not full.
+					 case OptionStatus::NoRoom: standing = who.foundNoWork ? Standing::NoRoom : Standing::Able; break;
+					 // With no place named it only says that nothing was found, which is no word on the way there.
+					 case OptionStatus::NoSource:
+						 if (!option->targetPosition.has_value()) {
+							 continue;
+						 }
+						 standing = Standing::NoWay;
+						 break;
+					 case OptionStatus::NoRowApplies:
+					 case OptionStatus::Satisfied: continue;
+				 }
+				 said = std::max(said.value_or(standing), standing);
+			 }
+		};
+		hear(work.goalId);
+		// Goods are hauled for the goal that asks for them, and carried in for its root.
+		if (work.item != 0 && work.source == 0 && work.rootGoalId != work.goalId) {
+			hear(work.rootGoalId);
+		}
+		// With work to do he was offered only what could outrank it. With none he was offered all he could get to.
+		return said.value_or(who.foundNoWork ? Standing::NoWay : Standing::Able);
+	}
+
+} // namespace ecs

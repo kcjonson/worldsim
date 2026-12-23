@@ -22,11 +22,6 @@ namespace world_sim {
 		constexpr float kTopRowHeight = 20.0F;
 		constexpr float kInfoHeight = 35.0F;
 
-		std::string firstNameOf(const std::string& full) {
-			const std::size_t space = full.find(' ');
-			return space == std::string::npos ? full : full.substr(0, space);
-		}
-
 	} // namespace
 
 	ColonistListItem::ColonistListItem(const Args& args)
@@ -124,7 +119,7 @@ namespace world_sim {
 		controlledEdge.get()->setVisible(controlled);
 		avatar.get()->setMood(moodRatio);
 		avatar.get()->setSelected(selected);
-		name.get()->setText(firstNameOf(data.name));
+		name.get()->setText(adapters::firstNameOf(data.name));
 		episode.get()->setVisible(data.inEpisode);
 		sitka::Style moodStyle = mood.get()->getDeclaredStyle();
 		moodStyle.color = sitka::toneColors(theme, sitka::Tone::Auto, moodRatio).color;

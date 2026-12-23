@@ -126,7 +126,7 @@ High:
   message; wire ECS stockpile/inventory via a new `ResourcesAdapter` and render
   resource rows (icon + name + right-aligned count).
 - **EntityInfoView** — raw slot list, no tabs. Rebuild to the prototype: Avatar
-  (52px) header + Needs/Bio/Gear/Log tabs + a Draft/Go-to/Priorities action row;
+  (52px) header + Needs/Bio/Gear/Log tabs;
   swap the gray portrait rect for `UI::Avatar`.
 
 Med:
@@ -157,7 +157,7 @@ High:
 - Gear tab: rebuild as the 3-column paperdoll (worn slots / the colonist's own figure / back-belt)
   + Field Pack (weight readout + Meter + stack rows) + Tool Belt grid + carry Meter.
 
-Med/Low: footer button row (Close/Work Priorities/Draft); title 14 → 18; content
+Med/Low: title 14 → 18; content
 padding 16 → 20; text_bright pure-white → #f4eee2; Chakra Petch/JetBrains Mono fonts
 on labels.
 

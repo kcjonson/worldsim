@@ -123,6 +123,8 @@ class CraftingDialogModel {
 	[[nodiscard]] const std::vector<RecipeListItem>& recipes() const { return recipeList; }
 	[[nodiscard]] const std::string& selectedRecipeDefName() const { return selectedRecipe; }
 	[[nodiscard]] const SelectedRecipeDetails& selectedDetails() const { return details; }
+	/// What selectedDetails() would be for each recipe in the list
+	[[nodiscard]] std::vector<SelectedRecipeDetails> everyRecipesDetails(ecs::World& world, const assets::RecipeRegistry& registry) const;
 	[[nodiscard]] uint32_t quantity() const { return currentQuantity; }
 
 	[[nodiscard]] const std::vector<QueuedJobItem>& queue() const { return queueItems; }
@@ -132,8 +134,9 @@ class CraftingDialogModel {
 	/// Extract recipe list from registry (materials = what the colony can source, built once per refresh)
 	void extractRecipeList(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
 
-	/// Extract selected recipe details (materials = what the colony can source, built once per refresh)
-	void extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
+	/// A recipe's details, empty when no recipe has the name (materials = what the colony can source, built once per refresh)
+	[[nodiscard]] static SelectedRecipeDetails
+	detailsOf(const std::string& defName, const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
 
 	/// Extract queue from WorkQueue component
 	void extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry, const ObtainableMaterials& materials);
@@ -141,7 +144,7 @@ class CraftingDialogModel {
 	/// True when the colony can source every recipe input (see
 	/// CraftingAdapter::collectObtainableMaterials/isMaterialObtainable). false marks the recipe
 	/// un-craftable so the dialog dims it and flags the missing inputs.
-	[[nodiscard]] bool checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) const;
+	[[nodiscard]] static bool checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe);
 
 	// State
 	ecs::EntityID currentStationId{0};

@@ -1465,7 +1465,9 @@ namespace ecs {
 		if (goods) {
 			progress.goodsTaken = true;
 		}
-		if (lifted.quantity == 0) {
+		const auto* decisions = decisionSystem();
+		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
+		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
 			if (cargo == 0) {
 				endChain(actor, "its take lifted nothing");
@@ -1500,9 +1502,8 @@ namespace ecs {
 			episode->takenQuantity = progress.takenQuantity;
 		}
 		// Goods left where they were cut go toward no goal: the drop after the take is the chain's end, whatever became of
-		// the goal it was cut for.
-		const auto* decisions = decisionSystem();
-		if (decisions != nullptr && decisions->leavesItsGoods(task)) {
+		// the goal it was cut for. The cut's own are on the ground already (TakeSource::leavesGoods).
+		if (leaves) {
 			fileClaims(actor);
 			return true;
 		}

@@ -18,6 +18,7 @@
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/dev/WorkPriorityCommand.h"
+#include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
@@ -91,6 +92,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/DayPhase.h>
 #include <worldgen/orbit/Season.h>
 
@@ -359,6 +361,11 @@ namespace world_sim {
 		view("marks", &DevCommandHandler::serializeMarks);
 		registrations.push_back(server.stateProvider("work-priorities", [this] {
 			return m_ctx.entries != nullptr ? workPrioritiesJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
+		}));
+		registrations.push_back(server.stateProvider("work-rows", [this] {
+			return m_ctx.entries != nullptr
+					   ? workRowsJson(*m_ctx.world, *m_ctx.entries, m_ctx.world->getSystem<ecs::WorkHistorySystem>().table())
+					   : errorBody("no work table");
 		}));
 		view("landing", &DevCommandHandler::serializeLanding);
 		view("summary", &DevCommandHandler::serializeSummary);
