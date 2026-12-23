@@ -1170,7 +1170,7 @@ entries of the defs that give the goal's item (Memory's per-def lists). The sour
 item (`cut_for_goal`), the loose piles of an item (`haul_pile`), and the storage containers holding it
 (`pull_from_container`: any for a craft or a build site, the lower-priority ones for a storage goal). A site's
 marks are one option each, ranked by the whole trip to the thing and on to the site, and a mark whose thing the colonist
-does not know or holds no tool to cut offers no row. A work entry's source query ranks its candidates
+does not know, or has no tool to cut and could get none, offers no row. A work entry's source query ranks its candidates
 (`QueryResult::ranked`), passes over those others' claims take, shows a remembered thing or storage container another
 holds ahead of its pick as a Reserved row of its own, and the option shows its pick.
 
@@ -1248,7 +1248,7 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   after "Working"), unless its storage container has nowhere to stand. A full storage container, a storage container that wants
   an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
   stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
-  cut nobody has the tool for, while its open Haul of the same item has more of it known, loose or stored, or
+  cut nobody could have the tool for, while its open Haul of the same item has more of it known, loose or stored, or
   all that is still needed is on its way (`haulServesInstead`).
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
   goal, and none held a Selected, Available, NoRoom (a free source exists, his own load is in the

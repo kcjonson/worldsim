@@ -1,8 +1,8 @@
 #pragma once
 
 // MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the thing it is on (a
-// region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one has the
-// tool, it regrows, no way to it) is read again when something it reads changes. A harvest that lands on a marked thing
+// region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one who
+// does could have the tool, it regrows, no way to it) is read again when something it reads changes. A harvest that lands on a marked thing
 // completes its mark, whoever owns it (ActionSystem calls harvested()), and so does a kill of a marked creature (killed()).
 // Nothing is read per mark while nothing changes: each check is keyed to what can change its answer, and reads only the
 // marks that change could reach.
@@ -12,6 +12,7 @@
 #include "../ISystem.h"
 #include "../MarkRegistry.h"
 #include "../SpawnedThings.h"
+#include "ObtainableTools.h"
 
 #include <assets/placement/RemovalCursor.h>
 
@@ -100,13 +101,6 @@ namespace ecs {
 			uint64_t verdictsVersion = 0;  // SourceReachMemo::verdictChanges
 		};
 
-		/// An item def name and the tool type it provides (empty for none), so a pack is asked by comparing names rather
-		/// than looking each up. A def's tool type is fixed once loaded.
-		struct ItemTool {
-			std::string item;
-			std::string toolType;
-		};
-
 		/// The thing is neither in its chunk's index nor a spawned harvestable (felled, cleared, removed), or the creature no
 		/// longer exists. A chunk not placed says nothing. Notes a thing only the spawned list holds, to be looked for again
 		/// when that list changes.
@@ -120,14 +114,12 @@ namespace ecs {
 
 		/// The colonists into `colony`, by entity, each keeping the change logs the waits read.
 		void gatherColony();
-		/// The tool types the colony holds into `heldToolTypes`.
-		void							 gatherHeldTools();
-		[[nodiscard]] const std::string& toolTypeOf(const std::string& item);
-		[[nodiscard]] bool				 colonyHolds(const std::string& tool) const;
-		[[nodiscard]] MarkWait			 waitOf(const Mark& mark, double now);
+		/// Which of `colony`, in its order, could have a tool of `toolType` (ObtainableTools::couldHave).
+		[[nodiscard]] std::vector<bool> whoCouldHave(ObtainableTools& tools, const std::string& toolType) const;
+		[[nodiscard]] MarkWait			waitOf(const Mark& mark, double now, ObtainableTools& tools);
 		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
-		/// memory, sightings, or route verdicts, in the tools the colony holds, a regrowth running out, or the colonists
-		/// themselves (every mark then).
+		/// memory, sightings, or route verdicts, in who could have the tools their cuts take, a regrowth running out, or the
+		/// colonists themselves (every mark then).
 		void readWaits(const std::vector<MarkTarget>& unread);
 		/// The creatures' marks: the tail of the registry's map.
 		[[nodiscard]] auto creatureMarks() const {
@@ -155,14 +147,12 @@ namespace ecs {
 		/// The marked things only the spawned list holds.
 		std::set<PlaceKey> heldBySpawned;
 
-		/// What the waits were last read against: the colonists, the tools the colony holds (of each tool type a wait has
-		/// asked), each not-ripe mark by when it ripens, and the placement index.
-		std::vector<MemberSeen>				  membersSeen;
-		std::unordered_map<std::string, bool> toolsHeld;
-		std::vector<ItemTool>				  itemTools;
-		/// This update's colonists and the tool types they hold, kept to reuse their storage.
+		/// What the waits were last read against: the colonists, who of them could have a tool of each type a wait has asked
+		/// (whoCouldHave), each not-ripe mark by when it ripens, and the placement index.
+		std::vector<MemberSeen>							   membersSeen;
+		std::unordered_map<std::string, std::vector<bool>> couldHaveTool;
+		/// This update's colonists, kept to reuse its storage.
 		std::vector<Member>						colony;
-		std::vector<std::string>				heldToolTypes;
 		std::set<std::pair<double, MarkTarget>> ripening;
 		const assets::PlacementExecutor*		waitsReadWith = nullptr;
 	};

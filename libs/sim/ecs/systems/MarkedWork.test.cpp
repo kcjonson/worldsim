@@ -15,8 +15,8 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../MarkRegistry.h"
-#include "../FetchingEntries.test.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
 #include "../WildAnimals.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
@@ -178,17 +178,15 @@ namespace ecs::test {
 					}
 				);
 
-				wire(ecs::testing::shippedEntries(), ecs::testing::shippedVocabulary());
-			}
-
-			void wire(const assets::EntryLibrary& library, const conditions::ConditionVocabulary& vocabulary) {
-				chains = ecs::testing::WiredChains::of(library, ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), vocabulary);
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(),
+					ecs::testing::shippedActions(),
+					&ecs::testing::shippedThoughtTypes(),
+					ecs::testing::shippedVocabulary()
+				);
 				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-				ecs::testing::wireChains(*world, library, chains);
+				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
 			}
-
-			/// Cuts begin by getting the tool they take.
-			void wireToolFetch() { wire(ecs::testing::fetchingEntries().library, ecs::testing::fetchingEntries().vocabulary); }
 
 			/// A loose axe at `at`, which `knownTo` remembers.
 			void looseAxe(glm::vec2 at, EntityID knownTo) {
@@ -728,27 +726,24 @@ namespace ecs::test {
 
 	// No mark another decision offering every mark would offer outranks the one his decision picked, and his pick is ranked
 	// as that decision ranks it, over forests drawn at random: trees needing an axe and not, a colonist knowing some of
-	// them, with an axe or without, and where cuts begin by getting their tool, an axe lying somewhere or none. A colonist
-	// who decides nothing knows every tree and holds an axe, so no mark waits.
+	// them, with an axe, with one lying somewhere, or with none. A colonist who decides nothing knows every tree and holds
+	// an axe, so no mark waits.
 	TEST_F(MarkedWorkTest, NoMarkOfferingEveryMarkWouldOfferOutranksThePick) {
 		int compared = 0;
 		int marksPicked = 0;
 		int fetches = 0;
 		for (const uint32_t seed : {1U, 2U, 3U}) {
 			for (int decider = 0; decider < 8; ++decider) {
-				const bool fetching = decider >= 4;
+				const bool mostNeedAnAxe = decider >= 4;
 				SCOPED_TRACE(::testing::Message() << "seed " << seed << ", colonist " << decider);
 				TearDown();
 				SetUp();
-				if (fetching) {
-					wireToolFetch();
-				}
 				std::mt19937 draws(seed);
 				const auto	 coordinate = [&] { return 5.0F + static_cast<float>(draws() % 1600U) / 10.0F; };
 				std::vector<std::pair<glm::vec2, const char*>> things;
 				for (int tree = 0; tree < 150; ++tree) {
 					const glm::vec2 at{coordinate(), coordinate()};
-					things.emplace_back(at, (fetching ? draws() % 8U != 0 : draws() % 3U == 0) ? kAxeTree : kTree);
+					things.emplace_back(at, (mostNeedAnAxe ? draws() % 8U != 0 : draws() % 3U == 0) ? kAxeTree : kTree);
 				}
 				plantThings(things);
 				auto&	   registry = assets::AssetRegistry::Get();
@@ -771,7 +766,7 @@ namespace ecs::test {
 				}
 				if (own() % 2U == 0) {
 					world->getComponent<Inventory>(colonist)->addItem("TestAxe", 1);
-				} else if (fetching && own() % 4U != 0) {
+				} else if (mostNeedAnAxe && own() % 4U != 0) {
 					const float east = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
 					const float north = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
 					looseAxe(world::offset(kLanding, world->getComponent<Location>(colonist)->point) + glm::vec2{east, north}, colonist);
@@ -793,7 +788,7 @@ namespace ecs::test {
 						continue;
 					}
 					++compared;
-					fetches += ecs::testing::toolFetched(world->getComponent<Task>(colonist)->chain);
+					fetches += ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "get_tool");
 					bool offeredPick = false;
 					for (const auto& [workIndex, option] : MarkPruning::everyMark(*world, colonist)) {
 						if (option.status != OptionStatus::Available || !option.targetReachable) {
@@ -1012,7 +1007,6 @@ namespace ecs::test {
 
 	// With his axe 50 m off, every tree between is nearer him than the one he will fell. He reads the few nearest the axe.
 	TEST_F(MarkedWorkTest, ADecisionByWayOfAToolReadsOnlyTheMarksByTheTool) {
-		wireToolFetch();
 		std::vector<glm::vec2> forest;
 		for (int column = 0; column < 40; ++column) {
 			for (int row = 0; row < 50; ++row) {
@@ -1022,10 +1016,6 @@ namespace ecs::test {
 		plantTrees(forest, kAxeTree);
 		const EntityID colonist = createColonist({47.0F, 47.5F}, forest, kAxeTree);
 		looseAxe({97.0F, 47.5F}, colonist);
-		// A mark waits while nobody holds the tool, so somebody who decides nothing does.
-		const EntityID holder = createColonist({5.0F, 400.0F}, forest, kAxeTree);
-		world->addComponent<PlayerControlled>(holder, PlayerControlled{});
-		world->getComponent<Inventory>(holder)->addItem("TestAxe", 1);
 		for (const glm::vec2& tree : forest) {
 			markTree(tree, "chop", kAxeTree);
 		}
@@ -1153,8 +1143,9 @@ namespace ecs::test {
 		EXPECT_FALSE(marks->registry().marked(keyOf(tree)));
 	}
 
-	// A mark no colonist can take waits for the tool its cut names: an axe in a pack ends the wait the update it is put
-	// there, and one taken out starts it again, as does a colonist joining with one and leaving.
+	// A mark waits for the tool its cut names while no colonist who knows the tree holds one or could get one: an axe in his
+	// pack ends the wait the update it is put there, and one taken out starts it again, as do a colonist joining with one
+	// and leaving, one he sees lying about, and one put in a storage container the colony knows.
 	TEST_F(MarkedWorkTest, AMarkWaitsForTheToolItsCutNames) {
 		const glm::vec2 tree{6.0F, 0.0F};
 		plantTrees({tree}, kAxeTree);
@@ -1173,13 +1164,43 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 
-		const EntityID second = createColonist({0.0F, 2.0F}, {}, kAxeTree);
+		const EntityID second = createColonist({0.0F, 2.0F}, {tree}, kAxeTree);
 		world->getComponent<Inventory>(second)->addItem("TestAxe", 1);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "a colonist joined with an axe";
 		world->destroyEntity(second);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "he left with it";
+
+		looseAxe({60.0F, 0.0F}, colonist);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "he has seen one lying";
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + glm::vec2{60.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("TestAxe"));
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was not there";
+
+		assets::AssetDefinition shelf;
+		shelf.defName = "TestShelf";
+		shelf.capabilities.storage = assets::StorageCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(shelf));
+		const EntityID container = wantWood();
+		world->addComponent<Appearance>(container, Appearance{"TestShelf"});
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(
+			world->getComponent<Location>(container)->point,
+			assets::AssetRegistry::Get().getDefNameId("TestShelf"),
+			static_cast<uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Storage))
+		);
+		world->getComponent<Inventory>(container)->addItem("TestAxe", 1);
+		ecs::storageChanged(*world);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "one is in storage";
+		const uint64_t waitsRead = marks->reads().waits;
+		world->update(0.016F);
+		EXPECT_EQ(marks->reads().waits, waitsRead) << "nothing changed";
+		world->getComponent<Inventory>(container)->removeItem("TestAxe", 1);
+		ecs::storageChanged(*world);
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
 	}
 
 	// A mark on a regrowing plant waits to ripen, and reads ripe the update its regrowth runs out, read nowhere between.

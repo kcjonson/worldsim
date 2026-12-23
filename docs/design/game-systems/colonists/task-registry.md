@@ -119,7 +119,7 @@ Memory for the defs that give the goal's item (Memory's per-def lists). A goal f
 no source yields no option. What other colonists' tasks have claimed is taken out of what is left
 (see [Task Claims](../../../technical/task-claims.md)), so a source others take whole shows as at
 most one Reserved row instead of an option. A cut is offered only when the colonist holds the tool it
-needs and one unit of the yield fits; skills add to the score but filter nothing. Work-type
+needs, or knows of one he could go and get first, and one unit of the yield fits; skills add to the score but filter nothing. Work-type
 preferences ([Work Priorities](./work-priorities.md)) do not filter options today.
 
 ---
@@ -152,7 +152,8 @@ colonist works or was offered work toward at the last decision.
 - **Waiting (no source found)**: the goal is `NoSource`: no source is known and more is needed than is on its
   way. It names whoever is bringing part of it.
 - **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
-  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool. A craft's or a build site's
+  needs a tool that none of the colonists who know one holds or could get: there is none lying where he has seen it, and
+  none in a storage container the colony knows. A craft's or a build site's
   such cut is no row while its Haul of the same item serves instead: more of it is known, loose or stored, or all that is
   still needed is on its way.
 - **Available (far)**: nobody works it and it is more than 50 m away.

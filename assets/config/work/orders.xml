@@ -38,6 +38,7 @@
 
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
+    <have tool="source" fetch="get_tool"/>
     <go to="source"/>
     <do action="harvest" claims="use"/>
   </chain>

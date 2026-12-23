@@ -48,7 +48,7 @@ struct AvailableItem {
 enum class SourceState : uint8_t {
 	Known,		// Some to haul in, or, short of the minimum, to cut
 	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
-	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they don't carry
+	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they could not have
 	Unknown,	// Short of the minimum, and nobody knows of any it can come from
 	NoRoom,		// The container takes no more: it is full, holds the rule's maximum, or is packaged
 };

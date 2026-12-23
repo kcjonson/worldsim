@@ -6,7 +6,6 @@
 #include "ChainClaims.h"
 #include <construction/ConstructionPoints.test.h>
 #include "../ColonyMembership.h"
-#include "../FetchingEntries.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../MarkRegistry.h"
@@ -44,6 +43,7 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ColonyHarvest.h"
 #include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
@@ -76,6 +76,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -356,7 +357,7 @@ namespace ecs::test {
 
 		/// The first option on the shipped chain `chain` in the colonist's trace of this status, or nullptr.
 		const EvaluatedOption* chainOptionOf(EntityID colonist, std::string_view chain, OptionStatus status) const {
-			const auto handle = library->findChain(chain);
+			const auto handle = ecs::testing::shippedEntries().findChain(chain);
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
 				if (option.chain == handle && option.status == status) {
 					return &option;
@@ -409,21 +410,17 @@ namespace ecs::test {
 		void makeHuman(EntityID colonist) {
 			if (shippedChains.evaluator == nullptr) {
 				shippedChains = ecs::testing::WiredChains::of(
-					*library, ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), *vocabulary
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
-				ecs::testing::wireChains(*world, *library, shippedChains);
+				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 			}
 			world->addComponent<Appearance>(colonist, Appearance{"Human"});
 		}
 
-		/// The behavior library the colonists run, and the vocabulary that knows its names; set before the first colonist.
-		const assets::EntryLibrary*			   library = &ecs::testing::shippedEntries();
-		const conditions::ConditionVocabulary* vocabulary = &ecs::testing::shippedVocabulary();
-
-		/// He runs the chain `chain` of the library.
+		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
-			return ecs::testing::isRunning(*library, *getTask(colonist), chain);
+			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
 		}
 
 		/// He runs a haul: a fetch from a pile or a storage container, or a carry-in of what he holds.
@@ -506,7 +503,7 @@ namespace ecs::test {
 		/// he carries it in.
 		[[nodiscard]] uint32_t cutLeg(EntityID colonist) {
 			const ChainProgress& chain = getTask(colonist)->chain;
-			return running(colonist, "cut_and_carry_in") && chain.frames[0].step >= 2 ? 1U : 0U;
+			return running(colonist, "cut_and_carry_in") && chain.frames[0].step >= 3 ? 1U : 0U;
 		}
 
 		/// He runs a cut for a goal and has not landed it yet.
@@ -4912,7 +4909,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
 		act(cutter, world::offset(kLanding, task.targetPosition));
 		ASSERT_TRUE(running(cutter, "cut_and_carry_in"));
-		ASSERT_GE(task.chain.frames[0].step, 2U) << "the cut is being carried in";
+		ASSERT_GE(task.chain.frames[0].step, 3U) << "the cut is being carried in";
 		ASSERT_FALSE(claimOf(task, ClaimKind::Use).has_value()) << "the source is free, the need is not";
 		ASSERT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 3U);
 
@@ -7630,7 +7627,7 @@ namespace ecs::test {
 
 		[[nodiscard]] std::size_t optionsOn(EntityID colonist, std::string_view chain) const {
 			return static_cast<std::size_t>(std::ranges::count(
-				world->getComponent<DecisionTrace>(colonist)->options, library->findChain(chain), &EvaluatedOption::chain
+				world->getComponent<DecisionTrace>(colonist)->options, ecs::testing::shippedEntries().findChain(chain), &EvaluatedOption::chain
 			));
 		}
 
@@ -8613,15 +8610,13 @@ namespace ecs::test {
 		[](const auto& info) { return std::string(info.param.name); }
 	);
 
-	/// Trees that take an axe, and a library whose cuts begin by getting the tool their source takes.
+	/// Trees that take an axe, and the axe.
 	class FetchToolTest : public CutAndLeaveTest {
 	  protected:
 		static constexpr glm::vec2 kWoodStore{0.0F, 8.0F};
 
 		void SetUp() override {
 			CutAndLeaveTest::SetUp();
-			library = &ecs::testing::fetchingEntries().library;
-			vocabulary = &ecs::testing::fetchingEntries().vocabulary;
 			registerTree("AxeOak", "Wood", kTreeYield, "chop", "Axe");
 			registerItem("Axe", 1, 1.5F, 1, false, assets::ItemCategory::Tool);
 			assets::AssetDefinition axe = *assets::AssetRegistry::Get().getDefinition("Axe");
@@ -8733,6 +8728,61 @@ namespace ecs::test {
 		::testing::Values(AxeSource{"Loose", 0, 0}, AxeSource{"Stored", 3, 0}, AxeSource{"StoredBelowAMinimum", 1, 2}),
 		[](const auto& info) { return std::string(info.param.name); }
 	);
+
+	// The player is told the wood waits on an axe exactly where nobody who knows a tree would go and cut it, wherever the
+	// one axe is. Another colonist, who knows no tree and does nothing, stands by.
+	TEST_F(FetchToolTest, TheColonyWaitsOnAToolOnlyWhereNobodyWouldGoForOne) {
+		constexpr glm::vec2 kAt{5.0F, 0.0F};
+		const auto			twoHanded = [&] {
+			 assets::AssetDefinition axe = *assets::AssetRegistry::Get().getDefinition("Axe");
+			 axe.handsRequired = 2;
+			 assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		};
+		struct Place {
+			const char*									name;
+			bool										hisToHave;
+			std::function<void(EntityID feller, EntityID other)> put;
+		};
+		const std::vector<Place> places{
+			{"nowhere", false, [&](EntityID, EntityID) {}},
+			{"lying where he has seen it", true, [&](EntityID feller, EntityID) { looseAxe(kAt, {feller}); }},
+			{"lying where only another has", false, [&](EntityID, EntityID other) { looseAxe(kAt, {other}); }},
+			{"in a storage container", true, [&](EntityID, EntityID other) { axeShelf(kAt, 1, 0, other); }},
+			{"in one short of its minimum", true, [&](EntityID, EntityID other) { axeShelf(kAt, 1, 2, other); }},
+			{"in one nobody has seen", false,
+			 [&](EntityID, EntityID other) {
+				 axeShelf(kAt, 1, 0, other);
+				 world->getComponent<Memory>(other)->clear();
+			 }},
+			{"in a crated one", false, [&](EntityID, EntityID other) { world->addComponent<Packaged>(axeShelf(kAt, 1, 0, other), Packaged{}); }},
+			{"lying, of two hands", false,
+			 [&](EntityID feller, EntityID) {
+				 twoHanded();
+				 looseAxe(kAt, {feller});
+			 }},
+			{"in a storage container, of two hands", false,
+			 [&](EntityID, EntityID other) {
+				 twoHanded();
+				 axeShelf(kAt, 1, 0, other);
+			 }},
+			{"in his pack, of two hands", true,
+			 [&](EntityID feller, EntityID) {
+				 twoHanded();
+				 world->getComponent<Inventory>(feller)->addItem("Axe", 1);
+			 }},
+		};
+		for (const Place& place : places) {
+			SCOPED_TRACE(place.name);
+			startOver();
+			wantWood(20);
+			const EntityID other = createColonist({0.0F, -3.0F});
+			world->addComponent<PlayerControlled>(other, PlayerControlled{});
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+			place.put(feller, other);
+			EXPECT_EQ(collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId), place.hisToHave ? "" : "Axe");
+			EXPECT_EQ(runStill([&] { return running(feller, "cut_and_carry_in"); }), place.hisToHave);
+		}
+	}
 
 	// Two colonists and one axe: the first to choose it goes, and the other is offered no tree.
 	TEST_F(FetchToolTest, OneAxeIsOneColonistsToFetch) {
@@ -8952,7 +9002,7 @@ namespace ecs::test {
 		mark.owner = GoalOwner::MarkRegistry;
 		mark.destinationPosition = kLanding + glm::vec2{10.0F, 0.0F};
 		mark.destinationDefNameId = assets::AssetRegistry::Get().getDefNameId("AxeOak");
-		mark.marked = MarkedThing{.key = placeKey(mark.destinationPosition, mark.destinationDefNameId), .kind = library->findMark("chop")};
+		mark.marked = MarkedThing{.key = placeKey(mark.destinationPosition, mark.destinationDefNameId), .kind = ecs::testing::shippedEntries().findMark("chop")};
 		GoalTaskRegistry::Get().createGoal(std::move(mark));
 		decide(feller);
 		ASSERT_NE(chainOptionOf(feller, "cut_marked", OptionStatus::Selected), nullptr) << "committed work outranks stocking";

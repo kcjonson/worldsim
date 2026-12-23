@@ -133,20 +133,20 @@ open dialog follows it. An input is obtainable when it is
 - carried by a colony member who would bring it (`cargoToward`): not their own food and tools, nor what
   is claimed for another station, a building site, or a storage container,
 - all in the station's own store already, or
-- the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
-  hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
-  the memory and inventory the cut's source query reads for the colonist deciding a cut, so a tree one
-  colonist knows and an axe another carries are no source, and neither is a harvestable a human
-  outside the colony remembers or a tool such a human holds. Colonists never fetch a tool, so one in
-  a storage container or on the ground unblocks nothing.
+- the yield of a harvestable that one colony member remembers and could cut: he holds the tool, in a
+  hand, on the belt, or in the pack, or he could go and get one, lying loose where he himself
+  remembers it or in a storage container the colony knows, whatever minimum it keeps
+  (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A harvestable a human outside the
+  colony remembers is no source, and neither is a tool such a human holds.
 
 What another station's store holds is that station's and counts nowhere else. Neither does anything in a
 storage container nobody has seen.
 
 The reading does not ask what changes from one decision to the next: whether the yield fits what the
-colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed.
+colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed; and of a tool,
+whether another is on his way to it, whether he has a place to put it, and how far off it is.
 
-An input known only through harvestables whose tool the colonists who know them do not carry reads
+An input known only through harvestables whose tool none of the colonists who know them could have reads
 as blocked with the tool's type: "6x Wood [no Axe]" in the dialog, and on the panel "Blocked: needs
 a tool" with "Wood: Axe" under "Needs a tool". One with no known source reads
 "[X]" and "Blocked: no materials found nearby". In the dialog's queue the job at the head stands
@@ -168,9 +168,10 @@ In the Tasks list the row of a cut, a craft's, a storage container's, or a const
 "Blocked: needs a tool" with the tool's name, worked out as the list refreshes. It speaks of the cut
 alone, where the dialogs also count loose piles and stock: with a loose log known and no axe, the row
 reads blocked while the dialogs read Wood as sourced, and a Haul brings the log. The goal's status stays
-`Available`: a colonist's own cut query asks what he holds at that moment. The dialogs, the list, and
-the goal systems all ask one function which cuts the colony has the tools for, `collectColonyHarvest`
-(`libs/sim/ecs/systems/ColonyHarvest.h`).
+`Available`: a colonist's own cut query asks what he holds or could get at that moment. The dialogs, the
+list, and the goal systems all ask one function which cuts the colony could have the tools for,
+`collectColonyHarvest` (`libs/sim/ecs/systems/ColonyHarvest.h`), and a mark's wait asks `ObtainableTools`
+as it does.
 
 A recipe's work time in the dialog is its craft action's duration (`jobWorkSeconds`) written as game
 time, the way the thought log writes a duration: an action's seconds are game seconds, and work that

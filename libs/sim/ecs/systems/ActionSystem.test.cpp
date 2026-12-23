@@ -2156,7 +2156,7 @@ class FellingTest : public ::testing::Test {
 	void fell(EntityID colonist, uint32_t yield) {
 		Action harvest = shippedTake("harvest", "Wood", yield, {1.0F, 1.0F}, "Flora_TreeOak", /*destroySource=*/true);
 		harvest.duration = 1.0F;
-		runAsDo(*world, placing, colonist, "cut_and_carry_in", 1, std::move(harvest));
+		runAsDo(*world, placing, colonist, "cut_and_carry_in", 2, std::move(harvest));
 
 		world->update(0.1F); // start
 		world->update(2.0F); // complete (duration 1s)

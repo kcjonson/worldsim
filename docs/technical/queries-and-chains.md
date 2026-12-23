@@ -1909,7 +1909,7 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 
 A plant may name the tool a cut of it takes (`requiresTool` on its `<harvestable>`). A cut's chain that begins with
 `<have tool="source" fetch="get_tool"/>` is offered to a colonist without it when there is one he could get, and he gets
-it on the way. A chain with no such line is offered only to one who holds it. No shipped chain has the line yet.
+it on the way. A chain with no such line is offered only to one who holds it. The shipped cuts begin with it: `cut_and_carry_in`, `cut_and_leave`, and `cut_marked`.
 
     <chain id="get_tool">
       <go query="tool_to_get"/>
