@@ -149,9 +149,9 @@ bool GlobeView::handleInput(sitka::PointerEvent& event, const cedar::Rect& rect,
 			break;
 
 		case sitka::PointerEvent::Type::Wheel:
-			// ui's wheel is px of content, positive down; the camera's is notches, positive in.
+			// ui's wheel is px of content, positive down, and on x while Shift is held; the camera's is notches, positive in.
 			if (contains(rect, event.screen)) {
-				camera.scroll(-event.wheel.y / 48.0F);
+				camera.scroll(-(event.wheel.x + event.wheel.y) / 48.0F);
 				zoomed = true;
 				event.consume();
 				return true;
