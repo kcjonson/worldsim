@@ -18,6 +18,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ecs {
 
@@ -37,10 +38,10 @@ namespace ecs {
 			}
 			void TearDown() override { registry.clear(); }
 
-			/// The outfit of the figure whose garments `worn` are, in order; empty for none.
+			/// The outfit of the figure whose garments `worn` are; empty for none.
 			[[nodiscard]] std::string outfitOf(const Worn& worn) const {
 				for (const assets::OutfitDef& outfit : figure->outfits) {
-					if (std::ranges::equal(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &Worn::Garment::defName)) {
+					if (std::ranges::is_permutation(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &Worn::Garment::defName)) {
 						return outfit.name;
 					}
 				}
@@ -88,6 +89,8 @@ namespace ecs {
 			ASSERT_EQ(shirt->colors.size(), 2U);
 			if (outfit == "Traveller") {
 				EXPECT_EQ(shirt->colors[0].toVec4(), travellersShirt.toVec4()) << "the outfit's own colour stands";
+				EXPECT_EQ(worn.garments[0].defName, "Shirt") << "under his trousers";
+				EXPECT_EQ(worn.garments[1].defName, "Trousers");
 			} else {
 				shirts.insert({static_cast<int>(shirt->colors[0].r * 255.0F), static_cast<int>(shirt->colors[0].g * 255.0F), static_cast<int>(shirt->colors[0].b * 255.0F)});
 				EXPECT_NEAR(shirt->colors[1].r, shirt->colors[0].r * 0.62F, 1.0e-4F) << "its trim is the dye's shade";
@@ -106,6 +109,23 @@ namespace ecs {
 		EXPECT_EQ(guard.garments[3].defName, "Breastplate");
 		EXPECT_EQ(guard.garments[0].colors[0].toVec4(), assets::parseRgbHexColor("#7B6A55")->toVec4()) << "the wear's override";
 		EXPECT_EQ(guard.garments[2].colors[0].toVec4(), assets::parseRgbHexColor("#4E3524")->toVec4()) << "the Boots' own";
+	}
+
+	// The rules are the assets library's (FigureGarments.test.cpp); this is that a colonist's garment keeps its colours,
+	// comes back when it comes off, and survives a def that is gone.
+	TEST_F(WornRollTest, AGarmentPutOnGivesBackWhatItClashedWith) {
+		const cedar::Color	 red{0.8F, 0.1F, 0.1F, 1.0F};
+		Worn				 worn = wornOutfit(*figure->outfit("Coat"), registry);
+		const Worn::Garment	 coat = worn.garments.back();
+		const Worn::Garment	 jacket{.defName = "PaddedJacket", .colors = {red, red}};
+		EXPECT_EQ(putOn(worn, jacket, registry), std::vector<Worn::Garment>{coat});
+		EXPECT_EQ(worn.garments.back(), jacket);
+		EXPECT_EQ(worn.garments.size(), 4U);
+
+		EXPECT_TRUE(putOn(worn, {.defName = "Gone", .colors = {}}, registry).empty());
+		EXPECT_TRUE(putOn(worn, {.defName = "Helmet", .colors = {}}, registry).empty());
+		EXPECT_EQ(putOn(worn, coat, registry), std::vector<Worn::Garment>{jacket});
+		EXPECT_EQ(worn.garments.size(), 6U);
 	}
 
 } // namespace ecs

@@ -91,13 +91,13 @@ Required on a figure def. One to eight densities above 0, strictly ascending, co
 
 #### outfit
 
-A set of garments. Repeatable. A figure with no [wardrobe](#wardrobe) starts in the first.
+A set of garments that can be worn together. Repeatable. A figure with no [wardrobe](#wardrobe) starts in the first.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the def | yes | The outfit's name. |
 
-Children: `<wear>`, innermost first. See [Garments](garments.md#outfits) for `<wear>` and what the order means.
+Children: `<wear>`, in any order. See [Garments](garments.md#outfits) for `<wear>`, and for [what can be worn together](garments.md#what-can-be-worn-together).
 
 #### wardrobe
 
@@ -744,6 +744,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
+| `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
