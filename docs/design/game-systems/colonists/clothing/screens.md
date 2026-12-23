@@ -84,3 +84,5 @@ Kevin, 2026-12-23, on taking a slot off Auto: "this has nothing to do with what 
 Older, replaced by the ones above but for the slots starting on Auto:
 
 Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality." And, with a picture of the figure and its slots: "the base/default mode still looks like this, slots showing. they're all just 'auto' by default, or hard assigned". On Advanced, which showed the sets as columns of a grid: "I have no idea what those columns are in advanced mode".
+
+Kevin, 2026-12-23, went through wireframes of all of these. On a slot's choices in a sidebar: "which is better than the context menu". On the Outfits screen: "could have a dummy in the middle, and have the same layout as the colonist details". On both Conditions screens: "They're right".
