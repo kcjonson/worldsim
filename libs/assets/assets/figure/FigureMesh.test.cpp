@@ -312,6 +312,14 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	const CoverSpread spread = script.spread(asleep(), 7);
 	ASSERT_TRUE(spread.error.empty()) << spread.error;
 	const FigureCarried						   crate{.halfWidth = 0.4F, .halfDepth = 0.2F, .halfHeight = 0.15F};
+	// Two strips, one behind him and one before, so a sitter is cut among them.
+	const float		 far = std::numeric_limits<float>::infinity();
+	const FigureSeat seat{
+		.strips = {
+			{.layoutStrip = 0, .anchorLocalY = -0.3F, .minX = -far, .maxX = far, .proxies = {{.point = {0.0F, -0.3F, 0.5F}, .radius = 0.1F}}},
+			{.layoutStrip = 1, .anchorLocalY = 0.1F, .minX = 0.0F, .maxX = far, .proxies = {{.point = {0.2F, 0.1F, 0.2F}, .radius = 0.1F}}},
+		}
+	};
 	const std::vector<std::vector<FigureWorn>> outfits = {human->settler, human->wearing("Traveller")};
 	std::vector<FigureMeshArgs>				   wanted;
 	for (const float turn : {20.0F, 155.0F, 290.0F}) {
@@ -333,6 +341,18 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 					.outlineHulls = args.outlineHulls,
 					.view = human->view,
 				});
+				wanted.push_back({
+					.figure = *human->figure,
+					.body = human->body,
+					.outfit = outfit,
+					.clip = *human->figure->clip("sit"),
+					.turnRadians = args.turnRadians,
+					.pins = {.restTop = 0.45F},
+					.seat = &seat,
+					.level = args.level,
+					.outlineHulls = args.outlineHulls,
+					.view = human->view,
+				});
 			}
 		}
 	}
@@ -340,6 +360,7 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	for (const FigureMeshArgs& args : wanted) {
 		alone.push_back(buildFigureMesh(args));
 		ASSERT_TRUE(alone.back().error.empty()) << alone.back().error;
+		ASSERT_EQ(alone.back().slices.size() > 1, args.seat != nullptr);
 	}
 
 	constexpr size_t					 kThreads = 4;
@@ -358,6 +379,9 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	const auto sameColors = [](const cedar::Color& first, const cedar::Color& second) {
 		return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
 	};
+	const auto sameSlice = [](const FigureSlice& first, const FigureSlice& second) {
+		return first.sameKey(second) && first.firstIndex == second.firstIndex && first.indexCount == second.indexCount && first.frontY == second.frontY;
+	};
 	for (size_t thread = 0; thread < kThreads; ++thread) {
 		for (size_t index = 0; index < wanted.size(); ++index) {
 			const FigureMesh& mesh = together[thread][index];
@@ -365,6 +389,8 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 			EXPECT_TRUE(mesh.mesh.indices == alone[index].mesh.indices) << "thread " << thread << " mesh " << index;
 			EXPECT_TRUE(std::ranges::equal(mesh.mesh.colors, alone[index].mesh.colors, sameColors)) << "thread " << thread << " mesh " << index;
 			EXPECT_TRUE(mesh.outlineHulls == alone[index].outlineHulls) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.hullSlices == alone[index].hullSlices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(std::ranges::equal(mesh.slices, alone[index].slices, sameSlice)) << "thread " << thread << " mesh " << index;
 		}
 	}
 }

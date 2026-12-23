@@ -1442,8 +1442,7 @@ namespace assets {
 	}
 
 	int figureOrderLoops(const FigureMeshArgs& args) {
-		const FigureScratch::Use scratch;
-		Builder					 builder(args, args.level, false);
+		Builder builder(args, args.level, false);
 		builder.arrange();
 		return builder.loops;
 	}
