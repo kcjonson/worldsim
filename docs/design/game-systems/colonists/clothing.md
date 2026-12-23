@@ -28,7 +28,7 @@ A garment names the **places** it covers and the **layer** it's worn on. One pla
 | Over | Coats, jackets, gloves, scarves, wool hats |
 | Armour | Breastplates, helmets |
 
-Back and belt have no layers. Each holds one thing, a pack or a tool belt, which is gear and never comes on or off for the weather.
+Back and belt have no layers. Each holds one thing, a pack or a tool belt, which is gear and never comes on or off for a condition, sleep aside.
 
 A garment can cover several places. A dress takes body and legs on the clothes layer, so it clashes with both a shirt and trousers. Putting on something that clashes takes off whatever it clashes with.
 
@@ -99,7 +99,7 @@ A new colony has no outfits.
 
 ## Conditions
 
-A **condition** is a rule for the colony: when this is so, colonists prefer these outfits. It names one outfit or several.
+A **condition** is something that's so right now: it's raining, they're asleep, they're fighting, they're logging. They all work the same way, and weather is only one kind. The player says which outfits, one or several, colonists should prefer in each.
 
 | Condition | Example | Needs |
 |---|---|---|
