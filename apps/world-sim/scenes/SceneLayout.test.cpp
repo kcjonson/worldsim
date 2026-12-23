@@ -28,6 +28,7 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -75,6 +76,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -149,6 +151,7 @@ namespace world_sim::testing {
 				GameUI::Args args{
 					.root = root(),
 					.traits = traits,
+					.entries = ecs::testing::shippedEntries(),
 					.onFoundationToolSelected =
 						[this](assets::FoundationTool tool) {
 							pickedFoundationTools.push_back(tool);
@@ -705,7 +708,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesRoomsAndTheWallView) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -717,7 +720,9 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(
 			ids,
-			(std::vector<std::string>{"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
+			(std::vector<std::string>{
+				"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "work_button", "rooms_toggle", "wall_view"
+			})
 		);
 		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
 		const sitka::Component* cell = shown("wall_view");
@@ -1275,6 +1280,195 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
+	}
+
+	// A colony of 20 is wider than the smallest canvas, so there it scrolls both ways.
+	TEST_F(SceneLayout, TheWorkTableHoldsTogether) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			for (int index = 0; index < 18; ++index) {
+				const ecs::EntityID colonist = opened.ecsWorld().createEntity();
+				opened.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+				ecs::joinColony(opened.ecsWorld(), colonist);
+				opened.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+				opened.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+			}
+			opened.hud().showWorkPriorities();
+		});
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		ASSERT_NE(shown("cell_supply_workbenches_everyone"), nullptr);
+		// The table's own: a roster this long runs under the selected colonist's panel behind it.
+		std::string		   found;
+		std::istringstream lines(lintEverywhere());
+		for (std::string line; std::getline(lines, line);) {
+			if (line.find("work_priorities") != std::string::npos) {
+				found += line + "\n";
+			}
+		}
+		EXPECT_EQ(found, "");
+		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// The keys are the topmost dialog's alone, whichever of the two was opened first, and Escape closes that one.
+	TEST_F(SceneLayout, TheDossierOverTheWorkTableHoldsTheKeysUntilItCloses) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto key = [this](sitka::Key pressed, bool repeat = false) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .repeat = repeat, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto focusIsIn = [this](std::string_view dialog) {
+			for (const sitka::Component* node = app->scenes().top()->ui().focused().get(); node != nullptr; node = node->parent().get()) {
+				if (node->getId() == dialog) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const std::string head = "head_" + std::to_string(scene.entities().colonist);
+		const uint64_t	  settings = ecs::workPrioritiesRevision(scene.ecsWorld());
+
+		key(sitka::Key::P, true);
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible()) << "the P that opened it, held";
+
+		for (const bool dossierFirst : {false, true}) {
+			SCOPED_TRACE(dossierFirst ? "a dossier open under the table" : "the table alone");
+			if (dossierFirst) {
+				scene.hud().showColonistDetails(scene.entities().newcomer);
+				frame();
+				scene.hud().showWorkPriorities();
+				frame();
+				EXPECT_TRUE(focusIsIn("work_priorities"));
+			}
+			press(head);
+			frame();
+			ASSERT_NE(shown("colonist_dossier"), nullptr);
+			for (const sitka::Key covered :
+				 {sitka::Key::X, sitka::Key::P, sitka::Key::Down, sitka::Key::Right, sitka::Key::Tab, sitka::Key::Tab}) {
+				key(covered);
+				EXPECT_TRUE(focusIsIn("colonist_dossier"));
+			}
+			EXPECT_EQ(ecs::workPrioritiesRevision(scene.ecsWorld()), settings);
+			ASSERT_NE(shown("colonist_dossier"), nullptr);
+			ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+
+			key(sitka::Key::Escape);
+			EXPECT_EQ(shown("colonist_dossier"), nullptr);
+			ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+			EXPECT_TRUE(focusIsIn("work_priorities"));
+			key(sitka::Key::P);
+			EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+		}
+
+		scene.hud().showColonistDetails(scene.entities().colonist);
+		frame();
+		press("dossier_work_priorities");
+		frame();
+		EXPECT_TRUE(focusIsIn("work_priorities"));
+		press(head);
+		frame();
+		press("dossier_work_priorities");
+		frame();
+		EXPECT_EQ(shown("colonist_dossier"), nullptr) << "from the dossier over the table, back to the table";
+		EXPECT_TRUE(focusIsIn("work_priorities"));
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// Newcomers past the size it opened at, which was all its rows and columns needed.
+	TEST_F(SceneLayout, TheWorkTableHoldsItsSizeAndFadesWhereColonistsRunOnPastIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("work_priorities");
+		ASSERT_NE(panel.get(), nullptr);
+		const cedar::Vec2 opened = panel.get()->getSize();
+		EXPECT_NEAR(emptyUnder("work_table"), 0.0F, 0.5F) << "as tall as its rows";
+		EXPECT_EQ(shown("work_across")->getScrollMax().x, 0.0F);
+		EXPECT_NEAR(shown("work_across")->getSize().x, shown("work_cells")->getSize().x, 0.5F) << "as wide as its columns";
+		EXPECT_EQ(shown("work_more_right"), nullptr);
+		press("menu");
+		ASSERT_NE(shown("work_column_menu"), nullptr);
+		for (int index = 0; index < 4; ++index) {
+			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
+			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+			ecs::joinColony(scene.ecsWorld(), colonist);
+			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+		}
+		frame();
+		frame();
+		frame();
+		EXPECT_EQ(panel.get()->getSize(), opened);
+		EXPECT_EQ(shown("work_column_menu"), nullptr) << "it offers who there was as it opened";
+		EXPECT_NE(shown("work_more_right"), nullptr);
+		EXPECT_EQ(shown("work_more_left"), nullptr);
+		sitka::Component* across = shown("work_across");
+		across->scrollTo({across->getScrollMax().x * 0.5F, 0.0F});
+		frame();
+		EXPECT_NE(shown("work_more_right"), nullptr);
+		EXPECT_NE(shown("work_more_left"), nullptr);
+		across->scrollTo({across->getScrollMax().x, 0.0F});
+		frame();
+		EXPECT_EQ(shown("work_more_right"), nullptr);
+		EXPECT_NE(shown("work_more_left"), nullptr);
+	}
+
+	// The names stay over the cells and the row labels beside them, so each is outside one of the two scrollers; the wheel
+	// moves the table the same over all of it.
+	TEST_F(SceneLayout, TheWheelGoesDownTheWorkTableAndWithShiftAcrossIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		for (int index = 0; index < 8; ++index) {
+			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
+			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+			ecs::joinColony(scene.ecsWorld(), colonist);
+			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+		}
+		(void)app::lintAt(*app, *platform, 1280, 720);
+		frame();
+		frame();
+		frame();
+		sitka::Component* down = shown("work_table");
+		sitka::Component* across = shown("work_across");
+		sitka::Component* heads = shown("work_heads");
+		ASSERT_GT(down->getScrollMax().y, 0.0F);
+		ASSERT_GT(across->getScrollMax().x, 0.0F);
+
+		// The middle of each, and the gap to the left of a cell, all read before anything scrolls.
+		const auto middleOf = [this](std::string_view id) {
+			const cedar::Rect box = shown(id)->screenBounds();
+			return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		const cedar::Vec2 cell = middleOf("cell_foraging_everyone");
+		const std::vector<std::pair<std::string_view, cedar::Vec2>> places{
+			{"a cell", cell},
+			{"between two cells", {shown("cell_foraging_everyone")->screenBounds().x - 0.5F, cell.y}},
+			{"a name", middleOf("head_everyone")},
+			{"a row that folds", middleOf("label_food")},
+			{"a row that doesn't", middleOf("label_foraging")},
+		};
+		double time = 100.0;
+		const auto wheelAt = [&](cedar::Vec2 uiPoint, std::uint8_t mods) {
+			down->scrollTo({0.0F, 0.0F});
+			across->scrollTo({0.0F, 0.0F});
+			frame();
+			const glm::vec2 point = glm::vec2{uiPoint.x, uiPoint.y} * app->uiLayoutScale();
+			time += 1.0; // past the time a wheel stays with the scroller it began on
+			sitka::Context& top = app->scenes().top()->ui();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			(void)top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .mods = mods, .position = point, .scroll = {0.0F, -1.0F}});
+			frame();
+			EXPECT_EQ(heads->getScroll().x, across->getScroll().x);
+			return cedar::Vec2{across->getScroll().x, down->getScroll().y};
+		};
+		for (const auto& [name, at] : places) {
+			SCOPED_TRACE(name);
+			const cedar::Vec2 plain = wheelAt(at, 0);
+			EXPECT_EQ(plain.x, 0.0F);
+			EXPECT_GT(plain.y, 0.0F);
+			const cedar::Vec2 shifted = wheelAt(at, sitka::ModShift);
+			EXPECT_GT(shifted.x, 0.0F);
+			EXPECT_EQ(shifted.y, 0.0F);
+		}
 	}
 
 	// As tall as its tallest recipe needs with the blocked note under it, and no taller, it keeps that size when its station

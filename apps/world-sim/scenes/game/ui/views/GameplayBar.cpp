@@ -38,6 +38,7 @@ namespace world_sim {
 		: onOrderSelected(args.onOrderSelected),
 		  onProductionSelected(args.onProductionSelected),
 		  onStructureSelected(args.onStructureSelected),
+		  onWork(args.onWork),
 		  onRoomsToggle(args.onRoomsToggle),
 		  onWallViewStep(args.onWallViewStep),
 		  wallLook(worldview::WallLook::ShortWalls) {}
@@ -88,6 +89,14 @@ namespace world_sim {
 			{{.label = "Stockpile", .enabled = false}, {.label = "Growing", .enabled = false}, {.label = "Dumping", .enabled = false}}
 		);
 
+		addChild<sitka::Button>({
+			.id = "work_button",
+			.enabled = static_cast<bool>(onWork),
+			.size = {sitka::kAuto, kButtonHeight},
+			.label = "Work",
+			.variant = sitka::ButtonVariant::Secondary,
+			.onPress = onWork,
+		});
 		rooms = addChild<sitka::Button>({
 			.id = "rooms_toggle",
 			.enabled = static_cast<bool>(onRoomsToggle),

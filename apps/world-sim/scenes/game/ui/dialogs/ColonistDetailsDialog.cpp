@@ -54,9 +54,13 @@ namespace world_sim {
 
 	ColonistDetailsDialog::ColonistDetailsDialog(const Args& args)
 		: onClose(args.onClose),
+		  onWorkPriorities(args.onWorkPriorities),
 		  model(args.traits) {}
 
-	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, int player) {
+	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, bool overDialog, int player) {
+		if (const sitka::Dialog* shown = dialog.get(); shown != nullptr && shown->isModal() != overDialog) {
+			close();
+		}
 		colonistId = newColonistId;
 		fresh = true;
 		model.invalidateTasks();
@@ -69,7 +73,7 @@ namespace world_sim {
 					.title = "Colonist Details",
 					.kicker = "Personnel File",
 					.panelSize = {kDialogWidth, sitka::kAuto},
-					.modal = false,
+					.modal = overDialog,
 					.footer = true,
 					.onClose =
 						[this] {
@@ -173,10 +177,14 @@ namespace world_sim {
 				}
 			},
 		});
-		// Work Priorities and Draft wait on their systems.
-		footer.addChild<sitka::Button>(
-			{.enabled = false, .label = "Work Priorities", .variant = sitka::ButtonVariant::Secondary, .controlSize = sitka::ControlSize::Sm}
-		);
+		footer.addChild<sitka::Button>({
+			.id = "dossier_work_priorities",
+			.label = "Work Priorities",
+			.variant = sitka::ButtonVariant::Secondary,
+			.controlSize = sitka::ControlSize::Sm,
+			.onPress = [this] { onWorkPriorities(colonistId); },
+		});
+		// Draft waits on its system.
 		footer.addChild<sitka::Button>(
 			{.enabled = false, .label = "Draft", .variant = sitka::ButtonVariant::Primary, .controlSize = sitka::ControlSize::Sm}
 		);
