@@ -879,6 +879,9 @@ namespace ecs {
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
+						if (!handedCargo) {
+							putDownArmfulFor(*selected, task, inventory, location.point);
+						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
 					} else {
 						holdWithNoOption(task, movementTarget);
@@ -1748,6 +1751,19 @@ namespace ecs {
 		onDropResource(dropped->defName, position, dropped->quantity, position);
 		LOG_DEBUG(Engine, "[AI] Put down %u x %s", dropped->quantity, dropped->defName.c_str());
 		return dropped->quantity;
+	}
+
+	void AIDecisionSystem::putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position) {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (offer.kind != ChainEntryKind::Work || !holdsArmful(inventory)) {
+			return;
+		}
+		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		// Goods fetched or cut toward a goal are carried in with what he holds of them.
+		const bool moved = offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		if (!moved) {
+			carryAbandonedOn(task, item, putDownArmful(inventory, position));
+		}
 	}
 
 	void AIDecisionSystem::setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position) {

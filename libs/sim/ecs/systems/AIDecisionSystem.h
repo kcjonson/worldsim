@@ -708,6 +708,11 @@ private:
 	/// Put the armful he holds (holdsArmful) down where he stands as a loose pile; the units put down.
 	uint32_t putDownArmful(Inventory& inventory, world::WorldPoint position);
 
+	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
+	/// where held it would keep a chopper's hands full from one marked tree to the next. A need, an order, and an episode
+	/// leave it to him, as he goes back to his work after.
+	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
 	/// its goods, a need's or an order's chain what it took, and he his own food and tools.
 	void setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position);

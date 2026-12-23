@@ -943,6 +943,27 @@ namespace ecs::test {
 		EXPECT_EQ(woodSetDown, 6U) << "the wanted armful was set down";
 	}
 
+	// An armful is never held through the next marked cut: he sets it down at the stump before he starts, a pile anybody can
+	// haul, and does so with a storage container wanting it too, which he carries to once no mark is left.
+	TEST_F(MarkedWorkTest, AnArmfulIsSetDownBeforeTheNextMarkedCut) {
+		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {9.0F, 0.0F}, {12.0F, 0.0F}};
+		plantTrees(trees);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, trees);
+		const EntityID container = wantWood();
+		for (const glm::vec2& tree : trees) {
+			markTree(tree);
+		}
+		bool choppedLoaded = false;
+		ASSERT_TRUE(runUntil([&] {
+			const Action& action = *world->getComponent<Action>(colonist);
+			choppedLoaded = choppedLoaded || (chopping(colonist) && action.isActive() && action.hasTakeSource() && woodHeld(colonist) > 0);
+			return std::ranges::none_of(trees, [&](const glm::vec2& tree) { return treeStands(tree); });
+		}));
+		EXPECT_FALSE(choppedLoaded);
+		EXPECT_EQ(woodSetDown, 12U);
+		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(container)->getQuantity("Wood") == 6; }, 600));
+	}
+
 	// A chopper who may haul nothing leaves each marked tree's wood where it fell, and each cut completes its mark.
 	TEST_F(MarkedWorkTest, AMarkedCutWhoseGoodsAreLeftCompletesItsMark) {
 		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {9.0F, 0.0F}};
