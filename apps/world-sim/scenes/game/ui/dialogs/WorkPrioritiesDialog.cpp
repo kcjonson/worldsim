@@ -2,6 +2,7 @@
 
 #include "DialogSize.h"
 
+#include "scenes/game/ui/dialogs/work/HeldPlace.h"
 #include "scenes/game/ui/dialogs/work/WorkCell.h"
 #include "scenes/game/ui/dialogs/work/WorkEdgeFade.h"
 #include "scenes/game/ui/dialogs/work/WorkFilterMenu.h"
@@ -87,7 +88,7 @@ namespace world_sim {
 			return std::min(first - spare, std::max(at, last + spare - room));
 		}
 
-		const sitka::Style unmarked{.backgroundColor = cedar::Color::transparent()}; // a row the pointer is not on
+		const sitka::Style kUnmarked{.backgroundColor = cedar::Color::transparent()}; // a row the pointer is not on
 
 		// A key whose character the search field types; a command (Ctrl+V) isn't one.
 		bool isTyped(const sitka::KeyEvent& event) {
@@ -284,13 +285,12 @@ namespace world_sim {
 		sitka::Layout table = rowOf(sitka::AlignItems::Start);
 		table.padding = {0.0F, kScrollbarRoom, 0.0F, 0.0F};
 		const float						   ends = ring - kCellGap;
-		const sitka::Ref<sitka::Component> body =
-			down.addChild<sitka::Component>({.minSize = {sitka::kAuto, (kLeastRows * kRowHeight) + (2.0F * ends)}, .layout = table});
+		rowsBody = down.addChild<sitka::Component>({.minSize = {sitka::kAuto, (kLeastRows * kRowHeight) + (2.0F * ends)}, .layout = table});
 		sitka::Layout labelColumn = columnOf();
 		labelColumn.padding = {ends, 0.0F};
 		sitka::Layout cellColumn = columnOf();
 		cellColumn.padding = {ends, ring, ends, 0.0F}; // as wide as the heads
-		labels = body.addChild<sitka::Component>({
+		labels = rowsBody.addChild<sitka::Component>({
 			.id = "work_labels",
 			.size = {kPinnedWidth, sitka::kAuto},
 			.layout = labelColumn,
@@ -298,13 +298,13 @@ namespace world_sim {
 			// And the labels outside `across`.
 			.onWheel = [this](sitka::PointerEvent& event) { across.get()->scrollBy({event.wheel.x, 0.0F}); },
 		});
-		across = body.addChild<sitka::Component>({
+		across = rowsBody.addChild<sitka::Component>({
 			.id = "work_across",
 			.layout = {.flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
 			.pointerEvents = sitka::PointerEvents::Auto,
 		});
-		nothingFound = body.addChild<sitka::Text>({
+		nothingFound = rowsBody.addChild<sitka::Text>({
 			.id = "work_nothing_found",
 			.visible = false,
 			.layout = {.position = sitka::Position::Absolute, .inset = {.top = ends + kCellGap, .left = ring}},
@@ -346,10 +346,26 @@ namespace world_sim {
 		world = &newWorld;
 		if (model.refresh(newWorld)) {
 			showColumns();
+			// Rows that join by the colony's work push down none that is looked at.
+			std::optional<HeldPlace> held;
+			if (sized && model.rowsBy() == WorkPrioritiesModel::RowsBy::Work && model.rows().size() != cells.get()->getChildren().size()) {
+				if (const sitka::Component* line = lineToHold()) {
+					held.emplace(*down.get(), *line);
+				}
+			}
 			showLabels();
 			showCells();
+			if (model.rowsBy() == WorkPrioritiesModel::RowsBy::Search) {
+				setRoomBelow(0.0F);
+			}
+			if (held.has_value()) {
+				if (const float more = held->restore(); more > 0.0F) {
+					setRoomBelow(rowsBody.get()->getMargin().bottom + more);
+					(void)held->restore();
+				}
+			}
 			showWhatIsInForce();
-			closeMenusIfColonistsChanged();
+			keepMenusToTheColony();
 		}
 		if (readingShown != model.readings()) {
 			showNumbers();
@@ -362,6 +378,7 @@ namespace world_sim {
 		}
 		showWhatIsFocused();
 		keepHeadsOverCells();
+		giveUpRoomBelow();
 		showMoreBeyond();
 		closeStripIfItsCellMoved();
 		showRowUnderPointer();
@@ -375,21 +392,46 @@ namespace world_sim {
 		nothingFound.get()->setVisible(model.rows().empty());
 	}
 
+	// The open strip's row, the one under the pointer, or the first in view.
+	sitka::Component* WorkPrioritiesDialog::lineToHold() const {
+		const sitka::Context& context = *dialog.get()->getContext();
+		const bool			  picking = strip.get() != nullptr && stripCell.get() != nullptr;
+		for (std::size_t index = 0; index < cells.get()->getChildren().size(); ++index) {
+			sitka::Component& line = *context.find(cells.get()->getChildren()[index]);
+			if (picking ? isUnder(*stripCell.get(), line)
+						: line.isHovered() || context.find(labels.get()->getChildren()[index])->isHovered()) {
+				return &line;
+			}
+		}
+		return firstInView(*down.get(), *cells.get());
+	}
+
+	void WorkPrioritiesDialog::setRoomBelow(float height) {
+		rowsBody.get()->setMargin({0.0F, 0.0F, height, 0.0F});
+	}
+
+	// As much of it as he has scrolled up out of view.
+	void WorkPrioritiesDialog::giveUpRoomBelow() {
+		const float room = rowsBody.get()->getMargin().bottom;
+		const float unseen = down.get()->getScrollMax().y - down.get()->getScroll().y;
+		if (room > 0.0F && unseen > 0.0F) {
+			setRoomBelow(std::max(0.0F, room - unseen));
+		}
+	}
+
 	void WorkPrioritiesDialog::openFilter(int player) {
-		std::vector<Column> colonists = model.allColumns();
-		std::erase_if(colonists, [](const Column& column) { return column.id == ecs::kEveryone; });
 		filterMenu = WorkFilterMenu::open(
 			*filterButton.get(),
 			{.id = "work_filter_menu",
 			 .filter = model.filter(),
-			 .colonists = std::move(colonists),
+			 .colonists = model.allColumns(),
 			 .onChange = [this](const WorkPrioritiesModel::Filter& wanted) { model.setFilter(*world, wanted); }},
 			player
 		);
-		menusFor = model.allColumns();
 	}
 
-	// The labels' lines and the cells' each stand in the rows' order.
+	// The labels' lines and the cells' each stand in the rows' order. A label's mark is behind it, and the cells' over them:
+	// a forbidden one is black.
 	void WorkPrioritiesDialog::showRowUnderPointer() {
 		const sitka::Context& context = *dialog.get()->getContext();
 		const sitka::Style	  marked{.backgroundColor = context.getTheme().get(tokens::color::bgHover)};
@@ -398,8 +440,8 @@ namespace world_sim {
 			sitka::Component& line = *context.find(cells.get()->getChildren()[index]);
 			const bool		  under = label.isHovered() || line.isHovered();
 			if (under != (label.getDeclaredStyle().backgroundColor->a > 0.0F)) {
-				label.setStyle(under ? marked : unmarked);
-				line.setStyle(under ? marked : unmarked);
+				label.setStyle(under ? marked : kUnmarked);
+				context.find(line.getChildren()[1])->setStyle(under ? marked : kUnmarked);
 			}
 		}
 	}
@@ -437,7 +479,7 @@ namespace world_sim {
 			[](const Row& row) { return row.id + (row.hasRowsUnder ? "+" : ""); },
 			[this, ring](const Row& row) {
 				sitka::Ref<sitka::Component> line =
-					labels.addChild<sitka::Rectangle>({.size = {kPinnedWidth, kRowHeight}, .layout = {.flexShrink = 0.0F}, .style = unmarked});
+					labels.addChild<sitka::Rectangle>({.size = {kPinnedWidth, kRowHeight}, .layout = {.flexShrink = 0.0F}, .style = kUnmarked});
 				line.addChild<WorkRowLabel>({
 					.id = "label_" + row.id,
 					.position = {ring, kCellGap},
@@ -610,9 +652,16 @@ namespace world_sim {
 			model.rows(),
 			[](const Row& row) { return row.id; },
 			[&](const Row& row) {
-				sitka::Ref<sitka::Component> line =
-					cells.addChild<sitka::Rectangle>({.size = {sitka::kAuto, kRowHeight}, .layout = rowOf(), .style = unmarked});
+				// It takes the pointer between two cells too.
+				sitka::Ref<sitka::Component> line = cells.addChild<sitka::Component>(
+					{.size = {sitka::kAuto, kRowHeight}, .layout = rowOf(), .pointerEvents = sitka::PointerEvents::Auto}
+				);
 				line.addChild<sitka::Component>({.id = "row_" + row.id, .layout = rowOf()});
+				line.addChild<sitka::Rectangle>({
+					.layout = {.position = sitka::Position::Absolute, .inset = {.top = 0.0F, .right = 0.0F, .bottom = 0.0F, .left = 0.0F}},
+					.style = kUnmarked,
+					.pointerEvents = sitka::PointerEvents::None,
+				});
 				addRowLine(*line.get(), row);
 				fill(*line.get(), row);
 				return line;
@@ -749,16 +798,16 @@ namespace world_sim {
 			});
 		}
 		columnMenu = sitka::ContextMenu::open(opener, at, {.id = "work_column_menu", .items = std::move(items)});
-		menusFor = model.allColumns();
+		columnMenuFor = model.allColumns();
 	}
 
-	void WorkPrioritiesDialog::closeMenusIfColonistsChanged() {
-		if (menusFor == model.allColumns()) {
-			return;
+	void WorkPrioritiesDialog::keepMenusToTheColony() {
+		if (columnMenuFor != model.allColumns()) {
+			dialog.get()->getContext()->closeOverlay(columnMenu);
 		}
-		sitka::Context& context = *dialog.get()->getContext();
-		context.closeOverlay(columnMenu);
-		context.closeOverlay(filterMenu);
+		if (WorkFilterMenu* shown = filterMenu.get()) {
+			shown->show(model.filter(), model.allColumns());
+		}
 	}
 
 } // namespace world_sim

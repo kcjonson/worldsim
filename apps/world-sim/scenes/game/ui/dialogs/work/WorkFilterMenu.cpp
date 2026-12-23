@@ -1,8 +1,10 @@
 #include "WorkFilterMenu.h"
 
+#include "HeldPlace.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ThoughtTypes.h>
+#include <ecs/WorkPriorities.h>
 
 #include <sitka/Context.h>
 #include <sitka/components/Checkbox.h>
@@ -10,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace world_sim {
@@ -23,6 +26,15 @@ namespace world_sim {
 		constexpr float kAroundLabel = 40.0F; // sitka::Button's padding, and the caret with its gap
 
 		const char* const kUnfiltered = "Filter";
+
+		std::string idOf(const WorkPrioritiesModel::Column& colonist) {
+			return "filter_" + std::to_string(colonist.id);
+		}
+
+		std::vector<WorkPrioritiesModel::Column> colonistsOf(std::vector<WorkPrioritiesModel::Column> columns) {
+			std::erase_if(columns, [](const WorkPrioritiesModel::Column& column) { return column.id == ecs::kEveryone; });
+			return columns;
+		}
 
 	} // namespace
 
@@ -62,12 +74,13 @@ namespace world_sim {
 
 	WorkFilterMenu::WorkFilterMenu(const Args& args)
 		: filter(args.filter),
-		  colonists(args.colonists),
+		  colonists(colonistsOf(args.colonists)),
 		  onChange(args.onChange) {}
 
 	sitka::Ref<WorkFilterMenu> WorkFilterMenu::open(sitka::Component& opener, const Args& args, int player) {
 		sitka::Ref<WorkFilterMenu> menu = opener.openOverlay<WorkFilterMenu>(args, {.kind = sitka::OverlayKind::Menu, .player = player});
 		if (WorkFilterMenu* shown = menu.get()) {
+			shown->player = player;
 			shown->first.get()->focus(player);
 		}
 		return menu;
@@ -104,37 +117,113 @@ namespace world_sim {
 					onChange(filter);
 				},
 		});
-		if (colonists.empty()) {
-			return;
-		}
-		addChild<sitka::Rectangle>({.size = {sitka::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineEdge)}});
+		line = addChild<sitka::Rectangle>({.size = {sitka::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineEdge)}});
 		// The clip of what scrolls leaves the focus rings their room.
 		const float ring = focusRingReach(theme);
 		list.padding = {ring, kScrollbarRoom, ring, ring};
-		const sitka::Ref<sitka::Component> names = addChild<sitka::Component>({
+		names = addChild<sitka::Component>({
 			.id = "filter_colonists",
 			.maxSize = {sitka::kAuto, kMostColonistsHeight},
 			.margin = -ring,
 			.layout = list,
 			.overflow = sitka::Overflow::Scroll,
 		});
-		for (const WorkPrioritiesModel::Column& colonist : colonists) {
-			names.addChild<sitka::Checkbox>({
-				.id = "filter_" + std::to_string(colonist.id),
-				.layout = {.flexShrink = 0.0F},
-				.label = colonist.name,
-				.checked = std::ranges::find(filter.colonists, colonist.id) != filter.colonists.end(),
-				.onChange =
-					[this, id = colonist.id](bool checked) {
-						if (checked) {
-							filter.colonists.push_back(id);
-						} else {
-							std::erase(filter.colonists, id);
-						}
-						onChange(filter);
-					},
-			});
+		showColonists();
+	}
+
+	void WorkFilterMenu::show(const WorkPrioritiesModel::Filter& inForce, const std::vector<WorkPrioritiesModel::Column>& colony) {
+		std::vector<WorkPrioritiesModel::Column> now = colonistsOf(colony);
+		filter = inForce;
+		if (now == colonists) {
+			return;
 		}
+		colonists = std::move(now);
+		leaveTheGone();
+		std::optional<HeldPlace> held;
+		if (const sitka::Component* name = nameToHold()) {
+			held.emplace(*names.get(), *name);
+		}
+		showColonists();
+		if (held.has_value()) {
+			(void)held->restore();
+		}
+	}
+
+	bool WorkFilterMenu::isInColony(const sitka::Component& name) const {
+		return std::ranges::find(colonists, name.getId(), idOf) != colonists.end();
+	}
+
+	void WorkFilterMenu::leaveTheGone() {
+		sitka::Component* before = nullptr;
+		bool			  isLost = false;
+		for (const sitka::ComponentId id : names.get()->getChildren()) {
+			sitka::Component& name = *getContext()->find(id);
+			const bool		  stays = isInColony(name);
+			if (stays && isLost) {
+				name.focus(player);
+				return;
+			}
+			if (name.isFocusedBy(player)) {
+				if (stays) {
+					return;
+				}
+				isLost = true;
+			}
+			before = stays ? &name : before;
+		}
+		if (isLost) {
+			(before != nullptr ? before : first.get())->focus(player);
+		}
+	}
+
+	sitka::Component* WorkFilterMenu::nameToHold() const {
+		const float top = names.get()->getScroll().y;
+		const float bottom = top + names.get()->getSize().y;
+		sitka::Component* hold = nullptr;
+		for (const sitka::ComponentId id : names.get()->getChildren()) {
+			sitka::Component& name = *getContext()->find(id);
+			const cedar::Rect box = name.getBounds();
+			if (box.bottom() <= top || box.y >= bottom || !isInColony(name)) {
+				continue;
+			}
+			if (name.isFocusedBy(player)) {
+				return &name;
+			}
+			hold = hold != nullptr ? hold : &name;
+		}
+		return hold;
+	}
+
+	void WorkFilterMenu::showColonists() {
+		const auto isChecked = [this](const WorkPrioritiesModel::Column& colonist) {
+			return std::ranges::find(filter.colonists, colonist.id) != filter.colonists.end();
+		};
+		line.get()->setVisible(!colonists.empty());
+		names.get()->setVisible(!colonists.empty());
+		names.get()->reconcileChildren(
+			colonists,
+			idOf,
+			[&](const WorkPrioritiesModel::Column& colonist) {
+				return names.addChild<sitka::Checkbox>({
+					.id = idOf(colonist),
+					.layout = {.flexShrink = 0.0F},
+					.label = colonist.name,
+					.checked = isChecked(colonist),
+					.onChange =
+						[this, id = colonist.id](bool checked) {
+							if (checked) {
+								filter.colonists.push_back(id);
+							} else {
+								std::erase(filter.colonists, id);
+							}
+							onChange(filter);
+						},
+				});
+			},
+			[&](sitka::Component& name, const WorkPrioritiesModel::Column& colonist) {
+				static_cast<sitka::Checkbox&>(name).setChecked(isChecked(colonist));
+			}
+		);
 	}
 
 } // namespace world_sim

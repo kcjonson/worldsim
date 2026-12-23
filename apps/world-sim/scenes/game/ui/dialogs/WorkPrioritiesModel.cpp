@@ -65,6 +65,8 @@ namespace world_sim {
 				names.push_back(each.item != 0 ? registry.labelOf(registry.getDefName(each.item)) : each.tool);
 			}
 			std::ranges::sort(names);
+			const auto repeats = std::ranges::unique(names);
+			names.erase(repeats.begin(), repeats.end());
 			std::string listed;
 			for (const std::string& name : names) {
 				listed += (listed.empty() ? "" : ", ") + name;
@@ -89,22 +91,22 @@ namespace world_sim {
 			return Tone::Quiet;
 		}
 
-		// As his card says; the player's own, while he has given him nothing to do.
+		// As his card says; the player's own, while he has given him nothing to do. Empty for one who does nothing.
 		std::string doingOf(ecs::World& world, ecs::EntityID colonist) {
 			std::string doing = adapters::getColonistActivity(world, colonist).label;
 			if (!doing.empty()) {
 				return doing;
 			}
-			return world.hasComponent<ecs::PlayerControlled>(colonist) ? "Drafted" : "Idle";
+			return world.hasComponent<ecs::PlayerControlled>(colonist) ? "Drafted" : "";
 		}
 
-		// Of one colonist; who could do it is on something else.
-		std::string reasonOf(ecs::World& world, const ecs::ColonistStall& his) {
-			switch (his.reason.stall) {
+		// Of one colonist; who could do it is on something else, or, with nothing said, at nothing.
+		std::string reasonOf(ecs::World& world, ecs::EntityID colonist, const ecs::WorkStallReason& reason) {
+			switch (reason.stall) {
 				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
 				case ecs::WorkStall::YetToLook: return "Hasn't looked yet";
 				case ecs::WorkStall::Missing:
-					return (his.reason.missing.front().item == 0 ? "Has no " : "Missing ") + missingNames(his.reason.missing);
+					return (reason.missing.front().item == 0 ? "Has no " : "Missing ") + missingNames(reason.missing);
 				case ecs::WorkStall::NotReady: return "Not ready yet";
 				case ecs::WorkStall::NoRoom: return "No room";
 				case ecs::WorkStall::Unseen: return "Hasn't seen it";
@@ -112,7 +114,7 @@ namespace world_sim {
 				case ecs::WorkStall::None:
 				case ecs::WorkStall::EveryoneBusy: break;
 			}
-			return doingOf(world, his.colonist);
+			return doingOf(world, colonist);
 		}
 
 		// By the end, so the last is what is open now. None when nothing was open in all that time.
@@ -167,7 +169,7 @@ namespace world_sim {
 		: library(library),
 		  needs(ecs::workRowNeeds(library)),
 		  folded(library.workRows.size(), false),
-		  foldedInSearch(library.workRows.size(), false),
+		  foldedWhileLooking(library.workRows.size(), false),
 		  listed(library.workRows.size(), false),
 		  set(library.workRows.size(), false),
 		  changed(library.workRows.size(), false),
@@ -177,7 +179,7 @@ namespace world_sim {
 	void WorkPrioritiesModel::invalidate() {
 		readRevision.reset();
 		readAt.reset();
-		needs = ecs::workRowNeeds(library);
+		changedBy = RowsBy::Search;
 		searched.clear();
 		filtered = {};
 		listed.assign(listed.size(), false);
@@ -195,6 +197,7 @@ namespace world_sim {
 		} else if (numbersDue(world)) {
 			readNumbers(world);
 		}
+		shownBy = std::exchange(changedBy, RowsBy::Work);
 		return std::exchange(viewChanged, false);
 	}
 
@@ -260,12 +263,8 @@ namespace world_sim {
 				if (read.allowed == 0) {
 					return "Nobody allowed";
 				}
-				std::string names;
-				for (const RowHandle under : forbiddenUnder(row)) {
-					names += (names.empty() ? "" : ", ") + library.workRows[under.index].label;
-				}
-				// With none, it is work of the row's own, which no row under it takes.
-				return (names.empty() ? "Other work" : names) + ": not allowed";
+				return namesUnder(row, [this](uint32_t index) { return table.rows[index].open > 0 && table.rows[index].allowed == 0; }) +
+					   ": not allowed";
 			}
 			case ecs::WorkStall::Missing: return "Missing " + missingNames(read.stalled.missing);
 			case ecs::WorkStall::NotReady: return "Not ready yet";
@@ -277,19 +276,19 @@ namespace world_sim {
 		return {};
 	}
 
-	std::vector<RowHandle> WorkPrioritiesModel::forbiddenUnder(RowHandle row) const {
-		const auto forbidden = [this](std::size_t index) { return table.rows[index].open > 0 && table.rows[index].allowed == 0; };
-		std::vector<RowHandle> lowest;
+	template <typename IsOne>
+	std::string WorkPrioritiesModel::namesUnder(RowHandle row, IsOne&& isOne) const {
+		std::string names;
 		for (uint32_t index = row.index + 1; index < library.workRows[row.index].branchEnd; ++index) {
 			bool under = false;
 			for (uint32_t below = index + 1; below < library.workRows[index].branchEnd; ++below) {
-				under = under || forbidden(below);
+				under = under || isOne(below);
 			}
-			if (forbidden(index) && !under) {
-				lowest.push_back({index});
+			if (isOne(index) && !under) {
+				names += (names.empty() ? "" : ", ") + library.workRows[index].label;
 			}
 		}
-		return lowest;
+		return names.empty() ? "Other work" : names;
 	}
 
 	void WorkPrioritiesModel::readColumns(ecs::World& world) {
@@ -326,7 +325,7 @@ namespace world_sim {
 
 	bool WorkPrioritiesModel::isWanted(uint32_t row) const {
 		const bool open = shownNumbers[row].open > 0;
-		if (searched.empty() && !filtered.openWork && !filtered.changed) {
+		if (!looksForRows()) {
 			return library.workRows[row].depth == 0 || everyRow || set[row] || doneLately[row] || open;
 		}
 		return (!filtered.openWork || open) && (!filtered.changed || changed[row]) &&
@@ -345,6 +344,7 @@ namespace world_sim {
 	}
 
 	void WorkPrioritiesModel::relist() {
+		changedBy = RowsBy::Search;
 		listed.assign(listed.size(), false);
 		listRows();
 	}
@@ -387,7 +387,8 @@ namespace world_sim {
 		std::vector<HoverLine>				  each;
 		for (const Column& column : everyColumn) {
 			if (const auto his = std::ranges::find(stalls, column.id, &ecs::ColonistStall::colonist); his != stalls.end()) {
-				each.push_back({.of = column.name, .says = reasonOf(world, *his)});
+				std::string says = reasonOf(world, column.id, his->reason);
+				each.push_back({.of = column.name, .says = says.empty() ? "Idle" : std::move(says)});
 			}
 		}
 		return each;
@@ -434,12 +435,35 @@ namespace world_sim {
 			}
 		}
 		if (numbers(row).held) {
-			const std::vector<ecs::ColonistStall> stalls = world.getSystem<ecs::WorkHistorySystem>().stallsByColonist(row);
-			if (const auto stall = std::ranges::find(stalls, column, &ecs::ColonistStall::colonist); stall != stalls.end()) {
-				hover.lines.push_back({.of = "Why not", .says = reasonOf(world, *stall)});
+			std::string why = whyNot(world, column, row, his->allowed[row.index]);
+			if (!why.empty()) {
+				hover.lines.push_back({.of = "Why not", .says = std::move(why)});
 			}
 		}
 		return hover;
+	}
+
+	std::string WorkPrioritiesModel::whyNot(ecs::World& world, ecs::EntityID colonist, RowHandle row, bool allowedSome) const {
+		const std::vector<ecs::WorkStallReason> stalls = world.getSystem<ecs::WorkHistorySystem>().stallsOf(colonist);
+		const ecs::WorkStallReason&				reason = stalls[row.index];
+		if (reason.stall == ecs::WorkStall::None) {
+			return {};
+		}
+		std::string says = reasonOf(world, colonist, reason);
+		if (reason.stall == ecs::WorkStall::EveryoneBusy) {
+			const bool some = std::any_of(
+				stalls.begin() + row.index, stalls.begin() + library.workRows[row.index].branchEnd,
+				[](const ecs::WorkStallReason& under) {
+					return under.stall != ecs::WorkStall::None && under.stall != ecs::WorkStall::EveryoneBusy;
+				}
+			);
+			return some ? "" : says;
+		}
+		if (!hasRowsUnder(library, row.index) || (reason.stall == ecs::WorkStall::NobodyAllowed && !allowedSome)) {
+			return says;
+		}
+		says.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(says.front())));
+		return namesUnder(row, [&](uint32_t index) { return stalls[index].stall == reason.stall; }) + ": " + says;
 	}
 
 	WorkPrioritiesModel::Hover WorkPrioritiesModel::headHover(ecs::World& world, ecs::EntityID column) const {
@@ -452,9 +476,26 @@ namespace world_sim {
 		if (his->idle && his->noWork == ecs::NoWorkReason::NothingOpen) {
 			says = "Idle: no work open";
 		} else if (his->idle && his->noWork == ecs::NoWorkReason::NothingAllowedWithinReach) {
-			says = "Idle: nothing allowed within reach";
+			says = "Idle: " + outOfReach(world.getSystem<ecs::WorkHistorySystem>().stallsOf(column));
+		} else if (says.empty()) {
+			says = "Idle";
 		}
 		return {.title = shown->name, .lines = {{.of = std::move(says)}}};
+	}
+
+	std::string WorkPrioritiesModel::outOfReach(const std::vector<ecs::WorkStallReason>& stalls) {
+		std::vector<ecs::MissingForWork> tools;
+		for (const ecs::WorkStallReason& reason : stalls) {
+			if (reason.stall == ecs::WorkStall::None || reason.stall == ecs::WorkStall::NobodyAllowed) {
+				continue;
+			}
+			// Missing sorts an item, which has no tool, before any tool.
+			if (reason.stall != ecs::WorkStall::Missing || reason.missing.front().item != 0) {
+				return "nothing allowed within reach";
+			}
+			tools.insert(tools.end(), reason.missing.begin(), reason.missing.end());
+		}
+		return tools.empty() ? "nothing allowed within reach" : "has no " + missingNames(tools);
 	}
 
 	void WorkPrioritiesModel::setShowsAll(bool all) {
@@ -465,11 +506,18 @@ namespace world_sim {
 	}
 
 	void WorkPrioritiesModel::setSearch(std::string_view text) {
-		const std::size_t first = text.find_first_not_of(' ');
-		text = first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(' ') + 1 - first);
-		if (std::string wanted = lowerCase(text); wanted != searched) {
+		std::string wanted;
+		for (const char each : lowerCase(text)) {
+			if (each != ' ' || (!wanted.empty() && wanted.back() != ' ')) {
+				wanted += each;
+			}
+		}
+		if (wanted.ends_with(' ')) {
+			wanted.pop_back();
+		}
+		if (wanted != searched) {
 			searched = std::move(wanted);
-			foldedInSearch.assign(foldedInSearch.size(), false);
+			foldedWhileLooking.assign(foldedWhileLooking.size(), false);
 			relist();
 		}
 	}
@@ -477,6 +525,10 @@ namespace world_sim {
 	void WorkPrioritiesModel::setFilter(const ecs::World& world, Filter wanted) {
 		if (wanted == filtered) {
 			return;
+		}
+		// Whose settings differ is of the colonists shown.
+		if (wanted.openWork != filtered.openWork || wanted.changed != filtered.changed || wanted.changed) {
+			foldedWhileLooking.assign(foldedWhileLooking.size(), false);
 		}
 		filtered = std::move(wanted);
 		narrowColumns(world);
@@ -562,6 +614,7 @@ namespace world_sim {
 	void WorkPrioritiesModel::toggleFold(RowHandle row) {
 		std::vector<bool>& now = folds();
 		now[row.index] = !now[row.index];
+		changedBy = std::max(changedBy, RowsBy::Fold);
 		showRows();
 	}
 

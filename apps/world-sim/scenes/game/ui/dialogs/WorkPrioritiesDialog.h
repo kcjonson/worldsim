@@ -91,6 +91,11 @@ namespace world_sim {
 		// What is filtered for, on the closed button, and that nothing is found.
 		void showWhatIsInForce();
 		void openFilter(int player);
+		// Of the cells, the row that stays where it is as others join; null with none listed.
+		[[nodiscard]] sitka::Component* lineToHold() const;
+		// Empty room under the rows, for a row to be scrolled back to where it was when there are too few to scroll.
+		void setRoomBelow(float height);
+		void giveUpRoomBelow();
 		// The strip, or a menu.
 		[[nodiscard]] bool isMenuOpen() const;
 		void showWhatIsFocused();
@@ -102,8 +107,8 @@ namespace world_sim {
 		// The sides with colonists scrolled out past them fade.
 		void showMoreBeyond();
 		void openColumnMenu(sitka::Component& opener, cedar::Vec2 at, ecs::EntityID from);
-		// Whom they offer was read as they opened, so the menus of colonists close once one comes or goes.
-		void closeMenusIfColonistsChanged();
+		// As one comes or goes the copy menu, whose places were read as it opened, closes, and the filter's follows.
+		void keepMenusToTheColony();
 		void closed();
 
 		std::function<void()>			   onClose;
@@ -132,6 +137,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Component> heads;	 // scrolls sideways with `across`
 		sitka::Ref<sitka::Component> headRow;
 		sitka::Ref<sitka::Component> down;	 // scrolls the labels and the cells up and down
+		sitka::Ref<sitka::Component> rowsBody; // in it, the labels and the cells side by side
 		sitka::Ref<sitka::Component> labels;
 		sitka::Ref<sitka::Component> across; // scrolls the cells sideways
 		sitka::Ref<sitka::Component> cells;
@@ -141,7 +147,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Component> moreLeft; // the fades
 		sitka::Ref<sitka::Component> moreRight;
 		sitka::Ref<sitka::ContextMenu>			 columnMenu;
-		std::vector<WorkPrioritiesModel::Column> menusFor; // the colonists there were as a menu of them opened
+		std::vector<WorkPrioritiesModel::Column> columnMenuFor; // the colonists there were as it opened
 	};
 
 } // namespace world_sim

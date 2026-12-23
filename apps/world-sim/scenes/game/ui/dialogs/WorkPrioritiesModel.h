@@ -109,6 +109,10 @@ namespace world_sim {
 		// shown in the cells, or which rows are listed, did, a fold or the mode included, since the last call. It reads the
 		// rows' numbers again too, when they are due (readings()).
 		bool refresh(ecs::World& world);
+		// What changed the rows at the last refresh, if they did: work that turned up in the colony, a fold of the player's, or
+		// what he looks for, opening the table included.
+		enum class RowsBy : uint8_t { Work, Fold, Search };
+		[[nodiscard]] RowsBy rowsBy() const { return shownBy; }
 		// The table was opened: nothing is searched for or filtered, and the next refresh reads and reports everything, and
 		// lists only the rows worth it then.
 		void invalidate();
@@ -137,7 +141,8 @@ namespace world_sim {
 		// Each colonist and what keeps him from `row`, in the columns' order. It counts the open work, so it is for a hover.
 		[[nodiscard]] std::vector<HoverLine> heldUp(ecs::World& world, RowHandle row) const;
 		// One colonist and one row: when he last did it, the tool and the skill it takes, and, while it is held up, what keeps
-		// him from it. Of a row with rows under it only what is so of all of them. Nothing for Everyone.
+		// him from it. Of a row with rows under it only the tool and the skill all of them take, and with what keeps him from it
+		// the rows that does. Nothing for Everyone.
 		[[nodiscard]] Hover cellHover(ecs::World& world, ecs::EntityID column, RowHandle row) const;
 		// Why he is idle, or what he is doing. Nothing for Everyone.
 		[[nodiscard]] Hover headHover(ecs::World& world, ecs::EntityID column) const;
@@ -145,8 +150,8 @@ namespace world_sim {
 		[[nodiscard]] bool showsAll() const { return everyRow; }
 		void			   setShowsAll(bool all);
 
-		// Rows with `text` in their label, at any depth and whatever the case. The path to each is open, and the player's own
-		// folds are as they were once there is no text.
+		// Rows with `text` in their label, at any depth, whatever the case and however many spaces. The path to each is open, as
+		// it is to what a filter of rows finds, and the player's own folds are as they were once he looks for neither.
 		void setSearch(std::string_view text);
 
 		[[nodiscard]] const Filter& filter() const { return filtered; }
@@ -178,21 +183,30 @@ namespace world_sim {
 		[[nodiscard]] bool numbersDue(ecs::World& world) const;
 		// Why `row` isn't moving, in the player's words, for a table just read.
 		[[nodiscard]] std::string statusOf(RowHandle row) const;
-		// The lowest rows under `row` with work open that nobody may do.
-		[[nodiscard]] std::vector<RowHandle> forbiddenUnder(RowHandle row) const;
+		// The lowest rows under `row` that `isOne` holds for, by index, as a status names them. With none it is work of the
+		// row's own, which no row under it takes.
+		template <typename IsOne>
+		[[nodiscard]] std::string namesUnder(RowHandle row, IsOne&& isOne) const;
+		// What keeps one colonist from `row` now, in a hover's words; empty when nothing does, or he could do some of it while
+		// another part is what holds it up.
+		[[nodiscard]] std::string whyNot(ecs::World& world, ecs::EntityID colonist, RowHandle row, bool allowedSome) const;
+		// Why he, with nothing to do, does none of the work there is.
+		[[nodiscard]] static std::string outOfReach(const std::vector<ecs::WorkStallReason>& stalls);
+		// He looks for some rows among them all.
+		[[nodiscard]] bool looksForRows() const { return !searched.empty() || filtered.openWork || filtered.changed; }
 		[[nodiscard]] bool isWanted(uint32_t row) const;
 		// Lists what is wanted besides what is listed already.
 		void listRows();
 		// What the player looks for changed, so only what is wanted now is listed.
 		void relist();
 		void showRows();
-		// The folds in force: the player's, or those he makes while he searches.
-		[[nodiscard]] std::vector<bool>&	   folds() { return searched.empty() ? folded : foldedInSearch; }
+		// The folds in force: the player's, or those he makes in what he looks for.
+		[[nodiscard]] std::vector<bool>&	   folds() { return looksForRows() ? foldedWhileLooking : folded; }
 
 		const assets::EntryLibrary& library;
 		std::vector<ecs::WorkRowNeeds>		  needs;  // by row index, as all of these
 		std::vector<bool>					  folded; // a fold under a folded row kept
-		std::vector<bool>					  foldedInSearch;
+		std::vector<bool>					  foldedWhileLooking;
 		std::string							  searched; // in lower case
 		Filter								  filtered;
 		bool								  everyRow = false;
@@ -206,6 +220,8 @@ namespace world_sim {
 		std::optional<double>				  readAt; // on the simulation clock
 		Mode								  shownMode = Mode::Simple;
 		bool								  viewChanged = true;
+		RowsBy								  shownBy = RowsBy::Search;
+		RowsBy								  changedBy = RowsBy::Search; // since the last refresh
 		std::optional<uint64_t>				  readRevision;
 		std::vector<Column>					  everyColumn;
 		std::vector<Column>					  shownColumns;

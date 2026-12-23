@@ -1,8 +1,8 @@
 #pragma once
 
 // WorkFilterMenu - what the work table is narrowed to, as checked items: rows with open work, rows that differ from the
-// default, and the colonists shown. It stays open as they are checked. WorkFilterButton opens it, and says what is in force
-// while it is closed.
+// default, and the colonists shown. It stays open as they are checked, and as colonists come and go. WorkFilterButton opens
+// it, and says what is in force while it is closed.
 
 #include "scenes/game/ui/dialogs/WorkPrioritiesModel.h"
 
@@ -45,13 +45,17 @@ namespace world_sim {
 		struct Args {
 			UI_COMMON_ARGS
 			WorkPrioritiesModel::Filter									   filter;
-			std::vector<WorkPrioritiesModel::Column>					   colonists;
+			std::vector<WorkPrioritiesModel::Column>					   colonists; // the model's allColumns()
 			std::function<void(const WorkPrioritiesModel::Filter& wanted)> onChange;
 		};
 
 		explicit WorkFilterMenu(const Args& args);
 
 		static sitka::Ref<WorkFilterMenu> open(sitka::Component& opener, const Args& args, int player);
+
+		// As one joined or went: the list with what is in force now, and what is in view, or has the keyboard's place there,
+		// where it is.
+		void show(const WorkPrioritiesModel::Filter& inForce, const std::vector<WorkPrioritiesModel::Column>& colony);
 
 		[[nodiscard]] const char*	 typeName() const override { return "WorkFilterMenu"; }
 		[[nodiscard]] sitka::StyleId themeStyle() const override;
@@ -61,10 +65,20 @@ namespace world_sim {
 		[[nodiscard]] sitka::PointerEvents defaultPointerEvents() const override { return sitka::PointerEvents::Auto; }
 
 	  private:
+		[[nodiscard]] bool isInColony(const sitka::Component& name) const;
+		// The keyboard's place on one who went goes to the next name, or the one before.
+		void leaveTheGone();
+		// The one in the list to keep where it is, of those still in the colony.
+		[[nodiscard]] sitka::Component* nameToHold() const;
+		void							showColonists();
+
 		WorkPrioritiesModel::Filter									   filter;
 		std::vector<WorkPrioritiesModel::Column>					   colonists;
 		std::function<void(const WorkPrioritiesModel::Filter& wanted)> onChange;
+		int															   player = 0; // whose menu it is
 		sitka::Ref<sitka::Component>								   first;
+		sitka::Ref<sitka::Component>								   line; // over the names
+		sitka::Ref<sitka::Component>								   names;
 	};
 
 } // namespace world_sim

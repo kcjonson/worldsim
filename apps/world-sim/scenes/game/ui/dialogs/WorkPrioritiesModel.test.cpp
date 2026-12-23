@@ -39,6 +39,29 @@
 
 namespace world_sim {
 
+	// A tree that takes an axe, a rock that takes nothing, and the axe. The model reads them as it is made.
+	struct TableDefinitions {
+		TableDefinitions() {
+			harvestable("TableTree", "TableAxe", "chop");
+			harvestable("TableRock", "", "mine");
+			assets::AssetDefinition axe;
+			axe.defName = "TableFlintAxe";
+			axe.toolType = "TableAxe";
+			axe.itemProperties = assets::ItemProperties{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		}
+
+		static void harvestable(const char* name, const char* tool, const char* order) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = name;
+			definition.capabilities.harvestable = assets::HarvestableCapability{};
+			definition.capabilities.harvestable->requiredToolType = tool;
+			definition.capabilities.harvestable->orderKind = order;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+		}
+	};
+
 	class WorkPrioritiesModelTest : public ::testing::Test {
 	  protected:
 		using Model = WorkPrioritiesModel;
@@ -86,24 +109,6 @@ namespace world_sim {
 			world.addComponent<ecs::DecisionTrace>(who, ecs::DecisionTrace{.rowsOff = ecs::forbiddenWorkRows(world, who)});
 		}
 
-		static void harvestable(const char* name, const char* tool, const char* order = "") {
-			assets::AssetDefinition definition;
-			definition.defName = name;
-			definition.label = name;
-			definition.capabilities.harvestable = assets::HarvestableCapability{};
-			definition.capabilities.harvestable->requiredToolType = tool;
-			definition.capabilities.harvestable->orderKind = order;
-			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
-		}
-
-		static void toolOf(const char* name, const char* type) {
-			assets::AssetDefinition tool;
-			tool.defName = name;
-			tool.toolType = type;
-			tool.itemProperties = assets::ItemProperties{};
-			assets::AssetRegistry::Get().registerTestDefinition(std::move(tool));
-		}
-
 		void mark(const char* kind, const char* thing) {
 			marks.mark(entries.findMark(kind), assets::AssetRegistry::Get().getDefNameId(thing), kThere, 0.0);
 		}
@@ -148,6 +153,7 @@ namespace world_sim {
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
 		static inline const world::WorldPoint kThere = ecs::test::fromLanding(20.0F, 0.0F);
 
+		TableDefinitions  definitions;
 		ecs::World		  world;
 		ecs::MarkRegistry marks;
 		Model						model{entries};
@@ -423,6 +429,11 @@ namespace world_sim {
 		mining.chain.row = row("mine");
 		world.addComponent<ecs::Task>(bob, std::move(mining));
 		passMinutes(30);
+		(void)model.refresh(world);
+		for (const char* id : {"mine", "gathering"}) {
+			EXPECT_EQ(model.cellHover(world, bob, row(id)).lines.front(), (Model::HoverLine{"Last done", "Now"})) << id;
+		}
+		EXPECT_EQ(model.cellHover(world, bob, row("fell_trees")).lines.front(), (Model::HoverLine{"Last done", "Never"}));
 		world.destroyEntity(bob);
 		reopen();
 		EXPECT_EQ(numbers("mine").doneTenths, 5U);
@@ -453,6 +464,7 @@ namespace world_sim {
 	}
 
 	TEST_F(WorkPrioritiesModelTest, ARowSaysWhatIsOpenAndWhyItIsNotMoving) {
+		EXPECT_EQ(model.headHover(world, bob), (Model::Hover{"Bob Reyes", {{"Idle: no work open", ""}}}));
 		structureToTakeDown();
 		const ecs::EntityID cid = colonist("Cid Moss");
 		ecs::Task asleep;
@@ -485,6 +497,7 @@ namespace world_sim {
 			(std::vector<Model::HoverLine>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Tending need"}})
 		);
 		EXPECT_EQ(model.cellHover(world, bob, row("deconstruct")).lines.back(), (Model::HoverLine{"Why not", "Can't reach it"}));
+		EXPECT_EQ(model.cellHover(world, cid, row("construction")).lines.back(), (Model::HoverLine{"Why not", "Tending need"}));
 		EXPECT_EQ(model.headHover(world, bob), (Model::Hover{"Bob Reyes", {{"Idle: nothing allowed within reach", ""}}}));
 		EXPECT_EQ(model.headHover(world, cid), (Model::Hover{"Cid Moss", {{"Tending need", ""}}}));
 		EXPECT_EQ(model.headHover(world, ecs::kEveryone), Model::Hover{});
@@ -510,11 +523,15 @@ namespace world_sim {
 		EXPECT_EQ(numbers("deconstruct").allowed, 1U);
 		EXPECT_EQ(numbers("deconstruct").status, "");
 		EXPECT_EQ(numbers("deconstruct").tone, Model::Tone::Quiet);
+
+		// The work goes between a reading and the hover.
+		EXPECT_EQ(model.cellHover(world, bob, row("deconstruct")).lines.back(), (Model::HoverLine{"Why not", "Hasn't looked yet"}));
+		ecs::GoalTaskRegistry::Get().clear();
+		ASSERT_TRUE(numbers("deconstruct").held);
+		EXPECT_NE(model.cellHover(world, bob, row("deconstruct")).lines.back().of, "Why not");
 	}
 
 	TEST_F(WorkPrioritiesModelTest, AGroupNamesTheRowsWithWorkOpenThatNobodyMayDo) {
-		harvestable("TableTree", "TableAxe");
-		harvestable("TableRock", "");
 		mark("chop", "TableTree");
 		press(ecs::kEveryone, "fell_trees");
 		press(ecs::kEveryone, "gather_plants");
@@ -542,8 +559,6 @@ namespace world_sim {
 	}
 
 	TEST_F(WorkPrioritiesModelTest, EachColonistsReasonIsInPlainWords) {
-		harvestable("TableTree", "TableAxe");
-		toolOf("TableFlintAxe", "TableAxe");
 		mark("chop", "TableTree");
 		const ecs::EntityID cid = colonist("Cid Moss");
 		const ecs::EntityID dee = colonist("Dee Okafor");
@@ -571,12 +586,55 @@ namespace world_sim {
 				{"Ann Lee", "Has no TableAxe"}, {"Bob Reyes", "Hasn't seen it"}, {"Cid Moss", "Drafted"}, {"Dee Okafor", "Idle"}
 			})
 		);
+
+		// In their own cells.
+		passMinutes(130);
+		(void)model.refresh(world);
+		const auto whyNot = [&](ecs::EntityID who, const char* id) {
+			(void)model.refresh(world);
+			const Model::HoverLine last = model.cellHover(world, who, row(id)).lines.back();
+			return last.of == "Why not" ? last.says : "";
+		};
+		EXPECT_EQ(whyNot(ann, "fell_trees"), "Has no TableAxe");
+		EXPECT_EQ(whyNot(ann, "gathering"), "Fell trees: has no TableAxe");
+		EXPECT_EQ(whyNot(bob, "gathering"), "Fell trees: hasn't seen it");
+		EXPECT_EQ(whyNot(cid, "gathering"), "Drafted") << "about him, and not about a row";
+		EXPECT_EQ(whyNot(dee, "fell_trees"), "") << "he could, and is at nothing else";
+		press(ann, "fell_trees");
+		EXPECT_EQ(whyNot(ann, "gathering"), "Fell trees: not allowed");
+		press(ann, "gathering");
+		press(ann, "gathering");
+		EXPECT_EQ(whyNot(ann, "gathering"), "Not allowed") << "any of it";
+		press(ann, "gathering");
+
+		// His head: only the tool is between him and all he may do.
+		const auto head = [&](ecs::EntityID who) {
+			(void)model.refresh(world);
+			return model.headHover(world, who).lines.front().of;
+		};
+		findsNothing(ann);
+		EXPECT_EQ(head(ann), "Idle: has no TableAxe");
+		press(bob, "fell_trees");
+		findsNothing(bob);
+		EXPECT_EQ(head(bob), "Idle: nothing allowed within reach") << "he may not fell";
+		const uint32_t rock = assets::AssetRegistry::Get().getDefNameId("TableRock");
+		const uint64_t mining = marks.mark(entries.findMark("mine"), rock, kThere, 0.0).goalId;
+		world.getComponent<ecs::Memory>(ann)->rememberWorldEntity(kThere, rock, assets::AssetRegistry::Get().getCapabilityMask(rock));
+		EXPECT_EQ(head(ann), "Idle: nothing allowed within reach") << "nor can she get to the rock";
+		EXPECT_EQ(whyNot(ann, "gathering"), "Fell trees: has no TableAxe") << "the first of the reasons, and its row";
+		press(ann, "mine");
+		findsNothing(ann);
+		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "the rock is no work of hers";
+		press(ann, "mine");
+		findsNothing(ann);
+		offered.chainGoalId = mining;
+		world.getComponent<ecs::DecisionTrace>(ann)->options = {offered};
+		(void)model.refresh(world);
+		EXPECT_EQ(whyNot(ann, "fell_trees"), "Has no TableAxe");
+		EXPECT_EQ(whyNot(ann, "gathering"), "") << "she could mine";
 	}
 
 	TEST_F(WorkPrioritiesModelTest, ACellsHoverIsOfOneColonistAndAllTheWorkOfTheRow) {
-		harvestable("TableTree", "TableAxe", "chop");
-		harvestable("TableRock", "", "mine");
-		toolOf("TableFlintAxe", "TableAxe");
 		for (const ecs::EntityID who : {ann, bob}) {
 			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
 		}
@@ -637,6 +695,24 @@ namespace world_sim {
 		EXPECT_TRUE(model.rows().empty());
 		model.setSearch(" ");
 		EXPECT_EQ(rowIds(), before);
+		model.setSearch(" fell   trees ");
+		EXPECT_EQ(rowIds(), (Ids{"gathering", "fell_trees"}));
+		model.setSearch("");
+
+		// A filter of rows does the same.
+		narrowTo({.changed = true});
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "stock", "stock_food"}));
+		model.toggleFold(row("stock"));
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "stock"}));
+		narrowTo({.openWork = true});
+		EXPECT_EQ(rowIds(), (Ids{"construction", "deconstruct"}));
+		model.toggleFold(row("construction"));
+		narrowTo({.openWork = true, .colonists = {ann}});
+		EXPECT_EQ(rowIds(), Ids{"construction"}) << "the columns changed, and not what he looks for";
+		narrowTo({.changed = true, .colonists = {ann}});
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "stock", "stock_food"}));
+		narrowTo({.colonists = {ann}});
+		EXPECT_EQ(rowIds(), before) << "columns alone leave the rows and the folds";
 	}
 
 	TEST_F(WorkPrioritiesModelTest, FiltersNarrowTheRowsAndTheColumnsTogether) {
@@ -712,6 +788,7 @@ namespace world_sim {
 		EXPECT_EQ(numbers("woodworking").status, "Missing Table Plank");
 		EXPECT_EQ(numbers("woodworking").tone, Model::Tone::Warning);
 		EXPECT_EQ(model.heldUp(world, row("woodworking")).front(), (Model::HoverLine{"Ann Lee", "Missing Table Plank"}));
+		EXPECT_EQ(model.headHover(world, ann).lines.front().of, "Idle: nothing allowed within reach") << "what the colony lacks is no tool of hers";
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheTrendIsTheMostOpenInEachThreeHoursAndThenNow) {
