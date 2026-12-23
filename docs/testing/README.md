@@ -404,8 +404,10 @@ build\apps\world-sim\RelWithDebInfo\world-sim.exe --scene=game --http-port <PORT
 world-sim launch passes `--no-settings` too: the settings file (`%APPDATA%\kcjonson\world-sim\settings.json`)
 is shared by every worktree's build and Kevin's own play, and a run that stops midway, a resize, or the
 dev server's `vsync` control would otherwise leave its interface size, window size or vsync saved for
-every later launch. ui-sandbox and asset-manager have no settings file. Scenario 17 tests that the
-settings are saved, so it runs on the real file and restores it. The
+every later launch. With the flag the game also keeps no world landed on, so a run can't push out the
+player's (the 10 newest, in `%LOCALAPPDATA%\kcjonson\world-sim\worlds`). ui-sandbox and asset-manager
+have no settings file. Scenario 17 tests that the settings are saved, so it runs on the real file and
+restores it. The
 window opens behind every other window and unfocused, so a pass never lands on top of Kevin's work
 or takes his keyboard. Nothing else changes: the window is on the taskbar and drawn every frame,
 and screenshots, injected input and state read the same. Both flags come off only for a launch made
