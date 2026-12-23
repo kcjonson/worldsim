@@ -1086,10 +1086,6 @@ namespace {
 				selectedLanding->origin.lonDeg
 			);
 
-			if (world_sim::WorldSaver* const saver = owner->context<world_sim::GameContext>().worldSaver; saver != nullptr) {
-				saver->save(result);
-			}
-
 			auto config = std::make_unique<world_sim::GameStartConfig>();
 			config->source = world_sim::GameStartConfig::Source::NewGame;
 			config->world = result;
@@ -1097,6 +1093,11 @@ namespace {
 			config->party = world_sim::NewGameSetup::Get().party;
 			world_sim::GameStartConfig::SetPending(std::move(config));
 			owner->scenes().switchTo(world_sim::scenes::GameLoading.name);
+
+			// Last, so that nothing in a save can keep the game from starting
+			if (world_sim::WorldSaver* const saver = owner->context<world_sim::GameContext>().worldSaver; saver != nullptr) {
+				saver->save(std::move(result));
+			}
 		}
 
 		void goBackToParty() {

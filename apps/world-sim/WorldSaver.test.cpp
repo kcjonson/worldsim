@@ -17,6 +17,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -195,12 +196,27 @@ namespace {
 		EXPECT_EQ(names(), before);
 	}
 
-	// Every other world dated after the save, and all alike: the saved one stays, and the names settle the rest.
+	// A folder at the world's name, which the finished write can't be renamed over. The worlds folder is in one whose
+	// name no code page of one byte a character has, as a user's own may be.
+	TEST_F(WorldSaverTest, AFailedWriteLeavesNoPartialFileAndDeletesNothing) {
+		folder = temporary.path() / std::filesystem::path(u"\u4e16\u754c \u0416") / "worlds";
+		fill(kKeptWorldCount + 3);
+		const worldgen::GeneratedWorld world = tinyWorld(100);
+		std::filesystem::create_directory(folder / worldFileName(world));
+		const std::set<std::string> before = names();
+
+		EXPECT_FALSE(saveWorld(world, folder));
+
+		EXPECT_EQ(names(), before);
+	}
+
+	// Every other world written at one time, a little after the save by a clock's jitter: the saved one stays, and the
+	// names settle the rest.
 	TEST_F(WorldSaverTest, TheWorldJustSavedStaysWhateverTheTimes) {
-		constexpr std::chrono::hours kAhead{-5};
-		std::set<std::string>		 sameAge;
+		std::set<std::string> sameAge;
 		for (std::uint64_t seed = 1; seed <= kKeptWorldCount + 2; ++seed) {
-			sameAge.insert(addWorld(seed, kAhead));
+			sameAge.insert(addWorld(seed, std::chrono::hours(0)));
+			std::filesystem::last_write_time(folder / worldFileName(tinyWorld(seed)), now + std::chrono::seconds(20));
 		}
 		const worldgen::GeneratedWorld world = tinyWorld(100);
 
@@ -215,6 +231,19 @@ namespace {
 		EXPECT_EQ(names(), expected);
 	}
 
+	// Worlds saved while the clock ran ahead would else outrank every later landing, each deleting the one before.
+	TEST_F(WorldSaverTest, AWorldDatedInTheFutureCountsAsTheOldest) {
+		for (std::uint64_t seed = 1; seed <= kKeptWorldCount; ++seed) {
+			addWorld(seed, -std::chrono::hours(24 * seed));
+		}
+		ASSERT_TRUE(saveWorld(tinyWorld(100), folder));
+		ASSERT_TRUE(saveWorld(tinyWorld(101), folder));
+
+		EXPECT_TRUE(holds(worldFileName(tinyWorld(100))));
+		EXPECT_TRUE(holds(worldFileName(tinyWorld(101))));
+		EXPECT_EQ(names().size(), kKeptWorldCount);
+	}
+
 	TEST_F(WorldSaverTest, OnlyAnAbandonedPartialFileIsDeleted) {
 		const std::string abandoned = worldFileName(tinyWorld(1)) + ".tmp";
 		const std::string beingWritten = worldFileName(tinyWorld(2)) + ".tmp";
@@ -227,6 +256,27 @@ namespace {
 		EXPECT_FALSE(holds(abandoned));
 		EXPECT_TRUE(holds(beingWritten));
 		EXPECT_TRUE(holds("notes.tmp"));
+	}
+
+	// All one name, so the file is the last write's. Only the last world's tiles match the hash they all carry, and a
+	// planet file whose tiles don't is refused: it loads only if the writes ran whole and in order.
+	TEST_F(WorldSaverTest, SavesRunOneAfterTheOtherInOrder) {
+		worldgen::GeneratedWorld last = tinyWorld(5);
+		last.params.gridSubdivision = 16;
+		last.data.elevation.assign(10U * 16U * 16U + 2U, 5.0F);
+		last.worldHash = worldgen::computeWorldDataHash(last.validFields, last.data);
+		{
+			world_sim::WorldSaver saver(folder);
+			for (int earlier = 0; earlier < 5; ++earlier) {
+				worldgen::GeneratedWorld world = last;
+				world.data.elevation.front() = static_cast<float>(earlier) + 100.0F;
+				saver.save(std::make_shared<const worldgen::GeneratedWorld>(std::move(world)));
+			}
+			saver.save(std::make_shared<const worldgen::GeneratedWorld>(last));
+		}
+
+		EXPECT_EQ(names(), std::set<std::string>{worldFileName(last)});
+		EXPECT_NE(worldgen::loadPlanet(folder / worldFileName(last)), nullptr);
 	}
 
 	TEST_F(WorldSaverTest, ClosingTheSaverFinishesEverySave) {

@@ -25,6 +25,8 @@ namespace world_sim {
 		constexpr std::string_view kPartialSuffix = ".tmp"; // savePlanet's, on the file it is still writing
 		// A partial file this old is a crash's, not one another running game is writing.
 		constexpr std::chrono::hours kAbandonedAfter{1};
+		// Past what file times and the clock differ by on their own.
+		constexpr std::chrono::minutes kClockMargin{1};
 
 		template <typename... Fields>
 		std::uint64_t hashFields(std::uint64_t hash, const Fields&... fields) {
@@ -81,6 +83,7 @@ namespace world_sim {
 			std::filesystem::path			path;
 			std::string						name;
 			std::filesystem::file_time_type written;
+			bool							datedAhead; // written when the clock was wrong, so the time says nothing
 		};
 
 		void removeFile(const WorldFile& file) {
@@ -94,8 +97,9 @@ namespace world_sim {
 		}
 
 		void removeOldWorlds(const std::filesystem::path& folder, const std::string& justWritten) {
-			std::vector<WorldFile> older;
-			std::vector<WorldFile> partial;
+			std::vector<WorldFile>				  older;
+			std::vector<WorldFile>				  partial;
+			const std::filesystem::file_time_type now = std::filesystem::file_time_type::clock::now();
 
 			std::error_code						error;
 			std::filesystem::directory_iterator entry(folder, error);
@@ -115,7 +119,10 @@ namespace world_sim {
 				}
 				const std::filesystem::file_time_type written = entry->last_write_time(fileError);
 				if (!fileError) {
-					(isPartial ? partial : older).push_back({.path = entry->path(), .name = std::move(*name), .written = written});
+					(isPartial ? partial : older)
+						.push_back(
+							{.path = entry->path(), .name = std::move(*name), .written = written, .datedAhead = written > now + kClockMargin}
+						);
 				}
 			}
 			if (error) {
@@ -123,15 +130,17 @@ namespace world_sim {
 				return;
 			}
 
-			const std::filesystem::file_time_type now = std::filesystem::file_time_type::clock::now();
 			for (const WorldFile& file : partial) {
-				if (now - file.written > kAbandonedAfter) {
+				if (file.datedAhead || now - file.written > kAbandonedAfter) {
 					removeFile(file);
 				}
 			}
 
 			// Newest first, by name where the times tie
 			std::ranges::sort(older, [](const WorldFile& left, const WorldFile& right) {
+				if (left.datedAhead != right.datedAhead) {
+					return right.datedAhead;
+				}
 				return left.written != right.written ? left.written > right.written : left.name < right.name;
 			});
 			for (std::size_t index = kKeptWorldCount - 1; index < older.size(); ++index) {
@@ -159,18 +168,40 @@ namespace world_sim {
 	WorldSaver::WorldSaver(std::filesystem::path worldsFolder)
 		: folder(std::move(worldsFolder)) {}
 
-	void WorldSaver::save(std::shared_ptr<const worldgen::GeneratedWorld> world) {
-		worker = std::jthread([folder = folder, world = std::move(world), earlier = std::move(worker)]() mutable {
-			if (earlier.joinable()) {
-				earlier.join();
+	void WorldSaver::save(std::shared_ptr<const worldgen::GeneratedWorld> world) noexcept {
+		try {
+			// Before the queue takes the world, so without a thread nothing is left waiting for one.
+			if (!worker.joinable()) {
+				worker = std::jthread([this](const std::stop_token& stop) { run(stop); });
 			}
-			// savePlanet's error logs convert the path to the code page, which throws for a user name it hasn't got.
+			{
+				const std::scoped_lock lock(mutex);
+				waiting.push_back(std::move(world));
+			}
+			worldWaiting.notify_one();
+		} catch (const std::exception& failure) {
+			LOG_ERROR(Game, "The world landed on can't be saved: %s", failure.what());
+		}
+	}
+
+	void WorldSaver::run(const std::stop_token& stop) {
+		while (true) {
+			std::shared_ptr<const worldgen::GeneratedWorld> world;
+			{
+				std::unique_lock lock(mutex);
+				// A stop ends the wait, not the queue: the worlds still in it are written first.
+				if (!worldWaiting.wait(lock, stop, [this] { return !waiting.empty(); })) {
+					return;
+				}
+				world = std::move(waiting.front());
+				waiting.pop_front();
+			}
 			try {
 				saveWorld(*world, folder);
 			} catch (const std::exception& failure) {
 				LOG_ERROR(Game, "The world couldn't be saved: %s", failure.what());
 			}
-		});
+		}
 	}
 
 } // namespace world_sim
