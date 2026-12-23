@@ -114,6 +114,8 @@ namespace {
       <transparentToSight>false</transparentToSight>
       <costItems>2.0</costItems>
       <workUnits>40.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
   )");
 		std::ofstream(folder / "materials.xml", std::ios::trunc) << materials;
