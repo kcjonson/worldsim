@@ -27,7 +27,7 @@ A world level map is generated at the start of a game, this defines high level g
 
 ## Backstory
 
-The crew's ship went dark in a sector of space where technology fails, and crashed on a planet no chart shows. See [Backstory](./backstory.md).
+The crew's ship went dark in a part of the galaxy the government forbids anyone to enter, and crashed on a planet no chart shows. See [Backstory](./backstory.md).
 
 ## Similar Games
 
@@ -91,7 +91,7 @@ TODO
 
 ## Historical Addendum: backstories considered
 
-The settings weighed before the forbidden sector was chosen, which grew out of Crash Landed.
+The settings weighed before the forbidden zone was chosen, which grew out of Crash Landed.
 
 ### Crash Landed
 *Similar to: Rimworld, Factorio*

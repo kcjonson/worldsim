@@ -7,7 +7,7 @@ A scenario is the ship the crew was on. It sets how many people there are, what 
 | | Colony ship | Mining expedition | Private pleasurecraft | Custom |
 |---|---|---|---|---|
 | Who | settlers and the crew flying them | a working crew | one guest | the player's choice |
-| Line on the card | "Four hundred settlers asleep, and a hold packed for a new world." | "Good tools, a rough crew, and a sector the charts say to leave alone." | "One guest, a fine wardrobe, and no idea how anything works." | "Your ship, your crew, your rules." |
+| Line on the card | "Four hundred settlers asleep, and a hold packed for a new world." | "Good tools, a rough crew, and a course straight into the forbidden zone." | "One guest, a fine wardrobe, and no idea how anything works." | "Your ship, your crew, your rules." |
 | Launch site | a colony field at the edge of a city: a vast ship, crowds, families saying goodbye | an industrial plant, a mining ship on a scorched pad, ore conveyors | a spaceport in a bright high-tech city, a small white ship among towers and gardens | the site of whichever ship is chosen |
 | In play | the gentlest start | the middle | the hardest | whatever it's set to |
 

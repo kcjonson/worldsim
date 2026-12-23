@@ -57,7 +57,7 @@ The setup screens, the scenes, and the tutorial are one thing seen by one player
 
 ## Related documents
 
-- [Game philosophy](../../game-philosophy.md): the forbidden sector, the endings
+- [Game philosophy](../../game-philosophy.md): the forbidden zone, the endings
 - [Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md), [World generation](../../ui/screens/world-generation.md), and [Landing site](../../ui/screens/landing-site.md): the screens
 - [Landing sites](../../../technical/landing-sites.md): what makes a good place to start
 - [Player visibility](../../../technical/player-visibility.md): explored ground

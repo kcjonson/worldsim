@@ -9,18 +9,18 @@ This document defines what the game is about, what makes it fun, and how players
 
 ## Core Fantasy
 
-**"Unravel the mystery of the forbidden sector while building a thriving colony capable of escape - or choosing to stay."**
+**"Unravel the mystery of the forbidden zone while building a thriving colony capable of escape - or choosing to stay."**
 
-Players are survivors of a crash landing on an unknown planet in a sector of space where ships vanish without explanation. Technology has failed. Most of the crew is dead. The few survivors must build a life from nothing while piecing together what happened, why their ship went dark, and whether escape is even possible.
+Players are survivors of a crash landing on an unknown planet, in a zone the galactic government forbids anyone to enter. Technology has failed. Most of the crew is dead. The few survivors must build a life from nothing while piecing together what happened, why their ship went dark, and whether escape is even possible.
 
-The game is not about micromanaging colonists. Colonists are autonomous - they handle their own survival. The player's role is creating the conditions for a good life: building shelter, establishing food production, expanding territory, and pushing technological capability forward. The mystery of the forbidden sector provides direction; player creativity provides expression.
+The game is not about micromanaging colonists. Colonists are autonomous - they handle their own survival. The player's role is creating the conditions for a good life: building shelter, establishing food production, expanding territory, and pushing technological capability forward. The mystery of the forbidden zone provides direction; player creativity provides expression.
 
 ## What Makes This Game Good
 
 Six emotional hooks drive engagement:
 
 ### Curiosity
-The planet is unknown. The sector is forbidden for a reason. What's over the next hill? What crashed here before you? Why does technology fail? The game rewards exploration with answers, but each answer raises new questions.
+The planet is unknown. The zone is forbidden for a reason. What's over the next hill? What crashed here before you? Why does technology fail? The game rewards exploration with answers, but each answer raises new questions.
 
 ### Nurturing
 Your colonists are precious - survivors of hundreds. Keeping them alive, healthy, and happy matters. You watch them struggle, grow, form relationships, and build lives. Their wellbeing is your responsibility, even if their moment-to-moment actions are their own.
@@ -32,7 +32,7 @@ Hundreds of materials. Complex production chains. Manufacturing capability gates
 The planet is filled with handcrafted anomalies, ruins, crashed ships, other survivors, alien life - some friendly, some not. Exploration isn't just fog-clearing; it's a primary driver of progression. Resources vary by region, but the world offers multiple paths forward - exploration, scavenging crashed ships, trade with other survivors. Each playthrough presents different opportunities based on where you land and what you find. Other colonies might teach you things you can't figure out alone.
 
 ### Choice
-Four endings, none pre-selected. You build toward capabilities, then decide what to do with them. Escape to the galaxy. Fly deeper into the forbidden sector. Establish an official settlement. Or simply keep building. The ending emerges from what you've accomplished and what you choose in the moment.
+Four endings, none pre-selected. You build toward capabilities, then decide what to do with them. Escape to the galaxy. Fly deeper into the forbidden zone. Establish an official settlement. Or simply keep building. The ending emerges from what you've accomplished and what you choose in the moment.
 
 ### Creativity
 Build a beautiful settlement, not just a functional one. Freeform construction with non-tile-based positioning allows real architecture - not chunky grid squares. The "high tech cowboy" aesthetic rewards visual expression. Room design affects colonist mood. A lovingly-designed dining hall makes people happier than a functional box.
@@ -56,7 +56,7 @@ The planet is a large, scary, mysterious place. Anything can happen.
 ### Session-to-Session
 Push technological capability forward. Unlock countermeasures to the tech-disabling phenomenon. Build toward major milestones: long-range communication, spaceflight capability.
 
-Navigate encounters with whatever else is out here. Other crashed humans. Alien life. Things that explain why this sector was forbidden in the first place.
+Navigate encounters with whatever else is out here. Other crashed humans. Alien life. Things that explain why this zone was forbidden in the first place.
 
 Each session should end with progress toward understanding and capability, and new questions to pursue next time.
 
@@ -65,7 +65,7 @@ Reaching a milestone triggers a choice, not a victory screen.
 
 Build long-range communication → Contact the galactic government → "Do we request rescue, or declare ourselves a permanent settlement?"
 
-Build a ship → "Do we fly home, or fly deeper into the forbidden sector?"
+Build a ship → "Do we fly home, or fly deeper into the forbidden zone?"
 
 These are dramatic narrative moments. The player has *earned* the choice through gameplay, not selected it from a menu.
 
@@ -93,7 +93,7 @@ Zero raster input. Every visual element is vector-based, rendering crisp at any 
 ### Mystery-Driven Progression
 Technology isn't gated by arbitrary research points. It's gated by manufacturing capability, discovered knowledge, and materials. You can't build advanced electronics because you lack the materials, tools, and understanding - not because you haven't clicked "research" enough times.
 
-The central mystery - why does technology fail in this sector? - drives long-term progression. Countermeasures must be discovered and developed, not simply researched.
+The central mystery - why does technology fail in this zone? - drives long-term progression. Countermeasures must be discovered and developed, not simply researched.
 
 ## Plants and produce are stands, not individuals
 
@@ -104,20 +104,20 @@ The same holds in inventory and storage. A "berry" is never one berry; it is an 
 ## Endings
 
 ### Escape to the Galaxy
-Build a ship capable of surviving the tech-disabling phenomenon. Fly home. You beat the game. Your colonists return to civilization with knowledge of what lies in the forbidden sector.
+Build a ship capable of surviving the tech-disabling phenomenon. Fly home. You beat the game. Your colonists return to civilization with knowledge of what lies in the forbidden zone.
 
 ### Fly Deeper (New Game+)
-Build a ship and fly further into the forbidden sector. The ship crashes on a new planet. This is the game's New Game+ mode - start over with knowledge and experience carried forward, facing new challenges with hard-won understanding. For players who want "one more run" with meta-progression.
+Build a ship and fly further into the forbidden zone. The ship crashes on a new planet. This is the game's New Game+ mode - start over with knowledge and experience carried forward, facing new challenges with hard-won understanding. For players who want "one more run" with meta-progression.
 
 ### Establish Official Settlement
-Build long-range communication. Contact the galactic government. Choose to stay. Your colony becomes an official outpost - the first permanent human presence in the forbidden sector. Narrative closure for players who built something they want to keep.
+Build long-range communication. Contact the galactic government. Choose to stay. Your colony becomes an official outpost - the first permanent human presence in the forbidden zone. Narrative closure for players who built something they want to keep.
 
 ### Sandbox
 Do none of these things. Build a big, happy, beautiful colony for as long as you want. No pressure, no required ending. For players who just want to create.
 
 ## The World Pushes Back
 
-The forbidden sector earned its reputation. External pressure exists but is tunable:
+The forbidden zone earned its reputation. External pressure exists but is tunable:
 
 **Hostile fauna** - The planet has dangers beyond resource scarcity
 **Environmental hazards** - Seasons, storms, harsh conditions
@@ -129,7 +129,7 @@ Players who want a peaceful building experience can tune threats down. Players w
 ## Related Documents
 
 **Backstory & Setting:**
-- [Backstory](./backstory.md) - The forbidden sector
+- [Backstory](./backstory.md) - The forbidden zone
 - [Game start](./features/game-start/README.md) - How the start of a game tells it
 
 **Colonist Systems:**

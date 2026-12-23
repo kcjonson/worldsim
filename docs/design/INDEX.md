@@ -22,7 +22,7 @@ This directory contains game design documents describing **what** we're building
 ## Quick Links
 
 - **[Game Overview](./game-overview.md)** — Core concept, world mechanics
-- **[Backstory](./backstory.md)** — The forbidden sector, and how each ship got there
+- **[Backstory](./backstory.md)** — The forbidden zone, and how each ship got there
 - **[Visual Style](./visual-style.md)** — Art direction, aesthetics
 - **[Game Naming](./game-naming.md)** — Shipping-title search: direction, test list, availability
 - **[Sound Design](./sound-design.md)** — Audio direction (stub, collecting thoughts)
