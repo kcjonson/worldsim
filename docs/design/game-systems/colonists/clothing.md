@@ -151,8 +151,8 @@ Changing happens between jobs, never in the middle of one. Each garment takes a 
 ## What the player sees
 
 - **Outfits screen.** Two views of the same outfits. It opens in Simple.
-  - **Simple** lists the colonists, shows one of them with what they have on, and lists the clothes nobody is wearing, on the ground or in storage. Click one and that colonist wears it from then on; a button beside it takes it back. Everything else they choose themselves, and the view doesn't say how or why: no spots, layers, sets, kinds, as needed, warnings, or reasons.
-  - **Advanced** shows what's going on underneath: the outfits, who follows each, the sets in order with their conditions, and what each spot asks for.
+  - **Simple** lists the colonists and shows one of them in what they have on, with every spot around the figure. A spot is either **Auto**, which they all are to begin with, or one garment the player assigned. Clicking a spot lists Auto and the clothes that fit it, on the ground or in storage; assign one and that colonist fetches it and wears it, until the spot is set back to Auto. For an Auto spot they choose themselves, and the view doesn't say how or why: no sets, kinds, as needed, warnings, or reasons.
+  - **Advanced** shows what's going on underneath: the outfits and who follows each. An outfit reads top to bottom as the times it covers, "While doing Fell trees", "Asleep", "Everyday", each with a figure dressed for that time and only the clothes it names. Higher ones win. An only set is one with "Nothing else" ticked. Spots go by what's worn there, "Gloves" or "Coat or jacket".
 
   They aren't different systems. Giving someone a coat in Simple is the entry "this one" in their own version of the set that always applies, and Advanced shows it there.
 - **Gear tab.** Each place on the figure, with what's worn there by layer, the colonist seen from the front, and the Back slot holding the pack.
@@ -445,7 +445,7 @@ Kevin, 2026-12-22, on entries: they need to run from "a coat" to "only this exac
 
 Kevin, 2026-12-23, on limiting an entry by material and colour, from the mock of the outfits screen: "no on material and color. too complicated."
 
-Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality."
+Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality." And, with a picture of the figure and its slots: "the base/default mode still looks like this, slots showing. they're all just 'auto' by default, or hard assigned". On Advanced, which showed the sets as columns of a grid: "I have no idea what those columns are in advanced mode".
 
 Kevin, 2026-12-22, on sets: "a set should only fill the places it names. so if you had a set with a hat, when that set activates it would not remove everything else. actually we can make this a property of the set 'only' or 'exclusive' sets would remove everything else". The list is ordered, and the order is the priority.
 
