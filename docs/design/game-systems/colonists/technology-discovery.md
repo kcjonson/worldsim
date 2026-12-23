@@ -71,7 +71,7 @@ Note: Quality (how well it's made) is separate from grade (what type of item). A
 
 Some recipes are known by all colonists from game start:
 - **Crafting area** - No materials, builds instantly
-- **Improvised clothing** - Very low quality, any materials
+- **Improvised clothing** - Very low quality, from Plant Fiber ([Clothing](./clothing.md#making-clothes))
 - **Campfire** - Basic fire for warmth/cooking
 
 These bootstrap the progression loop without requiring initial discovery.
