@@ -31,12 +31,12 @@ namespace ecs {
 		/// and it must outlive this object.
 		ColonyGoalWork(World& world, ClaimIndex& claims);
 
-		/// Colonists whose current task serves the goal, in view order. A cut or a haul serves the goal it
-		/// was picked through (a carry-in and a cut's deposit leg name their root), and a work chain the goal
-		/// it was offered for (a build its Build goal, a teardown its Deconstruct goal); a craft serves the goal
-		/// whose destination is its station. One lookup by goal id, so a Build or Craft goal lists those working
-		/// its entity together with those delivering toward it. A suspended record is not current work, so a
-		/// colonist seeing to a need serves nothing.
+		/// Colonists whose current task serves the goal, in view order. A work chain serves the goal it was offered
+		/// for (a build its Build goal, a teardown its Deconstruct goal, a craft its station's), and a cut or a
+		/// haul the goal it was picked through until its goods are lifted. Whoever carries goods in, however he
+		/// got them, serves their root and its Haul of that item, if one is open. One lookup by goal id, so a
+		/// Build or Craft goal lists those working its entity together with those delivering toward it. A suspended
+		/// record is not current work, so a colonist seeing to a need serves nothing.
 		[[nodiscard]] std::span<const EntityID> workersOf(const GoalTask& goal) const;
 
 		/// Colonists whose last decision offered work toward the goal, in view order: an option for it

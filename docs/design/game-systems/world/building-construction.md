@@ -325,7 +325,7 @@ Every structure follows the same loop:
 ```
 Blueprint placed
   → prerequisite clear tasks (foundations only)
-  → haul tasks: deliver full material list to the site
+  → haul tasks: deliver full material list to the site, from loose piles, storage, and fresh cuts
   → build tasks: colonists with Construction work type perform work
   → built
 ```

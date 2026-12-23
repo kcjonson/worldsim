@@ -1,8 +1,6 @@
 #pragma once
 
-// Shared helpers for the goal-generating systems (CraftingGoalSystem, StorageGoalSystem,
-// ConstructionSystem). Each was duplicated across two systems; this is the single home so
-// "whose memories are the colony's" and "does the colony know this storage container" have one definition.
+// The one definition of "whose memories are the colony's" and "does the colony know this storage container".
 
 #include "../ColonyMembership.h"
 #include "../World.h"

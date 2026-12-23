@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Goods fetched out of storage, only from a storage container the colony knows and never below its own minimum, the
-  sources ranked by the whole trip. A crafting station takes its materials from one of any priority, and that fetch is a
-  leg of a gathering as a loose pile's is. A storage container takes only from one of strictly lower priority for the
-  item, never past its own maximum, so pulls never form a cycle, and that pull is no leg. See
+  sources ranked by the whole trip. A build site or a crafting station takes its materials from one of any priority, and
+  that fetch is a leg of a gathering as a loose pile's is. A storage container takes only from one of strictly lower
+  priority for the item, never past its own maximum, so pulls never form a cycle, and that pull is no leg. See
   /docs/technical/queries-and-chains.md (The haul).
 -->
 <colonyWork>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Fetching {item} from storage for a build site"
+          noRoom="Fetching {item} from storage for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} from storage for crafting"
           noRoom="Fetching from storage for crafting ({item}: no room to carry it)"/>
     <text root="storage" label="Pulling {item} from lower-priority storage"

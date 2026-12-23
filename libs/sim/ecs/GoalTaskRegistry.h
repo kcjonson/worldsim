@@ -154,12 +154,6 @@ namespace ecs {
 		// A wall's Build umbrella: the sides of the wall its builders may stand on (construction/WallSides.h),
 		// kept current with the built walls round it while the goal is Available. Empty on every other goal.
 		std::vector<construction::WallStand> wallStands;
-
-		// For Craft goals: identity of the recipe this goal's child hierarchy was built for.
-		// Hash of the recipe defName. When a station's next job switches to a different
-		// recipe, this changes and the child Harvest/Haul goals are rebuilt. 0 = not a Craft
-		// goal (or no recipe).
-		uint32_t recipeNameHash = 0;
 	};
 
 	/// Whether work on `goal` earns the mark bonus: a player's mark, not a region's.
