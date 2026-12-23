@@ -33,15 +33,7 @@ namespace ecs {
 			if (def == nullptr || def->garment == nullptr) {
 				continue; // reported when the defs loaded (checkFigureReferences)
 			}
-			Worn::Garment garment{.defName = wear.garment, .colors = {}};
-			for (const assets::GarmentColorDef& color : def->garment->colors) {
-				garment.colors.push_back(color.value);
-			}
-			for (const assets::GarmentColorDef& override : wear.colors) {
-				if (const std::optional<size_t> index = def->garment->colorIndex(override.name); index.has_value()) {
-					garment.colors[*index] = override.value;
-				}
-			}
+			Worn::Garment garment{.defName = wear.garment, .colors = assets::wornGarment(*def->garment, wear).colors};
 			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
 			static_cast<void>(putOn(worn, std::move(garment), registry));
 		}
@@ -82,6 +74,7 @@ namespace ecs {
 				continue;
 			}
 			garment->colors[*color] = value;
+			assets::followMain(def, wear.colors, garment->colors);
 			if (shade.has_value() && !overrides(wear, dye.shade)) {
 				garment->colors[*shade] = {value.r * dye.shadeFactor, value.g * dye.shadeFactor, value.b * dye.shadeFactor, value.a};
 			}

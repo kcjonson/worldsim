@@ -1,0 +1,79 @@
+#pragma once
+
+// A garment's cut drawings wrapped onto a posed figure (docs/technical/rendering/garment-slots.md, sections 3 to 5).
+// What a slot lies on is only the point a place on its template is at.
+
+#include "assets/ViewProjection.h"
+#include "assets/figure/FigureDef.h"
+
+#include <cedar/graphics/Color.h>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <span>
+#include <vector>
+
+namespace assets {
+
+	/// A cut slot as it is worn: a mirrored one lies the other way across.
+	struct WornCut {
+		const ClothCut* cut = nullptr;
+		bool			mirrored = false;
+	};
+
+	/// The cells of `inner` that cloth over it hides: some one cut of `over` is full there and in every cell round it,
+	/// since at the figure's edge an inner layer can show past the outer. All are of one slot and level; one on another
+	/// grid hides nothing.
+	[[nodiscard]] CoveredCells coveredCells(const WornCut& inner, std::span<const WornCut> over);
+
+	/// A stretch of a slot's template, down it, whose skin can be seen.
+	struct BareSpan {
+		float from = 0.0F;
+		float to = 0.0F;
+		bool  topCrossed = false; ///< cloth goes all the way round at its top, so nothing past there shows
+		bool  bottomCrossed = false;
+	};
+
+	/// The rows whose skin can be seen under all of `worn`: those not full front and back, each cell in any of them,
+	/// and a little of a full row beside one. The first's grid is the one looked at.
+	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
+
+	struct ClothWrapArgs {
+		const ClothCut& cut;
+		size_t			firstRow = 0; ///< of the grid: a part wears its own rows of a slot
+		size_t			rowCount = 0;
+		bool			mirrored = false;
+		/// Where a place on a side's template is in the world. x a little past a side's edge is on the other side, and
+		/// a point runs on, left to right and top to bottom, as the cloth seen from outside does (the other way across
+		/// when `mirrored`).
+		std::function<glm::vec3(SlotSide, glm::vec2)> place;
+		ViewProjection								  view;
+		std::span<const cedar::Color>				  colors; ///< the garment's, as worn
+		const CoveredCells*							  leftOut = nullptr;
+		bool										  keepFarSide = false;
+		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
+		bool										  wholeRows = false;
+	};
+
+	/// A convex piece of cloth on the screen, in view metres.
+	struct ClothPatch {
+		std::vector<glm::vec2> ring;
+		cedar::Color		   color;
+		bool				   big = false; ///< of an outlined shape, not a mark
+	};
+
+	struct WrappedCloth {
+		std::vector<ClothPatch>				nearSide; ///< what faces the viewer, in painting order
+		std::vector<ClothPatch>				farSide;  ///< what faces away, if kept
+		std::vector<std::vector<glm::vec2>> hulls;	  ///< round the near side of each big shape in each row
+		std::vector<std::vector<glm::vec2>> lines;	  ///< the drawn edges on the near side
+	};
+
+	/// Wraps some rows of a cut slot. The surface is asked for the grid's corners alone: what is inside a cell is
+	/// between its four, so two pieces that share an edge go on sharing it.
+	[[nodiscard]] WrappedCloth wrapCloth(const ClothWrapArgs& args);
+
+} // namespace assets
