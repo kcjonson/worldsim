@@ -222,7 +222,7 @@ namespace queries {
 		/// where the place is.
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
-				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby) {
+				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -645,6 +645,7 @@ namespace queries {
 
 		void weighRows() {
 			evaluator.rowWeights.assign(rows.size(), 0.0F);
+			distanceAbove = request.withinMeters;
 			uint64_t traits = conditionStamp;
 			for (const std::string& trait : request.traits) {
 				traits = combined(traits, std::hash<std::string_view>{}(trait));
@@ -677,6 +678,8 @@ namespace queries {
 				evaluator.rowWeights[index] = weight;
 				if (row.fact == fact::kDistance) {
 					distanceWeight += weight;
+				} else if (row.fact == fact::kTripSeconds) {
+					tripWeight += request.supply.has_value() ? weight : 0.0F;
 				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
 						   weight != 0.0F) {
 					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
@@ -842,6 +845,50 @@ namespace queries {
 			return 1.0F - (nearest / radius);
 		}
 
+		/// What cutting a thing of `definition` gives and takes, as nobody has to be asked: its mean pool and mean cut. A
+		/// colonist knows what a plant of its kind holds, not what is left on this one.
+		[[nodiscard]] SupplySource cutSource(uint32_t definition) const {
+			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
+			if (def == nullptr || !def->capabilities.harvestable.has_value()) {
+				return {.takeSeconds = request.supply->takeSeconds};
+			}
+			const assets::HarvestableCapability& harvestable = *def->capabilities.harvestable;
+			const auto mean = [](uint32_t least, uint32_t most) { return std::max(0.5F * static_cast<float>(least + most), 0.5F); };
+			const float aCut = mean(harvestable.amountMin, harvestable.amountMax);
+			const bool	pool = harvestable.totalResourceMin > 0 && harvestable.totalResourceMax > 0;
+			return {
+				.holds = pool ? mean(harvestable.totalResourceMin, harvestable.totalResourceMax) : aCut,
+				.perTake = aCut,
+				.takeSeconds = harvestable.durability / request.supply->cutRate,
+				.harvested = false,
+			};
+		}
+
+		/// The trip for `candidate` as request.supply makes it. The walk to the source is worked out here alone.
+		[[nodiscard]] SupplyTrip tripTo(const QueryCandidate& candidate) const {
+			const SupplyReading& supply = *request.supply;
+			const auto			 walk = [&](world::WorldPoint from, world::WorldPoint to) {
+				return glm::length(world::offset(from, to)) * supply.secondsPerMeter;
+			};
+			const auto wanted = static_cast<float>(std::max(supply.wanted, 1U));
+			const bool harvested = candidate.kind() == CandidateKind::StorageContainer || isPile(candidate);
+			SupplyTrip trip{
+				.source = harvested ? SupplySource{.takeSeconds = supply.takeSeconds} : cutSource(candidate.defNameId),
+				.walkToSourceSeconds = candidate.distance * supply.secondsPerMeter,
+				.wanted = wanted,
+				.harvestedLean = supply.harvestedLean,
+			};
+			// With nothing left of it for him it is only shown, at what it would cost were the holder not there.
+			if (harvested && candidate.claimQuantity > 0) {
+				trip.source.holds = static_cast<float>(candidate.claimQuantity);
+			}
+			if (request.goal != nullptr) {
+				trip.walkInSeconds = walk(candidate.position, request.goal->destinationPosition);
+				trip.straightInSeconds = supply.carriesSome ? walk(request.position, request.goal->destinationPosition) : 0.0F;
+			}
+			return trip;
+		}
+
 		[[nodiscard]] float itemFact(uint16_t factIndex, const QueryCandidate& candidate) {
 			if (factIndex == fact::kDistance) {
 				return candidate.distance;
@@ -851,6 +898,9 @@ namespace queries {
 			}
 			if (factIndex == fact::kDestinationDistance) {
 				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
+			}
+			if (factIndex == fact::kTripSeconds) {
+				return request.supply.has_value() ? tripCostSeconds(tripTo(candidate)) : 0.0F;
 			}
 			if (factIndex == fact::kMarked) {
 				return candidate.thing() != nullptr && world.marks != nullptr && world.marks->marked(*candidate.thing()) ? 1.0F : 0.0F;
@@ -1213,10 +1263,12 @@ namespace queries {
 			}
 		}
 
-		[[nodiscard]] bool excludedBy(const QueryCandidate& candidate, bool heldRows) {
+		/// `claimedRows` asks the rows whose facts are known only once the claims on the candidate are read.
+		[[nodiscard]] bool excludedBy(const QueryCandidate& candidate, bool claimedRows) {
 			for (const FactRowPlan& row : rows) {
+				const bool readsClaims = row.fact == fact::kHeld || row.fact == fact::kTripSeconds;
 				if (row.kind == assets::FactRowKind::Exclude && kFactSpecs[row.fact].scope == FactScope::Item &&
-					(row.fact == fact::kHeld) == heldRows && beyondLine(itemFact(row.fact, candidate), row)) {
+					readsClaims == claimedRows && beyondLine(itemFact(row.fact, candidate), row)) {
 					return true;
 				}
 			}
@@ -1235,7 +1287,7 @@ namespace queries {
 			if (keptConsidered.has_value() && !candidate.fallback && keptConsidered->matches(candidate)) {
 				return false;
 			}
-			if (!candidate.fallback && excludedBy(candidate, false)) {
+			if (tooFar(candidate) || (!candidate.fallback && excludedBy(candidate, false))) {
 				return false;
 			}
 			++visits;
@@ -1243,9 +1295,12 @@ namespace queries {
 			liveCountRead = false;
 			const PassOverReason reason = passOver(candidate, holder);
 			if (reason == PassOverReason::None && !candidate.fallback && excludedBy(candidate, true)) {
-				// `held` read the units wanted and a live count, which no stamp covers.
+				// `held` and `trip_seconds` read the units wanted and a live count, which no stamp covers.
 				waitable = false;
 				return false;
+			}
+			if (request.supply.has_value()) {
+				candidate.trip = tripTo(candidate);
 			}
 			float score = terms != nullptr ? terms->score : 0.0F;
 			float apartFromDistance = score;
@@ -1263,11 +1318,16 @@ namespace queries {
 					below = beyondLine(itemFact(row.fact, candidate), row);
 				}
 			}
-			// The kept thing's margin, in the score this query gives a metre of distance.
-			if (request.keepMarginMeters > 0.0F && distanceWeight < 0.0F && request.keepKey.has_value() &&
+			// The kept thing's margin, in the score this query gives a metre of the walk to it.
+			if (request.keepMarginMeters > 0.0F && request.keepKey.has_value() &&
 				candidate.identity == ecs::TargetIdentity{*request.keepKey} && candidate.kind() == CandidateKind::Thing &&
 				!candidate.fallback) {
-				score += request.keepMarginMeters * -distanceWeight;
+				float margin = request.keepMarginMeters * -distanceWeight;
+				if (candidate.trip.has_value()) {
+					const float nearer = tripCostSeconds(*candidate.trip, request.keepMarginMeters * request.supply->secondsPerMeter);
+					margin += (tripCostSeconds(*candidate.trip) - nearer) * -tripWeight;
+				}
+				score += std::max(margin, 0.0F);
 			}
 			candidate.score = score;
 			candidate.apartFromDistance = apartFromDistance;
@@ -1396,21 +1456,33 @@ namespace queries {
 			return thresholdOf(evaluator.upperClass);
 		}
 
-		/// How far from the creature an item whose best score apart from distance is `bound` could still beat
-		/// `threshold`.
-		[[nodiscard]] float horizon(float bound, float threshold) const {
+		/// How far from the creature an item whose best score apart from distance is `bound`, falling by `meterWeight` a
+		/// metre, could still beat `threshold`.
+		[[nodiscard]] float horizon(float bound, float meterWeight, float threshold) const {
 			if (threshold == kInfinity) {
 				return -kInfinity;
 			}
 			float byScore = kInfinity;
-			if (distanceWeight < 0.0F && threshold != -kInfinity && bound != kInfinity) {
-				byScore = (bound - threshold) / -distanceWeight;
+			if (meterWeight < 0.0F && threshold != -kInfinity && bound != kInfinity) {
+				// Trips are scored in the thousands of seconds, where a score's own rounding outgrows kHorizonSlackMeters.
+				constexpr float kRounding = 4.0F * std::numeric_limits<float>::epsilon();
+				byScore = (bound - threshold + (kRounding * (std::abs(bound) + std::abs(threshold)))) / -meterWeight;
 			}
 			return std::min(byScore, distanceAbove);
 		}
 
 		[[nodiscard]] float seedHorizon(const Seed& seed, bool fallbackPhase) const {
-			return horizon(seed.bound, thresholdFor(fallbackPhase, !fallbackPhase && seed.terms->preferredBelow));
+			return horizon(seed.bound, seed.meterWeight, thresholdFor(fallbackPhase, !fallbackPhase && seed.terms->preferredBelow));
+		}
+
+
+		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
+		/// good for that spot alone.
+		[[nodiscard]] bool tooFar(const QueryCandidate& candidate) {
+			const bool source = candidate.kind() == CandidateKind::Thing || candidate.kind() == CandidateKind::StorageContainer;
+			const bool past = source && candidate.distance > request.withinMeters;
+			pastReach = pastReach || past;
+			return past;
 		}
 
 		// --- Candidates from memory ---
@@ -1712,6 +1784,7 @@ namespace queries {
 			std::vector<SeedStep>& steps = evaluator.seedSteps;
 			steps.clear();
 			float maxBound = -kInfinity;
+			float loosestMeterWeight = -kInfinity;
 			for (uint32_t index = 0; index < seeds.size(); ++index) {
 				Seed&							   seed = seeds[index];
 				const ecs::RememberedOfDefinition* remembered = memory.rememberedOfDefinition(seed.definition);
@@ -1724,7 +1797,12 @@ namespace queries {
 					continue;
 				}
 				seed.bound = seed.terms->score + boundOf(seed.definition);
+				seed.meterWeight = distanceWeight;
+				if (tripWeight != 0.0F) {
+					addTripBound(seed);
+				}
 				maxBound = std::max(maxBound, seed.bound);
+				loosestMeterWeight = std::max(loosestMeterWeight, seed.meterWeight);
 				seed.walk = walkOf(memo, seed.definition, *remembered);
 				seed.next = 0;
 				if (const std::optional<SeedStep> step = nextStepOf(index)) {
@@ -1734,9 +1812,13 @@ namespace queries {
 			std::ranges::make_heap(steps, seedStepLater);
 
 			while (!steps.empty()) {
-				const float everyHorizon =
-					std::max(horizon(maxBound, thresholdFor(fallbackPhase, false)), horizon(maxBound, thresholdFor(fallbackPhase, true)));
-				if (std::sqrt(steps.front().distanceSquared) > everyHorizon + kHorizonSlackMeters) {
+				const float everyHorizon = std::max(
+					horizon(maxBound, loosestMeterWeight, thresholdFor(fallbackPhase, false)),
+					horizon(maxBound, loosestMeterWeight, thresholdFor(fallbackPhase, true))
+				);
+				const float nearest = std::sqrt(steps.front().distanceSquared);
+				if (nearest > everyHorizon + kHorizonSlackMeters) {
+					pastReach = pastReach || nearest > request.withinMeters;
 					break;
 				}
 				std::ranges::pop_heap(steps, seedStepLater);
@@ -1745,7 +1827,8 @@ namespace queries {
 				Seed& seed = seeds[step.seed];
 				// Horizons only shrink as survivors are kept, and nothing a seed offers later is nearer than this step,
 				// so a step past its seed's horizon ends the seed.
-				if (std::sqrt(step.distanceSquared) > seedHorizon(seed, fallbackPhase) + kHorizonSlackMeters) {
+				if (nearest > seedHorizon(seed, fallbackPhase) + kHorizonSlackMeters) {
+					pastReach = pastReach || nearest > request.withinMeters;
 					continue;
 				}
 				if (step.ordered) {
@@ -1924,6 +2007,40 @@ namespace queries {
 			return itemBound + (marked ? markedBound : 0.0F);
 		}
 
+		/// The best `trip_seconds` could score a thing of the seed's definition, as its bound and what a metre adds to it. A
+		/// cut's yield and time are its definition's; a pile's units are not known until it is read, so it may hold all that
+		/// is wanted. The walk in may be nothing. A definition remembered both ways takes the looser of each.
+		void addTripBound(Seed& seed) const {
+			if (tripWeight > 0.0F) {
+				seed.bound = kInfinity;
+				return;
+			}
+			const SupplyReading& supply = *request.supply;
+			const auto			 wanted = static_cast<float>(std::max(supply.wanted, 1U));
+			const float			 straightIn =
+				 supply.carriesSome && request.goal != nullptr
+							 ? glm::length(world::offset(request.position, request.goal->destinationPosition)) * supply.secondsPerMeter
+							 : 0.0F;
+			float	   bound = -kInfinity;
+			float	   meterWeight = -kInfinity;
+			const auto take = [&](const SupplySource& source) {
+				const float leastAtSource =
+					tripCostSeconds({.source = source, .straightInSeconds = straightIn, .wanted = wanted, .harvestedLean = supply.harvestedLean});
+				const float aMeter = supply.secondsPerMeter * sourcesToFill(source, wanted) * leanedShare(source, supply.harvestedLean);
+				bound = std::max(bound, tripWeight * leastAtSource);
+				meterWeight = std::max(meterWeight, tripWeight * aMeter);
+			};
+			const bool cut = evaluator.registry.harvestYieldId(seed.definition) != 0;
+			if (cut) {
+				take(cutSource(seed.definition));
+			}
+			if (!cut || evaluator.registry.hasCapability(seed.definition, assets::CapabilityType::Carryable)) {
+				take({.takeSeconds = supply.takeSeconds});
+			}
+			seed.bound += bound;
+			seed.meterWeight += meterWeight;
+		}
+
 		/// The thing a Marked goal works, when the creature remembers it, as a candidate of the goal's marked row `source`; a
 		/// creature it saw lately (the recent-sighting window), where it saw it last. The walk to it follows it from there
 		/// while it is in sight (ActionSystem::sightedAt).
@@ -2055,7 +2172,7 @@ namespace queries {
 			if (terms != nullptr && terms->excluded) {
 				return false;
 			}
-			if (excludedBy(candidate, false)) {
+			if (tooFar(candidate) || excludedBy(candidate, false)) {
 				return false;
 			}
 			std::optional<ecs::ClaimHolder> unused;
@@ -2128,7 +2245,7 @@ namespace queries {
 		/// What the walk read that can change: the creature's memory, its verdicts, the storage containers, the request, the
 		/// claims (colony-wide, so only when a candidate was passed over as taken), the mesh's connectivity (only
 		/// when one was passed over as not joined), and where it stands (its exact position when the query has
-		/// places or a distance exclusion, else the component it stands on).
+		/// places or a distance exclusion, or the request's reach left something out, else the component it stands on).
 		[[nodiscard]] Wait stampNow() const {
 			Wait wait{
 				.memoryVersion = memory.worldEntityChanges.version(),
@@ -2143,7 +2260,7 @@ namespace queries {
 			if (passedOverUnreachable && haveMesh) {
 				wait.connectivityEpoch = world.navigation->connectivityEpoch();
 			}
-			if (plan.hasPlaceRows || plan.excludesDistance) {
+			if (plan.hasPlaceRows || plan.excludesDistance || pastReach) {
 				wait.position = request.position;
 			} else {
 				wait.component = hisLabel;
@@ -2173,8 +2290,10 @@ namespace queries {
 		std::span<const FactRowPlan> rows;
 		/// Which conditional rows apply; 0 when none does.
 		uint64_t conditionStamp = 0;
-		/// The smallest `<exclude fact="distance" above>` among the rows that apply.
+		/// The smallest `<exclude fact="distance" above>` among the rows that apply, and the request's reach.
 		float distanceAbove = kInfinity;
+		/// Something known lay past the request's reach (QueryRequest::withinMeters).
+		bool pastReach = false;
 		/// The prefer rows rank every place below what they keep, wherever the place is, so place rows are walked
 		/// only while nothing of the upper class survives.
 		bool						  placesRankBelow = false;
@@ -2184,6 +2303,8 @@ namespace queries {
 		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
 		CellFrame					  cellFrame;
 		float						  distanceWeight = 0.0F;
+		/// The weight of `trip_seconds`, with a supply to cost it by.
+		float						  tripWeight = 0.0F;
 		float						  itemBound = 0.0F;
 		float						  markedBound = 0.0F;
 		uint64_t					  requestStamp = 0;

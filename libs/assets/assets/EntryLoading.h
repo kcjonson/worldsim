@@ -85,6 +85,9 @@ namespace assets::entry_loading {
 	/// on a row with no `when`.
 	bool boundsDistance(const QueryEntry& entry, FactRowKind rowKind);
 
+	/// Whether `entry` weighs `trip_seconds` by a negative number, on a row with no `when`.
+	bool weighsTrips(const QueryEntry& entry);
+
 	/// Whether `name` is an id part: one or more ASCII letters, digits, and underscores, case as written.
 	bool							  isIdPart(std::string_view name);
 	inline constexpr std::string_view kIdPartRule = "letters, digits, and underscores";
@@ -411,7 +414,8 @@ namespace assets::entry_loading {
 		/// open-ended `<consume>`.
 		void checkMealTakes();
 		/// A query a go step, a work source, or a low-mood target names ranks its candidates, so it must weigh
-		/// distance by a negative number or exclude it above a bound; one nothing names is only counted
+		/// distance by a negative number or exclude it above a bound, or weigh `trip_seconds` so when only work sources
+		/// for a goal's goods name it; one nothing names is only counted
 		/// (count_of), ranks nothing, and is exempt, but may not draw random points (`place="around"`).
 		void checkQueryBounds();
 		void warnUnstarted();

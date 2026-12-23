@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <new>
 #include <numbers>
@@ -793,6 +794,183 @@ namespace queries::test {
 				EXPECT_GT(result.cellsTouched, occupied) << "far away, rings cost more, and every occupied cell is opened";
 			}
 		}
+	}
+
+	// Weighing `trip_seconds`, the walk ends at a bound worked out per definition. Whatever is scattered round him (plants with
+	// a pool and without, quick and slow to cut, piles of one to six units, piles nobody has counted, and storage containers
+	// with a few units above their minimum), the pick and the runners-up are what costing every known source gives.
+	TEST_F(QueriesTest, TheCheapestTripIsFoundAsABruteForceScanFindsIt) {
+		behaviorQuery = false;
+		load(
+			"",
+			R"(<query id="any_source"><from yields="goal"/><from pile="goal"/><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+			<query id="a_cut"><from yields="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+			<query id="a_pile"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>)"
+		);
+		struct Plant {
+			const char* name;
+			uint32_t	amountMin;
+			uint32_t	amountMax;
+			uint32_t	poolMin;
+			uint32_t	poolMax;
+			float		durability;
+			uint32_t	definition = 0;
+		};
+		std::array<Plant, 4> plants{{
+			{"PoolBush", 1, 1, 3, 5, 40.0F},
+			{"QuickReed", 2, 3, 0, 0, 1.0F},
+			{"SlowTree", 14, 30, 0, 0, 1800.0F},
+			{"BigPool", 2, 2, 20, 30, 15.0F},
+		}};
+		for (Plant& plant : plants) {
+			assets::AssetDefinition definition;
+			definition.defName = plant.name;
+			definition.capabilities.harvestable = assets::HarvestableCapability{};
+			definition.capabilities.harvestable->yieldDefName = "Berry";
+			definition.capabilities.harvestable->amountMin = plant.amountMin;
+			definition.capabilities.harvestable->amountMax = plant.amountMax;
+			definition.capabilities.harvestable->totalResourceMin = plant.poolMin;
+			definition.capabilities.harvestable->totalResourceMax = plant.poolMax;
+			definition.capabilities.harvestable->durability = plant.durability;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			plant.definition = assets::AssetRegistry::Get().getDefNameId(plant.name);
+		}
+
+		struct Source {
+			glm::vec2			position;
+			ecs::TargetIdentity identity;
+			/// What it holds and what one take of it brings; no limit for a pile nobody has counted, or a take of loose goods.
+			float		 holds;
+			float		 perTake;
+			const Plant* plant = nullptr;
+		};
+		constexpr float kSecondsPerMeter = 30.0F;
+		constexpr float kPickupSeconds = 30.0F;
+		constexpr float kCutRate = 1.0F / 6.0F;
+		constexpr float kLean = 0.2F;
+		constexpr float kUnlimited = std::numeric_limits<float>::infinity();
+
+		std::mt19937 generator(1570);
+		const auto	 between = [&generator](float least, float most) {
+			  return least + (static_cast<float>(generator() % 10000) / 10000.0F * (most - least));
+		};
+		const auto point = [&between](float extent) {
+			const float x = between(-extent, extent);
+			const float y = between(-extent, extent);
+			return glm::vec2{x, y};
+		};
+		uint64_t known = 0;
+		uint64_t visited = 0;
+		for (int layout = 0; layout < 24; ++layout) {
+			SCOPED_TRACE("layout " + std::to_string(layout));
+			memory = ecs::Memory{};
+			ecs::World			pileWorld;
+			ecs::LoosePileIndex piles;
+			std::vector<Source> sources;
+			const float			extent = layout % 3 == 0 ? 60.0F : 220.0F;
+			const int			perPlant = layout % 2 == 0 ? 60 : 4;
+			for (const Plant& plant : plants) {
+				for (int index = 0; index < perPlant; ++index) {
+					const glm::vec2 at = point(extent);
+					remember(at, plant.definition, assets::CapabilityType::Harvestable);
+					const float aCut = static_cast<float>(plant.amountMin + plant.amountMax) / 2.0F;
+					const float pool = static_cast<float>(plant.poolMin + plant.poolMax) / 2.0F;
+					sources.push_back({at, keyOf(at, plant.definition), pool > 0.0F ? pool : aCut, aCut, &plant});
+				}
+			}
+			for (int index = 0; index < 80; ++index) {
+				const glm::vec2 at = point(extent);
+				remember(at, berry, assets::CapabilityType::Carryable);
+				const uint32_t units = generator() % 7;
+				if (units > 0) {
+					const ecs::EntityID pile = pileWorld.createEntity();
+					pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = units});
+					piles.add(pile, berry, kLanding + at);
+				}
+				sources.push_back({at, keyOf(at, berry), units > 0 ? static_cast<float>(units) : kUnlimited, kUnlimited});
+			}
+			std::vector<KnownStorageContainer> containers;
+			for (uint32_t index = 0; index < 6; ++index) {
+				const glm::vec2 at = point(extent);
+				const uint32_t	aboveMinimum = 1 + (generator() % 6);
+				containers.push_back(
+					{.storageContainer = 500 + index,
+					 .key = {.column = 5000 + static_cast<int32_t>(index)},
+					 .position = kLanding + at,
+					 .item = berry,
+					 .quantity = aboveMinimum}
+				);
+				sources.push_back({at, ecs::StorageContainerKey{.place = containers.back().key, .container = 500 + index}, static_cast<float>(aboveMinimum), kUnlimited});
+			}
+			world.world = &pileWorld;
+			world.piles = &piles;
+			world.storageContainers = containers;
+
+			for (const uint32_t wanted : {1U, 4U, 12U}) {
+				for (const bool carriesSome : {false, true}) {
+					for (const float withinMeters : {kUnbounded, 45.0F}) {
+						for (const char* query : {"any_source", "a_cut", "a_pile"}) {
+							const glm::vec2 here = point(extent);
+							const glm::vec2 destination = point(extent * 1.5F);
+							const QueryGoal goal{
+								.goalId = 1, .destination = 70, .destinationPosition = kLanding + destination, .item = berry
+							};
+							QueryRequest asked = request(query);
+							asked.position = kLanding + here;
+							asked.goal = &goal;
+							asked.alternates = 5;
+							asked.claims = {.kinds = kSourceClaim, .wanted = wanted};
+							asked.withinMeters = withinMeters;
+							asked.supply = SupplyReading{
+								.secondsPerMeter = kSecondsPerMeter,
+								.wanted = wanted,
+								.takeSeconds = kPickupSeconds,
+								.cutRate = kCutRate,
+								.harvestedLean = kLean,
+								.carriesSome = carriesSome,
+							};
+
+							std::vector<std::pair<float, const Source*>> costs;
+							for (const Source& source : sources) {
+								const float walk = glm::distance(here, source.position);
+								const bool	cut = source.plant != nullptr;
+								const bool	pile = !cut && std::holds_alternative<ecs::PlaceKey>(source.identity);
+								if (walk > withinMeters || (query == std::string_view("a_cut") && !cut) ||
+									(query == std::string_view("a_pile") && !pile)) {
+									continue;
+								}
+								const float gives = std::min(source.holds, static_cast<float>(wanted));
+								const float takes = std::max(std::ceil(gives / source.perTake), 1.0F);
+								const float work = takes * (cut ? source.plant->durability / kCutRate : kPickupSeconds);
+								const float straightIn = carriesSome ? glm::distance(here, destination) : 0.0F;
+								const float seconds = (((walk * kSecondsPerMeter) + work) * static_cast<float>(wanted) / gives) +
+													  ((glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter);
+								costs.emplace_back(seconds * (cut ? 1.0F : 1.0F - kLean), &source);
+							}
+							std::ranges::sort(costs, {}, &std::pair<float, const Source*>::first);
+
+							evaluator->beginDecision();
+							const QueryResult result = run(asked);
+							known += costs.size();
+							visited += result.visits;
+							SCOPED_TRACE(
+								std::string(query) + ", wanted " + std::to_string(wanted) + (carriesSome ? ", with goods in hand" : "") +
+								(withinMeters < kUnbounded ? ", within 45 m" : "")
+							);
+							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), 6));
+							for (std::size_t index = 0; index < result.ranked.size(); ++index) {
+								const float expected = costs[index].first;
+								ASSERT_NEAR(-result.ranked[index].score, expected, 0.05F + (std::abs(expected) * 1.0e-4F)) << index;
+							}
+							if (!costs.empty()) {
+								EXPECT_EQ(result.ranked.front().identity, costs.front().second->identity);
+							}
+						}
+					}
+				}
+			}
+		}
+		EXPECT_LT(visited * 4, known * 3) << "the walk hardly ended early";
 	}
 
 	// The ring walk across the seam of a sheet that wraps: a block of more than 32 occupied cells astride column 0,
@@ -1676,6 +1854,7 @@ namespace queries::test {
 			<query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/><weigh fact="destination_distance" by="-2"/></query>
 			<query id="near_piles"><from pile="goal"/><exclude fact="distance" above="20"/><weigh fact="distance" by="-1"/></query>
 			<query id="nearest_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+			<query id="cheapest_trip"><from yields="goal"/><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>
 			<query id="food_piles"><from pile="edible"/><weigh fact="distance" by="-1"/></query>)"
 		);
 		assets::AssetDefinition thornDef;
@@ -1752,6 +1931,7 @@ namespace queries::test {
 			{.name = "cut_for_goal", .goal = &goals[5]},
 			{.name = "pile_for_goal", .goal = &goals[2]},
 			{.name = "nearest_cut", .goal = &goals[4], .readsClaims = true},
+			{.name = "cheapest_trip", .goal = &goals[0], .alternates = round, .readsClaims = true},
 		};
 		const std::size_t regrowingAsk = 9;
 		const auto		  requestFor = [&](const Ask& ask) {
@@ -1762,6 +1942,9 @@ namespace queries::test {
 			   asked.keepKey = ask.keep;
 			   if (ask.readsClaims) {
 				   asked.claims = ClaimReading{.kinds = kUseClaim};
+			   }
+			   if (ask.name == "cheapest_trip") {
+				   asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 4, .takeSeconds = 30.0F, .harvestedLean = 0.2F};
 			   }
 			   return asked;
 		};

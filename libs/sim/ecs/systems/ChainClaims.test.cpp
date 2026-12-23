@@ -156,7 +156,9 @@ namespace ecs::test {
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
 
-		void registerHarvestable(const std::string& name, const std::string& yield, uint32_t amountMin, uint32_t amountMax) {
+		void registerHarvestable(
+			const std::string& name, const std::string& yield, uint32_t amountMin, uint32_t amountMax, float durability = 1.0F
+		) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -164,7 +166,7 @@ namespace ecs::test {
 			def.capabilities.harvestable->yieldDefName = yield;
 			def.capabilities.harvestable->amountMin = amountMin;
 			def.capabilities.harvestable->amountMax = amountMax;
-			def.capabilities.harvestable->durability = 1.0F;
+			def.capabilities.harvestable->durability = durability;
 			def.capabilities.harvestable->destructive = false;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
@@ -2949,6 +2951,20 @@ namespace ecs::test {
 			return running(colonist, "haul_from_container") && getTask(colonist)->state == TaskState::Moving;
 		}
 
+		/// The chain `colonist` first sets out on for goods, everybody standing still until then so that his walks are the
+		/// ones the test laid out; empty when he sets out on none.
+		[[nodiscard]] std::string setsOutOn(EntityID colonist) {
+			for (int frame = 0; frame < 200; ++frame) {
+				world->update(0.016F);
+				for (const char* chain : {"cut_and_carry_in", "haul_from_pile", "haul_from_container"}) {
+					if (running(colonist, chain)) {
+						return chain;
+					}
+				}
+			}
+			return {};
+		}
+
 		/// Runs until `colonist` has lifted `units` of `item` and the goal systems have polled since, he still on his way.
 		/// Then `destination`'s root has `ways` supply goals, the Haul he was offered among them with `status`, and both
 		/// that Haul and the root have him working.
@@ -3006,14 +3022,15 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone") + carried(colonist, "Stick"), 0U);
 	}
 
-	// Loose or stored, the nearer goes first, and either is taken before a fresh cut nearer than both.
+	// Loose or stored, the nearer goes first, and either is taken before a slow cut nearer than both.
 	TEST_F(CraftFromStorageTest, LooseAndStoredMaterialBothServeNearestFirst) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/200.0F);
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist});
 		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
 		remember(colonist, {-20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
-		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
 		bool pileFirst = false;
 		bool cut = false;
 		ASSERT_TRUE(runUntil([&] {
@@ -3171,19 +3188,14 @@ namespace ecs::test {
 		EXPECT_EQ(stored(second, "Stone"), 2U);
 	}
 
-	// Today's fixed order, which weighing the walk against the work (WOR-1570) will replace.
-	TEST_F(CraftFromStorageTest, ForNowSticksStoredFarOffAreFetchedBeforeABushBesideHimIsCut) {
+	TEST_F(CraftFromStorageTest, ABushBesideHimIsCutBeforeSticksStoredFarOffAreFetched) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({25.0F, 0.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		bool cut = false;
-		ASSERT_TRUE(runUntil([&] {
-			cut = cut || running(colonist, "cut_and_carry_in");
-			return crafted(station);
-		}));
-		EXPECT_FALSE(cut);
-		EXPECT_EQ(stored(container, "Stick"), 0U);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
+		EXPECT_EQ(stored(container, "Stick"), 2U);
 	}
 
 	// A pull toward another storage container is no leg of a gathering, so it holds no cut back as a craft's fetch does: the
@@ -3273,15 +3285,16 @@ namespace ecs::test {
 		}
 	};
 
-	// Stored whatever its container's priority, then loose, nearest first, and neither left for a nearer cut. Storage takes
-	// nothing back from the site.
-	TEST_F(SiteFromStorageTest, StoredAndLooseMaterialBothServeBeforeACut) {
+	// Stored whatever its container's priority, then loose, nearest first, and neither left for a nearer cut that is slow.
+	// Storage takes nothing back from the site.
+	TEST_F(SiteFromStorageTest, StoredAndLooseMaterialBothServeBeforeASlowCut) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/200.0F);
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist}, StoragePriority::Critical);
 		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
 		remember(colonist, {-20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
-		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
 		bool	   cut = false;
 		bool	   rose = false;
 		uint32_t   last = 2;
@@ -3298,19 +3311,14 @@ namespace ecs::test {
 			<< "exactly the four the site wanted were taken";
 	}
 
-	// Today's fixed order, which weighing the walk against the work (WOR-1570) will replace.
-	TEST_F(SiteFromStorageTest, ForNowSticksStoredFarOffAreFetchedForASiteBeforeABushBesideHimIsCut) {
+	TEST_F(SiteFromStorageTest, ABushBesideHimIsCutForASiteBeforeSticksStoredFarOffAreFetched) {
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({20.0F, 0.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		bool cut = false;
-		ASSERT_TRUE(runUntil([&] {
-			cut = cut || running(colonist, "cut_and_carry_in");
-			return supplied(site);
-		}));
-		EXPECT_FALSE(cut);
-		EXPECT_EQ(stored(container, "Stick"), 0U);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
+		EXPECT_EQ(stored(container, "Stick"), 2U);
 	}
 
 	// The pile is gone from what the colony knows the moment he lifts it: his goods still have their Haul, and both it and
@@ -3722,7 +3730,8 @@ namespace ecs::test {
 	}
 
 	// A fell gives seven logs; an armful holds five. The two that fall are carried in before another tree
-	// is felled, and the second tree falls only once the room left takes all the site still wants.
+	// is felled (a fell takes far longer than the walk back to them), and the second tree falls only once the room left takes
+	// all the site still wants.
 	TEST_F(ChainWalkTest, AFellsOverflowIsFetchedBeforeAnotherTreeFalls) {
 		registerItem("Log", 2, 7.0F);
 		assets::AssetDefinition pine;
@@ -3732,7 +3741,7 @@ namespace ecs::test {
 		pine.capabilities.harvestable->yieldDefName = "Log";
 		pine.capabilities.harvestable->amountMin = 7;
 		pine.capabilities.harvestable->amountMax = 7;
-		pine.capabilities.harvestable->durability = 1.0F;
+		pine.capabilities.harvestable->durability = 200.0F;
 		pine.capabilities.harvestable->destructive = true;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(pine));
 		const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
