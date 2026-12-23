@@ -23,7 +23,7 @@ namespace assets {
 		constexpr int kCoverRowsTimes = 2;
 
 		// A line is let go a little before it runs out of sight round the head, where it would turn along the edge.
-		constexpr float kLineFacing = 0.12F;
+		constexpr float kLineFacing = 0.35F;
 
 		PictureLayer layerOf(const SkeletonDef& skeleton, const FigurePartSpan& span) {
 			if (!span.limb.has_value()) {
