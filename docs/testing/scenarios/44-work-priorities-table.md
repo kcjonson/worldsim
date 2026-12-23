@@ -1,7 +1,7 @@
 # Scenario 44: The work table
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 17, by injected mouse and keys, `/api/ui/tree`, and screenshots, with 3, 12, and 24 colonists
+**Last verified:** 2026-12-23 (RelWithDebInfo): steps 1 to 17, by injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots, with 3, 12, and 24 colonists
 
 The player sets who does what in one table: a row per kind of work, a column per colonist, Everyone first. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -24,7 +24,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo) with
 11. Simple, then Detailed: Bob's Stock is still 1.
 12. The arrow by Ann's name, Copy to Bob: his column is hers. Copy to Everyone: every column is.
 13. Click Bob's head: his dossier opens over the table. Arrows, X, and P do nothing to the table under it. Escape goes back to the table, and P closes it.
-14. P again. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, and the table keeps its size.
-15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, and the table keeps its size. The right edge fades where there are more.
-16. Roll the wheel over the names: the columns move sideways under them, the row labels stay, and an edge with more past it fades. Roll it over the cells: the rows move, the names stay. (Injected, send a `move` there before the `scroll`.) Click a cell now: that cell changes and no other.
+14. P again. Simple: Everyone's Mine off, then Cid's on, so Everyone shows `~` there. With the table open, `/api/dev/kill?colonist=<Cid's id>`: his column goes, the table keeps its size, and Everyone's Mine is a cross.
+15. With the table open, add colonists until there are 24: a column each at the right, as Everyone's cells show, Mine a cross in each, and the table keeps its size. The right edge fades where there are more.
+16. Roll the wheel over the cells, the names, and the row labels: the rows move, the names stay. With Shift held, over each of the three: the columns move sideways with their names, the row labels stay, and an edge with more past it fades. (Injected, send a `move` there before the `scroll`, and `keydown,shift` and `keyup,shift` round it.) Click a cell now: that cell changes and no other.
 17. Close it, leave 12 colonists, and set Interface size to 120% (Menu, Settings): open it, and every column shows and the rows scroll. Again at 1920 by 1080, then set it back to 100%.

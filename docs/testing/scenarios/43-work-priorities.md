@@ -3,7 +3,7 @@
 **Status:** ready  
 **Last verified:** 2026-12-23 (RelWithDebInfo): every step, by dev verbs and `/api/state`
 
-The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will.
+The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. The dev verb `work-priority` sets it here; the table a player sets it in is [scenario 44](./44-work-priorities-table.md).
 
 ---
 
