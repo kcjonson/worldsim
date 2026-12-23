@@ -1786,6 +1786,11 @@ A mod adds a row with a top-level `<row>` naming its `parent`, which shows after
 row decides whether its work is offered and adds to its score
 ([Within-tier score](./colonist-task-arbitration.md#4-within-tier-score)).
 
+How much of a row's work is open can't be read from the options, as a forbidden row has none. `countOpenWork`
+(libs/sim/ecs/WorkRowStats.h) counts it from the goals and gives each piece its row through `goalWorkRow`, and
+`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Both name rows
+by index, so both are forgotten when the library is replaced, as the player's settings are.
+
 ### Engine services
 
 The work the old option builders did by hand is a set of services any step or query asks for by

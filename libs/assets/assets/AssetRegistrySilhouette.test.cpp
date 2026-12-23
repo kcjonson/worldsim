@@ -409,8 +409,9 @@ TEST_F(AssetRegistryPrewarm, AnAddingWriterStopsTheBuilderFirst) {
 	library.folder.write("Extra/Extra.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
   <defName>Flora_TestExtra</defName>
   <assetType>procedural</assetType>
-  <generator><scriptPath>../Picked/gen.lua</scriptPath></generator>
+  <generator><scriptPath>gen.lua</scriptPath></generator>
 </AssetDef></AssetDefinitions>)");
+	std::filesystem::copy_file(library.folder.root / "Picked/gen.lua", library.folder.root / "Extra/gen.lua");
 	library.load();
 	Access::hold(registry, gate.hold());
 	registry.prewarmSilhouettes();

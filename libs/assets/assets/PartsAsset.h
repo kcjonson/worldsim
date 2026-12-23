@@ -31,6 +31,8 @@ namespace pugi {
 
 namespace assets {
 
+	struct ViewConfig;
+
 	// ─── As written: the XML, which the parts script may add to ───────────────────────────────────────────
 
 	struct AuthoredFootprint {
@@ -248,10 +250,7 @@ namespace assets {
 
 	/// The tunables loading reads (rotatable-placed-items.md, section 18).
 	struct PartsLoadConfig {
-		/// `drawings aspectTolerance`, `curveToleranceMeters`, and `overflowMeters` in the view config (ViewConfig.h).
-		float aspectToleranceRelative = 0.0F;
-		float curveToleranceMeters = 0.0F;
-		float overflowMeters = 0.0F;
+		const ViewConfig& view;
 		/// The default use area's distance: `pathingClearanceMeters` in assets/config/construction/constraints.xml,
 		/// which ConstructionRegistry reads after the definitions load, so its value is held here.
 		float defaultUseDistanceMeters = 0.7F;
@@ -266,16 +265,8 @@ namespace assets {
 	inline constexpr float kLargestPartsLengthMeters = 100.0F;
 	/// The least a drawing's viewBox unit may map to; the most is kLargestPartsLengthMeters.
 	inline constexpr float kSmallestDrawingUnitMeters = 1.0e-6F;
-	/// The most points a drawing's curves may flatten into: a bound on the flattening work one drawing file can cause.
-	inline constexpr size_t kMostDrawingPoints = 65535;
-	/// The most vertices one shape of a drawing may tessellate into: a view tessellates each shape into a 16-bit mesh of
-	/// its own, and salal drops a shape past it whole.
-	inline constexpr size_t kMostShapeVertices = 65535;
 	/// The shortest a part with height may be: the collider's unit.
 	inline constexpr float kShortestPartMeters = 0.001F;
-	/// The largest gradient coordinate a mapped drawing may reach anywhere within its limit: a gradient repeating more
-	/// than this often across a drawing is no picture, and salal casts the coordinate to an int.
-	inline constexpr float kLargestGradientCoordinate = 1.0e6F;
 
 	/// The def elements a parts def may not have (rule 1).
 	inline constexpr std::array<const char*, 6> kElementsPartsRefuses = {"svgPath", "worldHeight", "variantCount", "placement", "collision", "generator"};

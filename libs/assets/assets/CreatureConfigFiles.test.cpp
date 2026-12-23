@@ -55,6 +55,18 @@ namespace {
 
 } // namespace
 
+#ifdef _WIN32
+TEST_F(CreatureConfigFilesTest, ANameTheSystemsEncodingCantHoldIsAnErrorNamingItsFolder) {
+	const std::wstring half = L"\xD83C"; // of a surrogate pair, which no code page holds
+	std::ofstream(folder / (half + L".xml")) << "<Traits/>";
+	EXPECT_EQ(onlyError(), "[creatures] creatures/Cow: a file or folder in it has a name the system's encoding can't hold, so the game can't open it; rename it");
+	const CreatureConfigFiles unnamed = creatureConfigFiles(root / "creatures" / half);
+	ASSERT_EQ(unnamed.errors.size(), 1U);
+	EXPECT_TRUE(unnamed.errors.front().ends_with("/creatures: a creature's folder here has a name the system's encoding can't hold, so the game can't open it; rename it"))
+		<< unnamed.errors.front();
+}
+#endif
+
 TEST_F(CreatureConfigFilesTest, EachFileGoesToItsRootsListInFileNameOrder) {
 	write("a-more-traits.xml", "<!-- a comment first --><Traits/>");
 	write("notes.txt", "not xml");

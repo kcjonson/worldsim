@@ -16,7 +16,7 @@ Colonists also have their own likes and dislikes for kinds of work, from their b
 
 ## The table
 
-One screen, opened with **W** or the dossier's Priorities button. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
+One screen, opened with **P** (W pans the camera), the bottom bar's Work button, Priorities in a selected colonist's panel, or Work Priorities in the dossier. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
 
 ```
  [search............]  [filter v]            Simple | Detailed
@@ -137,25 +137,37 @@ The hover is the detail behind one colonist and one row:
 
 Every row, category or leaf, shows the colony's side of that work, demand beside supply:
 
-- **open**: how many tasks of it the colony knows about right now. A count of tasks, not hours: what a task will take depends on who does it, with what, in what mood, so a projected-hours figure would be a guess dressed up as a number. Only work the colonists know of counts (see [Discovery gating](#interaction-with-the-sim)).
-- **done/day**: colonist-hours spent on it over the last game day. History is measured, so hours are honest here.
-- a small **sparkline** of the open count over the last several game days, so a backlog growing week on week shows before it bites.
-- **allowed**: how many colonists aren't forbidden from it.
+- **open**: how many tasks of it the colony knows about right now. A count of tasks, not hours: what a task will take depends on who does it, with what, in what mood, so a projected-hours figure would be a guess dressed up as a number. Only work the colonists know of counts (see [Discovery gating](#interaction-with-the-sim)). A marked thing, a craft job at a station, a structure to raise or take down, and a thing to place are one each; so is each kind of goods a station, a site, or a storage container is to be brought, and each it's short of that would have to be cut. Goods lying loose or in storage count toward one place that wants them, not every one that would take them, and never toward one nobody can stand at. That place is the one that would get them first: a craft or a site, then a storage container short of its [minimum](../../features/storage-system.md#container-configuration), then the rest by level. Goods somebody is carrying in are part of the work he got them by: a feller bringing in what he cut is still on that one cut, not on a haul as well. A row counts whoever is forbidden it.
+- **done/day**: colonist-hours spent on it over the last game day, the walk there and back included. History is measured, so hours are honest here.
+- a small **sparkline** of the open count over the last five game days, so a backlog growing week on week shows before it bites.
+- **allowed**: how many colonists aren't forbidden from it. A category counts those allowed anything under it. Its own cell counts only where some of its work has no row of its own, such as a craft whose skill has none.
 - **idle**: how many of those are idle right now.
 - a **status** when open work isn't moving, naming the reason.
 
 The table's header shows the colony's idle count.
 
-**Idle** has one meaning everywhere it's shown: a colonist with no task, no need to meet, and nothing committed, who found no work they're allowed to do. Walking to work, waiting at a station for inputs, and sleeping are not idle. Idle numbers that don't match what the player sees on screen teach them to distrust every number in the table, so the count is taken from the same state the colonist's own card shows.
+**Idle** means out of work: a colonist who found no work they're allowed to do, and stands idle or wanders for want of it. A colonist with nothing to do nearly always wanders, so **a colonist whose card reads "Wandering" because there was no work for them counts as idle**. These don't:
+
+- one the player has drafted, though their card reads "Idle" while they stand with no order; they're waiting on the player, not on work
+- one meeting a need, or doing anything else for one, such as picking the food for their own next meal
+- one with a need they can't meet, who has a worse problem than no work
+- one walking to work, waiting at a station for inputs, or asleep
+
+So the count is not how many cards read "Idle". The hover on it should name the colonists counted, so the player can check it against what they see.
 
 ### Why a row isn't moving
 
-Work silently not getting done is the commonest complaint about priorities in every game in this space, and the table has to answer it. A row with open tasks that nobody has worked for a while gets a status naming why, from the reasons the sim already records when a colonist passes on an option:
+Work silently not getting done is the commonest complaint about priorities in every game in this space, and the table has to answer it. A row with open tasks that nobody has worked for two game hours gets a status naming why, the first of these that applies, from what the colonists allowed it know and what the sim records when one passes on an option:
 
 - **nobody allowed**: every colonist has it forbidden. Shown loudly: a row with open work and no one allowed is a mistake the player wants to see at once.
-- **nobody can reach it**: no allowed colonist has a route.
-- **missing tool or input**: what the work needs isn't to hand, naming it.
+- **missing tool or input**: the colony hasn't got what the work needs, naming it. A tool one of the forbidden colonists holds is still missing. An input in storage or on its way isn't missing, even when it's the last of a container's minimum or nobody may haul it: the work is not ready yet, and it's the hauling row that says nobody is allowed.
+- **not ready yet**: it waits on other work or on time: ground to clear first, inputs to be carried in, the door in a wall that is to come down, fruit to ripen.
+- **no room**: a colonist with nothing else to do could get to it, and can't take on any of what it gives: their hands or pack are full, or the place it's for is.
+- **nobody allowed has seen it**: only colonists who may not do it know where it is. What a storage container holds everybody knows.
+- **nobody can reach it**: no allowed colonist who has seen it has a route, or there is nowhere to stand to work at it.
 - **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead.
+
+A row with several tasks says everyone's busy as soon as one of them could be done, and nobody allowed only when that is so of every one: with felling forbidden and the mining out of reach, Gathering says nobody can reach it.
 
 The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
 
@@ -217,4 +229,4 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 - [Colonist task arbitration](../../../technical/colonist-task-arbitration.md): the rungs priorities sit inside
 - [Queries and chains](../../../technical/queries-and-chains.md): work entries, root goals
 - [Skills](./skills.md): the skill a cell shows
-- [In-game screens](../../ui/screens/in-game.md): the dossier's Priorities button
+- [In-game screens](../../ui/screens/in-game.md): the dossier's Work Priorities button

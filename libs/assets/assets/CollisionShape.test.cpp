@@ -554,23 +554,58 @@ TEST(CollisionShapeTest, SvgMetadataWinsOverXml) {
 	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.y, 0.5F);
 }
 
-// A degenerate SVG aabb (zero extent) yields no collider.
-TEST(CollisionShapeTest, SvgMetadataDegenerateIsNone) {
+// Metadata that is no shape leaves the def the collider its XML gives, so it is a warning there.
+TEST(CollisionShapeTest, SvgMetadataThatIsNoShapeLeavesTheXmlsCollider) {
 	auto&	   reg = AssetRegistry::Get();
 	TempAssets t;
-
-	// min == max on Y -> zero height -> rejected.
-	const std::string meta = "<metadata><collision><shape type=\"aabb\" min=\"20,50\" max=\"80,50\"/></collision></metadata>";
-	t.writeFile("DegAabb", "shape.svg", svgRect(0, 0, 100, 100, meta));
-	t.writeXml("DegAabb", wrapSimpleDef("shape.svg", 1.0F));
-
+	t.writeFile("Empty", "shape.svg", svgRect(0, 0, 100, 100, "<metadata><collision/></metadata>"));
+	t.writeXml("Empty", wrapSimpleDef("shape.svg", 1.0F, "<collision><rect minX=\"-0.05\" minY=\"-0.05\" maxX=\"0.05\" maxY=\"0.05\"/></collision>"));
 	reg.clearDefinitions();
 	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
+	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.x, 0.05F);
+	EXPECT_EQ(reg.getValidationReport().errorCount(), 0);
+	EXPECT_TRUE(std::ranges::any_of(reg.getValidationReport().issues, [](const assets::ValidationIssue& issue) {
+		return issue.severity == assets::Severity::Warning && issue.message == "shape.svg has a <collision> with no <shape>; the def's own <collision> is used";
+	}));
+}
 
-	EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
-	EXPECT_FALSE(def->collisionFor(0).blocks());
+// An SVG aabb of zero height, or a shape that reaches past what a drawing may, yields no collider.
+TEST(CollisionShapeTest, SvgMetadataThatIsNoShapeIsAnErrorOfTheLoad) {
+	struct Row {
+		std::string collision;
+		std::string problem;
+	};
+	auto& reg = AssetRegistry::Get();
+	for (const Row& row : std::vector<Row>{
+			 {"", "with no <shape>"},
+			 {"<shape type=\"aabb\" min=\"20\" max=\"80,50\"/>", "aabb whose min or max isn't"},
+			 {"<shape type=\"aabb\" min=\"20,50\" max=\"80,50\"/>", "aabb with no area"},
+			 {"<shape type=\"aabb\" min=\"-1e38,20\" max=\"1e38,80\"/>", "aabb reaching past 100 m"},
+			 {"<shape type=\"polygon\" vertices=\"0,0 1e30,0 1e30,1e30\"/>", "polygon reaching past 100 m"},
+			 {"<shape type=\"polygon\" vertices=\"0,0 100;0 100,100\"/>", "polygon with the vertex '100;0'"},
+			 {"<shape type=\"polygon\" vertices=\"0,0 100,0\"/>", "polygon of fewer than 3 points"},
+			 {"<shape type=\"circle\"/>", "<shape> of the type 'circle'"},
+		 }) {
+		SCOPED_TRACE(row.collision);
+		TempAssets t;
+		t.writeFile("DegAabb", "shape.svg", svgRect(0, 0, 100, 100, "<metadata><collision>" + row.collision + "</collision></metadata>"));
+		t.writeXml("DegAabb", wrapSimpleDef("shape.svg", 1.0F));
+
+		reg.clearDefinitions();
+		reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+		const AssetDefinition* def = reg.getDefinition("TestAsset");
+		ASSERT_NE(def, nullptr);
+
+		EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
+		EXPECT_FALSE(def->collisionFor(0).blocks());
+		const std::vector<assets::ValidationIssue>& issues = reg.getValidationReport().issues;
+		EXPECT_EQ(std::ranges::count_if(issues, [&row](const assets::ValidationIssue& issue) {
+			return issue.severity == assets::Severity::Error && issue.defName == "TestAsset" && issue.field == "collision" &&
+				   issue.message.starts_with("shape.svg has a <collision> " + row.problem);
+		}), 1);
+	}
 }
 
 // SVG polygon metadata -> Polygon collider with each vertex in local meters.

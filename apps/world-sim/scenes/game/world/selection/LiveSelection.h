@@ -27,4 +27,11 @@ namespace world_sim {
 	/// wall another wall split and an extension that merged into its foundation are gone: their ids are.
 	[[nodiscard]] Selection liveSelection(const Selection& selection, const SelectableWorld& world);
 
+	/// What a piece of furniture or a station is now: one entity, in its crate or out of it, until it is gone.
+	enum class ItemState { Gone, Crated, Furniture, Station };
+
+	/// The rule liveSelection goes by for one, and so does a dialog open on it: it closes when this stops being what it
+	/// was opened on.
+	[[nodiscard]] ItemState itemState(const ecs::World& entities, ecs::EntityID item);
+
 } // namespace world_sim
