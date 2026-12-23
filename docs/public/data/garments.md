@@ -21,7 +21,7 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
-| kind | string | - | - | lower case | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
+| kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
 | places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
 | layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
 
@@ -294,7 +294,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
 | `<garment> needs a '%s'` | No `fits`, `kind`, or `places`, or no `layer` on a garment that needs one. |
-| `<garment>: 'kind' is lower case (%s)` | A capital letter in the kind. |
+| `<garment>: 'kind' is lower-case words, one space between two ('%s')` | A capital letter, or a space too many, in the kind. Only the letters a to z and hyphens make a word. |
 | `<garment>: 'places' has '%s', which is none of head, face, neck, body, hands, legs, feet, back, belt` | A place that does not exist. |
 | `<garment>: 'places' has '%s' twice` | A place named twice. |
 | `<garment>: 'layer' is one of Underwear, Clothes, Over, Armour (%s)` | Another layer. |

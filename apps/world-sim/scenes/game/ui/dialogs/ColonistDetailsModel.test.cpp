@@ -23,7 +23,10 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -113,8 +116,8 @@ namespace world_sim::test {
 		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"LongCoat", "Shirt"})) << "outermost first";
 	}
 
-	// A worn pack is on his back and nowhere else, and goes when his clothes do.
-	TEST_F(ColonistDetailsGearTest, AWornPackIsInTheBackSlotAndNotInTheList) {
+	// What covers the back is in its slot and nowhere else, a pack or not, and goes when his clothes do.
+	TEST_F(ColonistDetailsGearTest, WhatIsWornOnTheBackIsInItsSlotAndNotInTheList) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clear();
 		registry.loadDefinitionsFromFolder(
@@ -137,6 +140,20 @@ namespace world_sim::test {
 		world.getComponent<ecs::Worn>(colonist)->garments.erase(world.getComponent<ecs::Worn>(colonist)->garments.begin());
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_FALSE(model.gear().back.has_value());
+
+		const test_support::TempFolder folder("gear-cape");
+		std::filesystem::create_directories(folder.path() / "Cape");
+		std::ofstream(folder.path() / "Cape" / "Cape.xml") <<
+			R"(<AssetDefinitions><AssetDef><defName>Cape</defName><label>Cape</label><assetType>garment</assetType>
+			<garment fits="Human" kind="cape" places="neck back" layer="Over"><color name="main" value="#112233"/>
+			<piece bone="torso" from="0" to="1" standOff="0.01"/></garment></AssetDef></AssetDefinitions>)";
+		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
+		ASSERT_NE(registry.getDefinition("Cape"), nullptr);
+		ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
+		world.getComponent<ecs::Worn>(colonist)->garments = {{.defName = "Shirt", .colors = {}}, {.defName = "Cape", .colors = {}}};
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_EQ(model.gear().back, registry.labelOf("Cape"));
+		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{registry.labelOf("Shirt")}));
 	}
 
 	// The same garments in another colour read the same in the list, so only the person tells the figure to be drawn again.

@@ -37,13 +37,14 @@ namespace assets {
 		constexpr float kPatchSeenShare = 0.6F;
 		constexpr int	kRingSteps = 24;
 
-		// Where garments on one layer meet, the later lies outside. After them the belt and the back, over every layer.
+		// Where garments on one layer meet, the one whose place is later here lies outside.
 		constexpr std::array<GarmentPlace, kGarmentPlaceNames.size()> kInnermostFirst = {
 			GarmentPlace::Body, GarmentPlace::Legs, GarmentPlace::Feet, GarmentPlace::Hands, GarmentPlace::Neck,
 			GarmentPlace::Face, GarmentPlace::Head, GarmentPlace::Belt, GarmentPlace::Back,
 		};
 
-		/// A garment's layer and the first of its places. Two on one layer that share no place never tie.
+		/// A garment's layer, one with none being outside every layer, and the first of its places in kInnermostFirst. Two
+		/// on one layer that share no place never tie.
 		std::pair<size_t, size_t> depthOf(const GarmentDef& garment) {
 			const size_t layer = garment.layer.has_value() ? static_cast<size_t>(*garment.layer) : kGarmentLayerNames.size();
 			const auto	 place = std::ranges::find_first_of(kInnermostFirst, garment.places);

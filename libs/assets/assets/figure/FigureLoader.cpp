@@ -1311,11 +1311,24 @@ namespace assets {
 			return list;
 		}
 
+		/// Whether `written` is one or more words of lower-case letters and hyphens, with one space between two.
+		bool isLowerCaseWords(std::string_view written) {
+			char before = ' ';
+			for (const char character : written) {
+				const bool letter = (character >= 'a' && character <= 'z') || character == '-';
+				if (!letter && (character != ' ' || before == ' ')) {
+					return false;
+				}
+				before = character;
+			}
+			return before != ' ';
+		}
+
 		/// What a garment is, where it is worn, and on which layer (FigureDef.h).
 		void readWhereWorn(pugi::xml_node node, GarmentDef& garment, Problems& problems) {
 			garment.kind = text(node, "kind", problems);
-			if (std::ranges::any_of(garment.kind, [](char character) { return character >= 'A' && character <= 'Z'; })) {
-				problems.add("<garment>: 'kind' is lower case (" + garment.kind + ")");
+			if (!garment.kind.empty() && !isLowerCaseWords(garment.kind)) {
+				problems.add("<garment>: 'kind' is lower-case words, one space between two ('" + garment.kind + "')");
 			}
 			const std::vector<std::string> places = splitNames(node.attribute("places").as_string());
 			if (places.empty()) {
@@ -1845,19 +1858,22 @@ namespace assets {
 			}
 		}
 		std::ranges::sort(ordered, {}, &AssetDefinition::defName);
+		// The registry loads a def from the file of its folder's name.
+		const auto fileOf = [](const AssetDefinition& def) { return (def.baseFolder / (def.baseFolder.filename().string() + ".xml")).string(); };
 
 		for (const AssetDefinition* def : ordered) {
 			if (def->garment == nullptr) {
 				continue;
 			}
+			const std::string file = fileOf(*def);
 			const auto wearer = definitions.find(def->garment->fits);
 			if (wearer == definitions.end() || wearer->second.figure == nullptr) {
-				report.add(Severity::Error, def->defName, "garment", "it fits '" + def->garment->fits + "', which is no figure def");
+				report.add(Severity::Error, def->defName, "garment", "it fits '" + def->garment->fits + "', which is no figure def", file);
 				continue;
 			}
 			const FigureDef&   figure = *wearer->second.figure;
 			const SkeletonDef& skeleton = figure.skeleton;
-			const auto		   problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "garment", message); };
+			const auto		   problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "garment", message, file); };
 			const auto		   bone = [&](const char* element, const std::string& name) {
 				if (!skeleton.boneIndex(name).has_value()) {
 					problem(std::string("<") + element + " bone=\"" + name + "\">: " + def->garment->fits + "'s skeleton has no such bone");
@@ -1892,8 +1908,7 @@ namespace assets {
 			if (def->figure == nullptr) {
 				continue;
 			}
-			// The registry loads a def from the file of its folder's name.
-			const std::string file = (def->baseFolder / (def->baseFolder.filename().string() + ".xml")).string();
+			const std::string file = fileOf(*def);
 			for (const OutfitDef& outfit : def->figure->outfits) {
 				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
 				const auto		  problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "outfit", where + message, file); };

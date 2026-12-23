@@ -151,6 +151,19 @@ TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhereTheyShareAPlaceOnOneLayer) {
 	EXPECT_EQ(clashingPlace(garmentOn({GarmentPlace::Belt}, std::nullopt), *human->garments.at("Backpack")), std::nullopt);
 }
 
+TEST_F(FigureGarmentsTest, AnInnerLayerIsInsideThenTheFirstOfAGarmentsPlacesDecides) {
+	const GarmentDef& shirt = *human->garments.at("Shirt");
+	const GarmentDef& trousers = *human->garments.at("Trousers");
+	const GarmentDef& underclothes = *human->garments.at("Underclothes");
+	EXPECT_TRUE(wornInside(underclothes, shirt)) << "though they cover the legs and the shirt doesn't";
+	EXPECT_FALSE(wornInside(shirt, underclothes));
+
+	// The first from the body outward, however they are written.
+	const GarmentDef bodyAndFeet = garmentOn({GarmentPlace::Feet, GarmentPlace::Body}, GarmentLayer::Clothes);
+	EXPECT_TRUE(wornInside(bodyAndFeet, trousers));
+	EXPECT_FALSE(wornInside(trousers, bodyAndFeet));
+}
+
 TEST_F(FigureGarmentsTest, PuttingAGarmentOnTakesOffWhatItClashesWith) {
 	const auto put = [](std::vector<FigureWorn>& worn, const char* name) {
 		return namesOf(putOn(worn, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}})));
