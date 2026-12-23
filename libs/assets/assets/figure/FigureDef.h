@@ -621,6 +621,7 @@ namespace assets {
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;
+		bool					   under = false; ///< what a garment shown by itself goes over; one outfit's at most
 	};
 
 	/// One of the outfits a figure may start in, and how often against the others.
