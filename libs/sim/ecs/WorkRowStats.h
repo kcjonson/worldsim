@@ -146,6 +146,7 @@ namespace ecs {
 		/// The tool a cut takes: he has it, or could get one (ObtainableTools), or neither.
 		enum class HasTool : uint8_t { No, ToGet, Yes };
 		struct Colonist {
+			EntityID			   entity = kInvalidEntity;
 			const Memory*		   memory = nullptr;
 			const Inventory*	   inventory = nullptr;
 			const SourceReachMemo* reach = nullptr;

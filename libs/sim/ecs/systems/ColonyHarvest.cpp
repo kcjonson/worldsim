@@ -29,15 +29,14 @@ namespace ecs {
 		// One member's answers, worked out once a tool type.
 		std::vector<std::pair<const std::string*, bool>> answers;
 		for (auto [colonist, memory, member] : colonyMemories(world)) {
-			const Inventory* inventory = world.getComponent<Inventory>(colonist);
 			answers.clear();
-			const auto couldHave = [&](const std::string& toolType) {
+			const auto couldHave = [&, colonist = colonist, &memory = memory](const std::string& toolType) {
 				for (const auto& [type, answer] : answers) {
 					if (*type == toolType) {
 						return answer;
 					}
 				}
-				return answers.emplace_back(&toolType, tools.couldHave(toolType, memory, inventory)).second;
+				return answers.emplace_back(&toolType, tools.couldHave(toolType, colonist, memory)).second;
 			};
 			// Memory keeps the definitions per capability, so no remembered entity is visited.
 			for (const uint32_t harvestable : memory.definitionsWith(assets::CapabilityType::Harvestable)) {

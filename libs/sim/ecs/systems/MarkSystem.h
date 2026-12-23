@@ -33,7 +33,6 @@ namespace assets {
 
 namespace ecs {
 
-	struct Inventory;
 	struct Memory;
 	struct SourceReachMemo;
 
@@ -88,7 +87,6 @@ namespace ecs {
 		struct Member {
 			EntityID			   entity = kInvalidEntity;
 			const Memory*		   memory = nullptr;
-			const Inventory*	   inventory = nullptr;
 			const SourceReachMemo* reach = nullptr;
 		};
 

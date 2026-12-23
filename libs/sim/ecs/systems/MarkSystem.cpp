@@ -193,8 +193,7 @@ namespace ecs {
 		colony.clear();
 		for (auto [entity, membership] : world->view<ColonyMember>()) {
 			auto* memory = world->getComponent<Memory>(entity);
-			auto* inventory = world->getComponent<Inventory>(entity);
-			if (memory == nullptr || inventory == nullptr) {
+			if (memory == nullptr || !world->hasComponent<Inventory>(entity)) {
 				continue;
 			}
 			auto* reach = world->getComponent<SourceReachMemo>(entity);
@@ -202,7 +201,7 @@ namespace ecs {
 			if (reach != nullptr) {
 				reach->keepVerdictChanges();
 			}
-			colony.push_back({.entity = entity, .memory = memory, .inventory = inventory, .reach = reach});
+			colony.push_back({.entity = entity, .memory = memory, .reach = reach});
 		}
 		std::ranges::sort(colony, {}, &Member::entity);
 	}
@@ -211,7 +210,7 @@ namespace ecs {
 		std::vector<bool> could;
 		could.reserve(colony.size());
 		for (const Member& member : colony) {
-			could.push_back(tools.couldHave(toolType, *member.memory, member.inventory));
+			could.push_back(tools.couldHave(toolType, member.entity, *member.memory));
 		}
 		return could;
 	}
@@ -343,8 +342,9 @@ namespace ecs {
 			ripening.erase(ripening.begin());
 		}
 
-		// A tool a colonist could have now and could not before, or the other way round, reads every mark whose cut names
-		// it. With no tool asked yet and no wait to read, nothing is looked in.
+		// A tool a colonist could have now and could not before is read on the marks whose cut names it and which wait for one,
+		// or for somebody with a way there; one he could have no longer, on those which don't wait for one. With no tool asked
+		// yet and no wait to read, nothing is looked in.
 		if (couldHaveTool.empty() && !readAll && toRead.empty()) {
 			return;
 		}
@@ -353,17 +353,36 @@ namespace ecs {
 		if (readAll) {
 			couldHaveTool.clear();
 		}
-		std::vector<std::string> toolsChanged;
+		struct ToolChange {
+			const std::string* tool;
+			bool			   gained = false;
+			bool			   lost = false;
+		};
+		std::vector<ToolChange> toolChanges;
 		for (auto& [tool, could] : couldHaveTool) {
-			if (std::vector<bool> now = whoCouldHave(tools, tool); now != could) {
-				could = std::move(now);
-				toolsChanged.push_back(tool);
+			std::vector<bool> now = whoCouldHave(tools, tool);
+			if (now == could) {
+				continue;
 			}
+			ToolChange& change = toolChanges.emplace_back(&tool);
+			for (std::size_t index = 0; index < now.size(); ++index) {
+				change.gained = change.gained || (now[index] && !could[index]);
+				change.lost = change.lost || (!now[index] && could[index]);
+			}
+			could = std::move(now);
 		}
-		if (!toolsChanged.empty()) {
+		if (!toolChanges.empty()) {
 			for (const auto& [target, mark] : marks.all()) {
+				if (mark.wait == MarkWait::Unseen) {
+					continue;
+				}
 				const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
-				if (!tool.empty() && std::ranges::find(toolsChanged, tool) != toolsChanged.end()) {
+				const auto		   change = std::ranges::find_if(toolChanges, [&](const ToolChange& each) { return *each.tool == tool; });
+				if (change == toolChanges.end()) {
+					continue;
+				}
+				const bool waitsForOne = mark.wait == MarkWait::NeedsTool;
+				if ((change->gained && (waitsForOne || mark.wait == MarkWait::Unreachable)) || (change->lost && !waitsForOne)) {
 					toRead.push_back(target);
 				}
 			}

@@ -17,33 +17,43 @@
 
 namespace ecs {
 
-	bool ObtainableTools::couldHave(const std::string& toolType, const Memory& memory, const Inventory* inventory) {
+	bool ObtainableTools::couldHave(const std::string& toolType, EntityID colonist, const Memory& memory) {
 		if (toolType.empty()) {
 			return true;
 		}
-		if (inventory == nullptr) {
+		if (!world.hasComponent<Inventory>(colonist)) {
 			return false;
 		}
-		if (inventoryHoldsToolType(*inventory, registry, toolType)) {
+		if (const Kind* kind = kindOf(toolType); kind != nullptr && (kind->anybodys || std::ranges::find(kind->holders, colonist) != kind->holders.end())) {
 			return true;
 		}
-		const bool seenLoose = std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
+		return std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
 			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item);
 		});
-		return seenLoose || std::ranges::find(anybodys(), toolType) != anybodys().end();
 	}
 
-	const std::vector<std::string>& ObtainableTools::anybodys() {
-		if (anybodysRead) {
-			return anybodysTypes;
+	const ObtainableTools::Kind* ObtainableTools::kindOf(const std::string& toolType) {
+		if (!gathered) {
+			gathered = true;
+			gather();
 		}
-		anybodysRead = true;
-		const auto note = [&](uint32_t item) {
+		const auto found = std::ranges::find_if(kinds, [&](const Kind& kind) { return *kind.toolType == toolType; });
+		return found != kinds.end() ? &*found : nullptr;
+	}
+
+	void ObtainableTools::gather() {
+		// Null for an item that is no tool.
+		const auto note = [&](uint32_t item) -> Kind* {
 			const std::string& toolType = registry.getToolType(item);
-			if (!toolType.empty() && !itemIsTwoHand(registry, item) &&
-				std::ranges::find(anybodysTypes, toolType) == anybodysTypes.end()) {
-				anybodysTypes.push_back(toolType);
+			if (toolType.empty()) {
+				return nullptr;
 			}
+			auto kind = std::ranges::find_if(kinds, [&](const Kind& each) { return *each.toolType == toolType; });
+			if (kind == kinds.end()) {
+				kind = kinds.insert(kinds.end(), Kind{.toolType = &toolType});
+			}
+			kind->anybodys = kind->anybodys || !itemIsTwoHand(registry, item);
+			return &*kind;
 		};
 		// The decision's own list, which it keeps between changes, where there is one.
 		std::vector<queries::KnownStorageContainer>		listed;
@@ -58,16 +68,17 @@ namespace ecs {
 		}
 		for (const queries::KnownStorageContainer& stored : stores) {
 			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
-				note(stored.item);
+				(void)note(stored.item);
 			}
 		}
 		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {
-			forEachHeldItem(inventory, [&](const std::string& defName) {
-				note(registry.getDefNameId(defName));
+			forEachHeldItem(inventory, [&, holder = holder](const std::string& defName) {
+				if (Kind* kind = note(registry.getDefNameId(defName)); kind != nullptr && (kind->holders.empty() || kind->holders.back() != holder)) {
+					kind->holders.push_back(holder);
+				}
 				return true;
 			});
 		}
-		return anybodysTypes;
 	}
 
 } // namespace ecs

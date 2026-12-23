@@ -534,12 +534,11 @@ namespace ecs {
 				if (asked) {
 					bool cuttable = false;
 					for (auto [colonist, memory, member] : colonyMemories(world)) {
-						const auto* inventory = world.getComponent<Inventory>(colonist);
 						for (const uint32_t source : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 							if (definitions.harvestYieldId(source) != item) {
 								continue;
 							}
-							const bool his = tools.couldHave(toolToCut(definitions.getDefinitionById(source)), memory, inventory);
+							const bool his = tools.couldHave(toolToCut(definitions.getDefinitionById(source)), colonist, memory);
 							if (found->second == 0 || (his && !cuttable) || (his == cuttable && source < found->second)) {
 								found->second = source;
 							}
@@ -725,6 +724,7 @@ namespace ecs {
 				const auto [known, first] = colonists.try_emplace(colonist);
 				Colonist& who = known->second;
 				if (first) {
+					who.entity = colonist;
 					who.memory = world.getComponent<Memory>(colonist);
 					who.inventory = world.getComponent<Inventory>(colonist);
 					who.reach = world.getComponent<SourceReachMemo>(colonist);
@@ -814,7 +814,7 @@ namespace ecs {
 			const auto* cut = definitions.getDefinitionById(definition);
 			if (toolToCut(cut).empty() || (who.inventory != nullptr && holdsToolToCut(*who.inventory, definitions, cut))) {
 				found->second = HasTool::Yes;
-			} else if (who.memory != nullptr && tools.couldHave(toolToCut(cut), *who.memory, who.inventory)) {
+			} else if (who.memory != nullptr && tools.couldHave(toolToCut(cut), who.entity, *who.memory)) {
 				found->second = HasTool::ToGet;
 			}
 		}

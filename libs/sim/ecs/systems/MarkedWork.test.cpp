@@ -1203,6 +1203,52 @@ namespace ecs::test {
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
 	}
 
+	// A tool somebody could have now, or could have no longer, reads only the marks that can change: a second colonist seeing
+	// the axe reads none of those the first could already cut, but the one only he has a way to.
+	TEST_F(MarkedWorkTest, AToolGainedOrLostReadsOnlyTheMarksItCanChange) {
+		std::vector<glm::vec2> trees;
+		for (int tree = 0; tree < 10; ++tree) {
+			trees.push_back({5.0F + (3.0F * static_cast<float>(tree)), 0.0F});
+		}
+		plantTrees(trees, kAxeTree);
+		const EntityID first = createColonist({0.0F, 0.0F}, trees, kAxeTree);
+		const EntityID second = createColonist({0.0F, 2.0F}, trees, kAxeTree);
+		for (const glm::vec2 tree : trees) {
+			markTree(tree, "chop", kAxeTree);
+		}
+		marks->update(0.016F);
+		ASSERT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::NeedsTool);
+		const auto readsIn = [&] {
+			const uint64_t before = marks->reads().waits;
+			marks->update(0.016F);
+			return marks->reads().waits - before;
+		};
+		const glm::vec2 axe{60.0F, 0.0F};
+		const auto		forget = [&](EntityID who) {
+			 world->getComponent<Memory>(who)->forgetWorldEntity(kLanding + axe, assets::AssetRegistry::Get().getDefNameId("TestAxe"));
+		};
+		looseAxe(axe, first);
+		EXPECT_EQ(readsIn(), 10U);
+		EXPECT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::None);
+		looseAxe(axe, second);
+		EXPECT_EQ(readsIn(), 0U);
+		forget(second);
+		EXPECT_EQ(readsIn(), 10U);
+
+		world->getComponent<SourceReachMemo>(first)->recordVerdict(placeKey(kLanding + trees.front(), assets::AssetRegistry::Get().getDefNameId(kAxeTree)), {}, 0);
+		EXPECT_EQ(readsIn(), 1U);
+		ASSERT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::Unreachable);
+		looseAxe(axe, second);
+		EXPECT_EQ(readsIn(), 1U);
+		EXPECT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::None);
+
+		forget(first);
+		forget(second);
+		EXPECT_EQ(readsIn(), 10U);
+		EXPECT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::NeedsTool);
+		EXPECT_EQ(readsIn(), 0U);
+	}
+
 	// A mark on a regrowing plant waits to ripen, and reads ripe the update its regrowth runs out, read nowhere between.
 	TEST_F(MarkedWorkTest, AMarkOnARegrowingPlantWaitsToRipen) {
 		const glm::vec2 bush{6.0F, 0.0F};
