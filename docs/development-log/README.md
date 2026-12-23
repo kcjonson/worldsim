@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - A garment by itself: on the ground and in the asset manager](./entries/2026-12-23-garment-alone.md)
 - [2026-12-23 - Work rows: open work, hours done, and why a row isn't moving](./entries/2026-12-23-work-row-stats.md)
 - [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
 - [2026-12-23 - A garment's material decides its colour](./entries/2026-12-23-garment-materials.md)
@@ -197,7 +198,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 158 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 159 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

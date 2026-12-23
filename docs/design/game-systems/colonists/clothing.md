@@ -382,7 +382,7 @@ If a proof fails, this section changes before the work goes on.
 A cape added 380 to a walking colonist, 1,957 against 1,577.
 
 - **Front view.** A shirt, an open coat, boots, and a helmet all read at once with nobody in them. The inside has to be much darker than the outside, or an open coat looks closed and a nose bar vanishes. Boots work from the front; stood up and seen from the game's camera they don't.
-- **Front view, still to fix.** Turning the arms out lifts the shoulders above the collar a little. The pieces were cut as finely as on a body, so a shirt on the ground was 1,223 triangles at the default zoom. It's flat and never bends, so it should be far cheaper.
+- **Front view, fixed since.** Turning the arms out lifted the shoulders above the collar a little, so the sleeves are let down to the collar's line. The pieces were cut as finely as on a body, so a shirt on the ground was 1,223 triangles at the default zoom. It's flat and never bends, and it is 102 now.
 - **Helmet and headband.** One drawing fits all three heads, with no jaw poking through and no gaps. The bun goes under the helmet and stays with the headband, and long hair comes out below both.
 - **Cape.** It hangs right standing, walking, sitting, and asleep, at eight headings.
 - **Not tried:** a cape in a real chair or with a pack on, and a poncho.
@@ -391,7 +391,7 @@ A cape added 380 to a walking colonist, 1,957 against 1,577.
 
 The [asset manager](../../features/asset-manager/README.md) is for browsing what's on disk, and maybe editing it one day. A garment there is its files: the XML definition, the drawing for each slot, and any Lua script, shown as themselves, with any problems found in them.
 
-Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground. Today both show it on a bare person, which this replaces.
+Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground.
 
 Dressing a figure in it is a later extension and no part of the base view. The Human's own page keeps its figure and outfit picker.
 

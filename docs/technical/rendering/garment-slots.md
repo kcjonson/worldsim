@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design. Every slot is drawn on figures; a garment by itself is not yet.
+Status: Design. Every slot is drawn on figures, and a garment is drawn by itself (section 8). The shipped garments still draw the measured way.
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing.md#making-and-modding-garments), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. A garment's `kind`, `places`, and `layer`, and the order they put worn garments in, come from WOR-1591 "Places and layers: what can be worn together"; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -297,22 +297,22 @@ A figure's mesh has at most 65,535 vertices, as today.
 ## 8. A garment by itself
 
 ```cpp
-struct GarmentPicture {
-    cedar::TessellatedMesh mesh; // metres, x right and y down, its middle at the origin
-    glm::vec2 low;
-    glm::vec2 high;
-};
-GarmentPicture buildGarmentPicture(const GarmentDef&, std::span<const cedar::Color> colors, const FigureDef&, float pixelsPerMeter);
+cedar::TessellatedMesh buildGarmentPicture(const GarmentDef&, std::span<const cedar::Color> colors, const FigureDef&, uint8_t level, const ViewConfig&);
 ```
 
-It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Front`, and draws no body.
+It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Front`, and draws no body. The mesh is in metres, x right and y down, with its middle at the origin.
 
-- The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each arm is then moved down by as much as its top rose.
-- Order: outlines; the inside of every back, in its colour times `shade` cubed (about 0.44); then the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
-- One flat tone, and the coarsest level's rows and columns with the asked density's curve and `data-lod`. A shirt at 24 stays under 300 triangles, against the proof's 1,223, and a test holds that. The 300 is **untried**.
+- The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each sleeve, its glove with it, is let down until its top is no higher than the trunk beside it. A pair of gloves with no sleeves is brought together, 5 cm apart.
+- Order: every outline; the inside of every back, in its colour times `shade` cubed (about 0.44); then the outsides, the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
+- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. A shirt is 102 triangles at 24, against the proof's 1,223, and the most any garment takes there is 342, the test open coat.
+- Cloth below the hips on `body` follows the line of the skirt under it, so the two meet without a step.
 - A garment that is only a pack is seen from behind, the side with something on it.
 
-The asset manager's page and thumbnail get it through `AssetRegistry::buildMeshes`, whose garment branch today dresses a bare figure. On the ground it is the same mesh turned about its middle, so it's built once for each garment, colours, and level. Keeping and drawing those belongs to WOR-1599 "Garments are real things: worn, carried, stored, and lying on the ground".
+The measured pieces of the garments shipped today come out the same way. What only they need is `MeasuredPicture.cpp`, which goes with them in the redraw.
+
+`AssetRegistry::garmentTemplate(defName, material)` keeps one template a garment and material, with the detail levels of the figure it fits, so two alike share a mesh and the instanced renderer picks the level by zoom. `templateId` of a garment is the one in its usual material. `buildMeshes` gives the same picture to the asset manager.
+
+On the ground, `worldview::looseItem` picks the template by what the garment is made of, and a turn of up to 40 degrees either way from its id, so it lies the same way whenever it is seen and a heap doesn't line up. `pileLayout` keys it at its far edge, so whatever stands on it is drawn over it, and what is drawn, clicked, outlined, and kept clear of by the next drop all come from there. The next drop keeps clear of the box that holds it at any turn.
 
 ## 9. Cloth from a script
 
@@ -431,9 +431,9 @@ The redraw owns `assets/world/garments/`, section 12's list, and scenario 39, wh
 
 ### The garment alone
 
-Owns `GarmentPicture.h/.cpp`, the garment branch of `AssetRegistry::buildMeshes`, the garment branch of `figureLook`, which goes with it, and a garment's page in `apps/asset-manager`. It comes after the redraw because it draws only slots, caps, and packs.
+Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It was built before the redraw, so it draws the measured garments too.
 
-Tests: `GarmentPicture.test` (no skin in it; the inside of the back shows in an open collar and is covered under a closed front; no arm above the collar; the ceiling). Scenario 06's step on the Long Coat, which says it is on a bare figure, is rewritten.
+Tests: `GarmentPicture.test` (the inside of the back shows in an open coat and an empty helmet and is covered under a closed front; no shoulder above the collar; the ceiling), `LooseItem.test` (every garment on the ground is drawn), and `SelectionSystem.test` (clicked and outlined where it lies). Scenarios 06 and 48 have the steps.
 
 ## 14. What the redraw loses
 
