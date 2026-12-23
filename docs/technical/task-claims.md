@@ -495,13 +495,14 @@ again (`ActionSystem::doStepDone`).
 The colonist already carries the goods. Accept records Inbound(destination, item, n) and
 In-flight(root, item, n), n sized as above; deposit ends the task. Metered deposits keep the rules
 from [Crafting & Material Provisioning](./crafting-provisioning-architecture.md): the colonist
-deposits exactly what is needed and keeps the rest, which holds no claim.
+deposits exactly what is needed, and the rest holds no claim: another taker gets it, or he sets it down
+([Cargo whose delivery ends](#cargo-whose-delivery-ends)).
 
 A two-hand armful kept this way, or left when its root is gone, fills the colonist's carry, so every
 haul and cut reads no room. A colonist about to idle, by wandering or by gathering food, while holding a
 two-hand armful that no root it knows wants (no carry-in of it is offered; one to a destination it believes it cannot reach is not) puts it down where it stands through the drop path, which
 merges it into a pile at the spot (`AIDecisionSystem::putDownUnwantedArmful`); the pile is an ordinary
-source with no claims, hauled once a root wants it. One-hand surplus stays in the pack. A carried
+source with no claims, hauled once a root wants it. A carried
 packaged item is never put down as a pile (Chain_PlaceItem, below).
 
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
@@ -926,8 +927,8 @@ kept by eating, drinking, or the toilet keeps counting, and the rule follows the
 record, whatever created it: a record kept through a meal stops counting if the colonist then sleeps,
 and counts again once it wakes. Awake, the carry-in adopts the record if the root still wants the
 goods; if the other colonist's delivery covered the need, the record is abandoned at the next update,
-asleep or awake, and the goods stay carried until a carry-in to storage takes them; a tool is set
-down, and food is the colonist's provisions from then on.
+asleep or awake, and its goods go to another taker or are set down at his next decision; a tool is set
+down at once, and food is the colonist's provisions from then on.
 
 Work preempted by other work (`committed_work` over `opportunistic_work`, or a same-tier switch past the hysteresis margin)
 keeps no record; its claims end with the task, and carried goods are uncommitted until the colonist

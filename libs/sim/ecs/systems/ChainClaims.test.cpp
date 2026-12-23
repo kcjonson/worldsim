@@ -6905,10 +6905,14 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(other)->chain.goal.quantity, 3U) << "the whole need is offered";
 
 		// Awake, the need is covered by the other's fetch: no carry-in is offered and the record goes.
+		uint32_t setDown = 0;
+		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; });
 		wake();
 		EXPECT_FALSE(getTask(sleeper)->suspended.has_value());
 		EXPECT_NE(getTask(sleeper)->instanceId, carryIn);
-		EXPECT_EQ(world->getComponent<Inventory>(sleeper)->getQuantity("Stone"), 3U) << "the surplus stays carried";
+		decide(sleeper);
+		EXPECT_EQ(world->getComponent<Inventory>(sleeper)->getQuantity("Stone"), 0U);
+		EXPECT_EQ(setDown, 3U) << "nothing else takes it";
 	}
 
 	TEST_F(SleepReleaseTest, AWokenColonistDeliversWhatIsStillWanted) {

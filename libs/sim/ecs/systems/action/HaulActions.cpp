@@ -164,7 +164,7 @@ namespace ecs {
 			}
 			if (added < removed) {
 				giveBack(removed - added);
-				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, receiver.itemDefName.c_str());
+				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; he has the rest back", added, removed, receiver.itemDefName.c_str());
 			} else {
 				LOG_INFO(
 					Engine,

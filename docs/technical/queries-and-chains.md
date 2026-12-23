@@ -2699,7 +2699,7 @@ whatever code they drive.
 34. A cut gives its yield once, whole, and drops what cannot be carried
     (`WhatACutCannotCarryDropsAsAPile`, `HandsFullStillDropsWholeYieldAndRemovesTree`,
     `TwoFinishersOnOneBushShareASingleYield`, `RegrowingBushPaysNoYield`).
-35. A deposit takes what fits and the rest stays with the carrier
+35. A deposit takes what fits and the rest goes back to the carrier
     (`DepositFromHandsBouncesStorageFullRemainderToBothHands`,
     `DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFinish`,
     `DepositToBuildSiteRecordsOnManifestAndBouncesOverDelivery`).
