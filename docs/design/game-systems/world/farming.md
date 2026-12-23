@@ -120,6 +120,7 @@ A field is placed by a foundation's rules ([Building & Construction](./building-
 - Water of any depth, a pond or a stream shallow enough to wade included. Water is what the terrain polygons say it is. The waterlogged margin of a river or lake is ground, not water, and a field may run up to the water's edge; only a crop that tolerates waterlogging is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`).
 - Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
+- Ground within 50 km of either pole: "the ground is unbuildable".
 - Ground that can't be worked. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
 Trees, rocks, bushes, wild plants, and loose items don't stop a field being drawn. They're cleared.

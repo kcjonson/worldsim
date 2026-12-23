@@ -56,6 +56,8 @@ The globe turns slowly on its own until the player first touches it.
 
 A click names a rough area to land in, not a coordinate. The game lands the crew beside that area's river or lake when it has one, and the marker stays where the player clicked. Nothing on screen shows the adjustment. See [Landing sites](../../../technical/landing-sites.md).
 
+**No-landing ground**: the ground within 50 km of each pole is marked on the globe before the player clicks, because landing there is refused. On the smallest planet it reaches 4.5 degrees from the pole; on an Earth-size one, under half a degree. (Not built.)
+
 ## World Survey
 
 The planet as a whole: land and water, mean temperature, how much of it has rivers, a habitability row, the climate distribution as labelled `Meter` bars, and badges for water and habitability.

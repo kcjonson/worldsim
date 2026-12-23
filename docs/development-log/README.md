@@ -64,12 +64,12 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
-- [2026-12-23 - Game start spec: scenarios, crew, story scenes, landing, and tutorial](./entries/2026-12-23-game-start-spec.md)
 - [2026-12-23 - Crowds of colonists at a close zoom](./entries/2026-12-23-figure-crowds.md)
 - [2026-12-23 - Hovers, search, and filters in the work table](./entries/2026-12-23-work-table-search.md)
 - [2026-12-23 - Colonists go and get the tool their work needs](./entries/2026-12-23-fetching-tools.md)
 - [2026-12-23 - The work table's numbers](./entries/2026-12-23-work-table-numbers.md)
 - [2026-12-23 - Work rows: open work, hours done, and why a row isn't moving](./entries/2026-12-23-work-row-stats.md)
+- [2026-12-23 - Game start spec: scenarios, crew, story scenes, landing, and tutorial](./entries/2026-12-23-game-start-spec.md)
 - [2026-12-22 - Cutting without hauling](./entries/2026-12-22-cut-and-leave.md)
 - [2026-12-22 - Skeleton colonists: six changes from the review](./entries/2026-12-22-colonist-review-changes.md)
 - [2026-12-22 - Skeleton colonists seen from the front](./entries/2026-12-22-figure-front-view.md)
