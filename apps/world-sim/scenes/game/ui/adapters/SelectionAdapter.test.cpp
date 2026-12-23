@@ -104,6 +104,7 @@ namespace world_sim {
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather (Ada's)", "Shirt"}));
 		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather (Ada's)"}));
+		EXPECT_FLOAT_EQ(adaptColonistStatus(world, colonist).colonist->carriedKg, 2.0F * registry.getItemMassKg("Shirt")) << "the belt's too";
 
 		const ecs::EntityID pile = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.belt[0], 1));

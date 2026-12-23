@@ -27,6 +27,10 @@ namespace ecs {
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
+	/// Sets `things` to the unique items `colonist` has in their hands, on their belt, on their body, and in their pack, and
+	/// the crate they carry.
+	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things);
+
 	/// What `colonist` owns and doesn't have on them is shared: they have left the colony without it.
 	void shareLeftBehind(World& world, EntityID colonist);
 

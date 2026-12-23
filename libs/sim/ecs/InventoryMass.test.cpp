@@ -456,4 +456,21 @@ TEST_F(HandsTest, TwoHandMirrorStillCountsAndWeighsOnce) {
 	inv.rightHand = ItemStack{"Log", 3};
 	EXPECT_EQ(handHeldQuantity(inv, "Log"), 3U);
 	EXPECT_FLOAT_EQ(carriedCargoMassKg(inv, assets::AssetRegistry::Get()), 6.0F);
+	EXPECT_FLOAT_EQ(carriedMassKg(inv, assets::AssetRegistry::Get()), 6.0F);
+}
+
+TEST_F(HandsTest, AllThatIsCarriedWeighsTheToolsAndTheBeltTheCargoLeavesOut) {
+	assets::AssetDefinition axe;
+	axe.defName = "Axe";
+	axe.category = assets::ItemCategory::Tool;
+	axe.itemProperties = assets::ItemProperties{};
+	axe.itemProperties->massKg = 1.5F;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+	Inventory inv;
+	inv.leftHand = ItemStack{"Axe", 1};
+	inv.rightHand = ItemStack{"Stick", 1};
+	inv.belt[1] = ItemStack{"Axe", 1};
+	addItem(inv, "Stick", 4);
+	EXPECT_FLOAT_EQ(carriedCargoMassKg(inv, assets::AssetRegistry::Get()), 2.5F);
+	EXPECT_FLOAT_EQ(carriedMassKg(inv, assets::AssetRegistry::Get()), 5.5F);
 }

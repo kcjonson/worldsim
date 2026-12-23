@@ -113,7 +113,9 @@ namespace world_sim {
 			{.visible = false, .style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})}
 		);
 		wornEmptyRow = worn.addChild<sitka::Text>(
-			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}), .text = "Nothing worn"}
+			{.id = "equipped_nothing_worn",
+			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}),
+			 .text = "Nothing worn"}
 		);
 
 		sitka::Ref<sitka::Component> figureColumn = addChild<sitka::Component>({
@@ -146,7 +148,8 @@ namespace world_sim {
 		if (more) {
 			wornMoreRow.get()->setText("+" + std::to_string(equipped.worn.size() - kWornRowPool) + " more");
 		}
-		wornEmptyRow.get()->setVisible(equipped.worn.empty());
+		const std::optional<ecs::WornLooks>& all = equipped.person.worn; // the back too, which `worn` leaves out
+		wornEmptyRow.get()->setVisible(!all.has_value() || all->garments.empty());
 	}
 
 } // namespace world_sim

@@ -21,23 +21,6 @@ namespace world_sim {
 
 	namespace {
 
-		/// The unique items `colonist` has in their hands, on their belt, on their body, and in their pack, and the crate they carry.
-		void readWhatIsOn(const ecs::World& world, ecs::EntityID colonist, std::vector<ecs::EntityID>& items) {
-			items.clear();
-			const auto* inventory = world.getComponent<ecs::Inventory>(colonist);
-			if (inventory == nullptr) {
-				return;
-			}
-			ecs::forEachStackIn(colonist, *inventory, [&items](const ecs::PlacedStack& stack) {
-				if (stack.uniqueItem != ecs::kInvalidEntity) {
-					items.push_back(stack.uniqueItem);
-				}
-			});
-			if (inventory->carryingPackagedEntity.has_value()) {
-				items.push_back(static_cast<ecs::EntityID>(*inventory->carryingPackagedEntity));
-			}
-		}
-
 		std::string defNameOf(const ecs::World& world, ecs::EntityID entity) {
 			if (const auto* item = world.getComponent<ecs::UniqueItem>(entity)) {
 				return item->defName;
@@ -131,7 +114,7 @@ namespace world_sim {
 			shownFor = colonist;
 			stale = true;
 		}
-		readWhatIsOn(world, colonist, onThemNow);
+		ecs::readThingsOn(world, colonist, onThemNow);
 		const std::uint64_t revision = world.revisionOf<ecs::Owner>();
 		if (!stale && revision == ownerRevision && onThemNow == onThem && timeSinceRefresh < kRefreshInterval) {
 			return false;

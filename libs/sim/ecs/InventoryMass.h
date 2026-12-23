@@ -76,6 +76,28 @@ namespace ecs {
 		return total;
 	}
 
+	/// Mass of everything in the hands, on the belt, and in the pack, tools too, kilograms: what a player is shown. What
+	/// limits a haul is carriedCargoMassKg.
+	[[nodiscard]] inline float carriedMassKg(const Inventory& inv, const assets::AssetRegistry& registry) {
+		float	   total = 0.0F;
+		const auto add = [&](const ItemStack& stack) {
+			total += registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
+		};
+		if (inv.leftHand.has_value()) {
+			add(*inv.leftHand);
+		}
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem()) {
+			add(*inv.rightHand);
+		}
+		for (const std::optional<ItemStack>& tool : inv.belt) {
+			if (tool.has_value()) {
+				add(*tool);
+			}
+		}
+		std::ranges::for_each(inv.items, add);
+		return total;
+	}
+
 	/// How many more units of `defName` fit before hitting the cargo weight cap. Weight is the
 	/// only bound here; per-stack count limits live in Inventory (addableCount), and a hand
 	/// armful is weight-limited by design, so a massless item is unbounded.

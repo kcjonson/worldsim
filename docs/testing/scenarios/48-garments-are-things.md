@@ -1,7 +1,7 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days
+**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; steps 2 and 3 once more with the Equipped and Inventory tabs
 
 A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). A garment on the ground isn't drawn yet, so no step lays one there.
 
@@ -13,7 +13,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 1. `/api/dev/time?speed=0`, `/api/dev/colonist?at=X,Y&n=2&name=Crew`, then `/api/state?what=colonists`: each of the three has `worn`, and each garment there is in `items` with the same `id`, `material`, and `colors`, `place` `worn`, and its wearer as `owner`. Note one Crew as WHO, and call `/api/dev/wear?colonist=<id>&outfit=Settler` for WHO and for Bob, so that nothing covers their chests. Read the view again and note WHO's Shirt as SHIRT, with its material and colours.
 2. Click WHO, then the eye button in the panel that opens, for the personnel file, and its Equipped tab: the garments are listed under Worn, outermost first, and the figure is drawn in them. On the Inventory tab the hands, the belt, and the pack are empty and they carry 0.0 kg.
-3. `/api/dev/stow?item=<SHIRT>&in=<WHO>`: they stand bare-chested, in the world and on the Equipped tab. Shirt is gone from Worn and is a row under the pack on the Inventory tab with the same name, `Shirt, Rust Linen (<their name>'s)`. SHIRT has the same material and owner, `place` `pack`.
+3. `/api/dev/stow?item=<SHIRT>&in=<WHO>`: they stand bare-chested, in the world and on the Equipped tab. Shirt is gone from Worn and is a row under the pack on the Inventory tab with the same name, `Shirt, Rust Linen` or its own cloth. SHIRT has the same material and owner, `place` `pack`.
 4. `/api/dev/spawn?def=StorageBox&at=<X+3>,Y`, then `/api/dev/stow?item=<SHIRT>&in=<the Storage Box>`: the pack row goes, and `/api/state?what=storage` has SHIRT in the box's `inventory`. It is still WHO's, so the Storage panel lists no Shirt and the box's Configure dialog reads 0 for it. `/api/dev/owner?thing=<SHIRT>` shares it: the panel has one `Shirt, Rust Linen`, and Configure, which counts shirts of any cloth, reads 1.
 5. `/api/dev/wear?colonist=<WHO>&item=<SHIRT>`: they have the same shirt in the same colours on, and the box, the Storage panel, and Configure have none.
 6. `/api/dev/wear?colonist=<Bob>&item=<SHIRT>`: Bob has it on and is its `owner`, his own Shirt is in his pack, and WHO is bare-chested.

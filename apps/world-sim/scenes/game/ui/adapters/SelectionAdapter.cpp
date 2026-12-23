@@ -138,7 +138,7 @@ namespace world_sim {
 				data.backpack.push_back(std::move(line));
 			}
 
-			data.carriedKg = ecs::carriedCargoMassKg(*inventory, assets::AssetRegistry::Get());
+			data.carriedKg = ecs::carriedMassKg(*inventory, assets::AssetRegistry::Get());
 			data.capacityKg = inventory->carryCapacityKg;
 		} else {
 			data.hands = "(empty)";

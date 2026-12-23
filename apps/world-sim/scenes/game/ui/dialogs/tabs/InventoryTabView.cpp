@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace world_sim {
 
@@ -260,6 +262,7 @@ namespace world_sim {
 		[[nodiscard]] const char* typeName() const override { return "OwnedList"; }
 
 		void show(const OwnedElsewhere& owned) {
+			const std::optional<TopLine> top = topLine();
 			places = owned.places;
 			lines.clear();
 			for (const OwnedPlace& place : places) {
@@ -272,6 +275,9 @@ namespace world_sim {
 			}
 			body.get()->setSize({sitka::kAuto, static_cast<float>(lines.size()) * kOwnedRowHeight});
 			body.get()->setVisible(!lines.empty());
+			if (top.has_value()) {
+				scrollTo({0.0F, getScroll().y + (static_cast<float>(lineOf(*top)) - static_cast<float>(top->line)) * kOwnedRowHeight});
+			}
 			fillView();
 		}
 
@@ -306,11 +312,63 @@ namespace world_sim {
 			const std::string* thing = nullptr;
 		};
 
+		// The line at the top of a scrolled list, as what it says, to find again in a changed one.
+		struct TopLine {
+			std::size_t				   line;
+			ecs::EntityID			   place;
+			std::optional<std::string> thing; // none for the place's heading
+			std::size_t				   sameBefore = 0; // things of that name over it in its place
+		};
+
+		[[nodiscard]] std::optional<TopLine> topLine() const {
+			const std::size_t line = firstInView();
+			if (getScroll().y <= 0.0F || line >= lines.size()) {
+				return std::nullopt;
+			}
+			const OwnedPlace& place = *lines[line].place;
+			const std::string* thing = lines[line].thing;
+			if (thing == nullptr) {
+				return TopLine{.line = line, .place = place.holder, .thing = std::nullopt};
+			}
+			const auto firstOfName = std::ranges::lower_bound(place.things, *thing);
+			return TopLine{
+				.line = line,
+				.place = place.holder,
+				.thing = *thing,
+				.sameBefore = static_cast<std::size_t>(thing - &*firstOfName),
+			};
+		}
+
+		// Where `top` is now: what follows it when it's gone, its place's heading when that is closed, and the same line when
+		// the place is gone.
+		[[nodiscard]] std::size_t lineOf(const TopLine& top) const {
+			const auto heading = std::ranges::find_if(lines, [&top](const Line& line) { return line.place->holder == top.place; });
+			if (heading == lines.end()) {
+				return top.line;
+			}
+			const auto				 headingLine = static_cast<std::size_t>(heading - lines.begin());
+			const std::vector<std::string>& things = heading->place->things;
+			if (!top.thing.has_value() || !heading->place->open || things.empty()) {
+				return headingLine;
+			}
+			const auto firstOfName = static_cast<std::size_t>(std::ranges::lower_bound(things, *top.thing) - things.begin());
+			return headingLine + 1 + std::min(firstOfName + top.sameBefore, things.size() - 1);
+		}
+
+		// Before its first layout it has no height, and may be as tall as the canvas.
+		[[nodiscard]] float viewHeight() const { return size.y > 0.0F ? size.y : getContext()->getCanvas().y; }
+
+		// The scroll once the coming layout has held it to the list's end, which a shorter list brings up.
+		[[nodiscard]] float heldScroll() const {
+			const float height = (static_cast<float>(lines.size()) * kOwnedRowHeight) + (2.0F * kFocusRing);
+			return std::min(getScroll().y, std::max(0.0F, height - viewHeight()));
+		}
+
 		[[nodiscard]] std::size_t firstInView() const {
-			return std::min(static_cast<std::size_t>(std::max(0.0F, getScroll().y - kFocusRing) / kOwnedRowHeight), lines.size());
+			return std::min(static_cast<std::size_t>(std::max(0.0F, heldScroll() - kFocusRing) / kOwnedRowHeight), lines.size());
 		}
 		[[nodiscard]] std::size_t lastInView() const {
-			return std::min(static_cast<std::size_t>(std::ceil((getScroll().y + size.y) / kOwnedRowHeight)), lines.size());
+			return std::min(static_cast<std::size_t>(std::ceil((heldScroll() + viewHeight()) / kOwnedRowHeight)), lines.size());
 		}
 
 		// Every place's heading is kept, in view or not, so the focus can walk them all.
@@ -473,7 +531,7 @@ namespace world_sim {
 		heading.addChild<sitka::Text>(
 			{.layout = {.flexGrow = 1.0F}, .style = tabs::headingText(theme), .text = "Owned, kept elsewhere"}
 		);
-		ownedTotal = heading.addChild<sitka::Text>({.id = "owned_total", .style = amountText(theme, tokens::color::accent)});
+		ownedTotal = heading.addChild<sitka::Text>({.id = "owned_total", .style = amountText(theme, tokens::color::data)});
 		ownedList = side.addChild<OwnedList>({
 			.id = "owned_list",
 			.size = {sitka::kAuto, 0.0F},

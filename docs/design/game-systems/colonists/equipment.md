@@ -136,7 +136,8 @@ As built, until belts and packs set their own slots:
 - There's no belt garment, so its box is headed "Belt". Everybody has pack room, so with nothing on their back the stacks are under a plain "Pack".
 - A thing another colonist has is under "With" and their name. A bed or a storage container they own is itself on the list, under "On the ground".
 - Their own storage containers come first, then the others, then what people have, then the ground.
-- The weight counts everything in their hands, on the belt, and in the pack, tools too. Tools don't count toward what they'll haul, so it can read over the limit.
+- Their own things don't name an owner; somebody else's do.
+- The weight counts everything in their hands, on the belt, and in the pack, tools too. Tools don't count toward what they'll haul, so it can read over the limit. The quick panel shows the same weight.
 
 ## Relationship to current code
 

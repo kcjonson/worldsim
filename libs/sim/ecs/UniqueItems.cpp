@@ -55,14 +55,25 @@ namespace ecs {
 		}
 	}
 
+	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things) {
+		things.clear();
+		const auto* inventory = world.getComponent<Inventory>(colonist);
+		if (inventory == nullptr) {
+			return;
+		}
+		forEachStackIn(colonist, *inventory, [&things](const PlacedStack& stack) {
+			if (stack.uniqueItem != kInvalidEntity) {
+				things.push_back(stack.uniqueItem);
+			}
+		});
+		if (inventory->carryingPackagedEntity.has_value()) {
+			things.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
+		}
+	}
+
 	void shareLeftBehind(World& world, EntityID colonist) {
 		std::vector<EntityID> onThem;
-		if (const auto* inventory = world.getComponent<Inventory>(colonist)) {
-			forEachStackIn(colonist, *inventory, [&onThem](const PlacedStack& stack) { onThem.push_back(stack.uniqueItem); });
-			if (inventory->carryingPackagedEntity.has_value()) {
-				onThem.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
-			}
-		}
+		readThingsOn(world, colonist, onThem);
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);

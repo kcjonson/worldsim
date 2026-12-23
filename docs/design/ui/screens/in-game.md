@@ -119,10 +119,10 @@ A compact read-out, not the full paper-doll. Shows:
 
 - Armed status: current item (icon + name); if present, a hint in `--text-faint` shows hand class (2H / 1H / •) and "both hands" or "one hand." If nothing held: "Unarmed."
 - Belt row (if any belt slots filled): "BELT" label + icon chips for each filled slot.
-- Carry `Meter` (tone `data`, size `sm`): label "Carry," value = `totalCarryKg / CARRY_CAP_KG`, valueText = "X.X / 35 kg."
+- Carry `Meter` (tone `data`, size `sm`): label "Carry," value = `totalCarryKg / CARRY_CAP_KG`, valueText = "X.X / 35 kg." The weight is the Inventory tab's: everything in the hands, on the belt, and in the pack, tools too.
 - Pack chips: a wrapping flex row of small chip elements (icon + optional quantity badge) for each item stack in the pack. Chip tooltip = "name · count · kg."
 
-This is a read-only summary. The full gear paper-doll is in the Colonist Details Dialog.
+This is a read-only summary. The [Equipped](#equipped-tab) and [Inventory](#inventory-tab) tabs of the details dialog have it in full.
 
 ### Log tab
 
@@ -320,7 +320,7 @@ Trailing muted note: "Relationships deepen as the colony shares meals, work, and
 
 #### Equipped tab
 
-What they wear, outermost first, each garment with what it's made of and whose it is, and beside the list the colonist from the front in those garments. What's on their back is on the Inventory tab. The clothing slots that replace the list are in [Clothing screens](../../game-systems/colonists/clothing/screens.md).
+What they wear, outermost first, each garment with what it's made of, and beside the list the colonist from the front in those garments. A garment that's somebody else's says whose, here and on the Inventory tab; their own says nothing. What's on their back is on the Inventory tab, and "Nothing worn" shows only with nothing on their back either. The clothing slots that replace the list are in [Clothing screens](../../game-systems/colonists/clothing/screens.md).
 
 #### Inventory tab
 
@@ -328,7 +328,7 @@ What it lists and why is in [equipment.md](../../game-systems/colonists/equipmen
 
 **Left, what they carry.** A box for each hand, or one "Both hands" box for something that takes both; an empty hand's box is dimmer and reads "Empty". Under the hands, two columns: the belt's box with the slots used at its right ("1 of 2") over a row for each tool, and the same for the back with a row for each stack, its amount after the name and its weight at the right. At the bottom, outside the scroll: "Carrying", a meter that turns to `warn` above 85%, and "9.7 of 25 kg".
 
-**Right, "Owned, kept elsewhere"** with the total beside the title. A heading for each place, with a chevron and a count, and a line for each thing there. A press on a heading closes or opens its place, and it stays that way until the dialog shows another colonist; all of them start open. The list can hold hundreds of things, so only the lines in view are built.
+**Right, "Owned, kept elsewhere"** with the total beside the title. A heading for each place, with a chevron and a count, and a line for each thing there. A press on a heading closes or opens its place, and it stays that way until the dialog shows another colonist; all of them start open. The list can hold hundreds of things, so every heading is built but only the things in view. When something above the top line comes or goes, the scroll moves with it and the lines being read stay where they are, except that a list scrolled to its very end shifts when something is added above.
 
 #### Memory tab
 

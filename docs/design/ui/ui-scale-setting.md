@@ -66,17 +66,17 @@ The colonist dossier is 760 ui px wide and as tall as its tallest tab needs, mea
 
 ## What the tests cover
 
-`apps/world-sim/scenes/SceneLayout.test.cpp`, over `SceneTesting.test.h`, has 13 tests. Each lints its screen at five window sizes (1280 x 720, 1600 x 1000, 1920 x 1080, 3440 x 1440, 1600 x 1200) and three interface sizes (120%, 100%, 60%), through salal's `app::lintAt`, and checks that nothing shows a scrollbar except what's meant to scroll. Each first asserts that a known id is present or that its dialog reports visible, so a test can't pass over an empty screen.
+`apps/world-sim/scenes/SceneLayout.test.cpp`, over `SceneTesting.test.h`, has tests of how the screens act, and one for each screen below that lints it at five window sizes (1280 x 720, 1600 x 1000, 1920 x 1080, 3440 x 1440, 1600 x 1200) and three interface sizes (120%, 100%, 60%), through salal's `app::lintAt`, and checks that nothing shows a scrollbar except what's meant to scroll. Each of those first asserts that a known id is present or that its dialog reports visible, so a test can't pass over an empty screen.
 
 - The main menu, settings, scenario select, party select and the world creator (configuring, before a world exists).
 - The HUD, plain.
 - The HUD with the Production menu, the colony task list, the decision inspector and five toasts open.
 - The HUD with the wall tool on.
-- The colonist dossier, on each of its eight tabs: its panel is the same size on all eight at each window and interface size, inside the cap, and shorter than the cap on the reference canvas, where its tallest tab fills the tab area to within a pixel. A second test fills the open colonist's pack and checks the panel keeps its size, then opens it again while it's open, for the same colonist and then for another: the panel keeps its size while the content follows, and closed and opened again for the other colonist it takes that colonist's own, shorter, size.
+- The colonist dossier, on each of its nine tabs: its panel is the same size on all nine at each window and interface size, inside the cap, and shorter than the cap on the reference canvas, where the tallest tab that sets the height fills the tab area to within a pixel (Inventory, Tasks, and Log fill what room there is instead). A second test lowers the open colonist's needs, which makes the Needs tab taller, and checks the panel keeps its size, then opens it again while it's open, for the same colonist and then for another: the panel keeps its size while the content follows, and closed and opened again it is taller, with room for the grown tab. A third fills the pack and gives the colonist 400 things kept elsewhere: the panel keeps its size and the Inventory tab's two sides scroll.
 - The crafting, storage and pause dialogs over the HUD.
 - The work table with 20 colonists, over the HUD, where it scrolls both ways on the smallest canvas.
 
-Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area only on canvases too short for its held height under the 88% cap. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1080 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
+Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area and the left side of its Inventory tab only on canvases too short for its held height under the 88% cap. The Inventory tab's owned list scrolls whenever it's longer than its room, at any size. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1080 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
 
 Scenario `docs/testing/scenarios/17-interface-size.md` is the by-hand pass: the setting applies at once, is saved, and the HUD holds at 60 and 120%.
 

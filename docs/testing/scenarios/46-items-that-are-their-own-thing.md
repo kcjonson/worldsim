@@ -1,7 +1,7 @@
 # Scenario 46: Items that are their own thing
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click
+**Last verified:** 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click. Step 9 again on 2026-12-23
 
 An axe or a carcass is one thing with its own id, material, and owner, and keeps them wherever it goes ([Items that are their own thing](../../technical/physical-stack-inventory.md#items-that-are-their-own-thing)).
 

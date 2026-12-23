@@ -26,6 +26,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <ecs/InventoryMass.h>
 #include <ecs/Wearing.h>
 
 #include <algorithm>
@@ -339,7 +340,7 @@ namespace world_sim {
 			const ecs::ItemStack*		 back = wornOnBack(*inventory);
 			for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
 				if (&garment != back) {
-					worn.push_back(itemName(world, registry, garment));
+					worn.push_back(itemNameFor(world, registry, colonistId, garment));
 				}
 			}
 		}
@@ -354,31 +355,38 @@ namespace world_sim {
 		InventoryData now;
 		if (const auto* inventory = world.getComponent<ecs::Inventory>(colonistId)) {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			const auto					 carry = [&](const ecs::ItemStack& stack) {
-				const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
-				now.carriedKg += kg;
-				return CarriedItem{.name = itemName(world, registry, stack), .quantity = stack.quantity, .totalKg = kg};
+			const auto					 carried = [&](const ecs::ItemStack& stack) {
+				return CarriedItem{
+					.name = itemNameFor(world, registry, colonistId, stack),
+					.quantity = stack.quantity,
+					.totalKg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity)
+				};
 			};
 			now.bothHands = inventory->handsHoldOneItem();
 			if (inventory->leftHand.has_value()) {
-				now.leftHand = carry(*inventory->leftHand);
+				ecs::ItemStack held = *inventory->leftHand;
+				if (inventory->carryingPackagedEntity.has_value()) {
+					held.uniqueItem = static_cast<ecs::EntityID>(*inventory->carryingPackagedEntity); // the hands' stack doesn't say which crate
+				}
+				now.leftHand = carried(held);
 			}
 			if (inventory->rightHand.has_value() && !now.bothHands) {
-				now.rightHand = carry(*inventory->rightHand);
+				now.rightHand = carried(*inventory->rightHand);
 			}
 			for (const std::optional<ecs::ItemStack>& tool : inventory->belt) {
 				if (tool.has_value()) {
-					now.beltTools.push_back(carry(*tool));
+					now.beltTools.push_back(carried(*tool));
 				}
 			}
 			now.beltSlots = inventory->belt.size();
 			if (const ecs::ItemStack* back = wornOnBack(*inventory)) {
-				now.back = itemName(world, registry, *back);
+				now.back = itemNameFor(world, registry, colonistId, *back);
 			}
 			for (const ecs::ItemStack& stack : inventory->items) {
-				now.packStacks.push_back(carry(stack));
+				now.packStacks.push_back(carried(stack));
 			}
 			now.packSlots = inventory->maxCapacity;
+			now.carriedKg = ecs::carriedMassKg(*inventory, registry);
 			now.capacityKg = inventory->carryCapacityKg;
 		}
 		if (now == inventoryData) {

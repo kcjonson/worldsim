@@ -35,7 +35,8 @@ namespace world_sim {
 	struct EquippedData {
 		EquippedPerson person;
 
-		// What is worn, each garment with what it is made of and whose it is, outermost first, but for what is on the back.
+		// What is worn, each garment with what it is made of and, somebody else's, whose it is, outermost first, but for what
+		// is on the back.
 		std::vector<ItemName> worn;
 	};
 

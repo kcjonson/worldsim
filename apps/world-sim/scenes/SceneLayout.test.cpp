@@ -30,9 +30,11 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
@@ -456,6 +458,25 @@ namespace world_sim::testing {
 				return children;
 			}
 
+			// What the texts shown in the component with this id say, in order.
+			[[nodiscard]] std::vector<std::string> textsUnder(std::string_view id) const {
+				std::vector<std::string>			 texts;
+				std::vector<const sitka::Component*> pending{shown(id)};
+				while (!pending.empty()) {
+					const sitka::Component* component = pending.back();
+					pending.pop_back();
+					if (component == nullptr || !component->isShown()) {
+						continue;
+					}
+					if (std::string_view(component->typeName()) == "Text") {
+						texts.push_back(static_cast<const sitka::Text*>(component)->getText());
+					}
+					const std::vector<const sitka::Component*> children = childrenOf(*component);
+					pending.insert(pending.end(), children.rbegin(), children.rend());
+				}
+				return texts;
+			}
+
 			// Where the key guide meets the HUD round it, at every window size and interface size: it sits over the
 			// strip, centred on it, and overlaps nothing.
 			[[nodiscard]] std::string keyGuideCrowding() {
@@ -599,6 +620,16 @@ namespace world_sim::testing {
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
+
+		// Makes room in `holder` for `count` axes and puts them there, all `owner`'s.
+		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t count) {
+			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(holder);
+			store.maxCapacity = count;
+			ASSERT_EQ(addItem(world, store, "AxePrimitive", count), count);
+			for (const ecs::ItemStack& stack : store.items) {
+				ecs::setOwner(world, stack.uniqueItem, owner);
+			}
+		}
 
 	} // namespace
 
@@ -1296,6 +1327,18 @@ namespace world_sim::testing {
 		EXPECT_GT(reopened.get()->getSize().y, opened.y) << "with room for the grown Needs tab";
 	}
 
+	TEST_F(SceneLayout, TheEquippedTabSaysNothingIsWornOnlyWithNothingOnTheBackEither) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tab_dossier_equipped");
+		EXPECT_NE(shown("equipped_nothing_worn"), nullptr);
+		ecs::World& world = scene.ecsWorld();
+		ASSERT_TRUE(ecs::putOn(world, scene.entities().colonist, ecs::makeGoods(world, "Backpack", 1, "Canvas")).empty());
+		frame();
+		frame();
+		EXPECT_EQ(shown("equipped_nothing_worn"), nullptr);
+		EXPECT_EQ(shownCount("equipped_worn_row"), 0U) << "the backpack is on the Inventory tab";
+	}
+
 	// A full pack and several hundred things owned elsewhere scroll inside the Inventory tab: the panel and the tab area stay
 	// as they were, the load stays in view, and only the owned things in view have a row, whichever they are. A press on a
 	// place closes it, and another opens it.
@@ -1308,17 +1351,22 @@ namespace world_sim::testing {
 		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
 			ASSERT_EQ(addItem(world, pack, item, 1), 1U) << item;
 		}
+		pack.leftHand = ecs::stackOf(world, "AxePrimitive");
+		pack.rightHand = ecs::ItemStack{.defName = "Granite", .quantity = 1};
 		constexpr std::uint32_t kStored = 400;
-		ecs::Inventory&			store = *world.getComponent<ecs::Inventory>(scene.entities().storageContainer);
-		store.maxCapacity = kStored;
-		ASSERT_EQ(addItem(world, store, "AxePrimitive", kStored), kStored);
-		for (const ecs::ItemStack& stack : store.items) {
-			ecs::setOwner(world, stack.uniqueItem, colonist);
-		}
+		storeAxesOf(world, scene.entities().storageContainer, colonist, kStored);
+		const auto rowsFillTheView = [this] {
+			const float rowHeight = shown("owned_thing")->getSize().y;
+			// All but the place's heading, and a row that only shows in part.
+			EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 2U) * rowHeight, shown("owned_list")->getSize().y);
+		};
 
 		press("tab_dossier_inventory");
+		rowsFillTheView();
 		frame();
 		frame();
+		EXPECT_EQ(textsUnder("inventory_left_hand"), (std::vector<std::string>{"Left hand", "Primitive Axe"}));
+		EXPECT_EQ(textsUnder("inventory_right_hand"), (std::vector<std::string>{"Right hand", "Granite"}));
 		EXPECT_EQ(shownCount("inventory_pack_row"), 10U);
 		EXPECT_EQ(dossierPanel().get()->getSize().y, held);
 		EXPECT_EQ(shown("dossier_tab_area")->getScrollMax().y, 0.0F) << "the lists scroll, not the tab";
@@ -1330,7 +1378,8 @@ namespace world_sim::testing {
 		sitka::Component* list = shown("owned_list");
 		ASSERT_NE(list, nullptr);
 		EXPECT_GT(list->getScrollMax().y, 10.0F * list->getSize().y);
-		const auto onlyThoseInView = [this] {
+		const auto onlyThoseInView = [this, &rowsFillTheView] {
+			rowsFillTheView();
 			const cedar::Rect bounds = shown("owned_list")->screenBounds();
 			std::size_t		  inView = shownCount("owned_thing");
 			EXPECT_GT(inView, 3U);
@@ -1364,6 +1413,46 @@ namespace world_sim::testing {
 		frame();
 		frame();
 		onlyThoseInView();
+	}
+
+	// With the owned list scrolled down, something new above the top line moves the scroll by as much, so what is read stays
+	// where it is, and a list that ends above the scroll has its rows in the same frame.
+	TEST_F(SceneLayout, TheOwnedListStaysWhereItIsReadWhenItChanges) {
+		HudScene&			scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		const ecs::EntityID store = scene.entities().storageContainer;
+		storeAxesOf(world, store, colonist, 200);
+		press("tab_dossier_inventory");
+		frame();
+		sitka::Component* list = shown("owned_list");
+		ASSERT_NE(list, nullptr);
+		const float line = shown("owned_thing")->getSize().y;
+		list->scrollTo({0.0F, 50.5F * line});
+		frame();
+
+		// Her own container comes before the others: a heading and three axes over what is read.
+		const ecs::EntityID chest = world.createEntity();
+		world.addComponent<ecs::Appearance>(chest, ecs::Appearance{"StorageBox"});
+		world.addComponent<ecs::Inventory>(chest, ecs::Inventory{});
+		ecs::setOwner(world, chest, colonist);
+		storeAxesOf(world, chest, colonist, 3);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 54.5F * line);
+		world.destroyEntity(chest);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		shown("owned_list")->scrollTo({0.0F, 1.0e6F});
+		frame();
+		const std::vector<ecs::ItemStack> stored = world.getComponent<ecs::Inventory>(store)->items;
+		for (std::size_t index = 40; index < stored.size(); ++index) {
+			ecs::setOwner(world, stored[index].uniqueItem, ecs::kInvalidEntity);
+		}
+		frame();
+		list = shown("owned_list");
+		EXPECT_EQ(list->getScroll().y, list->getScrollMax().y);
+		EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 1U) * line, list->getSize().y);
 	}
 
 	// The wheel the ui takes never reaches the world: over the dossier and over the open task list it is the ui's, and
