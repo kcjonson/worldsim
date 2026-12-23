@@ -1223,7 +1223,9 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
   after "Working"), unless its storage container has nowhere to stand. A full storage container, a storage container that wants
   an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
-  stocking cut whose minimum is met all drop out while their goals stay.
+  stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
+  cut nobody has the tool for, while its open Haul of the same item has more of it known, loose or stored, or
+  all that is still needed is on its way (`haulServesInstead`).
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
   goal, and none held a Selected, Available, NoRoom (a free source exists, his own load is in the
   way), or Regrowing (the wait is regrowth) one. It comes after "Blocked", "Waiting (no source found)",

@@ -152,7 +152,9 @@ colonist works or was offered work toward at the last decision.
 - **Waiting (no source found)**: the goal is `NoSource`: no source is known and more is needed than is on its
   way. It names whoever is bringing part of it.
 - **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
-  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool.
+  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool. A craft's or a build site's
+  such cut is no row while its Haul of the same item serves instead: more of it is known, loose or stored, or all that is
+  still needed is on its way.
 - **Available (far)**: nobody works it and it is more than 50 m away.
 - **Unassigned**: nobody works it.
 
