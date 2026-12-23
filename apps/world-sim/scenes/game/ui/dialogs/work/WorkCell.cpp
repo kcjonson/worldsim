@@ -58,6 +58,7 @@ namespace world_sim {
 							: cell->mark == Mark::Off	? "off"
 							: cell->mark == Mark::Mixed ? "mixed"
 														: std::to_string(cell->level);
+			node["dimmed"] = cell->dimmed;
 		}
 	}
 
@@ -80,6 +81,7 @@ namespace world_sim {
 			.borderColor = theme.get(tokens::color::lineHairline),
 			.borderWidth = theme.get(tokens::border::bw),
 			.borderRadius = theme.get(tokens::radius::rXs),
+			.opacity = value.dimmed ? theme.get(sitka::tokens::state::disabled::opacity) : 1.0F,
 		});
 		const bool drawn = value.mark == Mark::On || off;
 		icon.get()->setVisible(drawn);

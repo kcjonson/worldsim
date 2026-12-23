@@ -2,8 +2,6 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 
-#include <ecs/ChainEntries.h>
-#include <ecs/ColonyMembership.h>
 #include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/PlayerControlled.h>
@@ -13,11 +11,12 @@
 #include <assets/AssetRegistry.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <span>
 #include <string_view>
 #include <utility>
-#include <variant>
 
 namespace world_sim {
 
@@ -25,59 +24,37 @@ namespace world_sim {
 
 		using RowHandle = WorkPrioritiesModel::RowHandle;
 
-		// The skill the decision scores a work entry's tasks with: its own, else its acting action's work rate, else that
-		// action's. Empty for work no skill is used in.
-		std::string skillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work) {
-			if (!work.skill.empty()) {
-				return work.skill;
-			}
-			const std::optional<ecs::ActingStep> acting = ecs::actingStepOf(library, work.chain.handle);
-			if (!acting.has_value()) {
-				return {};
-			}
-			const assets::ActionEntry& action = library.actions[acting->action.index];
-			for (const assets::EffectRow& effect : action.effects) {
-				if (const auto* worked = std::get_if<assets::WorkEffect>(&effect)) {
-					return worked->rate;
-				}
-			}
-			return action.skill;
-		}
-
 		bool hasRowsUnder(const assets::EntryLibrary& library, uint32_t index) {
 			return library.workRows[index].branchEnd > index + 1;
 		}
 
-		std::vector<std::vector<std::string>> skillsByRow(const assets::EntryLibrary& library) {
-			std::vector<std::vector<std::string>> skills(library.workRows.size());
-			for (const assets::WorkEntry& work : library.work) {
-				const std::string skill = skillOf(library, work);
-				if (skill.empty()) {
-					continue;
-				}
-				const auto add = [&](RowHandle row) {
-					if (hasRowsUnder(library, row.index)) {
-						return;
-					}
-					if (std::vector<std::string>& known = skills[row.index]; std::ranges::find(known, skill) == known.end()) {
-						known.push_back(skill);
-					}
-				};
-				add(work.category.handle);
-				for (const assets::WorkRowMatch& match : work.rowMatches) {
-					add(match.row);
-				}
-			}
-			return skills;
+		// An empty name is work that needs none.
+		bool allNeedOne(const std::vector<std::string>& names) {
+			return !names.empty() && std::ranges::find(names, std::string{}) == names.end();
 		}
 
-		// The one setting `all` have. On, for some that are all on at different numbers under an `own` that is off; with
-		// no agreement, `own`.
-		ecs::WorkPrioritySetting agreedOr(const ecs::WorkPrioritySetting& own, std::span<const ecs::WorkPrioritySetting> all) {
-			if (std::ranges::all_of(all, [&](const ecs::WorkPrioritySetting& each) { return each == all.front(); })) {
-				return all.empty() ? own : all.front();
+		int skillLevel(const ecs::World& world, ecs::EntityID colonist, const std::string& skill) {
+			const auto* skills = world.getComponent<ecs::Skills>(colonist);
+			return skills != nullptr ? static_cast<int>(std::floor(skills->getLevel(skill))) : 0;
+		}
+
+		std::string lowerCase(std::string_view text) {
+			std::string lower(text);
+			std::ranges::transform(lower, lower.begin(), [](unsigned char each) { return static_cast<char>(std::tolower(each)); });
+			return lower;
+		}
+
+		std::string agoText(double seconds) {
+			const auto count = [&](double unit, const char* name) {
+				const auto many = static_cast<int64_t>(seconds / unit);
+				return std::to_string(many) + " " + name + (many == 1 ? " ago" : "s ago");
+			};
+			if (seconds < ecs::kSimulationSecondsPerGameMinute) {
+				return "Just now";
 			}
-			return own.forbidden && std::ranges::none_of(all, &ecs::WorkPrioritySetting::forbidden) ? ecs::workPriorityOn() : own;
+			return seconds < ecs::kSimulationSecondsPerGameHour	 ? count(ecs::kSimulationSecondsPerGameMinute, "minute")
+				   : seconds < ecs::kSimulationSecondsPerGameDay ? count(ecs::kSimulationSecondsPerGameHour, "hour")
+																 : count(ecs::kSimulationSecondsPerGameDay, "day");
 		}
 
 		std::string missingNames(const std::vector<ecs::MissingForWork>& missing) {
@@ -107,7 +84,16 @@ namespace world_sim {
 			return Tone::Quiet;
 		}
 
-		// Of one colonist; who could do it is on something else, as his card says.
+		// As his card says; the player's own, while he has given him nothing to do.
+		std::string doingOf(ecs::World& world, ecs::EntityID colonist) {
+			std::string doing = adapters::getColonistActivity(world, colonist).label;
+			if (!doing.empty()) {
+				return doing;
+			}
+			return world.hasComponent<ecs::PlayerControlled>(colonist) ? "Drafted" : "Idle";
+		}
+
+		// Of one colonist; who could do it is on something else.
 		std::string reasonOf(ecs::World& world, const ecs::ColonistStall& his) {
 			switch (his.reason.stall) {
 				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
@@ -121,11 +107,7 @@ namespace world_sim {
 				case ecs::WorkStall::None:
 				case ecs::WorkStall::EveryoneBusy: break;
 			}
-			std::string doing = adapters::getColonistActivity(world, his.colonist).label;
-			if (!doing.empty()) {
-				return doing;
-			}
-			return world.hasComponent<ecs::PlayerControlled>(his.colonist) ? "Drafted" : "Idle";
+			return doingOf(world, his.colonist);
 		}
 
 		// By the end, so the last is what is open now. None when nothing was open in all that time.
@@ -178,16 +160,21 @@ namespace world_sim {
 
 	WorkPrioritiesModel::WorkPrioritiesModel(const assets::EntryLibrary& library)
 		: library(library),
-		  rowSkills(skillsByRow(library)),
+		  needs(ecs::workRowNeeds(library)),
 		  folded(library.workRows.size(), false),
+		  foldedInSearch(library.workRows.size(), false),
 		  listed(library.workRows.size(), false),
 		  set(library.workRows.size(), false),
+		  changed(library.workRows.size(), false),
 		  doneLately(library.workRows.size(), false),
 		  shownNumbers(library.workRows.size()) {}
 
 	void WorkPrioritiesModel::invalidate() {
 		readRevision.reset();
 		readAt.reset();
+		needs = ecs::workRowNeeds(library);
+		searched.clear();
+		filtered = {};
 		listed.assign(listed.size(), false);
 	}
 
@@ -195,7 +182,7 @@ namespace world_sim {
 		const uint64_t revision = ecs::workPrioritiesRevision(world);
 		if (readRevision != revision) {
 			// Those left may agree where one who has gone did not.
-			settle(world, ecs::kEveryone);
+			ecs::settleWorkPriorities(world, ecs::kEveryone);
 			readRevision = ecs::workPrioritiesRevision(world);
 			viewChanged = true;
 			readColumns(world);
@@ -233,7 +220,30 @@ namespace world_sim {
 				return each.lastDoneAt[index].has_value() && now - *each.lastDoneAt[index] < kLately;
 			});
 		}
+		readTools(world);
 		listRows();
+	}
+
+	void WorkPrioritiesModel::readTools(const ecs::World& world) {
+		std::vector<std::vector<bool>> now;
+		for (const Column& column : everyColumn) {
+			std::vector<bool>& his = now.emplace_back(needs.size(), false);
+			if (column.id == ecs::kEveryone) {
+				continue;
+			}
+			for (std::size_t row = 0; row < needs.size(); ++row) {
+				his[row] = allNeedOne(needs[row].tools) && std::ranges::none_of(needs[row].tools, [&](const std::string& tool) {
+					return ecs::couldHaveTool(world, column.id, tool);
+				});
+			}
+		}
+		viewChanged = viewChanged || now != noTool;
+		noTool = std::move(now);
+	}
+
+	const ecs::WorkTable::Colonist* WorkPrioritiesModel::readingOf(ecs::EntityID colonist) const {
+		const auto his = std::ranges::find(table.colonists, colonist, &ecs::WorkTable::Colonist::entity);
+		return his != table.colonists.end() ? &*his : nullptr;
 	}
 
 	std::string WorkPrioritiesModel::statusOf(RowHandle row) const {
@@ -278,26 +288,49 @@ namespace world_sim {
 	}
 
 	void WorkPrioritiesModel::readColumns(ecs::World& world) {
-		const std::vector<Column> before = std::exchange(shownColumns, {{.id = ecs::kEveryone, .name = "Everyone", .heading = "Everyone"}});
+		const std::vector<Column> before = std::exchange(everyColumn, {{.id = ecs::kEveryone, .name = "Everyone", .heading = "Everyone"}});
 		for (adapters::ColonistData& colonist : adapters::getColonists(world)) {
 			std::string heading = adapters::firstNameOf(colonist.name);
-			shownColumns.push_back({.id = colonist.id, .name = std::move(colonist.name), .heading = std::move(heading)});
+			everyColumn.push_back({.id = colonist.id, .name = std::move(colonist.name), .heading = std::move(heading)});
 		}
 		// The world's order changes as a colonist goes; those who stay keep theirs, and a newcomer goes last.
-		std::ranges::stable_sort(shownColumns, {}, [&before](const Column& column) {
+		std::ranges::stable_sort(everyColumn, {}, [&before](const Column& column) {
 			return std::ranges::find(before, column.id, &Column::id) - before.begin();
 		});
-		tellApart(shownColumns);
+		tellApart(everyColumn);
+		narrowColumns(world);
+	}
+
+	void WorkPrioritiesModel::narrowColumns(const ecs::World& world) {
+		std::erase_if(filtered.colonists, [&](ecs::EntityID colonist) {
+			return std::ranges::find(everyColumn, colonist, &Column::id) == everyColumn.end();
+		});
+		shownColumns.clear();
+		std::ranges::copy_if(everyColumn, std::back_inserter(shownColumns), [&](const Column& column) {
+			return column.id == ecs::kEveryone || filtered.colonists.empty() ||
+				   std::ranges::find(filtered.colonists, column.id) != filtered.colonists.end();
+		});
 		for (uint32_t index = 0; index < set.size(); ++index) {
-			set[index] = std::ranges::any_of(shownColumns, [&](const Column& column) {
+			const auto differs = [&](const Column& column) {
 				return ecs::workPriorityOf(world, column.id, {index}).setting != ecs::workPriorityOn();
-			});
+			};
+			set[index] = std::ranges::any_of(everyColumn, differs);
+			changed[index] = std::ranges::any_of(shownColumns, [&](const Column& column) { return column.id != ecs::kEveryone && differs(column); });
 		}
+	}
+
+	bool WorkPrioritiesModel::isWanted(uint32_t row) const {
+		const bool open = shownNumbers[row].open > 0;
+		if (searched.empty() && !filtered.openWork && !filtered.changed) {
+			return library.workRows[row].depth == 0 || everyRow || set[row] || doneLately[row] || open;
+		}
+		return (!filtered.openWork || open) && (!filtered.changed || changed[row]) &&
+			   lowerCase(library.workRows[row].label).find(searched) != std::string::npos;
 	}
 
 	void WorkPrioritiesModel::listRows() {
 		for (uint32_t index = 0; index < listed.size(); ++index) {
-			if (library.workRows[index].depth == 0 || everyRow || set[index] || doneLately[index] || shownNumbers[index].open > 0) {
+			if (isWanted(index)) {
 				for (RowHandle row{index}; row.valid() && !listed[row.index]; row = library.workRows[row.index].parent) {
 					listed[row.index] = true;
 				}
@@ -306,8 +339,14 @@ namespace world_sim {
 		showRows();
 	}
 
+	void WorkPrioritiesModel::relist() {
+		listed.assign(listed.size(), false);
+		listRows();
+	}
+
 	void WorkPrioritiesModel::showRows() {
-		const std::vector<Row> before = std::exchange(shownRows, {});
+		const std::vector<bool>& folded = folds();
+		const std::vector<Row>	 before = std::exchange(shownRows, {});
 		for (uint32_t index = 0; index < library.workRows.size();) {
 			const assets::WorkRow& row = library.workRows[index];
 			if (!listed[index]) { // and so nothing under it
@@ -329,32 +368,129 @@ namespace world_sim {
 
 	std::vector<std::string> WorkPrioritiesModel::idleNames(std::optional<RowHandle> row) const {
 		std::vector<std::string> names;
-		for (const Column& column : shownColumns) {
-			const auto his = std::ranges::find(table.colonists, column.id, &ecs::WorkTable::Colonist::entity);
-			if (his != table.colonists.end() && his->idle && (!row.has_value() || his->allowed[row->index])) {
+		for (const Column& column : everyColumn) {
+			const ecs::WorkTable::Colonist* his = readingOf(column.id);
+			if (his != nullptr && his->idle && (!row.has_value() || his->allowed[row->index])) {
 				names.push_back(column.name);
 			}
 		}
 		return names;
 	}
 
-	std::vector<WorkPrioritiesModel::HeldUp> WorkPrioritiesModel::heldUp(ecs::World& world, RowHandle row) const {
+	std::vector<WorkPrioritiesModel::HoverLine> WorkPrioritiesModel::heldUp(ecs::World& world, RowHandle row) const {
 		const std::vector<ecs::ColonistStall> stalls = world.getSystem<ecs::WorkHistorySystem>().stallsByColonist(row);
-		std::vector<HeldUp>					  each;
-		for (const Column& column : shownColumns) {
+		std::vector<HoverLine>				  each;
+		for (const Column& column : everyColumn) {
 			if (const auto his = std::ranges::find(stalls, column.id, &ecs::ColonistStall::colonist); his != stalls.end()) {
-				each.push_back({.name = column.name, .reason = reasonOf(world, *his)});
+				each.push_back({.of = column.name, .says = reasonOf(world, *his)});
 			}
 		}
 		return each;
 	}
 
+	WorkPrioritiesModel::Hover WorkPrioritiesModel::cellHover(ecs::World& world, ecs::EntityID column, RowHandle row) const {
+		const ecs::WorkTable::Colonist* his = readingOf(column);
+		const auto						shown = std::ranges::find(everyColumn, column, &Column::id);
+		if (his == nullptr || shown == everyColumn.end()) {
+			return {};
+		}
+		Hover hover{.title = shown->name + ": " + library.workRows[row.index].label};
+
+		const std::optional<double>& last = his->lastDoneAt[row.index];
+		const bool on = his->row.valid() && his->row.index >= row.index && his->row.index < library.workRows[row.index].branchEnd;
+		hover.lines.push_back(
+			{.of = "Last done", .says = on ? "Now" : last.has_value() ? agoText(ecs::simulationSeconds(world) - *last) : "Never"}
+		);
+
+		const ecs::WorkRowNeeds& asked = needs[row.index];
+		const auto				 isSaid = [&](const std::vector<std::string>& names) {
+			  return !hasRowsUnder(library, row.index) || (names.size() == 1 && allNeedOne(names));
+		};
+		if (isSaid(asked.tools)) {
+			for (const std::string& tool : asked.tools) {
+				if (!tool.empty()) {
+					hover.lines.push_back(
+						{.of = "Tool",
+						 .says = tool + (allNeedOne(asked.tools) ? "" : " for some of it") +
+								 (ecs::holdsTool(world, column, tool) ? ", has one" : ", has none")}
+					);
+				}
+			}
+		}
+		if (isSaid(asked.skills)) {
+			std::string levels;
+			for (const std::string& skill : asked.skills) {
+				if (!skill.empty()) {
+					levels += (levels.empty() ? "" : ", ") + skill + " " + std::to_string(skillLevel(world, column, skill));
+				}
+			}
+			if (!levels.empty()) {
+				hover.lines.push_back({.of = "Skill", .says = std::move(levels)});
+			}
+		}
+		if (numbers(row).held) {
+			const std::vector<ecs::ColonistStall> stalls = world.getSystem<ecs::WorkHistorySystem>().stallsByColonist(row);
+			if (const auto stall = std::ranges::find(stalls, column, &ecs::ColonistStall::colonist); stall != stalls.end()) {
+				hover.lines.push_back({.of = "Why not", .says = reasonOf(world, *stall)});
+			}
+		}
+		return hover;
+	}
+
+	WorkPrioritiesModel::Hover WorkPrioritiesModel::headHover(ecs::World& world, ecs::EntityID column) const {
+		const ecs::WorkTable::Colonist* his = readingOf(column);
+		const auto						shown = std::ranges::find(everyColumn, column, &Column::id);
+		if (his == nullptr || shown == everyColumn.end()) {
+			return {};
+		}
+		std::string says = doingOf(world, column);
+		if (his->idle && his->noWork == ecs::NoWorkReason::NothingOpen) {
+			says = "Idle: no work open";
+		} else if (his->idle && his->noWork == ecs::NoWorkReason::NothingAllowedWithinReach) {
+			says = "Idle: nothing allowed within reach";
+		}
+		return {.title = shown->name, .lines = {{.of = std::move(says)}}};
+	}
+
 	void WorkPrioritiesModel::setShowsAll(bool all) {
 		if (everyRow != all) {
 			everyRow = all;
-			listed.assign(listed.size(), false);
-			listRows();
+			relist();
 		}
+	}
+
+	void WorkPrioritiesModel::setSearch(std::string_view text) {
+		const std::size_t first = text.find_first_not_of(' ');
+		text = first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(' ') + 1 - first);
+		if (std::string wanted = lowerCase(text); wanted != searched) {
+			searched = std::move(wanted);
+			foldedInSearch.assign(foldedInSearch.size(), false);
+			relist();
+		}
+	}
+
+	void WorkPrioritiesModel::setFilter(const ecs::World& world, Filter wanted) {
+		if (wanted == filtered) {
+			return;
+		}
+		filtered = std::move(wanted);
+		narrowColumns(world);
+		relist();
+		viewChanged = true;
+	}
+
+	std::string WorkPrioritiesModel::filterText() const {
+		std::string text = filtered.openWork ? "Open work" : "";
+		const auto	add = [&text](const std::string& part) { text += (text.empty() ? "" : ", ") + part; };
+		if (filtered.changed) {
+			add("Changed");
+		}
+		if (filtered.colonists.size() == 1) {
+			add(shownColumns.back().heading);
+		} else if (!filtered.colonists.empty()) {
+			add(std::to_string(filtered.colonists.size()) + " colonists");
+		}
+		return text;
 	}
 
 	WorkPrioritiesModel::Cell WorkPrioritiesModel::cell(const ecs::World& world, ecs::EntityID column, RowHandle row) const {
@@ -381,14 +517,18 @@ namespace world_sim {
 			shown.mark = Mark::Mixed;
 		}
 
-		if (column != ecs::kEveryone && !rowSkills[row.index].empty()) {
-			const auto* skills = world.getComponent<ecs::Skills>(column);
-			float		best = 0.0F;
-			for (const std::string& skill : rowSkills[row.index]) {
-				best = std::max(best, skills != nullptr ? skills->getLevel(skill) : 0.0F);
-			}
-			shown.skill = static_cast<int>(std::floor(best));
+		if (column == ecs::kEveryone) {
+			return shown;
 		}
+		if (!hasRowsUnder(library, row.index)) {
+			for (const std::string& skill : needs[row.index].skills) {
+				if (!skill.empty()) {
+					shown.skill = std::max(shown.skill.value_or(0), skillLevel(world, column, skill));
+				}
+			}
+		}
+		const auto his = std::ranges::find(everyColumn, column, &Column::id);
+		shown.dimmed = his != everyColumn.end() && noTool[static_cast<std::size_t>(his - everyColumn.begin())][row.index];
 		return shown;
 	}
 
@@ -401,10 +541,10 @@ namespace world_sim {
 			}
 			return true;
 		};
-		if (column != ecs::kEveryone || shownColumns.size() == 1) {
+		if (column != ecs::kEveryone || everyColumn.size() == 1) {
 			return allowed(column);
 		}
-		return std::ranges::all_of(shownColumns, [&](const Column& each) { return each.id == ecs::kEveryone || allowed(each.id); });
+		return std::ranges::all_of(everyColumn, [&](const Column& each) { return each.id == ecs::kEveryone || allowed(each.id); });
 	}
 
 	void WorkPrioritiesModel::setMode(Mode mode) {
@@ -415,88 +555,36 @@ namespace world_sim {
 	}
 
 	void WorkPrioritiesModel::toggleFold(RowHandle row) {
-		folded[row.index] = !folded[row.index];
+		std::vector<bool>& now = folds();
+		now[row.index] = !now[row.index];
 		showRows();
-	}
-
-	WorkPrioritiesModel::Settings WorkPrioritiesModel::settingsOf(const ecs::World& world, ecs::EntityID column) const {
-		Settings settings;
-		for (uint32_t index = 0; index < library.workRows.size(); ++index) {
-			settings.push_back(ecs::workPriorityOf(world, column, {index}).setting);
-		}
-		return settings;
-	}
-
-	// A row stands before those under it, so setting it and then them leaves each as wanted.
-	void WorkPrioritiesModel::write(ecs::World& world, ecs::EntityID column, const Settings& wanted) const {
-		for (uint32_t index = 0; index < wanted.size(); ++index) {
-			if (ecs::workPriorityOf(world, column, {index}).setting != wanted[index]) {
-				ecs::setWorkPriority(world, library.workRows, column, {index}, wanted[index]);
-			}
-		}
-	}
-
-	void WorkPrioritiesModel::matchParentsToRows(Settings& settings) const {
-		for (uint32_t index = static_cast<uint32_t>(settings.size()); index-- > 0;) {
-			const std::span<const ecs::WorkPrioritySetting> all = settings;
-			settings[index] = agreedOr(all[index], all.subspan(index + 1, library.workRows[index].branchEnd - index - 1));
-		}
-	}
-
-	void WorkPrioritiesModel::settle(ecs::World& world, ecs::EntityID column) const {
-		std::vector<ecs::EntityID> colonists;
-		world.visitEach<ecs::ColonyMember>([&](ecs::EntityID entity, const ecs::ColonyMember&) {
-			colonists.push_back(entity);
-			return true;
-		});
-		std::vector<Settings> theirs;
-		for (const ecs::EntityID colonist : colonists) {
-			theirs.push_back(settingsOf(world, colonist));
-			if (column == ecs::kEveryone || column == colonist) {
-				matchParentsToRows(theirs.back());
-			}
-		}
-		Settings everyones = settingsOf(world, ecs::kEveryone);
-		for (std::size_t row = 0; row < everyones.size(); ++row) {
-			Settings each;
-			for (const Settings& his : theirs) {
-				each.push_back(his[row]);
-			}
-			everyones[row] = agreedOr(everyones[row], each);
-		}
-		matchParentsToRows(everyones);
-		// Everyone's first: a write to it is made to every colonist too, and theirs then go back.
-		write(world, ecs::kEveryone, everyones);
-		for (std::size_t index = 0; index < colonists.size(); ++index) {
-			write(world, colonists[index], theirs[index]);
-		}
 	}
 
 	void WorkPrioritiesModel::toggle(ecs::World& world, ecs::EntityID column, RowHandle row) const {
 		const bool on = cell(world, column, row).mark == Mark::On;
 		ecs::setWorkPriority(world, library.workRows, column, row, on ? ecs::kWorkForbidden : ecs::workPriorityOn());
-		settle(world, column);
+		ecs::settleWorkPriorities(world, column);
 	}
 
 	void WorkPrioritiesModel::setLevel(ecs::World& world, ecs::EntityID column, RowHandle row, std::optional<int> level) const {
 		ecs::setWorkPriority(world, library.workRows, column, row, level.has_value() ? ecs::workPriorityAt(*level) : ecs::kWorkForbidden);
-		settle(world, column);
+		ecs::settleWorkPriorities(world, column);
 	}
 
 	std::vector<WorkPrioritiesModel::Column> WorkPrioritiesModel::copyTargets(ecs::EntityID from) const {
 		std::vector<Column> targets;
-		for (const Column& column : shownColumns) {
+		for (const Column& column : everyColumn) {
 			if (column.id != from && column.id != ecs::kEveryone) {
 				targets.push_back(column);
 			}
 		}
-		targets.push_back(shownColumns.front());
+		targets.push_back(everyColumn.front());
 		return targets;
 	}
 
 	void WorkPrioritiesModel::copy(ecs::World& world, ecs::EntityID from, ecs::EntityID to) const {
 		ecs::copyWorkPriorities(world, from, to);
-		settle(world, to);
+		ecs::settleWorkPriorities(world, to);
 	}
 
 } // namespace world_sim

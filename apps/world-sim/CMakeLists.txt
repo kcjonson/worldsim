@@ -54,6 +54,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/WorkPrioritiesModel.cpp
     scenes/game/ui/dialogs/work/WorkCell.cpp
     scenes/game/ui/dialogs/work/WorkEdgeFade.cpp
+    scenes/game/ui/dialogs/work/WorkFilterMenu.cpp
     scenes/game/ui/dialogs/work/WorkHeader.cpp
     scenes/game/ui/dialogs/work/WorkLevelStrip.cpp
     scenes/game/ui/dialogs/work/WorkRowLabel.cpp

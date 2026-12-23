@@ -86,13 +86,22 @@ namespace world_sim {
 			world.addComponent<ecs::DecisionTrace>(who, ecs::DecisionTrace{.rowsOff = ecs::forbiddenWorkRows(world, who)});
 		}
 
-		static void harvestable(const char* name, const char* tool) {
+		static void harvestable(const char* name, const char* tool, const char* order = "") {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
 			definition.capabilities.harvestable = assets::HarvestableCapability{};
 			definition.capabilities.harvestable->requiredToolType = tool;
+			definition.capabilities.harvestable->orderKind = order;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+		}
+
+		static void toolOf(const char* name, const char* type) {
+			assets::AssetDefinition tool;
+			tool.defName = name;
+			tool.toolType = type;
+			tool.itemProperties = assets::ItemProperties{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(tool));
 		}
 
 		void mark(const char* kind, const char* thing) {
@@ -133,6 +142,8 @@ namespace world_sim {
 			}
 			return shown;
 		}
+
+		void narrowTo(Model::Filter filter) { model.setFilter(world, std::move(filter)); }
 
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
 		static inline const world::WorldPoint kThere = ecs::test::fromLanding(20.0F, 0.0F);
@@ -464,15 +475,19 @@ namespace world_sim {
 		(void)model.refresh(world);
 		EXPECT_TRUE(numbers("deconstruct").held);
 		EXPECT_EQ(numbers("deconstruct").status, "") << "Bob may take it up as he decides";
-		EXPECT_EQ(model.heldUp(world, row("deconstruct"))[1], (Model::HeldUp{"Bob Reyes", "Hasn't looked yet"}));
+		EXPECT_EQ(model.heldUp(world, row("deconstruct"))[1], (Model::HoverLine{"Bob Reyes", "Hasn't looked yet"}));
 		findsNothing(bob);
 		model.readNumbers(world);
 		EXPECT_EQ(numbers("construction").status, "Those who could are busy") << "Cid, but Bob is idle";
 		EXPECT_EQ(numbers("construction").tone, Model::Tone::Quiet);
 		EXPECT_EQ(
 			model.heldUp(world, row("construction")),
-			(std::vector<Model::HeldUp>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Tending need"}})
+			(std::vector<Model::HoverLine>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Tending need"}})
 		);
+		EXPECT_EQ(model.cellHover(world, bob, row("deconstruct")).lines.back(), (Model::HoverLine{"Why not", "Can't reach it"}));
+		EXPECT_EQ(model.headHover(world, bob), (Model::Hover{"Bob Reyes", {{"Idle: nothing allowed within reach", ""}}}));
+		EXPECT_EQ(model.headHover(world, cid), (Model::Hover{"Cid Moss", {{"Tending need", ""}}}));
+		EXPECT_EQ(model.headHover(world, ecs::kEveryone), Model::Hover{});
 		press(bob, "construction");
 		(void)model.refresh(world);
 		EXPECT_EQ(numbers("construction").status, "Everyone's busy");
@@ -528,11 +543,7 @@ namespace world_sim {
 
 	TEST_F(WorkPrioritiesModelTest, EachColonistsReasonIsInPlainWords) {
 		harvestable("TableTree", "TableAxe");
-		assets::AssetDefinition axe;
-		axe.defName = "TableFlintAxe";
-		axe.toolType = "TableAxe";
-		axe.itemProperties = assets::ItemProperties{};
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		toolOf("TableFlintAxe", "TableAxe");
 		mark("chop", "TableTree");
 		const ecs::EntityID cid = colonist("Cid Moss");
 		const ecs::EntityID dee = colonist("Dee Okafor");
@@ -556,10 +567,122 @@ namespace world_sim {
 		(void)model.refresh(world);
 		EXPECT_EQ(
 			model.heldUp(world, row("fell_trees")),
-			(std::vector<Model::HeldUp>{
+			(std::vector<Model::HoverLine>{
 				{"Ann Lee", "Has no TableAxe"}, {"Bob Reyes", "Hasn't seen it"}, {"Cid Moss", "Drafted"}, {"Dee Okafor", "Idle"}
 			})
 		);
+	}
+
+	TEST_F(WorkPrioritiesModelTest, ACellsHoverIsOfOneColonistAndAllTheWorkOfTheRow) {
+		harvestable("TableTree", "TableAxe", "chop");
+		harvestable("TableRock", "", "mine");
+		toolOf("TableFlintAxe", "TableAxe");
+		for (const ecs::EntityID who : {ann, bob}) {
+			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
+		}
+		world.getComponent<ecs::Inventory>(ann)->addItem("TableFlintAxe", 1);
+		ecs::Skills skills;
+		skills.setLevel("Farming", 3.9F);
+		world.addComponent<ecs::Skills>(ann, std::move(skills));
+		ecs::WorkHistory history;
+		history.lastDoneAt.resize(entries.workRows.size());
+		history.lastDoneAt[row("fell_trees").index] = ecs::simulationSeconds(world);
+		history.lastDoneAt[row("gathering").index] = ecs::simulationSeconds(world);
+		world.addComponent<ecs::WorkHistory>(ann, std::move(history));
+		world.getSystem<ecs::TimeSystem>().skipTime(3.2 * ecs::kSimulationSecondsPerGameDay);
+		reopen();
+
+		using Lines = std::vector<Model::HoverLine>;
+		const auto lines = [&](ecs::EntityID who, const char* id) { return model.cellHover(world, who, row(id)).lines; };
+		EXPECT_EQ(
+			model.cellHover(world, ann, row("fell_trees")),
+			(Model::Hover{"Ann Lee: Fell trees", {{"Last done", "3 days ago"}, {"Tool", "TableAxe, has one"}, {"Skill", "Farming 3, Harvesting 0"}}})
+		);
+		EXPECT_EQ(lines(bob, "fell_trees"), (Lines{{"Last done", "Never"}, {"Tool", "TableAxe, has none"}, {"Skill", "Farming 0, Harvesting 0"}}));
+		EXPECT_EQ(lines(bob, "clear_site"), (Lines{{"Last done", "Never"}, {"Tool", "TableAxe for some of it, has none"}, {"Skill", "Harvesting 0"}}));
+		EXPECT_EQ(lines(ann, "gathering"), (Lines{{"Last done", "3 days ago"}})) << "a rock takes no axe, and the skills differ";
+		EXPECT_EQ(lines(ann, "crafting"), (Lines{{"Last done", "Never"}, {"Skill", "Crafting 0"}})) << "all of it";
+		EXPECT_EQ(model.cellHover(world, ecs::kEveryone, row("fell_trees")), Model::Hover{});
+
+		const auto dimmed = [&](ecs::EntityID who, const char* id) { return model.cell(world, who, row(id)).dimmed; };
+		EXPECT_FALSE(dimmed(ann, "fell_trees"));
+		EXPECT_TRUE(dimmed(bob, "fell_trees")) << "Ann's axe is hers";
+		EXPECT_FALSE(dimmed(bob, "clear_site")) << "a rock on the site he can clear";
+		EXPECT_FALSE(dimmed(bob, "gathering"));
+		world.getComponent<ecs::Inventory>(bob)->addItem("TableFlintAxe", 1);
+		passMinutes(1);
+		EXPECT_TRUE(model.refresh(world)) << "drawn again";
+		EXPECT_FALSE(dimmed(bob, "fell_trees"));
+	}
+
+	TEST_F(WorkPrioritiesModelTest, ASearchOpensThePathToEachRowItFindsAndLeavesTheFolds) {
+		using Ids = std::vector<std::string>;
+		structureToTakeDown();
+		press(ann, "stock_food");
+		(void)model.refresh(world);
+		model.toggleFold(row("hauling"));
+		const Ids before = rowIds();
+		ASSERT_FALSE(showsRow("stock_food"));
+
+		model.setSearch(" WORKBENCH");
+		EXPECT_TRUE(model.refresh(world));
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "supply", "supply_workbenches", "supply_workbench"})) << "with nothing going on in any";
+		model.toggleFold(row("supply"));
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "supply"}));
+		model.setSearch("food");
+		EXPECT_EQ(rowIds(), (Ids{"food", "hauling", "stock", "stock_food"}));
+		model.setSearch("workbenches");
+		EXPECT_EQ(rowIds(), (Ids{"hauling", "supply", "supply_workbenches"})) << "a fold made in another search";
+		model.setSearch("zebra");
+		EXPECT_TRUE(model.rows().empty());
+		model.setSearch(" ");
+		EXPECT_EQ(rowIds(), before);
+	}
+
+	TEST_F(WorkPrioritiesModelTest, FiltersNarrowTheRowsAndTheColumnsTogether) {
+		using Ids = std::vector<std::string>;
+		structureToTakeDown();
+		press(ann, "mine");
+		(void)model.refresh(world);
+		narrowTo({.openWork = true});
+		EXPECT_TRUE(model.refresh(world));
+		EXPECT_EQ(rowIds(), (Ids{"construction", "deconstruct"}));
+		narrowTo({.changed = true});
+		EXPECT_EQ(rowIds(), (Ids{"gathering", "mine"}));
+		EXPECT_EQ(model.filterText(), "Changed");
+		narrowTo({.openWork = true, .changed = true});
+		EXPECT_TRUE(model.rows().empty());
+		press(ann, "deconstruct");
+		(void)model.refresh(world);
+		EXPECT_EQ(rowIds(), (Ids{"construction", "deconstruct"})) << "one added";
+		press(ann, "deconstruct");
+		ecs::GoalTaskRegistry::Get().clear();
+		(void)model.refresh(world);
+		EXPECT_EQ(rowIds(), (Ids{"construction", "deconstruct"})) << "and not taken away";
+
+		const ecs::EntityID cid = colonist("Cid Moss");
+		(void)model.refresh(world);
+		narrowTo({.changed = true, .colonists = {bob, cid}});
+		EXPECT_EQ(headings(), (std::vector<std::string>{"Everyone", "Bob", "Cid"}));
+		EXPECT_TRUE(model.rows().empty()) << "only Ann differs";
+		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Mixed) << "the whole colony still";
+		EXPECT_EQ(model.copyTargets(cid).front().id, ann);
+		EXPECT_EQ(model.filterText(), "Changed, 2 colonists");
+		narrowTo({.changed = true, .colonists = {ann}});
+		EXPECT_EQ(rowIds(), (Ids{"gathering", "mine"}));
+		model.setSearch("min");
+		model.setShowsAll(true);
+		EXPECT_EQ(rowIds(), (Ids{"gathering", "mine"}));
+		EXPECT_EQ(model.filterText(), "Changed, Ann");
+
+		world.destroyEntity(ann);
+		(void)model.refresh(world);
+		EXPECT_EQ(headings(), (std::vector<std::string>{"Everyone", "Bob", "Cid"})) << "nobody left to narrow it to";
+		EXPECT_EQ(model.filterText(), "Changed");
+		model.setShowsAll(false);
+		reopen();
+		EXPECT_EQ(model.filterText(), "");
+		EXPECT_EQ(rowIds(), (Ids{"food", "crafting", "construction", "gathering", "hauling", "recreation"}));
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheStatusNamesWhatIsMissing) {
@@ -586,7 +709,7 @@ namespace world_sim {
 		(void)model.refresh(world);
 		EXPECT_EQ(numbers("woodworking").status, "Missing Table Plank");
 		EXPECT_EQ(numbers("woodworking").tone, Model::Tone::Warning);
-		EXPECT_EQ(model.heldUp(world, row("woodworking")).front(), (Model::HeldUp{"Ann Lee", "Missing Table Plank"}));
+		EXPECT_EQ(model.heldUp(world, row("woodworking")).front(), (Model::HoverLine{"Ann Lee", "Missing Table Plank"}));
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheTrendIsTheMostOpenInEachThreeHoursAndThenNow) {

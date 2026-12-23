@@ -5,7 +5,7 @@
 // what was done, who may do it, and why it isn't moving. The labels, the numbers and the heads stay in place while the
 // cells scroll both ways, so a row's status is always beside the cells that would change it. It takes the room its rows
 // and columns need as it opens, up to most of the window, and keeps that size until it closes: folding, or a colonist
-// joining, scrolls inside it.
+// joining, scrolls inside it. A search and a filter narrow the rows and the columns, and each cell and head has a hover.
 //
 // The rules are WorkPrioritiesModel's; this draws them. The cells are drawn again only when a setting, who is in the
 // colony, the rows listed or the mode changes, and of the numbers only those that differ from the reading before.
@@ -16,6 +16,7 @@
 #include <ecs/World.h>
 #include <sitka/components/ContextMenu.h>
 #include <sitka/components/Dialog.h>
+#include <sitka/components/TextInput.h>
 #include <sitka/components/Tooltip.h>
 #include <sitka/shapes/Text.h>
 
@@ -28,6 +29,8 @@
 namespace world_sim {
 
 	class WorkCell;
+	class WorkFilterButton;
+	class WorkFilterMenu;
 	class WorkLevelStrip;
 
 	class WorkPrioritiesDialog {
@@ -59,31 +62,35 @@ namespace world_sim {
 
 	  private:
 		void build(sitka::Dialog& shown);
+		void addTools(sitka::Component& corner);
+		void handleKey(sitka::KeyEvent& event);
 		void showColumns();
 		void showLabels();
 		void showNumbers();
 		void showIdle();
 		void showCells();
 
-		// What a hover is of: a row's status, or who is idle, of those allowed a row or in the colony.
+		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a colonist's cell in a
+		// row; or his head.
 		struct HoverOf {
+			enum class Kind : uint8_t { Status, Idle, Cell, Head };
+			Kind										  kind = Kind::Status;
 			std::optional<WorkPrioritiesModel::RowHandle> row;
-			bool										  status = false;
-		};
-		struct HoverText {
-			std::string								 title;
-			std::vector<WorkPrioritiesModel::HeldUp> lines; // with no reason, a name alone
-
-			friend bool operator==(const HoverText&, const HoverText&) = default;
+			ecs::EntityID								  colonist = 0;
 		};
 		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
-		[[nodiscard]] HoverText						  hoverText(HoverOf what) const;
-		static void									  fillHover(sitka::Tooltip& tip, const HoverText& text);
+		[[nodiscard]] WorkPrioritiesModel::Hover	  hoverText(HoverOf what) const;
+		static void									  fillHover(sitka::Tooltip& tip, const WorkPrioritiesModel::Hover& text);
 		// The one open says what the numbers beside it now do.
 		void refillHover();
 
 		void sizeToContent();
 		void scrollToColonist();
+		// Marks the row under the pointer, across its label, its numbers and its cells.
+		void showRowUnderPointer();
+		// What is filtered for, on the closed button, and that nothing is found.
+		void showWhatIsInForce();
+		void openFilter(int player);
 		void showWhatIsFocused();
 		void keepHeadsOverCells();
 		void pressCell(WorkCell& cell, ecs::EntityID column, WorkPrioritiesModel::RowHandle row, int player);
@@ -93,8 +100,8 @@ namespace world_sim {
 		// The sides with colonists scrolled out past them fade.
 		void showMoreBeyond();
 		void openColumnMenu(sitka::Component& opener, cedar::Vec2 at, ecs::EntityID from);
-		// Who it offers was read as it opened, so it closes once a colonist comes or goes.
-		void closeColumnMenuIfColumnsChanged();
+		// Whom they offer was read as they opened, so the menus of colonists close once one comes or goes.
+		void closeMenusIfColonistsChanged();
 		void closed();
 
 		std::function<void()>			   onClose;
@@ -111,11 +118,15 @@ namespace world_sim {
 		uint32_t					 readingShown = 0;	  // which of the model's readings the numbers are of
 		sitka::Ref<sitka::Tooltip>	 hover;				  // the last opened, and what it is of and says
 		HoverOf						 hoverIsOf;
-		HoverText					 hoverSays;
+		WorkPrioritiesModel::Hover	 hoverSays;
 
 		sitka::Ref<sitka::Dialog>	 dialog;
 		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header
 		sitka::Ref<sitka::Text>		 idleCount;
+		sitka::Ref<sitka::TextInput> search;
+		sitka::Ref<WorkFilterButton> filterButton;
+		sitka::Ref<WorkFilterMenu>	 filterMenu;
+		sitka::Ref<sitka::Text>		 nothingFound;
 		sitka::Ref<sitka::Component> heads;	 // scrolls sideways with `across`
 		sitka::Ref<sitka::Component> headRow;
 		sitka::Ref<sitka::Component> down;	 // scrolls the labels and the cells up and down
@@ -128,7 +139,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Component> moreLeft; // the fades
 		sitka::Ref<sitka::Component> moreRight;
 		sitka::Ref<sitka::ContextMenu>			 columnMenu;
-		std::vector<WorkPrioritiesModel::Column> columnMenuFor; // the columns there were as it opened
+		std::vector<WorkPrioritiesModel::Column> menusFor; // the colonists there were as a menu of them opened
 	};
 
 } // namespace world_sim

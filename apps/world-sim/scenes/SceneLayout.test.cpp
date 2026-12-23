@@ -1529,6 +1529,96 @@ namespace world_sim::testing {
 			<< "though the row has no status to show";
 	}
 
+	TEST_F(SceneLayout, TheWorkTableMarksTheRowUnderThePointerAndSaysWhatACellAndAHeadAreOf) {
+		HudScene&		  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const std::string grace = std::to_string(scene.entities().newcomer);
+		const auto		  middleOf = [this](std::string_view id) {
+			   const cedar::Rect box = shown(id)->screenBounds();
+			   return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		// The rows' lines with a mark, those of the labels and then those of the cells.
+		const auto marked = [this] {
+			std::vector<std::string> rows;
+			for (const char* half : {"work_labels", "work_cells"}) {
+				for (const sitka::Component* line : childrenOf(*shown(half))) {
+					if (line->getDeclaredStyle().backgroundColor.has_value()) {
+						rows.push_back(childrenOf(*line).front()->getId());
+					}
+				}
+			}
+			return rows;
+		};
+		using Ids = std::vector<std::string>;
+		restAt(middleOf("cell_deconstruct_" + grace));
+		EXPECT_EQ(hoverWords().front(), "Grace Hopper: Deconstruct");
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		restAt(middleOf("label_deconstruct"));
+		EXPECT_EQ(tooltip(), nullptr);
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		restAt(middleOf("cell_food_everyone"));
+		EXPECT_EQ(tooltip(), nullptr);
+		EXPECT_EQ(marked(), (Ids{"label_food", "row_food"}));
+		restAt(middleOf("head_" + grace));
+		EXPECT_EQ(hoverWords().front(), "Grace Hopper");
+		EXPECT_EQ(marked(), Ids{});
+	}
+
+	TEST_F(SceneLayout, TheWorkTablesSearchTakesWhatIsTypedAndEscapeClearsItBeforeItCloses) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto key = [this](sitka::Key pressed, char32_t types = 0) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			if (types != 0) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = types});
+			}
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto text = [this] { return static_cast<const sitka::TextInput*>(shown("work_search"))->getText(); };
+		const auto inForce = [this] {
+			nlohmann::json node;
+			shown("work_filter")->describe(node);
+			return node["value"].get<std::string>();
+		};
+		const uint64_t	  settings = ecs::workPrioritiesRevision(scene.ecsWorld());
+		const cedar::Vec2 opened = dialogPanel("work_priorities").get()->getSize();
+		press("work_search");
+		key(sitka::Key::S, 's');
+		key(sitka::Key::U, 'u');
+		key(sitka::Key::P, 'p');
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_NE(shown("label_supply"), nullptr) << "with nothing going on in it";
+		EXPECT_EQ(shown("label_food"), nullptr);
+		key(sitka::Key::Num1, '1');
+		EXPECT_EQ(text(), "sup1");
+		EXPECT_NE(shown("work_nothing_found"), nullptr);
+		EXPECT_EQ(ecs::workPrioritiesRevision(scene.ecsWorld()), settings);
+
+		// Checked one after another, and Escape is the menu's while it is open.
+		press("work_filter");
+		press("filter_open_work");
+		press("filter_" + std::to_string(scene.entities().newcomer));
+		EXPECT_EQ(inForce(), "Open work, Grace");
+		EXPECT_EQ(shown("head_" + std::to_string(scene.entities().colonist)), nullptr);
+		key(sitka::Key::Escape);
+		EXPECT_EQ(shown("work_filter_menu"), nullptr);
+		EXPECT_EQ(text(), "sup1");
+		key(sitka::Key::Escape);
+		EXPECT_EQ(text(), "");
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_NE(shown("label_deconstruct"), nullptr) << "it has work open";
+		EXPECT_EQ(shown("label_food"), nullptr) << "and is filtered for still";
+		EXPECT_EQ(dialogPanel("work_priorities").get()->getSize(), opened);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		// Priorities in another's dossier over it shows him too.
+		scene.hud().showWorkPriorities(scene.entities().colonist);
+		frame();
+		EXPECT_NE(shown("head_" + std::to_string(scene.entities().colonist)), nullptr);
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+	}
+
 	// Its title and its lines are of one moment, and it follows the numbers beside it while it is open.
 	TEST_F(SceneLayout, AnOpenHoverOfTheWorkTableSaysWhatTheNumbersDo) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
