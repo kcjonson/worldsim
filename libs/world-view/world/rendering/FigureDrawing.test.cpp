@@ -233,7 +233,7 @@ TEST_F(FigureDrawingTest, AHeldPoseBuildsOnceAndIsKeyedAtItsOrigin) {
 	EXPECT_EQ(animation().clip, "stand");
 	EXPECT_FLOAT_EQ(first.anchorY, first.position.y) << "the ground under his hips";
 	EXPECT_EQ(first.templateId, 0U);
-	EXPECT_FALSE(first.figureMesh->indices.empty());
+	EXPECT_FALSE(first.figureMesh->mesh.indices.empty());
 
 	const assets::EntitySprite second = frame();
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "stand holds one pose whatever its clock";
@@ -278,7 +278,7 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
-		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+		return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
@@ -361,7 +361,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const auto					 drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		  const cedar::Color color = *assets::parseRgbHexColor(hex);
-		  return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+		  return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& vertex) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
@@ -400,7 +400,7 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "a figure with no mesh is built whatever the frame has built";
 	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	std::vector<const assets::PackedFigureMesh*> coarse;
+	std::vector<const assets::FigureMesh*> coarse;
 	for (const assets::EntitySprite& sprite : render.getRenderData()) {
 		coarse.push_back(sprite.figureMesh);
 	}
@@ -439,12 +439,12 @@ TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 		feels.band = assets::MoodConfig::Get().heldBandIndex(value, feels.band);
 	};
 
-	const assets::PackedFigureMesh* content = frame().figureMesh;
+	const assets::FigureMesh* content = frame().figureMesh;
 	EXPECT_EQ(held(), "content");
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
 
 	mood(40.0F);
-	const assets::PackedFigureMesh* tired = frame().figureMesh;
+	const assets::FigureMesh* tired = frame().figureMesh;
 	EXPECT_EQ(held(), "tired");
 	EXPECT_NE(tired, content);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
@@ -496,9 +496,9 @@ TEST_F(FigureDrawingTest, AWalkerDoesNotStarveAnotherFiguresBuild) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
+		return static_cast<const assets::FigureMesh*>(nullptr);
 	};
-	const assets::PackedFigureMesh* coarse = standersMesh();
+	const assets::FigureMesh* coarse = standersMesh();
 	ASSERT_NE(coarse, nullptr);
 	const size_t coarseIndices = coarse->indices.size();
 
@@ -586,9 +586,9 @@ TEST_F(FigureDrawingTest, AChangeOfHeadingIsEased) {
 // The camera's density picks the level the mesh is cut at.
 TEST_F(FigureDrawingTest, ACloserCameraDrawsAFinerMesh) {
 	render.setScreenDensity(8.0F);
-	const size_t far = frame().figureMesh->indices.size();
+	const size_t far = frame().figureMesh->mesh.indices.size();
 	render.setScreenDensity(96.0F);
-	const size_t near = frame().figureMesh->indices.size();
+	const size_t near = frame().figureMesh->mesh.indices.size();
 	EXPECT_GT(near, far * 4);
 }
 
@@ -649,10 +649,10 @@ TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
+		return static_cast<const assets::FigureMesh*>(nullptr);
 	};
-	const assets::PackedFigureMesh* farCoarse = meshOf(true);
-	const assets::PackedFigureMesh* nearCoarse = meshOf(false);
+	const assets::FigureMesh* farCoarse = meshOf(true);
+	const assets::FigureMesh* nearCoarse = meshOf(false);
 
 	// Back to the first, closer: his finer mesh is the frame's build, and the far one neither waits nor is built.
 	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
@@ -691,10 +691,10 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
+		return static_cast<const assets::FigureMesh*>(nullptr);
 	};
-	const assets::PackedFigureMesh* standing = meshOf(stander);
-	const assets::PackedFigureMesh* lying = meshOf(colonist);
+	const assets::FigureMesh* standing = meshOf(stander);
+	const assets::FigureMesh* lying = meshOf(colonist);
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
 	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
 
@@ -737,7 +737,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	}
 	const cedar::Color blanket = *assets::parseRgbHexColor(strawBed->usePose->cover->params.getString("color"));
 	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
-		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& color) {
+		return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& color) {
 			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
 		});
 	};
@@ -765,8 +765,8 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	for (const float side : {-0.41F, 0.41F}) {
 		const glm::vec2 corner = alongBed * 1.69F + acrossBed * side - glm::vec2{0.0F, 0.36F * heightRatio};
 		float			nearest = std::numeric_limits<float>::max();
-		for (const auto& vertex : lying.figureMesh->vertices) {
-			nearest = std::min(nearest, glm::distance(lying.figureMesh->point(vertex), corner));
+		for (const auto& vertex : lying.figureMesh->mesh.vertices) {
+			nearest = std::min(nearest, glm::distance(glm::vec2(vertex.x, vertex.y), corner));
 		}
 		EXPECT_LT(nearest, 0.03F) << "a corner of the cloth at the mattress's foot";
 	}
@@ -1138,7 +1138,7 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	EXPECT_EQ(carrying[0].figureMesh, carrying[2].figureMesh);
 	EXPECT_EQ(carrying[1].anchorY, carrying[0].anchorY);
 	EXPECT_EQ(carrying[2].anchorY, carrying[0].anchorY);
-	const assets::PackedFigureMesh* cut = carrying[0].figureMesh;
+	const assets::FigureMesh* cut = carrying[0].figureMesh;
 	const glm::vec2					pile = carrying[1].position;
 	EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + pile)) << "the pile is him to a click";
 
@@ -1174,7 +1174,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	inventory->rightHand = ecs::ItemStack{"Wood", 1};
 	frame();
 	ASSERT_EQ(render.getRenderData().size(), 3U);
-	const assets::PackedFigureMesh* forWood = render.getRenderData()[0].figureMesh;
+	const assets::FigureMesh* forWood = render.getRenderData()[0].figureMesh;
 
 	inventory->leftHand.reset();
 	inventory->rightHand.reset();
@@ -1238,7 +1238,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 		checkCrated(crated, assets::turnQuantaFromRadians(turn));
 	}
 	// Through a whole turn it turns only when he does: its turns are his mesh's, and no finer.
-	const assets::PackedFigureMesh* mesh = nullptr;
+	const assets::FigureMesh* mesh = nullptr;
 	const assets::ItemLayout*		layout = nullptr;
 	int								turns = 0;
 	for (int degree = 0; degree < 360; ++degree) {

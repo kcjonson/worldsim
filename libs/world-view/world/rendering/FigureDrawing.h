@@ -32,7 +32,6 @@
 #include <assets/MeshSilhouette.h>
 #include <assets/figure/FigureLook.h>
 #include <assets/figure/FigureMesh.h>
-#include <assets/figure/FigurePackedMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
@@ -196,7 +195,7 @@ namespace worldview {
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
 		};
 		struct Cached {
-			std::shared_ptr<const assets::PackedFigureMesh> mesh;
+			std::shared_ptr<const assets::FigureMesh> mesh;
 			size_t									  bytes = 0;
 			uint64_t								  usedFrame = 0;
 		};
@@ -227,7 +226,7 @@ namespace worldview {
 		};
 		struct Held {
 			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
-			std::shared_ptr<const assets::PackedFigureMesh> mesh;
+			std::shared_ptr<const assets::FigureMesh> mesh;
 			uint64_t								  frame = 0;
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
@@ -299,7 +298,7 @@ namespace worldview {
 		/// outfit for no worn.
 		[[nodiscard]] const Look* lookOf(ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn);
 		/// Null, and remembered so, when the mesh cannot be built.
-		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
+		[[nodiscard]] std::shared_ptr<const assets::FigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
 		/// failed (logged once a cover).

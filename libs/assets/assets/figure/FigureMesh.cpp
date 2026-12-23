@@ -14,6 +14,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <limits>
@@ -1410,7 +1411,6 @@ namespace assets {
 					carry = FigureCarry{
 						.point = carriedPoint,
 						.indexCount = static_cast<uint32_t>(work.indices.size()),
-						.vertexCount = static_cast<uint32_t>(work.positions.size()),
 						.handsOver = carriedHandsOver,
 					};
 				} else if (index == headIndex) {
@@ -1466,10 +1466,13 @@ namespace assets {
 			builder.hulls = std::move(cut.hulls);
 			result.slices = std::move(cut.slices);
 			result.hullSlices = std::move(cut.hullSlices);
-		} else if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+		}
+		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
 		}
+		static std::atomic<uint64_t> numbered{0};
+		result.number = ++numbered;
 		result.mesh.vertices = std::move(builder.work.positions);
 		result.mesh.colors = std::move(builder.work.colors);
 		result.mesh.indices.reserve(builder.work.indices.size());
@@ -1477,12 +1480,6 @@ namespace assets {
 			result.mesh.indices.push_back(static_cast<uint16_t>(index));
 		}
 		result.carry = builder.carry;
-		if (result.carry.has_value()) {
-			// The run painted after the carried thing is drawn as a record of its own, its indices from its own first vertex.
-			for (size_t index = result.carry->indexCount; index < result.mesh.indices.size(); ++index) {
-				result.mesh.indices[index] = static_cast<uint16_t>(result.mesh.indices[index] - result.carry->vertexCount);
-			}
-		}
 		result.crown = builder.crown;
 		result.frontGroundY = builder.frontGroundY;
 		for (const auto& vertex : result.mesh.vertices) {

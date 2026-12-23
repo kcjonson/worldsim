@@ -758,7 +758,8 @@ namespace {
 												",\"meshesDeferred\":" + std::to_string(figures.meshesDeferred) +
 												",\"triangles\":" + std::to_string(levels.figureTriangles) +
 												",\"buildMicroseconds\":" + std::to_string(figures.buildMicroseconds) +
-												",\"vertices\":" + std::to_string(levels.figureVertices) +
+												",\"uploads\":" + std::to_string(levels.figureUploads) +
+												",\"gpuBytes\":" + std::to_string(levels.figureBytes) +
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
 												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
 												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +

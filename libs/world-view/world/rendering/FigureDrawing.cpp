@@ -291,30 +291,28 @@ namespace worldview {
 		return true;
 	}
 
-	std::shared_ptr<const assets::PackedFigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
+	std::shared_ptr<const assets::FigureMesh> FigureDrawing::built(const FigureKey& key, const Look& look) {
 		const assets::CoverCloth*			   cloth = clothOf(key);
 		const auto							   began = std::chrono::steady_clock::now();
-		const assets::FigureMesh			   whole = buildFigureMesh(key, look.drawn, cloth);
-		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
+		assets::FigureMesh					   whole = buildFigureMesh(key, look.drawn, cloth);
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
-		if (!packed.has_value()) {
+		if (!whole.error.empty()) {
 			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
 			failed.insert(failureOf(key));
 			const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.person};
 			if (std::ranges::find(refused, whose) == refused.end()) {
 				refused.push_back(whose);
 				LOG_ERROR(
-					Engine, "A figure's mesh was not built (person %u, clip %s): %s", key.person, key.clip->name.c_str(),
-					whole.error.empty() ? "it reaches further from its origin than a kept mesh holds" : whole.error.c_str()
+					Engine, "A figure's mesh was not built (person %u, clip %s): %s", key.person, key.clip->name.c_str(), whole.error.c_str()
 				);
 			}
 			return nullptr;
 		}
 		++frameCounters.meshesRebuilt;
 		frameCounters.meshBuildsTotal = ++meshBuilds;
-		const auto	 mesh = std::make_shared<const assets::PackedFigureMesh>(std::move(*packed));
-		const size_t bytes = mesh->bytes();
+		const auto	 mesh = std::make_shared<const assets::FigureMesh>(std::move(whole));
+		const size_t bytes = mesh->mesh.vertices.capacity() * (sizeof(cedar::Vec2) + sizeof(cedar::Color)) + mesh->mesh.indices.capacity() * sizeof(uint16_t);
 		if (cache.try_emplace(key, Cached{.mesh = mesh, .bytes = bytes, .usedFrame = frameIndex}).second) {
 			cacheBytes += bytes;
 		}
@@ -489,7 +487,7 @@ namespace worldview {
 			// seat he is not in as this one is, or one that holds another thing than he does, or none, so what he
 			// picks up or puts down is drawn in his arms or out of them from that frame: built whatever the frame has built. A mesh that cannot be built
 			// leaves him the one he holds.
-			if (std::shared_ptr<const assets::PackedFigureMesh> mesh = built(key, *look)) {
+			if (std::shared_ptr<const assets::FigureMesh> mesh = built(key, *look)) {
 				mine.mesh = std::move(mesh);
 				mine.key = key;
 				mine.meshLook = look;
@@ -721,7 +719,7 @@ namespace worldview {
 				break;
 			}
 			// A mesh that cannot be built is tried once: whoever else waits for it stops waiting unbuilt.
-			std::shared_ptr<const assets::PackedFigureMesh> mesh =
+			std::shared_ptr<const assets::FigureMesh> mesh =
 				failed.contains(failureOf(longest->wanted)) ? nullptr : built(longest->wanted, *longest->look);
 			longest->waitingSince = 0;
 			if (mesh == nullptr) {
