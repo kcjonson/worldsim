@@ -7510,7 +7510,7 @@ namespace ecs::test {
 	}
 
 	// Free to stock and not to supply, he keeps a spare stick for a storage container, and it holds up no cut for the bench. An
-	// armful he would set down before the cut is there for the bench already, so he puts it down and cuts nothing.
+	// armful he would set down before the cut is there for the bench already, so he never sets out for a tree.
 	TEST_F(CutAndLeaveTest, OnlyAnArmfulHeWouldSetDownCountsForTheBenchHeMayNotSupply) {
 		registerTree("StickTree", "Stick", 2);
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{5.0F, 0.0F}}); // the oak nearer, so it would be cut first
@@ -7521,10 +7521,15 @@ namespace ecs::test {
 		auto& inventory = *world->getComponent<Inventory>(chopper);
 		inventory.addItem("Stick", 1);
 		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 2), 2U);
-		EXPECT_TRUE(runLanding([&] { return lying(stickId) == 2; }));
+		bool wentForWood = false;
+		runLanding([&] {
+			wentForWood |= running(chopper, "cut_and_leave") && world->getComponent<Task>(chopper)->chain.goal.item == woodId;
+			return false;
+		});
+		EXPECT_EQ(lying(stickId), 2U);
 		EXPECT_EQ(carried(chopper, "Stick"), 1U);
-		runLanding([] { return false; }, 1500);
-		EXPECT_EQ(lying(woodId), 2U) << "he felled a tree for wood he had";
+		EXPECT_EQ(lying(woodId), 2U);
+		EXPECT_FALSE(wentForWood) << "he set out for a tree with its wood in hand";
 	}
 
 	struct HaulingChangedMidCut {
