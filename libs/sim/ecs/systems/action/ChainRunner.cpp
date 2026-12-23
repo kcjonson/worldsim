@@ -10,6 +10,7 @@
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -130,6 +131,7 @@ namespace ecs {
 		target.identity = candidate.identity;
 		target.defNameId = candidate.defNameId;
 		target.item = candidate.item;
+		target.uniqueItem = candidate.uniqueItem;
 		target.position = candidate.position;
 		target.goal = candidate.goal;
 		target.claimKind = candidate.claimKind;
@@ -398,10 +400,7 @@ namespace ecs {
 			.entity = entity, .position = position->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
 		};
 		ChainTarget&					 walked = task->chain.stepTarget;
-		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
-		task->claims.eraseIf([&oldKey](const Claim& claim) {
-			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
-		});
+		task->claims.eraseIf([&walked](const Claim& claim) { return claimsTarget(claim, walked); });
 		walked = target;
 		task->chain.targetAtStepStart = standingAt(target);
 		fileClaims(actor);
@@ -934,7 +933,9 @@ namespace ecs {
 		if (!action.isComplete()) {
 			return;
 		}
-		// What a take lifts is what it adds to the creature from its source, and what a put puts what it takes from him.
+		// What a take lifts is what it adds to the creature from its source, and what a put puts what it takes from him. One
+		// item taken by its id is that item, wherever on him it was before.
+		const EntityID	   liftingItem = action.hasTakeSource() ? action.takeSource().uniqueItem : kInvalidEntity;
 		const std::string* lifting = action.hasTakeSource() ? &action.takeSource().itemDefName : nullptr;
 		const std::string* putting = action.hasPutReceiver() ? &action.putReceiver().itemDefName : nullptr;
 		const uint32_t	   heldBefore = lifting != nullptr ? ecs::availableQuantity(actor.inventory, *lifting) : 0U;
@@ -951,7 +952,8 @@ namespace ecs {
 		}
 		const ChainLift	   lifted{
 			   .item = lifting != nullptr ? assets::AssetRegistry::Get().getDefNameId(*lifting) : 0U,
-			   .quantity = heldAfter > heldBefore ? heldAfter - heldBefore : 0U
+			   .quantity = liftingItem != kInvalidEntity ? (took ? 1U : 0U) : heldAfter > heldBefore ? heldAfter - heldBefore : 0U,
+			   .uniqueItem = liftingItem
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
@@ -988,6 +990,7 @@ namespace ecs {
 			request.traits = traits->ids;
 		}
 		request.claims = claimReading(actor, doStepAfterGo(actor.task));
+		request.sharedOnly = sharedGoodsOnly(actor.task.chain.entryKind);
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
@@ -1042,6 +1045,9 @@ namespace ecs {
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
 		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
+		if (target.uniqueItem != kInvalidEntity && ai->claimIndex().useHolder(ClaimTarget::entity(target.uniqueItem), reading.self).has_value()) {
+			return true;
+		}
 		const std::optional<Claim> claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
 		if (!claim.has_value()) {
 			return false;
@@ -1072,7 +1078,7 @@ namespace ecs {
 		if (stored == nullptr) {
 			return 0;
 		}
-		const uint32_t held = stored->getQuantity(registry.getDefName(item));
+		const uint32_t held = sharedQuantity(*world, *stored, registry.getDefName(item));
 		const auto*	   ai = decisionSystem();
 		if (ai == nullptr) {
 			return held;
@@ -1124,11 +1130,11 @@ namespace ecs {
 		if (next == 0) {
 			return false;
 		}
-		const std::optional<ClaimTarget> key = walked.claimedTarget();
-		actor.task.claims.eraseIf([&key](const Claim& claim) {
-			return claim.kind() == ClaimKind::SourceQuantity && claim.target() == key;
-		});
+		actor.task.claims.eraseIf([&walked](const Claim& claim) { return claimsTarget(claim, walked); });
 		walked.item = next;
+		walked.uniqueItem = kInvalidEntity;
+		walked.claimKind = assets::ClaimKind::SourceQuantity;
+		walked.claimTarget.reset();
 		walked.claimQuantity = nextUnits;
 		fileClaims(actor);
 		return takeStepClaims(actor, step, walked);
@@ -1192,10 +1198,7 @@ namespace ecs {
 			startBurstWalk(actor, go, walked);
 			return true;
 		}
-		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
-		task.claims.eraseIf([&oldKey](const Claim& claim) {
-			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
-		});
+		task.claims.eraseIf([&walked](const Claim& claim) { return claimsTarget(claim, walked); });
 		fileClaims(actor);
 		nameEpisodeTarget(actor, walked, again);
 		walked = again;
@@ -1239,10 +1242,7 @@ namespace ecs {
 			endChain(actor, why);
 			return false;
 		}
-		const std::optional<ClaimTarget> oldKey = walked.claimedTarget();
-		task.claims.eraseIf([&oldKey](const Claim& claim) {
-			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
-		});
+		task.claims.eraseIf([&walked](const Claim& claim) { return claimsTarget(claim, walked); });
 		fileClaims(actor);
 		nameEpisodeTarget(actor, walked, again);
 		walked = again;
@@ -1327,12 +1327,21 @@ namespace ecs {
 		const bool carried =
 			target.entity() != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity());
 		if ((use || sourceQuantity) && target.resolved() && target.kind() != ChainTarget::Kind::Place && !carried) {
+			// One item by its id is held whole. Somebody's own is no part of what others count at its source, so that is the
+			// only claim on it; a shared one takes its share there too.
+			const bool byId = target.uniqueItem != kInvalidEntity;
+			if (byId) {
+				take(Claim::use(target.uniqueItem));
+			}
 			// A step naming both holds the one its target fits.
-			const bool	   fromSource = sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity ||
-													   target.kind() == ChainTarget::Kind::StorageContainer);
+			const bool	   fromSource = target.claimKind == assets::ClaimKind::SourceQuantity
+											? sourceQuantity
+											: !byId && sourceQuantity && (!use || target.kind() == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
-			if (const std::optional<Claim> claim = claimOn(target, fromSource, quantity)) {
-				take(*claim);
+			if (!byId || fromSource) {
+				if (const std::optional<Claim> claim = claimOn(target, fromSource, quantity)) {
+					take(*claim);
+				}
 			}
 		}
 		// A station's one slot for a craft; a foundation's numbered spot for a build, and no slot for a build with none.
@@ -1396,14 +1405,15 @@ namespace ecs {
 	}
 
 	void ActionSystem::releaseStepClaims(Task& task, const assets::DoStep& step) const {
-		const ChainTarget&				 target = doTarget(task, step);
-		const std::optional<ClaimTarget> targetKey = target.claimedTarget();
+		const ChainTarget& target = doTarget(task, step);
+		// A step that names either claim holds the one item its target names by a use.
+		const uint8_t naming = bit(assets::ClaimKind::Use) | (target.uniqueItem != kInvalidEntity ? bit(assets::ClaimKind::SourceQuantity) : 0U);
 		task.claims.eraseIf([&](const Claim& claim) {
 			switch (claim.kind()) {
 				case ClaimKind::Use:
-					return (step.claims & bit(assets::ClaimKind::Use)) != 0 && claim.target() == targetKey;
+					return (step.claims & naming) != 0 && claimsTarget(claim, target);
 				case ClaimKind::SourceQuantity:
-					return (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0 && claim.target() == targetKey;
+					return (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0 && claimsTarget(claim, target);
 				case ClaimKind::Slot:
 					return (step.claims & bit(assets::ClaimKind::Slot)) != 0;
 				case ClaimKind::Inbound:
@@ -1457,10 +1467,11 @@ namespace ecs {
 			}
 			return true;
 		}
-		if (progress.takenItem != lifted.item) {
+		if (progress.takenItem != lifted.item || progress.takenUniqueItem != lifted.uniqueItem) {
 			progress.takenQuantity = 0;
 		}
 		progress.takenItem = lifted.item;
+		progress.takenUniqueItem = lifted.uniqueItem;
 		progress.takenQuantity += lifted.quantity;
 		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
 			episode != nullptr && episode->behavior == progress.lowMood) {
@@ -1647,7 +1658,10 @@ namespace ecs {
 		uint32_t	held = 0;
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
-			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
+			// Goods for a goal are shared ones; anything else he holds is his to use.
+			held = item == 0												  ? 0U
+				   : step.item->kind == assets::ItemArgument::Kind::Goal ? sharedQuantity(world, inventory, registry.getDefName(item))
+																		 : ecs::availableQuantity(inventory, registry.getDefName(item));
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
@@ -1771,11 +1785,21 @@ namespace ecs {
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
 		}
-		if (toGround) {
+		if (progress.takenUniqueItem != kInvalidEntity) {
+			// The very one he took goes, never another like it; with no drop callback it stays with him.
+			if (m_onDropResource && holdsItem(actor.inventory, progress.takenUniqueItem)) {
+				Goods taken = takeItem(actor.inventory, progress.takenUniqueItem);
+				if (toGround) {
+					m_onDropResource(std::move(taken), actor.position, actor.position);
+				} else {
+					ecs::storeOrDrop(*world, std::move(taken), actor.position, m_onDropResource);
+				}
+			}
+		} else if (toGround) {
 			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity);
 		} else {
 			const std::string& name = assets::AssetRegistry::Get().getDefName(progress.takenItem);
-			ecs::storeOrDrop(*world, ecs::removeAvailable(actor.inventory, name, progress.takenQuantity), actor.position, m_onDropResource);
+			ecs::storeOrDrop(*world, removeShared(*world, actor.inventory, name, progress.takenQuantity), actor.position, m_onDropResource);
 		}
 		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
 			episode != nullptr && episode->behavior == progress.lowMood) {
@@ -1792,6 +1816,7 @@ namespace ecs {
 			progress.goodsClaimed = 0;
 		}
 		progress.takenItem = 0;
+		progress.takenUniqueItem = kInvalidEntity;
 		progress.takenQuantity = 0;
 		fileClaims(actor);
 	}
@@ -1811,7 +1836,7 @@ namespace ecs {
 			);
 			return 0;
 		}
-		Goods		   goods = ecs::removeAvailable(*inventory, name, quantity);
+		Goods		   goods = removeShared(*world, *inventory, name, quantity);
 		const uint32_t removed = goods.quantity();
 		if (removed > 0) {
 			m_onDropResource(std::move(goods), position->point, position->point);

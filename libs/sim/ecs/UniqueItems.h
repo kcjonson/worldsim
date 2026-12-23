@@ -26,6 +26,9 @@ namespace ecs {
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
+	/// What `colonist` owns and doesn't have on them is shared: they have left the colony without it.
+	void shareLeftBehind(World& world, EntityID colonist);
+
 	/// From now on the unique items a destroyed entity holds end with it, and what a destroyed colonist owned is shared.
 	/// Once for each world, before it holds any.
 	void followDestroyedHoldersAndOwners(World& world);

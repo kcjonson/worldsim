@@ -1,8 +1,10 @@
+#include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
 #include "../ColonyStock.h"
 #include "../MarkSystem.h"
 
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../PlaceKey.h"
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
@@ -34,13 +36,13 @@ namespace ecs {
 		};
 
 		/// Find the loose ground pile of `defNameId` filed at `pos`'s world key (the key Memory
-		/// remembers it under). Returns the entity id and its live ResourceStack, so a drained pile
+		/// remembers it under): the one `item` lies in, or for goods by name a shared one. Returns the entity id and its live ResourceStack, so a drained pile
 		/// is removed by exact id.
-		[[nodiscard]] LoosePile findLoosePile(World* world, const LoosePileIndex& piles, uint32_t defNameId, world::WorldPoint pos) {
+		[[nodiscard]] LoosePile findLoosePile(World* world, const LoosePileIndex& piles, uint32_t defNameId, world::WorldPoint pos, EntityID item) {
 			if (world == nullptr) {
 				return {};
 			}
-			const EntityID entity = piles.find(*world, defNameId, pos);
+			const EntityID entity = item != kInvalidEntity ? piles.holding(*world, defNameId, pos, item) : piles.find(*world, defNameId, pos);
 			if (entity == kInvalidEntity) {
 				return {};
 			}
@@ -61,22 +63,49 @@ namespace ecs {
 
 	} // namespace
 
-	bool ActionSystem::applyTake(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
+	bool ActionSystem::applyTake(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		if (action.hasPackagedThing()) {
 			return liftPackaged(action, inventory);
 		}
 		if (!action.hasTakeSource()) {
 			return refuseWithoutTarget(action, "take");
 		}
-		return takeFromSource(action, colonistPosition, inventory, memory);
+		return takeFromSource(taker, action, colonistPosition, inventory, memory);
 	}
 
-	bool ActionSystem::takeFromSource(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
+	bool ActionSystem::drawToHand(Inventory& inventory, EntityID item, world::WorldPoint colonistPosition) {
+		if (!holdsItem(inventory, item)) {
+			return false;
+		}
+		Goods		  goods = takeItem(inventory, item);
+		const uint8_t hands = itemIsTwoHand(assets::AssetRegistry::Get(), goods.defName()) ? 2 : 1;
+		if (!inventory.hasHandsFree(hands)) {
+			stowHeldToolsForArmful(inventory, colonistPosition);
+		}
+		goods = inventory.pickUp(std::move(goods), hands);
+		const bool drawn = goods.empty();
+		// His hands are full of what can't be stowed: back it goes, where there was room for it.
+		ecs::storeOrDrop(*world, inventory.addItem(std::move(goods)), colonistPosition, m_onDropResource);
+		return drawn;
+	}
+
+	bool ActionSystem::takeFromSource(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		const auto&				source = action.takeSource();
 		const bool				clears = source.clears;
 		const world::WorldPoint sourceAt = source.sourcePosition;
 
 		auto& harvestRegistry = assets::AssetRegistry::Get();
+
+		// One item by its id is that item or nothing: it may have been given to another, or gone, while he walked.
+		if (source.uniqueItem != kInvalidEntity) {
+			if (!world->isAlive(source.uniqueItem) || !mayTake(*world, taker, source.uniqueItem)) {
+				LOG_DEBUG(Engine, "[Action] Item %llu is gone or somebody else's: not taken", static_cast<unsigned long long>(source.uniqueItem));
+				return false;
+			}
+			if (source.sourceStorageId == static_cast<uint64_t>(taker)) {
+				return drawToHand(inventory, source.uniqueItem, colonistPosition);
+			}
+		}
 
 		// Cap this withdrawal by what the colonist can actually take this action: the carry weight
 		// (tools are equipment and don't count), and the pack's stack/slot headroom or, for a two-hand
@@ -151,12 +180,17 @@ namespace ecs {
 				);
 				return false;
 			}
-			const uint32_t held = sourceInv->getQuantity(source.itemDefName);
+			const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName);
 			const uint32_t takeable =
 				source.leavesMinimum
 					? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
 					: held;
-			Goods		   goods = sourceInv->removeItem(source.itemDefName, std::min(wanted, takeable));
+			const auto* decisions = decisionSystem();
+			Goods		goods = source.uniqueItem == kInvalidEntity
+									? removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable),
+												   decisions != nullptr ? &decisions->claimIndex() : nullptr)
+								: wanted > 0 ? takeItem(*sourceInv, source.uniqueItem)
+											 : Goods{};
 			const uint32_t removed = goods.quantity();
 			if (removed == 0) {
 				return false;
@@ -200,8 +234,21 @@ namespace ecs {
 		// A pickup whose pile has left the index goes on to the single-shot branch, where the world never
 		// answers for a pile: the source reads Gone, its memory entry is forgotten, and nothing is taken.
 		const LoosePile pile = (source.sourceDefName == source.itemDefName)
-								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(source.itemDefName), source.sourcePosition)
+								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(source.itemDefName), source.sourcePosition, source.uniqueItem)
 								   : LoosePile{};
+		// What lies there is somebody else's, or the one item he came for has gone: nothing is taken, and only a bare spot is
+		// forgotten.
+		if (source.sourceDefName == source.itemDefName && pile.stack == nullptr) {
+			const uint32_t item = harvestRegistry.getDefNameId(source.itemDefName);
+			const bool	   somethingLies = m_loosePiles.any(*world, item, source.sourcePosition) != kInvalidEntity;
+			if (source.uniqueItem != kInvalidEntity && !somethingLies) {
+				memory.forgetWorldEntity(source.sourcePosition, item);
+			}
+			if (source.uniqueItem != kInvalidEntity || somethingLies) {
+				LOG_DEBUG(Engine, "[Action] No %s he may take at %s", source.itemDefName.c_str(), pointText(sourceAt).c_str());
+				return false;
+			}
+		}
 		if (pile.stack) {
 			// A pickup from a ground pile takes only what was REQUESTED (source.quantity, the
 			// remaining craft need), not the whole pile -- the pile is at a known reachable spot,

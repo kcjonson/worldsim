@@ -2,6 +2,7 @@
 #include "../TimeSystem.h"
 
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -39,10 +40,10 @@ namespace ecs {
 			return required;
 		}
 
-		/// The first input the station's store holds fewer of than the craft needs; null when it holds them all.
-		[[nodiscard]] const std::pair<std::string, uint32_t>* firstMissingInput(const Inventory& store, const CraftInputs& inputs) {
+		/// The first input the station's store holds fewer shared units of than the craft needs; null when it holds them all.
+		[[nodiscard]] const std::pair<std::string, uint32_t>* firstMissingInput(const World& world, const Inventory& store, const CraftInputs& inputs) {
 			const auto missing = std::ranges::find_if(inputs, [&](const std::pair<std::string, uint32_t>& input) {
-				return store.getQuantity(input.first) < input.second;
+				return sharedQuantity(world, store, input.first) < input.second;
 			});
 			return missing != inputs.end() ? &*missing : nullptr;
 		}
@@ -63,7 +64,7 @@ namespace ecs {
 		// A store that no longer holds every input makes nothing and spends nothing, and the job keeps its work. The
 		// inputs were summed at the start.
 		auto* stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craft.stationEntityId));
-		if (stationInv == nullptr || firstMissingInput(*stationInv, craft.inputs) != nullptr) {
+		if (stationInv == nullptr || firstMissingInput(*world, *stationInv, craft.inputs) != nullptr) {
 			LOG_WARNING(
 				Engine,
 				"[Action] Craft of %s failed: station %llu no longer holds its inputs",
@@ -73,7 +74,7 @@ namespace ecs {
 			return false;
 		}
 		for (const auto& [itemName, count] : craft.inputs) {
-			spend(*world, stationInv->removeItem(itemName, count));
+			spend(*world, removeShared(*world, *stationInv, itemName, count));
 		}
 
 		// Route each output by category. FURNITURE (shelves, storage containers, stations) is never seated in
@@ -170,7 +171,7 @@ namespace ecs {
 		ready.craft.recipeDefName = recipeDefName;
 		ready.craft.stationEntityId = stationEntityId;
 		ready.craft.inputs = craftInputs(*recipe);
-		if (const auto* missing = firstMissingInput(*stationInv, ready.craft.inputs)) {
+		if (const auto* missing = firstMissingInput(*world, *stationInv, ready.craft.inputs)) {
 			LOG_WARNING(
 				Engine, "[Action] Cannot craft %s - station missing %u x %s", recipe->label.c_str(), missing->second, missing->first.c_str()
 			);
@@ -195,14 +196,14 @@ namespace ecs {
 		job->workDone				  = std::min(job->workDone + (gameSeconds * workPerGameSecond), recipe->workAmount);
 	}
 
-	bool ActionSystem::craftInputsHeld(const Inventory* store, const assets::RecipeDef& recipe) {
+	bool ActionSystem::craftInputsHeld(const World& world, const Inventory* store, const assets::RecipeDef& recipe) {
 		// Asked per colonist and craft at each decision, so it sums each item's lines in place rather than building them.
 		return store != nullptr && std::ranges::all_of(recipe.inputs, [&](const assets::RecipeInput& input) {
 				   uint32_t total = 0;
 				   for (const assets::RecipeInput& line : recipe.inputs) {
 					   total += line.defName == input.defName ? line.count : 0U;
 				   }
-				   return store->getQuantity(input.defName) >= total;
+				   return sharedQuantity(world, *store, input.defName) >= total;
 			   });
 	}
 

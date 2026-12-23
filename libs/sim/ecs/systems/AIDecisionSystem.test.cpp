@@ -3,6 +3,8 @@
 // and DecisionTrace generation for task queue display.
 
 #include "AIDecisionSystem.h"
+#include "ColonyStock.h"
+#include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
@@ -11448,6 +11450,43 @@ namespace ecs::test {
 
 		joinColony(*world, other);
 		EXPECT_TRUE(listed(container).has_value()) << "and is back";
+	}
+
+	// Each item somebody owns is a row of its own, so the shared ones are counted without it, and a thing given or taken
+	// back is seen by the next read.
+	TEST_F(StorageContainerListTest, ListsAnOwnedItemApartFromTheSharedOnes) {
+		assets::AssetDefinition coat;
+		coat.defName = "Test_ListCoat";
+		coat.category = assets::ItemCategory::RawMaterial;
+		coat.capabilities.carryable = assets::CarryableCapability{1};
+		coat.itemProperties = assets::ItemProperties{};
+		coat.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 0, "Test_ListCoat");
+		ASSERT_EQ(addItem(*world, *world->getComponent<Inventory>(container), "Test_ListCoat", 3), 3U);
+		storageChanged(*world);
+		const auto rows = [&] {
+			uint64_t stamp = 0;
+			const auto known = world->getSystem<AIDecisionSystem>().storageContainers(stamp);
+			return std::vector<queries::KnownStorageContainer>(known.begin(), known.end());
+		};
+		ASSERT_EQ(rows().size(), 1U);
+		EXPECT_EQ(rows()[0].quantity, 3U);
+
+		const EntityID hers = world->getComponent<Inventory>(container)->items[1].uniqueItem;
+		setOwner(*world, hers, knower);
+		ASSERT_EQ(rows().size(), 2U);
+		for (const queries::KnownStorageContainer& row : rows()) {
+			EXPECT_EQ(row.quantity, row.owner == knower ? 1U : 2U);
+			EXPECT_EQ(row.uniqueItem, row.owner == knower ? hers : kInvalidEntity);
+		}
+		const auto fetchable = collectFetchableStores(*world, assets::AssetRegistry::Get());
+		ASSERT_EQ(fetchable.size(), 1U) << "hers is no source for work";
+		EXPECT_EQ(fetchable[0].quantity, 2U);
+
+		setOwner(*world, hers, kInvalidEntity);
+		ASSERT_EQ(rows().size(), 1U);
+		EXPECT_EQ(rows()[0].quantity, 3U);
 	}
 
 	TEST_F(StorageContainerListTest, SeesADepositAndAWithdrawal) {

@@ -865,7 +865,7 @@ namespace ecs::test {
 		EXPECT_EQ(drops.front().fallback, glm::vec2(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
 	}
 
-	// An item that is its own thing is the same one after its pile is moved.
+	// An item that is its own thing is the same one after its pile is moved, and still its owner's.
 	TEST_F(FootprintClearingTest, AUniqueItemOnTheFootprintIsMovedOffAsItself) {
 		assets::AssetDefinition coat;
 		coat.defName = "Coat";
@@ -873,10 +873,12 @@ namespace ecs::test {
 		coat.itemProperties->stackSize = 1;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
 		followDestroyedHoldersAndOwners(*world);
+		const EntityID		  owner = world->createEntity();
 		std::vector<EntityID> moved;
 		construction->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
 			moved.insert(moved.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
 			EXPECT_TRUE(goods.uniqueItems().size() == 1U && world->isAlive(goods.uniqueItems().front()));
+			EXPECT_EQ(ownerOf(*world, goods.uniqueItems().front()), owner);
 			spend(*world, std::move(goods));
 		});
 		placeBareChunk({4.0F, 4.0F});
@@ -885,6 +887,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Coat"), fromLanding(5.0F, 4.0F), 1);
 		const EntityID item = world->getComponent<ResourceStack>(pile)->uniqueItem;
+		setOwner(*world, item, owner);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));

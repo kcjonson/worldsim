@@ -163,8 +163,8 @@ namespace ecs {
 		return qty;
 	}
 
-	/// Total `defName` a colonist can draw on: backpack plus hands. Callers that read materials
-	/// (craft input, haul, deposit) must use this so hand-carried two-hand goods are seen.
+	/// All of `defName` in the backpack and the hands, whoever's it is: what a lift or a put moved is read with this.
+	/// What work may draw on is sharedQuantity (Ownership.h).
 	[[nodiscard]] inline uint32_t availableQuantity(const Inventory& inv, const std::string& defName) {
 		return inv.getQuantity(defName) + handHeldQuantity(inv, defName);
 	}
@@ -189,16 +189,6 @@ namespace ecs {
 				removed.join(liftFrom(*hand, quantity - removed.quantity()));
 			}
 		}
-		return removed;
-	}
-
-	/// Remove up to `quantity` of `defName` from what availableQuantity counts: the pack first, then the
-	/// hands, so a unit held ready is the last to go. A two-hand armful comes off both hands as one stack
-	/// (removeFromHands); Inventory::addItem does not refuse a two-hand good, so one a caller put in the pack
-	/// is counted and removed like any other. Returns what was removed.
-	inline Goods removeAvailable(Inventory& inv, const std::string& defName, uint32_t quantity) {
-		Goods removed = inv.removeItem(defName, quantity);
-		removed.join(removeFromHands(inv, defName, quantity - removed.quantity()));
 		return removed;
 	}
 

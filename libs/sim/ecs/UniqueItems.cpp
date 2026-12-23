@@ -1,5 +1,6 @@
 #include "UniqueItems.h"
 
+#include "Ownership.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -45,6 +46,17 @@ namespace ecs {
 			}
 		}
 
+		std::vector<EntityID> ownedBy(const World& world, EntityID colonist) {
+			std::vector<EntityID> owned;
+			world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+				if (owner.colonist == colonist) {
+					owned.push_back(thing);
+				}
+				return true;
+			});
+			return owned;
+		}
+
 		std::string named(EntityID entity) {
 			return std::to_string(static_cast<unsigned long long>(entity));
 		}
@@ -71,17 +83,19 @@ namespace ecs {
 		}
 	}
 
+	void shareLeftBehind(World& world, EntityID colonist) {
+		const auto* inventory = world.getComponent<Inventory>(colonist);
+		for (const EntityID thing : ownedBy(world, colonist)) {
+			if (inventory == nullptr || !holdsItem(*inventory, thing)) {
+				world.removeComponent<Owner>(thing);
+			}
+		}
+	}
+
 	void followDestroyedHoldersAndOwners(World& world) {
 		world.addDestroyObserver([&world](EntityID holder) {
 			if (world.hasComponent<Colonist>(holder)) {
-				std::vector<EntityID> owned;
-				world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
-					if (owner.colonist == holder) {
-						owned.push_back(thing);
-					}
-					return true;
-				});
-				for (const EntityID thing : owned) {
+				for (const EntityID thing : ownedBy(world, holder)) {
 					world.removeComponent<Owner>(thing);
 				}
 			}

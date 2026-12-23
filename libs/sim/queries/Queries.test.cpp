@@ -16,6 +16,8 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
+#include <ecs/UniqueItems.h>
+#include <ecs/WorldSource.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/World.h>
@@ -1201,6 +1203,93 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(dropped).left, 5U);
 	}
 
+	// A thing somebody owns is only a candidate for them, taken as the one item it is; for anybody else, and for the
+	// colony's work, there is nothing there to take. A pile of his own beside a shared one is his first.
+	TEST_F(QueriesTest, AnOwnedPileIsItsOwnersAloneAndNoWorkTakesIt) {
+		assets::AssetDefinition coatDefinition;
+		coatDefinition.defName = "Coat";
+		coatDefinition.capabilities.carryable = assets::CarryableCapability{1};
+		coatDefinition.itemProperties = assets::ItemProperties{};
+		coatDefinition.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coatDefinition));
+		load(R"(<query id="coat"><from pile="Coat"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="10"/></query>
+			<query id="any_coat"><from pile="Coat"/><weigh fact="distance" by="-1"/><weigh fact="has_owner" by="-1"/></query>)");
+		const uint32_t		coat = assets::AssetRegistry::Get().getDefNameId("Coat");
+		ecs::World			pileWorld;
+		ecs::LoosePileIndex piles;
+		world.world = &pileWorld;
+		world.piles = &piles;
+		const ecs::EntityID ana = pileWorld.createEntity();
+		const ecs::EntityID bo = pileWorld.createEntity();
+		const auto			layCoat = [&](glm::vec2 at, ecs::EntityID owner) {
+			 ecs::Goods			 goods = ecs::makeGoods(pileWorld, "Coat", 1);
+			 const ecs::EntityID item = goods.uniqueItems().front();
+			 const ecs::EntityID pile = pileWorld.createEntity();
+			 ecs::layOnPile(pileWorld.addComponent<ecs::ResourceStack>(pile), std::move(goods));
+			 piles.add(pile, coat, kLanding + at);
+			 remember(at, coat, assets::CapabilityType::Carryable);
+			 ecs::setOwner(pileWorld, item, owner);
+			 return item;
+		};
+		const ecs::EntityID hers = layCoat({5.0F, 0.0F}, ana);
+		const auto			ask = [&](std::string_view name, ecs::EntityID creature, bool sharedOnly = false) {
+			 QueryRequest asked = request(name);
+			 asked.creature = creature;
+			 asked.sharedOnly = sharedOnly;
+			 asked.claims = readingAt(kUseClaim | kSourceClaim, "ordinary_need");
+			 return run(asked);
+		};
+		const QueryCandidate& own = pickOf(ask("coat", ana));
+		EXPECT_EQ(own.uniqueItem, hers);
+		EXPECT_EQ(own.claimKind, assets::ClaimKind::Use);
+		EXPECT_EQ(own.claimTarget, ecs::ClaimTarget::entity(hers));
+		EXPECT_FLOAT_EQ(own.score, 5.0F);
+		for (const bool forWork : {false, true}) {
+			const QueryResult passed = ask("coat", forWork ? ana : bo, forWork);
+			EXPECT_EQ(passed.outcome, QueryOutcome::AllPassedOver);
+			EXPECT_EQ(passed.waitingOnReason, PassOverReason::Owned);
+		}
+		QueryRequest counted = request("coat");
+		counted.creature = bo;
+		EXPECT_EQ(evaluator->count(counted, world).survivors, 0U);
+
+		layCoat({3.0F, 0.0F}, ecs::kInvalidEntity);
+		EXPECT_EQ(pickOf(ask("coat", ana)).uniqueItem, hers) << "2 m farther, and hers";
+		EXPECT_EQ(pickOf(ask("coat", bo)).uniqueItem, ecs::kInvalidEntity);
+		EXPECT_FLOAT_EQ(pickOf(ask("any_coat", ana)).score, -3.0F);
+
+		// Hers no longer, it is a shared one like the other, and the facts read so at once.
+		ecs::setOwner(pileWorld, hers, ecs::kInvalidEntity);
+		EXPECT_FLOAT_EQ(pickOf(ask("coat", ana)).score, -3.0F);
+	}
+
+	// Each item somebody owns in a storage container is a row of its own beside the shared ones, no part of the colony's
+	// stock, and held by whoever claimed that item.
+	TEST_F(QueriesTest, AnOwnedItemInAStorageContainerIsItsOwnersAloneAndNoStock) {
+		load(R"(<query id="stew"><from container="Stew"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="1"/></query>
+			<query id="stocked"><from container="Stew"/><weigh fact="colony_stock" by="-1"/></query>)");
+		constexpr ecs::EntityID					 kHerStew = 70;
+		constexpr ecs::EntityID					 kSomebodyElse = 901;
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 2},
+			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 1, .uniqueItem = kHerStew, .owner = kSelf}
+		};
+		world.storageContainers = containers;
+		world.storageContainersStamp = 1;
+		QueryRequest asked = request("stew");
+		asked.claims = readingAt(kUseClaim | kSourceClaim, "ordinary_need");
+		EXPECT_EQ(pickOf(run(asked)).uniqueItem, kHerStew);
+		asked.creature = kSomebodyElse;
+		EXPECT_EQ(pickOf(run(asked)).uniqueItem, ecs::kInvalidEntity);
+		asked.creature = kSelf;
+		asked.sharedOnly = true;
+		EXPECT_EQ(pickOf(run(asked)).uniqueItem, ecs::kInvalidEntity);
+		asked.sharedOnly = false;
+		holdClaim(ecs::Claim::use(kHerStew), Holding::Work, "critical_need");
+		EXPECT_EQ(pickOf(run(asked)).uniqueItem, ecs::kInvalidEntity) << "somebody has claimed hers";
+		EXPECT_FLOAT_EQ(pickOf(run("stocked")).score, -2.0F) << "two shared ones";
+	}
+
 	TEST_F(QueriesTest, ForgettingACreatureDropsItsWait) {
 		load(R"(<query id="food"><from yields="Berry"/><weigh fact="distance" by="-1"/></query>)");
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
@@ -2028,7 +2117,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, RowsThatCannotBeEvaluatedAreNamedAndWalkNothing) {
 		load(
 			R"xml(<query id="fresh_food"><from pile="edible"/><weigh fact="distance" by="-1"/><exclude fact="freshness" below="0.5" when="need(recreation) &lt; 30"/></query>
-			<query id="own_bed"><from kind="bed"/><exclude fact="owned_by_self" below="1"/></query>
+			<query id="own_bed"><from kind="bed"/><exclude fact="owner_present" above="0"/></query>
 			<query id="meaty"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="contains(meat)" by="5"/></query>)xml"
 		);
 		remember({3.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
@@ -2055,7 +2144,7 @@ namespace queries::test {
 			unansweredFactUses(library),
 			(std::vector<std::string>{
 				file + "fresh_food\"> row 3 <exclude> fact \"freshness\"" + notAnswered,
-				file + "own_bed\"> row 2 <exclude> fact \"owned_by_self\"" + notAnswered,
+				file + "own_bed\"> row 2 <exclude> fact \"owner_present\"" + notAnswered,
 				file + "meaty\"> row 3 <weigh> fact \"contains\"" + readsZero,
 			})
 		);

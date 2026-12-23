@@ -3,6 +3,7 @@
 #include "FoodServices.h"
 #include "InventoryMass.h"
 #include "ItemCounts.test.h"
+#include "Ownership.h"
 #include "World.h"
 #include "WorldSource.h"
 #include "components/Appearance.h"
@@ -127,7 +128,7 @@ namespace ecs::test {
 		coats = carried().addItem(std::move(coats));
 		EXPECT_EQ(coats.quantity(), 1U) << "nowhere to go";
 		EXPECT_FALSE(carried().stowToBackpack("Coat")) << "a full pack leaves it in the hand";
-		coats.join(removeAvailable(carried(), "Coat", 3));
+		coats.join(removeShared(world, carried(), "Coat", 3));
 		EXPECT_EQ(coats.quantity(), 4U);
 		EXPECT_EQ(handHeldQuantity(carried(), "Coat"), 1U);
 		EXPECT_EQ(spend(world, std::move(coats)), 4U);
@@ -141,7 +142,7 @@ namespace ecs::test {
 		const EntityID carcass = carried().leftHand->uniqueItem;
 		EXPECT_EQ(carried().rightHand->uniqueItem, carcass);
 		EXPECT_TRUE(uniqueItemFaults(world).empty());
-		carcasses = removeAvailable(carried(), "Carcass", 5);
+		carcasses = removeShared(world, carried(), "Carcass", 5);
 		EXPECT_EQ(carcasses.uniqueItems().size(), 1U);
 		EXPECT_FALSE(carried().rightHand.has_value());
 		spend(world, std::move(carcasses));

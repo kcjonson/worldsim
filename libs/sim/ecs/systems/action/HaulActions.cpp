@@ -2,6 +2,7 @@
 
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../StorageChanges.h"
 #include "../../PointText.h"
 #include "../../SetDown.h"
@@ -37,8 +38,8 @@ namespace ecs {
 
 		const auto& registry = assets::AssetRegistry::Get();
 		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that sized this
-		// put counted both. Only what the receiver takes leaves him, so the rest stays in the hand or slot it is in.
-		const uint32_t carried = std::min(receiver.quantity, ecs::availableQuantity(inventory, receiver.itemDefName));
+		// put counted both. Somebody's own item of the same kind is no part of it. Only what the receiver takes leaves him, so the rest stays in the hand or slot it is in.
+		const uint32_t carried = std::min(receiver.quantity, sharedQuantity(*world, inventory, receiver.itemDefName));
 
 		// Craft-material delivery, mirroring the build-site path: the material is MOVED from the
 		// colonist's pack/hands into the crafting station's own Inventory store. The colonist's
@@ -75,7 +76,7 @@ namespace ecs {
 					receiver.itemDefName.c_str(), static_cast<unsigned long long>(stationEntity));
 				return false;
 			}
-			static_cast<void>(stationInv->addItem(ecs::removeAvailable(inventory, receiver.itemDefName, added)));
+			static_cast<void>(stationInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
 
 			LOG_INFO(
 				Engine,
@@ -98,7 +99,7 @@ namespace ecs {
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
 			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, carried);
-			spend(*world, ecs::removeAvailable(inventory, receiver.itemDefName, recorded));
+			spend(*world, removeShared(*world, inventory, receiver.itemDefName, recorded));
 			LOG_INFO(
 				Engine,
 				"[Action] Delivered %u x %s to build site %llu (recorded on manifest)",
@@ -116,11 +117,11 @@ namespace ecs {
 				const auto* itemDef = registry.getDefinition(receiver.itemDefName);
 				added = std::min(
 					added,
-					storageRoomFor(*config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
+					storageRoomFor(*world, *config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
 				);
 			}
 			if (added > 0) {
-				static_cast<void>(storageInv->addItem(ecs::removeAvailable(inventory, receiver.itemDefName, added)));
+				static_cast<void>(storageInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
 				storageChanged(*world);
 			}
 			LOG_INFO(

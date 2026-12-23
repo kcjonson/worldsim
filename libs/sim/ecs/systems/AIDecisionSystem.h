@@ -702,6 +702,10 @@ private:
 	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
 	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
 
+	/// A thing he holds that was given to somebody else goes to the ground where he stands, so whatever he holds is his to
+	/// use and its owner can reach it.
+	void setDownOthersThings(EntityID entity, struct Inventory& inventory);
+
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
 	/// the nearest valid ground off a site, for whoever places it next.
@@ -1194,7 +1198,8 @@ private:
 	/// The storage containers the colony knows, and what they were listed from: listed again only when one of these has
 	/// moved. A storage container written in place (storageChanged), a storage container's components added or removed,
 	/// its room to stand worked out again, an asset reload, any memory of a storage container gained or lost
-	/// (Memory::storageChanges), or a Memory or a colony membership added or removed. Each is one compare, so a read with
+	/// (Memory::storageChanges), a Memory or a colony membership added or removed, or a thing given to somebody or shared
+	/// again. Each is one compare, so a read with
 	/// nothing changed costs no walk.
 	struct StorageContainerListInputs {
 		uint64_t storage = 0;
@@ -1206,6 +1211,7 @@ private:
 		uint64_t memoriesOfStorageContainers = 0;
 		uint64_t memories = 0;
 		uint64_t members = 0;
+		uint64_t owners = 0;
 	};
 	/// Records the inputs as they stand now in knownStorageContainersFrom; true when the list was built from these same
 	/// ones.
@@ -1215,7 +1221,7 @@ private:
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
 	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
-	/// above it left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	/// above it and somebody's own left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;

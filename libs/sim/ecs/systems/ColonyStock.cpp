@@ -1,6 +1,7 @@
 #include "ColonyStock.h"
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
 #include "GoalSystemHelpers.h"
 
 #include "../World.h"
@@ -9,6 +10,8 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+
+#include <algorithm>
 
 namespace ecs {
 
@@ -27,16 +30,31 @@ namespace ecs {
 			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
 		}
 		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) {
-			return stored.packaged || stored.nowhereToStand || stored.quantity == 0;
+			return stored.owner != kInvalidEntity || stored.packaged || stored.nowhereToStand || stored.quantity == 0;
 		});
 		return stores;
 	}
 
 	std::unordered_set<uint32_t> collectLooseSources(World& world) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto*					 actions = world.tryGetSystem<ActionSystem>();
 		std::unordered_set<uint32_t> loose;
 		for (auto [colonist, memory, member] : colonyMemories(world)) {
-			const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
-			loose.insert(carryables.begin(), carryables.end());
+			for (const uint32_t item : memory.definitionsWith(assets::CapabilityType::Carryable)) {
+				const auto* definition = registry.getDefinitionById(item);
+				const bool	canHaveOwner = actions != nullptr && definition != nullptr && definition->isUniqueItem();
+				if (loose.contains(item)) {
+					continue;
+				}
+				// Counted goods are always shared. What he remembers and has gone still counts, as he will walk there for it.
+				const bool shared = !canHaveOwner || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
+					const world::WorldPoint at = memory.getWorldEntity(key)->position;
+					return actions->loosePiles().find(world, item, at) != kInvalidEntity || actions->loosePiles().any(world, item, at) == kInvalidEntity;
+				});
+				if (shared) {
+					loose.insert(item);
+				}
+			}
 		}
 		return loose;
 	}

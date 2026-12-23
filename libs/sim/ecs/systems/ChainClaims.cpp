@@ -4,11 +4,16 @@
 
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
-#include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
+#include "../Ownership.h"
+#include "../UniqueItems.h"
 #include "../World.h"
+#include "../components/Appearance.h"
+#include "../components/Colonist.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/ResourceStack.h"
+#include "../components/UniqueItem.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -154,7 +159,7 @@ namespace ecs {
 			return;
 		}
 		SuspendedWork& record = *task.suspended;
-		const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(record.itemDefNameId));
+		const uint32_t held = sharedQuantity(world, inventory, registry.getDefName(record.itemDefNameId));
 		if (held == 0) {
 			task.discardSuspended();
 			return;
@@ -222,6 +227,56 @@ namespace ecs {
 		return recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
 	}
 
+	std::optional<ChainTarget> targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item) {
+		const auto* thing = world.getComponent<UniqueItem>(item);
+		if (thing == nullptr || !mayTake(world, colonist, item)) {
+			return std::nullopt;
+		}
+		EntityID  holder = kInvalidEntity;
+		ItemPlace place = ItemPlace::Pack;
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				holder = stack.holder;
+				place = stack.place;
+			}
+		});
+		const auto* at = world.getComponent<Location>(holder);
+		if (at == nullptr || (holder != colonist && world.hasComponent<Colonist>(holder))) {
+			return std::nullopt;
+		}
+		ChainTarget target;
+		target.item = registry.getDefNameId(thing->defName);
+		target.defNameId = target.item;
+		target.uniqueItem = item;
+		target.position = at->point;
+		target.goal = at->point;
+		target.claimQuantity = 1;
+		if (place == ItemPlace::Pile) {
+			target.identity = placeKey(at->point, target.item);
+		} else {
+			const auto* appearance = world.getComponent<Appearance>(holder);
+			target.identity = StorageContainerKey{
+				.place = placeKey(at->point, appearance != nullptr ? registry.getDefNameId(appearance->defName) : 0U), .container = holder
+			};
+		}
+		// A shared item is part of what others count there, so its share is claimed with it; his own, and what he has on
+		// him, are not.
+		if (holder != colonist && ownerOf(world, item) == kInvalidEntity) {
+			target.claimKind = assets::ClaimKind::SourceQuantity;
+		} else {
+			target.claimTarget = ClaimTarget::entity(item);
+		}
+		return target;
+	}
+
+	bool claimsTarget(const Claim& claim, const ChainTarget& target) {
+		if (claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) {
+			return false;
+		}
+		return claim.target() == target.claimedTarget() ||
+			   (target.uniqueItem != kInvalidEntity && claim.target() == ClaimTarget::entity(target.uniqueItem));
+	}
+
 	std::optional<uint32_t>
 	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
@@ -229,10 +284,14 @@ namespace ecs {
 			if (store == nullptr) {
 				return std::nullopt;
 			}
-			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
+			if (target.uniqueItem != kInvalidEntity) {
+				return holdsItem(*store, target.uniqueItem) ? 1U : 0U;
+			}
+			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item));
 			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
-		const EntityID pile = piles.find(world, target.item, target.position);
+		const EntityID pile = target.uniqueItem != kInvalidEntity ? piles.holding(world, target.item, target.position, target.uniqueItem)
+																  : piles.find(world, target.item, target.position);
 		if (pile == kInvalidEntity) {
 			return std::nullopt;
 		}

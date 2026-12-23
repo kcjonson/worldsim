@@ -31,6 +31,9 @@ namespace ecs {
 		uint32_t	   defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t item = 0;
+		/// The one item a take lifts, by its id: at a pile or in a storage container, somebody's own or one asked for as
+		/// itself. kInvalidEntity takes shared goods by name.
+		EntityID uniqueItem = kInvalidEntity;
 		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		world::WorldPoint goal;
@@ -117,6 +120,12 @@ namespace ecs {
 	/// entry offers.
 	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle, Order, LowMood };
 
+	/// Whether a chain of this kind handles only shared goods: work is the colony's, and an episode leaves what is
+	/// somebody's alone, his own included.
+	[[nodiscard]] constexpr bool sharedGoodsOnly(ChainEntryKind kind) {
+		return kind == ChainEntryKind::Work || kind == ChainEntryKind::LowMood;
+	}
+
 	struct ChainProgress {
 		/// How deep `run` and unmet `have` steps may nest; deeper is a load error (resolveChainEntries).
 		static constexpr uint8_t kMaxDepth = 4;
@@ -145,6 +154,8 @@ namespace ecs {
 		double stepStartedAt = 0.0;
 		/// What the chain's takes lifted, which `drop` sets down and a `have` counts as handed over.
 		uint32_t takenItem = 0;
+		/// The item itself, when the last take lifted one by its id.
+		EntityID takenUniqueItem = kInvalidEntity;
 		uint32_t takenQuantity = 0;
 		/// A take of the goal's item has completed and nothing since dropped it: the goods' claims follow what was lifted
 		/// and are not sized from the plan again.

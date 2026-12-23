@@ -1,6 +1,7 @@
 #include "FoodServices.h"
 
 #include "InventoryMass.h"
+#include "Ownership.h"
 #include "StoreOrDrop.h"
 #include "components/Inventory.h"
 #include "components/Needs.h"
@@ -51,10 +52,10 @@ namespace ecs {
 			const auto* def = registry.getDefinition(defName);
 			return def != nullptr && def->category == assets::ItemCategory::Tool;
 		};
-		// Tools are equipment and never go; food is not in the way of food.
-		const auto mayGo = [&](const std::string& defName) {
-			const auto* def = registry.getDefinition(defName);
-			return def == nullptr || (!isTool(defName) && !def->isEdible());
+		// Tools are equipment and never go, nor does what is somebody's; food is not in the way of food.
+		const auto mayGo = [&](const ItemStack& stack) {
+			const auto* def = registry.getDefinition(stack.defName);
+			return mayTake(world, kInvalidEntity, stack.uniqueItem) && (def == nullptr || (!isTool(stack.defName) && !def->isEdible()));
 		};
 		// Goods a suspended record carries are under claims, and go only once nothing else is left.
 		const auto underClaim = [&](const std::string& defName) {
@@ -69,7 +70,7 @@ namespace ecs {
 			for (const bool claimed : {false, true}) {
 				for (size_t index = inventory.items.size(); index-- > 0;) {
 					const ItemStack& stack = inventory.items[index];
-					if (mayGo(stack.defName) && underClaim(stack.defName) == claimed) {
+					if (mayGo(stack) && underClaim(stack.defName) == claimed) {
 						return index;
 					}
 				}
@@ -88,7 +89,7 @@ namespace ecs {
 			if (twoHandFood) {
 				const std::optional<ItemStack>& held = inventory.leftHand.has_value() ? inventory.leftHand : inventory.rightHand;
 				if (held.has_value() && held->defName != food && ecs::itemIsTwoHand(registry, held->defName)) {
-					if (!mayGo(held->defName)) {
+					if (!mayGo(*held)) {
 						return;
 					}
 					putAway(inventory.putDown(std::string{held->defName}));
@@ -143,14 +144,14 @@ namespace ecs {
 			for (const bool claimed : {false, true}) {
 				for (size_t index = inventory.items.size(); !freed && index-- > 0;) {
 					const ItemStack& stack = inventory.items[index];
-					if (!mayGo(stack.defName) || underClaim(stack.defName) != claimed || registry.getItemMassKg(stack.defName) <= 0.0F) {
+					if (!mayGo(stack) || underClaim(stack.defName) != claimed || registry.getItemMassKg(stack.defName) <= 0.0F) {
 						continue;
 					}
 					putAway(inventory.takeFromSlot(index, unitsFor(stack)));
 					freed = true;
 				}
 				for (std::optional<ItemStack>* hand : {&inventory.leftHand, &inventory.rightHand}) {
-					if (freed || !hand->has_value() || !mayGo((*hand)->defName) || underClaim((*hand)->defName) != claimed ||
+					if (freed || !hand->has_value() || !mayGo(**hand) || underClaim((*hand)->defName) != claimed ||
 						registry.getItemMassKg((*hand)->defName) <= 0.0F) {
 						continue;
 					}
