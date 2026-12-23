@@ -566,6 +566,40 @@ namespace assets {
 		std::string	   row;
 	};
 
+	/// A row of the player's work table (work-priorities.md). EntryLibrary::workRows holds them in display order, each
+	/// directly before the rows under it, so a row's branch is the range from its own index up to `branchEnd`. An index is
+	/// good for one load of the config.
+	struct WorkRow {
+		std::string			 id;
+		std::string			 file;
+		std::string			 label;
+		/// The row it is under; none for a top-level row.
+		EntryHandle<WorkRow> parent;
+		uint32_t			 depth = 0;
+		/// One past the last row of its branch: its own index plus one for a row with none under it.
+		uint32_t			 branchEnd = 0;
+	};
+
+	/// A `<match work>` as one work entry holds it: what a task must be to fall under `row`. A field left empty is not
+	/// asked. Declared narrowest first, which is the order that decides between two that fit (WorkRows.h).
+	struct WorkRowMatch {
+		EntryHandle<WorkRow>		row;
+		std::string					recipe;
+		std::optional<uint32_t>		station;
+		std::optional<uint32_t>		item;
+		std::string					skill;
+		std::optional<WorkRoot>		root;
+		std::optional<ItemCategory> itemCategory;
+		EntryHandle<MarkEntry>		cut;
+	};
+
+	/// A `<match chain need>`: the need options that fall under `row`.
+	struct NeedRowMatch {
+		EntryHandle<WorkRow>	row;
+		EntryHandle<ChainEntry> chain;
+		std::optional<NeedId>	need;
+	};
+
 	struct WorkEntry {
 		std::string					  id;
 		std::string					  file;
@@ -614,6 +648,8 @@ namespace assets {
 		std::string skill;
 		/// The kind of mark a `marked` entry works; set exactly when its goal is `marked`.
 		std::optional<EntryReference<MarkEntry>> mark;
+		/// The rows its tasks fall under, narrowest match first; a task none fits falls under `category`.
+		std::vector<WorkRowMatch> rowMatches;
 	};
 
 	struct OrderTarget {
@@ -694,6 +730,9 @@ namespace assets {
 		std::vector<ActionEntry>   actions;
 		std::vector<CategoryEntry> categories;
 		std::vector<WorkEntry>	   work;
+		std::vector<WorkRow>	   workRows;
+		/// Narrowest match first.
+		std::vector<NeedRowMatch>  needRowMatches;
 		std::vector<OrderEntry>	   orders;
 		std::vector<MarkEntry>	   marks;
 		std::vector<CreatureEntry> creatures;
@@ -706,6 +745,7 @@ namespace assets {
 		[[nodiscard]] EntryHandle<ActionEntry>	 findAction(std::string_view id) const { return find<ActionEntry>(actionIds, id); }
 		[[nodiscard]] EntryHandle<CategoryEntry> findCategory(std::string_view id) const { return find<CategoryEntry>(categoryIds, id); }
 		[[nodiscard]] EntryHandle<WorkEntry>	 findWork(std::string_view id) const { return find<WorkEntry>(workIds, id); }
+		[[nodiscard]] EntryHandle<WorkRow>		 findWorkRow(std::string_view id) const { return find<WorkRow>(workRowIds, id); }
 		[[nodiscard]] EntryHandle<OrderEntry>	 findOrder(std::string_view id) const { return find<OrderEntry>(orderIds, id); }
 		[[nodiscard]] EntryHandle<MarkEntry>	 findMark(std::string_view id) const { return find<MarkEntry>(markIds, id); }
 		[[nodiscard]] const CreatureEntry*		 findCreature(std::string_view name) const;
@@ -724,6 +764,7 @@ namespace assets {
 		IdIndex actionIds;
 		IdIndex categoryIds;
 		IdIndex workIds;
+		IdIndex workRowIds;
 		IdIndex orderIds;
 		IdIndex markIds;
 		IdIndex needIndex;
