@@ -5,6 +5,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
@@ -13,6 +14,7 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
@@ -43,8 +45,10 @@ namespace world_sim {
 		constexpr const char* kTree = "Test_CraftTree";
 		constexpr const char* kAxe = "Test_CraftAxe";
 		constexpr const char* kAxeToolType = "Axe";
+		constexpr const char* kStorageContainer = "Test_CraftStorageContainer";
 		constexpr uint32_t	  kWoodNeeded = 6;
 		constexpr glm::vec2	  kTreeAt{5.0F, 5.0F};
+		constexpr glm::vec2	  kStorageAt{-4.0F, 2.0F};
 
 		class CraftingDialogModelTest : public ::testing::Test {
 		  protected:
@@ -82,12 +86,19 @@ namespace world_sim {
 				axe.itemProperties = assets::ItemProperties{};
 				registry.registerTestDefinition(std::move(axe));
 
+				assets::AssetDefinition containerDef;
+				containerDef.defName = kStorageContainer;
+				containerDef.label = kStorageContainer;
+				containerDef.capabilities.storage = assets::StorageCapability{};
+				registry.registerTestDefinition(std::move(containerDef));
+
 				station = world.createEntity();
 				colonist = addHuman();
 				ecs::joinColony(world, colonist);
 			}
 
 			void TearDown() override {
+				ecs::GoalTaskRegistry::Get().clear();
 				assets::RecipeRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
 			}
@@ -97,6 +108,7 @@ namespace world_sim {
 				const ecs::EntityID human = world.createEntity();
 				world.addComponent<ecs::Memory>(human);
 				world.addComponent<ecs::Inventory>(human, ecs::Inventory::createForColonist());
+				world.addComponent<ecs::Task>(human);
 				return human;
 			}
 
@@ -129,13 +141,39 @@ namespace world_sim {
 				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(ecs::test::pointFromLanding(position), id, registry.getCapabilityMask(id));
 			}
 
-			/// A storage container of the colony holding `quantity` of `defName`.
-			void store(const char* defName, uint32_t quantity) {
+			/// A storage container holding `quantity` of `defName`, which nobody has seen yet.
+			ecs::EntityID storeUnseen(const char* defName, uint32_t quantity) {
 				const ecs::EntityID container = world.createEntity();
-				ecs::Inventory		stored = ecs::Inventory::createForStorage();
+				ecs::setPosition(world, container, ecs::test::pointFromLanding(kStorageAt));
+				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
+				ecs::Inventory stored = ecs::Inventory::createForStorage();
 				stored.addItem(defName, quantity);
 				world.addComponent<ecs::Inventory>(container, std::move(stored));
 				world.addComponent<ecs::StorageConfiguration>(container);
+				return container;
+			}
+
+			/// One the colonist has seen.
+			ecs::EntityID store(const char* defName, uint32_t quantity) {
+				remember(colonist, kStorageContainer, kStorageAt);
+				return storeUnseen(defName, quantity);
+			}
+
+			/// `who`'s task claims `quantity` of the `defName` he holds for `crafter`'s craft, and nothing else.
+			void claimToward(ecs::EntityID who, ecs::EntityID crafter, const char* defName, uint32_t quantity) {
+				auto& goals = ecs::GoalTaskRegistry::Get();
+				if (goals.getGoalByDestination(crafter) == nullptr) {
+					ecs::GoalTask craft;
+					craft.type = ecs::GoalType::Craft;
+					craft.owner = ecs::GoalOwner::CraftingGoalSystem;
+					craft.destinationEntity = crafter;
+					goals.createGoal(std::move(craft));
+				}
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(defName);
+				ecs::ClaimList& claims = world.getComponent<ecs::Task>(who)->claims;
+				claims.clear();
+				ASSERT_TRUE(claims.push(ecs::Claim::inbound(static_cast<uint64_t>(crafter), item, quantity)));
+				ASSERT_TRUE(claims.push(ecs::Claim::inFlight(goals.getGoalByDestination(crafter)->id, item, quantity)));
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
@@ -344,10 +382,46 @@ namespace world_sim {
 			ASSERT_FALSE(details().canCraft);
 			store(kWood, kWoodNeeded);
 			EXPECT_TRUE(details().canCraft) << "Wood in a storage container";
+			EXPECT_TRUE(details().materials[0].missingTool.empty());
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		// Stock is what the colony's members carry and what its storage containers and stations hold.
+		// The dialog and the panel say a material is there only where a colonist would go and get it.
+		TEST_F(CraftingDialogModelTest, StoredWoodCountsOnlyWhereAColonistMayTakeIt) {
+			queueWoodRecipe(90.0F);
+			const ecs::EntityID container = storeUnseen(kWood, kWoodNeeded);
+			EXPECT_FALSE(details().canCraft) << "a storage container nobody has seen";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			remember(colonist, kStorageContainer, kStorageAt);
+			EXPECT_TRUE(details().canCraft);
+			EXPECT_TRUE(panelBlocked().empty());
+
+			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
+				{.defName = kWood, .category = assets::ItemCategory::RawMaterial, .minAmount = kWoodNeeded}
+			);
+			EXPECT_FALSE(details().canCraft) << "its own minimum keeps every one";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+		}
+
+		// A station's store is its own.
+		TEST_F(CraftingDialogModelTest, WoodInAnotherStationsStoreIsNoStock) {
+			queueWoodRecipe(90.0F);
+			const ecs::EntityID other = world.createEntity();
+			world.addComponent<ecs::WorkQueue>(other);
+			world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage()).addItem(kWood, kWoodNeeded);
+			EXPECT_FALSE(details().canCraft);
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			ecs::Inventory& own = world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
+			own.addItem(kWood, kWoodNeeded - 1);
+			EXPECT_FALSE(details().canCraft) << "one short, and no more to be had";
+			own.addItem(kWood, 1);
+			EXPECT_TRUE(details().canCraft);
+			EXPECT_TRUE(panelBlocked().empty());
+		}
+
+		// Stock is also what the colony's members carry.
 		TEST_F(CraftingDialogModelTest, WoodCarriedOutsideTheColonyIsNoStock) {
 			queueWoodRecipe(90.0F);
 			const ecs::EntityID stranger = addHuman();
@@ -362,11 +436,26 @@ namespace world_sim {
 			EXPECT_TRUE(details().canCraft) << "a member's pack";
 			ecs::leaveColony(world, stranger);
 			EXPECT_FALSE(details().canCraft) << "he took it with him";
+		}
 
-			ecs::Inventory stationStore = ecs::Inventory::createForStorage();
-			stationStore.addItem(kWood, kWoodNeeded);
-			world.addComponent<ecs::Inventory>(station, std::move(stationStore));
-			EXPECT_TRUE(details().canCraft) << "the station's own store";
+		// He would bring what he carries, unless it is on its way somewhere else.
+		TEST_F(CraftingDialogModelTest, CarriedWoodIsStockUnlessClaimedForElsewhere) {
+			queueWoodRecipe(90.0F);
+			auto& pack = *world.getComponent<ecs::Inventory>(colonist);
+			pack.addItem(kWood, kWoodNeeded);
+			EXPECT_TRUE(details().canCraft) << "unclaimed";
+			EXPECT_TRUE(panelBlocked().empty());
+
+			claimToward(colonist, station, kWood, kWoodNeeded);
+			EXPECT_TRUE(details().canCraft) << "claimed for here";
+			EXPECT_TRUE(panelBlocked().empty());
+
+			claimToward(colonist, world.createEntity(), kWood, kWoodNeeded);
+			EXPECT_FALSE(details().canCraft) << "claimed for elsewhere";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			pack.addItem(kWood, 1);
+			EXPECT_TRUE(details().canCraft) << "one more than is claimed for elsewhere";
 		}
 
 		TEST_F(CraftingDialogModelTest, WoodNobodyHasSeenASourceOfNamesNoTool) {
