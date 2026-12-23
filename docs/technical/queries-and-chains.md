@@ -998,7 +998,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's; 1 for any storage container when the destination is not one (a craft's station) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's; 1 for any storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1604,13 +1604,9 @@ The gathering and the pull, with their texts:
     <chain id="cut_and_carry_in"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
-    <source query="pile_for_goal"/>
-    <chain id="haul_from_pile"/>
-  </work>
-  <work id="haul_pile_to_site" goal="build" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling"
-        label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)">
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
@@ -1621,6 +1617,8 @@ The gathering and the pull, with their texts:
     <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Fetching {item} from storage for a build site"
+          noRoom="Fetching {item} from storage for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} from storage for crafting"
           noRoom="Fetching from storage for crafting ({item}: no room to carry it)"/>
     <text root="storage" label="Pulling {item} from lower-priority storage"
@@ -1838,12 +1836,11 @@ priority, never past the destination's maximum, never below the source's minimum
 the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
 wins.
 
-A craft takes its materials from a storage container by the same entry. Its station has no priority to
-compare, so a source of any priority serves, still only one the colony knows and never below its
-minimum. That fetch is a leg of the craft's gathering as a loose pile's pickup is: loose and stored
+A craft and a build site take their materials from a storage container by the same entry. Neither has a
+priority to compare, so a source of any priority serves, still only one the colony knows and never
+below its minimum. That fetch is a leg of the gathering as a loose pile's pickup is: loose and stored
 goods rank by the same whole trip, either holds a fresh cut back, and either tops a trip up. Nothing
-is ever taken out of a station's store, so what a craft fetched is not hauled back. A build site's
-delivery reads loose piles alone.
+is ever taken out of a station's store or a site, so what was fetched is not hauled back.
 
 A work entry's queries read each storage container's stock of an item above the minimum its own rules
 keep of it, one holding no more being no source, and others' source claims count against that stock,
@@ -1903,7 +1900,7 @@ The craft ships in `assets/config/work/crafting.xml`, in the `crafting` category
 ```
 
 The craft's inputs come through the craft goal's children, a haul goal and a harvest goal per input,
-which `haul_pile`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
+which `haul_pile`, `pull_from_container`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
 and the craft as their root, so any number of colonists provision one order in parallel through their
 in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
@@ -1944,8 +1941,8 @@ with no spots (an opening) has the blueprint's nearest walkable point as its one
 ending beside the wall when that point is inside a built one ([task claims](task-claims.md#build-and-deconstruct)), and
 takes no claim; a wall's builders stand on a side its goal allows ([task claims](task-claims.md#build-and-deconstruct)). A site ordered demolished is not offered as build work, and a build step on it ends
 before it adds work, the build action's open-ended work checking its site each tick
-([Construction work](#construction-work)). Materials reach the site through the build goal's due
-materials and the same haul, cut, and carry-in entries.
+([Construction work](#construction-work)). Materials reach the site as a craft's inputs reach
+its station, through the same children of the build goal and the same haul, pull, cut, and carry-in entries.
 
 The option's distance is the structure's own place's, wherever the builder stands to work it, as is any work
 option's whose `<work>` acts on a structure. A destination no step of the chain walks to is not reach-tested

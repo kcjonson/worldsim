@@ -220,8 +220,8 @@ struct ChainOffer {
 	std::optional<queries::QueryCandidate> heldAhead;
 	EntityID							   heldAheadBy = kInvalidEntity;
 	/// The leg of a gathering its entry's chain makes (an entry with `gathers`): a take that cuts its source, a take from
-	/// a pile, or from a storage container for a craft, or the carry-in of what the creature carries. None for every other
-	/// option.
+	/// a pile, or from a storage container toward anything but another one, or the carry-in of what the creature carries.
+	/// None for every other option.
 	std::optional<GatheringLeg> gatheringLeg;
 	/// A pile leg: of the piles it would take, in its query's rank order, one has no route verdict and he is connected to
 	/// where a route to it ends, so it holds a fresh cut for the same root and item back (offeredPiles), whatever its
@@ -814,12 +814,10 @@ private:
 		/// for a goal waiting on its materials (Blocked) as for an available one.
 		bool bringsGoods = false;
 		/// The leg of a gathering an entry with `gathers` makes, by its chain's shape: a take that cuts its source, any
-		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
-		/// for an entry without `gathers`, and for a withdraw from a storage container (gathersStored).
+		/// other take of its source (a pile, or a withdraw, so loose and stored goods rank alike), or the carry-in of what
+		/// the creature carries. None for an entry without `gathers`. Read through gatheringLegToward, as a withdraw toward
+		/// a storage container makes none.
 		std::optional<GatheringLeg> gatheringLeg;
-		/// An entry with `gathers` that withdraws: toward a craft its take is a pile's leg, so stored and loose goods rank
-		/// alike; toward anything else it is none.
-		bool gathersStored = false;
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
@@ -1102,7 +1100,8 @@ private:
 	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
 	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);
 
-	/// The leg of a gathering the work entry at `workIndex` makes toward `root` (WorkChains::gatheringLeg, gathersStored).
+	/// The leg of a gathering the work entry at `workIndex` makes toward `root` (WorkChains::gatheringLeg): none for a
+	/// withdraw toward a storage container.
 	[[nodiscard]] std::optional<GatheringLeg> gatheringLegToward(std::size_t workIndex, const GoalTask* root) const;
 
 	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`).

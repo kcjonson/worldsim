@@ -100,6 +100,7 @@ namespace construction {
 
 namespace ecs {
 
+	class ColonySupply;
 	class World;
 	struct Structure;				 // defined in components/Structure.h
 	enum class GoalStatus : uint8_t; // defined in GoalTaskRegistry.h
@@ -111,7 +112,7 @@ namespace ecs {
 	struct ConstructionDecision {
 		StructureBlueprint::BuildPhase nextPhase = StructureBlueprint::BuildPhase::Clearing;
 		bool						   materialsHeld = false;	  // footprint not yet clear: its marks are worked, materials wait
-		bool						   emitMaterialGoals = false; // clear, materials outstanding: accept materials, emit their Harvests
+		bool						   emitMaterialGoals = false; // clear, materials outstanding: accept materials, open their supply
 		bool						   emitBuildGoal = false;	  // materials staged: emit a Build goal
 	};
 
@@ -366,16 +367,11 @@ namespace ecs {
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
 		/// While materials are due, the umbrella accepts each material the site still lacks (any
-		/// colonist carrying it may deliver it), and one Harvest CHILD per such material marks that
-		/// cutting it is open. Each cut carries its yield to the blueprint, where the deposit records it
-		/// onto delivered[]. A held Harvest child opens again.
-		void emitMaterialGoals(EntityID blueprintEntity, const StructureBlueprint& blueprint, uint64_t umbrellaGoalId);
+		/// colonist carrying it may deliver it) and asks the colony's supply for them. Each delivery is
+		/// recorded onto delivered[]. While the site's marks are outstanding the supply is held
+		/// (holdSupplyGoals) and the umbrella accepts nothing (ensureUmbrellaGoal clears what it accepts each pass).
+		void requestMaterials(const StructureBlueprint& blueprint, uint64_t umbrellaGoalId, ColonySupply& supply);
 
-		/// Retire the material Harvest children once materials are staged. The umbrella itself is left in place.
-		void retireMaterialGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId);
-		/// Hold the material Harvest children (Blocked) while the site's marks are outstanding; the umbrella
-		/// accepts nothing meanwhile (ensureUmbrellaGoal clears what it accepts each pass).
-		void holdMaterialGoals(uint64_t umbrellaGoalId);
 		/// Shared by the free-build flag path and forceCompleteBlueprint: stage materials,
 		/// finish work, flip phase, fire the completion callback. `blueprint` and `structure`
 		/// belong to `entity`. The caller has already confirmed the blueprint is a non-Complete

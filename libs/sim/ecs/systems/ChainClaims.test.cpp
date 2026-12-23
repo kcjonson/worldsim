@@ -218,7 +218,7 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
 
-		/// A blueprint wanting `needed` of `item`, and its construction umbrella with the material due.
+		/// A blueprint wanting `needed` of `item`, and its construction umbrella with the material due and its Haul open.
 		struct Site {
 			EntityID blueprint;
 			uint64_t umbrella;
@@ -239,7 +239,16 @@ namespace ecs::test {
 			umbrella.destinationPosition = kLanding + position;
 			umbrella.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(item)};
 			umbrella.status = GoalStatus::Blocked;
-			return {blueprint, goals.createGoal(std::move(umbrella))};
+			const uint64_t root = goals.createGoal(std::move(umbrella));
+			GoalTask	   haul;
+			haul.type = GoalType::Haul;
+			haul.owner = GoalOwner::ConstructionGoalSystem;
+			haul.destinationEntity = blueprint;
+			haul.destinationPosition = kLanding + position;
+			haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(item)};
+			haul.parentGoalId = root;
+			goals.createGoal(std::move(haul));
+			return {blueprint, root};
 		}
 
 		/// A blueprint UnderConstruction at `centre` and its Available Build umbrella with `spots`: a
@@ -3083,6 +3092,118 @@ namespace ecs::test {
 		world->getComponent<WorkQueue>(station)->removeJob("Recipe_Flow");
 		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") == 5; }));
 		EXPECT_EQ(carried(colonist, "Stone") + stored(station, "Stone"), 0U);
+	}
+
+	/// Construction sites, supplied the way the stations above are.
+	class SiteFromStorageTest : public CraftFromStorageTest {
+	  protected:
+		void SetUp() override {
+			CraftFromStorageTest::SetUp();
+			world->registerSystem<ConstructionSystem>();
+		}
+
+		/// A foundation blueprint on clear ground, wanting `needed` of `item`.
+		EntityID foundationWanting(glm::vec2 position, const char* item, uint32_t needed) {
+			const EntityID blueprint = world->createEntity();
+			ecs::setPosition(*world, blueprint, kLanding + position);
+			world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+			StructureBlueprint structure;
+			structure.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
+			structure.required = {{item, needed}};
+			structure.workTotal = 1.0e6F; // never finished: what it was brought stays on its manifest
+			world->addComponent<StructureBlueprint>(blueprint, std::move(structure));
+			return blueprint;
+		}
+
+		[[nodiscard]] bool supplied(EntityID site) { return world->getComponent<StructureBlueprint>(site)->materialsComplete(); }
+
+		[[nodiscard]] uint32_t delivered(EntityID site, const char* item) {
+			const auto& manifest = world->getComponent<StructureBlueprint>(site)->delivered;
+			const auto	found = std::ranges::find(manifest, item, &std::pair<std::string, uint32_t>::first);
+			return found == manifest.end() ? 0U : found->second;
+		}
+	};
+
+	// Stored whatever its container's priority, then loose, nearest first, and neither left for a nearer cut. Storage takes
+	// nothing back from the site.
+	TEST_F(SiteFromStorageTest, StoredAndLooseMaterialBothServeBeforeACut) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist}, StoragePriority::Critical);
+		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
+		remember(colonist, {-20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		bool	   cut = false;
+		bool	   rose = false;
+		uint32_t   last = 2;
+		ASSERT_TRUE(runUntil([&] {
+			cut = cut || running(colonist, "cut_and_carry_in");
+			rose = rose || (!supplied(site) && stored(container, "Stick") > last);
+			last = stored(container, "Stick");
+			return supplied(site);
+		}));
+		EXPECT_FALSE(cut);
+		EXPECT_FALSE(rose);
+		EXPECT_EQ(delivered(site, "Stick"), 4U);
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity + stored(container, "Stick") + carried(colonist, "Stick"), 3U)
+			<< "exactly the four the site wanted were taken";
+	}
+
+	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumLeaveTheSiteWaitingOnASource) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 2);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
+		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
+		world->getComponent<StorageConfiguration>(kept)->setRule(
+			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}
+		);
+		ecs::storageChanged(*world);
+		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
+		const uint64_t umbrella = GoalTaskRegistry::Get().getGoalByDestination(site)->id;
+		const auto	   ways = GoalTaskRegistry::Get().getChildGoals(umbrella);
+		ASSERT_EQ(ways.size(), 1U);
+		EXPECT_EQ(ways.front()->type, GoalType::Haul);
+		EXPECT_EQ(ways.front()->status, GoalStatus::NoSource);
+
+		remember(colonist, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
+		EXPECT_EQ(stored(unseen, "Stone"), 3U);
+		EXPECT_EQ(stored(kept, "Stone"), 5U);
+		runUntil([] { return false; }, 60);
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(umbrella).empty()) << "a supplied site asks for nothing";
+	}
+
+	// Three stones for a site and a station that want two each: no unit is promised twice, and none is lost.
+	TEST_F(SiteFromStorageTest, ASiteAndAStationNeverClaimTheSameStoredUnits) {
+		const EntityID site = foundationWanting({-5.0F, 6.0F}, "Stone", 2);
+		const EntityID station = makeStation({5.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({0.5F, 0.0F});
+		const EntityID container = storageHolding({0.0F, -4.0F}, "Stone", 3, {first, second});
+		bool		   overClaimed = false;
+		runUntil([&] {
+			overClaimed = overClaimed || claimedOf(container) > stored(container, "Stone");
+			return false;
+		}, 1200);
+		EXPECT_FALSE(overClaimed);
+		EXPECT_NE(supplied(site), crafted(station)) << "one stone short for the other";
+		const uint32_t used = crafted(station) ? 2U : 0U;
+		EXPECT_EQ(
+			used + delivered(site, "Stone") + stored(station, "Stone") + stored(container, "Stone") + carried(first, "Stone") +
+				carried(second, "Stone"),
+			3U
+		);
+	}
+
+	// The site is cancelled while its stones are in his hands: they go back to storage, with none lost.
+	TEST_F(SiteFromStorageTest, GoodsFetchedForACancelledSiteGoBackToStorage) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 3);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") == 3; }));
+		destroyWorldEntity(*world, site);
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") == 5; }));
+		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
 	/// A colonist between two cuts of a gathering for `site`: its task is the next cut, toward a tree it

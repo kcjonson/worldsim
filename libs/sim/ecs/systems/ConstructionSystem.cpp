@@ -1,6 +1,6 @@
 #include "ConstructionSystem.h"
 
-#include "GoalSystemHelpers.h"
+#include "ColonySupply.h"
 #include "MarkSystem.h"
 #include "TimeSystem.h"
 
@@ -16,6 +16,7 @@
 #include "../components/Appearance.h"
 #include "../components/Packaged.h"
 #include "../components/ResourceStack.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Structure.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
@@ -116,7 +117,7 @@ namespace ecs {
 
 		// Track which blueprint entities currently own goals so we can clean up goals for
 		// blueprints that vanished or completed (BuildGoalSystem's cleanup shape). A blueprint
-		// can own several goals (a Harvest per material, a Build), so
+		// can own several goals (those that supply it, a Build), so
 		// this is the set of destination entities, not goal ids.
 		std::unordered_set<EntityID> entitiesWithGoals;
 		for (const auto* goal : registry.getGoalsByOwner(GoalOwner::ConstructionGoalSystem)) {
@@ -124,6 +125,7 @@ namespace ecs {
 		}
 
 		m_activeBlueprintCount = 0;
+		ColonySupply supply(*world);
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
 			// Foundations, walls, openings, and floor removals all flow through; rooms are not blueprints.
@@ -212,7 +214,7 @@ namespace ecs {
 			// phase goal. It is Available only once materials are staged (UnderConstruction),
 			// matching the build work entry's gate; otherwise Blocked so builders aren't dispatched
 			// while the site still needs clearing or materials. The umbrella persists across phases
-			// so the child Harvest goals never collide on the single-top-level-per-destination
+			// so the goals that supply it never collide on the single-top-level-per-destination
 			// guard.
 			const GoalStatus umbrellaStatus = decision.emitBuildGoal ? GoalStatus::Available : GoalStatus::Blocked;
 			const uint64_t	 umbrellaId = ensureUmbrellaGoal(entity, structure, blueprint, umbrellaStatus);
@@ -222,13 +224,13 @@ namespace ecs {
 				markSite(entity, *scanned, umbrellaId, scan.things);
 			}
 			if (decision.materialsHeld) {
-				holdMaterialGoals(umbrellaId);
+				holdSupplyGoals(umbrellaId);
 			} else if (decision.emitMaterialGoals) {
-				emitMaterialGoals(entity, blueprint, umbrellaId);
+				requestMaterials(blueprint, umbrellaId, supply);
 			} else if (decision.emitBuildGoal) {
-				// Materials staged: no material goals remain relevant; the umbrella is now Available
+				// Materials staged: nothing is asked for; the umbrella is now Available
 				// and ActionSystem advances workDone directly.
-				retireMaterialGoals(entity, umbrellaId);
+				supply.keepGoals(umbrellaId, {});
 			}
 
 			entitiesWithGoals.erase(entity);
@@ -562,72 +564,17 @@ namespace ecs {
 		return segment->state == construction::FoundationState::Built;
 	}
 
-	void ConstructionSystem::emitMaterialGoals(EntityID blueprintEntity, const StructureBlueprint& blueprint, uint64_t umbrellaGoalId) {
-		auto& registry = GoalTaskRegistry::Get();
-		auto& assetRegistry = assets::AssetRegistry::Get();
-
-		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
-
-		// The umbrella accepts every material the site still lacks; its remaining need for each is
-		// the manifest less delivered[], which any colonist holding the material may carry in. One
-		// Harvest child per such material marks that cutting it is open; how much more to cut is the
-		// umbrella's remaining need net of in-flight, and every cut carries its yield to the site.
+	void ConstructionSystem::requestMaterials(const StructureBlueprint& blueprint, uint64_t umbrellaGoalId, ColonySupply& supply) {
 		std::vector<uint32_t> due;
 		for (const auto& [defName, requiredQty] : blueprint.required) {
-			const uint32_t defNameId = assetRegistry.getDefNameId(defName);
+			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(defName);
 			if (defNameId != 0 && blueprint.remaining(defName) > 0) {
 				due.push_back(defNameId);
 			}
 		}
-		registry.updateGoal(umbrellaGoalId, [&due](GoalTask& goal) { goal.acceptedDefNameIds = due; });
-
-		std::vector<uint32_t> harvested;
-		std::vector<uint64_t> retired;
-		std::vector<uint64_t> reopened;
-		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->type != GoalType::Harvest) {
-				continue;
-			}
-			const bool wanted = std::find(due.begin(), due.end(), child->yieldDefNameId) != due.end() &&
-								std::find(harvested.begin(), harvested.end(), child->yieldDefNameId) == harvested.end();
-			if (wanted) {
-				harvested.push_back(child->yieldDefNameId);
-				if (child->status != GoalStatus::Available) {
-					reopened.push_back(child->id);
-				}
-			} else {
-				retired.push_back(child->id);
-			}
-		}
-		for (uint64_t id : reopened) {
-			registry.updateGoal(id, [](GoalTask& goal) { goal.status = GoalStatus::Available; });
-		}
-		for (uint64_t id : retired) {
-			registry.removeGoal(id);
-		}
-
-		for (uint32_t defNameId : due) {
-			if (std::find(harvested.begin(), harvested.end(), defNameId) != harvested.end()) {
-				continue;
-			}
-			GoalTask harvestGoal;
-			harvestGoal.type = GoalType::Harvest;
-			harvestGoal.owner = GoalOwner::ConstructionGoalSystem;
-			harvestGoal.destinationEntity = blueprintEntity;
-			harvestGoal.destinationPosition = sitePos;
-			harvestGoal.acceptedDefNameIds = {defNameId};
-			harvestGoal.yieldDefNameId = defNameId;
-			harvestGoal.parentGoalId = umbrellaGoalId; // child of umbrella: skips destination guard
-			harvestGoal.status = GoalStatus::Available;
-			registry.createGoal(std::move(harvestGoal));
-			LOG_DEBUG(
-				Engine,
-				"[Construction] Harvest goal for blueprint %u: %s outstanding",
-				static_cast<uint32_t>(blueprintEntity),
-				assetRegistry.getDefName(defNameId).c_str()
-			);
-		}
+		// Accepted first: the umbrella's remaining need, which its supply is opened for, counts only what it accepts.
+		GoalTaskRegistry::Get().updateGoal(umbrellaGoalId, [&due](GoalTask& goal) { goal.acceptedDefNameIds = due; });
+		supply.keepGoals(umbrellaGoalId, due);
 	}
 
 	std::vector<world::WorldPoint> ConstructionSystem::foundationBuilderSpots(const Structure& structure) const {
@@ -735,7 +682,7 @@ namespace ecs {
 			const bool			   becomingAvailable = status == GoalStatus::Available && existing->status != GoalStatus::Available;
 			std::vector<world::WorldPoint> spots = becomingAvailable ? foundationBuilderSpots(structure) : std::vector<world::WorldPoint>{};
 			std::vector<construction::WallStand> stands = becomingAvailable ? wallStandsFor(structure) : std::vector<construction::WallStand>{};
-			// Materials are accepted only while due; emitMaterialGoals names them again each pass.
+			// Materials are accepted only while due; requestMaterials names them again each pass.
 			registry.updateGoal(existing->id, [status, becomingAvailable, &spots, &stands](GoalTask& g) {
 				g.status = status;
 				g.acceptedDefNameIds.clear();
@@ -1098,33 +1045,6 @@ namespace ecs {
 			amount -= recorded;
 		}
 		return credited;
-	}
-
-	void ConstructionSystem::retireMaterialGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId) {
-		auto& registry = GoalTaskRegistry::Get();
-
-		std::vector<uint64_t> toRemove;
-		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->destinationEntity == blueprintEntity && child->type == GoalType::Harvest) {
-				toRemove.push_back(child->id);
-			}
-		}
-		for (uint64_t id : toRemove) {
-			registry.removeGoalWithChildren(id);
-		}
-	}
-
-	void ConstructionSystem::holdMaterialGoals(uint64_t umbrellaGoalId) {
-		auto&				  registry = GoalTaskRegistry::Get();
-		std::vector<uint64_t> held;
-		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
-			if (child->type == GoalType::Harvest && child->status != GoalStatus::Blocked) {
-				held.push_back(child->id);
-			}
-		}
-		for (uint64_t id : held) {
-			registry.updateGoal(id, [](GoalTask& goal) { goal.status = GoalStatus::Blocked; });
-		}
 	}
 
 } // namespace ecs

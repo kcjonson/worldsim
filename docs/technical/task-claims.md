@@ -242,7 +242,8 @@ incapacitation, which do not exist in `libs/` yet.
 Availability is computed per item at the root goal: the craft goal, the storage umbrella Haul
 goal, or the construction umbrella Build goal. In-flight claims name the root. Child goals stay as
 markers of which source kinds are open for an item (Harvest: cut a source that yields it; Haul:
-fetch known stock of it), with no counters of their own: a Harvest and its sibling Haul see one need
+fetch known stock of it, loose or stored), kept for a craft and a build site alike by `ColonySupply`
+([provisioning model](./crafting-provisioning-architecture.md)), with no counters of their own: a Harvest and its sibling Haul see one need
 and one in-flight total, and nobody re-cuts what a sibling task is already bringing. A deposit never
 touches goals; each goal system retires the children whose item its root no longer needs on its own
 poll. The construction umbrella names in `acceptedDefNameIds` the materials that are due (empty
@@ -1142,8 +1143,8 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 
 The work entries emit one option per (goal, item, entry), their source queries visiting only the remembered
 entries of the defs that give the goal's item (Memory's per-def lists). The sources are a cut toward an
-item (`cut_for_goal`), the loose piles of an item (`haul_pile` to storage or a craft station, `haul_pile_to_site` to a
-build site), and the lower-priority storage containers a storage goal pulls an item from (`pull_from_container`). A site's
+item (`cut_for_goal`), the loose piles of an item (`haul_pile`), and the storage containers holding it
+(`pull_from_container`: any for a craft or a build site, the lower-priority ones for a storage goal). A site's
 marks are one option each, ranked by the whole trip to the thing and on to the site, and a mark whose thing the colonist
 does not know or holds no tool to cut offers no row. A work entry's source query ranks its candidates
 (`QueryResult::ranked`), passes over those others' claims take, shows a remembered thing or storage container another

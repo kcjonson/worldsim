@@ -630,20 +630,21 @@ namespace ecs::test {
 		EXPECT_EQ(siteMark(moverAt, kBush), nullptr);
 	}
 
-	// A material Harvest (not a clear) carries its own Wood to the site: no Haul goal exists at any
-	// point, and the Wood lands on the manifest.
+	// A material Harvest (not a clear) carries its own Wood to the site: nothing is offered to be fetched at any point
+	// (once the tree is down the site waits on a source), and the Wood lands on the manifest.
 	TEST_F(FootprintClearingTest, MaterialHarvestCarriesItsYieldToTheSite) {
 		const glm::vec2 tree{12.0F, 12.0F}; // outside the footprint: the site is clear from the start
 		plantTrees({tree});
 		createColonist({11.0F, 11.0F}, {tree});
 
-		size_t mostHauls = 0;
+		bool	   fetchOpened = false;
 		const bool built = runUntil([&] {
-			mostHauls = std::max(mostHauls, GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul).size());
+			const auto hauls = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul);
+			fetchOpened = fetchOpened || std::ranges::any_of(hauls, [](const GoalTask* haul) { return haul->status == GoalStatus::Available; });
 			return world->getComponent<StructureBlueprint>(site)->materialsComplete();
 		});
 		EXPECT_TRUE(built) << "the felled Wood reaches the site";
-		EXPECT_EQ(mostHauls, 0U) << "the cut is its own deposit leg; no Haul goal is raised for it";
+		EXPECT_FALSE(fetchOpened) << "the cut is its own deposit leg; no fetch is opened for it";
 	}
 
 	// Two colonists clear different things in one footprint. The tree falls while the other
@@ -722,13 +723,13 @@ namespace ecs::test {
 		const auto	   materialStatuses = [&] {
 			std::vector<GoalStatus> statuses;
 			for (const GoalTask* child : GoalTaskRegistry::Get().getChildGoals(umbrella)) {
-				if (child->type == GoalType::Harvest) {
+				if (child->type != GoalType::Marked) {
 					statuses.push_back(child->status);
 				}
 			}
 			return statuses;
 		};
-		ASSERT_EQ(materialStatuses(), std::vector<GoalStatus>{GoalStatus::Available}) << "precondition: the Wood is wanted";
+		ASSERT_EQ(materialStatuses(), std::vector<GoalStatus>{GoalStatus::NoSource}) << "precondition: the Wood is wanted";
 
 		const glm::vec2 late{3.0F, 3.0F};
 		plantTrees({late}); // the chunk's flora, placed late

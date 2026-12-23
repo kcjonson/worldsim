@@ -1,7 +1,7 @@
 # Scenario 26: Colonists build openings
 
 **Status:** ready  
-**Last verified:** 2026-12-13: every step, in full, at these points (`FX` -46, `FY` 0) on main. 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`.
+**Last verified:** 2026-12-22, step 6, on a freshly built foundation and wall. 2026-12-13: steps 1 to 5, in full, at these points (`FX` -46, `FY` 0) on main. 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`.
 
 A door or window not yet built sits inside its wall, where no route ends. The colonist carries its
 materials to beside the wall, on a side he can get to, delivers them there, builds it, and later
@@ -67,7 +67,11 @@ corner at (-46, -16). Every coordinate below is written as an offset from it, `F
    `Demolish segment`: within about 1.5 minutes (10 m of Standard wall is 10 game hours)
    `<SEG_OPEN>` is gone from `what=construction`. This shows a built wall taken down from beside it;
    both its sides are open ground.
-6. Exit the game (`/api/control?action=exit`).
+6. A door from storage. Set `time?speed=0`, spawn a storage container (`/api/dev/spawn?def=StorageBox&at=<FX+14>,<FY+8>&n=1&scatter=0`) and put 10 Wood in it
+   (`give?material=Wood&n=10&where=storage&at=<FX+14>,<FY+8>`), then at `time?speed=3` wait until Bob has carried the loose Wood into it. At speed 0 again
+   build the open wall of Setup step 4 once more and blueprint a door in it as in step 1; at `time?speed=1` Bob's task in `what=colonists` reads
+   "Fetching Wood from storage for a build site", the container's Wood in `what=storage` drops by 3, and the door ends `Built`.
+7. Exit the game (`/api/control?action=exit`).
 
 ---
 

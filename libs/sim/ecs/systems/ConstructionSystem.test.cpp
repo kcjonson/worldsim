@@ -322,7 +322,7 @@ namespace {
 			assets.clearDefinitions();
 
 			// Two distinct materials so the multi-material collision is exercised. Both must have
-			// non-zero defNameIds or emitMaterialGoals skips them. Wood carries the real 2.5 kg
+			// non-zero defNameIds or requestMaterials skips them. Wood carries the real 2.5 kg
 			// mass so the per-trip harvest bound (carryCapacityKg / mass) is the game's 14, and a
 			// 40 stack size so a colonist's backpack holds more than one trip's worth.
 			for (const char* name : {"Wood", "Stone"}) {
@@ -457,16 +457,17 @@ TEST_F(ConstructionGoalEmissionTest, TwoMaterialsEmitUmbrellaPlusAllChildrenAndS
 	EXPECT_FALSE(umbrella->parentGoalId.has_value());
 	EXPECT_EQ(umbrella->status, GoalStatus::Blocked);
 
-	// Two Harvest children, both parented to the umbrella, coexisting; the umbrella accepts both
-	// materials (carry-in from possession delivers them, so there are no Haul children).
+	// One child per material, both parented to the umbrella, coexisting; the umbrella accepts both
+	// materials. Nobody knows where to get either, so each waits on a source and no cut is open.
 	auto children = registry.getChildGoals(umbrella->id);
-	EXPECT_EQ(countOfType(children, GoalType::Harvest), 2U);
-	EXPECT_EQ(countOfType(children, GoalType::Haul), 0U);
+	EXPECT_EQ(countOfType(children, GoalType::Haul), 2U);
+	EXPECT_EQ(countOfType(children, GoalType::Harvest), 0U);
 	EXPECT_EQ(umbrella->acceptedDefNameIds.size(), 2U);
 	for (const auto* child : children) {
 		ASSERT_TRUE(child->parentGoalId.has_value());
 		EXPECT_EQ(child->parentGoalId.value(), umbrella->id);
 		EXPECT_EQ(child->destinationEntity, foundation);
+		EXPECT_EQ(child->status, GoalStatus::NoSource);
 	}
 
 	// Whole owned set: 1 umbrella + 2 children.
@@ -475,7 +476,7 @@ TEST_F(ConstructionGoalEmissionTest, TwoMaterialsEmitUmbrellaPlusAllChildrenAndS
 	const uint64_t umbrellaId = umbrella->id;
 
 	// A SECOND refresh must NOT clobber any of them (the original collision bug). The umbrella id
-	// is stable, and both materials still have their Harvest child.
+	// is stable, and both materials still have their child.
 	refresh();
 
 	const auto* umbrella2 = registry.getGoalByDestination(foundation);
@@ -483,7 +484,7 @@ TEST_F(ConstructionGoalEmissionTest, TwoMaterialsEmitUmbrellaPlusAllChildrenAndS
 	EXPECT_EQ(umbrella2->id, umbrellaId) << "umbrella id must stay stable across refreshes";
 
 	auto children2 = registry.getChildGoals(umbrellaId);
-	EXPECT_EQ(countOfType(children2, GoalType::Harvest), 2U) << "both Harvest children must survive";
+	EXPECT_EQ(countOfType(children2, GoalType::Haul), 2U) << "both materials' children must survive";
 	EXPECT_EQ(registry.goalCount(GoalOwner::ConstructionGoalSystem), 3U);
 }
 
@@ -510,7 +511,7 @@ TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNe
 	ASSERT_NE(umbrella, nullptr);
 	EXPECT_EQ(umbrella->destinationPosition, fromLanding(12.0F, 3.0F));
 	auto children = registry.getChildGoals(umbrella->id);
-	EXPECT_EQ(countOfType(children, GoalType::Harvest), 1U);
+	EXPECT_EQ(countOfType(children, GoalType::Haul), 1U);
 	for (const auto* child : children) {
 		EXPECT_EQ(child->destinationPosition, fromLanding(12.0F, 3.0F));
 	}
@@ -598,8 +599,8 @@ TEST_F(ConstructionGoalEmissionTest, GoalsAreCleanedUpWhenBlueprintCompletes) {
 	EXPECT_EQ(registry.getGoalByDestination(foundation), nullptr);
 }
 
-// A manifest larger than one carry trip: the umbrella accepts the whole shortfall and its Harvest
-// child stays open however much a colonist carries. What is carried is delivered by carry-in from
+// A manifest larger than one carry trip: the umbrella accepts the whole shortfall and its child
+// stays open however much a colonist carries. What is carried is delivered by carry-in from
 // possession, and how much more to cut is the root's remaining need net of in-flight, so the goal
 // graph no longer guesses at carried stock (the old per-trip harvest demand and its stall).
 TEST_F(ConstructionGoalEmissionTest, LargeManifestAcceptsTheWholeShortfallWhateverIsCarried) {
@@ -611,8 +612,7 @@ TEST_F(ConstructionGoalEmissionTest, LargeManifestAcceptsTheWholeShortfallWhatev
 
 	const auto* umbrella = registry.getGoalByDestination(foundation);
 	ASSERT_NE(umbrella, nullptr);
-	ASSERT_NE(findChild(umbrella->id, GoalType::Harvest), nullptr);
-	EXPECT_EQ(findChild(umbrella->id, GoalType::Haul), nullptr);
+	ASSERT_NE(findChild(umbrella->id, GoalType::Haul), nullptr);
 	EXPECT_EQ(registry.remainingNeed(*world, umbrella->id, assets::AssetRegistry::Get().getDefNameId("Wood"), NeedBasis::Stock), 313U);
 }
 
@@ -775,12 +775,12 @@ TEST_F(ConstructionGoalEmissionTest, OpeningWithNoWorldIsUngatedAndHaulsImmediat
 	EXPECT_EQ(umbrella->status, GoalStatus::Blocked) << "umbrella Blocked while materials outstanding";
 
 	auto children = registry.getChildGoals(umbrella->id);
-	EXPECT_EQ(countOfType(children, GoalType::Harvest), 1U);
+	EXPECT_EQ(countOfType(children, GoalType::Haul), 1U);
 }
 
 TEST_F(ConstructionGoalEmissionTest, AnOpeningMarksNothing) {
 	// An opening sits on a built wall: it has no clear phase, so even on first sight it
-	// marks nothing. (Its only Harvest is the per-material one.)
+	// marks nothing. (Its only child is the per-material one.)
 	auto  opening = createOpeningBlueprint(/*openingId=*/1);
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -913,11 +913,11 @@ TEST_F(OpeningHostGateTest, BuiltSegmentReleasesOpeningToHaulThenBuild) {
 
 	refresh();
 
-	// Materials are due: the umbrella accepts them and a Harvest child per material is open.
+	// Materials are due: the umbrella accepts them and each has its child.
 	const auto* umbrella = registry.getGoalByDestination(blueprint);
 	ASSERT_NE(umbrella, nullptr);
 	auto children = registry.getChildGoals(umbrella->id);
-	EXPECT_EQ(countOfType(children, GoalType::Harvest), 1U);
+	EXPECT_EQ(countOfType(children, GoalType::Haul), 1U);
 	EXPECT_FALSE(umbrella->acceptedDefNameIds.empty());
 
 	// Record the materials onto the blueprint's manifest, then refresh: the opening advances

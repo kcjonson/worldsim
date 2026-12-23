@@ -94,18 +94,26 @@ this one cascade (open follow-up).
 ## 5. Provisioning model (goal-driven, availability-resolved)
 
 Provisioning is the goal path's job; the global task list shows what's actually obtainable, not a
-speculative chain. Each recipe input resolves against colony knowledge (any colonist's memory),
-one child per way of getting it, re-resolved on every poll:
+speculative chain. One function opens, updates, and closes the ways of getting goods to a destination that
+needs them, `ColonySupply::keepGoals` (`libs/sim/ecs/systems/ColonySupply.h`): `CraftingGoalSystem` names
+the current recipe's inputs, `ConstructionSystem` the materials a foundation, wall, opening, or extension
+still lacks, and neither knows what a source is. How much is still wanted is the root goal's
+`remainingNeed`. Each item resolves against colony knowledge (any colonist's memory), one child of the
+root per way of getting it, re-resolved on every poll:
 
 - **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, above the
   minimum its own rules keep,
 - **known harvestable source** to a **Harvest**,
-- **both** to both, so a bush that is regrowing or reserved never hides a known pile of the input
+- **both** to both, so a bush that is regrowing or reserved never hides a known pile of the item
   (fell overflow, goods dropped by an interruption). Known stock always comes first: while a pile or a
-  stored supply is offered, a fresh cut for the same root and input ranks below every other option in
+  stored supply is offered, a fresh cut for the same root and item ranks below every other option in
   its tier, whatever the two trips. Between a pile and a storage container the shorter whole trip wins,
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
+
+A storage container's own stocking is not kept here. Its Haul is the root itself and takes whole categories, it
+brings only from a strictly lower priority, and its cuts count toward the minimum alone
+(`NeedBasis::Harvest`), so `StorageGoalSystem` opens its own.
 
 **What the player is told:** the crafting dialog and the station's panel answer from one reading of
 the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again every refresh, so an
@@ -161,13 +169,13 @@ the colonist decides again at once, and the gathering's next leg (a further cut,
 `carry_in` work entry's carry-in) takes the goods on under the same claims (`nextGatheringLeg`), so the
 yield never sits in the colonist's hands with no claim. Goods a colonist already carries, left over
 from a cut or an interruption, are offered to any root that still wants them by one carry-in from
-possession option. **Fetch from stock:** a craft haul can bring a remembered loose pile to the
-station (two-phase pickup then deliver-to-station) instead of re-harvesting, sized to what the pile
+possession option. **Fetch from stock:** a haul can bring a remembered loose pile to the
+station or the site (pickup, then delivery) instead of re-harvesting, sized to what the pile
 still has once other colonists' claims on it are taken out. It brings stored goods the same way, from a
 storage container of any priority (`pull_from_container`,
 [The haul](./queries-and-chains.md#the-haul)).
 
-What is already on its way toward a craft is counted by in-flight claims at its root, not by looking
+What is already on its way toward a craft or a site is counted by in-flight claims at its root, not by looking
 in colonists' packs ([Task Claims](./task-claims.md)).
 
 ### Reliability rules (AI arbitration)
