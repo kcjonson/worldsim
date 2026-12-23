@@ -1371,8 +1371,8 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		std::string fetch = R"(<go query="tool_to_get"/><do action="take" claims="source_quantity"/>)";
 		std::string rows = R"(<from pile="tool"/><from container="tool"/><from holder="tool"/>)";
 		std::string source = "q";
+		std::optional<std::string> leavingHave;
 		std::string more;
-		bool		leavingFetches = true;
 	};
 	const auto written = [&](const Parts& parts) {
 		write(
@@ -1381,7 +1381,7 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 			R"(<query id="tool_to_get">)" + parts.rows + R"(<weigh fact="distance" by="-1"/></query><chain id="get_tool">)" + parts.fetch +
 				R"(</chain><chain id="carry">)" + parts.have +
 				R"(<go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>)"
-				R"(<chain id="leave">)" + (parts.leavingFetches ? parts.have : "") + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<chain id="leave">)" + parts.leavingHave.value_or(parts.have) + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
 				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query=")" + parts.source +
 				R"("/><chain id="carry" withoutHauling="leave"/></work>)" + parts.more + "</colonyWork>"
 		);
@@ -1401,6 +1401,9 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 	const std::string notAFetch = "<chain id=\"get_tool\"> gets a tool, so it is two steps: a <go> to a query whose every <from> is "
 								  "pile=\"tool\", container=\"tool\", or holder=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else";
 	const std::string onlyTheFetch = " asks for a tool, which only the fetch of a <have tool=\"source\"> looks for";
+	const std::string onlyAFetch = "<chain id=\"get_tool\"> gets a tool, which only the fetch of a <have tool=\"source\"> does; ";
+	const std::string cutsItsSource =
+		" has the tool its source takes to cut, so the work has a <source> and the chain walks to it and harvests it";
 	const std::vector<Mistake> mistakes{
 		{{.have = R"(<have tool="destination" fetch="get_tool"/>)"},
 		 "<chain id=\"carry\"> step 1 <have> tool must be \"source\", the tool the option's source takes to cut, got \"destination\""},
@@ -1412,8 +1415,31 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		{{.rows = R"(<from pile="tool"/><from holder="goal"/>)"},
 		 "<query id=\"tool_to_get\"> row 2 <from> holder must be \"tool\", all a colonist may take from another, got \"goal\""},
 		{{.source = "tool_to_get"}, "<work id=\"w\"> <source> query \"tool_to_get\"" + onlyTheFetch},
-		{{.leavingFetches = false},
-		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with a <have tool=\"source\"> or neither does"},
+		{{.leavingHave = ""},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.leavingHave = R"(<have tool="source" fetch="get_another"/>)",
+		  .more = R"(<chain id="get_another"><go query="tool_to_get"/><do action="take" claims="source_quantity"/></chain>)"},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="get_tool"/></work>)"},
+		 onlyAFetch + "a work entry starts it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><run chain="get_tool"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><have capability="edible" fetch="get_tool"/><go to="destination"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="pickup" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"pickup\" takes nothing from storage, which query \"tool_to_get\" can return"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="deposit" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"deposit\" takes nothing from loose_item, which query \"tool_to_get\" can return"},
+		{{.more = R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><chain id="carry"/></work>)"},
+		 "<work id=\"v\"> chain \"carry\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="source"/><do action="pickup" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="destination"/><do action="harvest" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
 		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
 				  R"(<chain id="other"><go query="tool_to_get"/></chain>)"},
 		 "<chain id=\"other\"> step 1 <go> query \"tool_to_get\"" + onlyTheFetch},
