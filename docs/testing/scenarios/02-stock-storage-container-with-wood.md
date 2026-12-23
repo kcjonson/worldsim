@@ -10,14 +10,13 @@ target quantity via a storage rule.
 
 ## Preconditions
 
-Colonist has an `AxePrimitive`. Either run [01-craft-axe-and-box.md](./01-craft-axe-and-box.md)
-first, or give the axe directly:
+Colonist has an `AxePrimitive`. Give it to him:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"
 ```
 
-`slot=hands` seats the axe in hand, where a crafted one lands. The default (`slot=pack`) leaves
+`slot=hands` seats the axe in hand. The default (`slot=pack`) leaves
 it in the backpack: Bob still chops with it, but there's nothing in hand to stow on a fell, so the
 belt stays empty.
 
