@@ -460,22 +460,25 @@ namespace ecs {
 			}
 		}
 
-		/// Between the ways of meeting one need that the work table lists (the kinds of recreation), the player's favorite
-		/// scores as it would with nothing set, and each other one as much less as its priority is worth less, so a number
-		/// picks the way and never puts the need ahead of one outside the table.
+		/// Between the ways of meeting one need (the kinds of recreation), the player's favorite scores as it would with
+		/// nothing set, and each other one as much less as its priority is worth less, so a number picks the way and never
+		/// puts the need ahead of one outside the table. A way the table doesn't list counts as on.
 		void favorNeedKinds(const WorkPriorities& priorities, DecisionTrace& trace) {
-			const auto listed = [](const EvaluatedOption& option) {
-				return option.needSlot != kNoNeedSlot && option.row.valid() && option.status == OptionStatus::Available;
+			const auto offered = [](const EvaluatedOption& option) {
+				return option.needSlot != kNoNeedSlot && option.status == OptionStatus::Available;
+			};
+			const auto pointsOf = [&](const EvaluatedOption& option) {
+				return option.row.valid() ? workPriorityPoints(priorities.settings[option.row.index]) : 0.0F;
 			};
 			for (EvaluatedOption& option : trace.options) {
-				if (!listed(option)) {
+				if (!offered(option)) {
 					continue;
 				}
-				const float points = workPriorityPoints(priorities.settings[option.row.index]);
+				const float points = pointsOf(option);
 				float		most = points;
 				for (const EvaluatedOption& other : trace.options) {
-					if (listed(other) && other.needSlot == option.needSlot) {
-						most = std::max(most, workPriorityPoints(priorities.settings[other.row.index]));
+					if (offered(other) && other.needSlot == option.needSlot) {
+						most = std::max(most, pointsOf(other));
 					}
 				}
 				option.workPriorityBonus = points - most;
@@ -889,10 +892,14 @@ namespace ecs {
 				chained = static_cast<NeedMask>(chained | slotBit(slot));
 			}
 		}
+		return static_cast<NeedMask>(chained & ~forbiddenNeedsOf(entity, needs));
+	}
+
+	NeedMask AIDecisionSystem::forbiddenNeedsOf(EntityID entity, const NeedsComponent& needs) const {
 		const WorkPriorities* priorities = prioritiesOf(entity);
 		const CreatureChains* creature = priorities != nullptr ? creatureOf(entity) : nullptr;
 		if (creature == nullptr) {
-			return chained;
+			return 0;
 		}
 		NeedMask allowed = 0;
 		NeedMask forbidden = 0;
@@ -902,7 +909,11 @@ namespace ecs {
 				needsOf = static_cast<NeedMask>(needsOf | slotBit(slot));
 			}
 		}
-		return static_cast<NeedMask>(chained & ~(forbidden & ~allowed));
+		return static_cast<NeedMask>(forbidden & ~allowed);
+	}
+
+	void AIDecisionSystem::noteForbiddenNeeds(EntityID entity, const NeedsComponent& needs, DecisionTrace& trace) const {
+		trace.needsOff = {.needs = forbiddenNeedsOf(entity, needs), .tableRevision = workPrioritiesRevision(*world)};
 	}
 
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
@@ -1092,12 +1103,20 @@ namespace ecs {
 		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
 		// Each row's need in the deciding colonist's list, and the level he goes by the row below; a need the colonist lacks
 		// offers nothing.
+		// A sleeper goes by no level above the need's own: his number for a need is no reason to wake him, and the need, on
+		// offer, would outscore one that is.
+		const auto* action = world->getComponent<Action>(decision.entity);
+		const bool	asleep = action != nullptr && action->asleep();
 		needChainSlots.clear();
 		needChainLevels.clear();
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
 			const uint8_t slot = chainNeedSlots.slotOf(decision.needs, row.need);
 			needChainSlots.push_back(slot);
-			needChainLevels.push_back(slot != kNoNeedSlot ? rowSeekLevel(decision.priorities, row, decision.needs.at(slot)) : 0.0F);
+			float level = slot != kNoNeedSlot ? rowSeekLevel(decision.priorities, row, decision.needs.at(slot)) : 0.0F;
+			if (asleep && slot != kNoNeedSlot) {
+				level = std::min(level, decision.needs.at(slot).seekThreshold);
+			}
+			needChainLevels.push_back(level);
 		}
 		namedChains.clear();
 		NeedMask seekingNeeds = 0;

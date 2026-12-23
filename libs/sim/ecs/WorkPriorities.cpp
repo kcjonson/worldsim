@@ -103,7 +103,9 @@ namespace ecs {
 		if (setting.forbidden) {
 			return 0.0F;
 		}
-		return std::clamp(need.seekThreshold + assets::PriorityConfig::Get().calculateSeekShift(setting.value), need.urgentThreshold, 100.0F);
+		// At a level of 100 he would go again the moment the need drains at all.
+		const float highest = (need.seekThreshold + 100.0F) / 2.0F;
+		return std::clamp(need.seekThreshold + assets::PriorityConfig::Get().calculateSeekShift(setting.value), need.urgentThreshold, highest);
 	}
 
 	std::optional<int> workLevelOf(const WorkPrioritySetting& setting) {

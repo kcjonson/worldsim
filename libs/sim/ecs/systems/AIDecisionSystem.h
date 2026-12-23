@@ -602,6 +602,13 @@ private:
 	/// decide over what he won't be offered. Allocates nothing, so it may run every tick.
 	[[nodiscard]] NeedMask chainedNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
 
+	/// The needs of `needs`' list the player forbids `entity` every way of meeting, by his work table. Never one with a
+	/// chain the table doesn't list, nor one no chain of his meets.
+	[[nodiscard]] NeedMask forbiddenNeedsOf(EntityID entity, const struct NeedsComponent& needs) const;
+
+	/// Keep `entity`'s forbidden needs in his trace, for the conditions about to be asked of him (needsForbiddenTo).
+	void noteForbiddenNeeds(EntityID entity, const struct NeedsComponent& needs, struct DecisionTrace& trace) const;
+
 	/// Build the decision trace: every need, work, and idle option the colonist has, sorted by the
 	/// (tier, score) key, with the best reachable one marked Selected
 	/// @param currentTask Current task (used to preserve target when already pursuing a need)
@@ -1345,7 +1352,8 @@ private:
 	std::vector<NamedChain> namedChains;
 	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.
 	std::vector<uint8_t> needChainSlots;
-	/// The level below which he goes to meet that need by each of those rows (rowSeekLevel); reused.
+	/// The level below which he goes to meet that need by each of those rows (rowSeekLevel, and asleep never above the need's
+	/// own seek level); reused.
 	std::vector<float> needChainLevels;
 	/// The wired library's need ids in each colonist's need list.
 	NeedSlots chainNeedSlots;

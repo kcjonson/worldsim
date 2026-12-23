@@ -215,15 +215,15 @@ The number moves the level they go at, 8 points of the need a step (`<seekPerSte
 |---|---|---|---|---|---|---|---|
 | Goes below | 62 | 54 | 46 | 38 | 30 | 22 | 20 |
 
-- 20 is where Recreation turns urgent, and it stays the floor: the numbers never move the urgent and critical levels, or what the need does there. So from 7 on they go only when the need pulls them.
+- 20 is where Recreation turns urgent, and it stays the floor: the numbers never move the urgent and critical levels, or what the need does there. So from 7 on they go only when the need pulls them. No number raises the level past halfway from the need's own to full, which matters only to a mod's need sought nearly full: at 100 they would go again as soon as it drains at all.
 - Above its urgent level a need is an ordinary one at any number. It comes before work nobody ordered (stocking, tidying) and after work that is (a craft, a build, and the carrying for them). A colonist at 1 goes at 62 once they're free of that work, and doesn't drop it to go. Between two crafts of one order there is a moment with nothing on offer, up to a second, and a colonist past their level may set off in it and turn back; that is so at any number, and for any ordinary need.
 - Two game hours of enjoying nature give back about 9 points net, so a colonist who goes at 62 comes back at 70 or so, and it's most of a waking day before they go again. The number decides how full the need is kept; what it takes to keep it there is much the same at any.
 - They see it through once they've started: having passed the level, a change of the number, or forbidding it doesn't end it.
-- One asleep isn't woken to play until the need is below its own seek level, whatever the number.
-- A number for one kind of recreation moves the level for that kind, and is a score term between the kinds, 60 points a step as for work. Between kinds only: the favourite scores as it would with nothing set and the others less, so Recreation at 1 doesn't put play ahead of a meal, a drink, or bed when those are wanted too.
+- One asleep goes by the need's own seek level, whatever the number: they aren't woken to play above it, and what else would wake them (a thirst, say) wakes them as it would with nothing set.
+- A number for one kind of recreation moves the level for that kind, and is a score term between the kinds, 60 points a step as for work. A kind the table doesn't list counts as on. Between kinds only: the favourite scores as it would with nothing set and the others less, so Recreation at 1 doesn't put play ahead of a meal, a drink, or bed when those are wanted too.
 - What the colonist feels doesn't move with it. Being bored, the mood it costs, and the colour of the bar in the dossier go by the need's own levels: the number is when the player sends them, not when they mind.
 
-Forbidding it means they never go to recreate at all; for a colonist whose need still drains, that ends in a low-mood behavior, and for one with no such need (a robot), or whose need something else meets, it costs nothing.
+Forbidding it means they never go to recreate at all; for a colonist whose need still drains, that ends in a low-mood behavior (wandering off alone among them, which an urgent need they could meet would hold off), and for one with no such need (a robot), or whose need something else meets, it costs nothing.
 
 **Some colonists insist.** A trait or a strong preference adds its own pull toward Recreation, or one of its rows, that the player's setting doesn't take away: a layabout who keeps drifting off to their afternoons however low the player sets it. Nothing is locked, and the player can still forbid it, but the colonist resents it, with a bad thought that grows the longer it lasts. The cell's hover names the trait ("Idle by nature").
 

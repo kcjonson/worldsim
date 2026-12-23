@@ -836,8 +836,6 @@ namespace ecs {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
-					const bool	  onlyTheTableAsks = selected != nullptr && selected->needSlot != kNoNeedSlot &&
-											 !needs.at(selected->needSlot).needsAttention();
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
@@ -849,10 +847,9 @@ namespace ecs {
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (action->values->asleep && (newTier == m_rungs.urgentNeed || onlyTheTableAsks)) {
-						// An urgent need interrupts work but waits for a sleeper to wake, and so does one he would see to
-						// only for its number in the work table; a critical need, or anything else that outranks his sleep,
-						// wakes him.
+					} else if (action->values->asleep && newTier == m_rungs.urgentNeed) {
+						// An urgent need interrupts work but waits for a sleeper to wake; a critical need, or anything else
+						// that outranks his sleep, wakes him.
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F;
 					}
@@ -1012,7 +1009,7 @@ namespace ecs {
 		// crossing into urgent (urgent_need interrupts work); one that stays there waits for the interval, so a colonist
 		// with nothing reachable doesn't decide every frame. Already serving a critical need, he isn't interrupted for
 		// another, and already serving an urgent or critical one, not for another turning urgent.
-		// The masks are worked out only while some need is urgent; most ticks none is.
+		// The masks are worked out only while some need is urgent.
 		if (std::ranges::any_of(needs.all(), &Need::isUrgent)) {
 			const NeedMask chained = chainedNeedsOf(entity, needs);
 			const NeedMask critical = needMaskPast(needs, chained, &Need::isCritical);
@@ -1055,6 +1052,7 @@ namespace ecs {
 		DecisionTrace&		  trace
 	) {
 		trace.clear();
+		noteForbiddenNeeds(entity, needs, trace);
 
 		// Agent footprint for the stand points below (need sources and the option filter).
 		float agentRadius = 0.3F;
