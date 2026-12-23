@@ -156,9 +156,10 @@ namespace world_sim {
 					lines.push_back({
 						.key = key + "_detail",
 						.text = std::format(
-							"  dist {}, skill {}, age {}, hys {}",
+							"  dist {}, skill {}, priority {}, age {}, hys {}",
 							static_cast<int>(option.distanceFactor),
 							option.skillBonus,
+							static_cast<int>(option.workPriorityBonus),
 							option.taskAgeBonus,
 							option.hysteresisBonus
 						),

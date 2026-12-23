@@ -35,6 +35,7 @@ add_library(sim
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
+    ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
@@ -64,6 +65,8 @@ add_library(sim
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/WildAnimals.cpp
+    ecs/WorkPriorities.cpp
+    ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp

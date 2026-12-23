@@ -1,5 +1,6 @@
 #include "ColonyMembership.h"
 
+#include "WorkPriorities.h"
 #include "World.h"
 #include "components/Colonist.h"
 #include "components/Task.h"
@@ -12,6 +13,7 @@ namespace ecs {
 	void joinColony(World& world, EntityID human) {
 		if (!world.hasComponent<ColonyMember>(human)) {
 			world.addComponent<ColonyMember>(human);
+			copyWorkPriorities(world, kEveryone, human);
 		}
 	}
 

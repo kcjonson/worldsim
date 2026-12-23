@@ -17,6 +17,8 @@
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
+#include "scenes/game/dev/WorkPriorityCommand.h"
+#include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
@@ -90,6 +92,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/DayPhase.h>
 #include <worldgen/orbit/Season.h>
 
@@ -263,6 +266,9 @@ namespace world_sim {
 		verb("mark",
 			 {DevParam::text("kind"), DevParam::text("at"), DevParam::text("box"), DevParam::flag("clear")},
 			 &DevCommandHandler::devMark);
+		verb("work-priority",
+			 {DevParam::text("colonist").required(), DevParam::text("row").required(), DevParam::text("set").required()},
+			 &DevCommandHandler::devWorkPriority);
 		verb("complete", {DevParam::id("id").required()}, &DevCommandHandler::devComplete);
 		verb("work",
 			 {DevParam::id("id").required(), DevParam::number("done", 0.0, 1.0).required(), DevParam::flag("down")},
@@ -353,6 +359,14 @@ namespace world_sim {
 		view("storage", &DevCommandHandler::serializeStorage);
 		view("time", &DevCommandHandler::serializeTime);
 		view("marks", &DevCommandHandler::serializeMarks);
+		registrations.push_back(server.stateProvider("work-priorities", [this] {
+			return m_ctx.entries != nullptr ? workPrioritiesJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
+		}));
+		registrations.push_back(server.stateProvider("work-rows", [this] {
+			return m_ctx.entries != nullptr
+					   ? workRowsJson(*m_ctx.world, *m_ctx.entries, m_ctx.world->getSystem<ecs::WorkHistorySystem>().table())
+					   : errorBody("no work table");
+		}));
 		view("landing", &DevCommandHandler::serializeLanding);
 		view("summary", &DevCommandHandler::serializeSummary);
 		registrations.push_back(server.stateProvider("chunks", [this] {
@@ -1309,6 +1323,21 @@ namespace world_sim {
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", removed + " removed", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devWorkPriority(const DevCall& cmd) {
+		if (m_ctx.entries == nullptr) {
+			return refuse("work-priority: no work table");
+		}
+		const std::string refusal =
+			setWorkPriorityNamed(*m_ctx.world, *m_ctx.entries, param(cmd, "colonist"), param(cmd, "row"), param(cmd, "set"));
+		if (!refusal.empty()) {
+			return refuse(refusal);
+		}
+		LOG_INFO(
+			Game, "[DevAPI] work-priority: %s of %s is %s", param(cmd, "row").c_str(), param(cmd, "colonist").c_str(), param(cmd, "set").c_str()
+		);
 		return {};
 	}
 

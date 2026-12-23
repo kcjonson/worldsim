@@ -76,6 +76,27 @@ TEST_F(PointIndexTest, StopsWhenTheVisitSaysSo) {
 	EXPECT_EQ(visited, (std::vector<uint64_t>{1, 2, 3}));
 }
 
+// Two indexes walked together come in the order one holding both sets' points gives, however unlike in size and
+// whichever is named first.
+TEST_F(PointIndexTest, WalksTwoIndexesAsOne) {
+	PointIndex few{kCells};
+	PointIndex many{kCells};
+	for (uint64_t id = 1; id <= 200; ++id) {
+		const world::WorldPoint point = at(static_cast<double>(id % 20) * 9.0, static_cast<double>(id / 20) * 11.0);
+		index.insert(id, point);
+		(id % 50 == 0 ? few : many).insert(id, point);
+	}
+	for (const auto& both : {std::vector<const PointIndex*>{&few, &many}, std::vector<const PointIndex*>{&many, &few}}) {
+		std::vector<std::pair<uint64_t, float>> visited;
+		PointIndex::nearestFirst(both, at(60.0, 30.0), [&](uint64_t id, float meters) {
+			visited.emplace_back(id, meters);
+			return true;
+		});
+		EXPECT_EQ(visited.size(), 200U);
+		EXPECT_EQ(visited, walk(at(60.0, 30.0)));
+	}
+}
+
 // A few hundred points, some either side of the sheet's wrap, walk in the order a sorted list of every one gives, from
 // points in the thick of them and beside the wrap.
 TEST_F(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {

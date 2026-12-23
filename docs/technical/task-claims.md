@@ -458,8 +458,10 @@ has left once others' source claims are taken out, so a colonist already carryin
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a storage container below its minimum together. A work chain's pull reads the
-same stock (`AIDecisionSystem::storageContainersAboveMinimum`), claims the source storage container by entity, and
+unit. Two pulls cannot drain a storage container below its minimum together. A fetch for a craft or a
+build site is sized the same way, except that the source's minimum keeps nothing back from it
+(`ecs::leavesMinimum`): its Q comes out of everything the storage container holds. A work chain's query reads the
+stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the source storage container by entity, and
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 
@@ -1294,7 +1296,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   memory per storage container per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
   is a memo: a storage container's answer is worked out the first time a pull check asks about it in a pass, one
   probe of each colonist's memory, and later checks in that pass read it; a storage container nobody asks about
-  (holding none of the item, or not strictly lower priority) costs nothing. `AIDecisionSystem` keeps
+  (holding none of the item, or not of a priority below the destination's rank) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
   storage dialog's model keeps another for its known-source affordance, invalidated per refresh and
