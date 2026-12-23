@@ -21,6 +21,7 @@ add_library(geometry
     globe/Frame.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
+    globe/StructureJoin.cpp
     silhouette/Silhouette.cpp
     triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp

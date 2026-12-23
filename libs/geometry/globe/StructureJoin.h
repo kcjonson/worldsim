@@ -1,0 +1,58 @@
+#pragma once
+
+#include "../polygon/Polygon.h"
+#include "Frame.h"
+#include "Place.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+// Joins two structures that were begun apart, so each keeps its own frame and is turned a hair from the other
+// (docs/technical/world-coordinates.md section 5). Where a wall of one comes up to a wall of the other, a small solid
+// piece fills the wedge between them and overlaps both.
+//
+// Neither structure's numbers change. A piece is worked out from the two whenever it is wanted and never stored. Nav and
+// sight both take the pieces as more solid, beside the walls.
+
+namespace geometry::globe {
+
+	// How far a structure's walls may be from its frame's origin. Out there on the smallest planet its own millimetres are
+	// 1 mm longer in 100 m than the ground, as much as rounding a corner can be, and it grows with the square of the
+	// distance. A building that goes farther goes on as a second structure, joined like any other.
+	inline constexpr double kStructureReachMeters = 2'000.0;
+
+	// How far the nearest corner of one structure's wall may be from the other structure and still be joined: the 9 mm two
+	// walls can be apart across a foundation seam (SeamClosure.cpp), 5 for the widest wall's end turned 2 degrees about its
+	// middle, and 3 for rounding, with some to spare. Two corners that meet at a point have it to share between two ways.
+	inline constexpr std::int64_t kJoinGapMillimeters = 20;
+
+	// The least width of a piece, and of what it overlaps of the wall on each side. Rounding a corner to whole millimetres
+	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet.
+	inline constexpr std::int64_t kJoinOverlapMillimeters = 12;
+
+	// The solid parts of a structure's walls as nav and sight read them, in its own whole millimetres: the bands less their
+	// openings, and the junctions. A ring that isn't convex counts as its convex hull.
+	struct StructureSolids {
+		const Frame&		  frame;
+		std::span<const Ring> rings;
+	};
+
+	struct JoinPiece {
+		std::size_t firstRing = 0; // which ring of each structure it joins
+		std::size_t secondRing = 0;
+
+		// Convex, and counter-clockwise by the flat tests in a Frame. Each corner is a whole millimetre of one structure or
+		// the other, made into a place by that structure's frame, as the corners of its walls are.
+		std::vector<Place> corners;
+	};
+
+	// One piece for each pair of rings that come within kJoinGapMillimeters of each other, or overlap by too little to
+	// outlast rounding. A pair farther apart is a real gap and stays open. Which structure is first changes no piece.
+	//
+	// The caller gives sight the pieces as solid whatever their size: alone, one is under the least size GeometryIndex takes
+	// for opaque.
+	std::vector<JoinPiece> joinPieces(const Planet& planet, const StructureSolids& first, const StructureSolids& second);
+
+} // namespace geometry::globe
