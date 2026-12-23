@@ -125,6 +125,7 @@ namespace assets {
 		Yields,
 		Pile,
 		StorageContainer,
+		Holder,
 		PlaceHere,
 		PlaceAround,
 		GoalDestination,
@@ -145,10 +146,8 @@ namespace assets {
 		/// The row's position among the query's rows, for messages.
 		uint16_t row = 0;
 
-		/// `pile="tool"` or `container="tool"`: it asks for a tool of the type the source takes to cut.
-		[[nodiscard]] bool asksForTool() const {
-			return (source == CandidateSource::Pile || source == CandidateSource::StorageContainer) && item.kind == ItemArgument::Kind::Tool;
-		}
+		/// `pile="tool"`, `container="tool"`, or `holder="tool"`: it asks for a tool of the type the source takes to cut.
+		[[nodiscard]] bool asksForTool() const { return item.kind == ItemArgument::Kind::Tool; }
 	};
 
 	enum class FactRowKind : uint8_t { Weigh, Exclude, Prefer };

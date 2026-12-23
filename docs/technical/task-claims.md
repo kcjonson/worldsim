@@ -294,8 +294,8 @@ Inbound names. Everything else a colonist carries is cargo for any root that wan
 A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
 seated as anything a colonist is given is (hand, belt, pack, no weight counted), no claim or record carries it, and he
-keeps it whatever becomes of the cut. Before the take it is the tool's one unit under SourceQuantity, beside the cut's own
-Use, Inbound, and In-flight: the four claims a task may hold.
+keeps it whatever becomes of the cut. Before the take it is the tool's one unit under SourceQuantity, on the pile, the storage container, or
+the fellow colonist who has it, beside the cut's own Use, Inbound, and In-flight: the four claims a task may hold.
 
 A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
 the colonist would fetch or cut for a root nets out its cargo for that root, never its provisions

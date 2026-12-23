@@ -104,6 +104,17 @@ Example: a colonist holding an axe is told to haul a two-hand slab. They holster
 axe on the belt, freeing both hands, then lift the slab. When they set the slab down,
 the axe can be drawn back from the belt.
 
+## Getting a tool for work
+
+A colonist with no tool for a cut goes and gets one on the way to it: one he has seen lying loose, one in a storage
+container, or one a fellow colonist has. Whichever is nearest, and it is his to carry from then on.
+
+- A sleeping colonist's tools are never taken.
+- An awake one keeps the tool he is using, from setting out to cut until the goods are in. Any other he has may be taken,
+  spares included.
+- Only tools change hands this way: never food, goods, or anything he is carrying in for somebody.
+- Once tools have owners ([Ownership](./ownership.md)), one that is somebody else's is not taken.
+
 ## UI representation
 
 Designed in the React prototype (`docs/ui-prototype`), in-game HUD:

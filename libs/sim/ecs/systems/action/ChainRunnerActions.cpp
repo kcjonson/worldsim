@@ -23,6 +23,7 @@
 #include "../../components/WorkQueue.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
+#include "../SpareTools.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -51,6 +52,9 @@ namespace ecs {
 		const auto& registry = assets::AssetRegistry::Get();
 		const auto* packaged = target.entity() != kInvalidEntity ? world->getComponent<Packaged>(target.entity()) : nullptr;
 		const auto* def = registry.getDefinitionById(target.defNameId);
+		// A colonist he takes a tool from gives it as a storage container does.
+		const bool withdraws = target.kind() == ChainTarget::Kind::StorageContainer ||
+							   (target.kind() == ChainTarget::Kind::Mover && target.claimKind == assets::ClaimKind::SourceQuantity);
 		const bool	pile = target.kind() == ChainTarget::Kind::Thing && def != nullptr && def->capabilities.carryable.has_value() &&
 						  !def->capabilities.harvestable.has_value();
 		for (const auto& member : group.members) {
@@ -61,7 +65,7 @@ namespace ecs {
 			const bool matches = (on->kind == assets::ActionTarget::Kind::Packaged && packaged != nullptr) ||
 								 (on->kind == assets::ActionTarget::Kind::LooseItem && pile) ||
 								 (on->kind == assets::ActionTarget::Kind::Capability && packaged == nullptr &&
-				 (target.kind() == ChainTarget::Kind::StorageContainer ? on->capability == assets::CapabilityType::Storage
+				 (withdraws ? on->capability == assets::CapabilityType::Storage
 																	   : registry.hasCapability(target.defNameId, on->capability)));
 			if (matches) {
 				return member.handle;
@@ -271,6 +275,23 @@ namespace ecs {
 			 }
 			 return units;
 		};
+
+		if (tool && target.kind() == ChainTarget::Kind::Mover) {
+			if (toolsToSpare(*world, registry, target.entity(), target.item) == 0) {
+				alreadyHeld = {.item = target.item, .quantity = 0};
+				return DoStart::AlreadyHeld;
+			}
+			TakeSource fromHolder;
+			fromHolder.itemDefName = registry.getDefName(target.item);
+			fromHolder.quantity = 1;
+			fromHolder.sourcePosition = target.position;
+			fromHolder.sourceDefName = fromHolder.itemDefName;
+			fromHolder.destroySource = false;
+			fromHolder.sourceStorageId = static_cast<uint64_t>(target.entity());
+			fromHolder.asEquipment = true;
+			started.rowTarget = fromHolder;
+			return DoStart::Started;
+		}
 
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			if (world->getComponent<Inventory>(target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {

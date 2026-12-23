@@ -1,6 +1,7 @@
 #include "ChainClaims.h"
 
 #include "ColonyStock.h"
+#include "SpareTools.h"
 
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
@@ -235,6 +236,9 @@ namespace ecs {
 
 	std::optional<uint32_t>
 	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum) {
+		if (target.kind() == ChainTarget::Kind::Mover) {
+			return toolsToSpare(world, registry, target.entity(), target.item);
+		}
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {

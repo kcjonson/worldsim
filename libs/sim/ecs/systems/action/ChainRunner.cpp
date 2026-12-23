@@ -994,7 +994,7 @@ namespace ecs {
 		request.claims = claimReading(actor, doStepAfterGo(actor.task));
 		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
 		const auto&				  registry = assets::AssetRegistry::Get();
-		const ToolSearch		  search{actor.inventory, registry};
+		const ToolSearch		  search{*world, actor.inventory, registry};
 		if (toolFetch != nullptr) {
 			askForTool(request, toolToCut(registry.getDefinitionById(actor.task.chain.source.defNameId)), search, kWorkDistanceLimitMeters);
 		}
@@ -1006,10 +1006,12 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(
-			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task))
-		);
+		queries::QueryWorld queryWorld =
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
+		if (auto* ai = toolFetch != nullptr ? decisionSystem() : nullptr) {
+			queryWorld.heldTools = ai->spareTools();
+		}
+		const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 	}
@@ -1067,10 +1069,14 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
+		// A pile, a storage container, or a holder is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
 		const std::optional<uint32_t> live =
 			takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(rootTakenFor(actor.task)));
+		// A colonist who no longer has a tool to spare is no source.
+		if (target.kind() == ChainTarget::Kind::Mover && live == 0U) {
+			return true;
+		}
 		// Work's source storage container with nothing he may take is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {

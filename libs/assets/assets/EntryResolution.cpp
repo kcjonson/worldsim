@@ -630,6 +630,7 @@ namespace assets::entry_loading {
 							target = ActionTarget{.kind = ActionTarget::Kind::LooseItem};
 							break;
 						case CandidateSource::StorageContainer:
+						case CandidateSource::Holder:
 							target = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
 							break;
 						case CandidateSource::Capability:
@@ -830,8 +831,8 @@ namespace assets::entry_loading {
 								  take->claims == (1U << static_cast<uint8_t>(ClaimKind::SourceQuantity));
 			if (!toolsOnly || !claimsIt) {
 				fail(
-					label + " gets a tool, so it is two steps: a <go> to a query whose every <from> is pile=\"tool\" or container=\"tool\", "
-							"and a <do> with claims=\"source_quantity\" and nothing else"
+					label + " gets a tool, so it is two steps: a <go> to a query whose every <from> is pile=\"tool\", container=\"tool\", or "
+							"holder=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else"
 				);
 			}
 		}

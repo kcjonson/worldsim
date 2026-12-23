@@ -111,11 +111,11 @@ namespace assets::entry_loading {
 		}
 		if (written == "tool" && capabilityAllowed) {
 			const std::string_view source = attribute;
-			if (kind != FileKind::Work || (source != "pile" && source != "container")) {
+			if (kind != FileKind::Work || (source != "pile" && source != "container" && source != "holder")) {
 				fail(
 					label,
 					std::string(attribute) + " " + inQuotes(written) +
-						" is the tool a work option's source takes to cut, which only a pile or container of a query in work/ has"
+						" is the tool a work option's source takes to cut, which only a pile, container, or holder of a query in work/ has"
 				);
 				return std::nullopt;
 			}

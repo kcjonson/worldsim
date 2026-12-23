@@ -3,6 +3,7 @@
 #include "AIDecisionSystem.h"
 #include "GoalSystemHelpers.h"
 
+#include "../ColonyMembership.h"
 #include "../InventoryMass.h"
 #include "../World.h"
 #include "../components/Inventory.h"
@@ -59,6 +60,12 @@ namespace ecs {
 			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
 				note(stored.item);
 			}
+		}
+		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {
+			forEachHeldItem(inventory, [&](const std::string& defName) {
+				note(registry.getDefNameId(defName));
+				return true;
+			});
 		}
 		return anybodysTypes;
 	}

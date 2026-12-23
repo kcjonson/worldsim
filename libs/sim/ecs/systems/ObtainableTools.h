@@ -27,11 +27,12 @@ namespace ecs {
 
 		/// Whether the colonist with this memory and inventory holds a tool of `toolType`, in a hand, on the belt, or in the
 		/// pack, or could get one: lying loose where he himself remembers it, or in a storage container the colony knows, set
-		/// up and with room to stand at it, whatever minimum it keeps. A tool of two hands counts only for whoever holds it.
+		/// up and with room to stand at it, whatever minimum it keeps, or on another member of the colony. A tool of two hands counts only for whoever holds it.
 		/// Always so for no tool; never for one with no inventory.
 		///
 		/// Left out, as they change from one decision to the next: whether another is on his way to it, whether he has a hand,
-		/// belt slot, or pack slot for it, how far off it is, and whether he has a way to it.
+		/// belt slot, or pack slot for it, how far off it is, whether he has a way to it, and whether the colonist who has it
+		/// can spare it now (toolsToSpare: asleep, at work with it, or carrying it in for somebody).
 		[[nodiscard]] bool couldHave(const std::string& toolType, const Memory& memory, const Inventory* inventory);
 
 	  private:

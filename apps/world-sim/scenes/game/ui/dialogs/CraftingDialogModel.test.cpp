@@ -299,19 +299,19 @@ namespace world_sim {
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		TEST_F(CraftingDialogModelTest, ATreeOneColonistKnowsAndAnAxeAnotherHoldsCutNothing) {
+		// The one who knows the tree could get the axe from the one who has it, unless that one is no colonist.
+		TEST_F(CraftingDialogModelTest, AnAxeAFellowColonistHoldsUnblocksTheWood) {
 			queueWoodRecipe(90.0F);
 			remember(colonist, kTree, kTreeAt);
 			const ecs::EntityID holder = addHuman();
-			ecs::joinColony(world, holder);
 			giveAxe(holder);
 
 			EXPECT_FALSE(details().canCraft);
 			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(panelBlocked(), "needs a tool");
 
-			remember(holder, kTree, kTreeAt);
-			EXPECT_TRUE(details().canCraft) << "once the colonist with the axe has seen the tree";
+			ecs::joinColony(world, holder);
+			EXPECT_TRUE(details().canCraft);
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 

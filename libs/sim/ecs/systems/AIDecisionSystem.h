@@ -574,6 +574,10 @@ public:
 	/// stamp moves whenever what it lists does, and the two lists never share one.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
+	/// The tools the colony's members could spare (listSpareTools), listed at most once an update, when somebody first looks
+	/// for one. One spared or put to use since is no more than a row: how many he gives up is asked again as it is read.
+	[[nodiscard]] std::span<const queries::HeldTool> spareTools();
+
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
 
@@ -1407,6 +1411,8 @@ private:
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;
 	uint64_t					   storageRevision = 0;
+	std::vector<queries::HeldTool> knownSpareTools;
+	bool						   spareToolsListed = false;
 	/// Its own memo of which storage containers the colony knows, worked out afresh for each listing, so a listing made
 	/// after a member remembered more since the update began reads what he remembers now.
 	ColonyStorageKnowledge storageContainerKnowledge;
@@ -1414,6 +1420,8 @@ private:
 	/// Times the storage container list was built since construction; tests read it to show it is built only after a
 	/// change.
 	uint64_t storageContainerListBuilds = 0;
+	/// Times the colony's spare tools were listed since construction, each one look through every member.
+	uint64_t spareToolListings = 0;
 #endif
 
 	const assets::AssetRegistry& m_registry;

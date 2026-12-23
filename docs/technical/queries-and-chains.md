@@ -942,6 +942,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
+| `<from holder="tool"/>` | the tools of that type fellow colonists have and could spare (`toolsToSpare`), each where its holder stands now; only in the same query |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
@@ -1918,6 +1919,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
     <query id="tool_to_get">
       <from pile="tool"/>
       <from container="tool"/>
+      <from holder="tool"/>
       <weigh fact="distance" by="-1"/>
     </query>
 
@@ -1933,6 +1935,17 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
+- A fellow colonist's tool is his to take when its holder could spare it (`toolsToSpare`, `SpareTools.h`), the one rule the
+  decision, the walk, and the take as it lands all ask:
+  - never from one who is asleep;
+  - one stays with a colonist whose task cuts with a tool of that type, from his setting out until its goods are in, so an
+    axe goes from tree to tree with one feller and not back and forth between two; any beyond it is spare;
+  - never one a task of the holder's carries for a goal, nor a two-hand tool.
+
+  He walks after the holder wherever he goes. When the holder falls asleep or sets to work with it on the way, the tool is
+  gone as any other source is. It comes out of the holder's pack, else off his belt, else from a hand. The colony's spare
+  tools are listed at most once an update, when somebody first looks for one, so a decision reads those of the type it wants
+  and never the colony.
 - He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
   tool has nowhere to go while he works, so none is fetched.
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,

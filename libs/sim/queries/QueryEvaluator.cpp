@@ -368,6 +368,9 @@ namespace queries {
 						source.items = itemsOf(from.item);
 					}
 					break;
+				case assets::CandidateSource::Holder:
+					plan.hasMoverRows = true;
+					break;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
 					plan.hasPlaceRows = true;
@@ -1125,11 +1128,11 @@ namespace queries {
 				}
 				return PassOverReason::None;
 			}
-			if (candidate.kind() == CandidateKind::StorageContainer || isPile(candidate)) {
+			if (candidate.kind() == CandidateKind::StorageContainer || sparedUnits.has_value() || isPile(candidate)) {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
 				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
 																	 : ecs::ClaimTarget::entity(candidate.entity());
-				std::optional<uint32_t> live;
+				std::optional<uint32_t> live = sparedUnits;
 				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
 					live = container->quantity;
 				} else if (candidate.kind() == CandidateKind::Thing && world.piles != nullptr && world.world != nullptr) {
@@ -1469,6 +1472,14 @@ namespace queries {
 			if (storageContainerAsked) {
 				keptConsidered = KeptTarget{.kind = CandidateKind::StorageContainer, .identity = keepKey};
 			}
+			if (const ecs::EntityID keptHolder = ecs::creatureOfVerdictKey(keepKey); keptHolder != ecs::kInvalidEntity) {
+				for (const SourcePlan& source : plan.sources) {
+					if (source.source == assets::CandidateSource::Holder && !source.fallback) {
+						considerHolders(source, false, keptHolder);
+						keptConsidered = KeptTarget{.kind = CandidateKind::Mover, .identity = ecs::MoverKey{keptHolder}};
+					}
+				}
+			}
 			return !evaluator.upperClass.empty();
 		}
 
@@ -1517,7 +1528,8 @@ namespace queries {
 		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
 		/// good for that spot alone.
 		[[nodiscard]] bool tooFar(const QueryCandidate& candidate) {
-			const bool source = candidate.kind() == CandidateKind::Thing || candidate.kind() == CandidateKind::StorageContainer;
+			const bool source =
+				candidate.kind() == CandidateKind::Thing || candidate.kind() == CandidateKind::StorageContainer || sparedUnits.has_value();
 			const bool past = source && candidate.distance > request.withinMeters;
 			pastReach = pastReach || past;
 			return past;
@@ -2024,6 +2036,27 @@ namespace queries {
 			consideredStorage = nullptr;
 		}
 
+		/// The tools of the type asked for that colonists could spare him, each where its holder stands now: every holder's, or
+		/// `only` one's.
+		void considerHolders(const SourcePlan& source, bool fallbackPhase, std::optional<ecs::EntityID> only) {
+			for (const HeldTool& held : world.heldTools) {
+				if (held.holder == request.creature || (only.has_value() && held.holder != *only) || !serves(source, held.item)) {
+					continue;
+				}
+				const uint32_t units = request.holders.unitsFrom(held.holder, held.item);
+				const auto*	   at = world.world != nullptr ? world.world->getComponent<ecs::Location>(held.holder) : nullptr;
+				if (units == 0 || at == nullptr) {
+					continue;
+				}
+				QueryCandidate candidate = directCandidate(ecs::MoverKey{held.holder}, source, fallbackPhase, at->point);
+				candidate.item = held.item;
+				candidate.defNameId = held.item;
+				sparedUnits = units;
+				considerDefined(candidate, fallbackPhase);
+				sparedUnits.reset();
+			}
+		}
+
 		/// A foundation's builder spot `index`, at the spot itself, which its distance is measured to: a numbered slot on
 		/// the goal's destination.
 		[[nodiscard]] QueryCandidate builderSpot(const SourcePlan& source, bool fallbackPhase, std::size_t index) const {
@@ -2165,6 +2198,11 @@ namespace queries {
 							if (storageContainerWanted(source, container)) {
 								considerStorageContainer(source, container, fallbackPhase);
 							}
+						}
+						break;
+					case assets::CandidateSource::Holder:
+						if (!placesBelow) {
+							considerHolders(source, fallbackPhase, std::nullopt);
 						}
 						break;
 					case assets::CandidateSource::Kind:
@@ -2419,6 +2457,8 @@ namespace queries {
 		std::optional<KeptTarget>	  keptConsidered;
 		/// The row of the storage container candidate being considered, so its facts and claims need no search for it.
 		const KnownStorageContainer*  consideredStorage = nullptr;
+		/// What the holder being considered would give up of the candidate's item; none for any other candidate.
+		std::optional<uint32_t>		  sparedUnits;
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestClaimed;

@@ -613,6 +613,17 @@ namespace ecs {
 		return knownStorageContainers;
 	}
 
+	std::span<const queries::HeldTool> AIDecisionSystem::spareTools() {
+		if (!spareToolsListed) {
+			listSpareTools(*world, m_registry, knownSpareTools);
+			spareToolsListed = true;
+#ifdef DEVELOPMENT_BUILD
+			++spareToolListings;
+#endif
+		}
+		return knownSpareTools;
+	}
+
 	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersFor(uint64_t rootGoalId, uint64_t& stamp) {
 		const std::span<const queries::KnownStorageContainer> known = storageContainers(stamp);
 		if (!leavesMinimum(rootGoalId)) {
@@ -2566,7 +2577,7 @@ namespace ecs {
 		ToolToGet	tool{.toolType = toolType, .fetch = step.fetch.handle};
 		const auto& steps = library->chains[tool.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
-		const ToolSearch search{decision.inventory, m_registry};
+		const ToolSearch search{*world, decision.inventory, m_registry};
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;
@@ -2582,13 +2593,12 @@ namespace ecs {
 		// The one he is on his way to is kept while it is there to take.
 		const ChainProgress& running = decision.currentTask.chain;
 		if (const assets::HaveStep* fetching = toolFetchOf(*library, running); fetching != nullptr && fetching->fetch.handle == tool.fetch) {
-			if (const PlaceKey* heading = placeKeyOf(running.stepTarget.identity)) {
-				request.keepKey = *heading;
-			}
+			request.keepKey = verdictKeyOf(running.stepTarget.identity, running.stepTarget.position);
 		}
 		// Work takes a tool out of a storage container whatever minimum that keeps.
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
+		queryWorld.heldTools = spareTools();
 		if (const queries::QueryResult found = evaluator->evaluate(request, queryWorld); found.target() != nullptr) {
 			tool.source = chainTargetOf(*found.target());
 			tool.through = {.position = found.target()->position, .meters = found.target()->distance};

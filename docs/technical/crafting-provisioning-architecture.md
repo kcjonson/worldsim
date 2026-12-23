@@ -135,8 +135,8 @@ open dialog follows it. An input is obtainable when it is
 - all in the station's own store already, or
 - the yield of a harvestable that one colony member remembers and could cut: he holds the tool, in a
   hand, on the belt, or in the pack, or he could go and get one, lying loose where he himself
-  remembers it or in a storage container the colony knows, whatever minimum it keeps
-  (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A harvestable a human outside the
+  remembers it, in a storage container the colony knows, whatever minimum it keeps, or on another colony
+  member (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A harvestable a human outside the
   colony remembers is no source, and neither is a tool such a human holds.
 
 What another station's store holds is that station's and counts nowhere else. Neither does anything in a
@@ -144,7 +144,8 @@ storage container nobody has seen.
 
 The reading does not ask what changes from one decision to the next: whether the yield fits what the
 colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed; and of a tool,
-whether another is on his way to it, whether he has a place to put it, and how far off it is.
+whether another is on his way to it, whether he has a place to put it, how far off it is, and whether the
+colonist who has it is asleep, at work with it, or carrying it in for a goal.
 
 An input known only through harvestables whose tool none of the colonists who know them could have reads
 as blocked with the tool's type: "6x Wood [no Axe]" in the dialog, and on the panel "Blocked: needs

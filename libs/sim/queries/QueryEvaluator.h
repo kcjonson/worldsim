@@ -78,6 +78,13 @@ namespace queries {
 		bool nowhereToStand = false;
 	};
 
+	/// A kind of tool a colonist holds that he could spare, a candidate of a `<from holder="tool"/>` row. How many he would
+	/// give up is asked of the request as the row is read (HolderGate), and where he stands is read live.
+	struct HeldTool {
+		ecs::EntityID holder = ecs::kInvalidEntity;
+		uint32_t	  item = 0;
+	};
+
 	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, `below_destination`,
 	/// `destination_distance`, and `trip_seconds`.
 	struct QueryGoal {
@@ -209,6 +216,33 @@ namespace queries {
 		GateAnswer (*ask)(const void*, uint32_t) = nullptr;
 	};
 
+	/// How many of an item the creature may take from a colonist who holds it: the one place a rule about whose it is, or
+	/// what he is doing, is asked. It refers to a callable the caller keeps alive for the evaluation, as a DefinitionGate
+	/// does. An empty one lets nothing be taken from anybody.
+	class HolderGate {
+	  public:
+		HolderGate() = default;
+
+		template <typename Callable>
+		[[nodiscard]] static HolderGate of(const Callable& callable) {
+			HolderGate gate;
+			gate.context = &callable;
+			gate.ask = [](const void* context, ecs::EntityID holder, uint32_t item) -> uint32_t {
+				return (*static_cast<const Callable*>(context))(holder, item);
+			};
+			return gate;
+		}
+
+		template <typename Callable>
+		static HolderGate of(const Callable&&) = delete;
+
+		[[nodiscard]] uint32_t unitsFrom(ecs::EntityID holder, uint32_t item) const { return ask == nullptr ? 0U : ask(context, holder, item); }
+
+	  private:
+		const void* context = nullptr;
+		uint32_t (*ask)(const void*, ecs::EntityID, uint32_t) = nullptr;
+	};
+
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
 	struct QueryRequest {
 		assets::EntryHandle<assets::QueryEntry> query;
@@ -225,9 +259,12 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
-		/// The tool type a `pile="tool"` or `container="tool"` row looks for; with none those rows find nothing.
+		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
 		std::string_view toolType;
-		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
+		/// What a `holder="tool"` row may take from whom.
+		HolderGate holders{};
+		/// The key a route's verdict on the target is held under (ecs::verdictKeyOf: a remembered thing's, a storage
+		/// container's, or a creature's own), of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
 		std::optional<ecs::PlaceKey> keepKey;
@@ -272,6 +309,8 @@ namespace queries {
 		/// The placed items: a target that is one is reached at its stand point in its use areas.
 		const ecs::PlacedItemIndex* placedItems = nullptr;
 		std::span<const KnownStorageContainer> storageContainers;
+		/// The tools the colony's members could spare, for a `holder="tool"` row.
+		std::span<const HeldTool> heldTools;
 		/// Moves whenever `storageContainers` or what they hold changes; a recorded wait and colony_stock read it.
 		uint64_t			 storageContainersStamp = 0;
 		const RegrowthQuery* regrowth = nullptr;

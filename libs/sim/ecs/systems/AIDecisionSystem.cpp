@@ -412,6 +412,7 @@ namespace ecs {
 		m_storageContainerRooms.invalidate();
 		m_craftStations.clear();
 		builderStands.clear();
+		spareToolsListed = false;
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;

@@ -78,6 +78,8 @@ namespace queries {
 					return describes::kThing | describes::kMover;
 				case assets::CandidateSource::StorageContainer:
 					return describes::kStorageContainer;
+				case assets::CandidateSource::Holder:
+					return describes::kMover;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
 				case assets::CandidateSource::GoalSpots:

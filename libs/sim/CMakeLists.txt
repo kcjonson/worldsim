@@ -32,6 +32,7 @@ add_library(sim
     ecs/systems/ConstructionSystem.cpp
     ecs/systems/MarkSystem.cpp
     ecs/systems/ObtainableTools.cpp
+    ecs/systems/SpareTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp

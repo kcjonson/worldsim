@@ -1,6 +1,8 @@
 #include "../ActionSystem.h"
 #include "../ColonyStock.h"
 #include "../MarkSystem.h"
+#include "../SpareTools.h"
+#include "../../ColonyMembership.h"
 
 #include "../../InventoryMass.h"
 #include "../../PlaceKey.h"
@@ -147,6 +149,22 @@ namespace ecs {
 					static_cast<unsigned long long>(source.sourceStorageId)
 				);
 				return false;
+			}
+			if (isColonyMember(*world, sourceContainer)) {
+				// Asked again as the take lands: he may have fallen asleep, set to work with it, or put it down meanwhile.
+				if (wanted == 0 ||
+					toolsToSpare(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName)) == 0 ||
+					!takeToolFrom(*sourceInv, source.itemDefName)) {
+					return false;
+				}
+				added = seat(1);
+				LOG_INFO(
+					Engine,
+					"[Action] Took a %s from colonist %llu",
+					source.itemDefName.c_str(),
+					static_cast<unsigned long long>(source.sourceStorageId)
+				);
+				return added > 0;
 			}
 			const uint32_t held = sourceInv->getQuantity(source.itemDefName);
 			const uint32_t takeable =
