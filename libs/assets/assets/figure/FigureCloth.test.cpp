@@ -238,6 +238,62 @@ TEST_F(FigureClothTest, ACutOnAnotherGridHidesNothing) {
 	EXPECT_TRUE(bareSpans(std::vector{WornCut{.cut = &fine}, WornCut{.cut = &coarse}}).empty()) << "the first is full by itself";
 }
 
+// Far off, a row one shape fills is one patch. An opening stays open, and a plaid drawn as one stroke stays lines.
+TEST_F(FigureClothTest, AWholeRowIsOnePatchOnlyWhereOneShapeFillsIt) {
+	const GarmentDef&		 shirt = *human->garments.at("StripedShirt");
+	std::vector<std::string> issues;
+	const auto				 shapes = readSlotDrawing(
+		  {.svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+			<path data-color="main" d="M0,0 H200 V50 H0 Z"/>
+			<path data-color="stripe" d="M20,10 H180 V40 H20 Z"/>
+			<path data-color="main" d="M0,50 H200 V165 H140 V60 H60 V165 H0 Z"/>
+			<path data-color="stripe" fill="none" stroke="#000000" stroke-width="4" d="M0,190 H200 M0,240 H200 M20,170 V255 M180,170 V255"/></svg>)",
+		   .file = "body-front.svg",
+		   .slot = GarmentSlot::Body,
+		   .colors = shirt.colors},
+		  issues
+	  );
+	ASSERT_TRUE(issues.empty()) << issues.front();
+	ClothCut cut{.grid = slotGrid(GarmentSlot::Body, 4, 0), .sides = {}};
+	ASSERT_EQ(cut.grid.rows, (std::vector<float>{0.0F, 50.0F, 165.0F, 260.0F}));
+	cut.sides[0] = cutSide(shapes, {}, GarmentSlot::Body, cut.grid, 4.0F);
+	const std::vector<cedar::Color> colors = {{1.0F, 0.0F, 0.0F, 1.0F}, {0.0F, 1.0F, 0.0F, 1.0F}};
+	const auto						rowOf = [&](size_t row, bool whole) {
+		 return wrapCloth({
+							 .cut = cut,
+							 .firstRow = row,
+							 .rowCount = 1,
+							 .place = [](SlotSide /*side*/, glm::vec2 at) { return glm::vec3{at.x * 0.002F, 0.0F, (260.0F - at.y) * 0.002F}; },
+							 .view = viewProjection(Viewpoint::Front, human->view),
+							 .colors = colors,
+							 .wholeRows = whole,
+						 })
+			 .nearSide;
+	};
+	const auto areaOfAll = [](const std::vector<ClothPatch>& patches) {
+		float area = 0.0F;
+		for (const ClothPatch& patch : patches) {
+			area += areaOf(patch.ring);
+		}
+		return area;
+	};
+	EXPECT_GT(rowOf(0, false).size(), 2U);
+	const std::vector<ClothPatch> full = rowOf(0, true);
+	ASSERT_EQ(full.size(), 2U) << "one of each shape";
+	EXPECT_EQ(full[0].color.r, 1.0F) << "the shirt, and its stripe over it";
+	EXPECT_EQ(full[1].color.g, 1.0F);
+	EXPECT_NEAR(areaOf(full[0].ring), 0.4F * 0.1F, 1.0e-4F);
+	EXPECT_NEAR(areaOf(full[1].ring), 0.32F * 0.06F, 1.0e-4F);
+
+	const std::vector<ClothPatch> open = rowOf(1, true);
+	EXPECT_EQ(open.size(), rowOf(1, false).size());
+	EXPECT_LT(areaOfAll(open), 0.75F * 0.4F * 0.23F) << "the opening is not painted over";
+
+	const std::vector<ClothPatch> plaid = rowOf(2, true);
+	EXPECT_EQ(plaid.size(), rowOf(2, false).size());
+	EXPECT_LT(areaOfAll(plaid), 0.25F * 0.4F * 0.19F) << "what is between the lines shows";
+}
+
 // A line that starts a cell behind the cloth is a run of its own, not joined to what it was in the cell before.
 TEST_F(FigureClothTest, ALineThatGoesBehindIsBrokenThere) {
 	ClothCut cut = *slotOf("SlotDress", GarmentSlot::Body).cuts.front();

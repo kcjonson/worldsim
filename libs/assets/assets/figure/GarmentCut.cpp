@@ -594,7 +594,7 @@ namespace assets {
 				std::ranges::move(edgesOf(insideTemplate(shape.triangles, size), slot, grid, clothPast), std::back_inserter(side.lines));
 			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
-			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y});
+			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y, .stroke = shape.stroke});
 			for (size_t row = 0; row < rows; ++row) {
 				for (size_t column = 0; column < columns; ++column) {
 					const size_t cell = grid.cell(row, column);

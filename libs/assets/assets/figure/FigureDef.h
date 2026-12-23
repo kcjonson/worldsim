@@ -624,6 +624,7 @@ namespace assets {
 	struct ClothShape {
 		ClothColor color;
 		bool	   big = false; ///< outlined; the rest are marks
+		bool	   stroke = false; ///< a line's band, whose pieces can lie over each other
 	};
 
 	/// A convex piece of one shape inside one cell.

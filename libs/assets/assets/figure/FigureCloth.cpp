@@ -293,7 +293,9 @@ namespace assets {
 				}
 				first = end;
 				const std::span<const ClothPatch> patches = std::span<const ClothPatch>(out.nearSide).subspan(firstPatch);
-				if (patches.empty() || (!shape.big && (!args.wholeRows || patches.size() == 1))) {
+				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
+				const bool whole = args.wholeRows && !shape.stroke && patches.size() > 1;
+				if (patches.empty() || (!shape.big && !whole)) {
 					continue;
 				}
 				std::vector<glm::vec2> all;
@@ -303,7 +305,7 @@ namespace assets {
 					area += std::abs(signedArea(patch.ring));
 				}
 				std::vector<glm::vec2> hull = convexHull(std::move(all));
-				if (args.wholeRows && patches.size() > 1 && area >= kWholeRow * std::abs(signedArea(hull))) {
+				if (whole && area >= kWholeRow * std::abs(signedArea(hull))) {
 					out.nearSide[firstPatch].ring = hull;
 					out.nearSide.resize(firstPatch + 1);
 				}
