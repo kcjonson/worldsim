@@ -243,6 +243,8 @@ namespace world_sim {
 	}
 
 	void PlacementSystem::selectBuildItem(const std::string& defName) {
+		// A refused pick ends what was being placed too, or the next click would put down the item the player left.
+		cancel();
 		if (!isPartsDef(defName)) {
 			LOG_WARNING(Game, "'%s' is not a parts def, so it can't be placed", defName.c_str());
 			return;

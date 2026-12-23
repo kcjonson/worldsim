@@ -1180,7 +1180,6 @@ namespace world_sim {
 		if (m_ctx.drawing != nullptr) {
 			m_ctx.drawing->deactivate();
 		}
-		m_ctx.placement->cancel();
 		m_ctx.placement->selectBuildItem(def);
 		LOG_INFO(Game, "[DevAPI] place: '%s'", def.c_str());
 		return {};

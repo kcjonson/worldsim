@@ -88,7 +88,8 @@ class PlacementSystem {
 
 	// --- New Item Flow ---
 
-	/// Begin placing a new `defName`, its ghost at the turn last used for it this game.
+	/// Begin placing a new `defName` in place of whatever was being placed, its ghost at the turn last used for it this
+	/// game.
 	void selectBuildItem(const std::string& defName);
 
 	// --- Furniture Relocation Flow ---
