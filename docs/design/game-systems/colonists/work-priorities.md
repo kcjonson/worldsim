@@ -122,20 +122,22 @@ Each cell also shows, where they apply:
 
 - the colonist's **skill** in that row's work, small and muted, behind the setting. A row whose work has no skill shows none. It is the skill the work is scored with, and the colonist's best where the row's work takes more than one.
 - the colonist's **like or dislike** for it (see [Preferences](./preferences.md)), a small mark beside the setting. A like that comes from a parent row shows on the parent, not repeated on every child.
-- a cell for work the colonist **can't do** (no one-hand use from an injury, a work entry's skill they lack) is dimmed, and its hover says why. It can still be set, and it takes effect once they can. Work that takes a tool they have no way to one of counts: a tool belongs to the colonist who equipped it, so another's axe is no use to them. A row with some work in it that takes no tool isn't dimmed.
+- a cell for work the colonist **can't do** (no one-hand use from an injury, a work entry's skill they lack) is dimmed, and its hover says why. It can still be set, and it takes effect once they can. Work that takes a tool they neither have nor could get counts. They could get one off the ground, where they have seen it, or out of storage; one another colonist holds is that colonist's, and one others are getting each there is of is as good as gone. A row with some work in it that takes no tool isn't dimmed.
 
 ### Hovering a cell
 
 The hover is the detail behind one colonist and one row:
 
 - when they last did this work ("now", "3 days ago", "never")
-- tools: whether they hold what the work needs, and what they'd have to fetch
+- tools: the tool the work needs, and that they have one, that they could get one, or that they have none. One they only carry as goods isn't one they have. It says nothing of where one lies, or that somebody else has one
 - each skill the row's work is scored with, by name, and their level in it
 - on a row that isn't moving, what keeps them from it, in the words of the [status](#why-a-row-isnt-moving)'s hover. On a group it names the lowest rows that reason is of, as a status does ("Fell trees: has no Axe"), except that one allowed none of the group is "Not allowed". Nothing is said to somebody who could do some of the group's work, or who could do the row's and is at nothing else
-- their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools held).
+- their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools).
 - their like or dislike, and where it came from when the bio knows ("found she loved it while cooking for the wedding")
 
 A group's hover says what is so of all the work in it and leaves out the rest: the tool or the skill only when all of it takes that one. What there is nothing to say about has no line. Everyone's cells have no hover.
+
+The dimmed cell, the hover's lines, the colonist's header, and the row's status say the same of a tool: "has none", "has no Axe", and "missing Axe" go together.
 
 ### Row headings: demand and supply
 
@@ -191,7 +193,7 @@ Rows with no open work and none done in the last few game days are hidden by def
 - a row anyone has set to something else than the default, Everyone included, so no setting is out of sight
 - the rows above one that is listed
 
-Work that turns up while the table is open adds its row. None goes until the table is opened again, or the player unticks Show all work, searches, or filters, so a row doesn't vanish under the pointer. Nor is one pushed away from it: as rows join, the table scrolls so that the one under the pointer stays where it is, or the first in view with the pointer elsewhere. A table with too few rows to scroll keeps empty room under them for it, and gives that back as the player scrolls up. What the player changes himself (Show all work, a fold, a search, a filter) moves the rows as it does.
+Work that turns up while the table is open adds its row. None goes until the table is opened again, or the player unticks Show all work, searches, or filters, so a row doesn't vanish under the pointer. Nor is one pushed away from it: as rows join, the table scrolls so that the one under the pointer stays where it is, or the first in view with the pointer elsewhere. A table with too few rows to scroll keeps empty room under them for the one under the pointer, or the one whose levels are open. It gives that back as the player scrolls up, and all of it as the pointer leaves the rows: the table scrolls back to where its rows fill it. What the player changes himself (Show all work, a fold, a search, a filter) moves the rows as it does.
 
 Filters, checked in one menu:
 
