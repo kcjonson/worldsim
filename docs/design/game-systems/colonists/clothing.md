@@ -227,6 +227,7 @@ A slot isn't a place. Places say what a garment clashes with, and slots say wher
 - **Where there's drawing there's cloth.** Where there's none, whatever is underneath shows. Necklines, sleeve lengths, hems, open fronts, and holes all come from the outline that was drawn.
 - Front and back meet at the side seam, and over the top of the shoulders. There's no side view to draw.
 - The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams *(draft)*.
+- Fine detail carries the same `data-lod` tag as every other drawing in the game: the zoom, in pixels a metre, it first shows at. Buttons, stitching, and pleats belong at 48 or closer; 24 is the default zoom. There's one drawing, never a simpler copy for far away.
 - How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare *(draft)*.
 - Within one garment, `body` lies over `legs`, and `legs` over each leg *(draft)*.
 - From the game's camera the head hides most of the collar. A bow tie barely shows, so detail at the neck is mostly for the front view.
@@ -315,7 +316,16 @@ The game can't draw clothes this way yet. From a review of the code on 2026-12-2
 6. **Cover the head by what's drawn.** A helmet today is a colour painted above a fixed line round the head, with the hair hidden above that line. The drawing replaces the line.
 7. **Outline the figure, not each garment, at the default zoom.** An outline is never thinner than a pixel, and one down each side of an open jacket covers the shirt between them. Close up, a thin line round each garment is fine *(draft)*.
 
-Drawings cost triangles, and that's the biggest open problem. A dressed figure is budgeted about 1,540 at the default zoom and uses nearly all of them. The tuxedo test drew about 35,000 there, against 1,650 for today's Long Coat, with no attempt to keep it light. So the engine work has to find a much cheaper way to wrap a drawing, fine detail is tagged to show only close up, and each garment gets a limit once a cheap version gives a number.
+**What a drawing costs.** A dressed figure is budgeted about 1,540 triangles at the default zoom and uses nearly all of them. The first tuxedo test drew about 35,000. A light version draws 2,177, against 1,673 for today's Long Coat, and looks nearly the same there. Close up it's 12,069 against 10,536. The engine has to do what the light version did:
+
+- Leave out what the `data-lod` tags leave out, and use the body's own tags for shading.
+- Cut a drawing only where the body bends, more finely close up, and join the pieces that needn't be separate.
+- Outline each large shape once, not every piece of it.
+- Skip skin and cloth that's fully covered.
+
+That's still about 40% over budget, for two drawn garments with tails. Either more is found or the budget is raised for clothes like these *(draft)*, and then each garment gets a limit.
+
+**Caching.** The game already keeps a dressed figure's finished triangles for each pose, direction, and zoom level it's seen in, up to a memory limit, and drawn garments are part of the same figure, so they're kept too. Wrapping is paid once for each. The kept triangles are still drawn every frame and still take memory, so the count matters anyway.
 
 ### Proofs before anything is built on this
 
@@ -325,7 +335,7 @@ Each part gets a picture proof on a moving body first, judged from the game's st
 2. The same, sitting and asleep
 3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam
 4. A dress under a long coat, mid-stride
-5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts
+5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts. The base body's is done for the first.
 6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet
 7. From Lua: a cape and a wide-brimmed hat
 8. The Helmet and a headband, over a bun and over long hair, on a pointed, a square, and a full head, at eight headings
@@ -336,7 +346,7 @@ If a proof fails, this section changes before the work goes on.
 
 - The drawings hold their place through the whole walk at all eight headings. The opening, lapels, back seams, tails, elbows, and shoulders all read, about as clean as today's Long Coat beside it. Judged by eye, and not signed off yet.
 - At the default zoom the jacket, lapels, and shirt read, once only the figure's outer edge was outlined. Buttons and seams mostly don't.
-- It draws far too many triangles, as above. No cheaper way has been tried.
+- It drew about 35,000 triangles at the default zoom. A second version the same day, tagged with `data-lod` and cut as above, drew 2,177 and held together through the same walk at all eight headings. What it lost at the default zoom is the buttons and seams, which barely showed. No frame times were taken.
 - Walking diagonally away, the outline has a small nick on the far side. The cause wasn't found.
 
 It says nothing yet about sitting, sleeping, lean and heavy bodies, or anything else on the list.
