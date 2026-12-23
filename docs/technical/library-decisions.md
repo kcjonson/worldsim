@@ -86,13 +86,13 @@ Context: [building-construction-architecture.md D2](./building-construction-arch
 | **CGAL** | GPL / commercial | Exact arrangements and boolean ops | 2026-06-12 |
 | **CavalierContours** | MIT | Polyline offsetting with arc support | 2026-06-12 |
 
-**Clipper2:** we need a narrow slice — union/difference of two simple editor-validated rings, and straight-segment miter offsetting. The boolean ops ride the same arrangement + face-extraction core that room detection needs (D6), so that substrate had to be built regardless. Concepts borrowed (integer coordinates as the robustness model, miter limit with square fallback, post-boolean simplification pass); library not adopted.
+**Clipper2:** we need the union and overlap test of two simple rings, the union and region of any number of groups of rings that may overlap, nest, or cross themselves (`libs/geometry/boolean/RingBoolean.h`), and straight-segment miter offsetting. The boolean ops ride the same arrangement + face-extraction core that room detection needs (D6), so that substrate had to be built regardless. Concepts borrowed (integer coordinates as the robustness model, miter limit with square fallback, post-boolean simplification pass); library not adopted.
 
 **earcut.hpp:** cedar's `Tessellator` already triangulates the polygons that are drawn, holes included. The nav mesh needs one constrained Delaunay triangulation of all its edges, with each triangle's neighbours, and earcut, which cuts one polygon into ears, gives neither; ours is `libs/geometry/triangulation/ConstrainedDelaunay.h`.
 
 **CGAL:** GPL/commercial licensing friction, and enormous dependency surface for a narrow, well-validated input domain. The editor invariants (no crossings, T-junctions pre-split, min angle/spacing enforced) remove the cases that make general-purpose arrangements hard.
 
-**CavalierContours:** we offset only straight segments with miter joins. The 30° minimum-angle invariant bounds miter length and prevents band self-overlap, removing the hard cases (arcs, self-intersection trimming, collapsing loops) the library exists to solve.
+**CavalierContours:** we offset only straight segments with miter joins. The 30° minimum angle bounds miter length and the minimum clearance keeps the bands of unjoined walls apart, so the cases the library exists to solve (arcs, self-intersecting offsets) never come up. The hard cases left are at the joins, walls of different thickness a few degrees off straight and joins with no room for their corners, and those need our own rules (`libs/geometry/offset/WallOffset.h`).
 
 ---
 
