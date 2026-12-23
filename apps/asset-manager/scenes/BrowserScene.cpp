@@ -63,6 +63,7 @@ namespace {
 				worldRoot = (src / "world").string();
 				sandboxRoot = (src / "sandbox" / "items").string();
 				sharedScripts = (src / "shared" / "scripts").string();
+				configRoot = (src / "config").string();
 				renderingFile = (src / "config" / "construction" / "rendering.xml").string();
 				worldRecipes = std::filesystem::exists(src / "recipes") ? (src / "recipes").string()
 																		: cedar::findResourceString("assets/recipes");
@@ -71,6 +72,7 @@ namespace {
 				worldRoot = cedar::findResourceString("assets/world");
 				sandboxRoot = cedar::findResourceString("assets/sandbox/items");
 				sharedScripts = cedar::findResourceString("assets/shared/scripts");
+				configRoot = cedar::findResourceString("assets/config");
 				renderingFile = cedar::findResourceString("assets/config/construction/rendering.xml");
 				worldRecipes = cedar::findResourceString("assets/recipes");
 			}
@@ -215,7 +217,10 @@ namespace {
 			asset_manager::GroundBakeView::clearCache();
 			assets::ConstructionRegistry::Get().loadRendering(renderingFile);
 			assets::loadAssetSystem(
-				{.definitions = sandbox ? sandboxRoot : worldRoot, .sharedScripts = sharedScripts, .recipes = sandbox ? std::string() : worldRecipes},
+				{.definitions = sandbox ? sandboxRoot : worldRoot,
+				 .sharedScripts = sharedScripts,
+				 .recipes = sandbox ? std::string() : worldRecipes,
+				 .config = configRoot},
 				false,
 				assets::AssetChecks::Authoring
 			);
@@ -331,6 +336,7 @@ namespace {
 		std::string					worldRoot;
 		std::string					sandboxRoot;
 		std::string					sharedScripts;
+		std::string					configRoot;
 		std::string					renderingFile;
 		std::string					worldRecipes;
 		bool						sandbox = false; // browsing the sandbox's items instead of the world's
