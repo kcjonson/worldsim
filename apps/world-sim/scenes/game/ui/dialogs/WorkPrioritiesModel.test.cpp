@@ -11,6 +11,7 @@
 #include <ecs/MarkRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Appearance.h>
@@ -21,9 +22,12 @@
 #include <ecs/components/Mood.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkHistory.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/CraftingGoalSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -32,6 +36,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <functional>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <utility>
@@ -39,7 +45,7 @@
 
 namespace world_sim {
 
-	// A tree that takes an axe, a rock that takes nothing, and the axe. The model reads them as it is made.
+	// A tree that takes an axe, a rock that takes nothing, the axe, and a shelf. The model reads them as it is made.
 	struct TableDefinitions {
 		TableDefinitions() {
 			harvestable("TableTree", "TableAxe", "chop");
@@ -47,8 +53,14 @@ namespace world_sim {
 			assets::AssetDefinition axe;
 			axe.defName = "TableFlintAxe";
 			axe.toolType = "TableAxe";
+			axe.category = assets::ItemCategory::Tool;
 			axe.itemProperties = assets::ItemProperties{};
+			axe.capabilities.carryable = assets::CarryableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+			assets::AssetDefinition shelf;
+			shelf.defName = "TableShelf";
+			shelf.capabilities.storage = assets::StorageCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(shelf));
 		}
 
 		static void harvestable(const char* name, const char* tool, const char* order) {
@@ -111,6 +123,12 @@ namespace world_sim {
 
 		void mark(const char* kind, const char* thing) {
 			marks.mark(entries.findMark(kind), assets::AssetRegistry::Get().getDefNameId(thing), kThere, 0.0);
+		}
+
+		ecs::PlaceKey remembers(ecs::EntityID who, const char* thing, const world::WorldPoint& where) {
+			const uint32_t id = assets::AssetRegistry::Get().getDefNameId(thing);
+			world.getComponent<ecs::Memory>(who)->rememberWorldEntity(where, id, assets::AssetRegistry::Get().getCapabilityMask(id));
+			return ecs::placeKey(where, id);
 		}
 
 		[[nodiscard]] const Model::Numbers& numbers(const char* id) const { return model.numbers(row(id)); }
@@ -671,6 +689,116 @@ namespace world_sim {
 		passMinutes(1);
 		EXPECT_TRUE(model.refresh(world)) << "drawn again";
 		EXPECT_FALSE(dimmed(bob, "fell_trees"));
+	}
+
+	// Wherever the axe is, the dimmed cell, the hover's lines, the head, and the row's status say one thing of it. Bob may not
+	// fell, so the row is Ann's alone.
+	TEST_F(WorkPrioritiesModelTest, TheCellTheHoversAndTheStatusAgreeOnTheTool) {
+		mark("chop", "TableTree");
+		for (const ecs::EntityID who : {ann, bob}) {
+			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
+			world.addComponent<ecs::Memory>(who, ecs::Memory{.owner = who});
+			world.addComponent<ecs::Task>(who, ecs::Task{});
+		}
+		remembers(ann, "TableTree", kThere);
+		press(bob, "fell_trees");
+		findsNothing(ann);
+		passMinutes(130);
+		// From here no time passes, so neither runs: they are what a claim on a tool is read from.
+		auto& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
+		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 42U);
+
+		const uint32_t			axe = assets::AssetRegistry::Get().getDefNameId("TableFlintAxe");
+		const world::WorldPoint axeSpot = ecs::test::fromLanding(4.0F, 0.0F);
+		const world::WorldPoint shelfSpot = ecs::test::fromLanding(0.0F, 6.0F);
+		const auto				gives = [&](ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem("TableFlintAxe", 1); };
+		const auto				claims = [&](ecs::EntityID who, std::initializer_list<ecs::Claim> held) {
+			 ecs::Task& task = *world.getComponent<ecs::Task>(who);
+			 task.instanceId = ecs::GoalTaskRegistry::Get().allocateClaimSeq();
+			 for (const ecs::Claim& claim : held) {
+				 ASSERT_TRUE(task.claims.push(claim));
+			 }
+			 decisions.appendClaims(who, task);
+		};
+		const auto hauls = [&](ecs::EntityID who) {
+			gives(who);
+			claims(who, {ecs::Claim::inbound(world.createEntity(), axe, 1), ecs::Claim::inFlight(marks.all().begin()->second.goalId, axe, 1)});
+		};
+		const auto liesLoose = [&] { return remembers(ann, "TableFlintAxe", axeSpot); };
+		const auto onAShelf = [&] {
+			const ecs::EntityID shelf = world.createEntity();
+			ecs::setPosition(world, shelf, shelfSpot);
+			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{"TableShelf"});
+			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage()).addItem("TableFlintAxe", 1);
+			world.addComponent<ecs::StorageConfiguration>(shelf);
+			remembers(ann, "TableShelf", shelfSpot);
+			ecs::storageChanged(world);
+			return shelf;
+		};
+
+		struct Says {
+			std::string tool;
+			std::string whyNot;
+			std::string head;
+			std::string status;
+			bool		dimmed = false;
+
+			bool operator==(const Says&) const = default;
+		};
+		const Says hasNone{"TableAxe, has none", "Has no TableAxe", "Idle: has no TableAxe", "Missing TableAxe", true};
+		const Says couldGetOne{"TableAxe, could get one", "Can't reach it", "Idle: nothing allowed within reach", "Nobody can reach it", false};
+		const Says hasOne{"TableAxe, has one", couldGetOne.whyNot, couldGetOne.head, couldGetOne.status, false};
+		struct Case {
+			const char*			  where;
+			std::function<void()> put;
+			Says				  says;
+		};
+		for (const Case& each : {
+				 Case{"nowhere", [] {}, hasNone},
+				 Case{"loose", [&] { liesLoose(); }, couldGetOne},
+				 Case{"on a shelf", [&] { onAShelf(); }, couldGetOne},
+				 Case{"Bob's own", [&] { gives(bob); }, hasNone},
+				 Case{"in Bob's load", [&] { hauls(bob); }, hasNone},
+				 Case{"in Ann's load", [&] { hauls(ann); }, couldGetOne},
+				 Case{"loose, and Bob on his way to it", [&] { claims(bob, {ecs::Claim::sourceQuantity(liesLoose(), axe, 1)}); }, hasNone},
+				 Case{"on a shelf, and Bob on his way to it", [&] { claims(bob, {ecs::Claim::sourceQuantity(onAShelf(), axe, 1)}); }, hasNone},
+				 Case{"loose, and Bob on his way to another",
+					  [&] {
+						  claims(bob, {ecs::Claim::sourceQuantity(onAShelf(), axe, 1)});
+						  liesLoose();
+					  },
+					  couldGetOne},
+				 Case{"Ann's own", [&] { gives(ann); }, hasOne},
+			 }) {
+			SCOPED_TRACE(each.where);
+			each.put();
+			(void)model.refresh(world);
+			model.readNumbers(world);
+			const std::vector<Model::HoverLine> lines = model.cellHover(world, ann, row("fell_trees")).lines;
+			ASSERT_EQ(lines.size(), 4U);
+			EXPECT_EQ(lines[1].says, each.says.tool);
+			EXPECT_EQ(lines[3].says, each.says.whyNot);
+			EXPECT_EQ(model.headHover(world, ann).lines.front().of, each.says.head);
+			EXPECT_EQ(numbers("fell_trees").status, each.says.status);
+			EXPECT_EQ(model.heldUp(world, row("fell_trees")).front(), (Model::HoverLine{"Ann Lee", each.says.whyNot}));
+			EXPECT_EQ(model.cell(world, ann, row("fell_trees")).dimmed, each.says.dimmed);
+
+			std::vector<ecs::EntityID> shelves;
+			for (const auto [shelf, configuration] : world.view<ecs::StorageConfiguration>()) {
+				shelves.push_back(shelf);
+			}
+			for (const ecs::EntityID shelf : shelves) {
+				world.destroyEntity(shelf);
+			}
+			for (const ecs::EntityID who : {ann, bob}) {
+				*world.getComponent<ecs::Inventory>(who) = ecs::Inventory::createForColonist();
+				ecs::Task& task = *world.getComponent<ecs::Task>(who);
+				task.claims = {};
+				decisions.appendClaims(who, task);
+			}
+			world.getComponent<ecs::Memory>(ann)->forgetWorldEntity(axeSpot, axe);
+			world.getComponent<ecs::Memory>(ann)->forgetWorldEntity(shelfSpot, assets::AssetRegistry::Get().getDefNameId("TableShelf"));
+		}
 	}
 
 	TEST_F(WorkPrioritiesModelTest, ASearchOpensThePathToEachRowItFindsAndLeavesTheFolds) {

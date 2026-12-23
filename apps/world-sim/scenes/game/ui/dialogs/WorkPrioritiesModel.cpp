@@ -4,8 +4,10 @@
 
 #include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/Memory.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
+#include <ecs/systems/ObtainableTools.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <assets/AssetRegistry.h>
@@ -232,21 +234,37 @@ namespace world_sim {
 		listRows();
 	}
 
-	void WorkPrioritiesModel::readTools(const ecs::World& world) {
-		std::vector<std::vector<bool>> now;
+	void WorkPrioritiesModel::readTools(ecs::World& world) {
+		ecs::ObtainableTools obtainable(world, assets::AssetRegistry::Get());
+		const auto			 read = [&](ecs::EntityID colonist, const std::string& toolType) {
+			  if (obtainable.hasOwn(toolType, colonist)) {
+				  return HasTool::Own;
+			  }
+			  const auto* memory = world.getComponent<ecs::Memory>(colonist);
+			  return memory != nullptr && obtainable.couldHave(toolType, colonist, *memory) && !obtainable.othersHaveEach(toolType, colonist, *memory)
+						 ? HasTool::CouldGet
+						 : HasTool::None;
+		};
+		decltype(tools) now;
 		for (const Column& column : everyColumn) {
-			std::vector<bool>& his = now.emplace_back(needs.size(), false);
 			if (column.id == ecs::kEveryone) {
 				continue;
 			}
-			for (std::size_t row = 0; row < needs.size(); ++row) {
-				his[row] = allNeedOne(needs[row].tools) && std::ranges::none_of(needs[row].tools, [&](const std::string& tool) {
-					return ecs::couldHaveTool(world, column.id, tool);
-				});
+			std::map<std::string, HasTool>& his = now[column.id];
+			for (const ecs::WorkRowNeeds& asked : needs) {
+				for (const std::string& toolType : asked.tools) {
+					if (!toolType.empty() && !his.contains(toolType)) {
+						his.emplace(toolType, read(column.id, toolType));
+					}
+				}
 			}
 		}
-		viewChanged = viewChanged || now != noTool;
-		noTool = std::move(now);
+		// All a cell shows of it is that he has none.
+		const auto hasNone = [](const auto& tool) { return tool.second == HasTool::None; };
+		viewChanged = viewChanged || !std::ranges::equal(now, tools, [&](const auto& his, const auto& before) {
+			return his.first == before.first && std::ranges::equal(his.second, before.second, {}, hasNone, hasNone);
+		});
+		tools = std::move(now);
 	}
 
 	const ecs::WorkTable::Colonist* WorkPrioritiesModel::readingOf(ecs::EntityID colonist) const {
@@ -415,10 +433,13 @@ namespace world_sim {
 		if (isSaid(asked.tools)) {
 			for (const std::string& tool : asked.tools) {
 				if (!tool.empty()) {
+					const HasTool has = tools.at(column).at(tool);
 					hover.lines.push_back(
 						{.of = "Tool",
 						 .says = tool + (allNeedOne(asked.tools) ? "" : " for some of it") +
-								 (ecs::holdsTool(world, column, tool) ? ", has one" : ", has none")}
+								 (has == HasTool::Own		 ? ", has one"
+								  : has == HasTool::CouldGet ? ", could get one"
+															 : ", has none")}
 					);
 				}
 			}
@@ -584,8 +605,10 @@ namespace world_sim {
 				}
 			}
 		}
-		const auto his = std::ranges::find(everyColumn, column, &Column::id);
-		shown.dimmed = his != everyColumn.end() && noTool[static_cast<std::size_t>(his - everyColumn.begin())][row.index];
+		const std::vector<std::string>& asked = needs[row.index].tools;
+		const auto						his = tools.find(column);
+		shown.dimmed = his != tools.end() && allNeedOne(asked) &&
+					   std::ranges::all_of(asked, [&](const std::string& tool) { return his->second.at(tool) == HasTool::None; });
 		return shown;
 	}
 

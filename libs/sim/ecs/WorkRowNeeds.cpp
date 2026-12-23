@@ -2,8 +2,6 @@
 
 #include "ChainEntries.h"
 #include "InventoryMass.h"
-#include "World.h"
-#include "components/Inventory.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/WorkRows.h>
@@ -107,15 +105,6 @@ namespace ecs {
 			}
 		}
 		return needs;
-	}
-
-	bool holdsTool(const World& world, EntityID colonist, const std::string& toolType) {
-		const auto* inventory = world.getComponent<Inventory>(colonist);
-		return inventory != nullptr && inventoryHoldsToolType(*inventory, assets::AssetRegistry::Get(), toolType);
-	}
-
-	bool couldHaveTool(const World& world, EntityID colonist, const std::string& toolType) {
-		return holdsTool(world, colonist, toolType);
 	}
 
 } // namespace ecs

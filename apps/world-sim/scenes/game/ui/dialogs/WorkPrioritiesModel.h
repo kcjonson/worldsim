@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -54,7 +55,7 @@ namespace world_sim {
 			Mark			   mark = Mark::On;
 			int				   level = 0; // Level's, 1 to 9
 			std::optional<int> skill;	  // none on a row with rows under it, for Everyone, and for work no skill is used in
-			bool			   dimmed = false; // all the work takes a tool he hasn't got, nor could have
+			bool			   dimmed = false; // all the work takes a tool he hasn't got, nor could get
 
 			friend bool operator==(const Cell&, const Cell&) = default;
 		};
@@ -177,8 +178,10 @@ namespace world_sim {
 		void			   readColumns(ecs::World& world);
 		// Of every colonist the columns shown, and what of the settings the rows are listed by.
 		void			   narrowColumns(const ecs::World& world);
-		// Whom no tool of a row's could be had by, every piece of whose work takes one.
-		void			   readTools(const ecs::World& world);
+		// How a colonist stands to a type of tool: he has one of his own, or could get one, off the ground or out of storage. One
+		// that others are getting each there is of has None, as the reasons a row isn't moving say of him.
+		enum class HasTool : uint8_t { Own, CouldGet, None };
+		void readTools(ecs::World& world);
 		[[nodiscard]] const ecs::WorkTable::Colonist* readingOf(ecs::EntityID colonist) const;
 		[[nodiscard]] bool numbersDue(ecs::World& world) const;
 		// Why `row` isn't moving, in the player's words, for a table just read.
@@ -225,7 +228,8 @@ namespace world_sim {
 		std::optional<uint64_t>				  readRevision;
 		std::vector<Column>					  everyColumn;
 		std::vector<Column>					  shownColumns;
-		std::vector<std::vector<bool>>		  noTool; // by `everyColumn`, then by row
+		// As of the last reading, by colonist and then by type, for each type some row's work takes.
+		std::map<ecs::EntityID, std::map<std::string, HasTool>> tools;
 		std::vector<Row>					  shownRows;
 	};
 
