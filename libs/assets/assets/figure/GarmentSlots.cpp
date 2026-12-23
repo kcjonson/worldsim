@@ -286,8 +286,8 @@ namespace assets {
 		);
 	}
 
-	SlotSurface::Row SlotSurface::rowAt(float y) const {
-		Row			row;
+	RingMix SlotSurface::rowAt(float y) const {
+		RingMix		row;
 		const float joint = bones.marks[1];
 		if (bones.boneCount == 2 && std::abs(y - joint) < kBend) {
 			// The quadratic curve from the first bone's ring to the second's that is half-way at the mean of the two at the joint.
@@ -305,8 +305,8 @@ namespace assets {
 	}
 
 	glm::vec3 SlotSurface::point(float around, float y) {
-		const Row& row = rows.at(y, [this](float at) { return rowAt(at); });
-		glm::vec3  sum{0.0F};
+		const RingMix& row = rows.at(y, [this](float at) { return rowAt(at); });
+		glm::vec3	   sum{0.0F};
 		for (size_t index = 0; index < row.count; ++index) {
 			sum += row.rings[index].point(around) * row.weights[index];
 		}

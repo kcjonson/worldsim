@@ -99,6 +99,12 @@ namespace assets {
 		std::array<float, kQuarterSteps + 1> run{}; ///< arc length from the front to the side, share by share
 	};
 
+	template <typename Row>
+	struct KeptRow {
+		float y = 0.0F;
+		Row	  row;
+	};
+
 	/// The last few rows a surface was asked for. A grid asks row by row, and each row again at every column.
 	template <typename Row>
 	class KeptRows {
@@ -106,21 +112,28 @@ namespace assets {
 		template <typename Make>
 		const Row& at(float y, const Make& make) {
 			for (size_t kept = 0; kept < count; ++kept) {
-				if (rows[kept].first == y) {
-					return rows[kept].second;
+				if (rows[kept].y == y) {
+					return rows[kept].row;
 				}
 			}
-			std::pair<float, Row>& row = rows[next];
+			KeptRow<Row>& kept = rows[next];
 			next = (next + 1) % rows.size();
 			count = std::min(count + 1, rows.size());
-			row = {y, make(y)};
-			return row.second;
+			kept = {.y = y, .row = make(y)};
+			return kept.row;
 		}
 
 	  private:
-		std::array<std::pair<float, Row>, 6> rows;
-		size_t								 next = 0;
-		size_t								 count = 0;
+		std::array<KeptRow<Row>, 6> rows;
+		size_t						next = 0;
+		size_t						count = 0;
+	};
+
+	/// The rings a row's points are a mix of: one, or four near a joint, where the cloth bends as one tube.
+	struct RingMix {
+		size_t					 count = 0;
+		std::array<ClothRing, 4> rings;
+		std::array<float, 4>	 weights{};
 	};
 
 	/// The surface a slot's cloth lies on, over posed bones.
@@ -133,22 +146,15 @@ namespace assets {
 		[[nodiscard]] glm::vec3 point(float around, float y);
 
 	  private:
-		/// The rings a row's points are a mix of: one, or four near a joint, where the cloth bends as one tube.
-		struct Row {
-			size_t					 count = 0;
-			std::array<ClothRing, 4> rings;
-			std::array<float, 4>	 weights{};
-		};
-
 		/// A bone's section at `y`, grown by the cloth's looseness.
 		[[nodiscard]] ClothRing ringOn(size_t bone, float y) const;
-		[[nodiscard]] Row		rowAt(float y) const;
+		[[nodiscard]] RingMix	rowAt(float y) const;
 
 		GarmentSlot			  slot;
 		SlotBones			  bones;
 		std::vector<LoftSpec> specs;
 		Looseness			  loose;
-		KeptRows<Row>		  rows;
+		KeptRows<RingMix>	  rows;
 	};
 
 	/// The surface `legs` lies on: a hang's loft, whose three rings are its top, its middle, and its hem. With a
