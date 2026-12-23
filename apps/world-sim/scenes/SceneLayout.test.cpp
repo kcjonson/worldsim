@@ -237,7 +237,7 @@ namespace world_sim::testing {
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.colonist);
 
 				ecs::Inventory inventory = ecs::Inventory::createForColonist();
-				inventory.leftHand = ecs::ItemStack{.defName = "AxePrimitive", .quantity = 1};
+				inventory.leftHand = stackOf(world, "AxePrimitive");
 				for (const char* item : {"Berry", "Stick", "SmallStone", "PlantFiber", "Wood"}) {
 					addItem(inventory, item, 3);
 				}
@@ -1077,7 +1077,7 @@ namespace world_sim::testing {
 		const std::size_t rows = shownCount("gear_pack_row");
 		ecs::Inventory&	  pack = *scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().colonist);
 		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
-			ASSERT_EQ(addItem(pack, item, 1), 1U) << item;
+			ASSERT_EQ(addItem(scene.ecsWorld(), pack, item, 1), 1U) << item;
 		}
 		settle();
 		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";

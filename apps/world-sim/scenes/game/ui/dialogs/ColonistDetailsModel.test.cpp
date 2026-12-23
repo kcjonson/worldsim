@@ -7,13 +7,16 @@
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Worn.h>
@@ -29,6 +32,8 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace world_sim::test {
@@ -154,6 +159,32 @@ namespace world_sim::test {
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().back, registry.labelOf("Cape"));
 		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{registry.labelOf("Shirt")}));
+	}
+
+	// Two coats are two rows, each with its cloth and whose it is, beside one row for all the berries.
+	TEST_F(ColonistDetailsGearTest, EachUniqueItemIsARowOfItsOwn) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const auto& [name, label, stackSize] : {std::tuple{"LongCoat", "Long Coat", 1U}, std::tuple{"Leather", "Leather", 40U}, std::tuple{"Berry", "Berry", 2U}}) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = label;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = stackSize;
+			registry.registerTestDefinition(std::move(definition));
+		}
+		ecs::Goods coats = ecs::makeGoods(world, "LongCoat", 1, "Leather");
+		ecs::setOwner(world, coats.uniqueItems().front(), colonist);
+		coats.join(ecs::makeGoods(world, "LongCoat", 1));
+		auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+		ASSERT_TRUE(inventory.addItem(std::move(coats)).empty());
+		ASSERT_EQ(addItem(inventory, "Berry", 3), 3U);
+
+		refresh();
+		std::vector<std::string> rows;
+		for (const GearItem& item : model.gear().items) {
+			rows.push_back(item.name + " x" + std::to_string(item.quantity));
+		}
+		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather (Ada's) x1", "Long Coat x1", "Berry x3"}));
 	}
 
 	// The same garments in another colour read the same in the list, so only the person tells the figure to be drawn again.

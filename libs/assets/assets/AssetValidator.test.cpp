@@ -76,6 +76,32 @@ TEST(AssetValidatorTest, CleanSimpleDefHasNoErrors) {
 	EXPECT_FALSE(r.hasErrors());
 }
 
+// An <item> with no <stackSize> stacks to 1, as one that says so does.
+TEST(AssetValidatorTest, FurnitureIsNoItemThatStacksToOne) {
+	const auto report = [](const std::string& item) {
+		TempAssets t;
+		t.writeXml("Shelf", oneDef("<defName>Shelf</defName><assetType>simple</assetType><category>Furniture</category>" + item));
+		return AssetValidator::validate(t.root, "");
+	};
+	EXPECT_TRUE(hasIssue(report("<item><stackSize>1</stackSize></item>"), Severity::Error, "stackSize"));
+	EXPECT_TRUE(hasIssue(report("<item><mass>5</mass></item>"), Severity::Error, "stackSize"));
+	EXPECT_FALSE(hasIssue(report(""), Severity::Error, "stackSize"));
+}
+
+TEST(AssetValidatorTest, AToolOrAGarmentStacksToOne) {
+	const auto refused = [](const std::string& body) {
+		TempAssets t;
+		t.writeXml("Thing", oneDef("<defName>Thing</defName>" + body));
+		return hasIssue(AssetValidator::validate(t.root, ""), Severity::Error, "stackSize");
+	};
+	const std::string two = "<item><stackSize>2</stackSize></item>";
+	EXPECT_TRUE(refused("<assetType>simple</assetType><category>Tool</category>" + two));
+	EXPECT_TRUE(refused("<assetType>simple</assetType><toolType>Axe</toolType>" + two));
+	EXPECT_TRUE(refused("<assetType>garment</assetType>" + two));
+	EXPECT_FALSE(refused("<assetType>simple</assetType><category>RawMaterial</category>" + two));
+	EXPECT_FALSE(refused("<assetType>garment</assetType><item><stackSize>1</stackSize></item>"));
+}
+
 TEST(AssetValidatorTest, MissingSvgIsError) {
 	TempAssets t;
 	t.writeXml("Stone", oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>stone.svg</svgPath>"));

@@ -121,6 +121,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
+    scenes/game/dev/ItemsStateJson.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
@@ -196,6 +197,7 @@ if(BUILD_TESTING)
         scenes/game/dev/DrawingStateJson.test.cpp
         scenes/game/dev/EpisodeJson.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
+        scenes/game/dev/ItemsStateJson.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/DevCoordinate.test.cpp
@@ -220,6 +222,7 @@ if(BUILD_TESTING)
         scenes/game/world/orders/MarkOrder.test.cpp
         scenes/game/world/orders/OrderTool.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
+        scenes/game/world/placement/PendingSpawns.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp

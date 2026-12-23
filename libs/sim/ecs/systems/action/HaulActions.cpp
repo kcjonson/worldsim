@@ -29,29 +29,16 @@
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, world::WorldPoint colonistPosition, Inventory& inventory) {
+	bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
 		if (!action.hasPutReceiver()) {
 			return refuseWithoutTarget(action, "put");
 		}
 		const auto& receiver = action.putReceiver();
 
-		auto&		   registry = assets::AssetRegistry::Get();
-		const bool	   twoHand = ecs::itemIsTwoHand(registry, receiver.itemDefName);
-		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, receiver.itemDefName);
-		// What the target does not take goes back to the colonist and never out of the world: to the hands it
-		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
-		// dropped where he stands.
-		const auto giveBack = [&](Goods leftover) {
-			if (twoHand) {
-				leftover = ecs::addArmful(inventory, registry, std::move(leftover));
-			} else {
-				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, receiver.itemDefName);
-				leftover.join(inventory.pickUp(leftover.split(inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U)));
-				leftover = inventory.addItem(std::move(leftover));
-				leftover = inventory.pickUp(std::move(leftover));
-			}
-			ecs::storeOrDrop(*world, std::move(leftover), colonistPosition, m_onDropResource);
-		};
+		const auto& registry = assets::AssetRegistry::Get();
+		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that sized this
+		// put counted both. Only what the receiver takes leaves him, so the rest stays in the hand or slot it is in.
+		const uint32_t carried = std::min(receiver.quantity, ecs::availableQuantity(inventory, receiver.itemDefName));
 
 		// Craft-material delivery, mirroring the build-site path: the material is MOVED from the
 		// colonist's pack/hands into the crafting station's own Inventory store. The colonist's
@@ -78,31 +65,17 @@ namespace ecs {
 			// needs (a Reed yields up to 3 Plant Fiber, the recipe wants 1) deposits only the
 			// shortfall and keeps the rest on himself. Banking the excess would masquerade as
 			// available stock for later crafts and mis-route their provisioning.
-			const uint32_t carried = ecs::availableQuantity(inventory, receiver.itemDefName);
-			const uint32_t toDeposit =
-				std::min({receiver.quantity, carried, craftStationNeed(*world, stationEntity, registry.getDefNameId(receiver.itemDefName))});
-			if (toDeposit == 0) {
-				// Station already holds the full requirement for this input; keep the surplus carried.
-				LOG_DEBUG(Engine, "[Action] Craft deposit skipped: station %llu already has enough %s",
-					static_cast<unsigned long long>(stationEntity), receiver.itemDefName.c_str());
+			const uint32_t added = std::min(
+				{carried,
+				 craftStationNeed(*world, stationEntity, registry.getDefNameId(receiver.itemDefName)),
+				 stationInv->addableCount(receiver.itemDefName)}
+			);
+			if (added == 0) {
+				LOG_DEBUG(Engine, "[Action] Craft deposit skipped: no %s carried, or station %llu has no need of it or no room for it",
+					receiver.itemDefName.c_str(), static_cast<unsigned long long>(stationEntity));
 				return false;
 			}
-			Goods		   goods = ecs::removeAvailable(inventory, receiver.itemDefName, toDeposit);
-			const uint32_t removed = goods.quantity();
-			if (removed == 0) {
-				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", receiver.itemDefName.c_str());
-				return false;
-			}
-
-			// removed is already capped to the remaining recipe need, so the store has room for all
-			// of it (createForStorage gives ample slots); add and credit exactly that.
-			goods = stationInv->addItem(std::move(goods));
-			const uint32_t added = removed - goods.quantity();
-			if (added < removed) {
-				// Defensive: store slot-limited below the metered amount. Keep the surplus carried.
-				giveBack(std::move(goods));
-				LOG_WARNING(Engine, "[Action] Craft station full: deposited %u of %u x %s", added, removed, receiver.itemDefName.c_str());
-			}
+			static_cast<void>(stationInv->addItem(ecs::removeAvailable(inventory, receiver.itemDefName, added)));
 
 			LOG_INFO(
 				Engine,
@@ -111,14 +84,10 @@ namespace ecs {
 				receiver.itemDefName.c_str(),
 				static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
-			return added > 0;
+			return true;
 		}
 
-		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
-		// sized this deposit counted both (availableQuantity).
-		Goods		   goods = ecs::removeAvailable(inventory, receiver.itemDefName, receiver.quantity);
-		const uint32_t removed = goods.quantity();
-		if (removed == 0) {
+		if (carried == 0) {
 			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", receiver.itemDefName.c_str());
 			return false;
 		}
@@ -128,12 +97,8 @@ namespace ecs {
 		// the blueprint's delivered[] manifest, capped at its requirement. A storage container
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
-			const uint32_t recorded = goods.handOver(blueprint->recordDelivery(receiver.itemDefName, removed));
-			if (recorded < removed) {
-				// Over the requirement: bounce the surplus back to the colonist rather than overfilling
-				// the manifest.
-				giveBack(std::move(goods));
-			}
+			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, carried);
+			spend(*world, ecs::removeAvailable(inventory, receiver.itemDefName, recorded));
 			LOG_INFO(
 				Engine,
 				"[Action] Delivered %u x %s to build site %llu (recorded on manifest)",
@@ -146,37 +111,30 @@ namespace ecs {
 		if (auto* storageInv = world->getComponent<Inventory>(storageEntity)) {
 			// A storage container takes what its configuration still wants, never past an item's configured max, and
 			// what fits; the colonist keeps the rest.
-			uint32_t takes = removed;
+			uint32_t added = std::min(carried, storageInv->addableCount(receiver.itemDefName));
 			if (const auto* config = world->getComponent<StorageConfiguration>(storageEntity)) {
 				const auto* itemDef = registry.getDefinition(receiver.itemDefName);
-				takes = std::min(
-					removed,
+				added = std::min(
+					added,
 					storageRoomFor(*config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
 				);
 			}
-			goods.join(storageInv->addItem(goods.split(takes)));
-			const uint32_t added = removed - goods.quantity();
 			if (added > 0) {
+				static_cast<void>(storageInv->addItem(ecs::removeAvailable(inventory, receiver.itemDefName, added)));
 				storageChanged(*world);
 			}
-			if (added < removed) {
-				giveBack(std::move(goods));
-				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, receiver.itemDefName.c_str());
-			} else {
-				LOG_INFO(
-					Engine,
-					"[Action] Deposited %u x %s into storage %llu",
-					added,
-					receiver.itemDefName.c_str(),
-					static_cast<unsigned long long>(receiver.receiverEntityId)
-				);
-			}
+			LOG_INFO(
+				Engine,
+				"[Action] Deposited %u of %u x %s into storage %llu",
+				added,
+				carried,
+				receiver.itemDefName.c_str(),
+				static_cast<unsigned long long>(receiver.receiverEntityId)
+			);
 			return added > 0;
 		}
-		// Target is neither a build site nor a storage container (destroyed/gone): put the items back.
-		giveBack(std::move(goods));
 		LOG_WARNING(
-			Engine, "[Action] Deposit target %llu not found, items returned to inventory", static_cast<unsigned long long>(receiver.receiverEntityId)
+			Engine, "[Action] Deposit target %llu not found, the goods stay carried", static_cast<unsigned long long>(receiver.receiverEntityId)
 		);
 		return false;
 	}

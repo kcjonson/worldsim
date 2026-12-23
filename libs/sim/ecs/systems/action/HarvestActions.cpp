@@ -173,9 +173,8 @@ namespace ecs {
 				goods = inventory.addItem(std::move(goods));
 			}
 			added = removed - goods.quantity();
-			// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/weight cap): the
-			// remainder goes back in the source storage container. A tool he stowed there just now may have taken
-			// the slot it came from; then it is put away nearby or dropped.
+			// The take is capped at what he can hold, so nothing should be left over. If anything is, it goes back in
+			// the source storage container, or near him if that has no room.
 			ecs::storeOrDrop(*world, sourceInv->addItem(std::move(goods)), colonistPosition, m_onDropResource);
 			storageChanged(*world);
 			LOG_INFO(

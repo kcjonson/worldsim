@@ -660,6 +660,19 @@ TEST_F(InventoryHandsTest, StowToBackpackTakesOneStickFromAPair) {
 	EXPECT_NE(inv.leftHand.has_value(), inv.rightHand.has_value());
 }
 
+// A hand may hold a stack of more than one of a one-hand item: one goes in the pack and the rest stay in the hand.
+TEST_F(InventoryHandsTest, StowToBackpackTakesOneUnitOfAHandsStack) {
+	Inventory inv;
+	inv.rightHand = ItemStack{"Stick", 2};
+	EXPECT_TRUE(inv.stowToBackpack("Stick"));
+	EXPECT_EQ(inv.getQuantity("Stick"), 1U);
+	ASSERT_TRUE(inv.rightHand.has_value());
+	EXPECT_EQ(inv.rightHand->quantity, 1U);
+	EXPECT_TRUE(inv.stowToBackpack("Stick"));
+	EXPECT_EQ(inv.getQuantity("Stick"), 2U);
+	EXPECT_FALSE(inv.rightHand.has_value());
+}
+
 TEST_F(InventoryHandsTest, StowToBackpackRefusesATwoHandItem) {
 	Inventory inv;
 	pickUp(inv, "Log", 2);

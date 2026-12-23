@@ -1,7 +1,7 @@
 # Physical Stack Inventory
 
 **Status:** implemented 2026-06-26 (phases 0-5; PRs #224/#228/#230/#232/#233). Phase 6 (per-stack container UI) deferred — see dev-log `entries/2026-06-26-physical-stack-inventory.md`.
-**Next:** [items that are their own thing](#items-that-are-their-own-thing), designed 2026-12-22. Its first build step, moving goods by one path, is in.
+**Next:** [items that are their own thing](#items-that-are-their-own-thing), built 2026-12-22: goods move by one path, each such item has its own id, and the panels and the dev API show it.
 **Supersedes:** the reverted "honor item stackSize in Inventory.addItem" chore (PR #219), which capped a *container's* total at the item stackSize and stalled construction. This does it as a structural model change instead.
 
 ## Goal
@@ -61,7 +61,7 @@ Becomes an ordered slot collection (`std::vector<ItemStack>`), each entry one st
 Stay as totals. **Superseded:** a later refactor made `delivered[]` the authoritative tracker (`StructureBlueprint::recordDelivery`); build sites carry no Inventory and `reconcileDelivered` is gone. `materialsComplete()` unchanged.
 
 ### Build-site delivery inventory
-**Superseded:** build sites no longer carry a delivery Inventory. `applyPut` records straight onto `delivered[]` via `recordDelivery` (capped at the requirement; the surplus bounces back to the colonist's hands); `slotsForManifest`/`createForBuildSite` were deleted.
+**Superseded:** build sites no longer carry a delivery Inventory. `applyPut` records straight onto `delivered[]` via `recordDelivery` (capped at the requirement; the surplus stays in the colonist's hands); `slotsForManifest`/`createForBuildSite` were deleted.
 
 ### Ground-pile drop
 `GameScene` drop-resource callback splits a `> stackSize` quantity into multiple `ResourceStack` entities on nearby tiles.
@@ -107,7 +107,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 
 ## Items that are their own thing
 
-**Status:** designed 2026-12-22. [Step 1](#build-steps) is built; nothing has an id yet. Ticket: WOR-1585 "Items that are their own thing: one coat keeps its material and owner wherever it goes".
+**Status:** built 2026-12-22, in the three [steps](#build-steps) below. Ticket: WOR-1585 "Items that are their own thing: one coat keeps its material and owner wherever it goes".
 
 An item in a hand, belt, pack, or container is a name and a count (`ItemStack` in `libs/sim/ecs/components/Inventory.h`). A garment needs its own material and owner, and a tool its own owner ([clothing](../design/game-systems/colonists/clothing.md#a-garment-is-a-thing), [ownership](../design/game-systems/colonists/ownership.md)). This section covers where that data lives and how it moves with the item. Who may use an owned thing, wearing, and choosing cloth belong to the tickets that follow.
 
@@ -146,13 +146,15 @@ An entity that is the coat and also lies on the ground was the other option. It 
 
 A move used to be two steps, a count removed here and a count added there, and several places wrote the new copy before clearing the old one. That's harmless for a count and wrong for an id. Every move now takes, then puts, then settles what didn't fit.
 
-`Goods` is what is taken and put: a definition name, a quantity, and (from step 2) one id per unit when the item is unique. It can be moved but not copied, and can be split. Taking from an inventory returns `Goods`, and adding takes `Goods` and gives back what didn't fit. Destroying `Goods` that still hold any unit is an assert, so a path that loses goods shows up before there are ids to lose; goods that can't land, because no drop callback is set, are spent with a warning.
+`Goods` is what is taken and put: a definition name, a quantity, and one id per unit when the item is unique. Units of a unique definition without their ids, or ids on a counted one, are an assert in Debug. It can be moved but not copied, and can be split. Taking from an inventory returns `Goods`, and adding takes `Goods` and gives back what didn't fit. Destroying `Goods` that still hold any unit is logged as an error in every build and is an assert in Debug, so a path that loses goods shows up before there are ids to lose; goods that can't land, because no drop callback is set, are spent with a warning. Only `makeGoods` and the functions that lift units out of a slot, a pile, or a site's deliveries can fill `Goods`.
 
 There are three ways to get or get rid of goods that aren't a move:
 
-- `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a behavior's spawn into the hands, and the dev give verb. It creates the entities.
-- `spend(world, goods)` is the only place they end by being used: craft inputs and food. It destroys the entities.
+- `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a behavior's spawn into the hands, and the dev give verb, which asks what fits (`giveRoom`) and makes no more. It creates the entities.
+- `spend(world, goods)` is the only place they end by being used: craft inputs, food, and what a building site takes, which it keeps as totals. Goods with nowhere to go end there too: no drop callback, or drops still queued as the scene exits. It destroys the entities.
 - A destroy observer ends what a destroyed holder still has, so nothing is left behind.
+
+Two things look like items and aren't. While someone carries a crate both hands show the furniture's name (`liftPackaged`, `setDownPackage`, `applyInstall`), and the dev give verb writes a building site's deliveries straight onto its totals. Neither passes `makeGoods`. The validator refuses furniture that has an `<item>` with a `stackSize` of 1, so a crate's name never stands for a unique item.
 
 Creating and destroying these entities inside `ActionSystem::update` is safe. Its loop walks the pools of Location, Task, Action, NeedsComponent, Memory, and Inventory, and a unique item is in none of them. `applySpawn` already creates entities there.
 
@@ -167,7 +169,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Pile to colonist | same, loose pile branch | the id leaves the pile as its quantity reaches 0, before the pile is removed |
 | Placed world to colonist | same, pool and single-shot branches; `WorldSource.cpp` `takeWorldSource` | the item is made as it's picked up; a placed thing has no data before that |
 | Kill yield | `systems/action/HuntActions.cpp` `applyKill` | made there, then dropped |
-| Colonist to storage container, station, or site | `systems/action/HaulActions.cpp` `applyPut`, `giveBack` | moved; a site only takes counted materials |
+| Colonist to storage container, station, or site | `systems/action/HaulActions.cpp` `applyPut` | moved, and what the target has no room for stays where it is; a site only takes counted materials |
 | Hands cleared for a load, a crate, or sleep | same file, `stowHeldToolsForArmful`, `clearHandsForTwoHandedPickup`, `clearHandItem`, `setDownForSleep` | moved |
 | Craft | `systems/action/CraftActions.cpp` `applyCraft` | inputs spent, outputs made; furniture still comes out as a crate |
 | Eating and spawning into hands | `systems/action/NeedActions.cpp` `applyConsume`, `applySpawn` | spent, made |
@@ -184,7 +186,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Worn | `components/Worn.h`, `figure/WornRoll.h` | unchanged here: looks only until WOR-1599 |
 | Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | unchanged: counts |
 | Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | unchanged here; owners are added by WOR-1586 "Owners: a thing belongs to one colonist or is shared, and nobody else uses or moves it" |
-| Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held |
+| Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
 | Leaving the colony | `ColonyMembership.cpp` `leaveColony` | unchanged: they keep what they carry |
 | Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`; spawn is unchanged, since what it places becomes an item when picked up |
 | Lists on screen | `SelectionAdapter`, `CraftingAdapter`, `ResourcesAdapter`, `ColonistDetailsModel`, `StorageConfigDialogModel` under `apps/world-sim/scenes/game/ui` | totals stay; `getAllItems` gives each unique item its own row |
@@ -193,7 +195,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
+`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
 
 `material` is the definition name of the item it was cut from, such as Cotton Cloth, or empty for something like an axe that's made of several.
 
@@ -221,7 +223,7 @@ Work asks by name, so it must never be handed somebody's own coat. A colonist ha
 2. A slot or pile of a unique definition has quantity 1 and a live id whose `defName` matches.
 3. A counted slot or pile has no id.
 
-`uniqueItemFaults(world)` checks all three and returns what's wrong. The tests below call it after each step, and the dev state view lists its answer, so a regression pass can read it from a running game. It doesn't run every tick.
+`uniqueItemFaults(world, onTheirWay)` checks all three and returns what's wrong; `onTheirWay` is the ids in goods between two places, such as queued drops. The tests below call it after each step, and the dev state view lists its answer, so a regression pass can read it from a running game. It doesn't run every tick.
 
 ### Tests
 
@@ -237,9 +239,9 @@ The existing inventory, haul, craft, and storage suites cover the counted paths 
 
 Each step leaves the game working.
 
-1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
-2. **Unique items.** Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer, `uniqueItemFaults`, the validator rules, and the tests above. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
-3. **Seeing them.** Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, the state view with each item's definition, material, owner, and place, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
+1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes, but two losses that nothing in the game was known to reach can no longer happen: a hand holding more than one of a one-hand item lost the rest when one was stowed in the pack, and what a withdraw couldn't carry was lost if its container had no room to take it back. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
+2. **Unique items** (built). Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer (`followDestroyedHoldersAndOwners`), `uniqueItemFaults`, the validator rules, and the tests above. The functions that read or change an owner, end items, or look for faults are in `libs/sim/ecs/UniqueItems.h`. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
+3. **Seeing them** (built). Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, an `owner` verb, the `what=items` state view with each item's definition, material, owner, and place and the faults, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
 
 Open changes this meets: PR 824 (weigh a source by the whole trip), with PRs 826 (one row of the work table for every task) and 828 (refill storage to its minimum first) on top of it.
 

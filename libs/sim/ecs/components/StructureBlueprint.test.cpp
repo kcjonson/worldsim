@@ -1,5 +1,7 @@
 #include "StructureBlueprint.h"
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 using namespace ecs;
@@ -255,6 +257,16 @@ TEST(StructureBlueprintTests, SalvageOfPartIsTheWholesLessTheRestsPerMaterial) {
 	EXPECT_EQ(partSalvage.front().second + rest.salvage(50.0F).front().second, whole.salvage(50.0F).front().second);
 
 	EXPECT_TRUE(whole.salvageOfPart(StructureBlueprint{}, 50.0F).empty()) << "no part, no salvage";
+}
+
+// A site gives back no more than it was delivered, and a material all given back is off its manifest.
+TEST(StructureBlueprintTests, LiftDeliveredTakesTheUnitsOffTheManifest) {
+	StructureBlueprint site;
+	site.delivered = {{"Wood", 10}, {"Stone", 3}};
+	EXPECT_EQ(unitsOf(liftDelivered(site, "Wood", 4)), 4U);
+	EXPECT_EQ(unitsOf(liftDelivered(site, "Stone", 9)), 3U);
+	EXPECT_TRUE(liftDelivered(site, "Clay", 1).empty());
+	EXPECT_EQ(site.delivered, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 6}}));
 }
 
 // Subtracting a manifest takes each quantity off its own material, never below zero, and drops what reaches zero.

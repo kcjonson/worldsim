@@ -6,12 +6,14 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/Goods.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
@@ -107,6 +109,26 @@ TEST_F(DevWorldRefusalTest, KillRefusesAConstructionRecordsEntity) {
 	EXPECT_EQ(world_sim::killRefusal(world, thing), "");
 	world.destroyEntity(thing);
 	EXPECT_NE(world_sim::killRefusal(world, thing).find("no entity"), std::string::npos);
+}
+
+// Its holder keeps its id, so the holder is what goes.
+TEST_F(DevWorldRefusalTest, KillRefusesAnItemAndNamesItsHolder) {
+	assets::AssetDefinition coat;
+	coat.defName = "Coat";
+	coat.itemProperties = assets::ItemProperties{};
+	coat.itemProperties->stackSize = 1;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+	const ecs::EntityID box = world.createEntity();
+	auto&				inventory = world.addComponent<ecs::Inventory>(box, ecs::Inventory::createForStorage());
+	ecs::Goods			coats = ecs::makeGoods(world, "Coat", 2);
+	coats = inventory.addItem(std::move(coats));
+	ASSERT_TRUE(coats.empty());
+	EXPECT_NE(world_sim::killRefusal(world, inventory.items[1].uniqueItem).find("kill #" + std::to_string(static_cast<unsigned long long>(box))), std::string::npos);
+	EXPECT_EQ(world_sim::killRefusal(world, box), "");
+
+	ecs::Goods onItsWay = inventory.removeItem("Coat", 1);
+	EXPECT_NE(world_sim::killRefusal(world, onItsWay.uniqueItems().front()).find("on its way"), std::string::npos);
+	ecs::spend(world, std::move(onItsWay));
 }
 
 TEST_F(DevWorldRefusalTest, ARockOnTheFootprintOrOverItsEdgeIsInTheWayOfABlueprintAndAFloor) {
