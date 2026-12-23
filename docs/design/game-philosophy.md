@@ -88,7 +88,7 @@ Colonists make their own decisions based on needs and priorities. The player inf
 Non-tile-based positioning allows realistic architecture. Walls can be thin. Rooms can be any shape. The multi-tier construction system (foundation → walls → features) gives players architectural control while keeping the process structured. Construction is a visible process - colonists gather materials and build over time.
 
 ### Pure Vector Graphics
-Zero raster input. Every visual element is vector-based, rendering crisp at any zoom level. This is technically ambitious but creates a distinctive look that rewards zooming in to admire what you've built.
+Zero raster input. Every visual element in play is vector-based, rendering crisp at any zoom level. The [story scenes](./features/game-start/story-scenes.md) before play are the exception: custom art in a style of their own. This is technically ambitious but creates a distinctive look that rewards zooming in to admire what you've built.
 
 ### Mystery-Driven Progression
 Technology isn't gated by arbitrary research points. It's gated by manufacturing capability, discovered knowledge, and materials. You can't build advanced electronics because you lack the materials, tools, and understanding - not because you haven't clicked "research" enough times.

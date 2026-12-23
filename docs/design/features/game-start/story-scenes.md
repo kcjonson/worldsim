@@ -4,13 +4,28 @@ Three short scenes carry the story between the screens: the departure, the awake
 
 ## Rules for every scene
 
-- **Drawn live, in the game's own art.** Scenes use the same vector art and the same figures as play. The crew in them are the crew the player made, in the clothes they chose. No scene is a recorded video.
-- **No words.** No dialogue, narration, or captions. Sound, light, and what people do carry it. The writing on pods and consoles is part of the picture.
+- **Custom art, in a style of its own.** Every shot is made for its scene. It doesn't use the game's assets or figures, doesn't have to look like play, and isn't limited by what the engine can draw. The style is the same across all three scenes and all three ships.
+- **A narrator, and people who talk.** A narrator tells the story in voiceover, and the people in the scenes have lines of their own, all recorded. Subtitles can be turned on in Settings.
 - **Short.** The departure runs about 15 seconds and the awakening about 45. The crash lasts as long as loading does.
 - **Skippable at once.** Esc or a click on Skip ends the scene. Skip appears when the player moves the mouse or presses a key, and is otherwise hidden.
 - **Frightening, never cruel.** People are confused and scrambling, and nobody is shown dying. Pods that don't open stay dark, and that's all that's said.
 
-A scene is data: an ordered list of shots, each with its layers, its camera move, its sound, and the parts that need casting. A scenario names its scenes, so a mod's ship brings its own.
+A scene is data: an ordered list of shots, each with its finished art, its sound, how long it runs, and which crews it's for. A scenario names its scenes, so a mod's ship brings its own.
+
+The pictures the scenes begin and end on are part of the same art: the launch site behind the [scenario screen](../../ui/screens/scenario-select.md) and the cryo bay behind the [crew screen](./crew.md). That's what lets a scene start without a cut. The person standing in the bay on the crew screen is the game's own figure, since that's who the player will be looking at in play.
+
+### Showing the player's own people
+
+The shots are made before the player has made anyone, so the scenes follow the crew by which shots are used. A shot of a person shows hands, a back, or a shape against the emergency lights, never a face or clothes that would contradict the person the player made. The names on the pods are the names the player gave.
+
+### The narrator and the lines
+
+The narrator isn't anyone aboard, and never appears. The voice is the one the [story moments](./story-moments.md#words) are written in: dry, warm, and brief, and able to be funny about bad news. It knows how this crew got here. It never explains what the zone is or why the ship went dark.
+
+- Narration says what the picture can't, and leaves room around it. It never describes what's on screen.
+- People say short things, the way people do when they've just woken up in the dark.
+- Recorded lines can't know who the player made, so none of them says a name, a number of survivors, or "he" or "she". Each of the crew's lines is recorded in several voices, and the one used suits the person saying it.
+- Which lines are heard follows from which shots are used.
 
 ## Departure
 
@@ -23,23 +38,23 @@ Plays when the player presses Depart.
 
 No faces are shown, since the player hasn't made anyone yet.
 
-| Ship | Its departure |
-|---|---|
-| Colony ship | Enormous and slow. A crowd waves from the fence |
-| Mining expedition | Loud and dirty. Nobody watches but the next shift walking in |
-| Private pleasurecraft | Quick and pretty. It banks over the city to show off |
+| Ship | Its departure | Narrator |
+|---|---|---|
+| Colony ship | Enormous and slow. A crowd waves from the fence | "Everyone's cousin has a story about the forbidden zone. Four hundred people heard all of them, looked at that much empty space, and saw room for a town." |
+| Mining expedition | Loud and dirty. Nobody watches but the next shift walking in | "Nobody is allowed into the forbidden zone, so nobody has ever got rich there. This crew only heard the second half." |
+| Private pleasurecraft | Quick and pretty. It banks over the city to show off | "There was one place left in the galaxy that money couldn't get you into. It turned out a fast ship could." |
 
 ## Awakening
 
-Plays when the player leaves the crew screen. It's assembled from the crew they made.
+Plays when the player leaves the crew screen. It's put together from shots picked to suit the crew they made.
 
-1. **The bay.** Quiet. The camera drifts along the pods, close enough to read the names the player gave.
-2. **Something's wrong.** A readout stutters. Then the next. Screens fill with noise and go blank in a line down the bay, and the lights go with them. Red emergency lamps come up.
+1. **The bay.** Quiet. Narrator: "Nobody dreams in cryo. So nobody noticed." The camera drifts along the pods, close enough to read the names.
+2. **Something's wrong.** The ship's own voice says "All systems are nor-" and stops. A readout stutters. Then the next. Screens fill with noise and go blank in a line down the bay, and the lights go with them. Red emergency lamps come up.
 3. **The pods.** Every pod tries to open. Most give up and go dark. The crew's don't.
 4. **Out.** The player's people climb and fall out, one after another, and look at each other.
-5. **The window.** One of them gets to a window and wipes it. A planet fills it, close, lit only along one edge. No land or sea can be made out.
+5. **The window.** One of them gets to a window and wipes it. A planet fills it, close, lit only along one edge. No land or sea can be made out. "That's not on the chart."
 6. **The seat.** Another gets to the pilot's seat. Half the controls light up. The planet slides across the glass, and it's getting bigger.
-7. **Dark.** The last lights go out, and the planet is all there is to see. The controls of the [landing screen](./landing.md) come up around it.
+7. **Dark.** The last lights go out, and the planet is all there is to see. Narrator: "They had never seen it before. They were about to get to know it quite well." The controls of the [landing screen](./landing.md) come up around it.
 
 ### Who wakes where
 
@@ -51,32 +66,32 @@ The backstory says whether each person was crew or passenger ([Crew](./crew.md#b
 | All passengers | the passenger bay: hundreds of pods on the colony ship, a bunk row on the mining ship, a lounge on the pleasurecraft |
 | Some of each | both bays, cut together, and the two groups meet in a corridor |
 
-### Who does what
+### Which shots are used
 
-Each part goes to the first person who fits, and nobody gets a second part while somebody else has none.
+| Moment | The crew has | The shot | The line |
+|---|---|---|---|
+| Out | one person | they climb out alone, into a row of dark pods | "Hello?" |
+| | a medic | somebody already out pulls the next one free | "Easy. I've got you." |
+| | anyone else | they fall out one after another | "Are we there?" |
+| The seat | a captain or pilot | hands go straight to the right switches | "I can steer it. A bit." |
+| | neither | hands press everything | "Which one's the brake?" |
+| A dead console, between the window and the seat | a mechanic or engineer | a panel is off and somebody has an arm inside it | "It isn't broken. It's just off." |
+| | somebody Volatile | it gets hit | "Come on. Come ON." |
+| | neither | left out | |
 
-| Part | Goes to |
-|---|---|
-| Pilot's seat | a captain, then a pilot, then whoever has the most Intelligence |
-| At the window | someone with a passenger backstory, then anyone |
-| Helping somebody out of a pod | a medic, then whoever has the most Kindness |
-| Hitting a dead console | a mechanic or engineer, then somebody Volatile |
-
-A lone survivor does the window and the seat, and the other two parts are left out. The shots of an empty bay run longer instead.
-
-How a person plays a part comes from who they are. A pilot's hands go straight to the right switches. A trillionaire in evening wear presses everything.
+The first row that fits is the one used. For a lone survivor the shots of the empty bay run longer.
 
 ## Crash
 
 Plays when the player begins the descent, and it's the loading screen: a progress bar runs along the bottom.
 
-1. **Going in.** The ship hits the air and starts to glow.
+1. **Going in.** The ship hits the air and starts to glow. Narrator: "There's a right way to land one of these. It needs engines."
 2. **Breaking up.** Panels peel off, then a whole section goes. Cargo spills out behind and burns: crates, containers, everything they'd packed for. This is where the rest of the hold went.
-3. **Through the cloud.** The ground opens out below in the colours of the place chosen: dark forest, pale grassland, the glint of a river.
-4. **Down.** Treetops, trees going over, and black.
+3. **Through the cloud.** The ground opens out below, in a version for each broad kind of country: forest, grassland, desert, and snow.
+4. **Down.** "Hold on!" Treetops, trees going over, and black.
 5. The game fades in on the [crash site](./landing.md#the-crash-site).
 
-Shot 2 runs as long as loading needs. New pieces keep breaking off, so it never looks like a loop or a stall. Shots 3 and 4 play when the game is nearly ready, so the impact and the full bar arrive together.
+Shot 2 runs as long as loading needs. It's made of many short pieces of the ship coming apart, played in a changing order, so it never looks like a loop or a stall. Nobody speaks in it, since a line heard twice would give it away. Shots 3 and 4 play when the game is nearly ready, so the impact and the full bar arrive together.
 
 Skipping goes to a still of the falling ship over the progress bar if the game isn't ready, and straight to the crash site if it is.
 
@@ -88,6 +103,8 @@ The wreck lies the way the ship was flying in the last shot, with its trail of d
 
 A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 
+- The art: "these will be custom art, with its own style, not limited by what the engine/game can do." Drawing the scenes live with the game's own figures was drafted and turned down.
+- The voices: "we'll have dialog and voiceover from the narrator." Scenes with no words at all were drafted and turned down.
 - Departure: "very quick, just a thematic interlude (skippable). the ship flying through space, maybe taking off from the background in the previous screen, linking things together."
 - Awakening: "computers go on the fritz then go blank, you can see the cryopods going into emergency state and opening. (many cropods dont, this is how we explain a whole colony ship only having a few survivors). I think we can stitch together a story based on the characters here. if one had a backstory/trait/skill that was a pilot or captain, it would show the crew cryopods opening. if the party is all farmers, then it would be the colonist cryopods opening, or a mix of them."
 - The window, the featureless planet, the pilot's seat, and the lights going out are his.

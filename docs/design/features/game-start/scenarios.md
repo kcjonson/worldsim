@@ -97,7 +97,7 @@ Custom opens everything a scenario sets, starting from the values of the scenari
 
 Layout is in [Scenario select](../../ui/screens/scenario-select.md). What it has to do:
 
-- The launch site fills the whole screen behind the controls. Selecting a scenario changes it: the light shifts, the site cross-fades, and that scenario's ship is on the pad. The sites are alive, with people walking, steam venting, and small craft crossing the sky.
+- The launch site fills the whole screen behind the controls. Selecting a scenario changes it: the light shifts, the site cross-fades, and that scenario's ship is on the pad. The sites are in the [scenes' own art](./story-scenes.md#rules-for-every-scene), and alive, with people walking, steam venting, and small craft crossing the sky.
 - Each choice has its own small illustration beside it.
 - The facts shown are ones a passenger list would have: how many crew, and what's in the hold.
 - An easing option is a named switch. What it does shows on hover.

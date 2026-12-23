@@ -7,7 +7,7 @@ Everything between New Game and the first morning in a colony: choosing a ship, 
 | This page | The order of events, and the rules that hold the parts together |
 | [Scenarios](./scenarios.md) | The three ships and Custom, what each one sets, the easing options |
 | [Crew](./crew.md) | Making the people: looks, clothes, backstory, traits, skills, saved crews |
-| [Story scenes](./story-scenes.md) | The departure, the awakening, and the crash: shots, casting, skipping |
+| [Story scenes](./story-scenes.md) | The departure, the awakening, and the crash: shots, narrator, lines, skipping |
 | [Landing](./landing.md) | How much of the planet the player sees, picking a place, the crash site they start on |
 | [Story moments](./story-moments.md) | The illustrated panel that opens play and returns for big events after it |
 | [Tutorial](./tutorial.md) | The lessons, how they're recorded, and the help a new colony gets while learning |
@@ -35,9 +35,9 @@ The setup screens, the scenes, and the tutorial are one thing seen by one player
 
 1. **Every screen is a place in the story.** The scenario screen is the launch site, the crew screen is the cryo bay, and the landing screen is the planet the ship is falling toward.
 2. **A scene starts on the picture the player is already looking at.** Pressing Depart clears the controls off the launch site and the ship in it lifts off. The awakening opens in the cryo bay the crew screen was showing. There's no cut to a loading screen between any two beats.
-3. **Every choice is seen again.** The ship picked is the ship that leaves, breaks up, and lies in the trees. The people made are the people who climb out of the pods, dressed as they were dressed. A pilot in the crew takes the controls, and the player sees more of the planet for it.
+3. **Every choice is seen again.** The ship picked is the ship that leaves, breaks up, and lies in the trees. The names on the pods are the names the player gave, and who they are decides what the awakening shows. A pilot in the crew takes the controls, and the player sees more of the planet for it.
 4. **Difficulty is a circumstance.** No screen says easy or hard. The colony ship has five people and a full hold, the pleasurecraft has one trillionaire in evening wear, and the player can work out the rest.
-5. **Show it.** Scenes have no dialogue and no narration. The only prose is the panel at the crash site, which ends on three goals: survive, learn what happened, escape. See [Story moments](./story-moments.md#words).
+5. **One voice tells it.** A narrator speaks over the scenes, and the same voice writes the story moments. The only prose to read is the panel at the crash site, which ends on three goals: survive, learn what happened, escape. See [Story moments](./story-moments.md#words).
 6. **Every default is good.** A scenario is already chosen, a crew is already made, and a landing is already picked. A player who changes nothing still gets a fair start.
 7. **Nothing holds up a returning player.** Every scene can be skipped, and finished lessons never come back. New Game to the crash is five presses and two skips.
 8. **The scenes set up the lessons.** The crew wakes knowing nothing about this world, and so does the player. The first lessons (look at a person, walk somewhere new) are what anyone would do after climbing out of a wreck.

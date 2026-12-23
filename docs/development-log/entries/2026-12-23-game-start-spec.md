@@ -2,7 +2,7 @@
 
 ## Summary
 
-The start of the game is now designed as one story, from New Game to the first night indoors. It covers three ships and a custom option, a full crew editor, three scenes drawn live, a landing whose information depends on the ship and crew, the crash site, a reusable story panel, and a tutorial. Design only, apart from the list of ship names; nothing reads it yet.
+The start of the game is now designed as one story, from New Game to the first night indoors. It covers three ships and a custom option, a full crew editor, three story scenes in custom art with a narrator, a landing whose information depends on the ship and crew, the crash site, a reusable story panel, and a tutorial. Design only, apart from the list of ship names; nothing reads it yet.
 
 ## Details
 

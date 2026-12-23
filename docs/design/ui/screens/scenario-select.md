@@ -37,7 +37,7 @@ See [components.md](../design-system/components.md).
 
 ## Scenario rows
 
-- **Illustration**, 96 by 72px, vector: the ship, small, in its own light.
+- **Illustration**, 96 by 72px, in the same art as the launch site: the ship, small, in its own light.
 - **Name**: Chakra Petch, uppercase, `--fs-md`.
 - **Line**: Barlow, `--fs-sm`, `--text-dim`, one or two lines.
 - **Facts**: mono, `--fs-2xs`: crew, then hold ("5 crew · full hold", "3 crew · tools and an axe", "1 survivor · luggage").
