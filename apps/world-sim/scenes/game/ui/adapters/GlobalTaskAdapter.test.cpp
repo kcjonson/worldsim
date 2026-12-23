@@ -185,6 +185,7 @@ namespace world_sim::adapters {
 			woodItem.label = "Wood";
 			woodItem.category = assets::ItemCategory::RawMaterial;
 			woodItem.itemProperties = assets::ItemProperties{};
+			woodItem.itemProperties->stackSize = 40;
 			woodItem.capabilities.carryable = assets::CarryableCapability{};
 			registry.registerTestDefinition(std::move(woodItem));
 			wood = registry.getDefNameId("Test_TaskWood");
@@ -216,7 +217,7 @@ namespace world_sim::adapters {
 			GlobalTaskAdapterTest::TearDown();
 		}
 
-		void giveAxe() { ASSERT_EQ(addItem(*world.getComponent<ecs::Inventory>(colonist), "Test_TaskAxe", 1), 1U); }
+		void giveAxe() { ASSERT_EQ(addItem(world, *world.getComponent<ecs::Inventory>(colonist), "Test_TaskAxe", 1), 1U); }
 
 		/// `destination`'s root goal of `type`, wanting Wood, and its cut, as `owner` raises them. Returns the root.
 		uint64_t rootWithCut(ecs::GoalOwner owner, ecs::GoalType type, ecs::EntityID destination) {

@@ -12,6 +12,7 @@
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/EpisodeJson.h"
+#include "scenes/game/dev/ItemsStateJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
@@ -47,6 +48,7 @@
 #include <ecs/InventoryMass.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/StorageChanges.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -71,6 +73,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
+#include <ecs/components/UniqueItem.h>
 #include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
@@ -113,6 +116,7 @@
 #include <worldgen/sampling/LandingSite.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -179,6 +183,19 @@ namespace world_sim {
 			return "usable";
 		}
 
+		/// {"Wood":46,"AxePrimitive":2}: each item once, whatever slots it is in.
+		std::string totalsJson(const std::vector<ecs::ItemStack>& stacks) {
+			std::map<std::string, uint32_t> totals;
+			for (const ecs::ItemStack& stack : stacks) {
+				totals[stack.defName] += stack.quantity;
+			}
+			std::string json = "{";
+			for (const auto& [defName, quantity] : totals) {
+				json += (json.size() > 1 ? ",\"" : "\"") + jsonEscape(defName) + "\":" + std::to_string(quantity);
+			}
+			return json + "}";
+		}
+
 		// Whether a colonist can use the item (rotatable-placed-items 12): `,"blocked":...,"use":"..."`; an entity that is
 		// no placed parts item is usable.
 		std::string useFields(ecs::World& world, ecs::EntityID entity) {
@@ -239,6 +256,7 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("attribute").required(),
 			  DevParam::number("value", 0.0, kMostAttribute).required()},
 			 &DevCommandHandler::devAttribute);
+		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist")}, &DevCommandHandler::devOwner);
 		verb("wear", {DevParam::id("colonist").required(), DevParam::text("outfit").required()}, &DevCommandHandler::devWear);
 		verb("mood",
 			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
@@ -290,7 +308,7 @@ namespace world_sim {
 		verb("tunable", {DevParam::text("name"), DevParam::text("value"), DevParam::text("reset")}, &DevCommandHandler::devTunable);
 		route("give",
 			 {DevParam::text("material"), DevParam::whole("n", 1.0), DevParam::text("where"), DevParam::text("at"),
-			  DevParam::text("slot")},
+			  DevParam::text("slot"), DevParam::text("madeOf")},
 			 [this](const DevCall& cmd) { return devGive(cmd); });
 		route("spawn",
 			 {DevParam::text("def").required(), DevParam::text("at"), DevParam::whole("n", 1.0, kMostSpawned),
@@ -332,6 +350,7 @@ namespace world_sim {
 		view("colonists", &DevCommandHandler::serializeColonists);
 		view("animals", &DevCommandHandler::serializeAnimals);
 		view("construction", &DevCommandHandler::serializeConstruction);
+		registrations.push_back(server.stateProvider("items", [this] { return itemsStateJson(*m_ctx.world, m_ctx.queuedItems()); }));
 		registrations.push_back(server.stateProvider("drawing", [this] {
 			return drawingStateJson(
 				m_ctx.drawing->snapshot(),
@@ -489,6 +508,10 @@ namespace world_sim {
 		if (const std::string refusal = giveMaterialRefusal(def, material); !refusal.empty()) {
 			return reject(refusal);
 		}
+		const std::string madeOf = param(cmd, "madeOf");
+		if (const std::string refusal = giveMadeOfRefusal(*def, assets::AssetRegistry::Get().getDefinition(madeOf), madeOf); !refusal.empty()) {
+			return reject(refusal);
+		}
 		const auto		  n = static_cast<uint32_t>(std::strtoul(param(cmd, "n", "100").c_str(), nullptr, 10));
 		const std::string where = param(cmd, "where", "site");
 		if (hasParam(cmd, "slot") && where != "colonist") {
@@ -538,7 +561,7 @@ namespace world_sim {
 			if (const std::string refusal = putDownRefusal(m_ctx.navigation, *point.point); !refusal.empty()) {
 				return reject(refusal);
 			}
-			m_ctx.dropLoose(ecs::makeGoods(*m_ctx.world, material, n), *point.point);
+			m_ctx.dropLoose(ecs::makeGoods(*m_ctx.world, material, n, madeOf), *point.point);
 			return answer(n, "the ground", {});
 		}
 
@@ -567,7 +590,8 @@ namespace world_sim {
 			// where=colonist takes slot=pack|hands|belt (default pack) so every gear
 			// surface can be filled for testing. hands respects the two-hand mirror.
 			const std::string slot = where == "colonist" ? param(cmd, "slot", "pack") : "pack";
-			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, n);
+			const uint32_t	  added = std::min(n, giveRoom(*inventory, material, slot));
+			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, added, madeOf);
 			if (slot == "hands") {
 				const auto& registry = assets::AssetRegistry::Get();
 				goods = ecs::itemIsTwoHand(registry, material) ? ecs::addArmful(*inventory, registry, std::move(goods))
@@ -577,7 +601,7 @@ namespace world_sim {
 			} else {
 				goods = inventory->addItem(std::move(goods));
 			}
-			const uint32_t added = n - ecs::spend(*m_ctx.world, std::move(goods));
+			assert(goods.empty() && "a give made more than its slot takes");
 			if (where == "storage" && added > 0) {
 				ecs::storageChanged(*m_ctx.world);
 			}
@@ -586,6 +610,28 @@ namespace world_sim {
 		}
 
 		return reject("unknown where=" + where + " (site|loose|colonist|storage)");
+	}
+
+	DevRefusal DevCommandHandler::devOwner(const DevCall& cmd) {
+		const ecs::EntityID entity = parseEntity(param(cmd, "thing"));
+		const ecs::EntityID thing = ecs::ownedThing(*m_ctx.world, entity);
+		const auto*			appearance = m_ctx.world->getComponent<ecs::Appearance>(thing);
+		const auto* def = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
+		if (!m_ctx.world->isAlive(thing) ||
+			(!m_ctx.world->hasComponent<ecs::UniqueItem>(thing) && !m_ctx.world->hasComponent<ecs::StorageConfiguration>(thing) &&
+			 (def == nullptr || !def->capabilities.sleepable.has_value()))) {
+			return refuse("owner: #" + param(cmd, "thing") + " is no unique item, bed, or storage container");
+		}
+		const ecs::EntityID colonist = hasParam(cmd, "colonist") ? parseEntity(param(cmd, "colonist")) : ecs::kInvalidEntity;
+		if (hasParam(cmd, "colonist") && !m_ctx.world->hasComponent<ecs::Colonist>(colonist)) {
+			return refuse("owner: no colonist #" + param(cmd, "colonist"));
+		}
+		ecs::setOwner(*m_ctx.world, thing, colonist);
+		LOG_INFO(
+			Game, "[DevAPI] owner: #%llu is %s", static_cast<unsigned long long>(thing),
+			colonist == ecs::kInvalidEntity ? "shared" : (m_ctx.world->getComponent<ecs::Colonist>(colonist)->name + "'s").c_str()
+		);
+		return {};
 	}
 
 	app::DevResponse DevCommandHandler::devSpawn(const DevCall& cmd) {
@@ -2501,28 +2547,16 @@ namespace world_sim {
 			serializeMovement(out, entity, location.point);
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).
-				std::unordered_map<std::string, uint32_t> totals;
-				auto add = [&](const std::optional<ecs::ItemStack>& hand) {
-					if (hand.has_value()) {
-						totals[hand->defName] += hand->quantity;
-					}
-				};
-				add(inv->leftHand);
+				std::vector<ecs::ItemStack> carried = inv->items;
+				if (inv->leftHand.has_value()) {
+					carried.push_back(*inv->leftHand);
+				}
 				// Two-handed items mirror in both hands; don't double-count.
-				if (!(inv->leftHand.has_value() && inv->rightHand.has_value() && inv->leftHand->defName == inv->rightHand->defName &&
-					  ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inv->leftHand->defName))) {
-					add(inv->rightHand);
+				if (inv->rightHand.has_value() && !(inv->leftHand.has_value() && inv->leftHand->defName == inv->rightHand->defName &&
+													ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inv->leftHand->defName))) {
+					carried.push_back(*inv->rightHand);
 				}
-				for (const auto& stack : inv->items) {
-					totals[stack.defName] += stack.quantity;
-				}
-				out << ",\"inventory\":{";
-				bool firstItem = true;
-				for (const auto& [defName, qty] : totals) {
-					out << (firstItem ? "" : ",") << "\"" << jsonEscape(defName) << "\":" << qty;
-					firstItem = false;
-				}
-				out << "}";
+				out << ",\"inventory\":" << totalsJson(carried);
 
 				// Hands and belt, broken out explicitly so the carry surfaces (armful vs belted tool)
 				// are visible -- the aggregate above folds hands into the same map as the backpack, so
@@ -2680,13 +2714,7 @@ namespace world_sim {
 
 			// Material store: what the station physically holds for the queued recipe.
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
-				out << ",\"store\":{";
-				bool firstItem = true;
-				for (const auto& stack : inv->items) {
-					out << (firstItem ? "" : ",") << "\"" << jsonEscape(stack.defName) << "\":" << stack.quantity;
-					firstItem = false;
-				}
-				out << "}";
+				out << ",\"store\":" << totalsJson(inv->items);
 			}
 			out << "}";
 		}
@@ -2712,13 +2740,7 @@ namespace world_sim {
 				<< meters.x << ",\"y\":" << meters.y << pointField(entity) << ",\"turnDegrees\":" << turnDegreesOf(*m_ctx.world, entity) << useFields(*m_ctx.world, entity);
 
 			// Inventory contents (backpack only; storage containers don't use hand slots)
-			out << ",\"inventory\":{";
-			bool firstItem = true;
-			for (const auto& stack : inventory.getAllItems()) {
-				out << (firstItem ? "" : ",") << "\"" << jsonEscape(stack.defName) << "\":" << stack.quantity;
-				firstItem = false;
-			}
-			out << "},\"slots\":" << inventory.getSlotCount() << ",\"maxSlots\":" << inventory.maxCapacity;
+			out << ",\"inventory\":" << totalsJson(inventory.items) << ",\"slots\":" << inventory.getSlotCount() << ",\"maxSlots\":" << inventory.maxCapacity;
 
 			// Storage rules
 			out << ",\"rules\":[";

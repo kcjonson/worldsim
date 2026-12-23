@@ -1,0 +1,189 @@
+#include "UniqueItems.h"
+
+#include "World.h"
+#include "components/Appearance.h"
+#include "components/Colonist.h"
+#include "components/Inventory.h"
+#include "components/Owner.h"
+#include "components/ResourceStack.h"
+#include "components/UniqueItem.h"
+
+#include <assets/AssetRegistry.h>
+
+#include <map>
+#include <optional>
+
+namespace ecs {
+
+	namespace {
+		void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit) {
+			const auto show = [&](ItemPlace place, const ItemStack& stack) {
+				visit({.holder = holder, .place = place, .defName = stack.defName, .quantity = stack.quantity, .uniqueItem = stack.uniqueItem});
+			};
+			if (!inventory.carryingPackagedEntity.has_value()) {
+				const std::optional<ItemStack>& left = inventory.leftHand;
+				const std::optional<ItemStack>& right = inventory.rightHand;
+				if (left.has_value() && right.has_value() && left->defName == right->defName && left->uniqueItem == right->uniqueItem &&
+					itemIsTwoHand(assets::AssetRegistry::Get(), left->defName)) {
+					show(ItemPlace::BothHands, *left);
+				} else {
+					if (left.has_value()) {
+						show(ItemPlace::LeftHand, *left);
+					}
+					if (right.has_value()) {
+						show(ItemPlace::RightHand, *right);
+					}
+				}
+			}
+			for (const std::optional<ItemStack>& slot : inventory.belt) {
+				if (slot.has_value()) {
+					show(ItemPlace::Belt, *slot);
+				}
+			}
+			for (const ItemStack& stack : inventory.items) {
+				show(ItemPlace::Pack, stack);
+			}
+		}
+
+		std::string named(EntityID entity) {
+			return std::to_string(static_cast<unsigned long long>(entity));
+		}
+	} // namespace
+
+	EntityID ownedThing(const World& world, EntityID entity) {
+		const auto* pile = world.getComponent<ResourceStack>(entity);
+		return pile != nullptr ? pile->uniqueItem : entity;
+	}
+
+	EntityID ownerOf(const World& world, EntityID entity) {
+		const auto* owner = world.getComponent<Owner>(ownedThing(world, entity));
+		return owner != nullptr ? owner->colonist : kInvalidEntity;
+	}
+
+	void setOwner(World& world, EntityID entity, EntityID colonist) {
+		const EntityID thing = ownedThing(world, entity);
+		if (!world.isAlive(thing) || ownerOf(world, thing) == colonist) {
+			return;
+		}
+		world.removeComponent<Owner>(thing);
+		if (colonist != kInvalidEntity) {
+			world.addComponent<Owner>(thing, Owner{colonist});
+		}
+	}
+
+	void followDestroyedHoldersAndOwners(World& world) {
+		world.addDestroyObserver([&world](EntityID holder) {
+			if (world.hasComponent<Colonist>(holder)) {
+				std::vector<EntityID> owned;
+				world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+					if (owner.colonist == holder) {
+						owned.push_back(thing);
+					}
+					return true;
+				});
+				for (const EntityID thing : owned) {
+					world.removeComponent<Owner>(thing);
+				}
+			}
+			std::vector<EntityID> held;
+			const auto			  hold = [&held](EntityID item) {
+				   if (item != kInvalidEntity) {
+					   held.push_back(item);
+				   }
+			};
+			if (const auto* inventory = world.getComponent<Inventory>(holder)) {
+				forEachStackIn(holder, *inventory, [&hold](const PlacedStack& stack) { hold(stack.uniqueItem); });
+			}
+			if (const auto* pile = world.getComponent<ResourceStack>(holder)) {
+				hold(pile->uniqueItem);
+			}
+			for (const EntityID item : held) {
+				world.destroyEntity(item);
+			}
+		});
+	}
+
+	const char* itemPlaceName(ItemPlace place) {
+		switch (place) {
+			case ItemPlace::LeftHand:
+				return "left hand";
+			case ItemPlace::RightHand:
+				return "right hand";
+			case ItemPlace::BothHands:
+				return "both hands";
+			case ItemPlace::Belt:
+				return "belt";
+			case ItemPlace::Pack:
+				return "pack";
+			case ItemPlace::Pile:
+				return "pile";
+		}
+		return "";
+	}
+
+	void forEachPlacedStack(const World& world, const std::function<void(const PlacedStack&)>& visit) {
+		world.visitEach<Inventory>([&](EntityID holder, const Inventory& inventory) {
+			forEachStackIn(holder, inventory, visit);
+			return true;
+		});
+		static const std::string kUnnamed;
+		world.visitEach<ResourceStack>([&](EntityID pile, const ResourceStack& stack) {
+			if (stack.quantity > 0 || stack.uniqueItem != kInvalidEntity) {
+				const auto* appearance = world.getComponent<Appearance>(pile);
+				visit({.holder = pile,
+					   .place = ItemPlace::Pile,
+					   .defName = appearance != nullptr ? appearance->defName : kUnnamed,
+					   .quantity = stack.quantity,
+					   .uniqueItem = stack.uniqueItem});
+			}
+			return true;
+		});
+	}
+
+	std::vector<std::string> uniqueItemFaults(const World& world, std::span<const EntityID> onTheirWay) {
+		std::vector<std::string>		faults;
+		std::map<EntityID, std::uint32_t> placesOf; // an item with none is here too, at 0
+		world.visitEach<UniqueItem>([&placesOf](EntityID item, const UniqueItem&) {
+			placesOf.emplace(item, 0U);
+			return true;
+		});
+		for (const EntityID item : onTheirWay) {
+			++placesOf[item];
+		}
+
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			const std::string where = stack.defName + " in " + named(stack.holder) + "'s " + itemPlaceName(stack.place);
+			const auto*		  definition = registry.getDefinition(stack.defName);
+			const bool		  unique = definition != nullptr && definition->isUniqueItem();
+			if (stack.uniqueItem != kInvalidEntity) {
+				++placesOf[stack.uniqueItem];
+			}
+			if (!unique) {
+				if (stack.uniqueItem != kInvalidEntity) {
+					faults.push_back(where + " is counted and has item id " + named(stack.uniqueItem));
+				}
+				return;
+			}
+			if (stack.quantity != 1) {
+				faults.push_back(where + " is a unique item with quantity " + std::to_string(stack.quantity));
+			}
+			if (stack.uniqueItem == kInvalidEntity) {
+				faults.push_back(where + " is a unique item with no id");
+			} else if (const auto* item = world.getComponent<UniqueItem>(stack.uniqueItem); item != nullptr && item->defName != stack.defName) {
+				faults.push_back(where + " has the id of a " + item->defName + ", " + named(stack.uniqueItem));
+			}
+		});
+
+		for (const auto& [item, places] : placesOf) {
+			const auto* data = world.getComponent<UniqueItem>(item);
+			if (data == nullptr) {
+				faults.push_back("item " + named(item) + " is gone, and " + std::to_string(places) + " places still hold it");
+			} else if (places != 1) {
+				faults.push_back(data->defName + " " + named(item) + " is in " + std::to_string(places) + " places");
+			}
+		}
+		return faults;
+	}
+
+} // namespace ecs

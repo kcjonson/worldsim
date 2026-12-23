@@ -777,8 +777,8 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::dropDelivered(StructureBlueprint& blueprint, world::WorldPoint at, bool keepRequired) {
-		std::vector<std::pair<std::string, uint32_t>> kept;
-		for (const auto& [defName, qty] : blueprint.delivered) {
+		const std::vector<std::pair<std::string, uint32_t>> held = blueprint.delivered;
+		for (const auto& [defName, qty] : held) {
 			uint32_t keep = 0;
 			if (keepRequired) {
 				for (const auto& [requiredName, requiredQty] : blueprint.required) {
@@ -787,15 +787,18 @@ namespace ecs {
 					}
 				}
 			}
-			// The drop callback splits each quantity into stacks and scatters them, so one call per material is enough.
-			if (qty > keep && m_onDropResource) {
-				m_onDropResource(Goods::lifted(defName, qty - keep), at, at);
+			if (qty <= keep) {
+				continue;
 			}
-			if (keep > 0) {
-				kept.emplace_back(defName, keep);
+			// The drop callback splits each quantity into stacks and scatters them, so one call per material is enough.
+			Goods returned = liftDelivered(blueprint, defName, qty - keep);
+			if (m_onDropResource) {
+				m_onDropResource(std::move(returned), at, at);
+			} else {
+				LOG_WARNING(Engine, "[Construction] No drop callback: %u x %s a site gives back are lost", returned.quantity(), defName.c_str());
+				spend(*world, std::move(returned));
 			}
 		}
-		blueprint.delivered = std::move(kept);
 	}
 
 	void ConstructionSystem::cancelOpeningsOnWall(uint64_t segmentId, bool returnMaterials) {

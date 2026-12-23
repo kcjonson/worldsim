@@ -2295,7 +2295,7 @@ namespace ecs::test {
 		const EntityID laden = colonist(kLowMood, {0.0F, 40.0F});
 		const EntityID empty = colonist(kLowMood, {0.0F, 80.0F});
 		name(bob, "Bob");
-		addItem(*world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
+		addItem(*world, *world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 60, {bob, laden});
 		accepts(store, "Berry", 50);
 		storeAt({3.0F, 80.0F}, "Berry", 0, {empty});
@@ -2469,7 +2469,7 @@ namespace ecs::test {
 		const EntityID laden = colonist(kLowMood, {0.0F, 120.0F});
 		name(bob, "Bob");
 		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
-		addItem(*world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
+		addItem(*world, *world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Test_LowMoodStone", 60, {bob, laden});
 		storeAt({3.0F, 60.0F}, "Test_LowMoodStone", 0, {empty});
 		world->update(0.016F);

@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "../EntityID.h"
 #include "../Goods.h"
 
 #include "assets/AssetDefinition.h"
@@ -37,13 +38,17 @@ namespace ecs {
 	struct ItemStack {
 		std::string defName;
 		uint32_t	quantity = 0;
+		EntityID	uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
 	};
 
 	/// Up to `quantity` units out of `stack`; whoever holds the stack removes one left at zero.
 	inline Goods liftFrom(ItemStack& stack, uint32_t quantity) {
 		const uint32_t lifted = std::min(quantity, stack.quantity);
 		stack.quantity -= lifted;
-		return Goods::lifted(stack.defName, lifted);
+		if (lifted == 0 || stack.uniqueItem == kInvalidEntity) {
+			return Goods{stack.defName, lifted};
+		}
+		return Goods{stack.defName, lifted, {std::exchange(stack.uniqueItem, kInvalidEntity)}};
 	}
 
 	/// Up to `quantity` units out of a hand or a belt slot, which is emptied at zero.
@@ -60,7 +65,8 @@ namespace ecs {
 
 	/// Up to `quantity` units of `goods` as a stack of their own.
 	[[nodiscard]] inline ItemStack stackFrom(Goods& goods, uint32_t quantity) {
-		return ItemStack{goods.defName(), goods.handOver(quantity)};
+		const HandedOver handed = goods.handOver(quantity);
+		return ItemStack{goods.defName(), handed.quantity, handed.uniqueItem};
 	}
 
 	/// True if `defName` must be carried in both hands (so it lives in the hands, not the pack). A
@@ -214,12 +220,12 @@ namespace ecs {
 		}
 
 		/// Get all items for UI display, aggregated to ONE ItemStack per material (summed),
-		/// so the gear panel shows "Wood x46" rather than one row per slot.
+		/// so the gear panel shows "Wood x46" rather than one row per slot. Each unique item is one of its own.
 		[[nodiscard]] std::vector<ItemStack> getAllItems() const {
 			std::vector<ItemStack> result;
 			for (const auto& stack : items) {
 				auto existing = std::find_if(result.begin(), result.end(), [&](const ItemStack& s) { return s.defName == stack.defName; });
-				if (existing != result.end()) {
+				if (existing != result.end() && stack.uniqueItem == kInvalidEntity) {
 					existing->quantity += stack.quantity;
 				} else {
 					result.push_back(stack);
@@ -290,7 +296,7 @@ namespace ecs {
 					break;
 				}
 				if (stack.defName == goods.defName() && stack.quantity < cap) {
-					stack.quantity += goods.handOver(cap - stack.quantity);
+					stack.quantity += goods.handOver(cap - stack.quantity).quantity;
 				}
 			}
 

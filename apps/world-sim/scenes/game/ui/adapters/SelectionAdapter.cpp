@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -101,7 +102,7 @@ namespace world_sim {
 			}
 		}
 
-		// Gear: hands line, belt chips, backpack lines, carry mass
+		// Gear: hands line, belt lines, backpack lines, carry mass
 		auto* inventory = world.getComponent<ecs::Inventory>(entityId);
 		if (inventory != nullptr) {
 			const bool hasLeft = inventory->leftHand.has_value();
@@ -109,26 +110,26 @@ namespace world_sim {
 			if (hasLeft && hasRight && inventory->leftHand->defName == inventory->rightHand->defName &&
 				ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory->leftHand->defName)) {
 				// Same item in both hands: a two-hand armful (counted once)
-				data.hands = assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName);
+				data.hands = itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand);
 				if (inventory->leftHand->quantity > 1) {
 					data.hands += " x" + std::to_string(inventory->leftHand->quantity);
 				}
 				data.hands += " (both hands)";
 			} else if (hasLeft || hasRight) {
-				data.hands = "L: " + (hasLeft ? assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName) : std::string{"--"}) +
-							 "  R: " + (hasRight ? assets::AssetRegistry::Get().labelOf(inventory->rightHand->defName) : std::string{"--"});
+				data.hands = "L: " + (hasLeft ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand) : std::string{"--"}) +
+							 "  R: " + (hasRight ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->rightHand) : std::string{"--"});
 			} else {
 				data.hands = "(empty)";
 			}
 
 			for (const auto& slot : inventory->belt) {
 				if (slot.has_value()) {
-					data.belt.push_back(assets::AssetRegistry::Get().labelOf(slot->defName));
+					data.belt.push_back(itemLabel(world, assets::AssetRegistry::Get(), *slot));
 				}
 			}
 
 			for (const auto& item : inventory->getAllItems()) {
-				std::string line = assets::AssetRegistry::Get().labelOf(item.defName);
+				std::string line = itemLabel(world, assets::AssetRegistry::Get(), item);
 				if (item.quantity > 1) {
 					line += " x" + std::to_string(item.quantity);
 				}
@@ -274,6 +275,14 @@ namespace world_sim {
 		const auto*	   stack = world.getComponent<ecs::ResourceStack>(selection.entityId);
 		const uint32_t quantity = (stack != nullptr) ? stack->quantity : 0U;
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
+		if (stack != nullptr) {
+			if (std::string material = materialLabel(world, registry, stack->uniqueItem); !material.empty()) {
+				content.slots.push_back(TextSlot{"Made of", std::move(material)});
+			}
+			if (std::string owner = ownerName(world, stack->uniqueItem); !owner.empty()) {
+				content.slots.push_back(TextSlot{"Owner", std::move(owner)});
+			}
+		}
 
 		if (def != nullptr && def->itemProperties.has_value()) {
 			std::ostringstream oss;

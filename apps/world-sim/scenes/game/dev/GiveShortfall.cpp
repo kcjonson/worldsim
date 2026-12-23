@@ -1,8 +1,11 @@
 #include "scenes/game/dev/GiveShortfall.h"
 
 #include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/components/Inventory.h>
 
+#include <algorithm>
 #include <string>
 
 namespace world_sim {
@@ -29,6 +32,33 @@ namespace world_sim {
 			return "no " + material + " fits under his carry weight";
 		}
 		return "the hands hold all the " + material + " they can";
+	}
+
+	std::uint32_t giveRoom(const ecs::Inventory& inventory, const std::string& material, const std::string& slot) {
+		if (slot == "belt") {
+			return static_cast<std::uint32_t>(std::ranges::count_if(inventory.belt, [](const auto& held) { return !held.has_value(); }));
+		}
+		if (slot != "hands") {
+			return inventory.addableCount(material);
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		if (!ecs::itemIsTwoHand(registry, material)) {
+			return inventory.freeHandCount();
+		}
+		const bool grows = inventory.leftHand.has_value() && inventory.leftHand->defName == material;
+		return grows || inventory.hasHandsFree(2)
+				   ? ecs::armfulRoom(inventory, registry, material, ecs::carriedCargoMassKg(inventory, registry))
+				   : 0U;
+	}
+
+	std::string giveMadeOfRefusal(const assets::AssetDefinition& definition, const assets::AssetDefinition* madeOf, const std::string& name) {
+		if (name.empty()) {
+			return {};
+		}
+		if (!definition.isUniqueItem()) {
+			return "madeOf= is for an item with stackSize 1, and " + definition.defName + " is counted";
+		}
+		return giveMaterialRefusal(madeOf, name);
 	}
 
 	std::string giveMaterialRefusal(const assets::AssetDefinition* definition, const std::string& material) {

@@ -102,6 +102,8 @@ namespace world_sim {
 		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
 		// PlacementSystem::dropPiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(ecs::Goods goods, world::WorldPoint at)> dropLoose;
+		// The unique items in drops waiting for the end of the tick (PendingSpawns).
+		std::function<std::vector<ecs::EntityID>()> queuedItems;
 		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
 		std::function<void(worldview::WallLook)> setWallLook;
 	};
@@ -126,7 +128,7 @@ namespace world_sim {
 		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
 		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
 		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
-		/// camera, colonists, construction, drawing, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// camera, colonists, construction, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
@@ -134,10 +136,14 @@ namespace world_sim {
 		DevRefusal devFreeBuild(const DevCall& cmd);
 		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
 		DevRefusal devReveal(const DevCall& cmd);
-		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt: answers ok with
+		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt&madeOf=: answers ok with
 		// added and asked, and with shortfall (what was in the way) when it added fewer than asked. A give
-		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give.
+		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
+		// unique item was made of, and a 400 for a counted one.
 		app::DevResponse devGive(const DevCall& cmd);
+		// owner?thing=<id>[&colonist=<id>]: gives a unique item (or the one in a pile), a bed, or a storage container to a
+		// colonist; without colonist= it is shared. A 400 for anything else, and for an id that is no colonist.
+		DevRefusal devOwner(const DevCall& cmd);
 		// spawn?def=&at=x,y&n=&scatter=&turn=: spawnGroundRefusal at the centre and at each scattered spot, which is
 		// snapped off water and skipped when refused; a 400 when nothing is spawned. turn= is degrees clockwise,
 		// the front down the screen at 0 (default), set as each entity's ecs::Rotation rounded to the turn

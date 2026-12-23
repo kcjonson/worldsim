@@ -31,11 +31,22 @@ namespace ecs {
 	Goods liftFromPile(ResourceStack& pile, const std::string& defName, uint32_t quantity) {
 		const uint32_t lifted = std::min(quantity, pile.quantity);
 		pile.quantity -= lifted;
-		return Goods::lifted(defName, lifted);
+		if (lifted == 0 || pile.uniqueItem == kInvalidEntity) {
+			return Goods{defName, lifted};
+		}
+		return Goods{defName, lifted, {std::exchange(pile.uniqueItem, kInvalidEntity)}};
 	}
 
 	void layOnPile(ResourceStack& pile, Goods goods) {
-		pile.quantity += goods.handOver(goods.quantity());
+		if (goods.empty()) {
+			return;
+		}
+		if (!goods.uniqueItems().empty() && pile.quantity > 0) {
+			return; // it needs a pile of its own; the goods log what is lost
+		}
+		const HandedOver laid = goods.handOver(goods.quantity());
+		pile.quantity += laid.quantity;
+		pile.uniqueItem = laid.uniqueItem;
 	}
 
 	void destroyWorldEntity(World& world, EntityID entity) {

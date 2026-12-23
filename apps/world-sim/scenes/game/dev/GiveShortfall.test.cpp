@@ -7,6 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <tuple>
+#include <utility>
+
 // A tool in one hand is named as what keeps a two-hand material out.
 TEST(GiveShortfallTest, HandsNameTheOtherItemTheyHold) {
 	ecs::Inventory inventory;
@@ -37,6 +41,33 @@ TEST(GiveShortfallTest, EmptyHandsThatTookNoArmfulBlameCarryWeight) {
 	EXPECT_EQ(world_sim::giveShortfallReason(inventory, "Wood", "hands"), "no Wood fits under his carry weight");
 }
 
+// What the give verb makes is what goes in: the rest is never made.
+TEST(GiveShortfallTest, TheRoomIsWhatTheSlotTakes) {
+	auto& registry = assets::AssetRegistry::Get();
+	for (const auto& [name, hands, stackSize] : {std::tuple{"Axe", 1, 1U}, std::tuple{"Carcass", 2, 1U}, std::tuple{"Wood", 2, 40U}, std::tuple{"Berry", 1, 20U}}) {
+		assets::AssetDefinition definition;
+		definition.defName = name;
+		definition.handsRequired = static_cast<uint8_t>(hands);
+		definition.itemProperties = assets::ItemProperties{};
+		definition.itemProperties->stackSize = stackSize;
+		definition.itemProperties->massKg = 2.0F;
+		registry.registerTestDefinition(std::move(definition));
+	}
+	ecs::Inventory inventory;
+	inventory.maxCapacity = 2;
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Axe", "pack"), 2U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Berry", "pack"), 40U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Axe", "belt"), 2U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Axe", "hands"), 2U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Carcass", "hands"), 1U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Wood", "hands"), 17U) << "35 kg";
+	ASSERT_EQ(liftArmful(inventory, registry, "Wood", 10), 10U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Wood", "hands"), 7U) << "the armful grows";
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Carcass", "hands"), 0U);
+	EXPECT_EQ(world_sim::giveRoom(inventory, "Axe", "hands"), 0U);
+	registry.clearDefinitions();
+}
+
 // An unknown name and a def that is not an item are given nowhere; an item is.
 TEST(GiveShortfallTest, OnlyAnItemIsGiven) {
 	EXPECT_EQ(world_sim::giveMaterialRefusal(nullptr, "Wod"), "unknown asset 'Wod'");
@@ -44,6 +75,22 @@ TEST(GiveShortfallTest, OnlyAnItemIsGiven) {
 	EXPECT_EQ(world_sim::giveMaterialRefusal(&definition, "StorageBox"), "'StorageBox' is not an item");
 	definition.itemProperties = assets::ItemProperties{};
 	EXPECT_TRUE(world_sim::giveMaterialRefusal(&definition, "Wood").empty());
+}
+
+// Only an item with data of its own has a material.
+TEST(GiveShortfallTest, OnlyAUniqueItemIsMadeOfSomething) {
+	assets::AssetDefinition axe;
+	axe.defName = "Axe";
+	axe.itemProperties = assets::ItemProperties{};
+	axe.itemProperties->stackSize = 1;
+	assets::AssetDefinition wood;
+	wood.defName = "Wood";
+	wood.itemProperties = assets::ItemProperties{};
+	wood.itemProperties->stackSize = 40;
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(axe, &wood, "Wood"), "");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, nullptr, ""), "");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, &wood, "Wood"), "madeOf= is for an item with stackSize 1, and Wood is counted");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(axe, nullptr, "Wod"), "unknown asset 'Wod'");
 }
 
 // A storage container takes a unit or a rule only for a category its definition holds, and the refusal names the

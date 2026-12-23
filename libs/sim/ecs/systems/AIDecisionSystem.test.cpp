@@ -3628,7 +3628,7 @@ namespace ecs::test {
 	TEST_F(ChainInterruptionFixture, ASwitchToBuildFreesTheHands) {
 		auto  colonist = createColonist({5.0F, 5.0F});
 		auto* inventory = world->getComponent<Inventory>(colonist);
-		pickUp(*inventory, "Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		auto* task = armMidHaulCarryingAxe(colonist);
 		makeHuman(colonist);
 		const EntityID site = world->createEntity();
@@ -3647,8 +3647,9 @@ namespace ecs::test {
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
 
-		pickUp(*inventory, "Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
+		const EntityID held = (inventory->leftHand.has_value() ? inventory->leftHand : inventory->rightHand)->uniqueItem;
 
 		auto* task = armMidHaulCarryingAxe(colonist);
 		interruptForHarvest(colonist, *task);
@@ -3657,6 +3658,7 @@ namespace ecs::test {
 		// and nothing fell through to the backpack.
 		EXPECT_TRUE(inventory->belt[0].has_value()) << "Axe stows to the first belt slot";
 		EXPECT_EQ(inventory->belt[0]->defName, "Axe");
+		EXPECT_EQ(inventory->belt[0]->uniqueItem, held) << "the same axe";
 		EXPECT_FALSE(inventory->isHolding("Axe")) << "Hand freed for the new task";
 		EXPECT_FALSE(inventory->hasItem("Axe")) << "Belt stow does not also hit the backpack";
 	}
@@ -3669,7 +3671,7 @@ namespace ecs::test {
 		// Belt full: both quick-draw slots taken, so the Axe must fall back to the backpack.
 		inventory->belt[0] = ItemStack{"Knife", 1};
 		inventory->belt[1] = ItemStack{"Hammer", 1};
-		pickUp(*inventory, "Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
 
 		auto* task = armMidHaulCarryingAxe(colonist);
@@ -3692,7 +3694,7 @@ namespace ecs::test {
 		addItem(*inventory, "Berry", 1); // fills the only backpack slot with a different type
 		ASSERT_FALSE(inventory->canAdd("Axe", 1));
 
-		pickUp(*inventory, "Axe", 1);
+		pickUp(*world, *inventory, "Axe", 1);
 		ASSERT_TRUE(inventory->isHolding("Axe"));
 
 		auto* task = armMidHaulCarryingAxe(colonist);
@@ -11528,7 +11530,7 @@ namespace ecs::test {
 		ASSERT_EQ(listed(container)->quantity, 5U);
 
 		Inventory& inventory = *world->getComponent<Inventory>(knower);
-		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		ASSERT_EQ(liftArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
 		Task& task = *getTask(knower);
 		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 		task.chain.entryKind = ChainEntryKind::Work;

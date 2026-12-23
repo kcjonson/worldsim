@@ -55,6 +55,7 @@ add_library(sim
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/Goods.cpp
+    ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp

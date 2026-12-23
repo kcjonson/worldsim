@@ -97,6 +97,7 @@ namespace world_sim {
 				wood.category = assets::ItemCategory::RawMaterial;
 				wood.capabilities.carryable = assets::CarryableCapability{1};
 				wood.itemProperties = assets::ItemProperties{};
+				wood.itemProperties->stackSize = 40;
 				registry.registerTestDefinition(std::move(wood));
 				assets::AssetDefinition tree;
 				tree.defName = kTree;
@@ -211,7 +212,7 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::None);
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty()) << "one toast for one reason";
 
-			addItem(*world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
+			addItem(world, *world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
@@ -226,7 +227,7 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "a known tree and no axe";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
-			addItem(*world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
+			addItem(world, *world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "an axe nobody will swing for it";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());

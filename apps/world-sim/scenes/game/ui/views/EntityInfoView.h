@@ -22,7 +22,6 @@
 #include <theme/Avatar.h>
 #include <theme/Panel.h>
 
-#include <sitka/components/Badge.h>
 #include <sitka/components/Button.h>
 #include <sitka/components/ProgressBar.h>
 #include <sitka/components/TabBar.h>
@@ -124,8 +123,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Text>				bioAge;
 		sitka::Ref<sitka::Text>				bioMood;
 		sitka::Ref<sitka::Text>				gearHands;
-		std::vector<sitka::Ref<sitka::Badge>> beltChips; // ecs::Inventory's two belt slots
-		sitka::Ref<sitka::Text>				beltEmpty;
+		sitka::Ref<sitka::Text>				gearBelt;
 		sitka::Ref<sitka::ProgressBar>		carryBar;
 		sitka::Ref<sitka::Text>				gearPack;
 	};

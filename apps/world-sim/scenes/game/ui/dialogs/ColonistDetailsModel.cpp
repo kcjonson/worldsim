@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 
 #include <assets/AssetRegistry.h>
@@ -355,7 +356,7 @@ namespace world_sim {
 		}
 
 		auto		toItem = [&](const ecs::ItemStack& stack) {
-			   std::string name = registry.labelOf(stack.defName);
+			   std::string name = itemLabel(world, registry, stack);
 			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
 			   return GearItem{std::move(name), stack.quantity, kg};
 		};
