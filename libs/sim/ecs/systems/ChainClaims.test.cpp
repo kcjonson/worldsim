@@ -7983,6 +7983,28 @@ namespace ecs::test {
 		EXPECT_LE(turns, 6);
 	}
 
+	// The fetch he is on forbidden, its number holds nothing back: he goes straight to the stone beside him, and not for a
+	// decision to the pebbles farther off that Gathering's better number alone would send him to.
+	TEST_F(WorkTableDecisionTest, AForbiddenFetchHoldsNoNumberBack) {
+		registerItem("Pebble", 1, 1.0F);
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		registerHarvestable("PebbleRock", "Pebble", 3, 3, /*durability=*/10.0F);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 3);
+		setMinimum(ruledStorageContainer({4.0F, 5.0F}, storageBoxRules()), "Pebble", 3);
+		makePile({5.0F, 0.0F}, stoneId, 1);
+		remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		remember(colonist, {-5.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		remember(colonist, {-20.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		set(colonist, "gathering", workPriorityAt(9));
+		set(colonist, "hauling", workPriorityAt(1));
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+		set(colonist, "gathering", workPriorityAt(1));
+		set(colonist, "hauling", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "cut_and_leave"); }));
+		EXPECT_EQ(getTask(colonist)->chain.goal.item, stoneId);
+	}
+
 	// A pull is weighed against a cut by score, not by trip, and holds the same way. The box is short of its minimum and he is
 	// on his way to one of its level when he learns of a rock beside it. Where both wait for him he cuts.
 	TEST_F(WorkTableDecisionTest, ABetterNumberTurnsNobodyFromAPullToACut) {

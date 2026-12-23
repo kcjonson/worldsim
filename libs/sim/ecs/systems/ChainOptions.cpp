@@ -2079,7 +2079,8 @@ namespace ecs {
 			running.goal.item != offer.goal.item) {
 			return points;
 		}
-		return std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
+		const WorkPrioritySetting& fetching = decision.priorities->settings[running.row.index];
+		return fetching.forbidden ? points : std::min(points, workPriorityPoints(fetching));
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {

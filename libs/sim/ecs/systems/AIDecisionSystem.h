@@ -1225,8 +1225,8 @@ private:
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
 	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on
-	/// his way to get, for the same goal, counts for no better a number than the fetch he is on. For a decision with
-	/// priorities.
+	/// his way to get, for the same goal, counts for no better a number than the fetch he is on, unless the player has just
+	/// forbidden that. For a decision with priorities.
 	[[nodiscard]] static float
 	priorityPointsOf(const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row);
 

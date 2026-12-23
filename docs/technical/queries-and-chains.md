@@ -1134,7 +1134,8 @@ is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority
 storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
 otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
 then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
-changes counts from his next trip, while a kind of work switched off stops at his next decision.
+changes counts from his next trip, while a kind of work switched off stops at his next decision, and its number then holds
+nothing else back.
 
 ### Picking: the best, or a weighted draw
 
