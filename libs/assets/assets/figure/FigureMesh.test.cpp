@@ -860,7 +860,7 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 // Three layers from the head to the feet, boots, and gloves, each drawing close under the most it is cut into and all of
 // them the costliest kind, are one mesh. A figure past the limit isn't drawn at all.
 TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
-	// Other poses took about 600 more, and three spotted hats about 1,500 more than toothed ones.
+	// Other poses took about 600 more, and three spotted hats about 400 more than toothed ones.
 	constexpr size_t		 kOtherCases = 2600;
 	HumanFigure				 dressed = loadHumanFigure();
 	test_support::TempFolder folder{"figure-mesh-finest"};
