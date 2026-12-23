@@ -87,8 +87,8 @@ namespace ecs {
 		}
 		goods = inventory.pickUp(std::move(goods), hands);
 		const bool drawn = goods.empty();
-		// His hands are full of what can't be stowed: back it goes, where there was room for it.
-		ecs::storeOrDrop(*world, inventory.addItem(std::move(goods)), colonistPosition, m_onDropResource);
+		// His hands are full of what can't be stowed: back it goes, to the pack or the belt slot it left.
+		ecs::storeOrDrop(*world, inventory.stowToBelt(inventory.addItem(std::move(goods))), colonistPosition, m_onDropResource);
 		return drawn;
 	}
 

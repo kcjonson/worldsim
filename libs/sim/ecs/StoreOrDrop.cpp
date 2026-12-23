@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
 #include "World.h"
@@ -18,6 +19,7 @@
 #include <visibility/Visibility.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -121,6 +123,25 @@ namespace ecs {
 			}
 		}
 		return quantity - remaining;
+	}
+
+	void storeOrDropHeld(
+		World& world, Inventory& holder, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
+		const std::function<void(EntityID container)>& stored
+	) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto*					 def = registry.getDefinition(goods.defName());
+		if (def == nullptr || def->garment == nullptr || !anyOwned(world, goods)) {
+			storeOrDrop(world, std::move(goods), position, drop, stored);
+			return;
+		}
+		if (!holder.hasSpace()) {
+			if (const auto slot = slotToMakeWay(holder, registry)) {
+				storeOrDrop(world, holder.takeFromSlot(*slot, holder.items[*slot].quantity), position, drop, stored);
+			}
+		}
+		[[maybe_unused]] const Goods left = holder.pickUp(holder.addItem(std::move(goods)));
+		assert(left.empty() && "the hand it came from is free");
 	}
 
 } // namespace ecs

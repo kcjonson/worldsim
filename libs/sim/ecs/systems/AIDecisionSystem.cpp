@@ -1674,12 +1674,15 @@ namespace ecs {
 				// His own is no cargo.
 				const bool own = anyOwned(*world, dropped);
 				if (quantity > 0) {
-					ecs::storeOrDrop(*world, std::move(dropped), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+					ecs::storeOrDropHeld(*world, inventory, std::move(dropped), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
 					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
 					// does not note those units as abandoned and set down as many again from what was his own, and
 					// what the task has still to lift stays claimed.
 					cargoGone(task, itemId, own ? 0U : std::min(quantity, taskCargo(task)));
+				}
+				if (own) {
+					break; // his own may have gone back in the hand
 				}
 			}
 		}

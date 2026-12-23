@@ -150,6 +150,10 @@ namespace ecs {
 
 		// Hand clearing: stow items to backpack, drop if can't fit
 		clearHandsForTwoHandedPickup(inventory, action.targetPosition);
+		if (!inventory.hasHandsFree(2)) {
+			LOG_DEBUG(Engine, "[Action] No room for the clothes in hand, so the crate stays");
+			return false;
+		}
 
 		// Mark the entity as being carried (hides from world rendering); fetched again, since clearing the hands
 		// may have put goods into the world.
@@ -264,7 +268,7 @@ namespace ecs {
 			Engine, "[Action] Got rid of %u x %s from %s hand (%s)", held.quantity(), itemName.c_str(), handName,
 			canBackpack ? "backpack full" : "2-handed item"
 		);
-		ecs::storeOrDrop(*world, std::move(held), dropPosition, m_onDropResource);
+		ecs::storeOrDropHeld(*world, inventory, std::move(held), dropPosition, m_onDropResource);
 	}
 
 	void ActionSystem::stowHeldToolsForArmful(Inventory& inventory, world::WorldPoint dropPosition) {
@@ -274,8 +278,8 @@ namespace ecs {
 		ecs::stowHeldOneHandItemsToFreeHands(
 			inventory,
 			assets::AssetRegistry::Get(),
-			[this, dropPosition](Goods goods) {
-				ecs::storeOrDrop(*world, std::move(goods), dropPosition, m_onDropResource);
+			[this, &inventory, dropPosition](Goods goods) {
+				ecs::storeOrDropHeld(*world, inventory, std::move(goods), dropPosition, m_onDropResource);
 			}
 		);
 	}
