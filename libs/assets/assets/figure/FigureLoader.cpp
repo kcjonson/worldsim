@@ -1460,19 +1460,25 @@ namespace assets {
 					continue;
 				}
 				std::ifstream stream(path, std::ios::binary);
-				SlotDrawing	  drawing{.file = name, .svg = std::string(std::istreambuf_iterator<char>(stream), {})};
+				SlotDrawing	  drawing;
+				drawing.file = name;
+				drawing.svg = std::string(std::istreambuf_iterator<char>(stream), {});
 				std::vector<std::string>	  issues;
 				const std::vector<DrawnShape> shapes = readSlotDrawing({.svg = drawing.svg, .file = name, .slot = found->second.first, .colors = garment.colors}, issues);
 				for (const std::string& issue : issues) {
 					problem(issue);
 				}
 				GarmentSlotDef& slot = slots[static_cast<size_t>(found->second.first)];
+				drawing.drawnFrom = std::numeric_limits<float>::max();
+				drawing.drawnTo = std::numeric_limits<float>::lowest();
 				for (const DrawnShape& shape : shapes) {
 					for (const glm::vec2 corner : shape.triangles) {
-						slot.drawnFrom = std::min(slot.drawnFrom, std::max(corner.y, 0.0F));
-						slot.drawnTo = std::max(slot.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
+						drawing.drawnFrom = std::min(drawing.drawnFrom, std::max(corner.y, 0.0F));
+						drawing.drawnTo = std::max(drawing.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
 					}
 				}
+				slot.drawnFrom = std::min(slot.drawnFrom, drawing.drawnFrom);
+				slot.drawnTo = std::max(slot.drawnTo, drawing.drawnTo);
 				slot.drawings[static_cast<size_t>(found->second.second)] = std::move(drawing);
 			}
 		}
@@ -1619,8 +1625,24 @@ namespace assets {
 					));
 				}
 			}
-			if (isDrawn(legs) && legs.drawnFrom < kAtEdge && !(isDrawn(body) && body.drawnTo > slotSize(body.slot).y - kAtEdge)) {
-				warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
+			// A plain back is as its front is.
+			const auto drawingOf = [](const GarmentSlotDef& slot, SlotSide side) -> const std::optional<SlotDrawing>& {
+				return slot.drawings[slot.plainBack ? 0 : static_cast<size_t>(side)];
+			};
+			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+				const std::optional<SlotDrawing>& skirt = drawingOf(legs, side);
+				const std::optional<SlotDrawing>& waist = drawingOf(body, side);
+				if (!skirt.has_value()) {
+					continue;
+				}
+				if (skirt->drawnFrom >= kAtEdge) {
+					warn(std::format("{} starts at y {:g}: start it at 0, or there is a gap at the waist, or body's cloth hides its top", slotFile(legs.slot, side), skirt->drawnFrom));
+				} else if (!waist.has_value() || waist->drawnTo <= kBodyCrotch - kAtEdge) {
+					warn(
+						slotFile(legs.slot, side) + " has cloth at its top, and " + slotFile(body.slot, side) +
+						" has none at its bottom: what is worn under it at the waist shows over it"
+					);
+				}
 			}
 		}
 

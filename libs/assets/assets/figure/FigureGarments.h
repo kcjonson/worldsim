@@ -73,12 +73,16 @@ namespace assets {
 		const GarmentHangDef*	def = nullptr;
 		const ClothLayer*		cloth = nullptr;	///< of the torso's DressedPart::hanging
 		std::array<float, 3>	marks{};			///< a drawn one's: the template's y at each ring
+		float					hem = 0.0F;			///< how far down it hangs, in lengths of the limb's first bone
 		size_t					limb = 0;			///< the limb it hangs over, both sides
 		bool					coversSecond = false; ///< its hem is past the limb's first bone
 		/// Over a seated lap, the height it falls to from the knees.
 		std::optional<float> fallsTo;
 		std::vector<OrderProxy> proxies;
 	};
+
+	/// The loft a hang is, on the torso's `exponent`. Its keys are the hang's own, which has to outlive it.
+	[[nodiscard]] LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent);
 
 	/// A cap on one side's joint.
 	struct FigureCap {

@@ -37,6 +37,14 @@ namespace assets {
 	/// The cells one side of a slot is cut into, at one entry of <tessellation>'s clothColumns and clothSteps.
 	[[nodiscard]] ClothGrid slotGrid(GarmentSlot slot, int columns, int step);
 
+	// Where some of the body is on the templates of `body` and `legs`, whose grids have a row at each.
+	inline constexpr float kBodyHips = 235.0F;
+	inline constexpr float kBodyCrotch = 260.0F;
+	inline constexpr float kLegsMidThigh = 75.0F;
+	inline constexpr float kLegsKnee = 150.0F;
+	inline constexpr float kLegsMidShin = 225.0F;
+	inline constexpr float kLegsAnkle = 300.0F;
+
 	/// The torso keys `body`'s marks are laid on.
 	inline constexpr size_t kBodySlotKeys = 6;
 	/// How many keys the figure's torso has.
@@ -163,10 +171,7 @@ namespace assets {
 	class HangSurface {
 	  public:
 		/// `newMarks` are the template's y at the three rings of `newSpec`, whose keys have to outlive this.
-		HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist)
-			: spec(newSpec),
-			  marks(newMarks),
-			  waist(newWaist) {}
+		HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist);
 
 		/// The point at `around` (aroundBody) and the template's `y`. Below the hem the cloth goes on straight.
 		[[nodiscard]] glm::vec3 point(float around, float y);
@@ -175,6 +180,7 @@ namespace assets {
 		LoftSpec				 spec;
 		std::array<float, 3>	 marks;
 		std::optional<ClothRing> waist;
+		float					 topAt; ///< the fraction of `spec` the template's top is at: the waist's, whose loft starts above it
 		KeptRows<ClothRing>		 rows;
 	};
 

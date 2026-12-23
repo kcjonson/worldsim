@@ -15,10 +15,10 @@ namespace assets {
 	namespace {
 
 		/// The template's marks along a body: the torso's keys, the last first.
-		constexpr std::array<float, kBodySlotKeys> kBodyMarks = {0.0F, 50.0F, 105.0F, 165.0F, 235.0F, 260.0F};
+		constexpr std::array<float, kBodySlotKeys> kBodyMarks = {0.0F, 50.0F, 105.0F, 165.0F, kBodyHips, kBodyCrotch};
 
 		// Rows at step 0, where a slot bends, and at step 1, at every mark and bend.
-		constexpr std::array<float, 4> kBodyJoints = {0.0F, 50.0F, 165.0F, 260.0F};
+		constexpr std::array<float, 4> kBodyJoints = {0.0F, 50.0F, 165.0F, kBodyCrotch};
 		constexpr std::array<float, 4> kArmJoints = {0.0F, 30.0F, 140.0F, 240.0F};
 		constexpr std::array<float, 7> kArmMarks = {0.0F, 15.0F, 30.0F, 126.0F, 140.0F, 154.0F, 240.0F};
 		constexpr std::array<float, 3> kHandJoints = {0.0F, 100.0F, 140.0F};
@@ -27,8 +27,8 @@ namespace assets {
 		constexpr std::array<float, 7> kLegMarks = {0.0F, 15.0F, 30.0F, 166.0F, 180.0F, 194.0F, 330.0F};
 		constexpr std::array<float, 4> kFootJoints = {0.0F, 40.0F, 140.0F, 180.0F};
 		constexpr std::array<float, 6> kFootMarks = {0.0F, 20.0F, 40.0F, 140.0F, 160.0F, 180.0F};
-		constexpr std::array<float, 3> kLegsJoints = {0.0F, 150.0F, 300.0F};
-		constexpr std::array<float, 5> kLegsMarks = {0.0F, 75.0F, 150.0F, 225.0F, 300.0F};
+		constexpr std::array<float, 3> kLegsJoints = {0.0F, kLegsKnee, kLegsAnkle};
+		constexpr std::array<float, 5> kLegsMarks = {0.0F, kLegsMidThigh, kLegsKnee, kLegsMidShin, kLegsAnkle};
 		constexpr std::array<float, 3> kHeadJoints = {0.0F, 100.0F, 200.0F};
 
 		struct Slot {
@@ -66,8 +66,6 @@ namespace assets {
 		constexpr float kRoundEndDegrees = 90.0F;
 		// This far either side of an elbow or a knee the cloth is on a curve from one bone to the other.
 		constexpr float kBend = 14.0F;
-		// Hanging cloth has come from the waist to its own loft by this y.
-		constexpr float kWaistReach = 75.0F;
 
 	} // namespace
 
@@ -313,12 +311,22 @@ namespace assets {
 		return sum;
 	}
 
+	HangSurface::HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist)
+		: spec(newSpec),
+		  marks(newMarks),
+		  waist(newWaist),
+		  topAt(newSpec.keys.front().at) {
+		if (waist.has_value()) {
+			topAt = glm::dot((waist->point(1.0F) + waist->point(3.0F)) / 2.0F - spec.start, spec.along) / spec.length;
+		}
+	}
+
 	glm::vec3 HangSurface::point(float around, float y) {
 		const glm::vec3 hung = rows
 			.at(y,
 				[this](float row) {
 					const size_t	  above = row > marks[1] ? 1 : 0;
-					const float		  at = std::lerp(spec.keys[above].at, spec.keys[above + 1].at, (row - marks[above]) / (marks[above + 1] - marks[above]));
+					const float		  at = std::lerp(above == 0 ? topAt : spec.keys[above].at, spec.keys[above + 1].at, (row - marks[above]) / (marks[above + 1] - marks[above]));
 					const LoftSection section = sectionAt(spec.keys, at);
 					return ClothRing(
 						spec.start + spec.along * (at * spec.length) + spec.front * section.forward, spec.across, spec.front, {section.width, section.depth},
@@ -326,8 +334,14 @@ namespace assets {
 					);
 				})
 			.point(around);
-		const float share = y / std::min(kWaistReach, marks[1]);
-		return waist.has_value() && share < 1.0F ? glm::mix(waist->point(around), hung, share) : hung;
+		// It has come from the waist to its own loft by the middle of the thigh.
+		const float share = y / std::min(kLegsMidThigh, marks[1]);
+		if (!waist.has_value() || share >= 1.0F) {
+			return hung;
+		}
+		// The waist's ring comes down with the cloth, so only the shape changes on the way.
+		const float fallen = (spec.keys[1].at - topAt) * spec.length * y / marks[1];
+		return glm::mix(waist->point(around) + spec.along * fallen, hung, share);
 	}
 
 } // namespace assets

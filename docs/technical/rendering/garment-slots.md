@@ -115,7 +115,9 @@ The cloth hangs in the loft `hangOf` builds today (`FigureGarments.cpp`): three 
 
 `legs` begins where `body` ends. In a garment that draws both, `legs`'s start looseness has to equal `body`'s end looseness, and the two are pushed outward together (section 4), so there's no step at the waist.
 
-The loft's top ring holds the balls of both thighs, so it stands out from the trunk. Cloth that started on it left a ledge at the waist, where a dress came through the coat over it. So `y` 0 is on the trunk's own ring at the hips, and the cloth eases onto the loft by `y` 75. A seated figure's cloth keeps the loft's ring, since the trunk's lies flat and the lap starts in front of it.
+The loft's top ring holds the balls of both thighs, so it stands out from the trunk. Cloth that started on it left a ledge at the waist, where a dress came through the coat over it. So `y` 0 is on the trunk's own ring at the hips, and the cloth comes down evenly from there to the knee while its shape eases onto the loft's by `y` 75. A seated figure's cloth keeps the loft's ring, since the trunk's lies flat and the lap starts in front of it.
+
+Below the hips the `body` cloth of a garment that draws `legs` is on that same surface, not on the trunk: `y` 235 to 260 of `body` is `y` 0 to about 45 of `legs`, by how long the thigh is. On the trunk, which draws in there while the skirt goes out, one `x` came to two places, and an open coat had a step and a notch at the hips. Seated, `body` keeps the trunk.
 
 ### `head`
 
@@ -131,7 +133,7 @@ The surface is the head's ellipsoid with `loose` added to its radii; a helmet's 
 
 For each level, each shape whose `data-lod` that level draws is tessellated (`readLodSvg`, then `cedar::appendShapeMesh`), its triangles are clipped to the slot's grid, and inside one cell neighbouring triangles of one shape are joined while the join stays convex. The result is a list of `ClothPiece`: a convex ring in template units, its colour, its shape, and its cell. The drawings are kept, so a second `cutGarments` cuts them again.
 
-A drawing's pieces and edges at one level have at most 2,000 corners between them (`kMostClothCorners`). Past that the file is reported and its slot is left without cloth, since a figure is one mesh of 65,535 vertices. In two layers from neck to foot, boots and gloves included, with every drawing just under it, a figure came to 50,276 at 96; in three, to 62,912. A fourth layer that fine, or a fine hat over three, would not fit.
+A drawing's pieces and edges at one level come to at most 1,500 corners (`kMostClothCorners`), where a point on a drawn edge counts as four, since the band drawn along it takes up to that many times the vertices a piece's corner does. Past that the file is reported and its slot is left without cloth: a figure is one mesh of 65,535 vertices, and one past the limit isn't drawn at all. The cap comes from nine kinds of drawing, each as fine as it allows on every slot, in three layers from neck to foot with skirts, boots, and gloves, over 24 headings, nine clips, four moments, and five builds. The most was 56,268 at 96, by cloth in bands with toothed edges, and 43,626 in two layers. That leaves about 9,200 for a hat. With edge points counted as one, the same bands came to 93,523.
 
 Three new lists on `<tessellation>` in `Human.xml`, one number a detail level like the rest:
 
@@ -206,9 +208,9 @@ A figure whose only hangs are measured has the near entry alone, which paints th
 
 With more than one `legs` layer, the outer's rings grow until the outer clears the inner loft by 0.005, down to whichever hem is the higher. A ring grows as far on every side, not in proportion: a seated lap is deep, and growing in proportion to it made a coat very wide. The underside of a lap is left out, since it is out of sight.
 
-Cloth that goes all the way round with its mouth away from the viewer hides its own inside, that of any no longer cloth under it, and the thighs. None of them is painted.
+Cloth that goes all the way round with its mouth away from the viewer hides its own inside and that of any no longer cloth under it. When it comes down to `y` 225 or further, the middle of the shin, it hides the thighs too. None of them is painted.
 
-Because the torso is over the near side, anything an inner garment draws low on `body` (trousers' seat, underclothes) would paint over an outer garment's skirt. So a garment that draws `legs` draws `body` down to 260 wherever its `legs` has cloth at the top. The loader warns when it doesn't.
+Because the torso is over the near side, anything an inner garment draws low on `body` (trousers' seat, underclothes) would paint over an outer garment's skirt. So a garment that draws `legs` draws `body` down to 260 wherever its `legs` has cloth at the top. The loader warns of each side where it doesn't. That isn't enough lying down, where the thighs rise and take the skirt with them, off the seat. So just before a garment's `body` cloth the near side of its skirt is painted again within the outline of the seat, unless there is neither skin nor cloth inside it there.
 
 | Pose | What happens |
 |---|---|
@@ -229,7 +231,7 @@ That is two rules on a grid and no geometry. It misses a cell that two shapes fi
 An outline goes round a layer's **big** shapes, those over 12% of the template's area. The rest are marks on them.
 
 - **Below 24**: none, as today (`rimLod`).
-- **At 24**: the figure is outlined, not each garment. For each big shape and grid row, the convex hull of what shows is grown by the rim's width and painted in step 1, under everything. What is left showing is the figure's outer edge.
+- **At 24**: the figure is outlined, not each garment. For each big shape and grid row, the convex hull of each unbroken run of columns that shows is grown by the rim's width and painted in step 1, under everything. What is left showing is the figure's outer edge.
 - **From 48**: also a line 0.008 m wide along each big shape's own drawn edge, painted in step 3 just before the layer's fills, as a stroke whose inner half they cover. `cutGarments` finds those edges: the outline of each big shape as it was drawn, cut off at the template, less whatever is at a closed end or has another shape of the layer just past it. Past a seam is the other side's drawing, so a front that hangs lower than its back has a line down its free sides. A line stops where the cloth turns out of sight, and starts again as a new one. It goes down both sides of an open jacket and never across the opening. Growing the pieces, as the proof did, also drew a line across every elbow and along the turn out of sight.
 
 The selection outline and the click shape use the same row hulls, cut at the reference level 24 whatever level is drawn, beside the skin's.
@@ -265,9 +267,9 @@ What can grow is the number of vertices copied, and drawn outfits have more. Tri
 |---|---|---|---|
 | Settler | 1,515 | | |
 | Long Coat, and the tuxedo | 1,673 | 2,177 | |
-| Dress under an open coat | | 2,535 | 2,159 |
+| Dress under an open coat | | 2,535 | 2,370 |
 
-Asleep is the most a dress under an open coat takes at 24, 2,395, because both insides show.
+Asleep is the most a dress under an open coat takes at 24, 2,439, because both insides show.
 
 So on paper the cost per colonist per frame does rise, by about a third, and this design doesn't claim otherwise. The timing says what it costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
@@ -316,7 +318,7 @@ Every message names the def and the file, and inside a drawing the element and i
 | `Body-Front.SVG`, or a drawing in a folder inside the garment's | error |
 | `body-front.svg`: draws nothing, or only in the margin past the template | error |
 | `body-front.svg`, an element: text, an image, `<use>`, `<style>`, a clip path, a mask, a filter, dashes, `evenodd`, or a colour the reader doesn't know | error |
-| `body-front.svg`: more than 2,000 corners once cut | error, from `cutGarments`, and the slot is left bare |
+| `body-front.svg`: more than 1,500 corners once cut | error, from `cutGarments`, and the slot is left bare |
 | `<dye>`: its colour is a `shade` of main, which it would not change | error, from `checkFigureReferences` |
 | `body-front.svg`, an element: the garment has no colour `lapell`, and the ones it has | error |
 | `body-front.svg`, an element: a gradient, or a paint that isn't opaque | error |
@@ -331,7 +333,8 @@ Every message names the def and the file, and inside a drawing the element and i
 | one arm, hand, leg, or foot drawn and not the other | warning, off with `bare` |
 | a front without a back, or a back without a front | warning, off with `sides` |
 | a `head` drawing, until its slice lands | warning |
-| `legs` has cloth at its top where `body` stops short of 260 | warning |
+| a side of `legs` has cloth at its top where that side of `body` stops short of 260 | warning |
+| a side of `legs` starts below its top | warning |
 
 The limits (`LodSvgLimits`): a drawing stays within 10 units of its template, flattens to at most 4,000 points, and has no stroke wider than 40 units.
 

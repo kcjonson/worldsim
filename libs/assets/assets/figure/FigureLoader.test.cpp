@@ -432,7 +432,11 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		 "<slot name=\"legs\"> starts at 0.02 and <slot name=\"body\"> ends at 0.014"},
 		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
 		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
-		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}),
+		 "legs-front.svg has cloth at its top, and body-front.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, "<path d=\"M0,0 H200 V260 H0 Z\"/>"}}),
+		 "legs-back.svg has cloth at its top, and body-back.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}}), "legs-back.svg starts at y 20", "Vest.xml", Severity::Warning},
 		{main + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "head isn't drawn on a figure yet", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {

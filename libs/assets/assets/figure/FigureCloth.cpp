@@ -28,8 +28,6 @@ namespace assets {
 		constexpr float kBesideBare = 0.25F;
 		// A shape's row is painted whole when its pieces cover this share of the shape round them.
 		constexpr float kWholeRow = 0.9F;
-		// A cell a hem crosses has no gap in it when a shape covers this share of what is above the hem.
-		constexpr float kClosedShare = 0.99F;
 
 		/// A place on the cloth as the viewer has it.
 		struct Seen {
@@ -88,31 +86,6 @@ namespace assets {
 			}
 		}
 		return covered;
-	}
-
-	bool closedRound(const ClothCut& cut, float hem) {
-		const ClothGrid& grid = cut.grid;
-		return std::ranges::all_of(cut.sides, [&](const ClothSide& side) {
-			for (size_t row = 0; row < grid.rowCount() && grid.rows[row] < hem; ++row) {
-				for (size_t column = 0; column < grid.columnCount(); ++column) {
-					if (side.full[grid.cell(row, column)] != 0) {
-						continue;
-					}
-					// The hem's own row is cut short by the hem.
-					const float		   whole = (grid.columns[column + 1] - grid.columns[column]) * (std::min(hem, grid.rows[row + 1]) - grid.rows[row]);
-					std::vector<float> covered(side.shapes.size(), 0.0F);
-					for (const ClothPiece& piece : side.pieces) {
-						if (piece.row == row && piece.column == column && !side.shapes[piece.shape].stroke) {
-							covered[piece.shape] += std::abs(signedArea(piece.ring));
-						}
-					}
-					if (std::ranges::none_of(covered, [&](float area) { return area >= whole * kClosedShare; })) {
-						return false;
-					}
-				}
-			}
-			return true;
-		});
 	}
 
 	std::vector<BareSpan> bareSpans(std::span<const WornCut> all) {
@@ -315,6 +288,7 @@ namespace assets {
 				const uint32_t	  index = pieces[first]->shape;
 				const ClothShape& shape = args.cut.sides[static_cast<size_t>(side)].shapes[index];
 				const size_t	  firstPatch = out.patches.size();
+				std::vector<std::pair<uint32_t, size_t>> columns; ///< with the patch there
 				size_t			  end = first;
 				for (; end < pieces.size() && pieces[end]->shape == index; ++end) {
 					if (isLeftOut(args, face, side, pieces[end]->row, pieces[end]->column)) {
@@ -324,7 +298,11 @@ namespace assets {
 					for (const glm::vec2 corner : pieces[end]->ring) {
 						ring.push_back(corners.place(side, pieces[end]->row, pieces[end]->column, corner));
 					}
+					const size_t before = out.patches.size();
 					addPart(shape);
+					if (shape.big && out.patches.size() > before) {
+						columns.emplace_back(pieces[end]->column, before);
+					}
 				}
 				first = end;
 				const std::span<const ClothPatch> patches = std::span<const ClothPatch>(out.patches).subspan(firstPatch);
@@ -333,19 +311,29 @@ namespace assets {
 				if (patches.empty() || (!shape.big && !whole)) {
 					continue;
 				}
+				// Seen square on, a coat's back shows at both sides of him, and one hull would run across its opening.
+				std::ranges::sort(columns);
+				std::vector<glm::vec2> run;
+				for (size_t index = 0; index < columns.size(); ++index) {
+					const std::vector<glm::vec2>& patch = out.patches[columns[index].second].ring;
+					run.insert(run.end(), patch.begin(), patch.end());
+					if (index + 1 == columns.size() || columns[index + 1].first > columns[index].first + 1) {
+						out.hulls.push_back(convexHull(std::exchange(run, {})));
+					}
+				}
 				std::vector<glm::vec2> all;
 				float				   area = 0.0F;
 				for (const ClothPatch& patch : patches) {
 					all.insert(all.end(), patch.ring.begin(), patch.ring.end());
 					area += std::abs(signedArea(patch.ring));
 				}
-				std::vector<glm::vec2> hull = convexHull(std::move(all));
-				if (whole && area >= kWholeRow * std::abs(signedArea(hull))) {
-					out.patches[firstPatch].ring = hull;
-					out.patches.resize(firstPatch + 1);
+				if (!whole) {
+					continue;
 				}
-				if (shape.big) {
-					out.hulls.push_back(std::move(hull));
+				std::vector<glm::vec2> hull = convexHull(std::move(all));
+				if (area >= kWholeRow * std::abs(signedArea(hull))) {
+					out.patches[firstPatch].ring = std::move(hull);
+					out.patches.resize(firstPatch + 1);
 				}
 			}
 		}

@@ -41,9 +41,6 @@ namespace assets {
 	/// and a little of a full row beside one. The first's grid is the one looked at.
 	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
 
-	/// Whether a cut goes all the way round from its template's top to `hem`, the lowest it is drawn, with no gap.
-	[[nodiscard]] bool closedRound(const ClothCut& cut, float hem);
-
 	struct ClothWrapArgs {
 		const ClothCut& cut;
 		size_t			firstRow = 0; ///< of the grid: a part wears its own rows of a slot
@@ -72,7 +69,7 @@ namespace assets {
 	/// The cloth that is seen from one side of it.
 	struct ClothFace {
 		std::vector<ClothPatch>				patches; ///< in painting order
-		std::vector<std::vector<glm::vec2>> hulls;	 ///< round what each big shape has in each row
+		std::vector<std::vector<glm::vec2>> hulls;	 ///< round each unbroken run of what a big shape has in a row
 		std::vector<std::vector<glm::vec2>> lines;	 ///< the drawn edges
 	};
 

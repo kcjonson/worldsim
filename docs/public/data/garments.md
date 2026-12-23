@@ -91,7 +91,9 @@ A drawing is an SVG file named for its slot, the part of the body it covers, and
 | legs | `legs-front.svg`, `legs-back.svg` | 0 0 200 300 | 0 hips, 150 knee, 300 ankle |
 | head | `head-front.svg`, `head-back.svg` | 0 0 200 200 | the head seen straight on, its seam a circle of 100 round the middle |
 
-Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs. The game checks a `head` drawing and doesn't draw it on a wearer yet, and warns of that.
+Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs. A garment that draws `legs` needs `body` cloth down to 260 above it, on each side that has a skirt, or what is worn under it shows over it at the waist. Tails hang behind only, so they are `legs-back.svg` alone and a `<slot>` with `sides="back"`.
+
+The bottom of `body` lies over the top of `legs`: 235 on `body` is 0 on `legs`, and 260 is about 45. An open coat's front edges therefore meet when they have the same x at those two places. Draw the edge straight down from 235 on `body` and from 0 to 45 on `legs`, at one x, and let it slant or curve below that. The game checks a `head` drawing and doesn't draw it on a wearer yet, and warns of that.
 
 Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are.
 
@@ -101,7 +103,7 @@ A side is drawn as somebody facing it sees it, so on a front the wearer's left i
 - `data-lod="48"` is the density it is first drawn at, as `lod` is on a piece.
 - Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
-- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, with 2,000 corners between them at most; small shapes that only show close up take a `data-lod`.
+- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,500 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
 - A shape over 12% of the viewBox is cloth and gets an outline. A smaller one is a mark on it and gets none.
 
 ### slot
@@ -137,6 +139,32 @@ Its `left-arm-front.svg`, a sleeve that stops short of the wrist, with a cuff:
   <path data-color="lapel" d="M0,212 H100 V226 H0 Z"/>
 </svg>
 ```
+
+A skirt's folder holds `Skirt.xml` and four drawings, with a waistband on `body`. Its hem is just above the knee, at 145:
+
+```xml
+<garment fits="Human" kind="skirt" places="legs" layer="Clothes">
+  <color name="main" value="#7C6A9C"/>
+  <slot name="body" loose="0.014"/>
+  <slot name="legs" loose="0.014 0.05"/>
+</garment>
+```
+
+`legs` starts as loose as `body` ends, here 0.014, and its second number is how far the hem stands out. The two `body` drawings and the two `legs` ones:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,165 H200 V260 H0 Z"/>
+</svg>
+```
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300">
+  <path data-color="main" d="M0,0 H200 V145 H0 Z"/>
+</svg>
+```
+
+The asset manager's front view of somebody sitting shows the inside of a skirt between the knees. The game looks down and never draws that, so there is nothing to fix.
 
 ### piece
 
@@ -376,7 +404,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s:%d: <%s> has a %s, which loadSVG doesn't draw` | A clip path, a mask, a filter, a marker, or dashes. |
 | `%s: <%s> on line %d: fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths` | A shape whose holes would be filled in. |
 | `%s: <%s> on line %d: the %s '%s' can't be read; write it as #RRGGBB` | A colour name or form that isn't in the list above. |
-| `%s: at %g pixels a metre it is cut into pieces with %d corners, and a drawing's have at most 2000: draw it with fewer shapes, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
+| `%s: at %g pixels a metre its pieces and edges come to %d corners, and a drawing's have at most 1500: draw it with fewer shapes and plainer edges, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
 | `%s: <%s> on line %d: the garment has no colour '%s'; it has %s` | A `data-color` that is none of the garment's colours. |
 | `%s: <%s> on line %d: a gradient; a garment's paint is flat`, `%s: <%s> on line %d: a paint that isn't opaque` | A paint a garment can't have. |
 | `%s: %s` | Anything else wrong in the file: bad XML, a `data-lod` that isn't a number, a shape far outside the viewBox, too many points, too wide a stroke. |
@@ -418,4 +446,5 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
 | `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` drawing. |
-| `legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it` | A skirt or a coat bottom with no cloth over the hips. |
+| `%s has cloth at its top, and %s has none at its bottom: what is worn under it at the waist shows over it` | One side of a skirt or a coat bottom with no cloth over the hips on that side. |
+| `%s starts at y %g: start it at 0, or there is a gap at the waist, or body's cloth hides its top` | A side of `legs` that doesn't begin at the hips. |

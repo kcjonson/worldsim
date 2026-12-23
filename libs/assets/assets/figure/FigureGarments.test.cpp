@@ -171,15 +171,9 @@ TEST_F(FigureGarmentsTest, AnOuterHangHoldsTheOneUnderIt) {
 				for (const float phase : {0.0F, 0.25F, 0.6F}) {
 					const Dressed dressed = dress(human->built(build.girth, build.muscle), worn, clip, phase);
 					ASSERT_EQ(dressed.garments.hangs.size(), 2U);
-					const auto loftOf = [&](const FigureHang& hang) {
-						LoftSpec spec = makeLoftSpec(hang.start, hang.end, dressed.pose.across, dressed.pose.front, false);
-						spec.keys = hang.keys;
-						spec.exponent = exponent;
-						return spec;
-					};
 					const FigureHang& over = dressed.garments.hangs[1];
-					const LoftSpec	  under = loftOf(dressed.garments.hangs[0]);
-					const LoftSpec	  holder = loftOf(over);
+					const LoftSpec	  under = loftOf(dressed.garments.hangs[0], dressed.pose, exponent);
+					const LoftSpec	  holder = loftOf(over, dressed.pose, exponent);
 					float			  most = 0.0F;
 					for (int step = 0; step < 16 * 13; ++step) {
 						const float		bearing = static_cast<float>(step % 16) * 22.5F;
