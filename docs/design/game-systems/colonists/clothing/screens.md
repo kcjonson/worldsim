@@ -75,7 +75,13 @@ Nearly all the scenarios for the whole colony need Outfits and Conditions togeth
 
 Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)).
 
+## Open
+
+- Where Outfits and Conditions open from. Proposed: an entry each in the main menu bar, next to the work priorities.
+
 ## Decisions
+
+Kevin, 2026-12-23, went through wireframes of all of these. On a slot's choices in a sidebar: "which is better than the context menu". On the Outfits screen: "could have a dummy in the middle, and have the same layout as the colonist details". On both Conditions screens: "They're right".
 
 Kevin, 2026-12-23: "the set management and the condition management are two unique interfaces. time, weather, etc and the triggers for the set must be clear". On the outfits screen: "its a list of presets. there are no people involved and each outfit is an item." On the colonist: "the clothing is on the colonist details pane."
 
@@ -84,5 +90,3 @@ Kevin, 2026-12-23, on taking a slot off Auto: "this has nothing to do with what 
 Older, replaced by the ones above but for the slots starting on Auto:
 
 Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality." And, with a picture of the figure and its slots: "the base/default mode still looks like this, slots showing. they're all just 'auto' by default, or hard assigned". On Advanced, which showed the sets as columns of a grid: "I have no idea what those columns are in advanced mode".
-
-Kevin, 2026-12-23, went through wireframes of all of these. On a slot's choices in a sidebar: "which is better than the context menu". On the Outfits screen: "could have a dummy in the middle, and have the same layout as the colonist details". On both Conditions screens: "They're right".
