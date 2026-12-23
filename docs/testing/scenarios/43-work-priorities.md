@@ -1,7 +1,7 @@
 # Scenario 43: Work priorities
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 10, by dev verbs and `/api/state`; 2026-12-23: 11 to 15, but for `under_control` in 13, which was added after that run
+**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 10, by dev verbs and `/api/state`; 2026-12-23: 11 to 15, but not 13 as it reads now: who counts as idle changed after that run
 
 The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will, and `what=work-rows` reads what the table's row headings will say.
 
@@ -26,6 +26,6 @@ What each row has open, on a fresh launch. Stop the time to read `what=work-rows
 
 11. Two more colonists (`/api/dev/colonist?at=-20,-28&name=Ann`, `at=-13,-27&name=Cid`), a StorageBox at -16,-28 with `item=Wood&min=20&max=40`, 20 loose Wood at -24,-34, a Workbench at -46,-28 with `/api/dev/craft?recipe=Chair&n=3&at=-46,-28`, and `hauling` and `gathering` forbidden for Cid. Run fifteen game minutes: `supply_workbench`, `stock_materials`, and `woodworking` each have one open, `hauling` is their sum of two, and its `allowed` is 2.
 12. As they work, `hoursDone` grows in the row of the one working and every row above it, and his `lastDone` has it. Once the Wood is gone and two more hours have passed with nobody holding an axe, `fell_trees` is stalled `missing` an `Axe`, and `woodworking` `missing` `Wood`.
-13. Everyone with nothing to do wanders: his card says "Wandering", his `idle` is false, and `noWork` says why. Select Bob and click Draft: his card says "Idle", his `idle` is true, and `noWork` is `under_control`. Click Draft again.
+13. Everyone with no work to do wanders: his card says "Wandering", his `idle` is true, `noWork` says why, and the table's `idle` counts him. Select Bob and click Draft: his card says "Idle", his `idle` is false, `noWork` is `under_control`, and the table's `idle` is one fewer. Click Draft again.
 14. `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=<Bob's spot>`: he goes to fell a tree, and `fell_trees` is no longer stalled.
 15. `colonist=everyone&row=fell_trees&set=forbid`, then `/api/dev/mark?kind=chop&box=-150,-150;150,150`: `fell_trees` has as many open as `what=marks` has `ready`, with none allowed. Two hours on it is stalled `nobody_allowed`.
