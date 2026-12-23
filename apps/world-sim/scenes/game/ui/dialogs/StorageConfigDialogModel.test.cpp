@@ -8,8 +8,10 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
@@ -307,6 +309,30 @@ namespace world_sim {
 			(void)refresh();
 			ASSERT_NE(model.selectedItemData(), nullptr);
 			EXPECT_EQ(model.selectedItemData()->currentCount, 60U);
+		}
+
+		// What somebody owns is no part of the storage container's stock, for its rules or for the player's count.
+		TEST_F(StorageConfigDialogModelTest, TheItemListLeavesOutWhatSomebodyOwns) {
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition axe;
+			axe.defName = kAxe;
+			axe.label = kAxe;
+			axe.category = assets::ItemCategory::Tool;
+			axe.capabilities.carryable = assets::CarryableCapability{1};
+			axe.itemProperties = assets::ItemProperties{};
+			axe.itemProperties->stackSize = 1;
+			registry.registerTestDefinition(std::move(axe));
+			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
+			ASSERT_EQ(addItem(world, stored, kAxe, 2), 2U);
+			model.selectItem(kAxe);
+			(void)refresh();
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_EQ(model.selectedItemData()->currentCount, 2U);
+			const ecs::EntityID ana = world.createEntity();
+			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
+			(void)refresh();
+			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
 		}
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the

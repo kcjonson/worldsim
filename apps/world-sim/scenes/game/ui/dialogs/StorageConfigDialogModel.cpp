@@ -2,6 +2,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/Ownership.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -323,7 +324,7 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
 		for (auto& item : items) {
-			item.currentCount = inventory->getQuantity(item.defName);
+			item.currentCount = ecs::sharedQuantity(world, *inventory, item.defName);
 		}
 	}
 

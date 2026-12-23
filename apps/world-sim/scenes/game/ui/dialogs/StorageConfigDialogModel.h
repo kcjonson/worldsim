@@ -37,7 +37,7 @@ struct AvailableItem {
 	std::string					 defName;	// Asset defName
 	std::string					 label;		// Display name
 	assets::ItemCategory category;
-	uint32_t					 currentCount;	  // Items in this container
+	uint32_t					 currentCount;	  // Shared units in this container, which its minimum and maximum count
 	uint32_t					 requestedCount;  // The most its governing rule lets in (0 = unlimited)
 	bool						 hasRules;		  // True if any rules exist for this item
 };

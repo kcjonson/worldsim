@@ -11,6 +11,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/figure/FigureDef.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
 #include <ecs/ShippedConfig.test.h>
@@ -38,6 +40,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -78,12 +82,15 @@ namespace world_sim {
 	// A coat says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
 	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const char* name : {"Coat", "Leather"}) {
+		for (const char* name : {"Coat", "Leather", "Carcass"}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
 			definition.itemProperties = assets::ItemProperties{};
 			definition.itemProperties->stackSize = 1;
+			if (definition.defName == "Coat") {
+				definition.garment = std::make_shared<assets::GarmentDef>();
+			}
 			registry.registerTestDefinition(std::move(definition));
 		}
 		const ecs::EntityID colonist = world.createEntity();
@@ -99,18 +106,53 @@ namespace world_sim {
 
 		const ecs::EntityID pile = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.belt[0], 1));
-		const auto lines = [&] {
-			std::vector<std::string> text;
-			for (const InfoSlot& slot : adaptResourcePile(world, registry, ResourcePileSelection{.entityId = pile, .defName = "Coat", .point = {}}).slots) {
-				if (const auto* line = std::get_if<TextSlot>(&slot)) {
-					text.push_back(line->label + ": " + line->value);
+		const OwnerChosenCallback give = [this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); };
+		const auto				  slotsOf = [&](ecs::EntityID entity, const char* defName) {
+			   return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = entity, .defName = defName, .point = {}}, give).slots;
+		};
+		const auto choiceOf = [&](ecs::EntityID entity, const char* defName) -> std::optional<ChoiceSlot> {
+			for (const InfoSlot& slot : slotsOf(entity, defName)) {
+				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					return *choice;
 				}
 			}
-			return text;
+			return std::nullopt;
 		};
-		EXPECT_EQ(lines(), (std::vector<std::string>{"Quantity: 1", "Made of: Leather", "Owner: Ada", "Mass: 1.0 kg"}));
-		ecs::setOwner(world, pile, ecs::kInvalidEntity);
-		EXPECT_EQ(lines(), (std::vector<std::string>{"Quantity: 1", "Made of: Leather", "Mass: 1.0 kg"}));
+		EXPECT_EQ(std::get<TextSlot>(slotsOf(pile, "Coat")[1]).value, "Leather");
+
+		// Its owner is a choice of the colony's colonists and Shared, which the player changes there.
+		const auto colonistNamed = [this](const char* name) {
+			const ecs::EntityID entity = world.createEntity();
+			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{name});
+			return entity;
+		};
+		const ecs::EntityID bo = colonistNamed("Bo");
+		ecs::joinColony(world, bo);
+		colonistNamed("Cy"); // no member of the colony
+		const auto labels = [](const ChoiceSlot& choice) {
+			std::vector<std::string> names;
+			for (const ChoiceSlot::Option& option : choice.options) {
+				names.push_back(option.label);
+			}
+			return names;
+		};
+		std::optional<ChoiceSlot> owner = choiceOf(pile, "Coat");
+		ASSERT_TRUE(owner.has_value());
+		EXPECT_EQ(owner->label, "Owner");
+		EXPECT_EQ(labels(*owner), (std::vector<std::string>{"Shared", "Ada", "Bo"})) << "Ada left the colony and is still its owner";
+		EXPECT_EQ(owner->value, owner->options[1].value);
+
+		owner->onChoose(owner->options[2].value);
+		EXPECT_EQ(ecs::ownerOf(world, pile), bo);
+		owner = choiceOf(pile, "Coat");
+		EXPECT_EQ(labels(*owner), (std::vector<std::string>{"Shared", "Bo"}));
+		owner->onChoose(owner->options[0].value);
+		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
+		EXPECT_EQ(choiceOf(pile, "Coat")->value, choiceOf(pile, "Coat")->options[0].value);
+
+		const ecs::EntityID carcass = world.createEntity();
+		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(carcass), ecs::makeGoods(world, "Carcass", 1));
+		EXPECT_FALSE(choiceOf(carcass, "Carcass").has_value()) << "only clothes and tools are anybody's";
 		registry.clearDefinitions();
 	}
 
