@@ -39,7 +39,6 @@ namespace assets {
 	struct FigureCarry {
 		glm::vec2 point{0.0F}; ///< its middle, in the mesh's frame
 		uint32_t  indexCount = 0;
-		uint32_t  vertexCount = 0; ///< the later run's indices count from here
 		bool	  handsOver = false; ///< his hands reach past its far face, so they are painted after it
 	};
 
@@ -79,6 +78,8 @@ namespace assets {
 		/// Triangles with a colour a vertex, in view metres (x right, y down the screen) from the figure's origin on
 		/// the ground: the point under its root joint, or under its head's centre for a lying clip. In painting order.
 		cedar::TessellatedMesh mesh;
+		/// Its own, that no other mesh built since the program began has: what the GPU holds of it is kept by it.
+		uint64_t number = 0;
 		/// The convex polygons whose union is the figure's outline, rims included, in the mesh's frame, cut at the
 		/// reference level (referenceDetailLevel) whatever level the mesh is. Empty unless asked for.
 		std::vector<std::vector<glm::vec2>> outlineHulls;

@@ -34,7 +34,7 @@ namespace worldview {
 	/// A length as a key holds it.
 	[[nodiscard]] int32_t keyMillimeters(float meters);
 
-	/// Everything a figure's mesh is built from. Two figures with one key draw one mesh.
+	/// Everything a figure's mesh is built from: a figure keeps the mesh it draws for as long as its key stays.
 	struct FigureKey {
 		const assets::FigureDef* figure = nullptr;
 		/// Who: whoever draws figures numbers each distinct body in each distinct outfit it draws (an ecs::Body with an
@@ -62,7 +62,7 @@ namespace worldview {
 		int32_t						   seatAlongMillimeters = 0;
 		uint8_t					 level = 0;
 		/// The box of what he carries in both arms (assets::FigureCarried), which places it and orders his parts about
-		/// it: all 0 for nothing. What the thing is does not enter the key, so two kinds that fill one box share a mesh.
+		/// it: all 0 for nothing. What the thing is does not enter the key.
 		int32_t carriedHalfWidthMillimeters = 0;
 		int32_t carriedHalfDepthMillimeters = 0;
 		int32_t carriedHalfHeightMillimeters = 0;
@@ -82,12 +82,24 @@ namespace worldview {
 	/// garment over the figure's `under` outfit. The def of a figure, or of a garment whose figure is loaded.
 	[[nodiscard]] assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn);
 
-	/// The mesh of `key`, whose person looks as `look` does, under `cloth` (null for none).
-	[[nodiscard]] assets::FigureMesh buildFigureMesh(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth = nullptr);
-	/// The outline hulls and slices of `key`, at the reference level whatever level the key is.
-	[[nodiscard]] assets::FigureMesh buildFigureOutline(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth = nullptr);
-	/// The joints the mesh of `key` is built on, true and as drawn.
-	[[nodiscard]] assets::FigurePose figurePose(const FigureKey& key, const assets::FigureLook& look);
+	/// A key and what its mesh is made from that the asset registry works out, read on the main thread: the strips of
+	/// the seat, and the running view config. With the look and the cloth it is all a build reads, so while those stay
+	/// put the builds below may run on any thread, whatever the registry does meanwhile. The key's figure, clip, and
+	/// posture are the look's own figure's; its seat and cover are not read.
+	struct FigureBuild {
+		FigureKey							 key;
+		std::optional<assets::FigureSeat>	 seat;
+		std::optional<assets::FigureCarried> carried;
+		const assets::ViewConfig*			 view = nullptr; ///< GameViewConfig keeps it for the program's life
+	};
+	[[nodiscard]] FigureBuild figureBuild(const FigureKey& key);
+
+	/// The mesh of a build's key, whose person looks as `look` does, under `cloth` (null for none).
+	[[nodiscard]] assets::FigureMesh buildFigureMesh(const FigureBuild& build, const assets::FigureLook& look, const assets::CoverCloth* cloth = nullptr);
+	/// Its outline hulls and slices, at the reference level whatever level the key is.
+	[[nodiscard]] assets::FigureMesh buildFigureOutline(const FigureBuild& build, const assets::FigureLook& look, const assets::CoverCloth* cloth = nullptr);
+	/// The joints its mesh is built on, true and as drawn.
+	[[nodiscard]] assets::FigurePose figurePose(const FigureBuild& build, const assets::FigureLook& look);
 
 	/// The box a packaged item on its crate fills in a carrier's arms: the crate's ground and the taller of the crate
 	/// and the item on it, so his head and arms are ordered about what stands in them.
