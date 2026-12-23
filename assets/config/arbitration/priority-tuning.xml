@@ -6,7 +6,7 @@
   AI ARBITRATION uses a lexicographic (tier, score) key (see colonist-task-arbitration.md):
     - tier: the position of the option's rung in the ladder below, compared first. A higher rung
       outranks a lower one.
-    - score = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus, compared only WITHIN
+    - score = distanceFactor + workPriorityBonus + skillBonus + taskAgeBonus + hysteresisBonus, compared only WITHIN
       a rung. It can never lift an option across a rung.
 
   The ladder is the rungs in order, highest first; an entry names a rung, never a tier number
@@ -82,5 +82,16 @@
     <HarvestedLean>
       <share>0.2</share>
     </HarvestedLean>
+
+    <!-- Work priorities (work-priorities.md): what the player's 1 to 9 for a row of the work table is worth. pointsPerStep
+         is within-rung score for one step, 60 being 12 m of the distance factor, and it is worth that same walk where a
+         colonist weighs a cut against a pile or stored goods. Behind the number the sim keeps a value from 0 to 1000,
+         valuePerStep to a step (at most 111, so 9 has one). onLevel is what a row nobody has set has, and what "on" sets
+         where the table shows only on and off; it adds nothing to any score. -->
+    <WorkPriority>
+      <pointsPerStep>60</pointsPerStep>
+      <valuePerStep>100</valuePerStep>
+      <onLevel>5</onLevel>
+    </WorkPriority>
   </Bonuses>
 </arbitration>

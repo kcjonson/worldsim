@@ -63,6 +63,7 @@ add_library(sim
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/WildAnimals.cpp
+    ecs/WorkPriorities.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp
