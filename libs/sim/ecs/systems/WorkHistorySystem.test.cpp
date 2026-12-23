@@ -427,6 +427,61 @@ namespace ecs::test {
 			EXPECT_EQ(waits(), Said{"3 Wood, unseen"});
 		}
 
+		// What a colonist has set out for is on its way before he lifts it: no part of the shortage, of the stock that would make
+		// it up, or of the room there is.
+		TEST_F(WorkHistoryTest, GoodsAColonistHasSetOutForAreNotThereToBeBroughtAgain) {
+			const EntityID ann = colonist();
+			knows(ann, "Tree", {20.0F, 0.0F});
+			const PlaceKey lying = knows(ann, "Wood", {4.0F, 0.0F});
+			const EntityID logs = pile("Wood", {4.0F, 0.0F}, 30);
+			const EntityID store = containerOfWood(ann, 0, {.defName = "Wood", .category = assets::ItemCategory::RawMaterial});
+			const EntityID box = container({{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 60}});
+			raiseGoals();
+			const uint64_t cut = GoalTaskRegistry::Get().getChildGoals(goalOf(box)).front()->id;
+			const auto	   setsOutFor = [&](const Claim& share) {
+				carries(ann, "haul_from_pile", "stock_materials", "Wood", share.quantity(), box);
+				ASSERT_TRUE(world.getComponent<Task>(ann)->claims.push(share));
+			};
+			const auto keeps = [&](uint32_t minimum) { world.getComponent<StorageConfiguration>(box)->rules.front().minAmount = minimum; };
+			ClaimIndex claims;
+			const auto expectWaits = [&](const Said& hauled, const Said& toCut, const char* when) {
+				claims.rebuild(world);
+				const auto waits = history->refillWaits(claims);
+				EXPECT_EQ(said(waits, goalOf(box)), hauled) << when;
+				EXPECT_EQ(said(waits, cut), toCut) << when;
+			};
+
+			setsOutFor(Claim::sourceQuantity(lying, wood(), 30));
+			expectWaits({}, {"30 Wood, no Axe"}, "all of the pile");
+			world.getComponent<Task>(ann)->navState = NavState::CantFindWayTo;
+			expectWaits({"60 Wood, everyone busy"}, {"30 Wood, no Axe"}, "no way to it, so it is left to the others");
+
+			keeps(100);
+			world.getComponent<ResourceStack>(logs)->quantity = 64;
+			setsOutFor(Claim::sourceQuantity(lying, wood(), 30));
+			expectWaits({"70 Wood, everyone busy"}, {"36 Wood, no Axe"}, "some of the pile");
+
+			// One slot, a stack of a hundred.
+			keeps(150);
+			Inventory&	   inside = *world.getComponent<Inventory>(box);
+			const uint32_t slots = std::exchange(inside.maxCapacity, 1U);
+			world.getComponent<ResourceStack>(logs)->quantity = 200;
+			setsOutFor(Claim::sourceQuantity(lying, wood(), 100));
+			expectWaits({"50 Wood, no room"}, {}, "all it has room for");
+			ClaimList& felling = world.getComponent<Task>(ann)->claims;
+			felling.clear();
+			ASSERT_TRUE(felling.push(Claim::inFlight(goalOf(box), wood(), 100)));
+			expectWaits({"50 Wood, no room"}, {}, "a cut's yield fills it too");
+			inside.maxCapacity = slots;
+
+			keeps(100);
+			world.destroyEntity(logs);
+			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, wood());
+			addItem(*world.getComponent<Inventory>(store), "Wood", 64);
+			setsOutFor(Claim::sourceQuantity(store, wood(), 30));
+			expectWaits({"70 Wood, everyone busy"}, {"36 Wood, no Axe"}, "some of what another container holds");
+		}
+
 		// Each item has its own reason, those there are first.
 		TEST_F(WorkHistoryTest, AContainerShortOfSeveralItemsWaitsOnEachForItsOwnReason) {
 			item("Stone", assets::ItemCategory::RawMaterial);
@@ -458,7 +513,8 @@ namespace ecs::test {
 			EXPECT_EQ(wait(), (Said{"3 Stone, nobody allowed", "6 Wood, nobody allowed"}));
 		}
 
-		// A category's minimum is for each thing of it there is, so it is short of nothing nobody knows of.
+		// A category's minimum is for each thing of it there is, so it is short of nothing nobody knows of. They come by name,
+		// whatever order they were defined in.
 		TEST_F(WorkHistoryTest, AContainerWithACategorysMinimumWaitsOnWhatThereIsOfIt) {
 			const EntityID ann = colonist();
 			const EntityID box = container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
@@ -469,6 +525,9 @@ namespace ecs::test {
 			EXPECT_TRUE(history->refillWaits(claims).empty());
 			knows(ann, "Wood", {4.0F, 0.0F});
 			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), Said{"8 Wood, nobody allowed"});
+			item("Stone", assets::ItemCategory::RawMaterial);
+			knows(ann, "Stone", {6.0F, 0.0F});
+			EXPECT_EQ(said(history->refillWaits(claims), goalOf(box)), (Said{"8 Stone, nobody allowed", "8 Wood, nobody allowed"}));
 		}
 
 		TEST_F(WorkHistoryTest, OpenWorkIsCountedFromTheGoalsWithEverythingForbidden) {
