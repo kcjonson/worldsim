@@ -17,11 +17,14 @@ A **spot** is a place on a layer. The back and the belt have no layer. An **entr
 
 - `WearNothing`: bare
 - `WearAnyOf`: one or more choices, any of which will do. A choice can ask for a kind, a garment, a material, and a colour, and what it leaves out isn't asked. With nothing asked it's anything that covers the spot. "Any coat, in wool" is a kind and a material.
-- `WearThisOne`: one exact garment, by entity id. Only a colonist's own change can hold one, and only one colonist can name it. `ColonyOutfits` refuses a second while the first follows that outfit; if they follow another, their change gives way and is dropped.
+- `WearThisOne`: one exact garment, by entity id. Only a colonist's own change can hold one, and only one colonist can name it. `ColonyOutfits` refuses a second while the first follows that outfit; if they follow another, their change gives way and is dropped. The owner's word wins: `setOwn` is told whose the garment is and refuses somebody else's.
 
 An entry is worn always, as needed, or only if it's to hand, which is how the Everyday set asks for underwear.
 
-A colonist's own change is for one spot of one set. It replaces the entry there, or says to leave the spot as it is. Changes wait while the colonist follows another outfit, and go when their set is deleted. When a garment no longer exists, call `ColonyOutfits::garmentGone`: a change that named it is dropped, and the outfit's own entry applies again.
+A colonist's own change is for one spot of one set. It replaces the entry there, or says to leave the spot as it is. Changes wait while the colonist follows another outfit, and go when their set is deleted. Two calls drop a change that names one garment, and the outfit's own entry applies again:
+
+- `garmentOwned`, when a garment gets an owner, drops everyone else's. Whatever sets a garment's owner must call it: someone putting on a shared garment, and the player giving one away.
+- `garmentGone`, when a garment no longer exists, drops anyone's. Whatever destroys a garment must call it.
 
 ## Conditions
 
@@ -37,11 +40,12 @@ Whether a stretch of work is long enough to change for is also the caller's: it 
 2. Take the sets whose conditions hold, top first. In each, entries that say nothing or this one go first, then the rest, each in the order of the spots (head, face, neck, body, hands, legs, feet, and inner layers before outer). An entry gets nothing where its spot is taken.
 3. An entry takes the garment they have on if it'll do. Otherwise it takes the cheapest within reach that has room beside what's chosen, or passes the spot down to the next set that names it.
 4. After an only set, the sets below it are asked only for spots already named.
-5. What they have on and nobody chose stays, unless it clashes with what was chosen, covers a spot that's to be bare, isn't theirs to wear, is left out of an only set, or is done with. A garment is done with when the set that had them put it on has stopped applying and no set that applies would accept it.
-6. What came off earlier to make way for something goes back on where there's room. It's fetched from no further than the entry for its spot allows, so underwear off for the night is still no trip.
-7. A garment that's done with stays on, or goes back on, where a set that applies still wants something for a spot it covers and nothing else has it. An as-needed entry isn't wanting. So boots worn for the trees stay on until the shoes are in reach.
+5. What they have on and nobody chose stays, unless it clashes with what was chosen, covers a spot that's to be bare, isn't theirs to wear, is left out of an only set, or was put on for a set and isn't [wanted](#what-a-garment-is-to-them).
+6. What came off earlier goes back on, on the same terms. It's fetched from no further than the entry for its spot allows, so underwear off for the night is still no trip.
 
-A garment that comes off because another takes its spot comes off in the same step, done with or not.
+What's wanted only because its spot would be bare comes last in both. So boots worn for the trees stay on until the shoes are in reach, and shoes that were theirs go back on ahead of them.
+
+A garment that comes off because another takes its spot comes off in the same step.
 
 What clashes, and what comes off for what, is `assets::clashingPlace` and `assets::putOn`, the rules the figure is dressed by.
 
@@ -51,23 +55,47 @@ Cost is in metres: the distance, plus `ownWorth` if the garment is shared, plus 
 
 What they have on always wins, so nobody swaps between equals. Quality and warmth will need a margin there.
 
-A garment someone else owns or has on is never picked, nor a shared one another colonist's version asks for by name. Asking by name for a garment someone else owns gets nothing: it stays theirs. A distance that isn't a number counts as out of reach.
+A garment someone else owns or has on is never picked, nor a shared one another colonist's version asks for by name. A distance that isn't a number counts as out of reach.
 
 ### Worn as needed
 
 With no air temperature, an as-needed entry takes what's already on and sends nobody for anything. The reason is `NotNeeded` when there was something they could have worn. When temperature arrives, step 3 is where it decides.
 
-### What a colonist's clothes have been through
+### What a garment is to them
 
-`Dressing` is kept with each colonist, since what they have on can't show it:
+What someone has on doesn't say whether it's theirs or only on for a set. `Dressing`, kept with each colonist, does. "Theirs" here is what they wear of their own accord, which isn't who owns it. For one colonist a garment is in one of five states:
 
-- the garment each entry had last, which they'd sooner have again and which is let go when another takes its entry
-- which set had them put a garment on, so it can come off when that set stops. Once the set isn't one of theirs, because it was deleted or they follow another outfit, that's forgotten and the garment is simply theirs
-- what came off to make way, so it can go back on
+| State | Kept as | What it does |
+|---|---|---|
+| Nothing to them | no record, off | goes on when an entry picks it |
+| Theirs, on | no record, worn | stays until something takes its spot or a set bares it |
+| Theirs, off | a record with no set | goes back on once there's room and it's in reach |
+| A set's, on | a record with the set, worn | stays while it's **wanted**, otherwise comes off |
+| A set's, off | a record with the set | goes back on once there's room, it's in reach, and it's wanted |
 
-Call `settle` with each new answer and `taken` with each step as it's done. Steps are single garments, so a colonist called away halfway goes as they are, and the next answer carries on from there.
+A set's garment is wanted while that set applies, while any set that applies would accept it, or while one asks, other than as needed, for something at a spot it covers and nothing else has the spot.
 
-A garment is let go (`Step::letsGo`) when another is put on for the entry it filled last. It isn't when some entry of theirs asks for it by name, or when it would still have done and only had no room, since then it's off just while another set applies.
+| What happens | From | To |
+|---|---|---|
+| They land in it | nothing | theirs, on |
+| An entry picks it | nothing, or a set's, off | a set's, on, for the entry's set |
+| | theirs, off | theirs, on |
+| It goes back on | off | on, still theirs or still that set's |
+| It comes off | theirs, on | theirs, off |
+| | a set's, on | a set's, off, or nothing when it isn't wanted |
+| It's no longer wanted | a set's, off | nothing |
+| Its set is found to be one that always applies | a set's | theirs |
+| Its set is deleted, or they follow another outfit | a set's, on | theirs, on |
+| | a set's, off | the same; the set just never applies |
+| It's let go, given to someone else, kept for someone who asks for it by name, or gone | any | nothing |
+
+So a set can only borrow what's theirs, and losing a set takes nothing off and sends nobody for anything.
+
+`Dressing` also keeps the garment each entry had last, its usual one, which they'd sooner have again.
+
+Call `settle` with each new answer, before its steps, and `taken` with each step as it's done. Steps are single garments, so a colonist called away halfway goes as they are, and the next answer carries on from there. Call `forget` for a garment that's gone or no longer theirs.
+
+A garment is let go (`Step::letsGo`) when another is put on for the entry it was the usual one of. It isn't when an entry of theirs asks for it by name, when it's still the usual one of another entry that would accept it, or when it would still have done and only had no room, since then it's off just while another set applies.
 
 ## Asking again
 

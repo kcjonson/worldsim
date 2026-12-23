@@ -19,7 +19,7 @@ namespace outfits {
 
 	/// One place on one layer; the back and the belt have no layer (assets::hasLayers).
 	struct Spot {
-		assets::GarmentPlace			   place = assets::GarmentPlace::Body;
+		assets::GarmentPlace				place = assets::GarmentPlace::Body;
 		std::optional<assets::GarmentLayer> layer;
 
 		auto operator<=>(const Spot&) const = default;
@@ -44,8 +44,8 @@ namespace outfits {
 	/// One thing that would do, from loose to exact. Every part left empty is not asked, so one with none is anything
 	/// that covers the spot.
 	struct Choice {
-		std::string kind;	 ///< GarmentDef::kind: coat
-		std::string garment; ///< a garment's defName: LongCoat
+		std::string kind;	  ///< GarmentDef::kind: coat
+		std::string garment;  ///< a garment's defName: LongCoat
 		std::string material; ///< the defName of the item it was cut from
 		std::string color;	  ///< the name of its colour
 
@@ -76,8 +76,8 @@ namespace outfits {
 	};
 
 	struct Entry {
-		Spot spot;
-		Wear wear;
+		Spot	 spot;
+		Wear	 wear;
 		WornWhen worn = WornWhen::Always;
 
 		bool operator==(const Entry&) const = default;
@@ -138,9 +138,9 @@ namespace outfits {
 
 	/// How far anyone goes for clothes, and what is worth going further for, in metres (<choosing>).
 	struct Choosing {
-		float farthest = 0.0F; ///< nobody goes further than this for a garment
-		float toHand = 0.0F;   ///< a garment within this is no trip
-		float ownWorth = 0.0F; ///< how much further they go for one of their own than for a shared one
+		float farthest = 0.0F;	  ///< nobody goes further than this for a garment
+		float toHand = 0.0F;	  ///< a garment within this is no trip
+		float ownWorth = 0.0F;	  ///< how much further they go for one of their own than for a shared one
 		float changeWorth = 0.0F; ///< how much further they go for the one they had on last than for another
 	};
 

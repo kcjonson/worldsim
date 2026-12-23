@@ -8,9 +8,8 @@ Given an outfit, one colonist's own changes, what they're doing, what they have 
 
 - `libs/sim/outfits` holds the data, the colony's outfits and who follows them, the reader, and the resolver. All of it is plain data and pure functions, with no ECS.
 - `assets/config/outfits/outfits.xml` holds the Everyday outfit and the four distances that weigh a garment.
-- What a colonist's clothes have been through (what a set had them put on, what made way for it, what each entry had last) is kept apart from what they wear, since "comes off when its set stops" and "goes back on" can't be read from the clothes alone.
-- Every worked example in the clothing spec is a test. Another runs a thousand random colonies through switched and deleted outfits, garments that vanish, and changes broken off halfway, and checks that doing what an answer says leaves nothing more to do.
-- The reviews found that a garment stayed tied to the set that put it on: people walked home barefoot when their shoes were far off, and clothes came off when an outfit was switched. A garment is now done with only when its set is over and nothing that applies would accept it, and even then it stays where the spot would be bare.
+- What a garment is to someone (theirs or a set's, on or off) is kept apart from what they wear, since "comes off when its set stops" and "goes back on" can't be read from the clothes alone. It started as two lists, one for each, and nothing said what they meant together; five bugs came of that before the states were written down as a table. There's one list now, and the random test holds it to the table.
+- Every worked example in the clothing spec is a test. Another runs 1,500 random colonies through switched and deleted outfits, garments that change hands or vanish, and changes broken off halfway, and checks that every garment goes by the table and that doing what an answer says leaves nothing more to do.
 
 ## Related Documentation
 

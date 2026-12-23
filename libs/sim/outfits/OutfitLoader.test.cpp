@@ -74,10 +74,13 @@ namespace outfits {
 			EXPECT_EQ(loaded.outfits[1].name, "Miners");
 			const std::vector<OutfitSet>& sets = loaded.outfits[0].sets;
 			EXPECT_EQ(std::get<WhenDoing>(sets[0].condition).row, "fell_trees");
-			const WearAnyOf coats{.choices = {
-									  {.kind = "coat", .garment = {}, .material = "WoolCloth", .color = "Olive"},
-									  {.kind = {}, .garment = "LongCoat", .material = {}, .color = {}},
-								  }};
+			const WearAnyOf coats{
+				.choices =
+					{
+						{.kind = "coat", .garment = {}, .material = "WoolCloth", .color = "Olive"},
+						{.kind = {}, .garment = "LongCoat", .material = {}, .color = {}},
+					}
+			};
 			EXPECT_EQ(std::get<WearAnyOf>(sets[0].entries.at(0).wear), coats);
 			EXPECT_EQ(sets[0].entries.at(0).worn, WornWhen::AsNeeded);
 			EXPECT_TRUE(sets[1].only);
@@ -98,15 +101,21 @@ namespace outfits {
 			EXPECT_EQ(errorOf(wear + "<nothing/><any/></wear></set>"), coat + "must hold either <nothing/> or one <any> or more");
 			EXPECT_EQ(errorOf(wear + R"(<any garment="LongCote"/></wear></set>)"), coat + "<any> garment \"LongCote\" names no garment");
 			EXPECT_EQ(errorOf(wear + R"(<any material="Wol"/></wear></set>)"), coat + "<any> material \"Wol\" names no item");
-			EXPECT_EQ(errorOf(wear + R"(<any kind="Coat"/></wear></set>)"), coat + "<any> kind is lower-case words, one space between two, got \"Coat\"");
+			EXPECT_EQ(
+				errorOf(wear + R"(<any kind="Coat"/></wear></set>)"),
+				coat + "<any> kind is lower-case words, one space between two, got \"Coat\""
+			);
 			for (const std::string kind : {"work_gloves", "coat2", "coat,jacket", "work  gloves", " coat"}) {
 				EXPECT_EQ(
-					errorOf(wear + "<any kind=\"" + kind + "\"/></wear></set>"), coat + "<any> kind is lower-case words, one space between two, got \"" + kind + "\""
+					errorOf(wear + "<any kind=\"" + kind + "\"/></wear></set>"),
+					coat + "<any> kind is lower-case words, one space between two, got \"" + kind + "\""
 				);
 			}
 			EXPECT_EQ(errorOf(wear + "<any><kind/></any></wear></set>"), coat + "<any>: unknown element <kind>");
 			EXPECT_EQ(errorOf(wear + "<nothing><any/></nothing></wear></set>"), coat + "<nothing>: unknown element <any>");
-			EXPECT_EQ(errorOf(wear + R"(<any kind="coat" garment="LongCoat"/></wear></set>)"), coat + "<any> takes a kind or a garment, not both");
+			EXPECT_EQ(
+				errorOf(wear + R"(<any kind="coat" garment="LongCoat"/></wear></set>)"), coat + "<any> takes a kind or a garment, not both"
+			);
 			EXPECT_EQ(
 				errorOf(R"(<set when="always"><wear place="back" layer="Over"><any/></wear></set>)"),
 				set + "<wear place=\"back\" layer=\"Over\"> layer: the back has none"
@@ -116,7 +125,9 @@ namespace outfits {
 				set + "<wear place=\"body\"> layer must be one of Underwear, Clothes, Over, Armour"
 			);
 			EXPECT_EQ(
-				errorOf(R"(<set when="always"><wear place="feet" layer="Clothes"><any/></wear><wear place="feet" layer="Clothes"><any/></wear></set>)"),
+				errorOf(
+					R"(<set when="always"><wear place="feet" layer="Clothes"><any/></wear><wear place="feet" layer="Clothes"><any/></wear></set>)"
+				),
 				set + "<wear place=\"feet\" layer=\"Clothes\"> is given twice"
 			);
 			EXPECT_EQ(errorOf(R"(<set when="always" only="yes"/>)"), set + "only must be true or false, got \"yes\"");
@@ -131,7 +142,10 @@ namespace outfits {
 			write("b.xml", choosing);
 			EXPECT_EQ(load().errors, std::vector<std::string>{"b.xml: <choosing> is given twice"});
 			std::filesystem::remove(folder.path() / "b.xml");
-			write("a.xml", R"(<choosing farthest="100" toHand="10" ownWorth="50" changeWorth="25"><near/></choosing><outfit name="Everyday"><set when="always"/></outfit>)");
+			write(
+				"a.xml",
+				R"(<choosing farthest="100" toHand="10" ownWorth="50" changeWorth="25"><near/></choosing><outfit name="Everyday"><set when="always"/></outfit>)"
+			);
 			EXPECT_EQ(load().errors, std::vector<std::string>{"a.xml: <choosing>: unknown element <near>"});
 		}
 

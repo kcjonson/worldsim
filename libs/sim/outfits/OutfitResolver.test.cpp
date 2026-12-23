@@ -6,8 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <map>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
@@ -86,9 +86,15 @@ namespace outfits {
 			return defs.at(name);
 		}
 
-		WearAnyOf anything() { return {.choices = {Choice{}}}; }
-		Choice	  kind(std::string name) { return {.kind = std::move(name), .garment = {}, .material = {}, .color = {}}; }
-		Choice	  garment(std::string name) { return {.kind = {}, .garment = std::move(name), .material = {}, .color = {}}; }
+		WearAnyOf anything() {
+			return {.choices = {Choice{}}};
+		}
+		Choice kind(std::string name) {
+			return {.kind = std::move(name), .garment = {}, .material = {}, .color = {}};
+		}
+		Choice garment(std::string name) {
+			return {.kind = {}, .garment = std::move(name), .material = {}, .color = {}};
+		}
 		template <typename... Choices>
 		WearAnyOf any(Choices... choices) {
 			return {.choices = {choices...}};
@@ -116,6 +122,10 @@ namespace outfits {
 			};
 		}
 
+		bool contains(const std::vector<ecs::EntityID>& ids, ecs::EntityID id) {
+			return std::ranges::find(ids, id) != ids.end();
+		}
+
 		/// One colonist, Ana, and the clothes about her.
 		class OutfitResolverTest : public ::testing::Test {
 		  protected:
@@ -127,7 +137,9 @@ namespace outfits {
 
 			/// Gives a colonist an entry of their own in place of the outfit's.
 			bool own(ecs::EntityID colonist, SetId changed, Entry entry) {
-				return outfits->setOwn(colonist, {.set = changed, .says = std::move(entry)});
+				const auto*			exact = std::get_if<WearThisOne>(&entry.wear);
+				const ecs::EntityID owner = exact != nullptr ? garmentOf(exact->garment).owner : kNobody;
+				return outfits->setOwn(colonist, {.set = changed, .says = std::move(entry)}, owner);
 			}
 
 			struct Lying {
@@ -182,6 +194,7 @@ namespace outfits {
 				if (step.putOn != kNobody) {
 					garmentOf(step.putOn).wornBy = kAna;
 					garmentOf(step.putOn).owner = kAna;
+					outfits->garmentOwned(step.putOn, kAna);
 					garmentOf(step.putOn).distance = 0.0F;
 				}
 				taken(dressing, step);
@@ -239,7 +252,9 @@ namespace outfits {
 		TEST_F(OutfitResolverTest, OnAColdDayAtTheTreesWorkGlovesACoatAndAShirtEachComeFromTheirOwnSet) {
 			colony({
 				setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}),
-				setOf(WhenDoing{kCold}, {{.spot = kHandsOver, .wear = any(kind("gloves"))}, {.spot = kBodyOver, .wear = any(kind("coat"))}}),
+				setOf(
+					WhenDoing{kCold}, {{.spot = kHandsOver, .wear = any(kind("gloves"))}, {.spot = kBodyOver, .wear = any(kind("coat"))}}
+				),
 				setOf(WhenAlways{}, {{.spot = kBody, .wear = any(kind("shirt"))}, {.spot = kLegs, .wear = any(kind("trousers"))}}),
 			});
 			lying("Mittens", {.at = 1.0F, .owner = kAna});
@@ -376,7 +391,9 @@ namespace outfits {
 		// ─── When a set stops applying ───────────────────────────────────────────────────────────────────────
 
 		TEST_F(OutfitResolverTest, ACapSwappedForALoggingHatIsOnAgainAfterTheLogging) {
-			colony({setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}), setOf(WhenAlways{}, everydayEntries())});
+			colony(
+				{setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}), setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID cap = wearing("Cap");
 			const ecs::EntityID hat = lying("LoggingHat");
 			circumstances.activityRows = {kFelling};
@@ -404,7 +421,10 @@ namespace outfits {
 		}
 
 		TEST_F(OutfitResolverTest, WhatASetPutOnStaysWhenASetThatStillAppliesAcceptsIt) {
-			colony({setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}), setOf(WhenAlways{}, everydayEntries())});
+			colony(
+				{setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}),
+				 setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID gloves = lying("WorkGloves");
 			circumstances.activityRows = {kFelling};
 			dress();
@@ -456,7 +476,9 @@ namespace outfits {
 				setOf(WhenDoing{kCold}, {{.spot = kHead, .wear = any(garment("LoggingHat"), garment("Cap")), .worn = WornWhen::Always}}),
 				setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}),
 			});
-			outfits->setEntry(set(0), {.spot = kHead, .wear = WearAnyOf{.choices = {{.kind = {}, .garment = "Cap", .material = "Wool", .color = {}}}}});
+			outfits->setEntry(
+				set(0), {.spot = kHead, .wear = WearAnyOf{.choices = {{.kind = {}, .garment = "Cap", .material = "Wool", .color = {}}}}}
+			);
 			const ecs::EntityID first = wearing("Cap");
 			const ecs::EntityID hat = lying("LoggingHat");
 			const ecs::EntityID warm = lying("Cap", {.material = "Wool"});
@@ -476,8 +498,15 @@ namespace outfits {
 		TEST_F(OutfitResolverTest, BootsPutOnForTheWorkStayOnAfterItWhileTheShoesAreOutOfReach) {
 			colony({
 				setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true),
-				setOf(WhenDoing{kFelling}, {{.spot = kFeet, .wear = any(kind("boots"))}, {.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}),
-				setOf(WhenAlways{}, {{.spot = kFeet, .wear = any(kind("shoes"))}, {.spot = kHandsOver, .wear = any(garment("Mittens")), .worn = WornWhen::AsNeeded}}),
+				setOf(
+					WhenDoing{kFelling},
+					{{.spot = kFeet, .wear = any(kind("boots"))}, {.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}
+				),
+				setOf(
+					WhenAlways{},
+					{{.spot = kFeet, .wear = any(kind("shoes"))},
+					 {.spot = kHandsOver, .wear = any(garment("Mittens")), .worn = WornWhen::AsNeeded}}
+				),
 			});
 			const ecs::EntityID shoes = wearing("Shoes");
 			const ecs::EntityID boots = lying("Boots");
@@ -500,6 +529,7 @@ namespace outfits {
 			dress();
 			EXPECT_TRUE(isOn(boots)) << "nor in the morning";
 
+			EXPECT_EQ(dressing.records.size(), 2U) << "the shoes are hers and off, the boots still the work's";
 			garmentOf(shoes).distance = 5.0F;
 			ASSERT_EQ(ask().steps.size(), 1U);
 			EXPECT_EQ(ask().steps[0].putOn, shoes);
@@ -523,7 +553,8 @@ namespace outfits {
 		}
 
 		TEST_F(OutfitResolverTest, ANightshirtComesOffAsTheShirtGoesOn) {
-			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())});
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID shirt = wearing("Shirt");
 			const ecs::EntityID trousers = wearing("Trousers");
 			const ecs::EntityID nightshirt = lying("Nightshirt");
@@ -558,17 +589,18 @@ namespace outfits {
 			EXPECT_TRUE(isOn(coat));
 		}
 
-		TEST_F(OutfitResolverTest, WhatASetPutOnIsSimplyTheirsOnceTheSetIsGone) {
+		TEST_F(OutfitResolverTest, WhatIsOnForASetIsSimplyTheirsOnceTheSetIsGone) {
 			enum class Gone { AnotherOutfitFollowed, OutfitDeleted, SetDeleted };
 			const auto check = [&](Gone how) {
-				const Entry shirts{.spot = kBody, .wear = any(kind("shirt"))};
 				garments.clear();
 				dressing = {};
-				colony({setOf(WhenAlways{}, {shirts}), setOf(WhenAlways{}, {shirts})});
+				colony({setOf(WhenDoing{kFelling}, {{.spot = kBody, .wear = any(kind("shirt"))}}), setOf(WhenAlways{}, {})});
 				const OutfitId first = outfits->outfits().front().id;
 				const OutfitId second = outfits->add("Plain", first).value();
+				ASSERT_TRUE(outfits->clearEntry(outfits->find(second)->sets.front().id, kBody));
 				const ecs::EntityID cotton = lying("Shirt");
 				const ecs::EntityID wool = lying("Shirt", {.at = 6.0F, .material = "WoolCloth"});
+				circumstances.activityRows = {kFelling};
 				dress();
 				ASSERT_TRUE(isOn(cotton));
 
@@ -580,21 +612,19 @@ namespace outfits {
 						ASSERT_TRUE(outfits->remove(first));
 					}
 				}
-				const auto sets = outfits->setsFor(kAna);
-				dress();
-				for (const OutfitSet& now : sets) {
-					ASSERT_TRUE(outfits->clearEntry(now.id, kBody));
-				}
-				EXPECT_TRUE(ask().steps.empty()) << "left as it is";
+				EXPECT_TRUE(ask().steps.empty()) << "nothing names the body now, so it is left as it is";
 
+				const SetId always = outfits->setsFor(kAna).back().id;
+				ASSERT_TRUE(outfits->setEntry(always, {.spot = kBody, .wear = any(kind("shirt"))}));
+				dress();
 				ASSERT_TRUE(outfits->setEntry(
-					sets.front().id, {.spot = kBody, .wear = any(Choice{.kind = {}, .garment = {}, .material = "WoolCloth", .color = {}})}
+					always, {.spot = kBody, .wear = any(Choice{.kind = {}, .garment = {}, .material = "WoolCloth", .color = {}})}
 				));
 				const Answer answer = ask();
-				ASSERT_FALSE(answer.steps.empty());
-				EXPECT_EQ(answer.steps.back().putOn, wool);
-				EXPECT_EQ(answer.steps.back().takesOff, std::vector{cotton});
-				EXPECT_EQ(answer.steps.back().letsGo, std::vector{cotton});
+				ASSERT_EQ(answer.steps.size(), 1U);
+				EXPECT_EQ(answer.steps[0].putOn, wool);
+				EXPECT_EQ(answer.steps[0].takesOff, std::vector{cotton});
+				EXPECT_EQ(answer.steps[0].letsGo, std::vector{cotton});
 			};
 			for (const Gone how : {Gone::AnotherOutfitFollowed, Gone::OutfitDeleted, Gone::SetDeleted}) {
 				SCOPED_TRACE(static_cast<int>(how));
@@ -602,8 +632,97 @@ namespace outfits {
 			}
 		}
 
+		TEST_F(OutfitResolverTest, WhatWasTheirsIsStillTheirsAfterAnotherSetPicksIt) {
+			colony({
+				setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = anything()}}),
+				setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true),
+				setOf(WhenAlways{}, everydayEntries()),
+			});
+			const ecs::EntityID cap = wearing("Cap");
+			circumstances.sleeping = true;
+			dress();
+			EXPECT_FALSE(isOn(cap));
+			circumstances = {.activityRows = {kFelling}, .sleeping = false};
+			dress();
+			EXPECT_TRUE(isOn(cap));
+			circumstances = {};
+			dress();
+			EXPECT_TRUE(isOn(cap));
+		}
+
+		TEST_F(OutfitResolverTest, ACapASetAbovePicksOverAnothersHatIsStillTheirs) {
+			colony({
+				setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(kind("cap"))}}),
+				setOf(WhenDoing{"gathering"}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}),
+			});
+			const ecs::EntityID cap = wearing("Cap");
+			const ecs::EntityID hat = lying("LoggingHat");
+			circumstances.activityRows = {"gathering"};
+			dress();
+			EXPECT_TRUE(isOn(hat));
+			circumstances.activityRows = {kFelling, "gathering"};
+			dress();
+			EXPECT_TRUE(isOn(cap));
+			circumstances = {};
+			dress();
+			EXPECT_TRUE(isOn(cap));
+		}
+
+		TEST_F(OutfitResolverTest, WhatEverydayPutOnIsTheirsAndOnAgainInTheMorningWhateverOutfitTheyFollowByThen) {
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = WearNothing{}}}), setOf(WhenAlways{}, everydayEntries())});
+			const OutfitId other = outfits->add("Plain", outfits->outfits().front().id).value();
+			ASSERT_TRUE(outfits->removeSet(outfits->find(other)->sets.back().id));
+			const ecs::EntityID shirt = lying("Shirt");
+			dress();
+			circumstances.sleeping = true;
+			dress();
+			EXPECT_FALSE(isOn(shirt));
+			ASSERT_TRUE(outfits->follow(kAna, other));
+			circumstances = {};
+			dress();
+			EXPECT_TRUE(isOn(shirt));
+		}
+
+		TEST_F(OutfitResolverTest, LosingASetSendsNobodyForWhatItOncePutOn) {
+			enum class Gone { SetDeletedAfter, SetDeletedDuring, AnotherOutfitFollowed };
+			for (const Gone how : {Gone::SetDeletedAfter, Gone::SetDeletedDuring, Gone::AnotherOutfitFollowed}) {
+				SCOPED_TRACE(static_cast<int>(how));
+				garments.clear();
+				dressing = {};
+				colony({
+					setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}),
+					setOf(WhenDoing{"gathering"}, {{.spot = kHead, .wear = any(kind("cap"))}}),
+				});
+				const SetId			gathering = set(1);
+				const OutfitId		other = outfits->add("Plain", outfits->outfits().front().id).value();
+				const ecs::EntityID cap = lying("Cap");
+				const ecs::EntityID hat = lying("LoggingHat");
+				circumstances.activityRows = {"gathering"};
+				dress();
+				EXPECT_TRUE(isOn(cap));
+				circumstances.activityRows = {kFelling, "gathering"};
+				dress();
+				EXPECT_TRUE(isOn(hat));
+				if (how == Gone::SetDeletedDuring) {
+					outfits->removeSet(gathering);
+				}
+				circumstances.activityRows = {"crafting"};
+				dress();
+				EXPECT_FALSE(isOn(hat));
+				EXPECT_FALSE(isOn(cap));
+				EXPECT_TRUE(dressing.records.empty()) << "nothing wants either, so they are nothing to her";
+				if (how == Gone::SetDeletedAfter) {
+					outfits->removeSet(gathering);
+				} else if (how == Gone::AnotherOutfitFollowed) {
+					outfits->follow(kAna, other);
+				}
+				EXPECT_TRUE(ask().steps.empty());
+			}
+		}
+
 		TEST_F(OutfitResolverTest, UnderwearOffForTheNightIsNoTripInTheMorning) {
-			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())});
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID under = wearing("Underclothes");
 			const ecs::EntityID cap = wearing("Cap");
 			circumstances.sleeping = true;
@@ -687,7 +806,8 @@ namespace outfits {
 		}
 
 		TEST_F(OutfitResolverTest, AnAsNeededCoatTakenOffForTheNightIsOnAgainInTheMorning) {
-			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())});
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID coat = wearing("LongCoat");
 			circumstances.sleeping = true;
 			dress();
@@ -698,7 +818,9 @@ namespace outfits {
 		}
 
 		TEST_F(OutfitResolverTest, SomeoneCalledAwayHalfwayGoesOnFromThere) {
-			colony({setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}), setOf(WhenAlways{}, everydayEntries())});
+			colony(
+				{setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}), setOf(WhenAlways{}, everydayEntries())}
+			);
 			const ecs::EntityID cap = wearing("Cap");
 			const ecs::EntityID shirt = lying("Shirt");
 			const ecs::EntityID hat = lying("LoggingHat");
@@ -764,7 +886,8 @@ namespace outfits {
 			EXPECT_EQ(picked(any(kind("coat"))), parka) << "a modded coat is a coat";
 			EXPECT_EQ(picked(any(garment("LongCoat"))), cotton);
 			EXPECT_EQ(picked(any(Choice{.kind = {}, .garment = "LongCoat", .material = "WoolCloth", .color = {}})), wool);
-			EXPECT_EQ(picked(any(Choice{.kind = "coat", .garment = {}, .material = "WoolCloth", .color = {}})), wool) << "any coat, in wool";
+			EXPECT_EQ(picked(any(Choice{.kind = "coat", .garment = {}, .material = "WoolCloth", .color = {}})), wool)
+				<< "any coat, in wool";
 			EXPECT_EQ(picked(any(Choice{.kind = "coat", .garment = {}, .material = {}, .color = "Olive"})), olive);
 			EXPECT_EQ(picked(WearThisOne{last}), last);
 		}
@@ -807,7 +930,10 @@ namespace outfits {
 			const ecs::EntityID hat = lying("WoolHat", {.at = 101.0F, .owner = kAna});
 			const Answer		answer = ask();
 			EXPECT_TRUE(answer.steps.empty());
-			EXPECT_EQ(answer.at(kHeadOver).reason, (Reason{.why = Why::OutOfReach, .set = set(0), .garment = hat, .distance = 101.0F, .howMany = 1}));
+			EXPECT_EQ(
+				answer.at(kHeadOver).reason,
+				(Reason{.why = Why::OutOfReach, .set = set(0), .garment = hat, .distance = 101.0F, .howMany = 1})
+			);
 			garmentOf(hat).distance = 100.0F;
 			EXPECT_EQ(ask().at(kHeadOver).garment, hat);
 
@@ -850,21 +976,34 @@ namespace outfits {
 			colony({setOf(WhenAlways{}, {{.spot = kBodyOver, .wear = any(kind("coat"))}})});
 			const ecs::EntityID coat = lying("LongCoat");
 			ASSERT_TRUE(own(kDex, set(0), {.spot = kBodyOver, .wear = WearThisOne{coat}}));
-			EXPECT_EQ(ask().at(kBodyOver).reason, (Reason{.why = Why::SomeoneElses, .set = set(0), .garment = coat, .colonist = kDex, .howMany = 1}));
+			EXPECT_EQ(
+				ask().at(kBodyOver).reason,
+				(Reason{.why = Why::SomeoneElses, .set = set(0), .garment = coat, .colonist = kDex, .howMany = 1})
+			);
 		}
 
 		TEST_F(OutfitResolverTest, AskingForSomeoneElsesGarmentByNameTakesItFromNobody) {
 			colony({setOf(WhenAlways{}, {{.spot = kBodyOver, .wear = any(kind("coat"))}})});
-			const ecs::EntityID hers = wearing("LongCoat");
-			ASSERT_TRUE(own(kDex, set(0), {.spot = kBodyOver, .wear = WearThisOne{hers}}));
-			EXPECT_TRUE(ask().steps.empty()) << "Dex's version names it, and it is still hers";
-			EXPECT_EQ(ask().at(kBodyOver).reason.why, Why::Fills);
+			const ecs::EntityID coat = wearing("LongCoat");
+			EXPECT_FALSE(own(kDex, set(0), {.spot = kBodyOver, .wear = WearThisOne{coat}}));
 
-			const ecs::EntityID his = lying("LongCoat", {.at = 1.0F, .owner = kDex});
-			ASSERT_TRUE(own(kAna, set(0), {.spot = kBodyOver, .wear = WearThisOne{his}}));
+			garmentOf(coat).owner = kNobody;
+			ASSERT_TRUE(own(kDex, set(0), {.spot = kBodyOver, .wear = WearThisOne{coat}}));
+			EXPECT_FALSE(ask().steps.empty()) << "nobody's, so it is kept for Dex";
+			garmentOf(coat).owner = kAna;
+			EXPECT_TRUE(ask().steps.empty()) << "hers, whatever Dex's version says";
+		}
+
+		TEST_F(OutfitResolverTest, ANightshirtGivesWayToTheTrousersEvenWithNoShirt) {
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())}
+			);
+			const ecs::EntityID trousers = wearing("Trousers");
+			lying("Nightshirt");
+			circumstances.sleeping = true;
+			dress();
+			circumstances = {};
+			EXPECT_EQ(dress().wearing, std::vector{trousers});
 			EXPECT_TRUE(ask().steps.empty());
-			EXPECT_EQ(ask().at(kBodyOver).garment, hers);
-			EXPECT_EQ(ask().at(kBodyOver).reason, (Reason{.why = Why::SomeoneElses, .set = set(0), .garment = his, .colonist = kDex, .howMany = 1}));
 		}
 
 		TEST_F(OutfitResolverTest, TheOrderGarmentsAreListedInDecidesNothing) {
@@ -890,7 +1029,9 @@ namespace outfits {
 			const ecs::EntityID cotton = wearing("Shirt");
 			const ecs::EntityID wool = lying("Shirt", {.material = "WoolCloth"});
 			dress();
-			ASSERT_TRUE(outfits->setEntry(set(1), {.spot = kBody, .wear = any(Choice{.kind = "shirt", .garment = {}, .material = "WoolCloth", .color = {}})}));
+			ASSERT_TRUE(outfits->setEntry(
+				set(1), {.spot = kBody, .wear = any(Choice{.kind = "shirt", .garment = {}, .material = "WoolCloth", .color = {}})}
+			));
 
 			ASSERT_EQ(ask().steps.size(), 1U);
 			EXPECT_EQ(ask().steps[0].putOn, wool);
@@ -901,6 +1042,26 @@ namespace outfits {
 			ASSERT_TRUE(own(kAna, set(0), {.spot = kBody, .wear = WearThisOne{cotton}}));
 			EXPECT_TRUE(ask().steps[0].letsGo.empty());
 			EXPECT_EQ(ask().steps[0].goesBackLater, std::vector{cotton});
+		}
+
+		TEST_F(OutfitResolverTest, AGarmentAnotherEntryHadLastAndStillAcceptsIsNotLetGo) {
+			colony({
+				setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("shirt"))}}),
+				setOf(WhenAlways{}, {{.spot = kBody, .wear = any(kind("shirt"))}}),
+			});
+			const Entry wool{.spot = kBody, .wear = any(Choice{.kind = "shirt", .garment = {}, .material = "WoolCloth", .color = {}})};
+			const ecs::EntityID cotton = wearing("Shirt");
+			lying("Shirt", {.material = "WoolCloth"});
+			dress();
+			circumstances.sleeping = true;
+			dress();
+			circumstances = {};
+			ASSERT_TRUE(outfits->setEntry(set(1), wool));
+			ASSERT_EQ(ask().steps.size(), 1U);
+			EXPECT_TRUE(ask().steps[0].letsGo.empty()) << "it is still what they sleep in";
+
+			ASSERT_TRUE(outfits->setEntry(set(0), wool));
+			EXPECT_EQ(ask().steps[0].letsGo, std::vector{cotton});
 		}
 
 		TEST_F(OutfitResolverTest, AGarmentOffOnlyWhileAnotherSetAppliesIsNotLetGo) {
@@ -924,7 +1085,8 @@ namespace outfits {
 		// ─── Asking no more than needed ──────────────────────────────────────────────────────────────────────
 
 		TEST_F(OutfitResolverTest, AnAnswerIsGoodUntilWhatItCameFromChangesOrSomethingMissingComesWithinReach) {
-			colony({setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(kind("gloves"))}}), setOf(WhenAlways{}, everydayEntries())});
+			colony({setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(kind("gloves"))}}), setOf(WhenAlways{}, everydayEntries())}
+			);
 			std::vector<ecs::EntityID> on = {wearing("Shirt")};
 			const auto				   now = [&] {
 				return stampOf({.outfits = *outfits, .clothes = clothes, .colonist = kAna, .circumstances = circumstances, .wearing = on});
@@ -963,28 +1125,51 @@ namespace outfits {
 
 			const std::string& anyName() {
 				static const std::vector<std::string> names = {
-					"Underclothes", "Shirt",		"Dress",		"Nightshirt", "Trousers", "Shoes", "Boots",	  "Cap",		 "LoggingHat", "LongCoat",
-					"ModdedParka",	"PaddedJacket", "WorkGloves",	"Mittens",	  "Scarf",	  "WoolHat", "Breastplate", "Helmet",		 "Backpack"};
+					"Underclothes",
+					"Shirt",
+					"Dress",
+					"Nightshirt",
+					"Trousers",
+					"Shoes",
+					"Boots",
+					"Cap",
+					"LoggingHat",
+					"LongCoat",
+					"ModdedParka",
+					"PaddedJacket",
+					"WorkGloves",
+					"Mittens",
+					"Scarf",
+					"WoolHat",
+					"Breastplate",
+					"Helmet",
+					"Backpack"
+				};
 				return names[below(names.size())];
 			}
 
 			Entry anyEntry() {
-				const auto						worn = static_cast<WornWhen>(below(3));
+				const auto				  worn = static_cast<WornWhen>(below(3));
 				const assets::GarmentDef& def = defOf(anyName());
-				const Spot					spot = allSpots()[below(allSpots().size())];
+				const Spot				  spot = allSpots()[below(allSpots().size())];
 				switch (below(4)) {
-					case 0: return {.spot = spot, .wear = WearNothing{}};
-					case 1: return {.spot = spot, .wear = anything(), .worn = worn};
-					default: return {.spot = {.place = def.places.front(), .layer = def.layer}, .wear = any(kind(def.kind)), .worn = worn};
+					case 0:
+						return {.spot = spot, .wear = WearNothing{}};
+					case 1:
+						return {.spot = spot, .wear = anything(), .worn = worn};
+					default:
+						return {.spot = {.place = def.places.front(), .layer = def.layer}, .wear = any(kind(def.kind)), .worn = worn};
 				}
 			}
 
 			void start() {
 				garments.clear();
 				dressing = {};
+				states.clear();
 				nextGarment = 1;
 				std::vector<OutfitSet> sets;
-				for (const Condition& condition : std::vector<Condition>{WhenDoing{kFelling}, WhenDoing{kCold}, WhenSleeping{}, WhenAlways{}}) {
+				for (const Condition& condition :
+					 std::vector<Condition>{WhenDoing{kFelling}, WhenDoing{kCold}, WhenSleeping{}, WhenAlways{}}) {
 					std::vector<Entry> entries;
 					for (size_t count = below(6); count > 0; --count) {
 						entries.push_back(anyEntry());
@@ -996,28 +1181,150 @@ namespace outfits {
 					const std::string&	name = anyName();
 					const float			at = static_cast<float>(below(130));
 					const ecs::EntityID id = lying(name, {.at = at, .owner = std::vector{kNobody, kAna, kDex}[below(3)]});
-					const bool			fits = std::ranges::none_of(allSpots(), [&](const Spot& spot) { return covers(defOf(name), spot) && onAt(spot) > 0; });
+					const bool			fits =
+						std::ranges::none_of(allSpots(), [&](const Spot& spot) { return covers(defOf(name), spot) && onAt(spot) > 0; });
 					if (garmentOf(id).owner == kAna && fits) {
 						garmentOf(id).wornBy = kAna;
 						garmentOf(id).distance = 0.0F;
+						states[id] = kNoSet;
 					}
 				}
 			}
 
+			// The table of docs/technical/outfits.md ("What a garment is to them"), kept here apart from Dressing: by garment,
+			// kNoSet for theirs, or the set whose it is. On or off is what they wear.
+
+			[[nodiscard]] const OutfitSet* setNow(SetId id) const {
+				const auto found = std::ranges::find(sets, id, &OutfitSet::id);
+				return found != sets.end() ? &*found : nullptr;
+			}
+			[[nodiscard]] bool applies(const OutfitSet& set) const { return holds(set.condition, circumstances); }
+
+			[[nodiscard]] static bool accepts(const Entry& entry, const Garment& garment) {
+				const auto* exact = std::get_if<WearThisOne>(&entry.wear);
+				const auto* anyOf = std::get_if<WearAnyOf>(&entry.wear);
+				return covers(*garment.def, entry.spot) &&
+					   (exact != nullptr ? exact->garment == garment.id
+										 : anyOf != nullptr && std::ranges::any_of(anyOf->choices, [&](const Choice& choice) {
+											   return choice.kind.empty() || choice.kind == garment.def->kind;
+										   }));
+			}
+
+			/// Whether a set's garment is wanted, once the spots it covers have nothing else.
+			[[nodiscard]] bool isWanted(const Garment& garment) const {
+				const OutfitSet* behind = setNow(states.at(garment.id));
+				return (behind != nullptr && applies(*behind)) || std::ranges::any_of(sets, [&](const OutfitSet& set) {
+						   return applies(set) && std::ranges::any_of(set.entries, [&](const Entry& entry) {
+									  const bool asks =
+										  entry.worn != WornWhen::AsNeeded && !std::holds_alternative<WearNothing>(entry.wear);
+									  return accepts(entry, garment) || (asks && covers(*garment.def, entry.spot));
+								  });
+					   });
+			}
+
+			/// The sets as they are now, and what losing one or having one that always applies makes theirs.
+			void setsChange() {
+				sets = outfits->setsFor(kAna);
+				for (auto& [id, state] : states) {
+					const OutfitSet* behind = setNow(state);
+					if ((behind == nullptr && isOn(id)) || (behind != nullptr && std::holds_alternative<WhenAlways>(behind->condition))) {
+						state = kNoSet;
+					}
+				}
+			}
+
+			/// His, or nobody's and named by his version of the outfit.
+			[[nodiscard]] bool isForDex(const Garment& garment) const {
+				return garment.owner == kDex || (garment.owner == kNobody && outfits->keptFor(garment.id) == kDex);
+			}
+
+			/// Takes a step, checking and following the table.
+			void takeByTable(const Step& step) {
+				if (step.putOn != kNobody) {
+					const auto known = states.find(step.putOn);
+					if (step.set == kNoSet) {
+						ASSERT_NE(known, states.end()) << "nothing to them, and no entry asks for it";
+						ASSERT_TRUE(known->second == kNoSet || isWanted(garmentOf(step.putOn))) << "a set's, and nothing wants it";
+					} else if (known == states.end() || known->second != kNoSet) {
+						states[step.putOn] = step.set;
+					}
+				}
+				for (const ecs::EntityID off : step.takesOff) {
+					if (isForDex(garmentOf(off))) {
+						states.erase(off);
+					}
+				}
+				for (const ecs::EntityID gone : step.letsGo) {
+					states.erase(gone);
+				}
+				take(step);
+			}
+
+			/// Whether Dressing says of the garment what the table does. One a set put on is nothing to them once it is off and
+			/// nothing wants it.
+			void checkRecord(const Garment& garment) {
+				const auto known = states.find(garment.id);
+				const auto record = std::ranges::find(dressing.records, garment.id, &Dressing::Record::garment);
+				const bool on = garment.wornBy == kAna;
+				const bool recorded = record != dressing.records.end();
+				if (known != states.end() && known->second != kNoSet && !on && !recorded) {
+					const OutfitSet* behind = setNow(known->second);
+					ASSERT_FALSE(behind != nullptr && applies(*behind)) << garment.defName << " is still its set's";
+					states.erase(known);
+					return;
+				}
+				ASSERT_EQ(recorded, known != states.end() && !(on && known->second == kNoSet)) << garment.defName << (on ? " on" : " off")
+																							   << (known == states.end()	 ? ""
+																								   : known->second == kNoSet ? ", theirs"
+																															 : ", a set's");
+				ASSERT_TRUE(!recorded || record->set == known->second) << garment.defName;
+			}
+
+			/// Why something of theirs that is off is rightly off, once they are dressed.
+			[[nodiscard]] bool mayBeOff(const Garment& garment, const Answer& answer) const {
+				float farthest = choosing.farthest;
+				for (const Spot& spot : allSpots()) {
+					if (!covers(*garment.def, spot)) {
+						continue;
+					}
+					const SpotAnswer& there = answer.at(spot);
+					if (there.garment != kNobody || there.reason.why == Why::AskedBare || there.reason.why == Why::Asleep ||
+						there.reason.why == Why::LeftOut) {
+						return true;
+					}
+					const auto top = std::ranges::find(answer.entries, spot, &EntryAnswer::spot);
+					if (top != answer.entries.end() && setNow(top->set)->entryFor(spot)->worn == WornWhen::IfToHand) {
+						farthest = choosing.toHand;
+					}
+				}
+				return garment.distance > farthest || isForDex(garment);
+			}
+
+			std::map<ecs::EntityID, SetId> states;
+			std::vector<OutfitSet>		   sets;
+
 			/// The player, or the colony's day, changes one thing.
 			void somethingHappens() {
 				const std::vector<Outfit>& list = outfits->outfits();
-				const Outfit&				 outfit = list[below(list.size())];
-				Garment&					 one = garments[below(garments.size())];
-				switch (below(9)) {
-					case 0: outfits->follow(kAna, outfit.id); break;
-					case 1: outfits->remove(outfit.id); break;
-					case 2: outfits->add("Outfit " + std::to_string(clothes), outfit.id); break;
+				const Outfit&			   outfit = list[below(list.size())];
+				Garment&				   one = garments[below(garments.size())];
+				switch (below(10)) {
+					case 0:
+						outfits->follow(kAna, outfit.id);
+						break;
+					case 1:
+						outfits->remove(outfit.id);
+						break;
+					case 2:
+						outfits->add("Outfit " + std::to_string(clothes), outfit.id);
+						break;
 					case 3:
 					case 4:
 						if (!outfit.sets.empty()) {
 							const Spot spot{.place = one.def->places.front(), .layer = one.def->layer};
-							own(below(2) == 0 ? kAna : kDex, outfit.sets[below(outfit.sets.size())].id, {.spot = spot, .wear = WearThisOne{one.id}});
+							own(below(2) == 0 ? kAna : kDex,
+								outfit.sets[below(outfit.sets.size())].id,
+								{.spot = spot, .wear = WearThisOne{one.id}});
 						}
 						break;
 					case 5:
@@ -1035,7 +1342,18 @@ namespace outfits {
 							const ecs::EntityID gone = one.id;
 							outfits->garmentGone(gone);
 							forget(dressing, gone);
+							states.erase(gone);
 							std::erase_if(garments, [&](const Garment& garment) { return garment.id == gone; });
+						}
+						break;
+					case 8:
+						one.owner = std::vector{kNobody, kAna, kDex}[below(3)];
+						if (one.owner != kNobody) {
+							outfits->garmentOwned(one.id, one.owner);
+						}
+						if (one.owner == kDex) {
+							forget(dressing, one.id);
+							states.erase(one.id);
 						}
 						break;
 					default:
@@ -1054,7 +1372,9 @@ namespace outfits {
 			}
 
 			[[nodiscard]] std::ptrdiff_t onAt(const Spot& spot) const {
-				return std::ranges::count_if(garments, [&](const Garment& garment) { return garment.wornBy == kAna && covers(*garment.def, spot); });
+				return std::ranges::count_if(garments, [&](const Garment& garment) {
+					return garment.wornBy == kAna && covers(*garment.def, spot);
+				});
 			}
 
 			/// Whether an entry that applies, and isn't only as needed, went without for `spot`, with nothing to say it is
@@ -1078,40 +1398,59 @@ namespace outfits {
 		};
 
 		// Whatever the outfit and the clothes, and wherever the last change of clothes was broken off: nobody wears two that
-		// clash or another's, nothing comes off for nothing where that leaves bare what a set wants dressed, and doing what
-		// the answer says leaves nothing more to do.
-		TEST_F(RandomColonyTest, DoingWhatTheAnswerSaysLeavesNothingToDo) {
-			for (int round = 0; round < 1000; ++round) {
+		// clash or another's, nothing comes off for nothing where that leaves bare what a set wants dressed, every garment
+		// goes by the table, and doing what the answer says leaves nothing more to do.
+		TEST_F(RandomColonyTest, EveryGarmentGoesByTheTableAndDoingWhatTheAnswerSaysLeavesNothingToDo) {
+			for (int round = 0; round < 1500; ++round) {
 				start();
-				for (int change = 0; change < 10; ++change) {
+				for (int change = 0; change < 12; ++change) {
 					SCOPED_TRACE("round " + std::to_string(round) + " change " + std::to_string(change));
 					somethingHappens();
+					setsChange();
 					const Answer answer = ask();
-					if (below(3) == 0) {
-						settle(dressing, answer);
-						for (const Step& step : answer.steps | std::views::take(below(answer.steps.size() + 1))) {
-							take(step);
-						}
-						continue;
-					}
-					const std::vector<OutfitSet> sets = outfits->setsFor(kAna);
 					for (const Step& step : answer.steps) {
 						for (const ecs::EntityID off : step.takesOff) {
 							const Garment& garment = garmentOf(off);
 							for (const Spot& spot : allSpots()) {
-								ASSERT_FALSE(step.putOn == kNobody && garment.owner == kAna && covers(*garment.def, spot) && !isToBeBare(answer, garment) && goesWithout(answer, sets, spot))
-									<< garment.defName;
+								ASSERT_FALSE(
+									step.putOn == kNobody && garment.owner == kAna && covers(*garment.def, spot) &&
+									!isToBeBare(answer, garment) && goesWithout(answer, sets, spot)
+								) << garment.defName;
 							}
 						}
 					}
-					ASSERT_EQ(dress(), answer);
+					settle(dressing, answer);
+					const bool brokenOff = below(3) == 0;
+					for (const Step& step :
+						 answer.steps | std::views::take(brokenOff ? below(answer.steps.size() + 1) : answer.steps.size())) {
+						takeByTable(step);
+						if (HasFatalFailure()) {
+							return;
+						}
+					}
+					if (brokenOff) {
+						for (const Garment& garment : garments) {
+							ASSERT_NO_FATAL_FAILURE(checkRecord(garment));
+						}
+						continue;
+					}
 					for (const Spot& spot : allSpots()) {
 						ASSERT_LE(onAt(spot), 1);
 						ASSERT_EQ(onAt(spot) == 1, answer.at(spot).garment != kNobody);
 					}
 					for (const Garment& garment : garments) {
-						ASSERT_EQ(garment.wornBy == kAna, std::ranges::find(answer.wearing, garment.id) != answer.wearing.end());
-						ASSERT_FALSE(garment.wornBy == kAna && garment.owner != kAna);
+						ASSERT_NO_FATAL_FAILURE(checkRecord(garment));
+						const bool on = garment.wornBy == kAna;
+						ASSERT_EQ(on, contains(answer.wearing, garment.id));
+						ASSERT_FALSE(on && garment.owner == kDex);
+						const auto known = states.find(garment.id);
+						if (known == states.end()) {
+							ASSERT_FALSE(on);
+						} else if (known->second == kNoSet) {
+							ASSERT_TRUE(on || mayBeOff(garment, answer)) << garment.defName << " was theirs, and nothing keeps it off";
+						} else {
+							ASSERT_TRUE(!on || isWanted(garment)) << garment.defName << " was a set's, and nothing wants it";
+						}
 					}
 					ASSERT_TRUE(ask().steps.empty());
 				}

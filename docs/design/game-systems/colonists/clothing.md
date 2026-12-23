@@ -121,9 +121,9 @@ An entry can say as little or as much as the player wants:
 
 Kinds (coat, shirt, gloves, hat) are named on the garment, so a modded coat is already "a coat" in every outfit that asks for one.
 
-An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns. A shared garment someone's version names is left for them. When the garment no longer exists, that change of theirs is dropped, and the outfit's own entry applies again.
+An entry for one exact garment belongs to one colonist, since only one can wear it. It's set in that colonist's own version of the outfit, and picks from what they own and what nobody owns. A shared garment someone's version names is left for them. When the garment becomes someone else's, or no longer exists, that change of theirs is dropped, and the outfit's own entry applies again.
 
-If nothing can fill an entry, the next set down that names the spot fills it instead. If none can, what they have on stays, though it isn't what was asked for. That holds under an only set too, for the spots it names: a missing garment never leaves someone undressed. The only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
+If nothing can fill an entry, the next set down that names the spot fills it instead. If none can, what they have on stays, though it isn't what was asked for. That holds under an only set too, for the spots it names: a missing garment doesn't leave someone undressed, with two exceptions. A garment that covers two spots gives way when one of them is filled, so a nightshirt comes off for the trousers even if there's no shirt. And an as-needed entry doesn't hold on to what a finished set put on, so work gloves come off even if there's no other pair. Otherwise the only ways to be bare are for the player to say "nothing", or to leave a spot out of an only set.
 
 ## What the default does about weather
 

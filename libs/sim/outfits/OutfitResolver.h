@@ -28,7 +28,7 @@ namespace outfits {
 		std::string				  color;
 		ecs::EntityID			  owner = ecs::kInvalidEntity;	///< none for a shared one
 		ecs::EntityID			  wornBy = ecs::kInvalidEntity; ///< whoever has it on, this colonist included
-		float					  distance = 0.0F;				///< metres they would go for it; 0 for what they wear or carry, not a number for no way there
+		float distance = 0.0F; ///< metres they would go for it; 0 for what they wear or carry, not a number for no way there
 	};
 
 	/// What a colonist's clothes have been through, which what they have on doesn't show. Kept with the colonist and
@@ -42,21 +42,20 @@ namespace outfits {
 
 			bool operator==(const Usual&) const = default;
 		};
-		/// A garment a set had them put on, which comes off when the set stops applying. Once the set is no longer one of
-		/// theirs (deleted, or of an outfit they have left) the garment is simply theirs.
-		struct PutOnFor {
+		/// What a garment is to them (docs/technical/outfits.md, "What a garment is to them"), on or off. One they wear with
+		/// no record is theirs, and one that is off with none is nothing to them.
+		struct Record {
 			ecs::EntityID garment = ecs::kInvalidEntity;
-			SetId		  set = kNoSet;
+			SetId		  set = kNoSet; ///< the set they put it on for; kNoSet for one of theirs that is off
 
-			bool operator==(const PutOnFor&) const = default;
+			bool operator==(const Record&) const = default;
 		};
 
-		std::vector<Usual>		   usual;
-		std::vector<PutOnFor>	   putOnFor;
-		std::vector<ecs::EntityID> goesBackOn; ///< what made way for something else, the latest last
+		std::vector<Usual>	usual;
+		std::vector<Record> records; ///< the last to come off last
 
 		[[nodiscard]] ecs::EntityID usualFor(SetId set, const Spot& spot) const;
-		/// The set that had them put `garment` on; kNoSet for none.
+		/// The set they put `garment` on for; kNoSet for none.
 		[[nodiscard]] SetId setBehind(ecs::EntityID garment) const;
 
 		bool operator==(const Dressing&) const = default;
@@ -67,19 +66,19 @@ namespace outfits {
 	/// Why a spot is as it is, or why an entry isn't filled, for the ui to put in words. Reason's comment says which of
 	/// its parts each one fills.
 	enum class Why : uint8_t {
-		Fills,		 ///< the garment is on for the set: "Wearing Work Gloves for Fell trees"
-		Covered,	 ///< a garment chosen for another spot reaches over this one: "Covered by Nightshirt"
-		Outranked,	 ///< a set above has the spot, with the garment or, with none, with nothing
-		AskedBare,	 ///< the set says to wear nothing here
-		LeftOut,	 ///< the set is an only set, and neither it nor one above names the spot
-		Asleep,		 ///< armour and packs come off to sleep
+		Fills,	   ///< the garment is on for the set: "Wearing Work Gloves for Fell trees"
+		Covered,   ///< a garment chosen for another spot reaches over this one: "Covered by Nightshirt"
+		Outranked, ///< a set above has the spot, with the garment or, with none, with nothing
+		AskedBare, ///< the set says to wear nothing here
+		LeftOut,   ///< the set is an only set, and neither it nor one above names the spot
+		Asleep,	   ///< armour and packs come off to sleep
 		NoneInColony,
-		OutOfReach,	 ///< the garment is the nearest that would do, and too far: "No gloves within reach"
+		OutOfReach,	  ///< the garment is the nearest that would do, and too far: "No gloves within reach"
 		SomeoneElses, ///< the garment is one that would do, and the colonist its owner: "The only Work Gloves are Dex's"
-		InTheWay,	 ///< the garment would do, but it also covers a spot that is taken
-		NotNeeded,	 ///< worn as needed, and the garment they could wear is off
-		BackOn,		 ///< what had taken the garment's place is off again
-		LeftAsItIs,	 ///< no set names the spot: the garment they had on, or bare
+		InTheWay,	  ///< the garment would do, but it also covers a spot that is taken
+		NotNeeded,	  ///< worn as needed, and the garment they could wear is off
+		BackOn,		  ///< what had taken the garment's place is off again
+		LeftAsItIs,	  ///< no set names the spot: the garment they had on, or bare
 	};
 
 	struct Reason {
@@ -88,7 +87,7 @@ namespace outfits {
 		ecs::EntityID garment = ecs::kInvalidEntity;
 		ecs::EntityID colonist = ecs::kInvalidEntity; ///< SomeoneElses: whose it is, or whom it is kept for
 		float		  distance = 0.0F;				  ///< OutOfReach: metres to the garment
-		size_t		  howMany = 0; ///< OutOfReach and SomeoneElses: how many there are like it, 1 for the only one
+		size_t		  howMany = 0;					  ///< OutOfReach and SomeoneElses: how many there are like it, 1 for the only one
 
 		bool operator==(const Reason&) const = default;
 	};
@@ -138,11 +137,12 @@ namespace outfits {
 	};
 
 	struct Answer {
-		std::vector<EntryAnswer>   entries; ///< in the order they were asked
-		std::vector<SpotAnswer>	   spots;	///< every spot there is, in order
-		std::vector<ecs::EntityID> wearing; ///< what they have on once every step is taken, innermost first
-		std::vector<Step>		   steps;	///< none when they are dressed as they should be
-		std::vector<SetId>		   sets;	///< every set they go by, whether or not it applies
+		std::vector<EntryAnswer>   entries;		 ///< in the order they were asked
+		std::vector<SpotAnswer>	   spots;		 ///< every spot there is, in order
+		std::vector<ecs::EntityID> wearing;		 ///< what they have on once every step is taken, innermost first
+		std::vector<Step>		   steps;		 ///< none when they are dressed as they should be
+		std::vector<ecs::EntityID> becameTheirs; ///< were a set's until now
+		std::vector<ecs::EntityID> unwanted;	 ///< a set's and off, and nothing to them any more
 		Stamp					   stamp;
 		/// How much nearer they have to come before a garment now out of reach could be within it.
 		float outOfReachBy = std::numeric_limits<float>::infinity();
@@ -185,8 +185,8 @@ namespace outfits {
 
 	// ─── What a colonist's clothes have been through ─────────────────────────────────────────────────────
 
-	/// Notes which of the garments they had on already are an entry's usual one, and which were put on for a set that is
-	/// gone. Done once with each new answer.
+	/// Notes what an answer found their garments to be, and which of those they had on already are an entry's usual one.
+	/// Done once with each new answer, before its steps.
 	void settle(Dressing& dressing, const Answer& answer);
 
 	/// Notes a step they have taken.

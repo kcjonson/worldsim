@@ -25,8 +25,8 @@ namespace outfits {
 			return {.spot = spot, .wear = WearAnyOf{.choices = {Choice{.kind = kind, .garment = {}, .material = {}, .color = {}}}}};
 		}
 
-		bool own(ColonyOutfits& outfits, ecs::EntityID colonist, SetId set, Entry entry) {
-			return outfits.setOwn(colonist, {.set = set, .says = std::move(entry)});
+		bool own(ColonyOutfits& outfits, ecs::EntityID colonist, SetId set, Entry entry, ecs::EntityID owner = ecs::kInvalidEntity) {
+			return outfits.setOwn(colonist, {.set = set, .says = std::move(entry)}, owner);
 		}
 
 		ColonyOutfits everyday() {
@@ -59,7 +59,7 @@ namespace outfits {
 			EXPECT_EQ(*outfits.setsFor(kAna).front().entryFor(kFeet), asking(kFeet, "boots"));
 			EXPECT_EQ(*outfits.setsFor(kDex).front().entryFor(kBodyOver), asking(kBodyOver, "coat"));
 
-			ASSERT_TRUE(outfits.setOwn(kAna, {.set = set, .says = kBodyOver}));
+			ASSERT_TRUE(outfits.setOwn(kAna, {.set = set, .says = kBodyOver}, ecs::kInvalidEntity));
 			EXPECT_EQ(outfits.setsFor(kAna).front().entryFor(kBodyOver), nullptr) << "leave it as it is";
 			EXPECT_EQ(outfits.ownChanges(kAna).size(), 1U);
 
@@ -137,6 +137,20 @@ namespace outfits {
 			EXPECT_EQ(outfits.ownChanges(kAna).size(), 1U) << "the boots are still her own change";
 		}
 
+		TEST(ColonyOutfitsTest, TheOwnersWordWins) {
+			const Entry	  exact{.spot = kBodyOver, .wear = WearThisOne{kCoat}};
+			ColonyOutfits outfits = everyday();
+			const SetId	  set = outfits.outfits().front().sets.front().id;
+			EXPECT_FALSE(own(outfits, kAna, set, exact, kDex)) << "it's Dex's";
+			ASSERT_TRUE(own(outfits, kAna, set, exact)) << "nobody's yet";
+			EXPECT_FALSE(own(outfits, kDex, set, exact)) << "nor his more than hers";
+			EXPECT_TRUE(outfits.garmentOwned(kCoat, kDex));
+			EXPECT_TRUE(outfits.ownChanges(kAna).empty());
+			ASSERT_TRUE(own(outfits, kDex, set, exact, kDex));
+			EXPECT_FALSE(outfits.garmentOwned(kCoat, kDex)) << "his own change stays";
+			EXPECT_EQ(outfits.keptFor(kCoat), kDex);
+		}
+
 		TEST(ColonyOutfitsTest, ASpotThatCantBeAndANameThatIsTakenAreRefused) {
 			ColonyOutfits  outfits = everyday();
 			const OutfitId first = outfits.outfits().front().id;
@@ -146,7 +160,7 @@ namespace outfits {
 			for (const Spot& spot : {layeredBack, bareBody}) {
 				EXPECT_FALSE(outfits.setEntry(set, asking(spot, "coat")));
 				EXPECT_FALSE(own(outfits, kAna, set, asking(spot, "coat")));
-				EXPECT_FALSE(outfits.setOwn(kAna, {.set = set, .says = spot}));
+				EXPECT_FALSE(outfits.setOwn(kAna, {.set = set, .says = spot}, ecs::kInvalidEntity));
 			}
 
 			const OutfitId second = outfits.add("Woodcutters", first).value();
@@ -159,10 +173,10 @@ namespace outfits {
 		}
 
 		TEST(ColonyOutfitsTest, TheOrderOfChoicesIsNoChange) {
-			const Choice   coat{.kind = "coat", .garment = {}, .material = {}, .color = {}};
-			const Choice   jacket{.kind = "jacket", .garment = {}, .material = {}, .color = {}};
-			ColonyOutfits  outfits = everyday();
-			const SetId	   set = outfits.outfits().front().sets.front().id;
+			const Choice  coat{.kind = "coat", .garment = {}, .material = {}, .color = {}};
+			const Choice  jacket{.kind = "jacket", .garment = {}, .material = {}, .color = {}};
+			ColonyOutfits outfits = everyday();
+			const SetId	  set = outfits.outfits().front().sets.front().id;
 			ASSERT_TRUE(outfits.setEntry(set, {.spot = kBodyOver, .wear = WearAnyOf{{coat, jacket}}}));
 			ASSERT_TRUE(own(outfits, kAna, set, {.spot = kBodyOver, .wear = WearAnyOf{{jacket, coat}}}));
 			EXPECT_TRUE(outfits.ownChanges(kAna).empty());
@@ -208,28 +222,99 @@ namespace outfits {
 			};
 			using Colony = ColonyOutfits;
 			for (const Edit& edit : std::vector<Edit>{
-					 {"add", [](Colony& colony) { return colony.add("Miners", 1).has_value(); }, [](Colony& colony) { return colony.add("Miners", 9).has_value(); }},
-					 {"rename", [](Colony& colony) { return colony.rename(1, "Miners"); }, [](Colony& colony) { return colony.rename(9, "Miners"); }},
-					 {"remove", [](Colony& colony) { return colony.remove(2); }, [](Colony& colony) { return colony.remove(9); }},
-					 {"addSet", [](Colony& colony) { return colony.addSet(1, WhenAlways{}).has_value(); }, [](Colony& colony) { return colony.addSet(9, WhenAlways{}).has_value(); }},
-					 {"removeSet", [](Colony& colony) { return colony.removeSet(1); }, [](Colony& colony) { return colony.removeSet(9); }},
-					 {"moveSet", [](Colony& colony) { return colony.moveSet(1, 0); }, [](Colony& colony) { return colony.moveSet(1, 9); }},
-					 {"setCondition", [](Colony& colony) { return colony.setCondition(1, WhenSleeping{}); }, [](Colony& colony) { return colony.setCondition(9, WhenSleeping{}); }},
-					 {"setOnly", [](Colony& colony) { return colony.setOnly(1, true); }, [](Colony& colony) { return colony.setOnly(9, true); }},
+					 {"add",
+					  [](Colony& colony) { return colony.add("Miners", 1).has_value(); },
+					  [](Colony& colony) {
+						  return colony.add("Miners", 9).has_value();
+					  }},
+					 {"rename",
+					  [](Colony& colony) { return colony.rename(1, "Miners"); },
+					  [](Colony& colony) {
+						  return colony.rename(9, "Miners");
+					  }},
+					 {"remove",
+					  [](Colony& colony) { return colony.remove(2); },
+					  [](Colony& colony) {
+						  return colony.remove(9);
+					  }},
+					 {"addSet",
+					  [](Colony& colony) { return colony.addSet(1, WhenAlways{}).has_value(); },
+					  [](Colony& colony) {
+						  return colony.addSet(9, WhenAlways{}).has_value();
+					  }},
+					 {"removeSet",
+					  [](Colony& colony) { return colony.removeSet(1); },
+					  [](Colony& colony) {
+						  return colony.removeSet(9);
+					  }},
+					 {"moveSet",
+					  [](Colony& colony) { return colony.moveSet(1, 0); },
+					  [](Colony& colony) {
+						  return colony.moveSet(1, 9);
+					  }},
+					 {"setCondition",
+					  [](Colony& colony) { return colony.setCondition(1, WhenSleeping{}); },
+					  [](Colony& colony) {
+						  return colony.setCondition(9, WhenSleeping{});
+					  }},
+					 {"setOnly",
+					  [](Colony& colony) { return colony.setOnly(1, true); },
+					  [](Colony& colony) {
+						  return colony.setOnly(9, true);
+					  }},
 					 {"setEntry",
 					  [](Colony& colony) { return colony.setEntry(1, asking(kFeet, "shoes")); },
-					  [](Colony& colony) { return colony.setEntry(9, asking(kFeet, "shoes")); }},
-					 {"clearEntry", [](Colony& colony) { return colony.clearEntry(1, kBodyOver); }, [](Colony& colony) { return colony.clearEntry(9, kBodyOver); }},
-					 {"follow", [](Colony& colony) { return colony.follow(kAna, 2); }, [](Colony& colony) { return colony.follow(kAna, 9); }},
+					  [](Colony& colony) {
+						  return colony.setEntry(9, asking(kFeet, "shoes"));
+					  }},
+					 {"clearEntry",
+					  [](Colony& colony) { return colony.clearEntry(1, kBodyOver); },
+					  [](Colony& colony) {
+						  return colony.clearEntry(9, kBodyOver);
+					  }},
+					 {"follow",
+					  [](Colony& colony) { return colony.follow(kAna, 2); },
+					  [](Colony& colony) {
+						  return colony.follow(kAna, 9);
+					  }},
 					 {"setOwn",
 					  [](Colony& colony) { return own(colony, kDex, 1, asking(kFeet, "boots")); },
-					  [](Colony& colony) { return own(colony, kDex, 1, {.spot = kBodyOver, .wear = WearThisOne{kCoat}}); }},
-					 {"undoOwn", [](Colony& colony) { return colony.undoOwn(kAna, 1, kFeet); }, [](Colony& colony) { return colony.undoOwn(kDex, 1, kFeet); }},
+					  [](Colony& colony) {
+						  return own(colony, kDex, 1, {.spot = kBodyOver, .wear = WearThisOne{kCoat}});
+					  }},
+					 {"undoOwn",
+					  [](Colony& colony) { return colony.undoOwn(kAna, 1, kFeet); },
+					  [](Colony& colony) {
+						  return colony.undoOwn(kDex, 1, kFeet);
+					  }},
 					 {"undoOwn, all of it",
-					  [](Colony& colony) { colony.undoOwn(kAna); return true; },
-					  [](Colony& colony) { colony.undoOwn(kDex); return false; }},
-					 {"garmentGone", [](Colony& colony) { return colony.garmentGone(kCoat); }, [](Colony& colony) { return colony.garmentGone(kCoat + 1); }},
-					 {"forget", [](Colony& colony) { colony.forget(kAna); return true; }, [](Colony& colony) { colony.forget(kDex); return false; }},
+					  [](Colony& colony) {
+						  colony.undoOwn(kAna);
+						  return true;
+					  },
+					  [](Colony& colony) {
+						  colony.undoOwn(kDex);
+						  return false;
+					  }},
+					 {"garmentOwned",
+					  [](Colony& colony) { return colony.garmentOwned(kCoat, kDex); },
+					  [](Colony& colony) {
+						  return colony.garmentOwned(kCoat, kAna);
+					  }},
+					 {"garmentGone",
+					  [](Colony& colony) { return colony.garmentGone(kCoat); },
+					  [](Colony& colony) {
+						  return colony.garmentGone(kCoat + 1);
+					  }},
+					 {"forget",
+					  [](Colony& colony) {
+						  colony.forget(kAna);
+						  return true;
+					  },
+					  [](Colony& colony) {
+						  colony.forget(kDex);
+						  return false;
+					  }},
 				 }) {
 				ColonyOutfits  outfits = made();
 				const uint64_t before = outfits.revision();

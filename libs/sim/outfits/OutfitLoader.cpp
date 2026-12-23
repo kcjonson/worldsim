@@ -66,7 +66,9 @@ namespace outfits {
 			}
 
 		  private:
-			void refuse(const std::string& where, const std::string& problem) { load.errors.push_back(file + ": " + where + " " + problem); }
+			void refuse(const std::string& where, const std::string& problem) {
+				load.errors.push_back(file + ": " + where + " " + problem);
+			}
 
 			void readChoosing(pugi::xml_node node) {
 				const std::string where = "<choosing>";
@@ -147,16 +149,23 @@ namespace outfits {
 				return WhenDoing{.row = row};
 			}
 
-			void checkName(std::span<const std::string> known, const std::string& name, const std::string& where, const std::string& what, const std::string& kind) {
+			void checkName(
+				std::span<const std::string> known,
+				const std::string&			 name,
+				const std::string&			 where,
+				const std::string&			 what,
+				const std::string&			 kind
+			) {
 				if (std::ranges::find(known, name) == known.end()) {
 					refuse(where, what + " \"" + name + "\" names no " + kind);
 				}
 			}
 
 			std::optional<Entry> readEntry(pugi::xml_node node, const std::string& where) {
-				const std::string			place = node.attribute("place").as_string();
-				const std::string			layer = node.attribute("layer").as_string();
-				const std::string			label = where + " <wear place=\"" + place + "\"" + (layer.empty() ? "" : " layer=\"" + layer + "\"") + ">";
+				const std::string place = node.attribute("place").as_string();
+				const std::string layer = node.attribute("layer").as_string();
+				const std::string label =
+					where + " <wear place=\"" + place + "\"" + (layer.empty() ? "" : " layer=\"" + layer + "\"") + ">";
 				const std::optional<size_t> placeIndex = indexIn(assets::kGarmentPlaceNames, place);
 				const std::optional<size_t> layerIndex = indexIn(assets::kGarmentLayerNames, layer);
 				assets::onlyAttributes(node, {"place", "layer", "worn"}, label, file, load.errors);

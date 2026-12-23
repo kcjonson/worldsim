@@ -73,16 +73,6 @@ namespace outfits {
 		}
 	}
 
-	bool ColonyOutfits::dropAsking(ecs::EntityID garment, ecs::EntityID holder) {
-		size_t dropped = 0;
-		for (auto& [colonist, following] : followers) {
-			if (colonist != holder) {
-				dropped += std::erase_if(following.own, [&](const OwnChange& change) { return asksFor(change, garment); });
-			}
-		}
-		return dropped > 0;
-	}
-
 	bool ColonyOutfits::isFree(std::string_view name, OutfitId renamed) const {
 		return !name.empty() && std::ranges::none_of(list, [&](const Outfit& other) { return other.name == name && other.id != renamed; });
 	}
@@ -219,7 +209,7 @@ namespace outfits {
 		return true;
 	}
 
-	bool ColonyOutfits::setOwn(ecs::EntityID colonist, OwnChange change) {
+	bool ColonyOutfits::setOwn(ecs::EntityID colonist, OwnChange change, ecs::EntityID owner) {
 		const OutfitSet* set = setAt(change.set);
 		if (set == nullptr || !exists(change.spot())) {
 			return false;
@@ -227,10 +217,11 @@ namespace outfits {
 		const auto* entry = std::get_if<Entry>(&change.says);
 		if (const auto* exact = entry != nullptr ? std::get_if<WearThisOne>(&entry->wear) : nullptr) {
 			const ecs::EntityID holder = keptFor(exact->garment);
-			if (holder != ecs::kInvalidEntity && holder != colonist) {
+			const bool			theirs = owner == colonist;
+			if (!theirs && (owner != ecs::kInvalidEntity || (holder != ecs::kInvalidEntity && holder != colonist))) {
 				return false;
 			}
-			dropAsking(exact->garment, colonist);
+			garmentOwned(exact->garment, colonist);
 		}
 		const Entry* shared = set->entryFor(change.spot());
 		const bool	 same = entry != nullptr ? shared != nullptr && *entry == *shared : shared == nullptr;
@@ -294,12 +285,22 @@ namespace outfits {
 		return ecs::kInvalidEntity;
 	}
 
-	bool ColonyOutfits::garmentGone(ecs::EntityID garment) {
-		if (!dropAsking(garment, ecs::kInvalidEntity)) {
+	bool ColonyOutfits::garmentOwned(ecs::EntityID garment, ecs::EntityID owner) {
+		size_t dropped = 0;
+		for (auto& [colonist, following] : followers) {
+			if (colonist != owner) {
+				dropped += std::erase_if(following.own, [&](const OwnChange& change) { return asksFor(change, garment); });
+			}
+		}
+		if (dropped == 0) {
 			return false;
 		}
 		++changes;
 		return true;
+	}
+
+	bool ColonyOutfits::garmentGone(ecs::EntityID garment) {
+		return garmentOwned(garment, ecs::kInvalidEntity);
 	}
 
 	void ColonyOutfits::forget(ecs::EntityID colonist) {

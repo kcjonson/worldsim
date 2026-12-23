@@ -65,7 +65,8 @@ namespace outfits {
 		/// A change that says what the outfit says is no change, and undoes the one there was. One exact garment is one
 		/// colonist's to ask for: false too when the version another goes by now asks for it, while a change waiting in
 		/// an outfit they don't follow gives way and is dropped.
-		bool setOwn(ecs::EntityID colonist, OwnChange change);
+		/// `owner` is who owns the garment it asks for, kInvalidEntity for a shared one or none: false for somebody else's.
+		bool setOwn(ecs::EntityID colonist, OwnChange change, ecs::EntityID owner);
 		bool undoOwn(ecs::EntityID colonist, SetId set, const Spot& spot);
 		/// Undoes all they have changed in the outfit they follow.
 		void								 undoOwn(ecs::EntityID colonist);
@@ -76,8 +77,12 @@ namespace outfits {
 		/// Whose version of the outfit they follow asks for this one garment; kInvalidEntity for nobody's.
 		[[nodiscard]] ecs::EntityID keptFor(ecs::EntityID garment) const;
 
-		/// A garment that no longer exists: a change that asked for it is dropped, and the outfit's own entry applies
-		/// again. False when nobody's did.
+		// A change that asks for a garment nobody can give them is dropped, and the outfit's own entry applies again. Both
+		// are false when there was none.
+
+		/// A garment that is `owner`'s from now on: drops everyone else's change that asks for it.
+		bool garmentOwned(ecs::EntityID garment, ecs::EntityID owner);
+		/// A garment that no longer exists: drops anyone's.
 		bool garmentGone(ecs::EntityID garment);
 
 		/// Somebody who has died or left.
@@ -94,11 +99,9 @@ namespace outfits {
 		[[nodiscard]] OutfitSet* setAt(SetId set);
 		Follower&				 follower(ecs::EntityID colonist);
 		void					 dropOwnIn(SetId set);
-		/// Drops every change that asks for this one garment, but for those of `holder`; false for none.
-		bool dropAsking(ecs::EntityID garment, ecs::EntityID holder);
 		/// Whether an outfit may be called this, `renamed` being the one it is for, if it is there already.
 		[[nodiscard]] bool isFree(std::string_view name, OutfitId renamed) const;
-		OutfitId				 take(Outfit outfit);
+		OutfitId		   take(Outfit outfit);
 
 		std::vector<Outfit>				  list;
 		std::map<ecs::EntityID, Follower> followers; ///< those who have been told anything; the rest follow the first
