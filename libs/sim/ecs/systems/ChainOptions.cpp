@@ -783,10 +783,6 @@ namespace ecs {
 			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			const assets::ActionEntry*		actingEntry = acting.has_value() ? &entries.actions[acting->action.index] : nullptr;
 			const assets::WorkEffect*		works = acting.has_value() ? workOf(entries, acting->action) : nullptr;
-			const std::string*				skill = !work.skill.empty()		 ? &work.skill
-												: works != nullptr			 ? &works->rate
-												: actingEntry != nullptr ? &actingEntry->skill
-																			 : nullptr;
 			const assets::QueryEntry* source = work.source.has_value() ? &entries.queries[work.source->handle.index] : nullptr;
 			const bool						weighsTrip =
 				source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
@@ -843,7 +839,7 @@ namespace ecs {
 				.installs = installsIn(entries, work.chain.handle),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
-				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
+				.skill = scoredSkillOf(entries, work),
 				.cutsSource = cuts,
 				.fetches = takes && !cuts,
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
