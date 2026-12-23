@@ -557,18 +557,20 @@ namespace assets {
 			return MotionWave::Sine;
 		}
 
-		// Parse a <Motion>/<clip>/<drive> file into unresolved drivers (pivots not yet bound).
-		bool parseMotionXml(const std::string& path, MotionDef& out) {
-			pugi::xml_document doc;
-			if (!doc.load_file(path.c_str())) {
-				return false;
+		// Parse a <Motion>/<clip>/<drive> file into unresolved drivers (pivots not yet bound). Returns why it holds no motion,
+		// worded to follow the file's name; empty when it does.
+		std::string parseMotionXml(const std::string& path, MotionDef& out) {
+			pugi::xml_document			 doc;
+			const pugi::xml_parse_result parsed = doc.load_file(path.c_str());
+			if (!parsed) {
+				return std::string("can't be read: ") + parsed.description();
 			}
 			pugi::xml_node root = doc.child("Motion");
 			if (!root) {
 				root = doc.first_child();
 			}
-			if (!root) {
-				return false;
+			if (!root.child("clip")) {
+				return "has no <clip>";
 			}
 			for (pugi::xml_node clipNode : root.children("clip")) {
 				MotionClip clip;
@@ -594,7 +596,7 @@ namespace assets {
 				}
 				out.clips.push_back(std::move(clip));
 			}
-			return !out.clips.empty();
+			return out.clips.empty() ? "has no clip that can play: each needs a period or a stride over 0" : "";
 		}
 
 		// First <path> in a subtree, in document order ("" if none).
@@ -1635,7 +1637,14 @@ namespace assets {
 			}
 			const SvgCollider collider = collisionFromSvgMetadata(svg);
 			if (!collider.problem.empty()) {
-				m_validationReport.add(Severity::Error, def.defName, "collision", def.svgPaths.front() + " " + collider.problem, file.string());
+				const bool hasOwn = def.collisionFor(0).blocks();
+				m_validationReport.add(
+					hasOwn ? Severity::Warning : Severity::Error,
+					def.defName,
+					"collision",
+					def.svgPaths.front() + " " + collider.problem + (hasOwn ? "; the def's own <collision> is used" : ""),
+					file.string()
+				);
 			}
 			if (collider.shape.has_value()) {
 				def.setCollisionAllClasses(*collider.shape);
@@ -1649,11 +1658,7 @@ namespace assets {
 			if (it == definitions.end() || it->second.motionPath.empty()) {
 				continue;
 			}
-			std::vector<std::string> problems;
-			MotionDef				 motion = resolveMotion(it->second, problems);
-			for (const std::string& problem : problems) {
-				m_validationReport.add(Severity::Error, it->first, "motion", it->second.motionPath + " " + problem);
-			}
+			MotionDef					motion = resolveMotion(it->second, m_validationReport);
 			std::lock_guard<std::mutex> lock(m_motionCacheMutex);
 			m_motionCache.insert_or_assign(it->first, std::move(motion));
 		}
@@ -2992,8 +2997,8 @@ namespace assets {
 		}
 
 		// The load resolved it and reported what was wrong; this is after a cache clear.
-		MotionDef				 resolved;
-		std::vector<std::string> reported;
+		MotionDef		 resolved;
+		ValidationReport reported;
 		if (const AssetDefinition* def = getDefinition(defName); def != nullptr) {
 			resolved = resolveMotion(*def, reported);
 		}
@@ -3002,14 +3007,15 @@ namespace assets {
 		return emplaced.first->second.empty() ? nullptr : &emplaced.first->second;
 	}
 
-	MotionDef AssetRegistry::resolveMotion(const AssetDefinition& def, std::vector<std::string>& problems) const {
+	MotionDef AssetRegistry::resolveMotion(const AssetDefinition& def, ValidationReport& report) const {
 		if (def.motionPath.empty() || def.assetType != AssetType::Simple || def.svgPaths.empty()) {
 			return {};
 		}
-		const auto report = [&problems](std::string problem) {
-			if (std::ranges::find(problems, problem) == problems.end()) {
-				problems.push_back(std::move(problem));
-			}
+		std::unordered_set<std::string> reported;
+		const auto						problem = [&](Severity severity, const std::string& text) {
+			 if (reported.insert(text).second) {
+				 report.add(severity, def.defName, "motion", def.motionPath + " " + text);
+			 }
 		};
 		// Resolve the motion file path (@shared/<...> or relative to the asset folder).
 		std::filesystem::path	   motionFile;
@@ -3021,8 +3027,8 @@ namespace assets {
 		}
 
 		MotionDef parsed;
-		if (!parseMotionXml(motionFile.string(), parsed)) {
-			report("is missing or isn't well-formed XML");
+		if (const std::string noMotion = parseMotionXml(motionFile.string(), parsed); !noMotion.empty()) {
+			problem(Severity::Error, noMotion);
 			return {};
 		}
 		// Load the SVG for the meter frame (scaleFactor) and the authored node coordinates.
@@ -3032,7 +3038,7 @@ namespace assets {
 			return {};
 		}
 		if (!frame.valid) {
-			report("has no pivots: the drawing has no height to scale them by");
+			problem(Severity::Error, "has no pivots: the drawing has no height to scale them by");
 			return {};
 		}
 		const pugi::xml_node									svgRoot = svg.document.child("svg");
@@ -3085,10 +3091,16 @@ namespace assets {
 						driver.pivot = pivot;
 					} else if (!moves) {
 						const std::string drive = "has a drive of '" + clip.name + "' about node " + std::to_string(driver.node) + " of the part '" + pivotPart + "', which ";
-						report(
-							hasNode ? drive + "is past " + std::to_string(static_cast<int>(kFarthestSimpleSvgMeters)) + " m"
-									: drive + "has " + std::to_string(nodes.size()) + " nodes"
-						);
+						if (hasNode) {
+							problem(Severity::Error, drive + "is past " + std::to_string(static_cast<int>(kFarthestSimpleSvgMeters)) + " m");
+						} else if (!nodes.empty()) {
+							problem(Severity::Error, drive + "has " + std::to_string(nodes.size()) + " nodes");
+						} else {
+							problem(
+								Severity::Warning,
+								drive + "has no path, and only a path has nodes, so it turns about the def's pivot; name a part with a path in pivotPart"
+							);
+						}
 					}
 					// Bring values into runtime units: rotation -> radians, pos -> meters.
 					constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;

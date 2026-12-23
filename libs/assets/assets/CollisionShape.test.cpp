@@ -554,6 +554,23 @@ TEST(CollisionShapeTest, SvgMetadataWinsOverXml) {
 	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.y, 0.5F);
 }
 
+// Metadata that is no shape leaves the def the collider its XML gives, so it is a warning there.
+TEST(CollisionShapeTest, SvgMetadataThatIsNoShapeLeavesTheXmlsCollider) {
+	auto&	   reg = AssetRegistry::Get();
+	TempAssets t;
+	t.writeFile("Empty", "shape.svg", svgRect(0, 0, 100, 100, "<metadata><collision/></metadata>"));
+	t.writeXml("Empty", wrapSimpleDef("shape.svg", 1.0F, "<collision><rect minX=\"-0.05\" minY=\"-0.05\" maxX=\"0.05\" maxY=\"0.05\"/></collision>"));
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+	const AssetDefinition* def = reg.getDefinition("TestAsset");
+	ASSERT_NE(def, nullptr);
+	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.x, 0.05F);
+	EXPECT_EQ(reg.getValidationReport().errorCount(), 0);
+	EXPECT_TRUE(std::ranges::any_of(reg.getValidationReport().issues, [](const assets::ValidationIssue& issue) {
+		return issue.severity == assets::Severity::Warning && issue.message == "shape.svg has a <collision> with no <shape>; the def's own <collision> is used";
+	}));
+}
+
 // An SVG aabb of zero height, or a shape that reaches past what a drawing may, yields no collider.
 TEST(CollisionShapeTest, SvgMetadataThatIsNoShapeIsAnErrorOfTheLoad) {
 	struct Row {

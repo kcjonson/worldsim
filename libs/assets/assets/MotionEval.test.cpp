@@ -129,14 +129,14 @@ TEST_F(MotionFileTest, AClipIsPacedByTravelOrByTime) {
 	EXPECT_FLOAT_EQ(sleep->period, 4.0F);
 }
 
-TEST(MotionDefTest, APivotTheDrawingDoesNotHaveIsAnErrorOfTheLoad) {
+TEST(MotionDefTest, WhatIsWrongInAMotionFileIsReportedByTheLoad) {
 	TempAssetFolder folder;
 	// The arm's node 1 is 1,000 m off once its transform is left out, though it draws within reach.
 	folder.write(
 		"Mover/mover.svg",
 		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 100\">"
 		"<g id=\"arm\" transform=\"translate(-100000 0)\"><path d=\"M100000,0 L100060,0 L100060,100 L100000,100 Z\" fill=\"#403a45\"/></g>"
-		"<g id=\"leg\"><path d=\"M0,0 L60,0 L60,100 L0,100 Z\" fill=\"#808080\"/></g></svg>"
+		"<g id=\"leg\"><path d=\"M0,0 L60,0 L60,100 L0,100 Z\" fill=\"#808080\"/></g><circle id=\"eye\" cx=\"30\" cy=\"50\" r=\"5\"/></svg>"
 	);
 	folder.write(
 		"Mover/mover.motion.xml",
@@ -144,11 +144,16 @@ TEST(MotionDefTest, APivotTheDrawingDoesNotHaveIsAnErrorOfTheLoad) {
 		"<drive part=\"arm\" channel=\"rotation\" node=\"1\" amp=\"14\"/><drive part=\"arm\" channel=\"rotation\" node=\"1\" amp=\"3\"/>"
 		"<drive part=\"arm\" channel=\"posY\" node=\"1\" amp=\"1\"/>"
 		"<drive part=\"leg\" channel=\"rotation\" node=\"2\" amp=\"14\"/><drive part=\"leg\" channel=\"rotation\" node=\"40\" amp=\"14\"/>"
+		"<drive part=\"eye\" channel=\"scaleY\" amp=\"0.1\"/>"
 		"</clip></Motion>"
 	);
-	folder.write("Broken/mover.svg", "<svg viewBox=\"0 0 1 1\"><rect id=\"leg\" width=\"1\" height=\"1\"/></svg>");
 	folder.write("Broken/mover.motion.xml", "<Motion><clip></Motion>");
-	for (const std::string name : {"Mover", "Broken"}) {
+	folder.write("Empty/mover.motion.xml", "<Motion/>");
+	folder.write("Still/mover.motion.xml", "<Motion><clip name=\"walk\" stride=\"0\"/></Motion>");
+	for (const std::string name : {"Broken", "Empty", "Lost", "Still"}) {
+		folder.write(name + "/mover.svg", "<svg viewBox=\"0 0 1 1\"><rect id=\"leg\" width=\"1\" height=\"1\"/></svg>");
+	}
+	for (const std::string name : {"Mover", "Broken", "Empty", "Lost", "Still"}) {
 		folder.write(
 			name + "/" + name + ".xml",
 			"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>" + name + "</defName><assetType>simple</assetType>"
@@ -158,17 +163,21 @@ TEST(MotionDefTest, APivotTheDrawingDoesNotHaveIsAnErrorOfTheLoad) {
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
 	registry.loadDefinitionsFromFolder(folder.root.string(), AssetChecks::Game);
-	std::vector<std::string> errors;
+	std::vector<std::string> issues;
 	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
-		if (issue.severity == Severity::Error) {
-			errors.push_back(issue.defName + " " + issue.field + ": " + issue.message);
+		if (issue.field == "motion") {
+			issues.push_back(issue.defName + (issue.severity == Severity::Error ? " error: " : " warning: ") + issue.message);
 		}
 	}
-	std::ranges::sort(errors);
-	EXPECT_EQ(errors, (std::vector<std::string>{
-		"Broken motion: mover.motion.xml is missing or isn't well-formed XML",
-		"Mover motion: mover.motion.xml has a drive of 'walk' about node 1 of the part 'arm', which is past 100 m",
-		"Mover motion: mover.motion.xml has a drive of 'walk' about node 40 of the part 'leg', which has 4 nodes",
+	std::ranges::sort(issues);
+	EXPECT_EQ(issues, (std::vector<std::string>{
+		"Broken error: mover.motion.xml can't be read: Start-end tags mismatch",
+		"Empty error: mover.motion.xml has no <clip>",
+		"Lost error: mover.motion.xml can't be read: File was not found",
+		"Mover error: mover.motion.xml has a drive of 'walk' about node 1 of the part 'arm', which is past 100 m",
+		"Mover error: mover.motion.xml has a drive of 'walk' about node 40 of the part 'leg', which has 4 nodes",
+		"Mover warning: mover.motion.xml has a drive of 'walk' about node 0 of the part 'eye', which has no path, and only a path has nodes, so it turns about the def's pivot; name a part with a path in pivotPart",
+		"Still error: mover.motion.xml has no clip that can play: each needs a period or a stride over 0",
 	}));
 	registry.clearDefinitions();
 }
