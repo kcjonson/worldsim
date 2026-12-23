@@ -11,6 +11,8 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 - Open this colonist's own conditions.
 - Copy this colonist's slots and conditions to others.
 
+The colonist stands in the middle with the slots on either side, and a sidebar shows the selected slot: what they're wearing there, the reason if something asked for isn't worn, and the choice between Auto and only the ticked types, with the tree under it. One slot is always selected, so the sidebar is never empty. With an outfit assigned, a slot it fills offers the outfit in place of Auto.
+
 The Gear tab is clothing only. What they carry, and what they own but aren't wearing, is on the [Inventory tab](../equipment.md#inventory-tab) beside it.
 
 The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
@@ -21,7 +23,7 @@ The tree is types and nothing else: it doesn't say which exist in the colony, ho
 - Make, name, copy, and delete them.
 - Open one and tick types, slot by slot, from the same tree. A slot with nothing ticked is one the outfit has no say in.
 
-Laid out like the Gear tab, so the player learns it once: a dummy in the middle with the slots around it, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
+Laid out like the Gear tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
 
 No people, conditions, or ranking here.
 
