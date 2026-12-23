@@ -239,13 +239,18 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsKindPlacesAndLayer) {
 	EXPECT_EQ(dress->kind, "dress");
 	EXPECT_EQ(dress->places, (std::vector<GarmentPlace>{GarmentPlace::Body, GarmentPlace::Legs}));
 	EXPECT_EQ(dress->layer, GarmentLayer::Clothes);
+	EXPECT_NE(worn("kind=\"wool hat\" places=\"head\" layer=\"Over\""), nullptr);
 	const std::shared_ptr<const GarmentDef> pack = worn("kind=\"pack\" places=\"back\"");
 	ASSERT_NE(pack, nullptr);
 	EXPECT_EQ(pack->layer, std::nullopt);
 
 	for (const auto& [attributes, message] : std::initializer_list<std::pair<const char*, const char*>>{
 			 {"places=\"body\" layer=\"Over\"", "<garment> needs a 'kind'"},
-			 {"kind=\"Coat\" places=\"body\" layer=\"Over\"", "'kind' is lower case (Coat)"},
+			 {"kind=\"Coat\" places=\"body\" layer=\"Over\"", "'kind' is lower-case words, one space between two ('Coat')"},
+			 {"kind=\"coat \" places=\"body\" layer=\"Over\"", "('coat ')"},
+			 {"kind=\" coat\" places=\"body\" layer=\"Over\"", "(' coat')"},
+			 {"kind=\"wool  hat\" places=\"head\" layer=\"Over\"", "('wool  hat')"},
+			 {"kind=\" \" places=\"body\" layer=\"Over\"", "(' ')"},
 			 {"kind=\"coat\" layer=\"Over\"", "<garment> needs a 'places'"},
 			 {"kind=\"coat\" places=\"body arms\" layer=\"Over\"", "'places' has 'arms', which is none of head, face, neck, body, hands, legs, feet, back, belt"},
 			 {"kind=\"coat\" places=\"body body\" layer=\"Over\"", "'places' has 'body' twice"},
@@ -382,8 +387,10 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	ASSERT_NE(definitions["Human"].figure, nullptr);
 	const char* piece = "<color name=\"main\" value=\"#112233\"/><piece bone=\"wing\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
 	definitions["Shirt"].defName = "Shirt";
+	definitions["Shirt"].baseFolder = "garments/Shirt";
 	definitions["Shirt"].garment = garment(std::string("<garment fits=\"Human\" kind=\"shirt\" places=\"body\" layer=\"Clothes\">") + piece, report);
 	definitions["Trousers"].defName = "Trousers";
+	definitions["Trousers"].baseFolder = "garments/Trousers";
 	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\" kind=\"trousers\" places=\"body legs\" layer=\"Clothes\">") + piece, report);
 	// One hang and one pack an outfit, whichever of its garments they are in.
 	const std::string hang = "<garment fits=\"Human\" kind=\"skirt\" places=\"legs\" layer=\"Over\"><color name=\"main\" value=\"#112233\"/><hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\"/></garment>";
@@ -404,6 +411,9 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	for (const ValidationIssue& issue : report.issues) {
 		all += issue.defName + ": " + issue.message + "\n";
 		EXPECT_TRUE(issue.field != "outfit" || issue.context == (folder / "Human.xml").string()) << issue.context;
+		if (issue.defName == "Shirt" || issue.defName == "Trousers") {
+			EXPECT_NE(issue.context.find(issue.defName + ".xml"), std::string::npos) << issue.message;
+		}
 	}
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Shirt and Trousers clash: both cover the body on the Clothes layer"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Guard\">: Breastplate and Helmet clash: both are worn on the back"), std::string::npos) << all;
