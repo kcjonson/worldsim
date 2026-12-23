@@ -14,12 +14,20 @@ Nothing here is an absolute. Everything below adds weight to a choice, and the c
 
 Putting something on makes it [theirs](../ownership.md).
 
+## Told to wear one thing
+
+The player can also select one garment, lying on the ground or in a container, and tell a colonist to wear it. This is the direct way, with no types and no outfit:
+
+- They go and put it on when they're next free, however far it is, and it becomes [theirs](../ownership.md), even if it was somebody else's.
+- Its slots are then set by hand to that one garment, and come before an assigned outfit and before conditions. The colonist's Equipped tab shows it there, and setting the slot back to Auto ends it.
+- If the garment is gone, or is given to somebody else, its slots go back to Auto.
+
 ## Too cold, too hot
 
 Temperature is a [need](../needs.md#temperature), and clothes are one way to meet it. Each colonist has their own comfort band, and a garment shifts it: a coat insulates, and light clothes don't, or cool.
 
 - **Too cold:** they look for something warmer, among their own things first. If they own nothing that helps, they go for things nobody owns.
-- **Too hot:** they take off outerwear and midlayers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
+- **Too hot:** they take off outerwear and midlayers, unless the player's settings ask for them: what an assigned outfit, a condition's outfit, a slot set by hand, or a garment they were told to wear calls for stays on, however hot they get. With only the heavy coat ticked for Outerwear, the heavy coat stays on; with a light jacket ticked as well, they can change into that. The shirt and trousers never just come off, nor do shoes and underwear, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
 
 ## A change of mind lasts
 
@@ -55,6 +63,10 @@ Changing happens between jobs, never in the middle of one, and it has to be wort
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
 
 ## Decisions
+
+Kevin, 2026-12-23, on whether clothes the player asked for come off in the heat: "if the player has put in custom settings that are requiring a certain outfit, it stays on since thats what the outfit requires". And: "for a slot, if that heavy coat is the only option (everything else unchecked) it stays on."
+
+Kevin, 2026-12-23, on the ways to put clothes on one person, besides assigning an outfit and setting a slot: "you forgot the 3rd option, you select the coat, then force someone to wear it".
 
 Kevin, 2026-12-23: "all slots are set to auto, colonists can wear whatever they want". Too cold or too hot "is based on a need calculation for temperature". "they will prefer to wear things they own (weight towards ownership)." And "this desire to change lasts. we don't want bobbling."
 

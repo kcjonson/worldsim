@@ -16,6 +16,10 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 7. **Rules one thing out.** "Anything but the straw hat."
 8. **Undoes it.** Back to Auto.
 
+## Some control: one garment
+
+23. **Hands someone one thing.** Clicks a coat on the ground and tells Ana to wear it.
+
 ## Advanced: outfits
 
 9. **Puts one person in an outfit.** Makes "Guard" and assigns it on Bo's Equipped screen. No conditions.

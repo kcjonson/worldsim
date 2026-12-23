@@ -28,7 +28,7 @@ Clothes worn only for a condition come off when it ends, except the ones that we
 
 **The player's conditions are an ordered list.** Several can hold at once, and where two ask for different things in the same slot, the higher one counts for more. With "I'm cold" above Combat, someone cold in a fight goes for a sweater over a breastplate. Where they don't meet, both count: felling trees in the cold brings gloves from one and a coat from the other.
 
-**A colonist's own slot comes first.** If Bo's hands are limited to mittens and Logging asks for work gloves, Bo wears mittens. What was set on the person is more specific than what was set for everyone.
+**A colonist's own slot comes first.** If Bo's hands are limited to mittens and Logging asks for work gloves, Bo wears mittens. What was set on the person is more specific than what was set for everyone. The same goes for a garment they were [told to wear](./dressing.md#told-to-wear-one-thing).
 
 **So does an outfit assigned to them.** The player can assign a colonist an [outfit](./outfits.md) outright, and they wear it whatever conditions hold. It fills the slots it names; the others stay as they were, on Auto and open to conditions. A slot the player sets by hand after that comes before the outfit.
 

@@ -61,6 +61,8 @@ All outerwear
       Red Bulletproof Coat
 ```
 
+The ticked types are an "or": wearing any one of them is what the slot asks for, on a colonist and in an outfit alike.
+
 Ticking a branch ticks everything under it, and the player can open it and untick some. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions: each garment names the branches it's under, nobody keeps a list of them, and a mod's coat turns up under Coats by itself. A garment that fills two slots is in both trees. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
 
 ## Open
@@ -68,6 +70,8 @@ Ticking a branch ticks everything under it, and the player can open it and untic
 - Where a cape goes. The [proof](./garment-proofs.md) hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 
 ## Decisions
+
+Kevin, 2026-12-23, on the checkboxes: "what those controls are is an 'or' for that slot".
 
 Kevin, 2026-12-23, on the belt: "belt is just a slot in the equipped list. they can have many types of belts."
 
