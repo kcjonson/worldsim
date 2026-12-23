@@ -138,6 +138,9 @@ namespace ecs {
 
 		/// The reason for `row`, and what is under it, when nobody is on it (WorkStall); None for a row with nothing open.
 		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row);
+		/// What keeps one colonist from the open work of `row`: the same, judged as if the colony were only him. So
+		/// NobodyAllowed is that he isn't allowed any of what is open, and EveryoneBusy that he could do some.
+		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row, EntityID colonist);
 
 		[[nodiscard]] const Reads& reads() const { return readCount; }
 
@@ -162,8 +165,11 @@ namespace ecs {
 		};
 
 		[[nodiscard]] const std::vector<Colonist*>& allowedOn(assets::EntryHandle<assets::WorkRow> row);
-		[[nodiscard]] const WorkStallReason&		judge(std::size_t index);
-		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work);
+		/// The reason of `row` from its pieces', each `judged` by its place in the count.
+		template <typename Judge>
+		[[nodiscard]] WorkStallReason				firstOf(assets::EntryHandle<assets::WorkRow> row, Judge&& judge) const;
+		/// Why none of `who`, those allowed it, is on `work`.
+		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work, const std::vector<Colonist*>& who);
 		[[nodiscard]] Sighting						sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal);
 		[[nodiscard]] Standing						lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal) const;
 		[[nodiscard]] bool							holdsToolFor(Colonist& who, uint32_t definition);

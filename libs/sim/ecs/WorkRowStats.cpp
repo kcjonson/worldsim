@@ -682,7 +682,8 @@ namespace ecs {
 		  count(openWork),
 		  judged(openWork.work.size()) {}
 
-	WorkStallReason WorkStalls::of(RowHandle row) {
+	template <typename Judge>
+	WorkStallReason WorkStalls::firstOf(RowHandle row, Judge&& judge) const {
 		WorkStallReason	   reason;
 		bool			   forbidden = false;
 		const assets::WorkRow& branch = library.workRows[row.index];
@@ -691,7 +692,7 @@ namespace ecs {
 			if (under < row.index || under >= branch.branchEnd) {
 				continue;
 			}
-			const WorkStallReason& piece = judge(index);
+			const WorkStallReason piece = judge(index);
 			if (piece.stall == WorkStall::EveryoneBusy) {
 				return piece;
 			}
@@ -710,6 +711,24 @@ namespace ecs {
 		const auto repeats = std::ranges::unique(reason.missing);
 		reason.missing.erase(repeats.begin(), repeats.end());
 		return reason;
+	}
+
+	WorkStallReason WorkStalls::of(RowHandle row) {
+		return firstOf(row, [this](std::size_t index) {
+			if (!judged[index].has_value()) {
+				judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
+			}
+			return *judged[index];
+		});
+	}
+
+	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
+		return firstOf(row, [&](std::size_t index) {
+			const std::vector<Colonist*>& allowedHere = allowedOn(count.work[index].row);
+			const auto					  him = colonists.find(colonist);
+			const bool may = him != colonists.end() && std::ranges::find(allowedHere, &him->second) != allowedHere.end();
+			return reasonFor(count.work[index], may ? std::vector{&him->second} : std::vector<Colonist*>{});
+		});
 	}
 
 	const std::vector<WorkStalls::Colonist*>& WorkStalls::allowedOn(RowHandle row) {
@@ -743,16 +762,8 @@ namespace ecs {
 		return allowedHere;
 	}
 
-	const WorkStallReason& WorkStalls::judge(std::size_t index) {
-		if (!judged[index].has_value()) {
-			judged[index] = reasonFor(count.work[index]);
-		}
-		return *judged[index];
-	}
-
-	WorkStallReason WorkStalls::reasonFor(const OpenWork& work) {
-		const GoalTask*				  goal = GoalTaskRegistry::Get().getGoal(work.goalId);
-		const std::vector<Colonist*>& who = allowedOn(work.row);
+	WorkStallReason WorkStalls::reasonFor(const OpenWork& work, const std::vector<Colonist*>& who) {
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(work.goalId);
 		if (who.empty()) {
 			return {.stall = WorkStall::NobodyAllowed};
 		}

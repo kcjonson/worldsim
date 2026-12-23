@@ -680,6 +680,39 @@ namespace ecs::test {
 			EXPECT_EQ(why("supply").stall, WorkStall::EveryoneBusy);
 		}
 
+		// Each judged alone, whatever holds the row up for the colony.
+		TEST_F(WorkHistoryTest, EachColonistHasHisOwnReason) {
+			const EntityID forbidden = colonist();
+			const EntityID empty = colonist();
+			const EntityID blind = colonist();
+			const EntityID asleep = colonist();
+			for (const EntityID who : {forbidden, empty, asleep}) {
+				knows(who, "Tree", {20.0F, 0.0F});
+			}
+			for (const EntityID who : {forbidden, blind, asleep}) {
+				world.getComponent<Inventory>(who)->addItem("Axe", 1);
+			}
+			puts(asleep, ChainEntryKind::Need, "human/sleep");
+			mark("chop", "Tree", {20.0F, 0.0F});
+			forbid(forbidden, "fell_trees");
+
+			for (const char* rowId : {"fell_trees", "gathering"}) {
+				SCOPED_TRACE(rowId);
+				const std::vector<ColonistStall> each = history->stallsByColonist(row(rowId));
+				ASSERT_EQ(each.size(), 4U);
+				EXPECT_EQ(each[0].colonist, forbidden);
+				EXPECT_EQ(each[0].reason.stall, WorkStall::NobodyAllowed) << "though he may do other work of the group";
+				EXPECT_EQ(each[1].reason.stall, WorkStall::Missing);
+				EXPECT_EQ(each[1].reason.missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
+				EXPECT_EQ(each[2].reason.stall, WorkStall::Unseen);
+				EXPECT_EQ(each[3].reason.stall, WorkStall::EveryoneBusy);
+			}
+			const WorkTable table = history->table();
+			EXPECT_FALSE(table.colonists[0].allowed[row("fell_trees").index]);
+			EXPECT_TRUE(table.colonists[0].allowed[row("gathering").index]);
+			EXPECT_TRUE(table.colonists[1].allowed[row("fell_trees").index]);
+		}
+
 		TEST_F(WorkHistoryTest, HoursAreSampledFromTheRowEachColonistIsOnAndForgottenWithTheConfig) {
 			const EntityID ann = colonist();
 			const EntityID bob = colonist();
