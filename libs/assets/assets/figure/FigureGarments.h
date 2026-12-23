@@ -103,7 +103,7 @@ namespace assets {
 		const FigureDef&			figure;
 		const FigureBody&			body;
 		std::span<const FigureWorn> outfit;
-		std::span<const DressedBone> dressed; ///< dressFigure's, for the same outfit and level
+		std::span<const DressedPart> dressed; ///< dressFigure's, by part, for the same outfit and level
 		const FigurePose&			 pose;
 		std::span<const FigurePartSpan> spans; ///< figurePartSpans's
 		float						 pixelsPerMeter = 0.0F;

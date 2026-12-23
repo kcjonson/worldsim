@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design, not built.
+Status: Design. The `body`, arm, hand, leg, and foot slots are drawn on figures; `legs`, `head`, and a garment by itself are not yet.
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing.md#making-and-modding-garments), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. A garment's `kind`, `places`, and `layer`, and the order they put worn garments in, come from WOR-1591 "Places and layers: what can be worn together"; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -36,6 +36,7 @@ Inside a drawing:
 - `viewBox` is `0 0 width height` of the template (section 2).
 - `data-color="trim"` on an element or a group gives it one of the garment's colours; the nearest one wins. It replaces the fill, or the stroke of a shape with no fill. An untagged shape stays as drawn.
 - `data-lod` works as in every drawing (`LodSvg.h`).
+- It is paths and basic shapes. `cedar::svg::checkArt` refuses what `loadSVG` would leave out or draw as something else, and the loader refuses `evenodd` and any colour the reader would turn grey.
 - Fills and strokes are flat and opaque. A gradient or anything part transparent is an error, since a piece is painted in two tones and in overlapping passes.
 
 ### XML
@@ -94,10 +95,10 @@ Every slot but `head` and `legs` maps `(x, y)` to a place on a loft the figure a
 **Along the body.** `sectionAt` is always given all of a part's keys, not the ones the level keeps, so cloth has one shape at every level.
 
 - `body`: the six marks are the torso part's six keys in `body.xml`, 0 the last (`at="1"`) and 260 the first (`at="0"`), linear between two marks.
-- arm: `y` 30 to 140 is the upper arm and 140 to 240 the forearm, each 0 to 1 along its bone. From 30 up to 0 the ring climbs the ball of the shoulder: with `cap = 88 deg * (1 - y / 30)`, the ring is shrunk by `cos(cap)` and moved back along the bone by `sin(cap)` times the mean half size.
+- arm: `y` 30 to 140 is the upper arm and 140 to 240 the forearm, each 0 to 1 along its bone. From 30 up to 0 the ring climbs the ball of the shoulder: with `cap = 90 deg * (1 - y / 30)`, the ring is shrunk by `cos(cap)` and moved back along the bone by `sin(cap)` times the mean half size. At 88 degrees, as the proof had it, the dome kept a hole at its tip that showed what was under it.
 - leg: the same, with 30, 180, and 330.
 - Within 14 units of an elbow or a knee the point is on a quadratic curve. It starts on the first bone's ring 14 units before the joint, passes half-way through the mean of the two bones' rings at the joint, and ends on the second bone's ring 14 units after it. A sleeve bends as one tube.
-- hand and foot: one bone, with the same 88 degree caps at the ends that have one.
+- hand and foot: one bone, with the same 90 degree caps at the ends that have one.
 
 The looseness runs linearly from the slot's start to its end, read from the slot's `y`, so it doesn't jump at an elbow.
 
@@ -126,14 +127,16 @@ The surface is the head's ellipsoid with `loose` added to its radii; a helmet's 
 
 `cutGarments`, called in `AssetRegistry` straight after `checkFigureReferences`, cuts every drawing for each of the figure's detail levels and keeps the result in the `GarmentDef`. `loadGarment` can't, since the levels belong to a def that may not be loaded yet.
 
-For each level, each shape whose `data-lod` that level draws is tessellated (`readLodSvg`, then `cedar::appendShapeMesh`), its triangles are clipped to the slot's grid, and inside one cell neighbouring triangles of one shape are joined while the join stays convex. The result is a list of `ClothPiece`: a convex ring in template units, its colour, its shape, and its cell.
+For each level, each shape whose `data-lod` that level draws is tessellated (`readLodSvg`, then `cedar::appendShapeMesh`), its triangles are clipped to the slot's grid, and inside one cell neighbouring triangles of one shape are joined while the join stays convex. The result is a list of `ClothPiece`: a convex ring in template units, its colour, its shape, and its cell. The drawings are kept, so a second `cutGarments` cuts them again.
+
+A drawing's pieces and edges at one level have at most 2,000 corners between them (`kMostClothCorners`). Past that the file is reported and its slot is left without cloth, since a figure is one mesh of 65,535 vertices.
 
 Three new lists on `<tessellation>` in `Human.xml`, one number a detail level like the rest:
 
 | Attribute | Value | Meaning |
 |---|---|---|
-| `clothColumns` | `2 2 4 8 8` | Cells across one side of a slot |
-| `clothSteps` | `0 0 1 2 2` | Rows: 0 the joints alone, 1 every mark and bend, 2 those halved |
+| `clothColumns` | `4 4 4 8 8` | Cells across one side of a slot |
+| `clothSteps` | `0 1 1 2 2` | Rows: 0 the joints alone, 1 every mark and bend, 2 those halved |
 | `clothCurve` | `6 6 2.5 0.5 0.5` | How far a flattened curve may stray, in template units |
 
 | Slot | Rows at step 0 | Rows at step 1 |
@@ -146,13 +149,19 @@ Three new lists on `<tessellation>` in `Human.xml`, one number a detail level li
 | `legs` | 0, 150, 300 | 0, 75, 150, 225, 300 |
 | `head` | squares of 50 | squares of 25 |
 
-`head` takes its squares from `clothSteps` alone (12.5 at step 2). The values at 24, 48, and 96 are the proof's, but for `legs`, whose rows here include the knee, and the hand and leg, which it never drew whole. Those at 4 and 8 are **untried**.
+`head` takes its squares from `clothSteps` alone (12.5 at step 2). The values at 24, 48, and 96 are the proof's, but for `legs`, whose rows here include the knee, and the hand and leg, which it never drew whole. Two columns to a side was tried at 4 and 8, and is too few: the chest is then four-sided, and bare skin shows past it at the waist.
 
 ### Wrap at the grid's corners
 
 A build works out the 3D point, its place on the screen, and its facing only at the corners of the grid's cells, once for each layer on each part. A piece's own points are interpolated bilinearly inside their cell. Two pieces, or a front and a back, that share an edge then share it exactly, and a build costs tens of surface points where the proof's cost thousands.
 
-The facing at a corner is the unit normal, from differences along `u` (0.02) and `y` (0.7), against the view ray.
+The columns are there for the body's shape, not for the paint. Below 24 what one shape covers of one row is painted as one convex patch, when its pieces fill 90% of the hull round them; a shape in several parts, or with a deep notch, keeps its pieces.
+
+The facing at a corner is the unit normal against the view ray, from differences along `u` (0.02) and over a fifth of the row along `y`. Three rules keep a sharp bend whole:
+
+- The difference along `y` is taken inside the row, so a corner has one facing for the row above it and one for the row below. Taken across the line, at the inside of an elbow it reads the fold beyond it, and the whole row above is cut short.
+- The straight line from a row's top corner to its bottom one decides which side is seen, because that is what is drawn. The slopes only say where between two columns the cloth turns.
+- Cloth that runs against the rest of its row is the fold at the inside of a bend and is left out. The nearer side of a row is painted last, over whatever is left of one.
 
 ### Where it turns out of sight
 
@@ -162,7 +171,7 @@ Each piece is cut at facing 0, linearly along its edges, and only the part that 
 
 ### Layers on a part
 
-`dressFigure` answers per bone today, both sides alike. It becomes per part: each side of a limb has its own `DressedBone`. That dresses the arms separately, and whatever reads `wornBetween` for one side reads that side's.
+`dressFigure` answers per bone today, both sides alike. It becomes per part: each side of a limb has its own `DressedPart`. That dresses the arms separately, and whatever reads `wornBetween` for one side reads that side's.
 
 A slot adds one layer to each part it covers, in the outfit's order: `body` to the torso, an arm to the upper arm and forearm, a leg to the thigh and shin, a hand and a foot to their own. The layer's stand-off is its looseness, pushed outward as today: `bump = max(0, under + 0.005 - own)`. `under` is the largest stand-off of the layers already on those parts where the drawings' `y` extents overlap, and a slot has one bump, so an arm doesn't step at the elbow. A garment's `body` and `legs` share the larger of their two.
 
@@ -170,16 +179,16 @@ Measured pieces hide what's under them (`PartStretch` shows only the highest ran
 
 ### Painting one part
 
-1. Every layer's outline, the skin's and each cloth's, in the outline colour (section 5).
-2. The skin.
+1. The outline of a clothed part's skin and of every slot layer, in the outline colour (section 5). Then what the joint puts back over them (below).
+2. The skin and the measured pieces, each measured stretch's outline and then its fill, as today. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
 3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
 4. Shells, then caps, as today.
 
-All outlines come before all fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening.
+Slot cloth's outlines come before its fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening.
 
 ### Across a joint
 
-A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
+A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. Whatever the earlier part wears over that garment away from the joint (trousers over a shirt's tail) goes back on, with this part's outline over it. The outline is that of everything this part wears, since a jacket's reaches past the trousers it covers. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
 
 ### Parts against each other
 
@@ -205,7 +214,7 @@ Because the torso is over the near side, anything an inner garment draws low on 
 ### Leaving out what's covered
 
 - A **cell** is full when one opaque shape fills it. A layer's pieces in a cell are left out when some one layer outside it is full in that cell and in all its neighbours. The neighbours matter at the figure's edge, where the inner layer can show past the outer. `cutGarments` marks full cells and a build only looks them up.
-- A **row** is closed when all its cells, front and back, are full, each in any layer. The skin under a closed row is not lofted, unless the next row is open, and a rounded end beside a closed row goes with it.
+- A **row** is closed when all its cells, front and back, are full, each in any layer. The skin under a closed row is not lofted, but for the quarter of it beside an open row. A bone's rounded end goes when some one layer runs from seam to seam at that end, front and back, even if its row is open: a boot over a trouser leg is open at the ankle, and the shin's end stuck out of it.
 
 That is two rules on a grid and no geometry. It misses a cell that two shapes fill only together, which costs triangles and never looks wrong.
 
@@ -215,7 +224,7 @@ An outline goes round a layer's **big** shapes, those over 12% of the template's
 
 - **Below 24**: none, as today (`rimLod`).
 - **At 24**: the figure is outlined, not each garment. For each big shape and grid row, the convex hull of what shows is grown by the rim's width and painted in step 1, under everything. What is left showing is the figure's outer edge.
-- **From 48**: also a line 0.008 m wide along each big shape's own drawn edge, painted in step 3 just before the layer's fills, by growing its pieces. It follows the cut, so it goes down both sides of an open jacket and never across the opening.
+- **From 48**: also a line 0.008 m wide along each big shape's own drawn edge, painted in step 3 just before the layer's fills, as a stroke whose inner half they cover. `cutGarments` finds those edges: the outline of each big shape as it was drawn, cut off at the template, less whatever is at a closed end or has another shape of the layer just past it. Past a seam is the other side's drawing, so a front that hangs lower than its back has a line down its free sides. A line stops where the cloth turns out of sight, and starts again as a new one. It goes down both sides of an open jacket and never across the opening. Growing the pieces, as the proof did, also drew a line across every elbow and along the turn out of sight.
 
 The selection outline and the click shape use the same row hulls, cut at the reference level 24 whatever level is drawn, beside the skin's.
 
@@ -226,7 +235,7 @@ The drawing takes the place of `HeadHelmet`, the hair file's `helmet` edge, and 
 1. The outline of the outermost `head` layer: one hull of all that shows of it, grown by the rim's width, behind the head.
 2. The head, hair, and face as for a bare head, without what is covered.
 3. Each `head` layer, innermost first: its pieces, front and back, cut at facing 0, with the shaded crescent the head has today clipped to them.
-4. From 48, the line along each big shape's edge, before its layer's fills.
+4. From 48, the line along each big shape's drawn edge, before its layer's fills.
 
 A second layer clears the first by 0.005 as on any part, so a cap under a helmet needs no rule of its own.
 
@@ -290,14 +299,18 @@ It runs once for a garment on a body, at most one run a frame, as covers do, and
 
 ## 10. What the loader reports
 
-Every message names the def and the file, and inside a drawing the element and its line, which `readLodSvg` gives. An error leaves the garment out, as today. `loadGarment` is given the def's folder, which it isn't now.
+Every message names the def and the file, and inside a drawing the element and its line, which `readLodSvg` gives. An error leaves the garment out, as today.
 
 | Problem | |
 |---|---|
 | `coat-front.svg` is no slot's drawing (any `.svg` in the folder that isn't a slot's file) | error |
 | `body-front.svg`: the viewBox is `0 0 100 100`, and `body`'s is `0 0 200 260` | error |
-| `body-front.svg`: draws nothing | error |
-| `body-front.svg`, an element: the garment has no colour `lapell` | error |
+| `Body-Front.SVG`, or a drawing in a folder inside the garment's | error |
+| `body-front.svg`: draws nothing, or only in the margin past the template | error |
+| `body-front.svg`, an element: text, an image, `<use>`, `<style>`, a clip path, a mask, a filter, dashes, `evenodd`, or a colour the reader doesn't know | error |
+| `body-front.svg`: more than 2,000 corners once cut | error, from `cutGarments`, and the slot is left bare |
+| `<dye>`: its colour is a `shade` of main, which it would not change | error, from `checkFigureReferences` |
+| `body-front.svg`, an element: the garment has no colour `lapell`, and the ones it has | error |
 | `body-front.svg`, an element: a gradient, or a paint that isn't opaque | error |
 | `body-front.svg`: a bad `data-lod`, bad XML, or past the limits | error, in `readLodSvg`'s words |
 | `<color>`: both or neither of `value` and `shade`, or a `shade` on `main` | error |
@@ -309,6 +322,7 @@ Every message names the def and the file, and inside a drawing the element and i
 | the figure it fits has a torso of 5 keys, not 6 | error, from `checkFigureReferences` |
 | one arm, hand, leg, or foot drawn and not the other | warning, off with `bare` |
 | a front without a back, or a back without a front | warning, off with `sides` |
+| a `head` or `legs` drawing, until its slice lands | warning |
 | `legs` has cloth at its top where `body` stops short of 260 | warning |
 
 The limits (`LodSvgLimits`): a drawing stays within 10 units of its template, flattens to at most 4,000 points, and has no stroke wider than 40 units.
@@ -331,11 +345,12 @@ Each with the smallest check. A failed check changes this doc before the work go
 
 All in the redraw, in one change with the redrawn garments.
 
-**XML**: `<piece>` and its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`.
+**XML**: `<dye>`'s `shade` and `shadeFactor`, which a colour's own `shade` says for every way main changes; `<piece>` and its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`.
 
 **Code**:
 
 - `FigureDef.h`: `GarmentPieceDef`, `GarmentHangDef`, `GarmentCoverDef`, `DecalKind::Patch`, `DecalColorSource::Skin`, and `GarmentDef`'s `pieces`, `hangs`, and `cover`.
+- `WardrobeDyeDef::shade` and `shadeFactor`, their reader and checks, and the branch in `WornRoll.cpp`. Shirt's `trim` becomes a `shade` of its main.
 - `FigureLoader.cpp`: their readers, and the checks of a piece's bone and a cover's edge.
 - `FigureGarments`: `helmetOf`, the patch branch of `placeDecals`, `FigureHang::def`, and `flare` in `hangOf`.
 - `FigureHead`: `HeadHelmet` and everything under `helmet != nullptr`.
@@ -364,7 +379,7 @@ Changes: `FigureDef.h` (`GarmentSlotDef`, `shade`, the three tessellation lists)
 
 Steps, each a commit:
 
-1. `dressFigure` by part, and all of a part's outlines before its fills. The shipped outfits keep their triangle counts.
+1. `dressFigure` by part. The shipped outfits draw as they did, triangle for triangle.
 2. Load, cut, and report. Nothing is drawn yet.
 3. Wrap and paint.
 4. Leave out what's covered.

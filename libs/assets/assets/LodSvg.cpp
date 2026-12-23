@@ -317,6 +317,32 @@ namespace assets {
 		return deepest;
 	}
 
+	std::vector<std::string> svgValues(const pugi::xml_node& element, std::string_view property) {
+		const auto trimmed = [](std::string_view text) {
+			constexpr std::string_view kSpaces = " \t\r\n";
+			const size_t			   first = text.find_first_not_of(kSpaces);
+			return first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(kSpaces) - first + 1);
+		};
+		std::vector<std::string> values;
+		if (const pugi::xml_attribute attribute = element.attribute(std::string(property).c_str())) {
+			values.emplace_back(trimmed(attribute.value()));
+		}
+		std::string_view style = element.attribute("style").value();
+		while (!style.empty()) {
+			const std::string_view declaration = style.substr(0, style.find(';'));
+			style.remove_prefix(std::min(declaration.size() + 1, style.size()));
+			const size_t colon = declaration.find(':');
+			if (colon != std::string_view::npos && trimmed(declaration.substr(0, colon)) == property) {
+				values.emplace_back(trimmed(declaration.substr(colon + 1)));
+			}
+		}
+		return values;
+	}
+
+	bool fillsEvenOdd(const pugi::xml_node& element) {
+		return std::ranges::any_of(svgValues(element, "fill-rule"), [](const std::string& value) { return value == "evenodd"; });
+	}
+
 	LodSvg readLodSvg(const LodSvgArgs& args, std::vector<std::string>& issues) {
 		LodSvg out;
 
@@ -332,13 +358,13 @@ namespace assets {
 			return out;
 		}
 		out.parsed = true;
-		if (svgNestingDepth(root) > kDeepestSvgNesting) {
-			issues.push_back("elements nest more than " + std::to_string(kDeepestSvgNesting) + " deep");
-			return out;
-		}
 		if (const pugi::xml_attribute viewBox = root.attribute("viewBox")) {
 			out.viewBoxText = viewBox.value();
 			out.viewBox = parseViewBox(viewBox.value());
+		}
+		if (svgNestingDepth(root) > kDeepestSvgNesting) {
+			issues.push_back("elements nest more than " + std::to_string(kDeepestSvgNesting) + " deep");
+			return out;
 		}
 		// NanoSVG scales the viewBox to the width and height; without them it keeps viewBox units.
 		root.remove_attribute("width");

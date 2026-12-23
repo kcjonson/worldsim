@@ -1,11 +1,19 @@
 #include "assets/figure/FigureLoft.h"
 
+#include "assets/ConvexFill.h"
+#include "assets/DetailLevels.h"
+#include "assets/figure/FigureCloth.h"
+#include "assets/figure/GarmentSlots.h"
+
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <optional>
+#include <utility>
 
 namespace assets {
 
@@ -137,6 +145,15 @@ namespace assets {
 		};
 	}
 
+	void followMain(const GarmentDef& garment, std::span<const GarmentColorDef> overrides, std::vector<cedar::Color>& colors) {
+		for (size_t index = 1; index < garment.colors.size(); ++index) {
+			const GarmentColorDef& color = garment.colors[index];
+			if (color.shade.has_value() && std::ranges::find(overrides, color.name, &GarmentColorDef::name) == overrides.end()) {
+				colors[index] = shaded(colors.front(), *color.shade);
+			}
+		}
+	}
+
 	FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear) {
 		FigureWorn worn{.garment = &garment, .colors = {}};
 		for (const GarmentColorDef& color : garment.colors) {
@@ -147,12 +164,18 @@ namespace assets {
 				worn.colors[*index] = override.value;
 			}
 		}
+		followMain(garment, wear.colors, worn.colors);
 		return worn;
 	}
 
-	float DressedBone::wornBetween(float from, float to) const {
+	float DressedPart::wornBetween(float from, float to) const {
 		float worn = 0.0F;
 		for (const PartLayer& layer : layers) {
+			if (layer.standOff.from < to && layer.standOff.to > from) {
+				worn = std::max({worn, layer.standOff.start, layer.standOff.end});
+			}
+		}
+		for (const ClothLayer& layer : cloth) {
 			if (layer.standOff.from < to && layer.standOff.to > from) {
 				worn = std::max({worn, layer.standOff.start, layer.standOff.end});
 			}
@@ -160,10 +183,120 @@ namespace assets {
 		return worn;
 	}
 
-	std::vector<DressedBone> dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip) {
-		std::vector<DressedBone> bones(figure.skeleton.boneCount());
-		for (DressedBone& bone : bones) {
-			bone.layers.push_back({.standOff = {}, .color = skin, .rank = 0, .worn = nullptr, .decals = nullptr});
+	namespace {
+
+		// A drawing that ends on a bone's round end still covers this much of the bone.
+		constexpr float kLeastCloth = 0.01F;
+
+		/// Adds a slot's cloth to the parts its drawings reach. It is pushed out as one, so a sleeve has no step at the elbow.
+		void wearSlot(
+			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedPart>& parts
+		) {
+			const std::optional<SlotBones> bones = slotBones(slot.slot, skeleton, body);
+			if (!bones.has_value() || level >= slot.cuts.size() ||
+				std::ranges::all_of(slot.cuts[level]->sides, [](const ClothSide& side) { return side.pieces.empty(); })) {
+				return;
+			}
+			const float height = slotSize(slot.slot).y;
+			const auto	looseAt = [&](float y) { return std::lerp(slot.looseStart, slot.looseEnd, y / height); };
+			std::vector<std::pair<size_t, ClothLayer>> layers;
+			float									   under = 0.0F;
+			for (size_t bone = 0; bone < bones->boneCount; ++bone) {
+				const float from = std::max(slot.drawnFrom, bone == 0 ? 0.0F : bones->marks[1]);
+				const float to = std::min(slot.drawnTo, bone + 1 == bones->boneCount ? height : bones->marks[1]);
+				if (from >= to) {
+					continue;
+				}
+				// The torso's template runs against its bone.
+				StandOff standOff{.from = bones->fraction(bone, from), .to = bones->fraction(bone, to), .start = looseAt(from), .end = looseAt(to)};
+				if (standOff.from > standOff.to) {
+					std::swap(standOff.from, standOff.to);
+					std::swap(standOff.start, standOff.end);
+				}
+				standOff.from = std::min(standOff.from, 1.0F - kLeastCloth);
+				standOff.to = std::max(standOff.to, standOff.from + kLeastCloth);
+				const size_t part = bones->part(skeleton, bone);
+				under = std::max(under, parts[part].wornBetween(standOff.from, standOff.to));
+				layers.push_back({part, {.slot = &slot, .worn = &worn, .bone = bone, .standOff = standOff, .covered = {}}});
+			}
+			const float bump = std::max(0.0F, under + kLayerClearance - std::min(looseAt(slot.drawnFrom), looseAt(slot.drawnTo)));
+			for (auto& [part, layer] : layers) {
+				layer.looseStart = slot.looseStart + bump;
+				layer.looseEnd = slot.looseEnd + bump;
+				layer.standOff.start += bump;
+				layer.standOff.end += bump;
+				parts[part].cloth.push_back(std::move(layer));
+			}
+		}
+
+		/// Marks the cloth on a part that cloth over it hides, and takes the skin it all hides out of the stretches.
+		void leaveOutCovered(DressedPart& part, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level) {
+			if (part.cloth.empty()) {
+				return;
+			}
+			std::vector<WornCut> cuts;
+			for (const ClothLayer& layer : part.cloth) {
+				cuts.push_back({.cut = layer.slot->cuts[level].get(), .mirrored = layer.slot->mirrorOf.has_value()});
+			}
+			for (size_t layer = 0; layer < cuts.size(); ++layer) {
+				part.cloth[layer].covered = coveredCells(cuts[layer], std::span(cuts).subspan(layer + 1));
+			}
+
+			// A part is under one slot, so its layers share the slot's bones and marks.
+			const ClothLayer&		 first = part.cloth.front();
+			const SlotBones			 bones = *slotBones(first.slot->slot, skeleton, body);
+			std::vector<std::pair<float, float>> bare;
+			for (const BareSpan& span : bareSpans(cuts)) {
+				if (bones.boneAt((span.from + span.to) / 2.0F) != first.bone) {
+					continue;
+				}
+				const float top = bones.fraction(first.bone, span.from);
+				const float bottom = bones.fraction(first.bone, span.to);
+				auto [from, to] = std::minmax({top, bottom});
+				// A row over a round end is all at the bone's end. Any other that comes to the end leaves the round
+				// part out where cloth goes round it: the cloth is open there and wouldn't hold it.
+				if (to - from >= kLeastCloth) {
+					const bool lowCrossed = top < bottom ? span.topCrossed : span.bottomCrossed;
+					const bool highCrossed = top < bottom ? span.bottomCrossed : span.topCrossed;
+					from = lowCrossed ? std::max(from, kLeastCloth / 2.0F) : from;
+					to = highCrossed ? std::min(to, 1.0F - kLeastCloth / 2.0F) : to;
+				} else {
+					from = std::min(from, 1.0F - kLeastCloth);
+					to = std::max(to, from + kLeastCloth);
+				}
+				bare.emplace_back(from, to);
+			}
+			std::ranges::sort(bare);
+			std::vector<PartStretch> kept;
+			for (const PartStretch& stretch : part.stretches) {
+				if (part.layers[stretch.layer].worn != nullptr) {
+					kept.push_back(stretch);
+					continue;
+				}
+				const size_t before = kept.size();
+				for (const auto& [from, to] : bare) {
+					const PartStretch piece{.layer = stretch.layer, .from = std::max(from, stretch.from), .to = std::min(to, stretch.to)};
+					if (piece.from >= piece.to) {
+						continue;
+					}
+					if (kept.size() > before && piece.from <= kept.back().to) {
+						kept.back().to = std::max(kept.back().to, piece.to);
+					} else {
+						kept.push_back(piece);
+					}
+				}
+			}
+			part.stretches = std::move(kept);
+		}
+
+	} // namespace
+
+	std::vector<DressedPart>
+	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
+		std::vector<DressedPart> parts(figure.skeleton.partCount());
+		const uint8_t			 level = detailLevelFor(figure.detailLevels, pixelsPerMeter);
+		for (DressedPart& part : parts) {
+			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
 		for (size_t index = 0; index < outfit.size(); ++index) {
 			const FigureWorn& worn = outfit[index];
@@ -175,17 +308,24 @@ namespace assets {
 				if (!boneIndex.has_value() || !drawnAt(piece.lod, pixelsPerMeter)) {
 					continue;
 				}
-				DressedBone& bone = bones[*boneIndex];
-				// It stands clear of the largest stand-off already on the stretch it covers.
-				const float under = bone.wornBetween(piece.from, piece.to);
-				const float bump = std::max(0.0F, under + kLayerClearance - std::min(piece.standOffStart, piece.standOffEnd));
-				bone.layers.push_back({
-					.standOff = {.from = piece.from, .to = piece.to, .start = piece.standOffStart + bump, .end = piece.standOffEnd + bump},
-					.color = worn.colors[piece.color],
-					.rank = static_cast<int>(index + 1) * 10 + piece.over,
-					.worn = &worn,
-					.decals = &piece.decals,
-				});
+				for (size_t part = 0; part < parts.size(); ++part) {
+					if (figure.skeleton.partBone(part) != *boneIndex) {
+						continue;
+					}
+					// It stands clear of the largest stand-off already on the stretch it covers.
+					const float under = parts[part].wornBetween(piece.from, piece.to);
+					const float bump = std::max(0.0F, under + kLayerClearance - std::min(piece.standOffStart, piece.standOffEnd));
+					parts[part].layers.push_back({
+						.standOff = {.from = piece.from, .to = piece.to, .start = piece.standOffStart + bump, .end = piece.standOffEnd + bump},
+						.color = worn.colors[piece.color],
+						.rank = static_cast<int>(index + 1) * 10 + piece.over,
+						.worn = &worn,
+						.decals = &piece.decals,
+					});
+				}
+			}
+			for (const GarmentSlotDef& slot : worn.garment->slots) {
+				wearSlot(slot, worn, figure.skeleton, body, level, parts);
 			}
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
@@ -198,19 +338,23 @@ namespace assets {
 				if (!boneIndex.has_value() || !drawnAt(shell.lod, pixelsPerMeter)) {
 					continue;
 				}
-				DressedBone& bone = bones[*boneIndex];
-				const float	 off = bone.wornBetween(shell.from, shell.to) + shell.standOff;
-				bone.shells.push_back({
-					.standOff = {.from = shell.from, .to = shell.to, .start = off, .end = off},
-					.color = {},
-					.rank = 0,
-					.worn = &worn,
-					.decals = &shell.decals,
-				});
+				for (size_t part = 0; part < parts.size(); ++part) {
+					if (figure.skeleton.partBone(part) != *boneIndex) {
+						continue;
+					}
+					const float off = parts[part].wornBetween(shell.from, shell.to) + shell.standOff;
+					parts[part].shells.push_back({
+						.standOff = {.from = shell.from, .to = shell.to, .start = off, .end = off},
+						.color = {},
+						.rank = 0,
+						.worn = &worn,
+						.decals = &shell.decals,
+					});
+				}
 			}
 		}
 
-		for (DressedBone& bone : bones) {
+		for (DressedPart& bone : parts) {
 			std::vector<float> cuts;
 			for (const PartLayer& layer : bone.layers) {
 				cuts.push_back(layer.standOff.from);
@@ -234,8 +378,9 @@ namespace assets {
 					bone.stretches.push_back({.layer = top, .from = cuts[cut], .to = cuts[cut + 1]});
 				}
 			}
+			leaveOutCovered(bone, figure.skeleton, body, level);
 		}
-		return bones;
+		return parts;
 	}
 
 } // namespace assets

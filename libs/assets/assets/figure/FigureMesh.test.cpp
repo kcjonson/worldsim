@@ -11,17 +11,24 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/GarmentDrawings.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <vector>
 
 using namespace assets;
 
@@ -775,4 +782,115 @@ TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
 		}
 		first = false;
 	}
+}
+
+// Garments drawn on slots (garment-slots.md, section 7): no order loop in any pose, one mesh at every level, and at 24
+// the jacket over the shirt within the ceiling it was designed to.
+TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
+	HumanFigure				 dressed = loadHumanFigure();
+	test_support::TempFolder folder{"figure-mesh"};
+	addTestGarments(dressed, folder.path());
+	const std::vector<std::vector<const char*>> outfits = {
+		{"TuxedoShirt", "Trousers", "Shoes", "TuxedoJacket"},
+		{"StripedShirt", "SlotTrousers", "SlotGloves", "SlotBoots"},
+	};
+	const auto meshOf = [&](const std::vector<FigureWorn>& worn, const char* clip, int turn, uint8_t level) {
+		return buildFigureMesh({
+			.figure = *dressed.figure,
+			.body = dressed.body,
+			.outfit = worn,
+			.clip = *dressed.figure->clip(clip),
+			.phase = static_cast<float>(turn % 8) / 8.0F,
+			.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 12.0F,
+			.level = level,
+			.view = dressed.view,
+		});
+	};
+	for (const std::vector<const char*>& names : outfits) {
+		std::vector<FigureWorn> worn;
+		for (const char* name : names) {
+			worn.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+		}
+		for (const char* clip : {"walk", "work", "sit", "sleep"}) {
+			for (int turn = 0; turn < 24; ++turn) {
+				EXPECT_EQ(meshOf(worn, clip, turn, 0).orderLoops, 0) << names.front() << ", " << clip << " at " << turn * 15;
+			}
+		}
+		for (size_t level = 0; level < dressed.figure->detailLevels.size(); ++level) {
+			const FigureMesh built = meshOf(worn, "sit", 2, static_cast<uint8_t>(level));
+			EXPECT_TRUE(built.error.empty()) << built.error;
+			EXPECT_LT(built.mesh.vertices.size(), 65535U);
+		}
+	}
+	std::vector<FigureWorn> tuxedo;
+	for (const char* name : outfits.front()) {
+		tuxedo.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+	}
+	for (int turn = 0; turn < 24; ++turn) {
+		const FigureMesh built = meshOf(tuxedo, "walk", turn, detailLevelFor(dressed.figure->detailLevels, 24.0F));
+		EXPECT_LE(built.mesh.indices.size() / 3, 2200U) << "at " << turn * 15;
+	}
+}
+
+// Cloth is painted in its own colour and its shaded tone, and over the arm at a bent elbow from every side it is seen.
+TEST_F(FigureMeshTest, DrawnClothIsPaintedInTwoTonesOverABentElbow) {
+	HumanFigure				 dressed = loadHumanFigure();
+	test_support::TempFolder folder{"figure-mesh-paint"};
+	addTestGarments(dressed, folder.path());
+	std::vector<FigureWorn> worn;
+	for (const char* name : {"StripedShirt", "SlotTrousers"}) {
+		worn.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+	}
+	const cedar::Color main = worn.front().colors[0];
+	const cedar::Color stripe = worn.front().colors[1];
+	const float		   shade = dressed.figure->shade;
+	const auto		   same = [](cedar::Color first, cedar::Color second) {
+		return std::abs(first.r - second.r) + std::abs(first.g - second.g) + std::abs(first.b - second.b) < 1.0e-3F;
+	};
+	const ClipDef& work = *dressed.figure->clip("work");
+	int			   seen = 0;
+	for (int turn = 0; turn < 24; ++turn) {
+		const float turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 12.0F;
+		for (const float density : {8.0F, 48.0F}) {
+			const FigureMesh built = buildFigureMesh({
+				.figure = *dressed.figure,
+				.body = dressed.body,
+				.outfit = worn,
+				.clip = work,
+				.phase = 0.5F,
+				.turnRadians = turnRadians,
+				.level = detailLevelFor(dressed.figure->detailLevels, density),
+				.view = dressed.view,
+			});
+			const std::vector<cedar::Color>& colors = built.mesh.colors;
+			EXPECT_TRUE(std::ranges::any_of(colors, [&](cedar::Color color) { return same(color, stripe); })) << turn * 15 << " at " << density;
+			// Below 24 a figure is one tone.
+			EXPECT_EQ(std::ranges::any_of(colors, [&](cedar::Color color) { return same(color, shaded(stripe, shade)); }), density >= 24.0F) << turn * 15 << " at " << density;
+
+			const FigurePose pose = poseFigure(*dressed.figure, dressed.body, work, evaluateClip(*dressed.figure, work, 0.5F, dressed.body.girth), {}, turnRadians);
+			const glm::vec3	 elbow = pose.joints[limbJoint(1, kRightSide, 1)];
+			const glm::vec3	 shoulder = pose.joints[limbJoint(1, kRightSide, 0)];
+			const glm::vec3	 wrist = pose.joints[limbJoint(1, kRightSide, 2)];
+			EXPECT_LT(glm::dot(glm::normalize(elbow - shoulder), glm::normalize(wrist - elbow)), 0.95F) << "it is bent";
+			// Only with that arm on the near side of him.
+			if (glm::dot(pose.across, viewRay(gameProjection(dressed.view))) > -0.3F) {
+				continue;
+			}
+			++seen;
+			const glm::vec2				point = projectToView(elbow, gameProjection(dressed.view));
+			std::optional<cedar::Color> top;
+			for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
+				const auto at = [&](size_t which) { return glm::vec2{built.mesh.vertices[built.mesh.indices[corner + which]].x, built.mesh.vertices[built.mesh.indices[corner + which]].y}; };
+				const auto side = [&](glm::vec2 from, glm::vec2 to) { return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x); };
+				const std::array<float, 3> sides = {side(at(0), at(1)), side(at(1), at(2)), side(at(2), at(0))};
+				if (std::ranges::all_of(sides, [](float value) { return value > 0.0F; }) || std::ranges::all_of(sides, [](float value) { return value < 0.0F; })) {
+					top = colors[built.mesh.indices[corner]];
+				}
+			}
+			ASSERT_TRUE(top.has_value());
+			EXPECT_TRUE(same(*top, main) || same(*top, stripe) || same(*top, shaded(main, shade)) || same(*top, shaded(stripe, shade)))
+				<< turn * 15 << " at " << density << ": " << top->r << ", " << top->g << ", " << top->b;
+		}
+	}
+	EXPECT_GT(seen, 8);
 }

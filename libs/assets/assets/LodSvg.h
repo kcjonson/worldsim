@@ -86,6 +86,12 @@ namespace assets {
 	/// The depth of the deepest element under `root`, the root 1, walked without recursion.
 	[[nodiscard]] std::size_t svgNestingDepth(const pugi::xml_node& root);
 
+	/// What an element sets a presentation property to: as an attribute, and in its inline style.
+	[[nodiscard]] std::vector<std::string> svgValues(const pugi::xml_node& element, std::string_view property);
+
+	/// Whether an element sets fill-rule to evenodd, which loadSVG fills as nonzero.
+	[[nodiscard]] bool fillsEvenOdd(const pugi::xml_node& element);
+
 	/// Reads an SVG through the data-lod pass and loadSVG. Problems go in `issues`, one message each naming
 	/// the element and its line: not well-formed XML, no <svg> root, elements nested past kDeepestSvgNesting, a
 	/// data-lod that isn't a number of 0 or more, a shape that can't be traced to its element, an SVG that draws
