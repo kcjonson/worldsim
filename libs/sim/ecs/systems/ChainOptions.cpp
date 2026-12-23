@@ -13,6 +13,7 @@
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
 #include "TimeSystem.h"
+#include "ToolSearch.h"
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
@@ -2565,7 +2566,7 @@ namespace ecs {
 		ToolToGet	tool{.toolType = toolType, .fetch = step.fetch.handle};
 		const auto& steps = library->chains[tool.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
-		const auto	hasRoom = [&](uint32_t item) { return ecs::roomForTool(decision.inventory, m_registry, item); };
+		const ToolSearch search{decision.inventory, m_registry};
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;
@@ -2575,12 +2576,9 @@ namespace ecs {
 		request.reach = &decision.sourceReach;
 		request.claims = {
 			.kinds = std::get<assets::DoStep>(steps[1].step).claims,
-			.wanted = 1,
 			.self = ClaimExclusion::of(decision.currentTask),
 		};
-		request.toolType = tool.toolType;
-		request.withinMeters = kWorkDistanceLimitMeters;
-		request.gate = queries::DefinitionGate::of(hasRoom);
+		askForTool(request, tool.toolType, search, kWorkDistanceLimitMeters);
 		// The one he is on his way to is kept while it is there to take.
 		const ChainProgress& running = decision.currentTask.chain;
 		if (const assets::HaveStep* fetching = toolFetchOf(*library, running); fetching != nullptr && fetching->fetch.handle == tool.fetch) {

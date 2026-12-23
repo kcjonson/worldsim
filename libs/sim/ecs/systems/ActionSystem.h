@@ -617,6 +617,9 @@ private:
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
+	/// The root the step the task is on takes goods for, which decides whether it leaves a storage container its minimum; 0
+	/// while he gets a tool, which is for himself.
+	[[nodiscard]] uint64_t rootTakenFor(const Task& task) const;
 
 	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`. With `bursts`,
 	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,

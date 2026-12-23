@@ -1938,6 +1938,11 @@ it on the way. A chain with no such line is offered only to one who holds it. No
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
   all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
   another.
+- Should the tool be gone when he gets there, or on the way, the step asks the query again as any walk does, and he goes for
+  the next in the same task; with none left the chain ends and he decides again.
+- What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
+  chain touches it, and he keeps it whatever becomes of the cut
+  ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
 - An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the line or neither
   does.
 

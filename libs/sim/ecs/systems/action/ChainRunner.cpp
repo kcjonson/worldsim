@@ -40,6 +40,7 @@
 #include "../PlacedItemSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
+#include "../ToolSearch.h"
 #include "../VisionSystem.h"
 
 #include <assets/AssetRegistry.h>
@@ -950,9 +951,11 @@ namespace ecs {
 			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
 			task.abandonCargo();
 		}
+		// A tool may go on his belt, which counts toward nothing he carries.
+		const bool		   seatedTool = lifting != nullptr && action.takeSource().asEquipment && took;
 		const ChainLift	   lifted{
 			   .item = lifting != nullptr ? assets::AssetRegistry::Get().getDefNameId(*lifting) : 0U,
-			   .quantity = heldAfter > heldBefore ? heldAfter - heldBefore : 0U
+			   .quantity = heldAfter > heldBefore ? heldAfter - heldBefore : seatedTool ? 1U : 0U
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
@@ -989,20 +992,30 @@ namespace ecs {
 			request.traits = traits->ids;
 		}
 		request.claims = claimReading(actor, doStepAfterGo(actor.task));
+		const assets::HaveStep*	  toolFetch = toolFetchOf(*chainWiring.library, actor.task.chain);
+		const auto&				  registry = assets::AssetRegistry::Get();
+		const ToolSearch		  search{actor.inventory, registry};
+		if (toolFetch != nullptr) {
+			askForTool(request, toolToCut(registry.getDefinitionById(actor.task.chain.source.defNameId)), search, kWorkDistanceLimitMeters);
+		}
 		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
-		if (served != nullptr) {
-			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item, goal.refills);
+		if (served != nullptr && toolFetch == nullptr) {
+			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result = chainWiring.evaluator->evaluate(
 			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), goal.rootGoalId)
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task))
 		);
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
+	}
+
+	uint64_t ActionSystem::rootTakenFor(const Task& task) const {
+		return toolFetchOf(*chainWiring.library, task.chain) != nullptr ? 0U : task.chain.goal.rootGoalId;
 	}
 
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
@@ -1057,7 +1070,7 @@ namespace ecs {
 		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
 		const std::optional<uint32_t> live =
-			takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(actor.task.chain.goal.rootGoalId));
+			takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(rootTakenFor(actor.task)));
 		// Work's source storage container with nothing he may take is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
@@ -1425,6 +1438,15 @@ namespace ecs {
 		const uint32_t cargo = handed + (progress.takenItem == item ? progress.takenQuantity : 0U);
 		releaseStepClaims(task, step);
 		if (!took) {
+			fileClaims(actor);
+			return true;
+		}
+		// A tool taken for the cut is his from here on, and none of the goods the chain carries.
+		if (toolFetchOf(*chainWiring.library, progress) != nullptr) {
+			if (lifted.quantity == 0) {
+				endChain(actor, "there was no tool to take");
+				return false;
+			}
 			fileClaims(actor);
 			return true;
 		}

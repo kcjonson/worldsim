@@ -155,6 +155,10 @@ namespace ecs {
 		/// The take leaves the storage container the minimum its own rules set for the item, as they stand when it lands:
 		/// one bound for another storage container (ecs::leavesMinimum).
 		bool leavesMinimum = false;
+
+		/// The item is a tool he takes for himself: it goes where a tool is kept (ecs::seatOneHandItem), whatever he carries
+		/// weighs, and is none of the task's goods.
+		bool asEquipment = false;
 	};
 
 	/// The blueprint a `<work>` row works on (Build, Deconstruct).

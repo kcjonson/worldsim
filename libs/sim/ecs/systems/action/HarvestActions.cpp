@@ -81,8 +81,12 @@ namespace ecs {
 		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: take nothing and leave
 		// the source for the next trip rather than dropping items on the floor.
 		const uint32_t room =
-			ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
+			source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
+							   : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
+		const auto	   seat = [&](uint32_t quantity) {
+			  return source.asEquipment ? ecs::seatOneHandItem(inventory, source.itemDefName, quantity) : inventory.addItem(source.itemDefName, quantity);
+		};
 
 		uint32_t added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
@@ -162,7 +166,7 @@ namespace ecs {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, removed);
 			} else {
-				added = inventory.addItem(source.itemDefName, removed);
+				added = seat(removed);
 			}
 			if (added < removed) {
 				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
@@ -208,7 +212,7 @@ namespace ecs {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, requested);
 			} else {
-				added = inventory.addItem(source.itemDefName, std::min(requested, room));
+				added = seat(std::min(requested, room));
 			}
 
 			pile.stack->quantity -= added; // mutate the live component so the pile tracks what is left
@@ -329,7 +333,7 @@ namespace ecs {
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
 				const bool cut = source.sourceDefName != source.itemDefName;
 				if ((take > 0 || clears) && takeSource(leaves) == SourceState::Ready) {
-					added = inventory.addItem(source.itemDefName, take);
+					added = seat(take);
 					if (cut || clears) {
 						dropUncarried(source.quantity - added);
 					}

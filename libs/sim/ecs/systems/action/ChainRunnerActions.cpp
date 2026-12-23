@@ -233,8 +233,10 @@ namespace ecs {
 
 		// The goods already carried beyond what the chain was handed, what he held when the work was offered, and what it
 		// has taken: the take is done as having lifted them, before anything about the source is asked. A chain whose goal
-		// wants no item (a site clear) carries nothing toward it, so whatever it holds is never its take.
-		if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
+		// wants no item (a site clear) carries nothing toward it, so whatever it holds is never its take, and a tool he takes
+		// for himself is none of its goods.
+		const bool tool = toolFetchOf(*chainWiring.library, progress) != nullptr;
+		if (!tool && progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
 			const uint32_t taken = progress.takenItem == target.item ? progress.takenQuantity : 0U;
 			const uint32_t carried = carriedForChain(actor, target.item);
 			const uint32_t before = std::max(progress.goal.cargo, progress.goal.heldAtOffer) + taken;
@@ -251,7 +253,7 @@ namespace ecs {
 			if (target.claimKind == assets::ClaimKind::SourceQuantity && target.claimQuantity > 0) {
 				return target.claimQuantity;
 			}
-			return std::max(progress.goal.quantity, 1U);
+			return tool ? 1U : std::max(progress.goal.quantity, 1U);
 		};
 		// A take to full or a packful is sized where he stands, as a meal's walk is at each decision: his hunger or his pack
 		// may have moved since its claim was sized, which bounds it, and the claim lets go of what it no longer takes. One
@@ -288,7 +290,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
-			const bool keepsMinimum = leavesMinimum(progress.goal.rootGoalId);
+			const bool keepsMinimum = leavesMinimum(rootTakenFor(task));
 			const auto sizedFor = [&](uint32_t item) {
 				const uint32_t held = world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item));
 				if (sizedHere) {
@@ -332,6 +334,7 @@ namespace ecs {
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
 			withdraw.leavesMinimum = keepsMinimum;
+			withdraw.asEquipment = tool;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
@@ -404,6 +407,7 @@ namespace ecs {
 			collection.itemDefName = def->defName;
 			collection.quantity = quantity;
 			collection.destroySource = true;
+			collection.asEquipment = tool;
 		}
 		started.rowTarget =collection;
 		return DoStart::Started;

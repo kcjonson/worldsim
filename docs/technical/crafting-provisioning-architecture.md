@@ -87,7 +87,8 @@ its blocker and drops what doesn't fit.
 Crafted output (and, by intent, every item handed to a colonist) routes through a canonical
 `giveItemToColonist` in `libs/sim/ecs/InventoryMass.h`: empty hand, then belt slot, then
 backpack, then ground drop, weight-respecting at every step. Overflow drops a loose pile at the
-colonist. This replaced a path that force-added output to the backpack, skipping hands and belt and
+colonist. A tool is equipment and no part of the load, so no weight keeps it from him: a loaded crafter
+keeps the axe he made. This replaced a path that force-added output to the backpack, skipping hands and belt and
 ignoring carry weight. The ground-drop leg lays the pile by the one loose-drop path,
 `ecs::resourcePileDrops` (see the nav doc). Harvest-yield and pile-pickup add sites should be consolidated onto
 this one cascade (open follow-up).
