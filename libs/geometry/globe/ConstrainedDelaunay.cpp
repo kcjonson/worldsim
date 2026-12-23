@@ -1,0 +1,82 @@
+#include "ConstrainedDelaunay.h"
+
+#include "../triangulation/CdtBuilder.h"
+#include "Frame.h"
+#include "PlacePredicates.h"
+
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace geometry::globe {
+
+	namespace {
+
+		struct PlaceKind {
+			using Point = Place;
+
+			const Planet& planet;
+
+			static Orientation orientation(const Place& a, const Place& b, const Place& p) {
+				const Side side = sideOf(a, b, p);
+				return side == Side::Left ? Orientation::CounterClockwise
+										  : (side == Side::Right ? Orientation::Clockwise : Orientation::Collinear);
+			}
+
+			static InCircle inCircle(const Place& a, const Place& b, const Place& c, const Place& p) {
+				return globe::inCircle(a, b, c, p);
+			}
+
+			// The turn from a to p and the turn from a to b, as cross products, point the same way.
+			static bool sameWay(const Place& a, const Place& b, const Place& p) {
+				using Wide = WideInteger<4>;
+				const auto dot = [](const Place& first, const Place& second) {
+					return Wide(
+						Int128::product(first.x, second.x) + Int128::product(first.y, second.y) + Int128::product(first.z, second.z)
+					);
+				};
+				return (dot(a, a) * dot(b, p) - dot(a, p) * dot(b, a)).sign() > 0;
+			}
+
+			bool addFrame(std::vector<Place>& vertices) const {
+				// Far enough round, the ground a frame lays flat runs away to infinity.
+				const double widest = static_cast<double>(planet.radiusMillimeters()) / 1000.0;
+				const Frame	 frame(planet, vertices.front());
+				glm::dvec2	 low{0.0};
+				glm::dvec2	 high{0.0};
+				for (const Place& place : vertices) {
+					const glm::dvec2 meters = frame.toMeters(place);
+					if (!(glm::dot(meters, meters) < widest * widest)) {
+						throw std::invalid_argument("buildConstrainedDelaunay: the places are too far apart");
+					}
+					low = glm::min(low, meters);
+					high = glm::max(high, meters);
+				}
+				const double margin = std::max({high.x - low.x, high.y - low.y, 1.0});
+				low -= margin;
+				high += margin;
+				const std::size_t first = vertices.size();
+				for (const glm::dvec2 corner : {low, glm::dvec2{low.x, high.y}, high, glm::dvec2{high.x, low.y}}) {
+					vertices.push_back(frame.toPlace(corner));
+				}
+				// On a globe a rectangle's corners are on one circle only by chance.
+				return inCircle(vertices[first], vertices[first + 1], vertices[first + 2], vertices[first + 3]) != InCircle::Inside;
+			}
+		};
+
+	} // namespace
+
+	void buildConstrainedDelaunay(
+		const Planet&									planet,
+		const std::vector<Place>&						places,
+		const std::vector<std::array<std::uint32_t, 2>>& constraints,
+		CdtWorkspace&									workspace,
+		PlaceTriangulation&								out
+	) {
+		cdt::triangulate(PlaceKind{planet}, places, constraints, workspace, out);
+	}
+
+} // namespace geometry::globe
