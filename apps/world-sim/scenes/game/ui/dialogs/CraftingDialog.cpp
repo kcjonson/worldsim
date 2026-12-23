@@ -132,6 +132,7 @@ namespace world_sim {
 		dialog = sitka::Dialog::open(
 			opener,
 			{
+				.id = "crafting_dialog",
 				.title = title,
 				.panelSize = {kDialogWidth, kDialogHeight},
 				.onClose =

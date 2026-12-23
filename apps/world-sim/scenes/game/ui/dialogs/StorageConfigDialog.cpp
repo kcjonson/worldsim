@@ -181,6 +181,7 @@ namespace world_sim {
 		dialog = sitka::Dialog::open(
 			opener,
 			{
+				.id = "storage_dialog",
 				.title = title,
 				.panelSize = {kDialogWidth, kDialogHeight},
 				.onClose =
@@ -250,6 +251,7 @@ namespace world_sim {
 		form.addChild<sitka::Text>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = heading(theme), .text = "ADD RULE"});
 		priority = fieldRow(form, theme, "Priority:")
 					   .addChild<sitka::Select>({
+						   .id = "storage_priority",
 						   .size = {kSelectWidth, sitka::kAuto},
 						   .options =
 							   {
@@ -263,6 +265,7 @@ namespace world_sim {
 					   });
 		minAmount = fieldRow(form, theme, "Min:")
 						.addChild<sitka::TextInput>({
+							.id = "storage_min",
 							.size = {kAmountWidth, sitka::kAuto},
 							.text = "0",
 							.placeholder = "0",
@@ -369,7 +372,7 @@ namespace world_sim {
 			const int  index = static_cast<int>(group);
 			const bool expanded = std::ranges::find(expandedCategories, index) != expandedCategories.end();
 			lines.push_back({
-				.key = "category:" + std::to_string(group),
+				.key = "category_" + std::to_string(group),
 				.label = (expanded ? "v " : "> ") + groups[group].label,
 				.category = index,
 			});
@@ -385,7 +388,7 @@ namespace world_sim {
 					count += item.requestedCount == 0 ? "~" : std::to_string(item.requestedCount);
 				}
 				lines.push_back({
-					.key = "item:" + item.defName,
+					.key = "item_" + item.defName,
 					.label = item.label,
 					.trailing = count,
 					.selected = item.defName == model.selectedItemDefName(),
@@ -410,6 +413,7 @@ namespace world_sim {
 			[](const ItemLine& line) { return line.key; },
 			[&](const ItemLine& line) -> sitka::Ref<sitka::Component> {
 				return list->addChild<sitka::ListRow>({
+					.id = "storage_" + line.key,
 					.label = line.label,
 					.trailing = line.trailing,
 					.selected = line.selected,

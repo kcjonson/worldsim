@@ -21,6 +21,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
@@ -32,6 +33,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -46,6 +48,7 @@
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
 #include <sitka/components/TabBar.h>
+#include <sitka/components/TextInput.h>
 #include <sitka/components/Toast.h>
 #include <sitka/components/Toggle.h>
 #include <sitka/shapes/Text.h>
@@ -1251,6 +1254,64 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
+	}
+
+	// Packed into its crate or destroyed, a station or a storage container takes the dialog open on it the same frame,
+	// and the menu open from it, the focus in it and the number half typed in it go too.
+	TEST_F(SceneLayout, ACraftingOrStorageDialogClosesWithItsThing) {
+		HudScene&				scene = openHud();
+		ecs::World&				world = scene.ecsWorld();
+		sitka::Context&			context = app->scenes().top()->ui();
+		const std::size_t		overlaysBefore = context.overlays().size();
+		const world::WorldPoint back = ecs::test::pointFromLanding(glm::vec2{4.0F, 6.0F});
+		const auto				crated = [&world](ecs::EntityID thing) { ecs::package(world, thing, ecs::Packaged{}); };
+		const auto				destroyed = [&world](ecs::EntityID thing) { world.destroyEntity(thing); };
+
+		const ecs::EntityID station = scene.entities().station;
+		const auto			openCrafting = [&] {
+			 scene.hud().showCraftingDialog(station, "CraftingArea");
+			 frame();
+			 ASSERT_TRUE(scene.hud().isCraftingDialogVisible());
+			 ASSERT_NE(context.focused().get(), nullptr);
+		};
+		const auto craftingEndsWhen = [&](const auto& taken) {
+			openCrafting();
+			taken(station);
+			frame();
+			EXPECT_FALSE(scene.hud().isCraftingDialogVisible());
+			EXPECT_EQ(shown("crafting_dialog"), nullptr);
+			EXPECT_EQ(context.overlays().size(), overlaysBefore);
+			EXPECT_EQ(context.focused().get(), nullptr);
+		};
+		craftingEndsWhen(crated);
+		ecs::install(world, station, back, std::nullopt);
+		craftingEndsWhen(destroyed);
+
+		const ecs::EntityID container = scene.entities().storageContainer;
+		const auto			storageEndsWhen = [&](const auto& taken) {
+			 scene.hud().showStorageConfigDialog(container, "StorageBox");
+			 frame();
+			 press("storage_item_Wood");
+			 const auto* minimum = static_cast<const sitka::TextInput*>(shown("storage_min"));
+			 ASSERT_NE(minimum, nullptr);
+			 EXPECT_EQ(minimum->getText(), "0") << "left from the last time it was open";
+			 press("storage_min");
+			 platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
+			 frame();
+			 ASSERT_NE(minimum->getText(), "0");
+			 press("storage_priority");
+			 ASSERT_GT(context.overlays().size(), overlaysBefore + 1) << "the priority menu over the dialog";
+			 taken(container);
+			 frame();
+			 EXPECT_FALSE(scene.hud().isStorageConfigVisible());
+			 EXPECT_EQ(shown("storage_dialog"), nullptr);
+			 EXPECT_EQ(context.overlays().size(), overlaysBefore);
+			 EXPECT_EQ(context.focused().get(), nullptr);
+		};
+		storageEndsWhen(crated);
+		ecs::install(world, container, back, std::nullopt);
+		storageEndsWhen(destroyed);
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	TEST_F(SceneLayout, TheLoadFailureViewShowsTheFirstMessagesWrappedAndCountsTheRest) {
