@@ -50,7 +50,7 @@ namespace {
 		struct Dressed {
 			FigurePose					pose;
 			std::vector<FigurePartSpan> spans;
-			std::vector<DressedBone>	bones;
+			std::vector<DressedPart>	bones;
 			FigureGarments				garments;
 		};
 
@@ -202,8 +202,8 @@ TEST_F(FigureGarmentsTest, AnOutfitIsWornTheSameWhateverOrderItIsWrittenIn) {
 
 	// Where the belt is, the trousers are what shows.
 	const std::vector<FigureWorn>  traveller = human->wearing("Traveller");
-	const std::vector<DressedBone> bones = dressFigure(*human->figure, human->body, traveller, kFinest, *human->figure->clip("stand"));
-	const DressedBone&			   trunk = bones[SkeletonDef::kSpineBone];
+	const std::vector<DressedPart> bones = dressFigure(*human->figure, human->body, traveller, kFinest, *human->figure->clip("stand"));
+	const DressedPart&			   trunk = bones[SkeletonDef::kSpineBone];
 	const auto					   shown = std::ranges::find_if(trunk.stretches, [](const PartStretch& stretch) { return stretch.from <= 0.42F && stretch.to >= 0.42F; });
 	ASSERT_NE(shown, trunk.stretches.end());
 	EXPECT_EQ(trunk.layers[shown->layer].worn->garment, human->garments.at("Trousers").get());
@@ -290,7 +290,7 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 		for (const Build& build : kBuilds) {
 			const FigureBody   body = human->built(build.girth, build.muscle);
 			const Dressed	   dressed = dress(body, outfit, "stand", 0.0F);
-			const DressedBone& trunk = dressed.bones[SkeletonDef::kSpineBone];
+			const DressedPart& trunk = dressed.bones[SkeletonDef::kSpineBone];
 			ASSERT_EQ(dressed.garments.packs.size(), 1U);
 			const float under = trunk.wornBetween(def.from, def.to);
 			for (const SectionKey& key : dressed.garments.packs.front().keys) {
@@ -345,7 +345,7 @@ TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 		// The first few of them, so that it is not always the fullest outfits.
 		const std::vector<std::string> some(names.begin(), names.begin() + 2 + order % 9);
 		const std::vector<FigureWorn>  outfit = wearing(some);
-		const std::vector<DressedBone> bones = dressFigure(*human->figure, human->body, outfit, kFinest, *human->figure->clip("stand"));
+		const std::vector<DressedPart> bones = dressFigure(*human->figure, human->body, outfit, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
 			const std::vector<PartLayer>& layers = bones[bone].layers;
 			for (size_t outer = 1; outer < layers.size(); ++outer) {

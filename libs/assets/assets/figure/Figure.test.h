@@ -49,6 +49,16 @@ namespace assets {
 		}
 	};
 
+	/// `garment` cut for him; what is wrong with its drawings goes in his report.
+	inline std::shared_ptr<const GarmentDef> cutForHim(HumanFigure& human, const GarmentDef& garment) {
+		std::vector<DrawingIssue>				issues;
+		const std::shared_ptr<const GarmentDef> cut = cutGarment(garment, *human.figure, issues);
+		for (const DrawingIssue& issue : issues) {
+			human.report.add(Severity::Error, "", "garment", issue.message, issue.file);
+		}
+		return cut;
+	}
+
 	/// Null members and a report with errors when a file does not load.
 	inline HumanFigure loadHumanFigure() {
 		HumanFigure					human;
@@ -72,7 +82,7 @@ namespace assets {
 				human.figure = nullptr;
 				return human;
 			}
-			human.garments[name] = cutGarment(*loaded, *human.figure);
+			human.garments[name] = cutForHim(human, *loaded);
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);

@@ -168,7 +168,7 @@ namespace assets {
 		return worn;
 	}
 
-	float DressedBone::wornBetween(float from, float to) const {
+	float DressedPart::wornBetween(float from, float to) const {
 		float worn = 0.0F;
 		for (const PartLayer& layer : layers) {
 			if (layer.standOff.from < to && layer.standOff.to > from) {
@@ -190,7 +190,7 @@ namespace assets {
 
 		/// Adds a slot's cloth to the parts its drawings reach. It is pushed out as one, so a sleeve has no step at the elbow.
 		void wearSlot(
-			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedBone>& parts
+			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedPart>& parts
 		) {
 			const std::optional<SlotBones> bones = slotBones(slot.slot, skeleton, body);
 			if (!bones.has_value() || level >= slot.cuts.size() ||
@@ -230,7 +230,7 @@ namespace assets {
 		}
 
 		/// Marks the cloth on a part that cloth over it hides, and takes the skin it all hides out of the stretches.
-		void leaveOutCovered(DressedBone& part, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level) {
+		void leaveOutCovered(DressedPart& part, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level) {
 			if (part.cloth.empty()) {
 				return;
 			}
@@ -242,7 +242,7 @@ namespace assets {
 				part.cloth[layer].covered = coveredCells(cuts[layer], std::span(cuts).subspan(layer + 1));
 			}
 
-			// A part is under one slot, so all its layers are cut on one grid.
+			// A part is under one slot, so its layers share the slot's bones and marks.
 			const ClothLayer&		 first = part.cloth.front();
 			const SlotBones			 bones = *slotBones(first.slot->slot, skeleton, body);
 			std::vector<std::pair<float, float>> bare;
@@ -291,11 +291,11 @@ namespace assets {
 
 	} // namespace
 
-	std::vector<DressedBone>
+	std::vector<DressedPart>
 	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
-		std::vector<DressedBone> parts(figure.skeleton.partCount());
+		std::vector<DressedPart> parts(figure.skeleton.partCount());
 		const uint8_t			 level = detailLevelFor(figure.detailLevels, pixelsPerMeter);
-		for (DressedBone& part : parts) {
+		for (DressedPart& part : parts) {
 			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
 		for (size_t index = 0; index < outfit.size(); ++index) {
@@ -354,7 +354,7 @@ namespace assets {
 			}
 		}
 
-		for (DressedBone& bone : parts) {
+		for (DressedPart& bone : parts) {
 			std::vector<float> cuts;
 			for (const PartLayer& layer : bone.layers) {
 				cuts.push_back(layer.standOff.from);

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 
 namespace assets {
@@ -216,15 +217,25 @@ namespace assets {
 		  bones(newBones),
 		  specs(newSpecs.begin(), newSpecs.end()),
 		  loose(newLoose) {
-		for (const LoftSpec& spec : specs) {
-			std::array<glm::vec2, kQuarterSteps + 1>& quarter = quarters.emplace_back();
+		for (size_t bone = 0; bone < specs.size(); ++bone) {
+			quarters[bone] = &quarterOf(specs[bone].exponent);
+		}
+	}
+
+	const SlotSurface::Quarter& SlotSurface::quarterOf(float exponent) {
+		// A figure has a few exponents, and every layer of every build asks for them. Figures are built on more than one thread.
+		thread_local std::map<float, Quarter> kept;
+		const auto [entry, added] = kept.try_emplace(exponent);
+		Quarter& quarter = entry->second;
+		if (added) {
 			for (size_t step = 0; step <= kQuarterSteps; ++step) {
 				const float angle = static_cast<float>(step) / static_cast<float>(kQuarterSteps) * std::numbers::pi_v<float> / 2.0F;
-				quarter[step] = {std::pow(std::sin(angle), 2.0F / spec.exponent), std::pow(std::max(0.0F, std::cos(angle)), 2.0F / spec.exponent)};
+				quarter[step] = {std::pow(std::sin(angle), 2.0F / exponent), std::pow(std::max(0.0F, std::cos(angle)), 2.0F / exponent)};
 			}
 			quarter.front() = {0.0F, 1.0F};
 			quarter.back() = {1.0F, 0.0F};
 		}
+		return quarter;
 	}
 
 	SlotSurface::Ring SlotSurface::ringOn(size_t bone, float y, float weight) const {
@@ -252,8 +263,9 @@ namespace assets {
 						 .bone = bone,
 						 .weight = weight,
 		 };
+		const Quarter& quarter = *quarters[bone];
 		for (size_t step = 1; step <= kQuarterSteps; ++step) {
-			ring.run[step] = ring.run[step - 1] + glm::length((quarters[bone][step] - quarters[bone][step - 1]) * ring.half);
+			ring.run[step] = ring.run[step - 1] + glm::length((quarter[step] - quarter[step - 1]) * ring.half);
 		}
 		return ring;
 	}
@@ -302,7 +314,7 @@ namespace assets {
 				++step;
 			}
 			const float		along = ring.run[step] > ring.run[step - 1] ? (want - ring.run[step - 1]) / (ring.run[step] - ring.run[step - 1]) : 0.0F;
-			const glm::vec2 at = glm::mix(quarters[ring.bone][step - 1], quarters[ring.bone][step], along) * ring.half;
+			const glm::vec2 at = glm::mix((*quarters[ring.bone])[step - 1], (*quarters[ring.bone])[step], along) * ring.half;
 			sum += (ring.centre + ring.across * (at.x * acrossSign) + ring.front * (at.y * frontSign)) * ring.weight;
 		}
 		return sum;

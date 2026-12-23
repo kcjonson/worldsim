@@ -117,7 +117,7 @@ namespace assets {
 	};
 
 	/// What one part wears: each side of a limb has its own.
-	struct DressedBone {
+	struct DressedPart {
 		std::vector<PartLayer>	 layers; ///< the bare body first
 		std::vector<PartStretch> stretches; ///< in order along the bone, without the skin that cloth hides
 		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
@@ -131,7 +131,7 @@ namespace assets {
 	/// Every part's layers and visible stretches (SkeletonDef's part numbers) under `outfit` (innermost garment first),
 	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
 	/// (GarmentDef::wornDuring).
-	[[nodiscard]] std::vector<DressedBone>
+	[[nodiscard]] std::vector<DressedPart>
 	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
 
 } // namespace assets

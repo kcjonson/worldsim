@@ -17,6 +17,7 @@
 namespace assets {
 
 	struct AssetDefinition;
+	struct ValidationReport;
 
 	/// The least <tessellation clothCurve>, and what a drawing is read at to check it: a coarser level holds less.
 	inline constexpr float kFinestClothCurve = 0.5F;
@@ -40,14 +41,29 @@ namespace assets {
 	/// The shapes of a slot's drawing, in painting order. What is wrong with it goes in `issues`, each naming the file.
 	[[nodiscard]] std::vector<DrawnShape> readSlotDrawing(const SlotDrawingArgs& args, std::vector<std::string>& issues);
 
-	/// `shapes` at one detail level, on a slot's grid. With `meetsOther` the slot's other side is drawn too, so an edge
-	/// down the seam between them is none.
-	[[nodiscard]] ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter, bool meetsOther);
+	/// `shapes` at one detail level, on a slot's grid. A shape's edge down the seam is none of the cloth's where
+	/// `otherSide`, the slot's other drawing, goes on from it.
+	[[nodiscard]] ClothSide
+	cutSide(std::span<const DrawnShape> shapes, std::span<const DrawnShape> otherSide, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter);
 
-	/// `garment` with its drawings cut for every detail level of the figure it fits.
-	[[nodiscard]] std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure);
+	/// The corners of a side's pieces and lines, which is what drawing it costs.
+	[[nodiscard]] size_t cornersOf(const ClothSide& side);
+
+	/// The most corners a drawing is cut into at one level. A mesh holds 65,535 vertices and drawn cloth takes under two
+	/// for each corner, half of it facing away, so a figure in it from neck to foot fits with every drawing this fine.
+	inline constexpr size_t kMostClothCorners = 2000;
+
+	/// What is wrong with a drawing once it is cut.
+	struct DrawingIssue {
+		std::string file; ///< its name
+		std::string message;
+	};
+
+	/// `garment` with its drawings cut for every detail level of the figure it fits. A slot with a drawing past
+	/// kMostClothCorners is left without cloth, and said in `issues`.
+	[[nodiscard]] std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure, std::vector<DrawingIssue>& issues);
 
 	/// Cuts every garment def that has drawings, once checkFigureReferences has reported on them all.
-	void cutGarments(std::unordered_map<std::string, AssetDefinition>& definitions);
+	void cutGarments(std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report);
 
 } // namespace assets

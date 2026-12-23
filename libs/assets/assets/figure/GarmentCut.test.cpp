@@ -2,6 +2,7 @@
 
 #include "assets/figure/GarmentCut.h"
 
+#include "assets/AssetDefinition.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/GarmentSlots.h"
 
@@ -13,6 +14,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <vector>
 
 using namespace assets;
@@ -43,7 +46,7 @@ namespace {
 		void SetUp() override {
 			ASSERT_NE(human->figure, nullptr);
 			for (const ValidationIssue& issue : human->report.issues) {
-				ADD_FAILURE() << issue.defName << ": " << issue.message;
+				EXPECT_NE(issue.message.find("isn't drawn on a figure yet"), std::string::npos) << issue.defName << ": " << issue.message;
 			}
 		}
 
@@ -169,4 +172,133 @@ TEST_F(GarmentCutTest, APlainBackIsTheFrontSeenFromBehindInMain) {
 TEST_F(GarmentCutTest, AMirroredSlotIsItsSourcesCloth) {
 	EXPECT_EQ(slotOf("TuxedoJacket", GarmentSlot::RightArm).cuts, slotOf("TuxedoJacket", GarmentSlot::LeftArm).cuts);
 	EXPECT_FLOAT_EQ(slotOf("TuxedoJacket", GarmentSlot::RightArm).looseEnd, 0.030F);
+}
+
+namespace {
+
+	std::vector<DrawnShape> shapesOf(GarmentSlot slot, const std::string& shapes) {
+		const glm::vec2			 size = slotSize(slot);
+		std::vector<std::string> issues;
+		std::vector<DrawnShape>	 drawn = readSlotDrawing(
+			 {.svg = drawingText({"drawing.svg", std::to_string(static_cast<int>(size.x)) + " " + std::to_string(static_cast<int>(size.y)), shapes}),
+			  .file = "drawing.svg",
+			  .slot = slot,
+			  .colors = {},
+			  .curveTolerance = kFinestClothCurve},
+			 issues
+		 );
+		for (const std::string& issue : issues) {
+			ADD_FAILURE() << issue;
+		}
+		return drawn;
+	}
+
+	bool reaches(const std::vector<ClothLine>& lines, glm::vec2 at) {
+		return std::ranges::any_of(lines, [&](const ClothLine& line) {
+			return std::ranges::any_of(line.points, [&](const ClothLine::Point& point) { return std::abs(point.at.x - at.x) + std::abs(point.at.y - at.y) < 1.0e-2F; });
+		});
+	}
+
+	std::string rectangle(float left, float top, float right, float bottom) {
+		return "<path fill=\"#112233\" d=\"M" + std::to_string(left) + "," + std::to_string(top) + " H" + std::to_string(right) + " V" + std::to_string(bottom) + " H" +
+			   std::to_string(left) + " Z\"/>";
+	}
+
+} // namespace
+
+TEST_F(GarmentCutTest, AnEdgeKeepsItsCornersOnTheGridsLines) {
+	const ClothGrid grid = slotGrid(GarmentSlot::Body, 8, 2);
+	for (const float right : {75.0F, 80.0F}) {
+		for (const float bottom : {200.0F, 206.0F, 235.0F}) {
+			const ClothSide side = cutSide(shapesOf(GarmentSlot::Body, rectangle(0.0F, 0.0F, right, bottom)), {}, GarmentSlot::Body, grid, 48.0F);
+			EXPECT_TRUE(reaches(side.lines, {right, bottom})) << right << ", " << bottom;
+			EXPECT_TRUE(reaches(side.lines, {right, 0.0F})) << right << ", " << bottom;
+		}
+	}
+}
+
+TEST_F(GarmentCutTest, AnEdgeOnAGridLineIsInTheClothsOwnRow) {
+	for (const auto& [slot, top, bottom] : {std::tuple{GarmentSlot::LeftLeg, 180.0F, 330.0F}, std::tuple{GarmentSlot::LeftArm, 140.0F, 240.0F}}) {
+		const ClothGrid grid = slotGrid(slot, 8, 2);
+		const std::vector<DrawnShape> shapes = shapesOf(slot, rectangle(0.0F, top, 100.0F, bottom));
+		const ClothSide				  side = cutSide(shapes, shapes, slot, grid, 48.0F);
+		bool			found = false;
+		for (const ClothLine& line : side.lines) {
+			for (size_t index = 0; index + 1 < line.points.size(); ++index) {
+				if (line.points[index].at.y == top && line.points[index + 1].at.y == top) {
+					found = true;
+					EXPECT_EQ(grid.rows[line.points[index].row], top) << slotName(slot);
+				}
+			}
+		}
+		EXPECT_TRUE(found) << slotName(slot);
+	}
+}
+
+// An edge at the open end of a slot is a hem, bled past the template or not; one down the seam is none only where the
+// other side's cloth goes on from it.
+TEST_F(GarmentCutTest, OnlyWhatGoesOnHasNoEdge) {
+	const ClothGrid grid = slotGrid(GarmentSlot::LeftArm, 8, 2);
+	const auto		lengthAt = [](const ClothSide& side, auto at) {
+		 float length = 0.0F;
+		 for (const ClothLine& line : side.lines) {
+			 for (size_t index = 0; index + 1 < line.points.size(); ++index) {
+				 const glm::vec2 from = line.points[index].at;
+				 const glm::vec2 to = line.points[index + 1].at;
+				 if (at(from) && at(to)) {
+					 length += std::abs(to.x - from.x) + std::abs(to.y - from.y);
+				 }
+			 }
+		 }
+		 return length;
+	};
+	const auto atHem = [](glm::vec2 point) { return std::abs(point.y - 240.0F) < 1.0e-2F; };
+	const auto atSeams = [](glm::vec2 point) { return std::abs(point.x) < 1.0e-2F || std::abs(point.x - 100.0F) < 1.0e-2F; };
+	const std::vector<DrawnShape> whole = shapesOf(GarmentSlot::LeftArm, rectangle(0.0F, 0.0F, 100.0F, 240.0F));
+	const std::vector<DrawnShape> bled = shapesOf(GarmentSlot::LeftArm, rectangle(-8.0F, -8.0F, 108.0F, 248.0F));
+	const std::vector<DrawnShape> halves = shapesOf(GarmentSlot::LeftArm, rectangle(-8.0F, -8.0F, 50.0F, 248.0F) + rectangle(50.0F, -8.0F, 108.0F, 248.0F));
+	for (const std::vector<DrawnShape>& shapes : {whole, bled, halves}) {
+		const ClothSide side = cutSide(shapes, shapes, GarmentSlot::LeftArm, grid, 48.0F);
+		EXPECT_NEAR(lengthAt(side, atHem), 100.0F, 0.1F);
+		EXPECT_NEAR(lengthAt(side, atSeams), 0.0F, 0.1F);
+		EXPECT_NEAR(lengthAt(cutSide(shapes, {}, GarmentSlot::LeftArm, grid, 48.0F), atSeams), 480.0F, 0.1F) << "nothing behind it";
+	}
+	// The front goes on 60 below the back, at both seams.
+	const std::vector<DrawnShape> shorter = shapesOf(GarmentSlot::LeftArm, rectangle(0.0F, 0.0F, 100.0F, 180.0F));
+	EXPECT_NEAR(lengthAt(cutSide(whole, shorter, GarmentSlot::LeftArm, grid, 48.0F), atSeams), 120.0F, 16.0F) << "to a step of the look along each";
+	EXPECT_NEAR(lengthAt(cutSide(shorter, whole, GarmentSlot::LeftArm, grid, 48.0F), atSeams), 0.0F, 0.1F);
+}
+
+TEST_F(GarmentCutTest, ADrawingInTooManyPiecesIsSaidOnceAndLeftOff) {
+	std::string checks;
+	for (int row = 0; row < 26; ++row) {
+		for (int column = 0; column < 20; ++column) {
+			checks += rectangle(static_cast<float>(column * 10), static_cast<float>(row * 10), static_cast<float>(column * 10 + 7), static_cast<float>(row * 10 + 7));
+		}
+	}
+	GarmentDef garment;
+	garment.slots.push_back({.slot = GarmentSlot::Body, .drawings = {}, .cuts = {}});
+	garment.slots.front().drawings[0] = SlotDrawing{.file = "body-front.svg", .svg = drawingText({"body-front.svg", kBodySize, checks})};
+	std::vector<DrawingIssue> issues;
+	EXPECT_TRUE(cutGarment(garment, *human->figure, issues)->slots.front().cuts.empty());
+	ASSERT_EQ(issues.size(), 1U);
+	EXPECT_EQ(issues.front().file, "body-front.svg");
+	EXPECT_NE(issues.front().message.find("at most 2000"), std::string::npos) << issues.front().message;
+}
+
+TEST_F(GarmentCutTest, CuttingAgainGivesTheSameCloth) {
+	std::unordered_map<std::string, AssetDefinition> definitions;
+	definitions["Human"].figure = human->figure;
+	definitions["TuxedoJacket"].garment = human->garments.at("TuxedoJacket");
+	ValidationReport report;
+	cutGarments(definitions, report);
+	const GarmentDef& again = *definitions["TuxedoJacket"].garment;
+	EXPECT_TRUE(report.issues.empty());
+	for (size_t slot = 0; slot < again.slots.size(); ++slot) {
+		const GarmentSlotDef& before = human->garments.at("TuxedoJacket")->slots[slot];
+		ASSERT_EQ(again.slots[slot].cuts.size(), before.cuts.size());
+		for (size_t level = 0; level < before.cuts.size(); ++level) {
+			EXPECT_EQ(cornersOf(again.slots[slot].cuts[level]->sides[0]), cornersOf(before.cuts[level]->sides[0]));
+		}
+	}
 }

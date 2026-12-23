@@ -378,11 +378,32 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		Severity				 severity = Severity::Error;
 	};
 	const auto body = [&](const std::string& shapes) { return with({{"body-front.svg", kBodySize, shapes}}); };
+	// Beside a body-front.svg it would be that file on Windows.
+	std::vector<TestDrawing> capitals = without("body-front.svg");
+	capitals.push_back({"Body-Front.SVG", kBodySize, cloth});
+	std::string nested = cloth;
+	for (int depth = 0; depth < 130; ++depth) {
+		nested = "<g>" + nested + "</g>";
+	}
 	const std::vector<Fault> faults = {
 		{main + mirrored, with({{"coat-front.svg", kBodySize, cloth}}), "coat-front.svg is no slot's drawing", "coat-front.svg"},
 		{main + mirrored, with({{"body-front.svg", "100 100", cloth}}), "body-front.svg: the viewBox is '0 0 100 100', and body's is '0 0 200 260'", "body-front.svg"},
-		{main + mirrored, body(""), "body-front.svg: draws no", "body-front.svg"},
-		{main + mirrored, body("<g data-color=\"lapell\">" + cloth + "</g>"), "body-front.svg: <g> on line 1: the garment has no colour 'lapell'", "body-front.svg"},
+		{main + mirrored, capitals, "Body-Front.SVG isn't read: a drawing's name is in lower case, body-front.svg", "Body-Front.SVG"},
+		{main + mirrored, with({{"drawings/body-front.svg", kBodySize, cloth}}), "drawings/body-front.svg isn't read: a garment's drawings go beside its XML file", "body-front.svg"},
+		{main + mirrored, body(""), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
+		{main + mirrored, body("<path fill=\"none\" d=\"M0,0 H100 V200 H0 Z\"/>"), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
+		{main + mirrored, body("<path d=\"M0,-9 H100 V-2 H0 Z\"/>"), "draws only outside its template, 0 0 200 260", "body-front.svg"},
+		{main + mirrored, body("<style>.a { fill: #112233 }</style>" + cloth), "<style> is not drawn", "body-front.svg"},
+		{main + mirrored, body("<g clip-path=\"url(#a)\">" + cloth + "</g>"), "clip-path", "body-front.svg"},
+		{main + mirrored, body("<text>shirt</text>" + cloth), "<text> is not drawn", "body-front.svg"},
+		{main + mirrored, body("<image href=\"shirt.png\"/>" + cloth), "<image> is not drawn", "body-front.svg"},
+		{main + mirrored, body("<use href=\"#a\"/>" + cloth), "<use> is not drawn", "body-front.svg"},
+		{main + mirrored, body("<path stroke=\"#112233\" stroke-dasharray=\"4 2\" d=\"M0,0 H100 V200 H0 Z\"/>"), "stroke-dasharray", "body-front.svg"},
+		{main + mirrored, body("<path fill-rule=\"evenodd\" d=\"M0,0 H100 V200 H0 Z\"/>"), "fill-rule evenodd", "body-front.svg"},
+		{main + mirrored, body("<path style=\"fill: navy\" d=\"M0,0 H100 V200 H0 Z\"/>"), "the fill 'navy' can't be read; write it as #RRGGBB", "body-front.svg"},
+		{main + mirrored, body("<path fill=\"#11223380\" d=\"M0,0 H100 V200 H0 Z\"/>"), "the fill '#11223380' can't be read", "body-front.svg"},
+		{main + mirrored, body(nested), "elements nest more than 128 deep", "body-front.svg"},
+		{main + mirrored, body("<g data-color=\"lapell\">" + cloth + "</g>"), "body-front.svg: <g> on line 1: the garment has no colour 'lapell'; it has main", "body-front.svg"},
 		{main + mirrored, body("<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#FFFFFF\"/></linearGradient><path fill=\"url(#g)\" d=\"M0,0 H100 V200 H0 Z\"/>"),
 		 "a gradient", "body-front.svg"},
 		{main + mirrored, body("<path fill=\"#112233\" fill-opacity=\"0.5\" d=\"M0,0 H100 V200 H0 Z\"/>"), "a paint that isn't opaque", "body-front.svg"},
@@ -412,6 +433,7 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
 		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
 		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "head isn't drawn on a figure yet", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {
 		const auto loaded = load(fault.children, fault.drawings);
@@ -451,7 +473,9 @@ TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
 	}
 	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
 		EXPECT_EQ(issue.message.find("orphan"), std::string::npos) << issue.context;
-		EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
+		if (issue.message.find("isn't drawn on a figure yet") == std::string::npos) {
+			EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
+		}
 	}
 	registry.clear();
 
@@ -464,12 +488,20 @@ TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
 	definitions["Human"].defName = "Human";
 	definitions["Human"].figure = figure;
 	definitions["SlotDress"].defName = "SlotDress";
-	definitions["SlotDress"].garment = loadTestGarment(temporary.path() / "alone", *std::ranges::find(garments, "SlotDress", &TestGarment::name), report);
+	const auto alone = [&](const char* name) { return loadTestGarment(temporary.path() / "alone", *std::ranges::find(garments, name, &TestGarment::name), report); };
+	definitions["SlotDress"].garment = alone("SlotDress");
+	// A colour that is a shade follows main, so a dye for it would do nothing.
+	figure->wardrobe.dyes = {{.garment = "TuxedoShirt", .color = "fold", .shade = "", .shadeFactor = 1.0F, .values = {{}}}};
+	definitions["TuxedoShirt"].garment = alone("TuxedoShirt");
 	report = {};
 	checkFigureReferences(definitions, report);
-	ASSERT_EQ(report.issues.size(), 1U);
-	EXPECT_NE(report.issues[0].message.find("laid on 6 keys of the torso, and Human's has 5"), std::string::npos) << report.issues[0].message;
-	cutGarments(definitions);
+	const auto said = [&](const char* message) {
+		return std::ranges::count_if(report.issues, [&](const ValidationIssue& issue) { return issue.message.find(message) != std::string::npos; });
+	};
+	EXPECT_EQ(said("laid on 6 keys of the torso, and Human's has 5"), 2);
+	EXPECT_EQ(said("TuxedoShirt's 'fold' is a shade of its main colour and takes no dye"), 1);
+	EXPECT_EQ(report.issues.size(), 3U);
+	cutGarments(definitions, report);
 	EXPECT_TRUE(definitions["SlotDress"].garment->slots.front().cuts.empty());
 }
 

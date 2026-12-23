@@ -1775,7 +1775,7 @@ namespace assets {
 		buildDefNameIndex();
 
 		checkFigureReferences(definitions, m_validationReport);
-		cutGarments(definitions);
+		cutGarments(definitions, m_validationReport);
 		checkCovers();
 		checkSeats();
 

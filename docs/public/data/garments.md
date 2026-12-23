@@ -79,26 +79,29 @@ A named colour of the garment, which its pieces, decals, and drawings use and an
 
 ### Drawings
 
-A drawing is an SVG file named for its slot, the part of the body it covers, and for its side. The name is all that connects it to the garment. Every `.svg` file in the garment's folder has to be one of these.
+A drawing is an SVG file named for its slot, the part of the body it covers, and for its side. The name, in lower case, is all that connects it to the garment. Every `.svg` file in the garment's folder has to be one of these, and none is read from a folder inside it.
 
 | Slot | Files | viewBox | Marks along it (y) |
 |---|---|---|---|
 | body | `body-front.svg`, `body-back.svg` | 0 0 200 260 | 0 neck base, 50 shoulders, 105 chest, 165 waist, 235 hips, 260 crotch |
 | left-arm, right-arm | `left-arm-front.svg`, `left-arm-back.svg`, and so on | 0 0 100 240 | 30 shoulder joint, 140 elbow, 240 wrist |
-| left-hand, right-hand | `left-hand-front.svg`, `left-hand-back.svg`, and so on | 0 0 100 140 | 0 wrist, 100 to 140 the fingertips |
+| left-hand, right-hand | `left-hand-front.svg`, `left-hand-back.svg`, and so on | 0 0 100 140 | 0 wrist, 100 to 140 the fingertips; the front is the thumb edge |
 | left-leg, right-leg | `left-leg-front.svg`, `left-leg-back.svg`, and so on | 0 0 100 330 | 30 hip joint, 180 knee, 330 ankle |
 | left-foot, right-foot | `left-foot-top.svg`, `left-foot-sole.svg`, and so on | 0 0 100 180 | 0 heel, 40 ankle, 140 to 180 the toe |
 | legs | `legs-front.svg`, `legs-back.svg` | 0 0 200 300 | 0 hips, 150 knee, 300 ankle |
 | head | `head-front.svg`, `head-back.svg` | 0 0 200 200 | the head seen straight on, its seam a circle of 100 round the middle |
 
-`legs` is cloth that hangs round both legs, and trousers are drawn on the legs. The game loads and checks a `legs` or `head` drawing and doesn't draw it on a wearer yet.
+Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. The game checks a `legs` or `head` drawing and doesn't draw it on a wearer yet, and warns of that.
 
-A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint.
+Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are.
+
+A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
 
 - `data-color="trim"` on an element or a group gives it one of the garment's colours, the nearest one winning. It replaces the fill, or the stroke of a shape with no fill. A shape without one keeps the colour it is drawn in.
 - `data-lod="48"` is the density it is first drawn at, as `lod` is on a piece.
-- Colours are flat and opaque: no gradient and nothing part transparent.
-- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units.
+- Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
+- A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
+- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, with 2,000 corners between them at most; small shapes that only show close up take a `data-lod`.
 - A shape over 12% of the viewBox is cloth and gets an outline. A smaller one is a mark on it and gets none.
 
 ### slot
@@ -124,6 +127,15 @@ A jacket's folder holds `Jacket.xml`, `body-front.svg`, `body-back.svg`, `left-a
   <slot name="left-arm" loose="0.024 0.030"/>
   <slot name="right-arm" mirror="left-arm"/>
 </garment>
+```
+
+Its `left-arm-front.svg`, a sleeve that stops short of the wrist, with a cuff:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 240">
+  <path data-color="main" d="M0,0 H100 V226 H0 Z"/>
+  <path data-color="lapel" d="M0,212 H100 V226 H0 Z"/>
+</svg>
 ```
 
 ### piece
@@ -355,9 +367,17 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<color name="%s">: the first colour is main, which has a 'value'; a 'shade' is of it` | A `shade` on the first colour. |
 | `<color name="%s">: 'shade' is above 0 and at most 2` | Another shade. |
 | `%s is no slot's drawing: one is named for its slot and side, as body-front.svg is` | An SVG file in the folder with another name. |
+| `%s isn't read: a drawing's name is in lower case, %s` | `Body-Front.SVG`. |
+| `%s isn't read: a garment's drawings go beside its XML file, not in a folder of their own` | An SVG file in a folder inside the garment's. |
 | `%s: the viewBox is '%s', and %s's is '%s'` | A drawing of another size than its slot's. |
-| `%s: draws nothing` | A drawing with no shape in it. |
-| `%s: <%s> on line %d: the garment has no colour '%s'` | A `data-color` that is none of the garment's colours. |
+| `%s: draws nothing: draw the cloth in it, or delete the file` | A drawing with no shape in it, or none with a fill or a stroke. |
+| `%s: draws only outside its template, 0 0 %d %d, where there is no body: move it inside, or delete the file` | Every shape is in the 10 units past the viewBox. |
+| `%s:%d: <%s> is not drawn by loadSVG: %s` | Text, an image, `<use>`, `<style>`, or another element a drawing can't have. |
+| `%s:%d: <%s> has a %s, which loadSVG doesn't draw` | A clip path, a mask, a filter, a marker, or dashes. |
+| `%s: <%s> on line %d: fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths` | A shape whose holes would be filled in. |
+| `%s: <%s> on line %d: the %s '%s' can't be read; write it as #RRGGBB` | A colour name or form that isn't in the list above. |
+| `%s: at %g pixels a metre it is cut into pieces with %d corners, and a drawing's have at most 2000: draw it with fewer shapes, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
+| `%s: <%s> on line %d: the garment has no colour '%s'; it has %s` | A `data-color` that is none of the garment's colours. |
 | `%s: <%s> on line %d: a gradient; a garment's paint is flat`, `%s: <%s> on line %d: a paint that isn't opaque` | A paint a garment can't have. |
 | `%s: %s` | Anything else wrong in the file: bad XML, a `data-lod` that isn't a number, a shape far outside the viewBox, too many points, too wide a stroke. |
 | `<slot name="%s">: there is no slot '%s'`, `<slot name="%s"> is written twice` | A name that isn't in the table, or is there twice. |
@@ -397,4 +417,5 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `it is drawn on slots, which are laid on 6 keys of the %s, and %s's has %d` | A drawn garment for a figure whose torso part has another number of keys. |
 | `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
+| `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` or `legs` drawing. |
 | `legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it` | A skirt or a coat bottom with no cloth over the hips. |

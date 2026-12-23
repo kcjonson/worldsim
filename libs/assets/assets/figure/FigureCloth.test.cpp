@@ -131,7 +131,7 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 	for (const char* name : {"TuxedoShirt", "TuxedoJacket"}) {
 		outfit.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
 	}
-	const std::vector<DressedBone> dressed = dressFigure(*human->figure, human->body, outfit, 24.0F, *human->figure->clip("stand"));
+	const std::vector<DressedPart> dressed = dressFigure(*human->figure, human->body, outfit, 24.0F, *human->figure->clip("stand"));
 	const SlotBones				   arm = *slotBones(GarmentSlot::RightArm, skeleton, human->body);
 	for (const size_t part : {SkeletonDef::kSpineBone, arm.part(skeleton, 0), arm.part(skeleton, 1)}) {
 		ASSERT_EQ(dressed[part].cloth.size(), 2U);
@@ -145,7 +145,7 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 
 	// One sleeve is one arm.
 	const std::vector<FigureWorn> striped = {wornGarment(*human->garments.at("StripedShirt"), {.garment = "StripedShirt", .colors = {}})};
-	const std::vector<DressedBone> bare = dressFigure(*human->figure, human->body, striped, 24.0F, *human->figure->clip("stand"));
+	const std::vector<DressedPart> bare = dressFigure(*human->figure, human->body, striped, 24.0F, *human->figure->clip("stand"));
 	const SlotBones				   left = *slotBones(GarmentSlot::LeftArm, skeleton, human->body);
 	EXPECT_EQ(bare[arm.part(skeleton, 0)].cloth.size(), 1U);
 	EXPECT_EQ(bare[left.part(skeleton, 0)].cloth.size(), 0U);
@@ -163,12 +163,12 @@ TEST_F(FigureClothTest, AnOpenJacketKeepsTheShirtInItsOpeningAndAClosedOneDropsI
 	const auto leftOut = [](const ClothLayer& layer, SlotSide side) {
 		return std::ranges::count(layer.covered[static_cast<size_t>(side)], uint8_t{1});
 	};
-	const auto skinOf = [](const DressedBone& part) {
+	const auto skinOf = [](const DressedPart& part) {
 		return std::ranges::count_if(part.stretches, [&](const PartStretch& stretch) { return part.layers[stretch.layer].worn == nullptr; });
 	};
 
 	std::vector<FigureWorn>		   openOutfit;
-	const std::vector<DressedBone> open = dressedIn({"TuxedoShirt", "TuxedoJacket"}, openOutfit);
+	const std::vector<DressedPart> open = dressedIn({"TuxedoShirt", "TuxedoJacket"}, openOutfit);
 	const ClothLayer&			   shirt = open[SkeletonDef::kSpineBone].cloth.front();
 	EXPECT_EQ(leftOut(shirt, SlotSide::Front), 0) << "its front is open from the neck down";
 	EXPECT_GT(leftOut(shirt, SlotSide::Back), 0);
@@ -176,7 +176,7 @@ TEST_F(FigureClothTest, AnOpenJacketKeepsTheShirtInItsOpeningAndAClosedOneDropsI
 
 	// The dress is drawn whole on the body.
 	std::vector<FigureWorn>		   closedOutfit;
-	const std::vector<DressedBone> closed = dressedIn({"TuxedoShirt", "SlotDress"}, closedOutfit);
+	const std::vector<DressedPart> closed = dressedIn({"TuxedoShirt", "SlotDress"}, closedOutfit);
 	const ClothLayer&			   under = closed[SkeletonDef::kSpineBone].cloth.front();
 	for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
 		EXPECT_EQ(leftOut(under, side), std::ssize(under.covered[static_cast<size_t>(side)]));
@@ -218,4 +218,46 @@ TEST_F(FigureClothTest, ACellIsHiddenWhenTheCellsRoundItAreFullToo) {
 	EXPECT_GT(bare[1].to, 10.0F);
 	EXPECT_LT(bare[1].to, 20.0F);
 	EXPECT_TRUE(bareSpans(std::vector{WornCut{.cut = &holed, .mirrored = false}, inner}).empty());
+}
+
+// Garments for two figures can be cut on different grids: neither hides the other's cells, or reads past its own.
+TEST_F(FigureClothTest, ACutOnAnotherGridHidesNothing) {
+	const auto fullCut = [](std::vector<float> columns, std::vector<float> rows) {
+		ClothCut cut{.grid = {.columns = std::move(columns), .rows = std::move(rows)}, .sides = {}};
+		for (ClothSide& side : cut.sides) {
+			side.full.assign(cut.grid.columnCount() * cut.grid.rowCount(), 1);
+			side.topCrossed.assign(cut.grid.rowCount(), 1);
+			side.bottomCrossed.assign(cut.grid.rowCount(), 1);
+		}
+		return cut;
+	};
+	const ClothCut fine = fullCut({0.0F, 25.0F, 50.0F, 75.0F, 100.0F}, {0.0F, 10.0F, 20.0F, 30.0F});
+	const ClothCut coarse = fullCut({0.0F, 50.0F, 100.0F}, {0.0F, 30.0F});
+	EXPECT_EQ(coveredCells({.cut = &fine}, std::vector{WornCut{.cut = &coarse}})[0], std::vector<uint8_t>(12, 0));
+	EXPECT_EQ(coveredCells({.cut = &coarse}, std::vector{WornCut{.cut = &fine}})[1], std::vector<uint8_t>(2, 0));
+	EXPECT_TRUE(bareSpans(std::vector{WornCut{.cut = &fine}, WornCut{.cut = &coarse}}).empty()) << "the first is full by itself";
+}
+
+// A line that starts a cell behind the cloth is a run of its own, not joined to what it was in the cell before.
+TEST_F(FigureClothTest, ALineThatGoesBehindIsBrokenThere) {
+	ClothCut cut = *slotOf("SlotDress", GarmentSlot::Body).cuts.front();
+	ASSERT_EQ(cut.grid.columns, (std::vector<float>{0.0F, 50.0F, 100.0F, 150.0F, 200.0F}));
+	ASSERT_EQ(cut.grid.rows[1], 50.0F);
+	cut.sides[1] = {};
+	cut.sides[0].lines = {{.points = {{.at = {110.0F, 50.0F}, .row = 0, .column = 2}, {.at = {150.0F, 50.0F}, .row = 1, .column = 3}, {.at = {200.0F, 60.0F}, .row = 1, .column = 3}}}};
+	// A flat sheet, folded back on itself at 150 below its first row.
+	const std::vector<cedar::Color> colors(2);
+	const WrappedCloth				wrapped = wrapCloth({
+					 .cut = cut,
+					 .firstRow = 0,
+					 .rowCount = cut.grid.rowCount(),
+					 .place =
+						 [](SlotSide /*side*/, glm::vec2 at) {
+				 const float across = at.y > 50.0F ? std::abs(at.x - 150.0F) : at.x;
+				 return glm::vec3{across * 0.002F, 0.0F, (260.0F - at.y) * 0.002F};
+			 },
+					 .view = viewProjection(Viewpoint::Front, human->view),
+					 .colors = colors,
+	 });
+	EXPECT_EQ(wrapped.lines.size(), 2U);
 }

@@ -86,6 +86,9 @@ namespace assets {
 
 	  private:
 		static constexpr size_t kQuarterSteps = 24;
+		/// A unit superellipse from its front to its side.
+		using Quarter = std::array<glm::vec2, kQuarterSteps + 1>;
+		[[nodiscard]] static const Quarter& quarterOf(float exponent);
 
 		/// One section of a bone, grown by the cloth's looseness.
 		struct Ring {
@@ -111,8 +114,7 @@ namespace assets {
 		SlotBones			  bones;
 		std::vector<LoftSpec> specs;
 		Looseness			  loose;
-		/// By bone, a unit superellipse from its front to its side.
-		std::vector<std::array<glm::vec2, kQuarterSteps + 1>> quarters;
+		std::array<const Quarter*, 2> quarters{}; ///< by bone
 		std::array<Row, 6>	  rows;
 		size_t				  nextRow = 0;
 		size_t				  rowCount = 0;

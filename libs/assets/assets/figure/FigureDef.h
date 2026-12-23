@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -593,6 +594,11 @@ namespace assets {
 		std::optional<float> shade;
 	};
 
+	[[nodiscard]] inline std::optional<size_t> colorIndex(std::span<const GarmentColorDef> colors, std::string_view name) {
+		const auto found = std::ranges::find(colors, name, &GarmentColorDef::name);
+		return found == colors.end() ? std::nullopt : std::optional(static_cast<size_t>(found - colors.begin()));
+	}
+
 	// ─── Garments drawn on slots (docs/technical/rendering/garment-slots.md) ─────────────────────────────
 
 	enum class GarmentSlot : uint8_t { Head, Body, Legs, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, LeftFoot, RightFoot };
@@ -607,6 +613,7 @@ namespace assets {
 		[[nodiscard]] size_t columnCount() const { return columns.size() - 1; }
 		[[nodiscard]] size_t rowCount() const { return rows.size() - 1; }
 		[[nodiscard]] size_t cell(size_t row, size_t column) const { return row * columnCount() + column; }
+		[[nodiscard]] bool	 operator==(const ClothGrid&) const = default;
 	};
 
 	struct ClothColor {
@@ -655,7 +662,7 @@ namespace assets {
 	/// The cells of a cut whose cloth is not drawn, by side and then as ClothSide::full.
 	using CoveredCells = std::array<std::vector<uint8_t>, 2>;
 
-	/// A drawing as its file holds it, until the figure it is cut for is known (cutGarments).
+	/// A drawing as its file holds it: it is cut again when the figure it fits is loaded again (cutGarments).
 	struct SlotDrawing {
 		std::string file; ///< its name, for a message
 		std::string svg;
@@ -668,7 +675,7 @@ namespace assets {
 		float									 looseEnd = 0.0F;	///< and at its bottom
 		std::optional<GarmentSlot>				 mirrorOf;			///< this side is that one, mirrored
 		bool									 plainBack = false;
-		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot, or once cut
+		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot
 		float									 drawnFrom = 0.0F; ///< the template's y its cloth runs between
 		float									 drawnTo = 0.0F;
 		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
@@ -706,14 +713,7 @@ namespace assets {
 			return !(layer == GarmentLayer::Armour && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
 		}
 
-		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
-			for (size_t index = 0; index < colors.size(); ++index) {
-				if (colors[index].name == name) {
-					return index;
-				}
-			}
-			return std::nullopt;
-		}
+		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const { return assets::colorIndex(colors, name); }
 	};
 
 	struct OutfitWearDef {

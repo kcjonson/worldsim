@@ -1408,51 +1408,68 @@ namespace assets {
 			return "<slot name=\"" + std::string(slotName(slot)) + "\">";
 		}
 
-		/// The slots a garment is drawn on: the drawings beside its file, each named for its slot, and what its <slot>s
-		/// say of them (garment-slots.md, sections 1 and 10).
-		void readSlots(pugi::xml_node garmentNode, const std::filesystem::path& folder, GarmentDef& garment, Problems& problems) {
-			const auto warn = [&](const std::string& message) {
-				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
-			};
-			std::array<GarmentSlotDef, kGarmentSlotCount> slots;
-			for (size_t index = 0; index < slots.size(); ++index) {
-				slots[index] = {
-					.slot = static_cast<GarmentSlot>(index),
-					.looseStart = kDefaultLoose,
-					.looseEnd = kDefaultLoose,
-					.mirrorOf = std::nullopt,
-					.drawings = {},
-					.drawnFrom = std::numeric_limits<float>::max(),
-					.drawnTo = std::numeric_limits<float>::lowest(),
-					.cuts = {},
-				};
-			}
-			const auto hasSide = [&](const GarmentSlotDef& slot, SlotSide side) { return slot.drawings[static_cast<size_t>(side)].has_value(); };
-			const auto isDrawn = [&](const GarmentSlotDef& slot) { return hasSide(slot, SlotSide::Front) || hasSide(slot, SlotSide::Back); };
+		using GarmentSlots = std::array<GarmentSlotDef, kGarmentSlotCount>; ///< by GarmentSlot, drawn or not
 
+		bool hasSide(const GarmentSlotDef& slot, SlotSide side) {
+			return slot.drawings[static_cast<size_t>(side)].has_value();
+		}
+
+		bool isDrawn(const GarmentSlotDef& slot) {
+			return hasSide(slot, SlotSide::Front) || hasSide(slot, SlotSide::Back);
+		}
+
+		std::string lowered(std::string text) {
+			std::ranges::transform(text, text.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+			return text;
+		}
+
+		/// Every .svg in a garment's folder, and in the folders under it that are no other def's.
+		std::vector<std::filesystem::path> drawingsIn(const std::filesystem::path& folder) {
+			std::vector<std::filesystem::path> drawings;
+			std::error_code					   unreadable; // no folder is no drawings
+			for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, unreadable)) {
+				if (lowered(entry.path().extension().string()) == ".svg") {
+					drawings.push_back(entry.path());
+					continue;
+				}
+				std::error_code notAFolder;
+				if (!entry.is_directory(notAFolder)) {
+					continue;
+				}
+				const std::filesystem::directory_iterator inside(entry.path(), notAFolder);
+				if (std::ranges::none_of(inside, [](const std::filesystem::directory_entry& file) { return lowered(file.path().extension().string()) == ".xml"; })) {
+					std::ranges::move(drawingsIn(entry.path()), std::back_inserter(drawings));
+				}
+			}
+			std::ranges::sort(drawings);
+			return drawings;
+		}
+
+		/// Reads the drawings beside a garment's file, each named for its slot, into `slots`.
+		void readDrawings(const std::filesystem::path& folder, const GarmentDef& garment, GarmentSlots& slots, Problems& problems) {
 			std::map<std::string, std::pair<GarmentSlot, SlotSide>> files;
 			for (const GarmentSlotDef& slot : slots) {
 				for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
 					files[slotFile(slot.slot, side)] = {slot.slot, side};
 				}
 			}
-			std::vector<std::filesystem::path> drawings;
-			std::error_code					   unreadable; // no folder is no drawings
-			for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, unreadable)) {
-				if (entry.path().extension() == ".svg") {
-					drawings.push_back(entry.path());
-				}
-			}
-			std::ranges::sort(drawings);
-			for (const std::filesystem::path& path : drawings) {
+			for (const std::filesystem::path& path : drawingsIn(folder)) {
 				const std::string name = path.filename().string();
 				const auto		  problem = [&](const std::string& message) {
 					problems.report.add(Severity::Error, problems.defName, problems.field, message, path.string());
 					++problems.count;
 				};
+				if (path.parent_path() != folder) {
+					problem(path.lexically_relative(folder).generic_string() + " isn't read: a garment's drawings go beside its XML file, not in a folder of their own");
+					continue;
+				}
 				const auto found = files.find(name);
 				if (found == files.end()) {
-					problem(name + " is no slot's drawing: one is named for its slot and side, as " + slotFile(GarmentSlot::Body, SlotSide::Front) + " is");
+					problem(
+						files.contains(lowered(name))
+							? name + " isn't read: a drawing's name is in lower case, " + lowered(name)
+							: name + " is no slot's drawing: one is named for its slot and side, as " + slotFile(GarmentSlot::Body, SlotSide::Front) + " is"
+					);
 					continue;
 				}
 				std::ifstream stream(path, std::ios::binary);
@@ -1463,24 +1480,45 @@ namespace assets {
 					problem(issue);
 				}
 				GarmentSlotDef& slot = slots[static_cast<size_t>(found->second.first)];
-				bool			empty = true;
 				for (const DrawnShape& shape : shapes) {
 					for (const glm::vec2 corner : shape.triangles) {
 						slot.drawnFrom = std::min(slot.drawnFrom, std::max(corner.y, 0.0F));
 						slot.drawnTo = std::max(slot.drawnTo, std::min(corner.y, slotSize(slot.slot).y));
-						empty = false;
 					}
-				}
-				if (empty && issues.empty()) {
-					problem(name + ": draws nothing");
 				}
 				slot.drawings[static_cast<size_t>(found->second.second)] = std::move(drawing);
 			}
+		}
 
-			std::set<GarmentSlot> written;
+		/// What a garment's <slot>s say is meant, which would else be warned of.
+		struct SlotIntent {
 			std::set<GarmentSlot> bare;
-			std::set<GarmentSlot> ownLoose;
 			std::set<GarmentSlot> oneSided;
+		};
+
+		/// Reads a <slot>'s 'loose', the template's start and end.
+		void readLoose(pugi::xml_node node, GarmentSlotDef& slot, Problems& problems) {
+			std::string loose = node.attribute("loose").value();
+			std::ranges::replace(loose, ',', ' ');
+			const std::vector<std::string> values = splitNames(loose.c_str());
+			const std::optional<float>	   start = values.empty() ? std::nullopt : parseConfigNumber(values.front());
+			const std::optional<float>	   end = values.empty() ? std::nullopt : parseConfigNumber(values.back());
+			const size_t				   most = slot.slot == GarmentSlot::Head ? 1 : 2;
+			const auto					   held = [](std::optional<float> value) { return value.has_value() && *value >= 0.0F && *value <= kMostLoose; };
+			if (values.size() > most || !held(start) || !held(end)) {
+				problems.add(
+					describe(node) + ": 'loose' is " + (most == 1 ? "one number" : "one number, or two for its start and end,") + " from 0 to 0.3 (" + loose + ")"
+				);
+			}
+			slot.looseStart = start.value_or(kDefaultLoose);
+			slot.looseEnd = end.value_or(kDefaultLoose);
+		}
+
+		/// Reads a garment's <slot>s onto `slots`, whose drawings are read.
+		SlotIntent readSlotRows(pugi::xml_node garmentNode, GarmentSlots& slots, Problems& problems) {
+			SlotIntent			  intent;
+			std::set<GarmentSlot> written;
+			std::set<GarmentSlot> ownLoose;
 			for (const pugi::xml_node node : garmentNode.children("slot")) {
 				checkAttributes(node, {"name", "loose", "mirror", "back", "sides", "bare"}, problems);
 				checkChildren(node, {}, problems);
@@ -1498,24 +1536,11 @@ namespace assets {
 				}
 				GarmentSlotDef& slot = slots[static_cast<size_t>(*named)];
 				if (node.attribute("loose")) {
-					std::string loose = node.attribute("loose").value();
-					std::ranges::replace(loose, ',', ' ');
-					const std::vector<std::string> values = splitNames(loose.c_str());
-					const std::optional<float>	   start = values.empty() ? std::nullopt : parseConfigNumber(values.front());
-					const std::optional<float>	   end = values.empty() ? std::nullopt : parseConfigNumber(values.back());
-					const size_t				   most = *named == GarmentSlot::Head ? 1 : 2;
-					const auto					   held = [](std::optional<float> value) { return value.has_value() && *value >= 0.0F && *value <= kMostLoose; };
-					if (values.size() > most || !held(start) || !held(end)) {
-						problems.add(
-							describe(node) + ": 'loose' is " + (most == 1 ? "one number" : "one number, or two for its start and end,") + " from 0 to 0.3 (" + loose + ")"
-						);
-					}
-					slot.looseStart = start.value_or(kDefaultLoose);
-					slot.looseEnd = end.value_or(kDefaultLoose);
+					readLoose(node, slot, problems);
 					ownLoose.insert(*named);
 				}
 				if (flag(node, "bare", problems)) {
-					bare.insert(*named);
+					intent.bare.insert(*named);
 					if (!otherSideOf(*named).has_value()) {
 						problems.add(describe(node) + ": only an arm, a hand, a leg, or a foot is 'bare'");
 					} else if (isDrawn(slot) || node.attribute("mirror")) {
@@ -1543,14 +1568,14 @@ namespace assets {
 				}
 				if (const pugi::xml_attribute sides = node.attribute("sides")) {
 					const std::string_view only = sides.value();
-					oneSided.insert(*named);
+					intent.oneSided.insert(*named);
 					if (only != "front" && only != "back") {
 						problems.add(describe(node) + ": 'sides' is front or back (" + std::string(only) + ")");
 					} else if (hasSide(slot, SlotSide::Front) != (only == "front") || hasSide(slot, SlotSide::Back) != (only == "back") || slot.plainBack) {
 						problems.add(describe(node) + ": 'sides' says only its " + std::string(only) + " is drawn, and that is not what its files hold");
 					}
 				}
-				if (!isDrawn(slot) && !slot.mirrorOf.has_value() && !bare.contains(*named) && !slot.plainBack && !oneSided.contains(*named)) {
+				if (!isDrawn(slot) && !slot.mirrorOf.has_value() && !intent.bare.contains(*named) && !slot.plainBack && !intent.oneSided.contains(*named)) {
 					problems.add(describe(node) + " has no drawing, no 'mirror', and is not 'bare'");
 				}
 			}
@@ -1566,9 +1591,19 @@ namespace assets {
 				slot.drawnFrom = source.drawnFrom;
 				slot.drawnTo = source.drawnTo;
 			}
+			return intent;
+		}
 
+		/// Reports the slots that don't go together, or are likely not what was meant.
+		void checkSlots(const GarmentSlots& slots, const SlotIntent& intent, Problems& problems) {
+			const auto warn = [&](const std::string& message) {
+				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
+			};
 			for (const GarmentSlotDef& slot : slots) {
-				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !oneSided.contains(slot.slot)) {
+				if (isDrawn(slot) && (slot.slot == GarmentSlot::Head || slot.slot == GarmentSlot::Legs)) {
+					warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
+				}
+				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
 					const SlotSide drawn = hasSide(slot, SlotSide::Front) ? SlotSide::Front : SlotSide::Back;
 					const SlotSide missing = drawn == SlotSide::Front ? SlotSide::Back : SlotSide::Front;
 					warn(
@@ -1577,7 +1612,7 @@ namespace assets {
 					);
 				}
 				const std::optional<GarmentSlot> other = otherSideOf(slot.slot);
-				if (other.has_value() && isDrawn(slot) && !bare.contains(*other)) {
+				if (other.has_value() && isDrawn(slot) && !intent.bare.contains(*other)) {
 					const GarmentSlotDef& across = slots[static_cast<size_t>(*other)];
 					if (!isDrawn(across) && !across.mirrorOf.has_value()) {
 						warn(
@@ -1600,6 +1635,27 @@ namespace assets {
 			if (isDrawn(legs) && legs.drawnFrom < kAtEdge && !(isDrawn(body) && body.drawnTo > slotSize(body.slot).y - kAtEdge)) {
 				warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
 			}
+		}
+
+		/// The slots a garment is drawn on: the drawings beside its file, and what its <slot>s say of them
+		/// (garment-slots.md, sections 1 and 10).
+		void readSlots(pugi::xml_node garmentNode, const std::filesystem::path& folder, GarmentDef& garment, Problems& problems) {
+			GarmentSlots slots;
+			for (size_t index = 0; index < slots.size(); ++index) {
+				slots[index] = {
+					.slot = static_cast<GarmentSlot>(index),
+					.looseStart = kDefaultLoose,
+					.looseEnd = kDefaultLoose,
+					.mirrorOf = std::nullopt,
+					.drawings = {},
+					.drawnFrom = std::numeric_limits<float>::max(),
+					.drawnTo = std::numeric_limits<float>::lowest(),
+					.cuts = {},
+				};
+			}
+			readDrawings(folder, garment, slots, problems);
+			const SlotIntent intent = readSlotRows(garmentNode, slots, problems);
+			checkSlots(slots, intent, problems);
 			for (GarmentSlotDef& slot : slots) {
 				if (isDrawn(slot) || slot.mirrorOf.has_value()) {
 					garment.slots.push_back(std::move(slot));
@@ -2213,10 +2269,17 @@ namespace assets {
 					report.add(Severity::Error, def->defName, "wardrobe", where + "it is no garment def");
 					continue;
 				}
+				const GarmentDef& garment = *dyed->second.garment;
 				for (const std::string& name : {dye.color, dye.shade}) {
-					if (!name.empty() && !dyed->second.garment->colorIndex(name).has_value()) {
+					if (!name.empty() && !garment.colorIndex(name).has_value()) {
 						report.add(Severity::Error, def->defName, "wardrobe", where + dye.garment + " has no colour named '" + name + "'");
 					}
+				}
+				if (const std::optional<size_t> color = garment.colorIndex(dye.color); color.has_value() && garment.colors[*color].shade.has_value()) {
+					report.add(
+						Severity::Error, def->defName, "wardrobe",
+						where + dye.garment + "'s '" + dye.color + "' is a shade of its main colour and takes no dye: dye 'main', and it follows"
+					);
 				}
 			}
 		}

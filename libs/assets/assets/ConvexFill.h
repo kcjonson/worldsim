@@ -1,7 +1,7 @@
 #pragma once
 
-// Triangles put together with 32-bit indices, and the convex fill and tone that item views and figures share. A
-// builder's mesh becomes a 16-bit cedar::TessellatedMesh at its end.
+// Triangles put together with 32-bit indices, and the convex rings, fill, and tone that item views and figures share.
+// A builder's mesh becomes a 16-bit cedar::TessellatedMesh at its end.
 
 #include <cedar/graphics/Color.h>
 #include <cedar/vector/Types.h>
@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -41,6 +42,40 @@ namespace assets {
 	/// A colour's channels times `shade`, its alpha kept.
 	[[nodiscard]] inline cedar::Color shaded(cedar::Color color, float shade) {
 		return {std::min(color.r * shade, 1.0F), std::min(color.g * shade, 1.0F), std::min(color.b * shade, 1.0F), color.a};
+	}
+
+	/// A ring's area: above 0 when it turns from x toward y.
+	[[nodiscard]] inline float signedArea(std::span<const glm::vec2> ring) {
+		float area = 0.0F;
+		for (size_t i = 0; i < ring.size(); ++i) {
+			const glm::vec2 current = ring[i];
+			const glm::vec2 next = ring[(i + 1) % ring.size()];
+			area += current.x * next.y - next.x * current.y;
+		}
+		return area / 2.0F;
+	}
+
+	/// The part of a convex ring where `inside` is not negative, into `out`. `inside` is linear between the ring's
+	/// corners, and `at` is where a corner is. Two rings that share an edge share the point it is cut at.
+	template <typename Corner, typename At, typename Inside>
+	void keptPart(std::span<const Corner> ring, const At& at, const Inside& inside, std::vector<glm::vec2>& out) {
+		out.clear();
+		for (size_t i = 0; i < ring.size(); ++i) {
+			const Corner&	current = ring[i];
+			const Corner&	next = ring[(i + 1) % ring.size()];
+			const float		here = std::invoke(inside, current);
+			const float		there = std::invoke(inside, next);
+			const glm::vec2 from = std::invoke(at, current);
+			const glm::vec2 to = std::invoke(at, next);
+			if (here >= 0.0F) {
+				out.push_back(from);
+			}
+			if (here > 0.0F && there < 0.0F) {
+				out.push_back(from + (to - from) * (here / (here - there)));
+			} else if (here < 0.0F && there > 0.0F) {
+				out.push_back(to + (from - to) * (there / (there - here)));
+			}
+		}
 	}
 
 	/// Appends a convex ring as a fan of triangles in one colour.

@@ -1,9 +1,12 @@
 #include "assets/figure/GarmentCut.h"
 
 #include "assets/AssetDefinition.h"
+#include "assets/AssetValidator.h"
+#include "assets/ConvexFill.h"
 #include "assets/LodSvg.h"
 #include "assets/figure/GarmentSlots.h"
 
+#include <cedar/vector/ArtBuild.h>
 #include <cedar/vector/SVGLoader.h>
 
 #include <glm/geometric.hpp>
@@ -14,6 +17,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -45,42 +50,23 @@ namespace assets {
 		// The sine of the turn past which a corner is a dent, or is no corner.
 		constexpr float kStraight = 1.0e-3F;
 		constexpr int	kHeadEdgeSides = 64;
-		// Template units: whether a shape's edge is the cloth's is looked at this far past it, this often along it.
+		// Template units: whether a shape's edge is the cloth's is looked at this far past it, this often along it, and
+		// the cell it is in this far inside it.
 		constexpr float kPastEdge = 0.25F;
 		constexpr float kEdgeStep = 8.0F;
+		constexpr float kInsideEdge = 0.01F;
 		// Whether cloth runs from seam to seam is looked at in this many places.
 		constexpr int kCrossingSteps = 16;
 
-		float areaOf(std::span<const glm::vec2> ring) {
-			float area = 0.0F;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 current = ring[i];
-				const glm::vec2 next = ring[(i + 1) % ring.size()];
-				area += current.x * next.y - next.x * current.y;
-			}
-			return area / 2.0F;
-		}
 
 		bool sameCorner(glm::vec2 first, glm::vec2 second) {
 			return std::abs(first.x - second.x) < kSameCorner && std::abs(first.y - second.y) < kSameCorner;
 		}
 
-		/// The part of a convex ring where `inside` is not negative; `inside` is linear.
 		template <typename Inside>
 		Ring kept(const Ring& ring, const Inside& inside) {
 			Ring out;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 current = ring[i];
-				const glm::vec2 next = ring[(i + 1) % ring.size()];
-				const float		here = inside(current);
-				const float		there = inside(next);
-				if (here >= 0.0F) {
-					out.push_back(current);
-				}
-				if ((here > 0.0F && there < 0.0F) || (here < 0.0F && there > 0.0F)) {
-					out.push_back(current + (next - current) * (here / (here - there)));
-				}
-			}
+			keptPart(std::span<const glm::vec2>(ring), std::identity{}, inside, out);
 			return out;
 		}
 
@@ -103,6 +89,18 @@ namespace assets {
 				ring = kept(ring, [&](glm::vec2 point) { return middle.x - glm::dot(point - middle, outward); });
 			}
 			return ring;
+		}
+
+		/// What of a drawing's triangles is on its template, as triangles that go on sharing their edges.
+		std::vector<glm::vec2> insideTemplate(std::span<const glm::vec2> triangles, glm::vec2 size) {
+			std::vector<glm::vec2> out;
+			for (size_t corner = 0; corner + 2 < triangles.size(); corner += 3) {
+				const Ring ring = keptInBox({triangles[corner], triangles[corner + 1], triangles[corner + 2]}, glm::vec2{0.0F}, size);
+				for (size_t last = 2; last < ring.size(); ++last) {
+					out.insert(out.end(), {ring[0], ring[last - 1], ring[last]});
+				}
+			}
+			return out;
 		}
 
 		/// How sharply a ring turns at a corner: the sine of the angle, positive for a convex one.
@@ -174,17 +172,15 @@ namespace assets {
 			}
 		}
 
-		/// Whether an edge of a drawing is none on the body: outside the template, down the seam, or at the end of a
-		/// slot that closes over a round end.
-		bool noEdgeAt(glm::vec2 at, GarmentSlot slot, bool meetsOther) {
+		/// Whether an edge of a drawing is none on the body: at the end of a slot that closes over a round end, or at the
+		/// head's circle.
+		bool noEdgeAt(glm::vec2 at, GarmentSlot slot) {
 			const glm::vec2 size = slotSize(slot);
 			if (slot == GarmentSlot::Head) {
 				return glm::distance(at, size / 2.0F) > size.x / 2.0F - kSameCorner;
 			}
-			const bool past = at.x < -kSameCorner || at.y < -kSameCorner || at.x > size.x + kSameCorner || at.y > size.y + kSameCorner;
-			const bool atSeam = at.x < kSameCorner || at.x > size.x - kSameCorner;
 			const auto [closedTop, closedBottom] = closedEnds(slot);
-			return past || (atSeam && meetsOther) || (closedTop && at.y < kSameCorner) || (closedBottom && at.y > size.y - kSameCorner);
+			return (closedTop && at.y < kSameCorner) || (closedBottom && at.y > size.y - kSameCorner);
 		}
 
 		bool coveredBy(const DrawnShape& shape, glm::vec2 at) {
@@ -208,14 +204,14 @@ namespace assets {
 		/// The edges of a shape's triangles that only one of them has, end to end, cut at the grid's lines. `clothPast`
 		/// says whether there is cloth at a place just past one: then the shape's edge is none of the cloth's.
 		template <typename ClothPast>
-		std::vector<ClothLine> edgesOf(std::span<const glm::vec2> triangles, GarmentSlot slot, const ClothGrid& grid, bool meetsOther, const ClothPast& clothPast) {
+		std::vector<ClothLine> edgesOf(std::span<const glm::vec2> triangles, GarmentSlot slot, const ClothGrid& grid, const ClothPast& clothPast) {
 			using Key = std::pair<int, int>;
 			const auto keyOf = [](glm::vec2 point) {
 				return Key{static_cast<int>(std::lround(point.x / kSameCorner)), static_cast<int>(std::lround(point.y / kSameCorner))};
 			};
 			std::map<std::pair<Key, Key>, std::pair<glm::vec2, glm::vec2>> single;
 			for (size_t corner = 0; corner + 2 < triangles.size(); corner += 3) {
-				const bool forward = areaOf(triangles.subspan(corner, 3)) >= 0.0F;
+				const bool forward = signedArea(triangles.subspan(corner, 3)) >= 0.0F;
 				for (size_t edge = 0; edge < 3; ++edge) {
 					glm::vec2 from = triangles[corner + edge];
 					glm::vec2 to = triangles[corner + (edge + 1) % 3];
@@ -243,7 +239,7 @@ namespace assets {
 					const Key end = next->first.second;
 					single.erase(next);
 					const float		   length = glm::distance(from, to);
-					const glm::vec2	   outward = glm::vec2{to.y - from.y, from.x - to.x} * (kPastEdge / length);
+					const glm::vec2	   outward = glm::vec2{to.y - from.y, from.x - to.x} / length;
 					std::vector<float> stops = {0.0F, 1.0F};
 					for (float at = kEdgeStep; at < length; at += kEdgeStep) {
 						stops.push_back(at / length);
@@ -258,31 +254,36 @@ namespace assets {
 					stopAt(grid.columns, from.x, to.x);
 					stopAt(grid.rows, from.y, to.y);
 					std::ranges::sort(stops);
+					bool begun = false; ///< the line's last point is on this edge
 					for (size_t stop = 0; stop + 1 < stops.size(); ++stop) {
 						if (stops[stop + 1] - stops[stop] < 1.0e-5F) {
 							continue;
 						}
 						const glm::vec2 middle = glm::mix(from, to, (stops[stop] + stops[stop + 1]) / 2.0F);
-						if (noEdgeAt(middle, slot, meetsOther) || clothPast(middle + outward)) {
+						if (noEdgeAt(middle, slot) || clothPast(middle + outward * kPastEdge)) {
 							if (line.points.size() > 1) {
 								out.push_back(std::move(line));
 							}
 							line = {};
+							begun = false;
 							continue;
 						}
-						const uint16_t row = cellAt(grid.rows, middle.y);
-						const uint16_t column = cellAt(grid.columns, middle.x);
+						// An edge along a line of the grid is in the cell its cloth is.
+						const glm::vec2 inside = middle - outward * kInsideEdge;
+						const uint16_t	row = cellAt(grid.rows, inside.y);
+						const uint16_t	column = cellAt(grid.columns, inside.x);
 						if (line.points.empty()) {
 							line.points.push_back({.at = glm::mix(from, to, stops[stop]), .row = row, .column = column});
 						}
 						// The steps it was looked at in are no corners of it.
-						if (line.points.size() > 1 && stop > 0 && line.points.back().row == row && line.points.back().column == column) {
+						if (begun && line.points.back().row == row && line.points.back().column == column) {
 							line.points.back().at = glm::mix(from, to, stops[stop + 1]);
 							continue;
 						}
 						line.points.back().row = row;
 						line.points.back().column = column;
 						line.points.push_back({.at = glm::mix(from, to, stops[stop + 1]), .row = row, .column = column});
+						begun = true;
 					}
 					next = single.lower_bound({end, {std::numeric_limits<int>::min(), std::numeric_limits<int>::min()}});
 					if (next != single.end() && next->first.first != end) {
@@ -296,14 +297,37 @@ namespace assets {
 			return out;
 		}
 
-		std::optional<size_t> colorNamed(std::span<const GarmentColorDef> colors, std::string_view name) {
-			const auto found = std::ranges::find(colors, name, &GarmentColorDef::name);
-			return found == colors.end() ? std::nullopt : std::optional(static_cast<size_t>(found - colors.begin()));
+		/// Whether loadSVG reads a paint for what it is: any it doesn't know it draws grey.
+		bool isPaintRead(std::string_view value) {
+			constexpr std::array<std::string_view, 11> kNames = {"none", "red", "green", "blue", "yellow", "cyan", "magenta", "black", "grey", "gray", "white"};
+			if (value.starts_with('#')) {
+				return (value.size() == 4 || value.size() == 7) && value.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string_view::npos;
+			}
+			if (value.starts_with("rgb(")) {
+				value.remove_prefix(4);
+				for (const char after : {',', ',', ')'}) {
+					value.remove_prefix(std::min(value.find_first_not_of(' '), value.size()));
+					const size_t digits = std::min(value.find_first_not_of("0123456789"), value.size());
+					if (digits == 0 || digits == value.size() || value[digits] != after) {
+						return false;
+					}
+					value.remove_prefix(digits + 1);
+				}
+				return value.empty();
+			}
+			return value.starts_with("url(") || std::ranges::find(kNames, value) != kNames.end();
 		}
 
 		std::string numberText(float value) {
-			std::string text = std::to_string(static_cast<int>(value));
-			return text;
+			return std::to_string(static_cast<int>(value));
+		}
+
+		std::string colorList(std::span<const GarmentColorDef> colors) {
+			std::string list;
+			for (const GarmentColorDef& color : colors) {
+				list += (list.empty() ? "" : ", ") + color.name;
+			}
+			return list;
 		}
 
 		/// The front as its own plain back: the big shapes, or all when none is big, seen from behind in main.
@@ -312,7 +336,7 @@ namespace assets {
 			const auto		big = [&](const DrawnShape& shape) {
 				 float area = 0.0F;
 				 for (size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3) {
-					 area += std::abs(areaOf(std::span(shape.triangles).subspan(corner, 3)));
+					 area += std::abs(signedArea(std::span(shape.triangles).subspan(corner, 3)));
 				 }
 				 return !shape.stroke && area > kBigShare * size.x * size.y;
 			};
@@ -330,6 +354,17 @@ namespace assets {
 
 	} // namespace
 
+	size_t cornersOf(const ClothSide& side) {
+		size_t corners = 0;
+		for (const ClothPiece& piece : side.pieces) {
+			corners += piece.ring.size();
+		}
+		for (const ClothLine& line : side.lines) {
+			corners += line.points.size();
+		}
+		return corners;
+	}
+
 	std::vector<DrawnShape> readSlotDrawing(const SlotDrawingArgs& args, std::vector<std::string>& issues) {
 		const glm::vec2		  size = slotSize(args.slot);
 		const std::string	  prefix = std::string(args.file) + ": ";
@@ -343,13 +378,21 @@ namespace assets {
 				.name = args.file,
 				.onElement =
 					[&](const pugi::xml_node& element, const std::string& where, bool /*defined*/, std::optional<std::size_t> drawable) {
-						if (const pugi::xml_attribute color = element.attribute("data-color"); color && !colorNamed(args.colors, color.value()).has_value()) {
-							issuesHere.push_back(prefix + where + ": the garment has no colour '" + color.value() + "'");
+						if (const pugi::xml_attribute color = element.attribute("data-color"); color && !colorIndex(args.colors, color.value()).has_value()) {
+							issuesHere.push_back(prefix + where + ": the garment has no colour '" + color.value() + "'; it has " + colorList(args.colors));
+						}
+						if (fillsEvenOdd(element)) {
+							issuesHere.push_back(prefix + where + ": fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths");
+						}
+						for (const char* property : {"fill", "stroke"}) {
+							for (const std::string& value : svgValues(element, property)) {
+								if (!isPaintRead(value)) {
+									issuesHere.push_back(prefix + where + ": the " + property + " '" + value + "' can't be read; write it as #RRGGBB");
+								}
+							}
 						}
 						// loadSVG makes a stroke's gradient its first colour, so it is only seen here.
-						std::string style = element.attribute("style").value();
-						std::erase(style, ' ');
-						if (std::string_view(element.attribute("stroke").value()).find("url(") != std::string_view::npos || style.find("stroke:url(") != std::string::npos) {
+						if (std::ranges::any_of(svgValues(element, "stroke"), [](const std::string& value) { return value.starts_with("url("); })) {
 							issuesHere.push_back(prefix + where + ": a gradient; a garment's paint is flat");
 						}
 						if (!drawable.has_value()) {
@@ -381,8 +424,24 @@ namespace assets {
 			);
 			return {};
 		}
-		for (const std::string& issue : read) {
-			issues.push_back(prefix + issue);
+		const size_t	  before = issues.size();
+		const std::string nothing = "draws nothing: draw the cloth in it, or delete the file";
+		// What loadSVG would leave out, or draw as something else.
+		if (std::vector<cedar::svg::Problem> undrawn; drawing.parsed && !cedar::svg::checkArt(args.file, args.svg, undrawn)) {
+			if (drawing.elements.empty() && undrawn.size() == 1) {
+				issues.push_back(prefix + nothing);
+				return {};
+			}
+			for (const cedar::svg::Problem& problem : undrawn) {
+				issues.push_back(problem.text());
+			}
+		} else {
+			if (!drawing.elements.empty() && drawing.shapes.empty() && !drawing.pastLimits) {
+				read.back() = nothing;
+			}
+			for (const std::string& issue : read) {
+				issues.push_back(prefix + issue);
+			}
 		}
 		issues.insert(issues.end(), issuesHere.begin(), issuesHere.end());
 
@@ -401,7 +460,7 @@ namespace assets {
 			}
 			std::optional<size_t> color;
 			if (const std::optional<std::string>& name = named[loaded.element]; name.has_value()) {
-				color = colorNamed(args.colors, *name);
+				color = colorIndex(args.colors, *name);
 			}
 			const auto add = [&](bool stroke) {
 				cedar::LoadedSVGShape one = shape;
@@ -425,10 +484,16 @@ namespace assets {
 				add(true);
 			}
 		}
+		if (issues.size() == before && std::ranges::all_of(shapes, [&](const DrawnShape& shape) { return insideTemplate(shape.triangles, size).empty(); })) {
+			issues.push_back(
+				prefix + "draws only outside its template, 0 0 " + numberText(size.x) + " " + numberText(size.y) + ", where there is no body: move it inside, or delete the file"
+			);
+		}
 		return shapes;
 	}
 
-	ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter, bool meetsOther) {
+	ClothSide
+	cutSide(std::span<const DrawnShape> shapes, std::span<const DrawnShape> otherSide, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter) {
 		const size_t	columns = grid.columnCount();
 		const size_t	rows = grid.rowCount();
 		const glm::vec2 size = slotSize(slot);
@@ -443,7 +508,7 @@ namespace assets {
 				if (slot == GarmentSlot::Head) {
 					cell = keptOnHead(std::move(cell));
 				}
-				cellAreas[grid.cell(row, column)] = std::abs(areaOf(cell));
+				cellAreas[grid.cell(row, column)] = std::abs(signedArea(cell));
 			}
 		}
 
@@ -472,7 +537,7 @@ namespace assets {
 			std::vector<float>			   covered(columns * rows, 0.0F);
 			for (size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3) {
 				Ring triangle(shape.triangles.begin() + static_cast<std::ptrdiff_t>(corner), shape.triangles.begin() + static_cast<std::ptrdiff_t>(corner + 3));
-				if (areaOf(triangle) < 0.0F) {
+				if (signedArea(triangle) < 0.0F) {
 					std::swap(triangle[1], triangle[2]);
 				}
 				const glm::vec2 low = glm::min(glm::min(triangle[0], triangle[1]), triangle[2]);
@@ -493,7 +558,7 @@ namespace assets {
 						if (inside.size() < 3) {
 							continue;
 						}
-						if (const float area = areaOf(inside); area > kLeastArea) {
+						if (const float area = signedArea(inside); area > kLeastArea) {
 							covered[grid.cell(row, column)] += area;
 							cells[grid.cell(row, column)].push_back(std::move(inside));
 						}
@@ -515,11 +580,18 @@ namespace assets {
 			};
 			if (!shape.stroke && area > kBigShare * size.x * size.y) {
 				const auto clothPast = [&](glm::vec2 at) {
-					return std::ranges::any_of(shapes, [&](const DrawnShape& other) {
-						return &other != &shape && !other.stroke && drawnAt(other.minPixelsPerMeter, pixelsPerMeter) && coveredBy(other, at);
+					const bool overSeam = at.x < 0.0F || at.x > size.x;
+					if (at.y < 0.0F || at.y > size.y || (overSeam && slot == GarmentSlot::Head)) {
+						return false;
+					}
+					if (overSeam) {
+						at.x += at.x < 0.0F ? size.x : -size.x;
+					}
+					return std::ranges::any_of(overSeam ? otherSide : shapes, [&](const DrawnShape& other) {
+						return (overSeam || &other != &shape) && !other.stroke && drawnAt(other.minPixelsPerMeter, pixelsPerMeter) && coveredBy(other, at);
 					});
 				};
-				std::ranges::move(edgesOf(shape.triangles, slot, grid, meetsOther, clothPast), std::back_inserter(side.lines));
+				std::ranges::move(edgesOf(insideTemplate(shape.triangles, size), slot, grid, clothPast), std::back_inserter(side.lines));
 			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
 			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y});
@@ -546,8 +618,9 @@ namespace assets {
 		return side;
 	}
 
-	std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure) {
-		auto cut = std::make_shared<GarmentDef>(garment);
+	std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure, std::vector<DrawingIssue>& issues) {
+		auto			  cut = std::make_shared<GarmentDef>(garment);
+		std::set<std::string> tooFine; ///< the files said so of
 		for (GarmentSlotDef& slot : cut->slots) {
 			if (slot.mirrorOf.has_value()) {
 				continue;
@@ -555,25 +628,42 @@ namespace assets {
 			slot.cuts.clear();
 			for (size_t level = 0; level < figure.detailLevels.size(); ++level) {
 				const FigureTessellation& tessellation = figure.tessellation;
+				const float				  density = figure.detailLevels[level];
 				ClothCut				  levelCut{.grid = slotGrid(slot.slot, tessellation.clothColumns[level], tessellation.clothSteps[level]), .sides = {}};
-				for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
-					const bool						  plain = side == SlotSide::Back && slot.plainBack;
-					const std::optional<SlotDrawing>& drawing = slot.drawings[static_cast<size_t>(plain ? SlotSide::Front : side)];
-					if (!drawing.has_value()) {
-						levelCut.sides[static_cast<size_t>(side)] = cutSide({}, slot.slot, levelCut.grid, figure.detailLevels[level], false);
+				std::array<std::vector<DrawnShape>, 2> shapes;
+				for (size_t side = 0; side < shapes.size(); ++side) {
+					if (const std::optional<SlotDrawing>& drawing = slot.drawings[side]; drawing.has_value()) {
+						std::vector<std::string> reported; // when the garment loaded
+						shapes[side] = readSlotDrawing(
+							{.svg = drawing->svg, .file = drawing->file, .slot = slot.slot, .colors = garment.colors, .curveTolerance = tessellation.clothCurve[level]},
+							reported
+						);
+					}
+				}
+				if (slot.plainBack) {
+					shapes[1] = plainBack(shapes[0], slot.slot);
+				}
+				for (size_t side = 0; side < shapes.size(); ++side) {
+					levelCut.sides[side] = cutSide(shapes[side], shapes[1 - side], slot.slot, levelCut.grid, density);
+					const size_t corners = cornersOf(levelCut.sides[side]);
+					if (corners <= kMostClothCorners) {
 						continue;
 					}
-					std::vector<std::string> reported; // when the garment loaded
-					std::vector<DrawnShape>	 shapes = readSlotDrawing(
-						 {.svg = drawing->svg, .file = drawing->file, .slot = slot.slot, .colors = garment.colors, .curveTolerance = tessellation.clothCurve[level]}, reported
-					 );
-					if (plain) {
-						shapes = plainBack(std::move(shapes), slot.slot);
+					const std::string& file = slot.drawings[slot.plainBack ? 0 : side]->file;
+					if (tooFine.insert(file).second) {
+						issues.push_back({
+							.file = file,
+							.message = std::format(
+								"{}: at {:g} pixels a metre it is cut into pieces with {} corners, and a drawing's have at most {}: draw it with fewer shapes, or give its small ones a data-lod",
+								file, density, corners, kMostClothCorners
+							),
+						});
 					}
-					const bool meetsOther = slot.plainBack || (slot.drawings[0].has_value() && slot.drawings[1].has_value());
-					levelCut.sides[static_cast<size_t>(side)] = cutSide(shapes, slot.slot, levelCut.grid, figure.detailLevels[level], meetsOther);
 				}
 				slot.cuts.push_back(std::make_shared<const ClothCut>(std::move(levelCut)));
+			}
+			if (std::ranges::any_of(slot.drawings, [&](const std::optional<SlotDrawing>& drawing) { return drawing.has_value() && tooFine.contains(drawing->file); })) {
+				slot.cuts.clear();
 			}
 		}
 		for (GarmentSlotDef& slot : cut->slots) {
@@ -581,21 +671,21 @@ namespace assets {
 				slot.cuts = std::ranges::find(cut->slots, *slot.mirrorOf, &GarmentSlotDef::slot)->cuts;
 			}
 		}
-		// The drawings are cut: only the pieces are drawn from.
-		for (GarmentSlotDef& slot : cut->slots) {
-			slot.drawings = {};
-		}
 		return cut;
 	}
 
-	void cutGarments(std::unordered_map<std::string, AssetDefinition>& definitions) {
+	void cutGarments(std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report) {
 		for (auto& [name, def] : definitions) {
 			if (def.garment == nullptr || def.garment->slots.empty()) {
 				continue;
 			}
 			const auto wearer = definitions.find(def.garment->fits);
 			if (wearer != definitions.end() && wearer->second.figure != nullptr && spineKeyCount(*wearer->second.figure) == kBodySlotKeys) {
-				def.garment = cutGarment(*def.garment, *wearer->second.figure);
+				std::vector<DrawingIssue> issues;
+				def.garment = cutGarment(*def.garment, *wearer->second.figure, issues);
+				for (const DrawingIssue& issue : issues) {
+					report.add(Severity::Error, name, "garment", issue.message, (def.baseFolder / issue.file).string());
+				}
 			}
 		}
 	}

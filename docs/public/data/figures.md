@@ -126,7 +126,7 @@ A `<dye>` gives one colour of one garment a list to be drawn from, whichever out
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | garment | string | - | - | a garment def | yes | The garment dyed. |
-| color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. |
+| color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. Not one with a `shade`: that follows `main`. |
 | values | colour list | - | - | one or more `#RRGGBB`, space separated | yes | The colours to draw from. |
 | shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
 | shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
@@ -755,6 +755,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |
 | `<dye garment="%s">: 'shadeFactor' is from 0 to 1` | A factor that could take a colour out of range. |
 | `<dye garment="%s">: 'shade' is another colour than 'color'` | The shade names the dyed colour itself. |
+| `%s's '%s' is a shade of its main colour and takes no dye: dye 'main', and it follows` | The dye's `color` has a `shade` in the garment, so the dye would change nothing. |
 | `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |
 | `<start outfit="%s">: 'weight' is above 0` | A weight of 0 or less. |
 | `<dye garment="%s">: '%s' is not #RRGGBB` | A value that is no colour. |

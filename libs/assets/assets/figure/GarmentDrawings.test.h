@@ -1,7 +1,7 @@
 #pragma once
 
-// Garments drawn on slots for the tests, as the XML and SVG text a garment's folder holds. None is shipped: to see one
-// on a colonist, put its files in the assets/ staged beside the built game (garment-slots.md, section 13).
+// Garments drawn on slots, as the XML and SVG text of a garment's folder. The tests write each to a folder of their own
+// and load it from there. None is shipped.
 
 #include "assets/AssetValidator.h"
 #include "assets/figure/Figure.test.h"
@@ -43,9 +43,10 @@ namespace assets {
 		const std::string jacketArm = R"(<path data-color="main" d="M0,0 H100 V226 H0 Z"/><path data-color="lapel" d="M0,212 H100 V226 H0 Z"/>)";
 		const std::string stripes = R"(M0,18 H200 V31 H0 Z M0,48 H200 V61 H0 Z M0,78 H200 V91 H0 Z M0,108 H200 V121 H0 Z M0,138 H200 V151 H0 Z M0,168 H200 V181 H0 Z M0,198 H200 V211 H0 Z)";
 		const std::string stripedBody = R"(<path data-color="main" d="M0,0 H200 V240 H0 Z"/><path data-color="stripe" d=")" + stripes + R"( M0,228 H200 V240 H0 Z"/>)";
-		const std::string stripedArm = R"svg(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><g transform="scale(0.5,1)"><path data-color="stripe" d=")svg" + stripes + R"("/></g>)";
+		// An arm's top is one point, the ball of the shoulder, so its first stripe is a cap on it.
+		const std::string stripedArm = R"svg(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><g transform="scale(0.5,1)"><path data-color="stripe" d="M0,0 H200 V4 H0 Z )svg" + stripes + R"("/></g>)";
 		const std::string trouserSeat = R"(<path data-color="main" d="M0,160 H200 V260 H0 Z"/><path data-color="belt" d="M0,160 H200 V172 H0 Z"/>)";
-		const std::string trouserLeg = R"(<path data-color="main" d="M0,0 H100 V320 H0 Z"/><path data-color="crease" data-lod="48" d="M48,40 H52 V320 H48 Z"/>)";
+		const std::string trouserLeg = R"(<path data-color="main" d="M0,0 H100 V330 H0 Z"/><path data-color="crease" data-lod="48" d="M48,40 H52 V330 H48 Z"/>)";
 		const std::string glove = R"(<path data-color="main" d="M0,0 H100 V140 H0 Z"/><path data-color="cuff" d="M0,0 H100 V16 H0 Z"/>)";
 		const std::string bootLeg = R"(<path data-color="main" d="M0,235 H100 V330 H0 Z"/><path data-color="cuff" d="M0,225 H100 V241 H0 Z"/>)";
 		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
@@ -197,6 +198,7 @@ namespace assets {
 		std::ofstream(file) << "<AssetDefinitions><AssetDef><defName>" << garment.name << "</defName><assetType>garment</assetType>" << garment.garment
 							<< "</AssetDef></AssetDefinitions>";
 		for (const TestDrawing& drawing : garment.drawings) {
+			std::filesystem::create_directories((folder / drawing.file).parent_path());
 			std::ofstream(folder / drawing.file) << drawingText(drawing);
 		}
 		return file;
@@ -214,7 +216,7 @@ namespace assets {
 	inline void addTestGarments(HumanFigure& human, const std::filesystem::path& root) {
 		for (const TestGarment& garment : testGarments()) {
 			if (const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(root, garment, human.report); loaded != nullptr) {
-				human.garments[garment.name] = cutGarment(*loaded, *human.figure);
+				human.garments[garment.name] = cutForHim(human, *loaded);
 			}
 		}
 	}

@@ -25,7 +25,8 @@ namespace assets {
 	};
 
 	/// The cells of `inner` that cloth over it hides: some one cut of `over` is full there and in every cell round it,
-	/// since at the figure's edge an inner layer can show past the outer. All are of one slot and level.
+	/// since at the figure's edge an inner layer can show past the outer. All are of one slot and level; one on another
+	/// grid hides nothing.
 	[[nodiscard]] CoveredCells coveredCells(const WornCut& inner, std::span<const WornCut> over);
 
 	/// A stretch of a slot's template, down it, whose skin can be seen.
@@ -37,7 +38,7 @@ namespace assets {
 	};
 
 	/// The rows whose skin can be seen under all of `worn`: those not full front and back, each cell in any of them,
-	/// and a little of a full row beside one.
+	/// and a little of a full row beside one. The first's grid is the one looked at.
 	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
 
 	struct ClothWrapArgs {
@@ -53,6 +54,8 @@ namespace assets {
 		std::span<const cedar::Color>				  colors; ///< the garment's, as worn
 		const CoveredCells*							  leftOut = nullptr;
 		bool										  keepFarSide = false;
+		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
+		bool										  wholeRows = false;
 	};
 
 	/// A convex piece of cloth on the screen, in view metres.

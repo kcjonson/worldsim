@@ -58,6 +58,8 @@ namespace assets {
 		// Cloth's own drawn edges are a line this far past them, from this density up.
 		constexpr float kClothEdgeWidth = 0.008F;
 		constexpr float kClothEdgeLod = 48.0F;
+		// Below this density a row of cloth is painted whole, not cell by cell.
+		constexpr float kClothCellsLod = 24.0F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
@@ -89,16 +91,6 @@ namespace assets {
 			return share * share * (3.0F - 2.0F * share);
 		}
 
-		float signedArea(std::span<const glm::vec2> ring) {
-			float area = 0.0F;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 current = ring[i];
-				const glm::vec2 next = ring[(i + 1) % ring.size()];
-				area += current.x * next.y - next.x * current.y;
-			}
-			return area / 2.0F;
-		}
-
 		/// The part of `ring` on the side of the line through `from` and `to` that `keepSign` names (positive: its left),
 		/// into `out`.
 		void clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign, Ring& out) {
@@ -125,16 +117,28 @@ namespace assets {
 			return out;
 		}
 
-		/// The part of the convex `subject` inside the convex `clip`.
-		Ring clipConvex(Ring subject, const Ring& clip) {
-			const float sign = signedArea(clip) >= 0.0F ? 1.0F : -1.0F;
-			Ring		spare;
-			spare.reserve(subject.size() + clip.size());
+		/// Leaves of the convex `subject` its part inside the convex `clip`, which turns the way `sign` says; `spare` is
+		/// room to work in.
+		void clipConvex(Ring& subject, const Ring& clip, float sign, Ring& spare) {
 			for (size_t i = 0; i < clip.size() && subject.size() >= 3; ++i) {
 				clipToLine(subject, clip[i], clip[(i + 1) % clip.size()], sign, spare);
 				subject.swap(spare);
 			}
-			return subject.size() >= 3 ? subject : Ring{};
+			if (subject.size() < 3) {
+				subject.clear();
+			}
+		}
+
+		float turnOf(const Ring& ring) {
+			return signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+		}
+
+		/// The part of the convex `subject` inside the convex `clip`.
+		Ring clipConvex(Ring subject, const Ring& clip) {
+			Ring spare;
+			spare.reserve(subject.size() + clip.size());
+			clipConvex(subject, clip, turnOf(clip), spare);
+			return subject;
 		}
 
 		struct Box {
@@ -165,7 +169,7 @@ namespace assets {
 				}
 				return pieces;
 			}
-			const float		  sign = signedArea(hole) >= 0.0F ? 1.0F : -1.0F;
+			const float sign = turnOf(hole);
 			for (size_t i = 0; i < hole.size() && subject.size() >= 3; ++i) {
 				const glm::vec2 from = hole[i];
 				const glm::vec2 to = hole[(i + 1) % hole.size()];
@@ -184,7 +188,7 @@ namespace assets {
 			if (count < 3) {
 				return ring;
 			}
-			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+			const float sign = turnOf(ring);
 			const auto	outward = [&](size_t index) {
 				 const glm::vec2 edge = ring[(index + 1) % count] - ring[index];
 				 const float	 length = glm::length(edge);
@@ -246,9 +250,8 @@ namespace assets {
 			return out;
 		}
 
-		/// Whether `point` is inside the convex `ring`.
-		bool insideConvex(const Ring& ring, glm::vec2 point) {
-			const float sign = signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+		/// Whether `point` is inside the convex `ring`, which turns the way `sign` says.
+		bool insideConvex(const Ring& ring, float sign, glm::vec2 point) {
 			for (size_t i = 0; i < ring.size(); ++i) {
 				const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
 				if (sign * (edge.x * (point.y - ring[i].y) - edge.y * (point.x - ring[i].x)) < 0.0F) {
@@ -294,7 +297,7 @@ namespace assets {
 			bool			   drawn = false;
 			bool			   hidden = false; ///< a cover says it is not drawn under it
 			/// The bone's layers, for a bone's part: its shells are drawn over it.
-			const DressedBone* dressed = nullptr;
+			const DressedPart* dressed = nullptr;
 			/// The one layer of a hang, a pack, or a hair fall, and the stretch of the part it is on.
 			const PartLayer* whole = nullptr;
 			float			 from = 0.0F;
@@ -357,7 +360,7 @@ namespace assets {
 				work.append(band);
 			}
 
-			void				  cutPart(Part& part, const DressedBone& dressed);
+			void				  cutPart(Part& part, const DressedPart& dressed);
 			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
 			void				  wrapSlots(Part& part);
 			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
@@ -396,7 +399,7 @@ namespace assets {
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
 			FigurePose			  pose;
-			std::vector<DressedBone> dressed; ///< by part
+			std::vector<DressedPart> dressed; ///< by part
 			std::vector<OrderPart> order; ///< the parts, then the head, a cover, and what he carries
 			std::vector<size_t>	  drawOrder; ///< of `order`, back to front, without the parts under a hang
 			size_t				  headIndex = 0;
@@ -599,7 +602,7 @@ namespace assets {
 			}
 		}
 
-		void Builder::cutPart(Part& part, const DressedBone& dressed) {
+		void Builder::cutPart(Part& part, const DressedPart& dressed) {
 			for (const PartStretch& stretch : dressed.stretches) {
 				Chunk& chunk = part.chunks.emplace_back();
 				chunk.layer = &dressed.layers[stretch.layer];
@@ -649,6 +652,7 @@ namespace assets {
 					.view = projection,
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
+					.wholeRows = !draws(kClothCellsLod),
 				});
 				if (draws(part.def->toneLod)) {
 					for (const Segment& segment : segmentsOf(loftGeometry(part.spec, 0.0F, 1.0F, layer.standOff, detail))) {
@@ -675,27 +679,38 @@ namespace assets {
 		/// Paints a layer's pieces: the shaded tone, then the full one where the part is lit. `within` holds it inside a
 		/// convex shape.
 		void Builder::paintCloth(const Part& part, const PartCloth& cloth, const Ring* within) {
-			const bool twoTone = draws(part.def->toneLod);
-			struct Piece {
-				Ring		 ring;
-				cedar::Color color;
-				bool		 allLit = false;
-			};
-			std::vector<Piece> pieces;
-			pieces.reserve(cloth.wrapped.nearSide.size());
-			for (const ClothPatch& patch : cloth.wrapped.nearSide) {
-				Ring ring = within != nullptr ? clipConvex(patch.ring, *within) : patch.ring;
-				if (ring.size() < 3) {
+			const std::vector<ClothPatch>& patches = cloth.wrapped.nearSide;
+			const bool					   twoTone = draws(part.def->toneLod);
+			const float					   litTurn = turnOf(cloth.lit);
+			Ring						   clipped;
+			Ring						   spare;
+			std::vector<Ring>			   held; ///< by patch, its part in `within`
+			if (within != nullptr) {
+				const float turn = turnOf(*within);
+				held.reserve(patches.size());
+				for (const ClothPatch& patch : patches) {
+					clipped = patch.ring;
+					clipConvex(clipped, *within, turn, spare);
+					held.push_back(clipped);
+				}
+			}
+			const auto			 ringOf = [&](size_t index) -> const Ring& { return within != nullptr ? held[index] : patches[index].ring; };
+			std::vector<uint8_t> allLit(patches.size(), 1);
+			for (size_t index = 0; index < patches.size(); ++index) {
+				const Ring& ring = ringOf(index);
+				if (twoTone && !std::ranges::all_of(ring, [&](glm::vec2 point) { return insideConvex(cloth.lit, litTurn, point); })) {
+					allLit[index] = 0;
+					appendConvexFill(ring, shaded(patches[index].color, args.figure.shade), work);
+				}
+			}
+			for (size_t index = 0; index < patches.size(); ++index) {
+				if (allLit[index] != 0) {
+					appendConvexFill(ringOf(index), patches[index].color, work);
 					continue;
 				}
-				const bool allLit = !twoTone || std::ranges::all_of(ring, [&](glm::vec2 point) { return insideConvex(cloth.lit, point); });
-				if (!allLit) {
-					appendConvexFill(ring, shaded(patch.color, args.figure.shade), work);
-				}
-				pieces.push_back({.ring = std::move(ring), .color = patch.color, .allLit = allLit});
-			}
-			for (Piece& piece : pieces) {
-				appendConvexFill(piece.allLit ? std::move(piece.ring) : clipConvex(std::move(piece.ring), cloth.lit), piece.color, work);
+				clipped = ringOf(index);
+				clipConvex(clipped, cloth.lit, litTurn, spare);
+				appendConvexFill(clipped, patches[index].color, work);
 			}
 		}
 
@@ -997,7 +1012,8 @@ namespace assets {
 				return;
 			}
 			// From a point inside the shape round to itself, so no run outside it is cut in two at the ring's seam.
-			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(*rimOutside, point); });
+			const float	 turn = turnOf(*rimOutside);
+			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(*rimOutside, turn, point); });
 			if (inside == outline.end()) {
 				stroke(outline, rimColor, width, true);
 				return;
@@ -1006,7 +1022,7 @@ namespace assets {
 			Ring		 run;
 			for (size_t step = 1; step <= outline.size(); ++step) {
 				const glm::vec2 point = outline[(first + step) % outline.size()];
-				if (!insideConvex(*rimOutside, point)) {
+				if (!insideConvex(*rimOutside, turn, point)) {
 					if (run.empty()) {
 						run.push_back(outline[(first + step - 1) % outline.size()]);
 					}
