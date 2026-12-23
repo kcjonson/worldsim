@@ -99,9 +99,9 @@ A new colony has no outfits.
 
 ## Conditions
 
-A **condition** is something that's so right now: it's raining, they're asleep, they're fighting, they're logging. They all work the same way, and weather is only one kind. The player says which outfits, one or several, colonists should prefer in each.
+**Conditions trigger outfits.** A condition is something that's so right now: it's raining, they're asleep, they're fighting, they're logging. They all work the same way, and weather is only one kind. The player says which outfits, one or several, each one triggers.
 
-The list is open, and it will get very long: radiation, germs, electromagnetic storms, and whatever a mod adds. So each condition is a definition in data that says what sets it off, and nothing in the choosing, the ownership rules, or the screens knows one condition from another. Adding one never means changing those. A garment says what it's good against in the same open way, warmth today and radiation later.
+The list is open, and it will get very long: radiation, germs, electromagnetic storms, and whatever a mod adds. So each condition is a definition in data that says what sets it off, and nothing in the choosing, the ownership rules, or the screens knows one condition from another. Adding one never means changing those. Garments don't know about conditions either: a condition triggers an outfit, and the outfit names the clothes.
 
 The first ones:
 
@@ -122,13 +122,13 @@ A colonist changes for a real stretch of an activity, not for one tree.
 
 ### For one colonist
 
-The player can also set this up for one colonist alone, from that colonist's details or from the outfits screen.
+The player can also say which outfits a condition triggers for one colonist alone, from that colonist's details or from the outfits screen. The outfits are the same shared ones.
 
 ## What the player sees
 
 - **Clothing, on the colonist details pane.** The colonist, with the slots around them. Each slot says Auto or names the one garment the player assigned to it. Clicking a slot lists Auto and the clothes that fit it, on the ground or in storage. An assigned garment is fetched however far off it is, and worn until the slot goes back to Auto. The pane doesn't explain what Auto chooses.
 - **Outfits screen.** The list of outfits, each one an item in it, to make, name, and edit. No conditions here.
-- **Conditions screen.** A different screen from outfits. It lists the conditions the player has set up, not every one there is, and each says plainly what sets it off and which outfits it brings. Adding one is a pick from the full list, grouped and searchable, since that list can be huge.
+- **Conditions screen.** A different screen from outfits. It lists the conditions the player has set up, not every one there is, and each says plainly what sets it off and which outfits it triggers. Adding one is a pick from the full list, grouped and searchable, since that list can be huge.
 
 ## A garment is a thing
 
@@ -390,7 +390,6 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 
 ## Open
 
-- What the player can set up for one colonist alone: that colonist's own conditions over the shared outfits, outfits of their own, or both.
 - How long "I'm cold" and "I'm hot" last. Tuning.
 - Where a cape goes. The proof hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
@@ -408,7 +407,7 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 
 ## Addendum: decisions
 
-Kevin, 2026-12-23, on the whole of outfits, replacing the ordered sets, the Everyday outfit, "only" sets, and following an outfit in the older decisions below. By default: "all slots are set to auto, colonists can wear whatever they want", they're moved by "a need calculation for temperature", they "prefer to wear things they own", and "we don't want bobbling". On outfits: "these are not unique to a colonist, they're just sets of clothing. that is all." On conditions: "this is not a condition for a set, but a condition that triggers a colonist now having a preference to wear that set (once again, just changing the weighting calc, no absolutes)". And: "the set management and the condition management are two unique interfaces." On the screens, the same day: "outfits don't have any sort of ranking within them", and "the clothing is on the colonist details pane." On conditions: "weather is just one type of condition", and "there will be MANY more conditions in the future, radiation, germs, electromagnetic storms, it can be a HUGE list."
+Kevin, 2026-12-23, on the whole of outfits, replacing the ordered sets, the Everyday outfit, "only" sets, and following an outfit in the older decisions below. By default: "all slots are set to auto, colonists can wear whatever they want", they're moved by "a need calculation for temperature", they "prefer to wear things they own", and "we don't want bobbling". On outfits: "these are not unique to a colonist, they're just sets of clothing. that is all." On conditions: "this is not a condition for a set, but a condition that triggers a colonist now having a preference to wear that set (once again, just changing the weighting calc, no absolutes)". And: "the set management and the condition management are two unique interfaces." On the screens, the same day: "outfits don't have any sort of ranking within them", and "the clothing is on the colonist details pane." On conditions: "weather is just one type of condition", and "there will be MANY more conditions in the future, radiation, germs, electromagnetic storms, it can be a HUGE list." And: "conditions trigger outfits."
 
 Kevin, 2026-12-22, agreed: SVG is artwork laid onto a garment, not whole garments (replaced the same day, below); new shapes come from a Lua script; the places and layers above; and a first version of making, storing, wearing, and swapping, with warmth designed but waiting on air temperature.
 

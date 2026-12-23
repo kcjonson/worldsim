@@ -70,7 +70,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing.md#conditions), and the old one isn't assigned to them
+- it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing.md#conditions), meaning it's in the outfits those conditions trigger and about as warm, and the old one isn't assigned to them
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.
 
