@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -66,10 +67,7 @@ namespace ecs {
 		if (inv.leftHand.has_value()) {
 			addStack(inv.leftHand->defName, inv.leftHand->quantity);
 		}
-		// A two-handed item shows in both hands as the same stack; counting both double-
-		// counts it. Skip the right hand when it mirrors the left.
-		if (inv.rightHand.has_value() &&
-			!(inv.leftHand.has_value() && inv.leftHand->defName == inv.rightHand->defName && itemIsTwoHand(registry, inv.rightHand->defName))) {
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem()) {
 			addStack(inv.rightHand->defName, inv.rightHand->quantity);
 		}
 		for (const auto& stack : inv.items) {
@@ -149,18 +147,40 @@ namespace ecs {
 	// look at the hands, not just `items`. A two-hand armful occupies BOTH hands as the same
 	// logical stack (equal quantity, same defName); these helpers preserve that mirror.
 
-	/// Quantity of `defName` held in the hands. A two-hand item mirrors across both hands; it is
-	/// counted once (right skipped when it mirrors the left), matching carriedCargoMassKg.
+	/// Units in the hands of the stacks `accept` takes; an armful, in both hands as one stack, counts once.
+	template <typename Accept>
+	[[nodiscard]] uint32_t unitsInHands(const Inventory& inv, Accept&& accept) {
+		uint32_t units = inv.leftHand.has_value() && accept(*inv.leftHand) ? inv.leftHand->quantity : 0U;
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem() && accept(*inv.rightHand)) {
+			units += inv.rightHand->quantity;
+		}
+		return units;
+	}
+
+	/// Up to `quantity` units out of the hands, of the stacks `accept` takes: an armful out of both hands together, one-hand
+	/// units out of the right hand and then the left.
+	template <typename Accept>
+	Goods takeFromHands(Inventory& inv, uint32_t quantity, Accept&& accept) {
+		if (inv.handsHoldOneItem()) {
+			if (!accept(*inv.leftHand)) {
+				return {};
+			}
+			Goods taken = liftFrom(inv.leftHand, quantity);
+			inv.rightHand = inv.leftHand;
+			return taken;
+		}
+		Goods taken;
+		for (std::optional<ItemStack>* hand : {&inv.rightHand, &inv.leftHand}) {
+			if (hand->has_value() && accept(**hand)) {
+				taken.join(liftFrom(*hand, quantity - taken.quantity()));
+			}
+		}
+		return taken;
+	}
+
+	/// Quantity of `defName` held in the hands.
 	[[nodiscard]] inline uint32_t handHeldQuantity(const Inventory& inv, const std::string& defName) {
-		uint32_t qty = 0;
-		if (inv.leftHand.has_value() && inv.leftHand->defName == defName) {
-			qty += inv.leftHand->quantity;
-		}
-		if (inv.rightHand.has_value() && inv.rightHand->defName == defName &&
-			!(inv.leftHand.has_value() && inv.leftHand->defName == defName && itemIsTwoHand(assets::AssetRegistry::Get(), defName))) {
-			qty += inv.rightHand->quantity;
-		}
-		return qty;
+		return unitsInHands(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
 	}
 
 	/// All of `defName` in the backpack and the hands, whoever's it is: what a lift or a put moved is read with this.
@@ -169,27 +189,9 @@ namespace ecs {
 		return inv.getQuantity(defName) + handHeldQuantity(inv, defName);
 	}
 
-	/// Remove up to `quantity` of `defName` from the hands. A two-hand item mirrors across both hands
-	/// (both decrement together and clear together); one-hand units drain from each hand in turn, so a
-	/// unit in each hand is two units. Returns what was removed.
+	/// Up to `quantity` of `defName` out of the hands, whoever's it is.
 	inline Goods removeFromHands(Inventory& inv, const std::string& defName, uint32_t quantity) {
-		const bool inLeft = inv.leftHand.has_value() && inv.leftHand->defName == defName;
-		const bool inRight = inv.rightHand.has_value() && inv.rightHand->defName == defName;
-		if (!inLeft && !inRight) {
-			return {};
-		}
-		if (inLeft && inRight && itemIsTwoHand(assets::AssetRegistry::Get(), defName)) {
-			Goods removed = liftFrom(inv.leftHand, quantity);
-			inv.rightHand = inv.leftHand; // stay mirrored
-			return removed;
-		}
-		Goods removed;
-		for (auto* hand : {&inv.rightHand, &inv.leftHand}) {
-			if (hand->has_value() && (*hand)->defName == defName) {
-				removed.join(liftFrom(*hand, quantity - removed.quantity()));
-			}
-		}
-		return removed;
+		return takeFromHands(inv, quantity, [&defName](const ItemStack& stack) { return stack.defName == defName; });
 	}
 
 	/// Units of `defName` an armful of it in the hands has room for, by weight and stack cap; whether

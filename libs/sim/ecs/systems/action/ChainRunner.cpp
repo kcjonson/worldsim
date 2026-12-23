@@ -1036,6 +1036,11 @@ namespace ecs {
 		return aiDecisionSystem;
 	}
 
+	ItemsClaimed ActionSystem::claimedItems() {
+		const auto* ai = decisionSystem();
+		return {.index = ai != nullptr ? &ai->claimIndex() : nullptr, .self = {}};
+	}
+
 	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) {
 		const assets::DoStep* acting = doStepAfterGo(actor.task);
 		const auto*			  ai = decisionSystem();
@@ -1062,7 +1067,14 @@ namespace ecs {
 		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
 		// storage container holds above the minimum its own rules keep.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
-		const std::optional<uint32_t> live = takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work);
+		const auto unitsLeft = [&](const ItemsClaimed& claimed) {
+			return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work, claimed);
+		};
+		const std::optional<uint32_t> live = unitsLeft(claimedItems());
+		// So it is when every unit there is claimed by its id.
+		if (live == 0U && unitsLeft({}).value_or(0U) > 0) {
+			return true;
+		}
 		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
@@ -1078,7 +1090,7 @@ namespace ecs {
 		if (stored == nullptr) {
 			return 0;
 		}
-		const uint32_t held = sharedQuantity(*world, *stored, registry.getDefName(item));
+		const uint32_t held = sharedQuantity(*world, *stored, registry.getDefName(item), claimedItems());
 		const auto*	   ai = decisionSystem();
 		if (ai == nullptr) {
 			return held;
@@ -1327,21 +1339,16 @@ namespace ecs {
 		const bool carried =
 			target.entity() != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity());
 		if ((use || sourceQuantity) && target.resolved() && target.kind() != ChainTarget::Kind::Place && !carried) {
-			// One item by its id is held whole. Somebody's own is no part of what others count at its source, so that is the
-			// only claim on it; a shared one takes its share there too.
-			const bool byId = target.uniqueItem != kInvalidEntity;
-			if (byId) {
-				take(Claim::use(target.uniqueItem));
-			}
-			// A step naming both holds the one its target fits.
+			// One item by its id is held whole, whichever of the two the step names: every count and take by name at its source
+			// leaves it out, so it takes no share there. A step naming both holds the one its target fits.
 			const bool	   fromSource = target.claimKind == assets::ClaimKind::SourceQuantity
 											? sourceQuantity
-											: !byId && sourceQuantity && (!use || target.kind() == ChainTarget::Kind::StorageContainer);
+											: sourceQuantity && (!use || target.kind() == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
-			if (!byId || fromSource) {
-				if (const std::optional<Claim> claim = claimOn(target, fromSource, quantity)) {
-					take(*claim);
-				}
+			const std::optional<Claim> claim =
+				target.uniqueItem != kInvalidEntity ? std::optional(Claim::use(target.uniqueItem)) : claimOn(target, fromSource, quantity);
+			if (claim.has_value()) {
+				take(*claim);
 			}
 		}
 		// A station's one slot for a craft; a foundation's numbered spot for a build, and no slot for a build with none.

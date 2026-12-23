@@ -7,6 +7,7 @@
 
 #include "EntityID.h"
 #include "Ownership.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "PlaceKey.h"
 #include "components/ResourceStack.h"
@@ -49,29 +50,43 @@ namespace ecs {
 
 		/// The pile of `defNameId` filed at `position`'s world key that still holds something `colonist` may take: one of
 		/// his own before a shared one, then the lowest entity id when the cell has several (the multimap's order is the
-		/// standard library's). With no colonist, a shared pile alone. kInvalidEntity when there is none. A pile drained
-		/// earlier in the same update stays filed until its removal is drained, and must not hide a live pile filed under
-		/// the same cell.
-		[[nodiscard]] EntityID find(const World& world, uint32_t defNameId, world::WorldPoint position, EntityID colonist = kInvalidEntity) const {
-			if (colonist != kInvalidEntity) {
-				const EntityID own = lowest(world, defNameId, position, [&](const ResourceStack& stack) {
-					return stack.uniqueItem != kInvalidEntity && !mayTake(world, kInvalidEntity, stack.uniqueItem) && mayTake(world, colonist, stack.uniqueItem);
-				});
-				if (own != kInvalidEntity) {
-					return own;
+		/// standard library's). With no colonist, a shared pile alone. One whose item is in `claimed` is left to
+		/// whoever claimed it. kInvalidEntity when there is none. A pile drained earlier in the same update stays filed until
+		/// its removal is drained, and must not hide a live pile filed under the same cell.
+		[[nodiscard]] EntityID find(
+			const World& world, uint32_t defNameId, world::WorldPoint position, EntityID colonist = kInvalidEntity, const ItemsClaimed& claimed = {}
+		) const {
+			EntityID	   own = kInvalidEntity;
+			const EntityID shared = lowest(world, defNameId, position, [&](EntityID pile, const ResourceStack& stack) {
+				if (stack.uniqueItem == kInvalidEntity) {
+					return true;
 				}
-			}
-			return lowest(world, defNameId, position, [&](const ResourceStack& stack) { return mayTake(world, kInvalidEntity, stack.uniqueItem); });
+				if (claimed.holderOf(stack.uniqueItem).has_value()) {
+					return false;
+				}
+				const EntityID owner = ownerOf(world, stack.uniqueItem);
+				if (owner != kInvalidEntity && owner == colonist && (own == kInvalidEntity || pile < own)) {
+					own = pile;
+				}
+				return owner == kInvalidEntity;
+			});
+			return own != kInvalidEntity ? own : shared;
+		}
+
+		/// Whether a colonist who remembers a pile there may find one to take by name: a shared one lies there, or it has gone
+		/// and nobody has seen that yet.
+		[[nodiscard]] bool mayHoldShared(const World& world, uint32_t defNameId, world::WorldPoint position) const {
+			return find(world, defNameId, position) != kInvalidEntity || any(world, defNameId, position) == kInvalidEntity;
 		}
 
 		/// The pile `item` lies in at `position`'s world key; kInvalidEntity when it isn't there.
 		[[nodiscard]] EntityID holding(const World& world, uint32_t defNameId, world::WorldPoint position, EntityID item) const {
-			return lowest(world, defNameId, position, [item](const ResourceStack& stack) { return stack.uniqueItem == item; });
+			return lowest(world, defNameId, position, [item](EntityID, const ResourceStack& stack) { return stack.uniqueItem == item; });
 		}
 
 		/// A pile filed at `position`'s world key that still holds something, whoever's it is.
 		[[nodiscard]] EntityID any(const World& world, uint32_t defNameId, world::WorldPoint position) const {
-			return lowest(world, defNameId, position, [](const ResourceStack&) { return true; });
+			return lowest(world, defNameId, position, [](EntityID, const ResourceStack&) { return true; });
 		}
 
 		[[nodiscard]] size_t size() const { return m_byKey.size(); }
@@ -83,7 +98,7 @@ namespace ecs {
 			auto [first, last] = m_byKey.equal_range(placeKey(position, defNameId));
 			for (; first != last; ++first) {
 				const ResourceStack* stack = world.getComponent<ResourceStack>(first->second);
-				if (stack != nullptr && stack->quantity > 0 && (found == kInvalidEntity || first->second < found) && accept(*stack)) {
+				if (stack != nullptr && stack->quantity > 0 && accept(first->second, *stack) && (found == kInvalidEntity || first->second < found)) {
 					found = first->second;
 				}
 			}

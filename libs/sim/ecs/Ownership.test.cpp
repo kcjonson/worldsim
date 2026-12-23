@@ -167,7 +167,7 @@ namespace ecs::test {
 		ClaimIndex claims;
 		claims.rebuild(world);
 
-		Goods taken = removeShared(world, store, "Coat", 2, &claims);
+		Goods taken = removeShared(world, store, "Coat", 2, {.index = &claims, .self = {}});
 		ASSERT_EQ(taken.quantity(), 1U);
 		EXPECT_EQ(taken.uniqueItems().front(), other);
 		EXPECT_TRUE(holdsItem(store, claimed));
@@ -238,13 +238,17 @@ namespace ecs::test {
 		spend(world, std::move(putDown));
 	}
 
-	// She goes, and what she has on her goes with her; what she left behind is the colony's.
+	// She goes, and what she has on her goes with her, the crate in her arms included; what she left behind is the colony's.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
+		const EntityID crate = world.createEntity();
+		setOwner(world, crate, ana);
+		carried(ana).carryingPackagedEntity = static_cast<uint64_t>(crate);
 		const EntityID worn = packCoat(carried(ana), ana);
 		const EntityID left = pileOf(coatOf(ana));
 		const EntityID boCoat = packCoat(carried(bo), bo);
 		leaveColony(world, ana);
 		EXPECT_EQ(ownerOf(world, worn), ana);
+		EXPECT_EQ(ownerOf(world, crate), ana);
 		EXPECT_EQ(ownerOf(world, left), kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, boCoat), bo);
 	}

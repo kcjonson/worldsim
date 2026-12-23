@@ -305,8 +305,9 @@ public:
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
 	/// The `<craft>` guard a start passes: the station's store (none: no store) holds every input of `recipe`, an item on
-	/// several lines summed. The decision offers a craft only where it passes.
-	[[nodiscard]] static bool craftInputsHeld(const World& world, const struct Inventory* store, const assets::RecipeDef& recipe);
+	/// several lines summed, and one in `claimed` is not held. The decision offers a craft only where it passes.
+	[[nodiscard]] static bool
+	craftInputsHeld(const World& world, const struct Inventory* store, const assets::RecipeDef& recipe, const ItemsClaimed& claimed = {});
 
 	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
 	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
@@ -609,6 +610,9 @@ private:
 	[[nodiscard]] AIDecisionSystem* decisionSystem();
 	AIDecisionSystem*				aiDecisionSystem = nullptr;
 
+	/// The items the tasks are on their way for by their ids, which every take and count by name leaves to them.
+	[[nodiscard]] ItemsClaimed claimedItems();
+
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
@@ -733,7 +737,7 @@ private:
 
 	/// The `<craft>` service's start: the recipe at the station, when the station's store holds every input; none
 	/// (logged) otherwise.
-	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const;
+	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId);
 
 	/// A running craft's tick: `gameSeconds` of work at the job rate onto its station's current job, which keeps it
 	/// when the craft is interrupted, up to the recipe's work amount.

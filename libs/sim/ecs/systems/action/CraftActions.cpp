@@ -40,10 +40,12 @@ namespace ecs {
 			return required;
 		}
 
-		/// The first input the station's store holds fewer shared units of than the craft needs; null when it holds them all.
-		[[nodiscard]] const std::pair<std::string, uint32_t>* firstMissingInput(const World& world, const Inventory& store, const CraftInputs& inputs) {
+		/// The first input the station's store holds fewer units of than the craft needs, counting what is shared and not in
+		/// `claimed`; null when it holds them all.
+		[[nodiscard]] const std::pair<std::string, uint32_t>*
+		firstMissingInput(const World& world, const Inventory& store, const CraftInputs& inputs, const ItemsClaimed& claimed) {
 			const auto missing = std::ranges::find_if(inputs, [&](const std::pair<std::string, uint32_t>& input) {
-				return sharedQuantity(world, store, input.first) < input.second;
+				return sharedQuantity(world, store, input.first, claimed) < input.second;
 			});
 			return missing != inputs.end() ? &*missing : nullptr;
 		}
@@ -63,8 +65,9 @@ namespace ecs {
 		// the build consumes from the on-site manifest). The crafted output goes to the colonist.
 		// A store that no longer holds every input makes nothing and spends nothing, and the job keeps its work. The
 		// inputs were summed at the start.
-		auto* stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craft.stationEntityId));
-		if (stationInv == nullptr || firstMissingInput(*world, *stationInv, craft.inputs) != nullptr) {
+		auto*			   stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craft.stationEntityId));
+		const ItemsClaimed claimed = claimedItems();
+		if (stationInv == nullptr || firstMissingInput(*world, *stationInv, craft.inputs, claimed) != nullptr) {
 			LOG_WARNING(
 				Engine,
 				"[Action] Craft of %s failed: station %llu no longer holds its inputs",
@@ -74,7 +77,7 @@ namespace ecs {
 			return false;
 		}
 		for (const auto& [itemName, count] : craft.inputs) {
-			spend(*world, removeShared(*world, *stationInv, itemName, count));
+			spend(*world, removeShared(*world, *stationInv, itemName, count, claimed));
 		}
 
 		// Route each output by category. FURNITURE (shelves, storage containers, stations) is never seated in
@@ -153,7 +156,7 @@ namespace ecs {
 		return true;
 	}
 
-	std::optional<ActionSystem::CraftReady> ActionSystem::craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const {
+	std::optional<ActionSystem::CraftReady> ActionSystem::craftReady(const std::string& recipeDefName, uint64_t stationEntityId) {
 		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(recipeDefName);
 		if (recipe == nullptr) {
 			LOG_ERROR(Engine, "[Action] Unknown recipe: %s", recipeDefName.c_str());
@@ -171,7 +174,7 @@ namespace ecs {
 		ready.craft.recipeDefName = recipeDefName;
 		ready.craft.stationEntityId = stationEntityId;
 		ready.craft.inputs = craftInputs(*recipe);
-		if (const auto* missing = firstMissingInput(*world, *stationInv, ready.craft.inputs)) {
+		if (const auto* missing = firstMissingInput(*world, *stationInv, ready.craft.inputs, claimedItems())) {
 			LOG_WARNING(
 				Engine, "[Action] Cannot craft %s - station missing %u x %s", recipe->label.c_str(), missing->second, missing->first.c_str()
 			);
@@ -196,14 +199,14 @@ namespace ecs {
 		job->workDone				  = std::min(job->workDone + (gameSeconds * workPerGameSecond), recipe->workAmount);
 	}
 
-	bool ActionSystem::craftInputsHeld(const World& world, const Inventory* store, const assets::RecipeDef& recipe) {
+	bool ActionSystem::craftInputsHeld(const World& world, const Inventory* store, const assets::RecipeDef& recipe, const ItemsClaimed& claimed) {
 		// Asked per colonist and craft at each decision, so it sums each item's lines in place rather than building them.
 		return store != nullptr && std::ranges::all_of(recipe.inputs, [&](const assets::RecipeInput& input) {
 				   uint32_t total = 0;
 				   for (const assets::RecipeInput& line : recipe.inputs) {
 					   total += line.defName == input.defName ? line.count : 0U;
 				   }
-				   return sharedQuantity(world, *store, input.defName) >= total;
+				   return sharedQuantity(world, *store, input.defName, claimed) >= total;
 			   });
 	}
 

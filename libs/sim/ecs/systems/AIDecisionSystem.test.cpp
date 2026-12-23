@@ -3,7 +3,9 @@
 // and DecisionTrace generation for task queue display.
 
 #include "AIDecisionSystem.h"
+#include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "../Ownership.h"
 #include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
@@ -3709,6 +3711,37 @@ namespace ecs::test {
 		EXPECT_EQ(droppedQty, 1U);
 	}
 
+	// His own axe in one hand, the shared one he hauls in the other: his own is equipment and takes the belt, the other is
+	// cargo and takes the pack, or the ground with no room there.
+	TEST_F(ChainInterruptionFixture, HisOwnAxeGoesToTheBeltAndTheOneHeHaulsDoesNot) {
+		for (const bool ownInRight : {true, false}) {
+			for (const uint32_t slots : {1U, 0U}) {
+				SCOPED_TRACE(std::string(ownInRight ? "right" : "left") + " hand, " + std::to_string(slots) + " slots");
+				auto  colonist = createColonist({5.0F, 5.0F});
+				auto* inventory = world->getComponent<Inventory>(colonist);
+				inventory->maxCapacity = slots;
+				pickUp(*world, *inventory, "Axe", 1);
+				pickUp(*world, *inventory, "Axe", 1);
+				const EntityID own = (ownInRight ? inventory->rightHand : inventory->leftHand)->uniqueItem;
+				const EntityID hauled = (ownInRight ? inventory->leftHand : inventory->rightHand)->uniqueItem;
+				setOwner(*world, own, colonist);
+				auto*		   task = armMidHaulCarryingAxe(colonist);
+				const uint32_t axe = task->chain.goal.item;
+				ASSERT_TRUE(task->claims.push(Claim::inbound(900, axe, 1)));
+				ASSERT_TRUE(task->claims.push(Claim::inFlight(5, axe, 1)));
+				interruptForHarvest(colonist, *task);
+
+				inventory = world->getComponent<Inventory>(colonist);
+				EXPECT_FALSE(inventory->isHolding("Axe"));
+				ASSERT_TRUE(inventory->belt[0].has_value());
+				EXPECT_EQ(inventory->belt[0]->uniqueItem, own);
+				EXPECT_FALSE(inventory->belt[1].has_value()) << "cargo on the belt would pass for his own";
+				EXPECT_EQ(holdsItem(*inventory, hauled), slots > 0);
+				EXPECT_EQ(cargoClaimed(*getTask(colonist), axe), slots) << "what went to the ground is on its way no longer";
+			}
+		}
+	}
+
 	// One Stick in each hand: both units leave the hands, by belt, then pack, then ground.
 	TEST_F(ChainInterruptionFixture, StickPairBothStowToBeltWhenBeltFree) {
 		auto  colonist = createColonist({5.0F, 5.0F});
@@ -4775,6 +4808,17 @@ namespace ecs::test {
 			claimed += claim.kind() == ClaimKind::SourceQuantity ? claim.quantity() : 0U;
 		}
 		EXPECT_EQ(claimed, meal) << "the claim on the other pile follows the meal";
+
+		// A choice that is one item by its id is walked to and claimed as that item, whole.
+		const EntityID his = world->createEntity();
+		task.sourceChoices.push({.target = kLanding + nearPile, .goal = kLanding + nearPile, .sourceKey = placeKey(kLanding + nearPile, berry), .itemDefNameId = berry, .quantity = 1, .uniqueItem = his});
+		ASSERT_TRUE(moveToSourceChoice(colonist, 2));
+		EXPECT_EQ(task.chain.stepTarget.uniqueItem, his);
+		EXPECT_EQ(task.chain.stepTarget.claimQuantity, 1U);
+		EXPECT_TRUE(std::ranges::any_of(task.claims, [his](const Claim& claim) {
+			return claim.kind() == ClaimKind::Use && claim.target() == ClaimTarget::entity(his);
+		}));
+		EXPECT_TRUE(std::ranges::none_of(task.claims, [](const Claim& claim) { return claim.kind() == ClaimKind::SourceQuantity; }));
 	}
 
 	// =============================================================================

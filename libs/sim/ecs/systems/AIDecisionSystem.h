@@ -702,9 +702,10 @@ private:
 	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
 	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
 
-	/// A thing he holds that was given to somebody else goes to the ground where he stands, so whatever he holds is his to
-	/// use and its owner can reach it.
-	void setDownOthersThings(EntityID entity, struct Inventory& inventory);
+	/// A thing he holds that was given to somebody else goes to the ground where he stands once he is awake and between
+	/// actions, so whatever he uses next is his to use and its owner can reach it. The cargo claims it was part of go with
+	/// it, and so does the haul when it was the last of them.
+	void setDownOthersThings(EntityID entity, struct Task& task, struct Inventory& inventory);
 
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on

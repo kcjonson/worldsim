@@ -299,7 +299,7 @@ namespace ecs {
 				if (target.uniqueItem != kInvalidEntity) {
 					return 1;
 				}
-				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item));
+				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item), claimedItems());
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
@@ -401,7 +401,7 @@ namespace ecs {
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.
 			const uint32_t quantity =
-				sizedHere ? sizeHere(known->defNameId, takeableUnits(*world, m_loosePiles, registry, target, false).value_or(std::numeric_limits<uint32_t>::max()))
+				sizedHere ? sizeHere(known->defNameId, takeableUnits(*world, m_loosePiles, registry, target, false, claimedItems()).value_or(std::numeric_limits<uint32_t>::max()))
 						  : amountOf(known->defNameId);
 			if (sizedHere && quantity == 0) {
 				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from the pile");

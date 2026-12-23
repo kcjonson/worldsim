@@ -9,15 +9,20 @@
 // - /docs/design/game-systems/colonists/ownership.md
 // - /docs/technical/physical-stack-inventory.md (Items that are their own thing)
 
+#include "ClaimIndex.h"
 #include "EntityID.h"
 #include "Goods.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+
+namespace assets {
+	struct AssetDefinition;
+}
 
 namespace ecs {
 
-	class ClaimIndex;
 	class World;
 	struct Inventory;
 
@@ -25,13 +30,26 @@ namespace ecs {
 	/// colony, whose work may touch only what is shared.
 	[[nodiscard]] bool mayTake(const World& world, EntityID colonist, EntityID item);
 
-	/// Shared units of `defName` in the pack and the hands, or in a storage container's or a station's store. The belt is
-	/// equipment and isn't counted.
-	[[nodiscard]] uint32_t sharedQuantity(const World& world, const Inventory& inventory, const std::string& defName);
+	/// Whether a thing of this kind can be somebody's: clothes, tools, beds, and storage containers.
+	[[nodiscard]] bool canHaveOwner(const assets::AssetDefinition* definition);
+
+	/// The items tasks other than `self` are on their way for by their ids: a count or a take by name leaves each to its task.
+	/// None with no index to read.
+	struct ItemsClaimed {
+		const ClaimIndex* index = nullptr;
+		ClaimExclusion	  self;
+
+		[[nodiscard]] std::optional<ClaimHolder> holderOf(EntityID item) const;
+	};
+
+	/// Shared units of `defName` in the pack and the hands, or in a storage container's or a station's store, less those in
+	/// `claimed`. The belt is equipment and isn't counted.
+	[[nodiscard]] uint32_t
+	sharedQuantity(const World& world, const Inventory& inventory, const std::string& defName, const ItemsClaimed& claimed = {});
 
 	/// Up to `quantity` of what sharedQuantity counts: the pack first, then the hands, so a unit held ready is the last to
-	/// go. An item claimed by its id in `claims` is left for whoever claimed it.
-	Goods removeShared(const World& world, Inventory& inventory, const std::string& defName, uint32_t quantity, const ClaimIndex* claims = nullptr);
+	/// go.
+	Goods removeShared(const World& world, Inventory& inventory, const std::string& defName, uint32_t quantity, const ItemsClaimed& claimed = {});
 
 	/// Whether `item` is in the hands, on the belt, or in the pack.
 	[[nodiscard]] bool holdsItem(const Inventory& inventory, EntityID item);

@@ -24,8 +24,7 @@ namespace ecs {
 			if (!inventory.carryingPackagedEntity.has_value()) {
 				const std::optional<ItemStack>& left = inventory.leftHand;
 				const std::optional<ItemStack>& right = inventory.rightHand;
-				if (left.has_value() && right.has_value() && left->defName == right->defName && left->uniqueItem == right->uniqueItem &&
-					itemIsTwoHand(assets::AssetRegistry::Get(), left->defName)) {
+				if (inventory.handsHoldOneItem()) {
 					show(ItemPlace::BothHands, *left);
 				} else {
 					if (left.has_value()) {
@@ -86,7 +85,8 @@ namespace ecs {
 	void shareLeftBehind(World& world, EntityID colonist) {
 		const auto* inventory = world.getComponent<Inventory>(colonist);
 		for (const EntityID thing : ownedBy(world, colonist)) {
-			if (inventory == nullptr || !holdsItem(*inventory, thing)) {
+			const bool carried = inventory != nullptr && (holdsItem(*inventory, thing) || inventory->carryingPackagedEntity == static_cast<uint64_t>(thing));
+			if (!carried) {
 				world.removeComponent<Owner>(thing);
 			}
 		}

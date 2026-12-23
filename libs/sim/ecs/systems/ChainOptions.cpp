@@ -448,9 +448,10 @@ namespace ecs {
 					.goal = candidate.goal,
 					.sourceKey = *sourceKey,
 					.storageId = static_cast<uint64_t>(candidate.entity()),
-					.itemDefNameId = fromSource ? candidate.item : 0U,
+					.itemDefNameId = fromSource || candidate.uniqueItem != kInvalidEntity ? candidate.item : 0U,
 					.quantity = candidate.claimQuantity,
 					.left = fromSource ? candidate.left : 0U,
+					.uniqueItem = candidate.uniqueItem,
 				});
 			}
 		}
@@ -1805,7 +1806,7 @@ namespace ecs {
 			return;
 		}
 		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
-		// pile of the item (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
+		// pile of the item that work may take (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
 		// withdraw's sources are few, so it asks them and is sized to no room after (sizeWorkOption).
 		if (picksUp && !resolved.withdraws && carryRoom == 0) {
 			const auto knowsPile = [&] {
@@ -1815,7 +1816,8 @@ namespace ecs {
 				const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
 				return std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
 					const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
-					return known != nullptr && (known->capabilityMask & carryable) != 0;
+					return known != nullptr && (known->capabilityMask & carryable) != 0 &&
+						   (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
 				});
 			};
 			if (!knowsPile()) {
@@ -1940,7 +1942,7 @@ namespace ecs {
 			// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds
 			// every input of the job.
 			reading.state = item != nullptr && item->use == UseState::Unexplored									  ? CraftStationReading::State::Unexplored
-							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe) ? CraftStationReading::State::Awaiting
+							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
 																												  : CraftStationReading::State::Ready;
 		}
 		m_craftStations.emplace_back(station, reading);
@@ -2616,19 +2618,23 @@ namespace ecs {
 		target.position = choice.target;
 		target.goal = choice.goal;
 		target.item = choice.itemDefNameId;
+		target.uniqueItem = choice.uniqueItem;
 		if (const KnownWorldEntity* known = target.thing() != nullptr ? memory->getWorldEntity(*target.thing()) : nullptr) {
 			target.defNameId = known->defNameId;
 			if (target.item == 0) {
 				target.item = m_registry.harvestYieldId(known->defNameId);
 			}
 		}
-		target.claimKind = choice.itemDefNameId != 0 ? assets::ClaimKind::SourceQuantity : assets::ClaimKind::Use;
-		target.claimTarget = target.thing() != nullptr ? ClaimTarget::worldKey(choice.sourceKey) : ClaimTarget::entity(choice.storageId);
+		const bool byId = choice.uniqueItem != kInvalidEntity;
+		target.claimKind = choice.itemDefNameId != 0 && !byId ? assets::ClaimKind::SourceQuantity : assets::ClaimKind::Use;
+		target.claimTarget = byId						  ? ClaimTarget::entity(choice.uniqueItem)
+							 : target.thing() != nullptr ? ClaimTarget::worldKey(choice.sourceKey)
+														  : ClaimTarget::entity(choice.storageId);
 		target.claimQuantity = choice.quantity;
 		// A meal is sized to the needs at this moment, as each decision sizes the walked one (resizeMeal): the round's
 		// quantities are as of the decision that asked it.
 		const auto* needs = world->getComponent<NeedsComponent>(entity);
-		if (needs != nullptr && task.chain.needs != 0 && walksToMeal(task)) {
+		if (needs != nullptr && task.chain.needs != 0 && !byId && walksToMeal(task)) {
 			const uint32_t meal = mealUnits(m_registry, target.item, mealShortfallOf(*needs, task.chain.frames[0].chain));
 			target.claimQuantity = choice.itemDefNameId != 0 ? std::min(meal, choice.left) : meal;
 		}

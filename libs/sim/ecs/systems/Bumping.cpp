@@ -57,7 +57,7 @@ namespace ecs {
 				// (ecs::sourceAvailability gives it the units wanted when nothing takes it), so it bumps nobody.
 				const bool					  work = task.chain.entryKind == ChainEntryKind::Work;
 				const std::optional<uint32_t> live =
-					m_loosePiles != nullptr ? takeableUnits(*world, *m_loosePiles, m_registry, target, work) : std::nullopt;
+					m_loosePiles != nullptr ? takeableUnits(*world, *m_loosePiles, m_registry, target, work, {.index = &m_claims, .self = self}) : std::nullopt;
 				const uint64_t wanted = claim.quantity() + othersClaimed;
 				if (!live.has_value() || wanted <= *live) {
 					continue;

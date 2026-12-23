@@ -127,7 +127,7 @@ namespace ecs::test {
 		EXPECT_EQ(coats.quantity(), 3U);
 		coats = carried().addItem(std::move(coats));
 		EXPECT_EQ(coats.quantity(), 1U) << "nowhere to go";
-		EXPECT_FALSE(carried().stowToBackpack("Coat")) << "a full pack leaves it in the hand";
+		EXPECT_FALSE(carried().stowToBackpack(carried().rightHand)) << "a full pack leaves it in the hand";
 		coats.join(removeShared(world, carried(), "Coat", 3));
 		EXPECT_EQ(coats.quantity(), 4U);
 		EXPECT_EQ(handHeldQuantity(carried(), "Coat"), 1U);

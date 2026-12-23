@@ -1,31 +1,34 @@
 #include "Ownership.h"
 
-#include "ClaimIndex.h"
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Inventory.h"
 
-#include <assets/AssetRegistry.h>
+#include <assets/AssetDefinition.h>
 
 #include <algorithm>
-#include <array>
 #include <optional>
 
 namespace ecs {
 
 	namespace {
-		[[nodiscard]] bool sharedStack(const World& world, const ItemStack& stack, const std::string& defName) {
-			return stack.defName == defName && mayTake(world, kInvalidEntity, stack.uniqueItem);
-		}
-
-		/// A two-hand item shows in both hands as one stack.
-		[[nodiscard]] bool mirrored(const Inventory& inventory) {
-			return inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
-				   inventory.leftHand->defName == inventory.rightHand->defName &&
-				   itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName);
+		/// What a take of `defName` by name may have: a shared stack nobody else has claimed by its id.
+		[[nodiscard]] auto freeByName(const World& world, const std::string& defName, const ItemsClaimed& claimed) {
+			return [&world, &defName, &claimed](const ItemStack& stack) {
+				return stack.defName == defName && mayTake(world, kInvalidEntity, stack.uniqueItem) && !claimed.holderOf(stack.uniqueItem).has_value();
+			};
 		}
 	} // namespace
+
+	bool canHaveOwner(const assets::AssetDefinition* definition) {
+		return definition != nullptr && (definition->garment != nullptr || !definition->toolType.empty() ||
+										 definition->capabilities.sleepable.has_value() || definition->capabilities.storage.has_value());
+	}
+
+	std::optional<ClaimHolder> ItemsClaimed::holderOf(EntityID item) const {
+		return index != nullptr && item != kInvalidEntity ? index->useHolder(ClaimTarget::entity(item), self) : std::nullopt;
+	}
 
 	bool mayTake(const World& world, EntityID colonist, EntityID item) {
 		if (item == kInvalidEntity) {
@@ -35,44 +38,25 @@ namespace ecs {
 		return owner == kInvalidEntity || owner == colonist;
 	}
 
-	uint32_t sharedQuantity(const World& world, const Inventory& inventory, const std::string& defName) {
-		uint64_t total = 0;
+	uint32_t sharedQuantity(const World& world, const Inventory& inventory, const std::string& defName, const ItemsClaimed& claimed) {
+		const auto free = freeByName(world, defName, claimed);
+		uint64_t   total = unitsInHands(inventory, free);
 		for (const ItemStack& stack : inventory.items) {
-			total += sharedStack(world, stack, defName) ? stack.quantity : 0U;
-		}
-		if (inventory.leftHand.has_value() && sharedStack(world, *inventory.leftHand, defName)) {
-			total += inventory.leftHand->quantity;
-		}
-		if (inventory.rightHand.has_value() && !mirrored(inventory) && sharedStack(world, *inventory.rightHand, defName)) {
-			total += inventory.rightHand->quantity;
+			total += free(stack) ? stack.quantity : 0U;
 		}
 		return static_cast<uint32_t>(std::min<uint64_t>(total, UINT32_MAX));
 	}
 
-	Goods removeShared(const World& world, Inventory& inventory, const std::string& defName, uint32_t quantity, const ClaimIndex* claims) {
-		const auto free = [&](const ItemStack& stack) {
-			return sharedStack(world, stack, defName) &&
-				   (claims == nullptr || stack.uniqueItem == kInvalidEntity || !claims->useHolder(ClaimTarget::entity(stack.uniqueItem), {}).has_value());
-		};
-		Goods removed;
+	Goods removeShared(const World& world, Inventory& inventory, const std::string& defName, uint32_t quantity, const ItemsClaimed& claimed) {
+		const auto free = freeByName(world, defName, claimed);
+		Goods	   removed;
 		// From the back, so erasing an emptied slot doesn't disturb the walk.
 		for (size_t slot = inventory.items.size(); slot-- > 0 && removed.quantity() < quantity;) {
 			if (free(inventory.items[slot])) {
 				removed.join(inventory.takeFromSlot(slot, quantity - removed.quantity()));
 			}
 		}
-		if (mirrored(inventory)) {
-			if (free(*inventory.leftHand)) {
-				removed.join(liftFrom(inventory.leftHand, quantity - removed.quantity()));
-				inventory.rightHand = inventory.leftHand;
-			}
-			return removed;
-		}
-		for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
-			if (hand->has_value() && free(**hand)) {
-				removed.join(liftFrom(*hand, quantity - removed.quantity()));
-			}
-		}
+		removed.join(takeFromHands(inventory, quantity - removed.quantity(), free));
 		return removed;
 	}
 
@@ -91,18 +75,12 @@ namespace ecs {
 				return inventory.takeFromSlot(slot, 1);
 			}
 		}
-		for (std::optional<ItemStack>* slot : {&inventory.belt[0], &inventory.belt[1], &inventory.rightHand, &inventory.leftHand}) {
-			if (!slot->has_value() || (*slot)->uniqueItem != item) {
-				continue;
+		for (std::optional<ItemStack>& slot : inventory.belt) {
+			if (slot.has_value() && slot->uniqueItem == item) {
+				return liftFrom(slot, 1);
 			}
-			const bool bothHands = slot == &inventory.rightHand && mirrored(inventory);
-			Goods	   taken = liftFrom(*slot, 1);
-			if (bothHands) {
-				inventory.leftHand.reset();
-			}
-			return taken;
 		}
-		return {};
+		return takeFromHands(inventory, 1, [item](const ItemStack& stack) { return stack.uniqueItem == item; });
 	}
 
 	bool anyOwned(const World& world, const Goods& goods) {

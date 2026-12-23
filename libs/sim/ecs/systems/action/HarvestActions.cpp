@@ -36,13 +36,16 @@ namespace ecs {
 		};
 
 		/// Find the loose ground pile of `defNameId` filed at `pos`'s world key (the key Memory
-		/// remembers it under): the one `item` lies in, or for goods by name a shared one. Returns the entity id and its live ResourceStack, so a drained pile
-		/// is removed by exact id.
-		[[nodiscard]] LoosePile findLoosePile(World* world, const LoosePileIndex& piles, uint32_t defNameId, world::WorldPoint pos, EntityID item) {
+		/// remembers it under): the one `item` lies in, or for goods by name a shared one that isn't in `claimed`. Returns the
+		/// entity id and its live ResourceStack, so a drained pile is removed by exact id.
+		[[nodiscard]] LoosePile findLoosePile(
+			World* world, const LoosePileIndex& piles, uint32_t defNameId, world::WorldPoint pos, EntityID item, const ItemsClaimed& claimed
+		) {
 			if (world == nullptr) {
 				return {};
 			}
-			const EntityID entity = item != kInvalidEntity ? piles.holding(*world, defNameId, pos, item) : piles.find(*world, defNameId, pos);
+			const EntityID entity = item != kInvalidEntity ? piles.holding(*world, defNameId, pos, item)
+															 : piles.find(*world, defNameId, pos, kInvalidEntity, claimed);
 			if (entity == kInvalidEntity) {
 				return {};
 			}
@@ -116,7 +119,8 @@ namespace ecs {
 			ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
 
-		uint32_t added = 0;
+		const ItemsClaimed claimed = claimedItems();
+		uint32_t		   added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
 		bool took = false;
 		// A pooled source (a bush's sticks) gives over several cuts; its mark asks for the whole pool.
@@ -180,17 +184,14 @@ namespace ecs {
 				);
 				return false;
 			}
-			const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName);
+			const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName, claimed);
 			const uint32_t takeable =
 				source.leavesMinimum
 					? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
 					: held;
-			const auto* decisions = decisionSystem();
-			Goods		goods = source.uniqueItem == kInvalidEntity
-									? removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable),
-												   decisions != nullptr ? &decisions->claimIndex() : nullptr)
-								: wanted > 0 ? takeItem(*sourceInv, source.uniqueItem)
-											 : Goods{};
+			Goods goods = source.uniqueItem == kInvalidEntity ? removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable), claimed)
+						  : wanted > 0						  ? takeItem(*sourceInv, source.uniqueItem)
+															  : Goods{};
 			const uint32_t removed = goods.quantity();
 			if (removed == 0) {
 				return false;
@@ -234,7 +235,7 @@ namespace ecs {
 		// A pickup whose pile has left the index goes on to the single-shot branch, where the world never
 		// answers for a pile: the source reads Gone, its memory entry is forgotten, and nothing is taken.
 		const LoosePile pile = (source.sourceDefName == source.itemDefName)
-								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(source.itemDefName), source.sourcePosition, source.uniqueItem)
+								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(source.itemDefName), source.sourcePosition, source.uniqueItem, claimed)
 								   : LoosePile{};
 		// What lies there is somebody else's, or the one item he came for has gone: nothing is taken, and only a bare spot is
 		// forgotten.

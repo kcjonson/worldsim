@@ -7,6 +7,7 @@
 #include "../ClaimIndex.h"
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
+#include "../Ownership.h"
 #include "../components/Task.h"
 
 #include <cstdint>
@@ -111,8 +112,10 @@ namespace ecs {
 
 	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's shared count, or
 	/// what the storage container holds that is shared, less for work the minimum its own rules keep; 1 for a target that
-	/// names one item, while it is there. None when the world has no such source.
-	[[nodiscard]] std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work);
+	/// names one item, while it is there. What is in `claimed` is no part of it. None when the world has no such source.
+	[[nodiscard]] std::optional<uint32_t> takeableUnits(
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work,
+		const ItemsClaimed& claimed = {}
+	);
 
 } // namespace ecs

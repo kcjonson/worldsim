@@ -30,6 +30,10 @@ namespace ecs {
 	/// The items, by defNameId, some colony member remembers lying loose. One lying there that is somebody's is no source.
 	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world);
 
+	/// The owner of each `item` the colony knows of, lying loose, in a storage container, or on one of them, when every one
+	/// is somebody's; empty when it knows of none or one is shared.
+	[[nodiscard]] std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item);
+
 	/// The items, by defNameId, a colonist could fetch for a destination that is no storage container: lying loose, or in a
 	/// storage container whatever its priority. What a crafting station holds is that station's.
 	[[nodiscard]] std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry);

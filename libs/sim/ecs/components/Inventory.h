@@ -271,6 +271,12 @@ namespace ecs {
 			return (leftHand.has_value() && leftHand->defName == defName) || (rightHand.has_value() && rightHand->defName == defName);
 		}
 
+		/// Whether the hands hold one two-hand item between them, which shows in each as the same stack
+		[[nodiscard]] bool handsHoldOneItem() const {
+			return leftHand.has_value() && rightHand.has_value() && leftHand->defName == rightHand->defName &&
+				   leftHand->uniqueItem == rightHand->uniqueItem && itemIsTwoHand(assets::AssetRegistry::Get(), leftHand->defName);
+		}
+
 		/// Get item held in left hand (nullptr if empty)
 		[[nodiscard]] const ItemStack* getLeftHand() const { return leftHand.has_value() ? &leftHand.value() : nullptr; }
 
@@ -367,8 +373,7 @@ namespace ecs {
 				if (!hand->has_value() || (!defName.empty() && (*hand)->defName != defName)) {
 					continue;
 				}
-				if (hand == &rightHand && leftHand.has_value() && leftHand->defName == rightHand->defName &&
-					itemIsTwoHand(assets::AssetRegistry::Get(), rightHand->defName)) {
+				if (hand == &rightHand && handsHoldOneItem()) {
 					leftHand.reset();
 				}
 				return liftFrom(*hand, (*hand)->quantity);
@@ -376,31 +381,13 @@ namespace ecs {
 			return {};
 		}
 
-		/// Stow one unit of an item from hands to backpack
-		/// @param defName Item to stow (must be in hands)
-		/// @return true if successfully stowed
-		/// @note Two-handed items (held in both hands) cannot be stowed - they must be
-		///       placed on the ground. This is intentional as large items like furniture
-		///       shouldn't fit in a backpack.
-		bool stowToBackpack(const std::string& defName) {
-			// Check if we're holding this item
-			bool inRight = rightHand.has_value() && rightHand->defName == defName;
-			bool inLeft = leftHand.has_value() && leftHand->defName == defName;
-
-			if (!inRight && !inLeft) {
-				return false; // Not holding this item
-			}
-
-			// Two-handed items can't go in backpack
-			if (inRight && inLeft && itemIsTwoHand(assets::AssetRegistry::Get(), defName)) {
+		/// Stow one unit out of `hand`, one of this inventory's two, in the pack; false with the hand empty or no room. A
+		/// two-hand item never goes in the pack.
+		bool stowToBackpack(std::optional<ItemStack>& hand) {
+			if (!hand.has_value() || handsHoldOneItem() || !canAdd(hand->defName, 1)) {
 				return false;
 			}
-
-			// Check if backpack has room
-			if (!canAdd(defName, 1)) {
-				return false;
-			}
-			return addItem(liftFrom(inRight ? rightHand : leftHand, 1)).empty();
+			return addItem(liftFrom(hand, 1)).empty();
 		}
 
 		// ============================================================================

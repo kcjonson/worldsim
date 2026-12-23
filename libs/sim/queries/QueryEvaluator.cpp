@@ -6,10 +6,12 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/Ownership.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -930,21 +932,26 @@ namespace queries {
 			return 0.0F;
 		}
 
-		/// Whether things of `definition` can have an owner: items that are their own thing, and what is placed.
 		[[nodiscard]] bool canHaveOwner(uint32_t definition) const {
-			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
-			return def != nullptr && (!def->capabilities.carryable.has_value() || def->isUniqueItem());
+			return ecs::canHaveOwner(evaluator.registry.getDefinitionById(definition));
 		}
 
-		/// The pile a remembered carryable thing is, as the creature may take it: his own before a shared one, or somebody
-		/// else's when nothing there is his to take. kInvalidEntity when none stands there.
+		[[nodiscard]] ecs::ItemsClaimed claimedByOthers() const { return {.index = world.claims, .self = request.claims.self}; }
+
+		/// The pile a remembered carryable thing is, as the creature may take it: his own before a shared one, then one another
+		/// has claimed by its id, or somebody else's when nothing there is his to take. kInvalidEntity when none stands there.
 		[[nodiscard]] ecs::EntityID pileOf(const QueryCandidate& candidate) const {
 			if (candidate.kind() != CandidateKind::Thing || world.piles == nullptr || world.world == nullptr) {
 				return ecs::kInvalidEntity;
 			}
 			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
-			const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker);
-			return pile != ecs::kInvalidEntity ? pile : world.piles->any(*world.world, candidate.item, candidate.position);
+			for (const ecs::ItemsClaimed& claimed : {claimedByOthers(), ecs::ItemsClaimed{}}) {
+				const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position, taker, claimed);
+				if (pile != ecs::kInvalidEntity) {
+					return pile;
+				}
+			}
+			return world.piles->any(*world.world, candidate.item, candidate.position);
 		}
 
 		/// Whose the item at a pile or in a storage container's row is, or a placed thing; kInvalidEntity when it is shared.
@@ -1096,17 +1103,35 @@ namespace queries {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
 				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
 																	 : ecs::ClaimTarget::entity(candidate.entity());
-				std::optional<uint32_t> live;
+				std::optional<uint32_t>			live;
+				std::optional<ecs::ClaimHolder> byId;		 // of a shared item there, claimed as itself
+				uint32_t						claimedById = 0; // units
 				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
 					live = container->quantity;
+					if (candidate.uniqueItem == ecs::kInvalidEntity) {
+						claimedById = unitsClaimedById(candidate, byId);
+					}
 				} else if (const ecs::EntityID pile = pileOf(candidate); pile != ecs::kInvalidEntity) {
 					const auto* stack = world.world->getComponent<ecs::ResourceStack>(pile);
-					live = stack->quantity;
 					liveCountRead = true;
 					candidate.uniqueItem = ecs::ownerOf(*world.world, pile) != ecs::kInvalidEntity ? stack->uniqueItem : ecs::kInvalidEntity;
+					byId = claimedByOthers().holderOf(stack->uniqueItem);
+					live = stack->quantity;
+					claimedById = byId.has_value() ? stack->quantity : 0U;
 				}
 				if (candidate.uniqueItem != ecs::kInvalidEntity) {
 					return readOwned(candidate, holder);
+				}
+				if (byId.has_value() && *live > 0 && claimedById >= *live) {
+					candidate.held = 1.0F;
+					if (reading.kinds != 0) {
+						holder = byId;
+						return PassOverReason::Claimed;
+					}
+					return PassOverReason::None;
+				}
+				if (live.has_value()) {
+					*live -= claimedById;
 				}
 				ecs::ClaimIndex::SourceShare taken;
 				uint32_t					 claimed = 0;
@@ -1157,6 +1182,28 @@ namespace queries {
 			return PassOverReason::None;
 		}
 
+		/// How many shared units of a storage container's row are claimed by their ids, and by whom.
+		[[nodiscard]] uint32_t unitsClaimedById(const QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
+			const assets::AssetDefinition* definition = evaluator.registry.getDefinitionById(candidate.item);
+			const auto* store = world.world != nullptr && world.claims != nullptr && definition != nullptr && definition->isUniqueItem()
+									? world.world->getComponent<ecs::Inventory>(candidate.entity())
+									: nullptr;
+			uint32_t	units = 0;
+			if (store == nullptr) {
+				return units;
+			}
+			for (const ecs::ItemStack& stack : store->items) {
+				if (stack.defName != definition->defName || !ecs::mayTake(*world.world, ecs::kInvalidEntity, stack.uniqueItem)) {
+					continue;
+				}
+				if (const std::optional<ecs::ClaimHolder> found = claimedByOthers().holderOf(stack.uniqueItem)) {
+					holder = found;
+					++units;
+				}
+			}
+			return units;
+		}
+
 		/// An item somebody owns is only its owner's to take, whole and by its id, so its claim is on the item and not on a
 		/// share of what the pile or the storage container holds.
 		[[nodiscard]] PassOverReason readOwned(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
@@ -1164,7 +1211,8 @@ namespace queries {
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			if (request.sharedOnly || ownerOf(candidate) != request.creature) {
+			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
+			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
 				return PassOverReason::Owned;
 			}
 			holder = world.claims != nullptr ? world.claims->useHolder(*candidate.claimTarget, request.claims.self) : std::nullopt;

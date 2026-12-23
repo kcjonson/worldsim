@@ -251,6 +251,7 @@ namespace ecs {
 		target.position = at->point;
 		target.goal = at->point;
 		target.claimQuantity = 1;
+		target.claimTarget = ClaimTarget::entity(item);
 		if (place == ItemPlace::Pile) {
 			target.identity = placeKey(at->point, target.item);
 		} else {
@@ -258,13 +259,6 @@ namespace ecs {
 			target.identity = StorageContainerKey{
 				.place = placeKey(at->point, appearance != nullptr ? registry.getDefNameId(appearance->defName) : 0U), .container = holder
 			};
-		}
-		// A shared item is part of what others count there, so its share is claimed with it; his own, and what he has on
-		// him, are not.
-		if (holder != colonist && ownerOf(world, item) == kInvalidEntity) {
-			target.claimKind = assets::ClaimKind::SourceQuantity;
-		} else {
-			target.claimTarget = ClaimTarget::entity(item);
 		}
 		return target;
 	}
@@ -277,8 +271,10 @@ namespace ecs {
 			   (target.uniqueItem != kInvalidEntity && claim.target() == ClaimTarget::entity(target.uniqueItem));
 	}
 
-	std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
+	std::optional<uint32_t> takeableUnits(
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work,
+		const ItemsClaimed& claimed
+	) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
@@ -287,13 +283,15 @@ namespace ecs {
 			if (target.uniqueItem != kInvalidEntity) {
 				return holdsItem(*store, target.uniqueItem) ? 1U : 0U;
 			}
-			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item));
+			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item), claimed);
 			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
-		const EntityID pile = target.uniqueItem != kInvalidEntity ? piles.holding(world, target.item, target.position, target.uniqueItem)
-																  : piles.find(world, target.item, target.position);
+		const bool	   byId = target.uniqueItem != kInvalidEntity;
+		const EntityID pile = byId ? piles.holding(world, target.item, target.position, target.uniqueItem)
+								   : piles.find(world, target.item, target.position, kInvalidEntity, claimed);
 		if (pile == kInvalidEntity) {
-			return std::nullopt;
+			const bool allClaimed = !byId && piles.find(world, target.item, target.position) != kInvalidEntity;
+			return allClaimed ? std::optional<uint32_t>(0U) : std::nullopt;
 		}
 		return world.getComponent<ResourceStack>(pile)->quantity;
 	}
