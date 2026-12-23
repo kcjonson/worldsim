@@ -126,7 +126,7 @@ namespace ecs {
 																						   : kNone;
 	}
 
-	/// Whether `inv` holds the tool a cut of `definition` needs: colonists never fetch tools.
+	/// Whether `inv` holds the tool a cut of `definition` needs.
 	[[nodiscard]] inline bool holdsToolToCut(const Inventory& inv, const assets::AssetRegistry& registry, const assets::AssetDefinition* definition) {
 		return inventoryHoldsToolType(inv, registry, toolToCut(definition));
 	}
@@ -330,6 +330,13 @@ namespace ecs {
 		};
 		stowOne(inv.leftHand);
 		stowOne(inv.rightHand);
+	}
+
+	/// Whether a colonist could take `item`, a tool, for himself: a hand, a belt slot, or room in the pack for it. No weight
+	/// counts, as tools are equipment. A two-hand tool has nowhere to go while he works, so there is none.
+	[[nodiscard]] inline bool roomForTool(const Inventory& inv, const assets::AssetRegistry& registry, uint32_t item) {
+		const std::string& defName = registry.getDefName(item);
+		return !itemIsTwoHand(registry, defName) && (inv.freeHandCount() > 0 || inv.beltHasFreeSlot() || inv.addableCount(defName) > 0);
 	}
 
 	/// Canonical "give an item to a colonist" cascade, weight-respecting at every step.

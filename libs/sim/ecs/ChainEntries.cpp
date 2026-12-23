@@ -289,6 +289,15 @@ namespace ecs {
 		return actingStepWithin(library, chain, 0);
 	}
 
+	const assets::HaveStep* toolFetchOf(const assets::EntryLibrary& library, const ChainProgress& running) {
+		if (running.depth < 2) {
+			return nullptr;
+		}
+		const ChainFrame& caller = running.frames[running.depth - 2];
+		const auto*		  have = std::get_if<assets::HaveStep>(&library.chains[caller.chain.index].steps[caller.step].step);
+		return have != nullptr && have->sourceTool ? have : nullptr;
+	}
+
 	ChainEntriesLoad resolveChainEntries(const assets::EntryLibrary& library, const ActionEntries& actions, const ThoughtTypes* thoughts) {
 		ChainEntriesLoad	  load;
 		ChainEntries&		  chains = load.chains;

@@ -1372,6 +1372,7 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		std::string rows = R"(<from pile="tool"/><from container="tool"/>)";
 		std::string source = "q";
 		std::string more;
+		bool		leavingFetches = true;
 	};
 	const auto written = [&](const Parts& parts) {
 		write(
@@ -1380,7 +1381,7 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 			R"(<query id="tool_to_get">)" + parts.rows + R"(<weigh fact="distance" by="-1"/></query><chain id="get_tool">)" + parts.fetch +
 				R"(</chain><chain id="carry">)" + parts.have +
 				R"(<go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>)"
-				R"(<chain id="leave">)" + parts.have + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<chain id="leave">)" + (parts.leavingFetches ? parts.have : "") + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
 				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query=")" + parts.source +
 				R"("/><chain id="carry" withoutHauling="leave"/></work>)" + parts.more + "</colonyWork>"
 		);
@@ -1409,6 +1410,8 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		 "<query id=\"tool_to_get\"> row 2 <from> yields \"tool\" is the tool a work option's source takes to cut, which only a pile or "
 		 "container of a query in work/ has"},
 		{{.source = "tool_to_get"}, "<work id=\"w\"> <source> query \"tool_to_get\"" + onlyTheFetch},
+		{{.leavingFetches = false},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with a <have tool=\"source\"> or neither does"},
 		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
 				  R"(<chain id="other"><go query="tool_to_get"/></chain>)"},
 		 "<chain id=\"other\"> step 1 <go> query \"tool_to_get\"" + onlyTheFetch},

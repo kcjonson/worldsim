@@ -842,7 +842,8 @@ namespace queries::test {
 
 	// Weighing `trip_seconds`, the walk ends at a bound worked out per definition. Whatever is scattered round him (plants with
 	// a pool and without, quick and slow to cut, piles of one to six units, piles nobody has counted, and storage containers
-	// with a few units above their minimum), the pick and the runners-up are what costing every known source gives.
+	// with a few units above their minimum), the pick and the runners-up are what costing every known source gives. So are they
+	// with two of the plants walked to by way of a tool.
 	TEST_F(QueriesTest, TheCheapestTripIsFoundAsABruteForceScanFindsIt) {
 		behaviorQuery = false;
 		load(
@@ -952,10 +953,16 @@ namespace queries::test {
 			world.storageContainers = containers;
 
 			for (const uint32_t wanted : {1U, 4U, 12U}) {
-				for (const bool carriesSome : {false, true}) {
+				for (const auto& [carriesSome, fetchesTool] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
 					for (const float withinMeters : {kUnbounded, 45.0F}) {
 						for (const char* query : {"any_source", "a_cut", "a_pile"}) {
 							const glm::vec2 here = point(extent);
+							const glm::vec2 tool = point(extent * 0.5F);
+							const WayPoint	byTool{.position = kLanding + tool, .meters = glm::distance(here, tool)};
+							const auto		takesTool = [&](uint32_t definition) {
+								 return fetchesTool && (definition == plants[0].definition || definition == plants[2].definition);
+							};
+							const auto throughTool = [&](uint32_t definition) { return GateAnswer(true, takesTool(definition) ? &byTool : nullptr); };
 							const glm::vec2 destination = point(extent * 1.5F);
 							const QueryGoal goal{
 								.goalId = 1, .destination = 70, .destinationPosition = kLanding + destination, .item = berry
@@ -966,6 +973,7 @@ namespace queries::test {
 							asked.alternates = 5;
 							asked.claims = {.kinds = kSourceClaim, .wanted = wanted};
 							asked.withinMeters = withinMeters;
+							asked.gate = DefinitionGate::of(throughTool);
 							asked.supply = SupplyReading{
 								.secondsPerMeter = kSecondsPerMeter,
 								.wanted = wanted,
@@ -977,10 +985,12 @@ namespace queries::test {
 
 							std::vector<std::pair<float, const Source*>> costs;
 							for (const Source& source : sources) {
-								const float walk = glm::distance(here, source.position);
+								const bool	byWay = source.plant != nullptr && takesTool(source.plant->definition);
+								const float toTool = byWay ? byTool.meters : 0.0F;
+								const float walk = glm::distance(byWay ? tool : here, source.position);
 								const bool	cut = source.plant != nullptr;
 								const bool	pile = !cut && std::holds_alternative<ecs::PlaceKey>(source.identity);
-								if (walk > withinMeters || (query == std::string_view("a_cut") && !cut) ||
+								if (toTool + walk > withinMeters || (query == std::string_view("a_cut") && !cut) ||
 									(query == std::string_view("a_pile") && !pile)) {
 									continue;
 								}
@@ -989,7 +999,7 @@ namespace queries::test {
 								const float work = takes * (cut ? source.plant->durability / kCutRate : kPickupSeconds);
 								const float straightIn = carriesSome ? glm::distance(here, destination) : 0.0F;
 								const float seconds = (((walk * kSecondsPerMeter) + work) * static_cast<float>(wanted) / gives) +
-													  ((glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter);
+													  ((toTool + glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter);
 								costs.emplace_back(seconds * (cut ? 1.0F : 1.0F - kLean), &source);
 							}
 							std::ranges::sort(costs, {}, &std::pair<float, const Source*>::first);
@@ -1000,6 +1010,7 @@ namespace queries::test {
 							visited += result.visits;
 							SCOPED_TRACE(
 								std::string(query) + ", wanted " + std::to_string(wanted) + (carriesSome ? ", with goods in hand" : "") +
+								(fetchesTool ? ", by way of a tool" : "") +
 								(withinMeters < kUnbounded ? ", within 45 m" : "")
 							);
 							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), 6));
@@ -1503,6 +1514,40 @@ namespace queries::test {
 		EXPECT_EQ(gated.visits, 1U);
 		haveTool = true;
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({1.0F, 0.0F}, bush));
+	}
+
+	// A tree whose axe is 50 m off is the one nearest the axe, and the walk goes out from the axe, so it costs a holder's
+	// handful of visits and not every tree nearer him than the pick. A bush needing no tool is measured from him all the same.
+	TEST_F(QueriesTest, AWalkByWayOfAToolGoesOutFromTheTool) {
+		load(
+			R"(<query id="cut"><from yields="Berry"/><weigh fact="distance" by="-1"/></query>
+			<query id="food"><from yields="Berry"/><from pile="Berry"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		for (int column = -6; column <= 30; ++column) {
+			for (int row = -6; row <= 6; ++row) {
+				remember({static_cast<float>(column) * 2.0F, static_cast<float>(row) * 2.0F + 0.5F}, bush, assets::CapabilityType::Harvestable);
+			}
+		}
+		remember({0.0F, -60.0F}, berry, assets::CapabilityType::Carryable);
+		const WayPoint axe{.position = kLanding + glm::vec2{50.0F, 0.0F}, .meters = 50.0F};
+		const auto	   throughAxe = [&](uint32_t definition) { return GateAnswer(true, definition == bush ? &axe : nullptr); };
+		QueryRequest   asked = request("cut");
+		const QueryResult held = run(asked);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(held).identity), keyOf({0.0F, 0.5F}, bush));
+		const uint32_t holdersVisits = held.visits;
+
+		asked.gate = DefinitionGate::of(throughAxe);
+		const QueryResult fetched = run(asked);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(fetched).identity), keyOf({50.0F, 0.5F}, bush));
+		EXPECT_FLOAT_EQ(pickOf(fetched).distance, 50.5F);
+		EXPECT_FLOAT_EQ(pickOf(fetched).wayMeters, 50.0F);
+		EXPECT_EQ(fetched.visits, holdersVisits);
+
+		asked = request("food");
+		asked.gate = DefinitionGate::of(throughAxe);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({50.0F, 0.5F}, bush)) << "50.5 m by way of the axe";
+		remember({0.0F, -50.25F}, berry, assets::CapabilityType::Carryable);
+		EXPECT_EQ(pickOf(run(asked)).item, berry);
 	}
 
 	// The target the creature heads for is asked first: taken alone while it survives, in one visit, however many are

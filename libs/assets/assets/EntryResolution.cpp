@@ -781,6 +781,12 @@ namespace assets::entry_loading {
 			worked[work.chain.handle.index] = true;
 			if (work.chainWithoutHauling) {
 				worked[work.chainWithoutHauling->handle.index] = true;
+				if ((toolStepOf(library, work.chain.handle) != nullptr) != (toolStepOf(library, work.chainWithoutHauling->handle) != nullptr)) {
+					fail(
+						work.file + ": " + entryLabel("work", work.id) + " chains " + inQuotes(work.chain.written) + " and " +
+						inQuotes(work.chainWithoutHauling->written) + " make the same cut, so both begin with a <have tool=\"source\"> or neither does"
+					);
+				}
 			}
 			if (asksForTool(work.source)) {
 				fail(

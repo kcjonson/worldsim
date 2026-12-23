@@ -15,6 +15,7 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../MarkRegistry.h"
+#include "../FetchingEntries.test.h"
 #include "../ShippedConfig.test.h"
 #include "../WildAnimals.h"
 #include "../WorkPriorities.h"
@@ -121,6 +122,7 @@ namespace ecs::test {
 				axe.itemProperties->stackSize = 1;
 				axe.itemProperties->massKg = 1.0F;
 				axe.toolType = "Axe";
+				axe.capabilities.carryable = assets::CarryableCapability{1};
 				registry.registerTestDefinition(std::move(axe));
 
 				assets::AssetDefinition bush;
@@ -176,14 +178,27 @@ namespace ecs::test {
 					}
 				);
 
-				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(),
-					ecs::testing::shippedActions(),
-					&ecs::testing::shippedThoughtTypes(),
-					ecs::testing::shippedVocabulary()
-				);
+				wire(ecs::testing::shippedEntries(), ecs::testing::shippedVocabulary());
+			}
+
+			void wire(const assets::EntryLibrary& library, const conditions::ConditionVocabulary& vocabulary) {
+				chains = ecs::testing::WiredChains::of(library, ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), vocabulary);
 				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+				ecs::testing::wireChains(*world, library, chains);
+			}
+
+			/// Cuts begin by getting the tool they take.
+			void wireToolFetch() { wire(ecs::testing::fetchingEntries().library, ecs::testing::fetchingEntries().vocabulary); }
+
+			/// A loose axe at `at`, which `knownTo` remembers.
+			void looseAxe(glm::vec2 at, EntityID knownTo) {
+				const uint32_t axe = assets::AssetRegistry::Get().getDefNameId("TestAxe");
+				const EntityID pile = world->createEntity();
+				ecs::setPosition(*world, pile, kLanding + at);
+				makeLoosePile(*world, pile, axe, kLanding + at, 1);
+				world->getComponent<Memory>(knownTo)->rememberWorldEntity(
+					kLanding + at, axe, static_cast<uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Carryable))
+				);
 			}
 
 			void TearDown() override {
@@ -468,6 +483,7 @@ namespace ecs::test {
 			system.regrowthAnswers.clear();
 			system.evaluator->beginDecision();
 			system.chainOffers.clear();
+			system.toolsToGet.clear();
 			std::vector<uint64_t> goalIds;
 			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
 				goalIds.push_back(goal->id);
@@ -712,21 +728,27 @@ namespace ecs::test {
 
 	// No mark another decision offering every mark would offer outranks the one his decision picked, and his pick is ranked
 	// as that decision ranks it, over forests drawn at random: trees needing an axe and not, a colonist knowing some of
-	// them, with an axe or without. A colonist who decides nothing knows every tree and holds an axe, so no mark waits.
+	// them, with an axe or without, and where cuts begin by getting their tool, an axe lying somewhere or none. A colonist
+	// who decides nothing knows every tree and holds an axe, so no mark waits.
 	TEST_F(MarkedWorkTest, NoMarkOfferingEveryMarkWouldOfferOutranksThePick) {
 		int compared = 0;
 		int marksPicked = 0;
+		int fetches = 0;
 		for (const uint32_t seed : {1U, 2U, 3U}) {
-			for (int decider = 0; decider < 4; ++decider) {
+			for (int decider = 0; decider < 8; ++decider) {
+				const bool fetching = decider >= 4;
 				SCOPED_TRACE(::testing::Message() << "seed " << seed << ", colonist " << decider);
 				TearDown();
 				SetUp();
+				if (fetching) {
+					wireToolFetch();
+				}
 				std::mt19937 draws(seed);
 				const auto	 coordinate = [&] { return 5.0F + static_cast<float>(draws() % 1600U) / 10.0F; };
 				std::vector<std::pair<glm::vec2, const char*>> things;
 				for (int tree = 0; tree < 150; ++tree) {
 					const glm::vec2 at{coordinate(), coordinate()};
-					things.emplace_back(at, draws() % 3U == 0 ? kAxeTree : kTree);
+					things.emplace_back(at, (fetching ? draws() % 8U != 0 : draws() % 3U == 0) ? kAxeTree : kTree);
 				}
 				plantThings(things);
 				auto&	   registry = assets::AssetRegistry::Get();
@@ -749,6 +771,10 @@ namespace ecs::test {
 				}
 				if (own() % 2U == 0) {
 					world->getComponent<Inventory>(colonist)->addItem("TestAxe", 1);
+				} else if (fetching && own() % 4U != 0) {
+					const float east = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
+					const float north = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
+					looseAxe(world::offset(kLanding, world->getComponent<Location>(colonist)->point) + glm::vec2{east, north}, colonist);
 				}
 				for (const auto& [at, def] : things) {
 					markTree(at, "chop", def);
@@ -767,6 +793,7 @@ namespace ecs::test {
 						continue;
 					}
 					++compared;
+					fetches += ecs::testing::toolFetched(world->getComponent<Task>(colonist)->chain);
 					bool offeredPick = false;
 					for (const auto& [workIndex, option] : MarkPruning::everyMark(*world, colonist)) {
 						if (option.status != OptionStatus::Available || !option.targetReachable) {
@@ -791,6 +818,7 @@ namespace ecs::test {
 		}
 		EXPECT_GT(compared, 0) << "no re-decision kept its task, so nothing was compared";
 		EXPECT_GT(marksPicked, 0) << "no one picked a mark";
+		EXPECT_GT(fetches, 0) << "no one went for an axe";
 	}
 
 	// A mark's ceiling is never below the score its option is ranked at, and the ceiling for any mark of the kind is never
@@ -980,6 +1008,36 @@ namespace ecs::test {
 		clearTreeForASite(siteTree);
 		EXPECT_EQ(mostRead("gathering", kWorkForbidden), 1U) << "the site's tree alone";
 		EXPECT_LE(mostRead("clear_site", workPriorityAt(1)), 4U) << "the site's tree, 41 m off, before those by him";
+	}
+
+	// With his axe 50 m off, every tree between is nearer him than the one he will fell. He reads the few nearest the axe.
+	TEST_F(MarkedWorkTest, ADecisionByWayOfAToolReadsOnlyTheMarksByTheTool) {
+		wireToolFetch();
+		std::vector<glm::vec2> forest;
+		for (int column = 0; column < 40; ++column) {
+			for (int row = 0; row < 50; ++row) {
+				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
+			}
+		}
+		plantTrees(forest, kAxeTree);
+		const EntityID colonist = createColonist({47.0F, 47.5F}, forest, kAxeTree);
+		looseAxe({97.0F, 47.5F}, colonist);
+		// A mark waits while nobody holds the tool, so somebody who decides nothing does.
+		const EntityID holder = createColonist({5.0F, 400.0F}, forest, kAxeTree);
+		world->addComponent<PlayerControlled>(holder, PlayerControlled{});
+		world->getComponent<Inventory>(holder)->addItem("TestAxe", 1);
+		for (const glm::vec2& tree : forest) {
+			markTree(tree, "chop", kAxeTree);
+		}
+		uint64_t most = 0;
+		for (int frame = 0; frame < 30; ++frame) {
+			const uint64_t before = MarkPruning::marksRead(*world);
+			world->update(0.1F);
+			most = std::max(most, MarkPruning::marksRead(*world) - before);
+		}
+		EXPECT_EQ(selectedGoal(colonist), markOn({98.0F, 46.0F}, kAxeTree).goalId);
+		EXPECT_GT(most, 0U);
+		EXPECT_LE(most, 4U);
 	}
 #endif
 
