@@ -474,7 +474,7 @@ namespace ecs {
 		const auto*				  queue = target.entity() != kInvalidEntity ? world->getComponent<WorkQueue>(target.entity()) : nullptr;
 		const CraftingJob*		  job = queue != nullptr ? queue->getNextJob() : nullptr;
 		std::optional<CraftReady> ready =
-			job != nullptr ? craftReady(job->recipeDefName, static_cast<uint64_t>(target.entity())) : std::nullopt;
+			job != nullptr ? craftReady(*job, static_cast<uint64_t>(target.entity())) : std::nullopt;
 		if (!ready) {
 			// Its inputs left the station on the way, or its job went: nothing to make, so he decides again at once.
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");

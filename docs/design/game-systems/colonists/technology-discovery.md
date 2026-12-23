@@ -319,6 +319,8 @@ Note: Each thing is self-contained. The input variant used (e.g., Granite vs Fli
 </RecipeDef>
 ```
 
+An input can name an item group in place of a thing: `<input group="cloth" count="4"/>` takes four of any one cloth, and the recipe unlocks once the colonist knows any cloth ([Recipes with a choice of material](../../../technical/crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
+
 #### Skill Definition
 
 ```xml

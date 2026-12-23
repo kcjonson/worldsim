@@ -9,7 +9,9 @@
 #include <sitka/components/ListRow.h>
 #include <sitka/components/ProgressBar.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,8 +48,8 @@ namespace world_sim {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
-				QueuedJobItem							job;
-				std::function<void(const std::string&)> onCancel;
+				QueuedJobItem	  job;
+				CancelJobCallback onCancel;
 			};
 
 			explicit QueueEntry(const Args& args)
@@ -82,7 +84,7 @@ namespace world_sim {
 						.controlSize = sitka::ControlSize::Sm,
 						.onPress = [this] {
 							if (onCancel) {
-								onCancel(job.recipeDefName);
+								onCancel(job.recipeDefName, job.onlyMaterial);
 							}
 						},
 					});
@@ -102,10 +104,10 @@ namespace world_sim {
 				}
 			}
 
-			QueuedJobItem							job;
-			std::function<void(const std::string&)> onCancel;
-			sitka::Ref<sitka::Text>						label;
-			sitka::Ref<sitka::ProgressBar>				progress;
+			QueuedJobItem				   job;
+			CancelJobCallback			   onCancel;
+			sitka::Ref<sitka::Text>		   label;
+			sitka::Ref<sitka::ProgressBar> progress;
 		};
 
 		// A line of the queue column: a section heading, or a job.
@@ -199,6 +201,13 @@ namespace world_sim {
 		requiresSection = column(details, 1.0F, {kSectionGap, 0.0F, 0.0F, 0.0F});
 		requiresSection.addChild<sitka::Text>({.style = heading(theme), .text = "REQUIRES"});
 		materials = column(requiresSection, 1.0F);
+		madeOf = requiresSection.addChild<sitka::Select>({
+			.id = "crafting_material",
+			.size = {kCentreColumnWidth, sitka::kAuto},
+			.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
+			.controlSize = sitka::ControlSize::Sm,
+			.onChange = [this](const std::string& chosen) { chooseMaterial(chosen); },
+		});
 		producesSection = column(details, 1.0F, {kSectionGap, 0.0F, 0.0F, 0.0F});
 		producesSection.addChild<sitka::Text>({.style = heading(theme), .text = "PRODUCES"});
 		outputs = column(producesSection, 1.0F);
@@ -349,7 +358,7 @@ namespace world_sim {
 		};
 		materialList.reconcileChildren(
 			recipe.materials,
-			[](const MaterialRequirement& need) { return need.defName; },
+			[](const MaterialRequirement& need) { return need.name; },
 			[&](const MaterialRequirement& need) -> sitka::Ref<sitka::Component> {
 				const auto [line, style] = material(need);
 				return materialList.addChild<sitka::Text>({.style = style, .text = line});
@@ -361,6 +370,21 @@ namespace world_sim {
 				text.setStyle(style);
 			}
 		);
+
+		sitka::Select&					 field = *madeOf.get();
+		std::vector<sitka::SelectOption> options;
+		options.reserve(recipe.choices.size());
+		for (const MaterialChoice& choice : recipe.choices) {
+			options.push_back({.label = choice.label, .value = choice.defName});
+		}
+		// Offering them again would close the menu the player has open.
+		if (!std::ranges::equal(options, field.getOptions(), [](const auto& left, const auto& right) {
+				return left.label == right.label && left.value == right.value;
+			})) {
+			field.setOptions(std::move(options));
+		}
+		field.setValue(model.chosenMaterial());
+		field.setVisible(!recipe.choices.empty());
 
 		producesSection.get()->setVisible(!recipe.outputs.empty());
 		sitka::Component& outputList = *outputs.get();
@@ -409,7 +433,12 @@ namespace world_sim {
 									   : QueueLine{.key = "heading:queued", .heading = "Queued:"}
 				);
 			}
-			lines.push_back({.key = (blocked ? "blocked:" : job.isInProgress ? "running:" : "queued:") + job.recipeDefName, .job = &job});
+			lines.push_back({
+				.key = std::format(
+					"{}:{}:{}", blocked ? "blocked" : job.isInProgress ? "running" : "queued", job.recipeDefName, job.onlyMaterial
+				),
+				.job = &job,
+			});
 			if (i == 0 && job.isInProgress && queue.size() > 1) {
 				lines.push_back({.key = "heading:queued", .heading = "Queued:"});
 			}
@@ -428,11 +457,7 @@ namespace world_sim {
 				}
 				return list->addChild<QueueEntry>({
 					.job = *line.job,
-					.onCancel = [this](const std::string& defName) {
-						if (onCancelJob) {
-							onCancelJob(defName);
-						}
-					},
+					.onCancel = onCancelJob,
 				});
 			},
 			// A key names a heading or a job, never one then the other.
@@ -451,6 +476,11 @@ namespace world_sim {
 		detailsChanged = true;
 	}
 
+	void CraftingDialog::chooseMaterial(const std::string& defName) {
+		model.chooseMaterial(defName);
+		detailsChanged = true;
+	}
+
 	void CraftingDialog::changeQuantity(int delta) {
 		model.adjustQuantity(delta);
 		showQuantity();
@@ -462,7 +492,7 @@ namespace world_sim {
 		}
 		// WorkQueue::addJob merges it with a job already there; the queue shows after the next refresh.
 		if (onQueueRecipe) {
-			onQueueRecipe(model.selectedRecipeDefName(), model.quantity());
+			onQueueRecipe(model.selectedRecipeDefName(), model.quantity(), model.onlyMaterial());
 		}
 		model.setQuantity(1);
 		showQuantity();

@@ -6,20 +6,24 @@
 #include "assets/ConfigFiles.h"
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
+#include "assets/figure/FigureDef.h"
 
 #include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace assets {
 
 	namespace {
 
-		/// The <input> or <output> lines of `list`, each naming a thing and an optional count.
+		/// The <input> or <output> lines of `list`, each naming a thing, or an input any item of a group, and an optional count.
 		template <typename Line>
 		std::vector<Line> linesFrom(
 			pugi::xml_node			  list,
@@ -39,11 +43,19 @@ namespace assets {
 					continue;
 				}
 				const std::string lineWhat = what + " <" + lineName + "> " + std::to_string(lines.size() + 1);
-				onlyAttributes(node, {"thing", "count"}, lineWhat, source, errors);
 				Line line;
 				line.defName = node.attribute("thing").as_string();
-				if (line.defName.empty()) {
-					errors.push_back(source + ": " + lineWhat + " has no thing");
+				if constexpr (std::is_same_v<Line, RecipeInput>) {
+					onlyAttributes(node, {"thing", "group", "count"}, lineWhat, source, errors);
+					line.group = node.attribute("group").as_string();
+					if (line.defName.empty() == line.group.empty()) {
+						errors.push_back(source + ": " + lineWhat + (line.group.empty() ? " has no thing and no group" : " has a thing and a group"));
+					}
+				} else {
+					onlyAttributes(node, {"thing", "count"}, lineWhat, source, errors);
+					if (line.defName.empty()) {
+						errors.push_back(source + ": " + lineWhat + " has no thing");
+					}
 				}
 				if (node.attribute("count")) {
 					const std::size_t problemsBefore = reader.problemCount();
@@ -115,6 +127,20 @@ namespace assets {
 			return recipe;
 		}
 
+		/// The materials of an item group a colonist can carry, in id order.
+		std::vector<uint32_t> materialsOf(const std::string& group) {
+			const AssetRegistry&  definitions = AssetRegistry::Get();
+			std::vector<uint32_t> items;
+			for (const std::string& name : definitions.getGroupMembers(group)) {
+				const AssetDefinition* definition = definitions.getDefinition(name);
+				if (definition != nullptr && definition->isMaterialOf(group) && definition->capabilities.carryable.has_value()) {
+					items.push_back(definitions.getDefNameId(name));
+				}
+			}
+			std::ranges::sort(items);
+			return items;
+		}
+
 		/// Sets the interned ids of the things and station `recipe` names from AssetRegistry's index; a name with
 		/// no loaded definition is added to `errors`. The index also holds names with none: a harvest yield no
 		/// definition defines, and the synthetic terrain names.
@@ -128,29 +154,52 @@ namespace assets {
 				  }
 				  return id;
 			};
-			recipe.inputDefNameIds.clear();
+			const std::size_t  errorsBefore = errors.size();
+			const std::string* group = nullptr;
 			for (RecipeInput& input : recipe.inputs) {
-				input.defNameId = resolve("input thing", input.defName);
-				recipe.inputDefNameIds.push_back(input.defNameId);
+				if (input.group.empty()) {
+					input.items = {resolve("input thing", input.defName)};
+					continue;
+				}
+				input.items = materialsOf(input.group);
+				if (!definitions.hasGroup(input.group)) {
+					errors.push_back(what + "input group \"" + input.group + "\" names no group");
+				} else if (input.items.empty()) {
+					errors.push_back(what + "input group \"" + input.group + "\" has no material a colonist can carry");
+				}
+				// One material settles a craft, so a second choice would have nothing to settle it.
+				if (group != nullptr && *group != input.group) {
+					errors.push_back(what + "takes any of \"" + *group + "\" and any of \"" + input.group + "\": a recipe has one group");
+				}
+				group = &input.group;
 			}
+			const bool inputsFound = errors.size() == errorsBefore;
 			for (RecipeOutput& output : recipe.outputs) {
 				output.defNameId = resolve("output thing", output.defName);
+				const AssetDefinition* made = definitions.getDefinitionById(output.defNameId);
+				if (made == nullptr || made->garment == nullptr) {
+					continue;
+				}
+				const std::string& materialGroup = made->garment->materialGroup;
+				const auto		   isItsMaterial = [&](uint32_t item) {
+					const AssetDefinition* definition = definitions.getDefinitionById(item);
+					return definition != nullptr && definition->isMaterialOf(materialGroup);
+				};
+				// The cloth there is a choice of is what the garment is made of, before a named one it also takes.
+				output.madeOf.reset();
+				for (std::size_t line = 0; line < recipe.inputs.size(); ++line) {
+					const RecipeInput& input = recipe.inputs[line];
+					const bool		   preferred = !output.madeOf.has_value() || (recipe.inputs[*output.madeOf].group.empty() && !input.group.empty());
+					if (preferred && !input.items.empty() && std::ranges::all_of(input.items, isItsMaterial)) {
+						output.madeOf = line;
+					}
+				}
+				if (!output.madeOf.has_value() && inputsFound) {
+					errors.push_back(what + "makes the garment \"" + output.defName + "\" from no material of its group \"" + materialGroup + "\"");
+				}
 			}
 			if (!recipe.isStationless()) {
 				recipe.stationDefNameId = resolve("station", recipe.stationDefName);
-			}
-		}
-
-		/// A craft gives its output no material, and a garment takes its colour from one.
-		void warnOfGarments(const RecipeDef& recipe, const std::string& source) {
-			for (const RecipeOutput& output : recipe.outputs) {
-				const AssetDefinition* made = AssetRegistry::Get().getDefinitionById(output.defNameId);
-				if (made != nullptr && made->garment != nullptr) {
-					LOG_WARNING(
-						Engine, "%s: <RecipeDef defName=\"%s\"> makes the garment %s, and a crafted garment has no material, so it is drawn magenta",
-						source.c_str(), recipe.defName.c_str(), output.defName.c_str()
-					);
-				}
 			}
 		}
 
@@ -176,7 +225,6 @@ namespace assets {
 				continue;
 			}
 			resolveNames(*recipe, source, m_problems);
-			warnOfGarments(*recipe, source);
 			const std::string defName = recipe->defName;
 			if (!m_recipes.emplace(defName, std::move(*recipe)).second) {
 				m_problems.push_back(source + ": <RecipeDef defName=\"" + defName + "\"> is declared in another file too");
@@ -210,6 +258,26 @@ namespace assets {
 		return recipe != nullptr && !recipe->label.empty() ? recipe->label : defName;
 	}
 
+	std::string RecipeRegistry::labelOf(const RecipeInput& input) {
+		if (input.group.empty()) {
+			return AssetRegistry::Get().labelOf(input.defName);
+		}
+		std::string words = "Any";
+		bool		starts = true;
+		for (const char letter : input.group) {
+			if (letter == '-' || letter == '_') {
+				starts = true;
+				continue;
+			}
+			if (starts) {
+				words += ' ';
+			}
+			words += starts ? static_cast<char>(std::toupper(static_cast<unsigned char>(letter))) : letter;
+			starts = false;
+		}
+		return words;
+	}
+
 	const RecipeDef* RecipeRegistry::getRecipe(const std::string& defName) const {
 		auto it = m_recipes.find(defName);
 		if (it != m_recipes.end()) {
@@ -231,16 +299,7 @@ namespace assets {
 		std::vector<const RecipeDef*> available;
 
 		for (const auto& [name, recipe] : m_recipes) {
-			// Check if colonist knows all inputs
-			bool knowsAll = true;
-			for (uint32_t inputId : recipe.inputDefNameIds) {
-				if (knownDefs.find(inputId) == knownDefs.end()) {
-					knowsAll = false;
-					break;
-				}
-			}
-
-			if (knowsAll) {
+			if (recipe.inputsKnown([&](uint32_t item) { return knownDefs.contains(item); })) {
 				available.push_back(&recipe);
 			}
 		}
@@ -271,10 +330,9 @@ namespace assets {
 
 	void RecipeRegistry::registerTestRecipe(RecipeDef recipe) {
 		const std::string defName = recipe.defName;
-		// Inputs are matched by interned id, so a test recipe names the items its test registered.
-		for (auto& input : recipe.inputs) {
-			input.defNameId = AssetRegistry::Get().getDefNameId(input.defName);
-		}
+		// What a test left undefined stays out of the ids; a load would refuse it.
+		std::vector<std::string> undefined;
+		resolveNames(recipe, "test recipe", undefined);
 		auto [it, inserted] = m_recipes.emplace(defName, std::move(recipe));
 		if (inserted) {
 			m_byStation[it->second.stationDefName].push_back(&it->second);

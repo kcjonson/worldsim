@@ -3613,6 +3613,12 @@ namespace assets {
 				std::erase(m_harvestablesByYieldId[previousYieldId], getDefNameId(defName));
 			}
 		}
+		for (auto& [group, members] : groupIndex) {
+			std::erase(members, defName);
+		}
+		for (const std::string& group : def.placement.groups) {
+			groupIndex[group].push_back(defName);
+		}
 		definitions[defName] = std::move(def);
 
 		const auto edibleAt = std::lower_bound(m_edibleItemNames.begin(), m_edibleItemNames.end(), defName);

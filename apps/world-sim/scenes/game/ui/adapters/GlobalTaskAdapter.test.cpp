@@ -431,6 +431,59 @@ namespace world_sim::adapters {
 		assets::RecipeRegistry::Get().clear();
 	}
 
+	// A craft that takes any one cloth waits on one Haul for all of them, which reads as the recipe's input does.
+	TEST_F(GlobalTaskAdapterCutTest, ACraftShortOfEnoughOfOneClothSaysSo) {
+		std::vector<uint32_t> cloths;
+		for (const char* name : {"Test_TaskReed", "Test_TaskWool"}) {
+			assets::AssetDefinition cloth;
+			cloth.defName = name;
+			cloth.label = name;
+			cloth.placement.groups = {"cloth"};
+			cloth.capabilities.carryable = assets::CarryableCapability{1};
+			cloth.itemProperties = assets::ItemProperties{};
+			cloth.itemProperties->stackSize = 40;
+			cloth.itemProperties->color.emplace();
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(cloth));
+			cloths.push_back(assets::AssetRegistry::Get().getDefNameId(name));
+		}
+		assets::RecipeDef recipe;
+		recipe.defName = "Test_TaskShirt";
+		recipe.inputs = {{.count = 3, .group = "cloth"}};
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const ecs::EntityID station = world.createEntity();
+		world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::WorkQueue>(station).addJob("Test_TaskShirt", 1);
+		auto&		  goals = ecs::GoalTaskRegistry::Get();
+		ecs::GoalTask craft;
+		craft.type = ecs::GoalType::Craft;
+		craft.owner = ecs::GoalOwner::CraftingGoalSystem;
+		craft.destinationEntity = station;
+		craft.status = ecs::GoalStatus::Blocked;
+		const uint64_t root = goals.createGoal(std::move(craft));
+		ecs::GoalTask  haul;
+		haul.type = ecs::GoalType::Haul;
+		haul.owner = ecs::GoalOwner::CraftingGoalSystem;
+		haul.parentGoalId = root;
+		haul.destinationEntity = station;
+		haul.acceptedDefNameIds = cloths;
+		haul.status = ecs::GoalStatus::NoSource;
+		goals.createGoal(std::move(haul));
+		auto& task = *world.getComponent<ecs::Task>(colonist);
+		task.chain.depth = 1;
+		task.chain.entryKind = ecs::ChainEntryKind::Work;
+		task.chain.goal = {.goalId = goals.getChildGoals(root).front()->id, .rootGoalId = root, .item = cloths[0], .quantity = 1};
+
+		const auto haulRow = [&] {
+			const auto rows = getKnownTasks(world, claims, colonist, world::WorldPoint{});
+			const auto found = std::ranges::find(rows, "Haul Any Cloth (for crafting)", &GlobalTaskDisplayData::description);
+			return found != rows.end() ? found->status : std::string{};
+		};
+		EXPECT_EQ(haulRow(), "Waiting (no source found)");
+		addItem(*world.getComponent<ecs::Inventory>(colonist), "Test_TaskReed", 2);
+		EXPECT_EQ(haulRow(), "Waiting (not enough of one cloth)");
+		assets::RecipeRegistry::Get().clear();
+	}
+
 	// The site's row and its Haul's both name the colonist carrying its Wood in, whose own tab lists both.
 	TEST_F(GlobalTaskAdapterCutTest, ASitesRowsNameWhoeverCarriesItsGoodsIn) {
 		const ecs::EntityID		site = world.createEntity();

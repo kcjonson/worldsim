@@ -36,7 +36,7 @@ harvest-to-haul dependency mechanism (`WaitingForItems` / `dependsOnGoalId` / `n
 
 ## 2. The metered-deposit / no-leftover invariant
 
-**A crafting station NEVER holds more than the current recipe needs.** The colonist deposits only
+**A crafting station never holds more than the current recipe needs.** The colonist deposits only
 what the recipe requires, exactly, never more; surplus stays on him. Deposits are **metered to the
 recipe's remaining need** — the crafting analogue of construction's
 `StructureBlueprint::remaining()`. A colonist carrying a pile of 7 with a recipe need of 2 deposits
@@ -49,9 +49,10 @@ recipe's bill of materials, the blueprint's `delivered[]` (`StructureBlueprint::
 against its manifest. The deposit leg meters to that answer, so the metered-deposit and no-leftover
 logic is not duplicated.
 
-**Do NOT build handling for "extra/leftover in a station"** (return-excess, station overflow,
-storing or draining surplus). That case does not exist by design. (Deconstruct or cancel mid-craft
-still has the in-progress BOM to drop, but that is the current recipe's materials, not leftover.)
+Deposits leave no surplus, so nothing tidies one up. What a station holds can still stop being wanted: its job is
+cancelled, its job lets go of a cloth there is no longer enough of (section 6), or something in it is given an owner.
+At its next poll `CraftingGoalSystem` puts that out beside the station by the loose-drop path, where any work can take
+it. A thing somebody is on his way to fetch out is left for him.
 
 ## 3. Pickup quantity differs by source (intended)
 
@@ -212,7 +213,43 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
   and the AI re-emits the fetch forever. Pick up until actually carrying; deposit only once
   carrying. Position still decides *where*.
 
-## 6. Open follow-ups
+## 6. Recipes with a choice of material
+
+An input names a thing or an item group (`<input group="cloth" count="4"/>`). `RecipeRegistry` turns either into the list
+of items that will do (`RecipeInput::items`), one for a thing and the group's carryable materials for a group, so a named
+item is a group of one and nothing downstream asks which it was. A recipe has one group at most, since one material settles
+the whole craft. A garment it makes takes that material.
+
+A job (`CraftingJob`) has the one material it was ordered in (`onlyMaterial`), if any, and the one it has settled on
+(`settledMaterial`). What it needs is `RecipeDef::itemsFor(material)`, and an input not settled needs nothing by name.
+
+**Enough of one.** There is enough of a cloth for a station's next unit (`CraftMaterials::enough`) when the station lacks
+none of it, a colonist can cut it, or the units the colony has cover what the station lacks and what every other craft made
+of it, and every building site that takes it, still waits for. The units are those in known piles and storage containers
+some colonist has found no lack of a way to, minimums included, and in the colonists' packs and hands, less what others
+have claimed. Owned things and other stations' stores don't count.
+
+**Settling.** At each poll an unsettled job lists every cloth there is enough of (`openMaterials`), and each is a source
+like any other: the colonist picks between them by the whole cost of the trip. The first cloth somebody sets out for, or
+puts in, settles the unit (`settleMaterial`). It is struck off the other stations' lists at that moment, so two crafters
+can't both start on a cloth there is enough of once; the next poll lists it again if there is enough for both. With enough
+of none, the job waits on one `NoSource` Haul naming them all, and no cloth is brought. Its other inputs still come.
+
+**Running out.** Each poll asks again about a settled cloth. When there is no longer enough, the unit lets it go: its work
+starts over, the station puts out what it holds, and it settles on another cloth or waits. Stations are read in turn, so of
+two that each hold half a coat the first gives its half up and the second finishes with it.
+
+**Interruptions.** The settled cloth and the work done are the job's, so a crafter who leaves to eat comes back to the same
+cloth, whatever is nearer by then. Each unit of an order settles afresh.
+
+**An order in one cloth** ("Shirt in Reed Cloth") needs it as a named input does: it waits for that cloth, keeps what it
+has of it, and never takes another. An order in any cloth and one in Reed Cloth are two orders in the queue.
+
+**What the player is told:** the dialog and the panel ask the same `CraftMaterials`. "4x Any Cloth [OK]" is enough of one,
+"[too few]" is some and not enough of any, and the job reads "Blocked: not enough of one cloth", as its row in the Tasks
+list does.
+
+## 7. Open follow-ups
 
 - **Consolidate all item-add sites onto `giveItemToColonist`** (harvest-yield and pickup still add
   directly).
@@ -224,7 +261,7 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
   sleep before the craft starts loses it (the hold that would keep it is specified in
   [Interruptable Crafts](./interruptable-crafts.md)).
 
-## 7. Related Documents
+## 8. Related Documents
 
 - [Task Generation Architecture](./task-generation-architecture.md) — goal-driven task existence
   vs UI vs colonist-selection priority; provisioning lives on the goal path described there.

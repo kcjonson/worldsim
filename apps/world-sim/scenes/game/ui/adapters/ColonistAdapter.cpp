@@ -91,7 +91,7 @@ namespace world_sim::adapters {
 				const auto*				 queue = world.getComponent<ecs::WorkQueue>(static_cast<ecs::EntityID>(craft.stationEntityId));
 				const ecs::CraftingJob*	 job = queue != nullptr ? queue->getNextJob() : nullptr;
 				const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName);
-				progress = job != nullptr && recipe != nullptr && job->recipeDefName == craft.recipeDefName ? job->progress(recipe->workAmount)
+				progress = job != nullptr && recipe != nullptr && job->isFor(craft.recipeDefName, craft.material) ? job->progress(recipe->workAmount)
 																										   : action->progress();
 			} else {
 				progress = action->progress();

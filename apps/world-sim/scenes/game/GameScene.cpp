@@ -273,8 +273,10 @@ namespace {
 						m_placementSystem->selectBuildItem(defName);
 					},
 				.onQueueRecipe =
-					[this](const std::string& recipeDefName, uint32_t quantity) { handleQueueRecipe(recipeDefName, quantity); },
-				.onCancelJob = [this](const std::string& recipeDefName) { handleCancelJob(recipeDefName); },
+					[this](const std::string& recipeDefName, uint32_t quantity, uint32_t onlyMaterial) {
+						handleQueueRecipe(recipeDefName, quantity, onlyMaterial);
+					},
+				.onCancelJob = [this](const std::string& recipeDefName, uint32_t onlyMaterial) { handleCancelJob(recipeDefName, onlyMaterial); },
 				.onOpenCraftingDialog =
 					[this](ecs::EntityID stationId, const std::string& defName) { gameUI->showCraftingDialog(stationId, defName); },
 				.onOpenStorageConfig = [this](
@@ -1823,7 +1825,7 @@ namespace {
 			});
 
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
-			// carry, a cancelled build site's staged materials) lands as a ResourceStack pile, not
+			// carry, a cancelled build site's staged materials, what a station has no more use for) lands as a ResourceStack pile, not
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
 			// drain runs PlacementSystem::dropPiles (the single loose-drop path) in drainDeferredEdits.
 			auto enqueueResourceDrop = [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
@@ -1832,6 +1834,7 @@ namespace {
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
+			ecsWorld->getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
 			actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
@@ -2289,7 +2292,7 @@ namespace {
 
 		/// Handle recipe queue request from crafting station UI.
 		/// Adds a crafting job to the selected station's WorkQueue.
-		void handleQueueRecipe(const std::string& recipeDefName, uint32_t quantity) {
+		void handleQueueRecipe(const std::string& recipeDefName, uint32_t quantity, uint32_t onlyMaterial) {
 			// Get currently selected station from selection system
 			const auto& sel = m_selectionSystem->current();
 			auto*		stationSel = std::get_if<world_sim::CraftingStationSelection>(&sel);
@@ -2311,13 +2314,13 @@ namespace {
 			}
 
 			// Add the job with specified quantity
-			workQueue->addJob(recipeDefName, quantity);
+			workQueue->addJob(recipeDefName, quantity, onlyMaterial);
 			LOG_INFO(Game, "Queued recipe '%s' x%u at station '%s'", recipeDefName.c_str(), quantity, stationSel->defName.c_str());
 		}
 
 		/// Handle cancel job request from crafting dialog.
 		/// Removes a job from the crafting dialog's station WorkQueue.
-		void handleCancelJob(const std::string& recipeDefName) {
+		void handleCancelJob(const std::string& recipeDefName, uint32_t onlyMaterial) {
 			// The crafting dialog tracks which station it's open for
 			if (!gameUI->isCraftingDialogVisible()) {
 				LOG_WARNING(Game, "Cannot cancel job: crafting dialog not open");
@@ -2340,7 +2343,7 @@ namespace {
 			}
 
 			// Remove the job
-			workQueue->removeJob(recipeDefName);
+			workQueue->removeJob(recipeDefName, onlyMaterial);
 			LOG_INFO(Game, "Canceled job '%s' at station '%s'", recipeDefName.c_str(), stationSel->defName.c_str());
 		}
 

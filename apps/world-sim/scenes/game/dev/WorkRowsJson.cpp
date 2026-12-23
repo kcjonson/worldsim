@@ -40,7 +40,8 @@ namespace world_sim {
 			std::string missing;
 			for (const ecs::MissingForWork& each : stalled.missing) {
 				missing += missing.empty() ? "" : ",";
-				missing += each.item != 0 ? "{\"item\":\"" + jsonEscape(assets::AssetRegistry::Get().getDefName(each.item)) + "\"}"
+				missing += each.item != 0		? "{\"item\":\"" + jsonEscape(assets::AssetRegistry::Get().getDefName(each.item)) + "\"}"
+						   : !each.group.empty() ? "{\"group\":\"" + jsonEscape(each.group) + "\"}"
 										  : "{\"tool\":\"" + jsonEscape(each.tool) + "\"}";
 			}
 			return std::string("{\"why\":\"") + stallName(stalled.stall) + "\",\"missing\":[" + missing + "]}";

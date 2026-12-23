@@ -1,4 +1,5 @@
 #include "GlobalTaskAdapter.h"
+#include "CraftingAdapter.h"
 #include "TaskRowText.h"
 #include "scenes/game/ui/RelativePlaceText.h"
 
@@ -95,8 +96,21 @@ namespace world_sim::adapters {
 			return registry.labelOf(defName);
 		}
 
+		/// The recipe input a craft's Haul waits on for enough of any one of its items; null for every other goal.
+		const assets::RecipeInput* choiceWaitedOn(const ecs::World& world, const ecs::GoalTaskRegistry& registry, const ecs::GoalTask& goal) {
+			const ecs::GoalTask* parent = goal.parentGoalId.has_value() ? registry.getGoal(*goal.parentGoalId) : nullptr;
+			if (goal.type != ecs::GoalType::Haul || goal.acceptedDefNameIds.size() < 2 || parent == nullptr ||
+				parent->type != ecs::GoalType::Craft) {
+				return nullptr;
+			}
+			const auto*				 queue = world.getComponent<ecs::WorkQueue>(parent->destinationEntity);
+			const ecs::CraftingJob*	 job = queue != nullptr ? queue->getNextJob() : nullptr;
+			const assets::RecipeDef* recipe = job != nullptr ? assets::RecipeRegistry::Get().getRecipe(job->recipeDefName) : nullptr;
+			return recipe != nullptr ? recipe->choice() : nullptr;
+		}
+
 		/// Build description for a goal based on type and accepted items
-		std::string buildGoalDescription(const ecs::GoalTask& goal, const ecs::GoalTaskRegistry& goalRegistry) {
+		std::string buildGoalDescription(const ecs::World& world, const ecs::GoalTask& goal, const ecs::GoalTaskRegistry& goalRegistry) {
 			std::string prefix = goalTypePrefix(goal.type);
 			std::string context = getParentContext(goalRegistry, goal);
 
@@ -112,6 +126,9 @@ namespace world_sim::adapters {
 			// A Haul names what it takes: the first items it names, then every category it takes by its label ("Haul
 			// Wood", "Haul Stone, Wood +1", "Haul Raw Materials, Food, Clothing").
 			if (goal.type == ecs::GoalType::Haul) {
+				if (const assets::RecipeInput* choice = choiceWaitedOn(world, goalRegistry, goal)) {
+					return prefix + " " + assets::RecipeRegistry::labelOf(*choice) + context;
+				}
 				std::vector<std::string> accepted;
 				for (const uint32_t item : goal.acceptedDefNameIds) {
 					if (std::string label = getAssetLabel(item); std::ranges::find(accepted, label) == accepted.end()) {
@@ -178,9 +195,10 @@ namespace world_sim::adapters {
 			uint32_t	missing = 0;
 			for (const auto& input : recipe->inputs) {
 				required += input.count;
-				missing += registry.remainingNeed(
-					world, goal.id, assets::AssetRegistry::Get().getDefNameId(input.defName), ecs::NeedBasis::Stock
-				);
+				missing += input.itemOf(job->material()) == 0 ? input.count : 0U;
+			}
+			for (const assets::RecipeItem& needed : recipe->itemsFor(job->material())) {
+				missing += registry.remainingNeed(world, goal.id, needed.item, ecs::NeedBasis::Stock);
 			}
 			return {.landed = required - std::min(missing, required), .required = required};
 		}
@@ -237,7 +255,7 @@ namespace world_sim::adapters {
 			data.id = goal.id;
 
 			// Build description with parent context
-			data.description = buildGoalDescription(goal, goalRegistry);
+			data.description = buildGoalDescription(world, goal, goalRegistry);
 
 			// The destination, from the reference.
 			const glm::vec2 fromReference = world::offset(referencePosition, goal.destinationPosition);
@@ -271,6 +289,14 @@ namespace world_sim::adapters {
 			}
 			if (facts.blocked && goal.type == ecs::GoalType::Craft) {
 				facts.materials = craftMaterials(world, goal);
+			}
+			if (const assets::RecipeInput* choice = facts.noSource ? choiceWaitedOn(world, goalRegistry, goal) : nullptr) {
+				const ObtainableMaterials materials = collectObtainableMaterials(world, goal.destinationEntity);
+				if (std::ranges::any_of(choice->items, [&](uint32_t item) {
+						return isMaterialObtainable(materials, assets::AssetRegistry::Get().getDefName(item), 1);
+					})) {
+					facts.tooFewOfOne = tooFewOfOneText(choice->group);
+				}
 			}
 			if (const auto count = work.itemCount(world, goal)) {
 				facts.needed = count->needed;

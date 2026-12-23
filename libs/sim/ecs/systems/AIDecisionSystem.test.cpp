@@ -465,7 +465,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Need_" + item;
 			recipe.label = recipe.defName;
-			recipe.inputs.push_back({item, 0, count});
+			recipe.inputs.push_back({item, count});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -5662,7 +5662,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName	  = "Recipe_LongCraft";
 			recipe.label	  = recipe.defName;
-			recipe.inputs.push_back({"Berry", 0, 1});
+			recipe.inputs.push_back({"Berry", 1});
 			recipe.workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * gameHours;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			GoalTaskRegistry::Get().clear();
@@ -9319,7 +9319,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_BerryNeed";
 			recipe.label   = recipe.defName;
-			recipe.inputs.push_back({"Berry", 0, 3});
+			recipe.inputs.push_back({"Berry", 3});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		}
@@ -10742,7 +10742,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_StoneThree";
 		recipe.label   = recipe.defName;
-		recipe.inputs.push_back({"Stone", 0, 3});
+		recipe.inputs.push_back({"Stone", 3});
 		recipe.workAmount = assets::kTestRecipeWorkAmount;
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -12212,7 +12212,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = recipeName;
 			recipe.label   = recipeName;
-			recipe.inputs.push_back({"Stone", 0, count});
+			recipe.inputs.push_back({"Stone", count});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(e).addJob(recipeName, 1);
@@ -12793,7 +12793,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_BerryNeed";
 		recipe.label = recipe.defName;
-		recipe.inputs.push_back({"Berry", 0, 3});
+		recipe.inputs.push_back({"Berry", 3});
 		recipe.workAmount = assets::kTestRecipeWorkAmount;
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		const EntityID station = world->createEntity();

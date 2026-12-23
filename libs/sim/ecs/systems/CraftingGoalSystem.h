@@ -9,15 +9,29 @@
 // - Runs periodically (not every frame)
 // - One goal per crafting station with pending work
 // - Goal specifies the recipe to craft and station location
+// - A recipe with a choice of material is held to one the colony has enough of to finish the unit
+// - A station keeps nothing its next job doesn't take: a cancelled job's goods, or a material it gave up, go out
 // - Colonists query goals to find crafting work
 
+#include "../DropResourceCallback.h"
 #include "../EntityID.h"
 #include "../ISystem.h"
 
+#include <world/coordinates/WorldPoint.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <utility>
+
+namespace assets {
+	struct RecipeDef;
+}
 
 namespace ecs {
+
+	class ClaimIndex;
+	class CraftMaterials;
+	struct CraftingJob;
 
 	/// System that creates Craft goals from crafting stations with WorkQueues
 	/// Priority: 56 (runs after StorageGoalSystem, before AIDecision)
@@ -33,7 +47,21 @@ namespace ecs {
 		/// Get count of crafting goals currently active
 		[[nodiscard]] size_t getActiveGoalCount() const { return activeGoalCount; }
 
+		/// Lays what a station puts out by it. Unwired, a station keeps what it holds.
+		void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
+
 	  private:
+		/// The unit in progress of `job` settles, stays settled, or lets go of its material, and the materials it may still
+		/// settle on are named anew. It keeps one it has begun with (some of it here or on its way, or work done) while that can
+		/// finish it, and one an order names always.
+		void chooseMaterial(EntityID station, uint64_t craftGoalId, CraftingJob& job, const assets::RecipeDef& recipe, CraftMaterials& materials);
+
+		/// What `station` holds that a unit of `recipe` (null for no job) made of `material` doesn't take goes into storage
+		/// within reach or on the ground by it, less what somebody is on his way for by its id.
+		void putOut(EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, const ClaimIndex& claims);
+
+		DropResourceCallback onDropResource;
+
 		// Throttle updates (not needed every frame)
 		uint32_t				 frameCounter = 0;
 		static constexpr uint32_t updateFrameInterval = 60; // Update every 60 frames

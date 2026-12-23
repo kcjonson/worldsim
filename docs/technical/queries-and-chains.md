@@ -892,6 +892,8 @@ bursts of a low-mood behavior ([Bursts](#bursts)).
 The `<craft>` effect is one engine service with the rules the craft has:
 
 - Repeated input lines in a recipe are summed, and the sum is what the station must hold.
+- An input that takes any item of a group takes the one the job settled on, and a garment is made of it
+  ([Recipes with a choice of material](./crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
@@ -2134,14 +2136,15 @@ The craft ships in `assets/config/work/crafting.xml`, category `crafting`:
 The craft's inputs come through the craft goal's children, a haul goal and a harvest goal per input,
 which `haul_pile`, `pull_from_container`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
 and the craft as their root, so any number of colonists provision one order in parallel through their
-in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
+in-flight claims and none over-delivers. For an input that takes any one cloth there are goals for each cloth there is enough
+of, and the first chain that starts on one settles it for the job; the goals for the others close at the next poll. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
 
 Work whose acting action crafts is offered for its goal whether the goal waits on its materials or not, and its row
 reads the station as it stands at the decision, since the goal is kept up only at its system's poll: a station that is
 no working station (in its crate) or whose current job names no known recipe gives no row; one whose use area has no
 room on seen ground is a NoSource row reading `unexplored`; one whose store lacks an input of the job, the inputs
-summed, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
+summed, or whose job has not settled on a cloth, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
 its holder read as "station in use by" them. `{}` in a craft's text names the station's current job by its recipe's
 label. A craft whose station no longer holds the job's inputs when it starts ends with no refusal, so the crafter
 decides again at once.

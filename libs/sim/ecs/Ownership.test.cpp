@@ -234,12 +234,12 @@ namespace ecs::test {
 
 	TEST_F(OwnershipTest, ACraftsInputsAreSharedOnes) {
 		assets::RecipeDef recipe;
-		recipe.inputs.push_back({"Shirt", 0, 1});
+		recipe.inputs = {{.defName = "Shirt", .items = {assets::AssetRegistry::Get().getDefNameId("Shirt")}}};
 		Inventory	   store = Inventory::createForStorage();
 		const EntityID shirt = packShirt(store, ana);
-		EXPECT_FALSE(ActionSystem::craftInputsHeld(world, &store, recipe));
+		EXPECT_FALSE(ActionSystem::craftInputsHeld(world, &store, recipe, 0));
 		setOwner(world, shirt, kInvalidEntity);
-		EXPECT_TRUE(ActionSystem::craftInputsHeld(world, &store, recipe));
+		EXPECT_TRUE(ActionSystem::craftInputsHeld(world, &store, recipe, 0));
 		spend(world, takeItem(store, shirt));
 	}
 

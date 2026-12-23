@@ -3,7 +3,6 @@
 #include "assets/figure/FigureLook.h"
 
 #include "assets/AssetRegistry.h"
-#include "assets/RecipeRegistry.h"
 
 #include <cedar/utils/Log.h>
 
@@ -102,22 +101,6 @@ namespace assets {
 				EXPECT_GT(std::hypot(cloth.r - lost.r, cloth.g - lost.g, cloth.b - lost.b), 0.5F) << name;
 			}
 		}
-	}
-
-	// A craft has no material to give, so a mod whose recipe makes a garment is told when the recipe loads.
-	TEST_F(FigureLookTest, ARecipeThatMakesAGarmentLoadsWithAWarning) {
-		const test_support::TempFolder recipes{"figure-look-recipes"};
-		const auto					   recipe = [&](const std::string& name, const std::string& output) {
-			std::ofstream(recipes.path() / (name + ".xml")) << "<RecipeDef><defName>" << name << "</defName><outputs><output thing=\"" << output
-															<< "\"/></outputs><workAmount>1</workAmount></RecipeDef>";
-		};
-		recipe("SewCape", "Cape");
-		recipe("WeaveDenim", "BlueDenim");
-		const std::vector<std::string> lines =
-			magentaLines([&] { EXPECT_TRUE(RecipeRegistry::Get().loadRecipesFromFolder(recipes.path())); });
-		ASSERT_EQ(lines.size(), 1U);
-		EXPECT_NE(lines[0].find("\"SewCape\"> makes the garment Cape"), std::string::npos) << lines[0];
-		RecipeRegistry::Get().clear();
 	}
 
 } // namespace assets

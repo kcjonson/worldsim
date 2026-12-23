@@ -8,6 +8,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "CraftMaterials.h"
 #include "GoalSystemHelpers.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -2521,7 +2522,7 @@ namespace ecs {
 			// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds
 			// every input of the job.
 			reading.state = item != nullptr && item->use == UseState::Unexplored									  ? CraftStationReading::State::Unexplored
-							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
+							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, job->material(), {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
 																												  : CraftStationReading::State::Ready;
 		}
 		m_craftStations.emplace_back(station, reading);
@@ -3113,6 +3114,12 @@ namespace ecs {
 			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
 		} else if (run == ChainRun::Running && cargo) {
 			carryAbandonedOn(task);
+		}
+		// Setting out with, or for, one of the materials a craft may be made of settles it, for whoever decides after him too.
+		if (const GoalTask* root = run == ChainRun::Running ? GoalTaskRegistry::Get().getGoal(offer.goal.rootGoalId) : nullptr;
+			root != nullptr && root->type == GoalType::Craft && offer.goal.item != 0) {
+			settleMaterial(*world, root->destinationEntity, offer.goal.item);
+			m_needs.invalidate();
 		}
 		// Choosing a gathering's carry-in is choosing the delivery: no further leg turns it back.
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {

@@ -11,7 +11,6 @@
 
 #include <cstdint>
 #include <unordered_set>
-#include <vector>
 
 namespace ecs {
 
@@ -31,18 +30,6 @@ struct Knowledge {
     /// @param defNameId Asset definition ID from AssetRegistry::getDefNameId()
     [[nodiscard]] bool knows(uint32_t defNameId) const {
         return defNameId != 0 && knownDefs.count(defNameId) > 0;
-    }
-
-    /// Check if colonist knows ALL items in a list (for recipe unlock checking)
-    /// @param defNameIds List of definition IDs to check
-    /// @return true if colonist knows every item in the list
-    [[nodiscard]] bool knowsAll(const std::vector<uint32_t>& defNameIds) const {
-        for (uint32_t id : defNameIds) {
-            if (!knows(id)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // --- Mutation Methods ---
