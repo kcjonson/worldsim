@@ -211,7 +211,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 			if (!unknown.empty()) {
 				content.slots.push_back(
 					TextListSlot{
-						.header = "No known source for",
+						.header = kUnknownSourceHeading,
 						.items = std::move(unknown),
 					}
 				);

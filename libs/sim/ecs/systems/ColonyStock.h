@@ -30,8 +30,8 @@ namespace ecs {
 	/// The items, by defNameId, some colony member remembers lying loose.
 	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world);
 
-	/// The items, by defNameId, a colonist could fetch for a craft: lying loose, or in a storage container whatever its
-	/// priority. What a crafting station holds is that station's.
+	/// The items, by defNameId, a colonist could fetch for a destination that is no storage container: lying loose, or in a
+	/// storage container whatever its priority. What a crafting station holds is that station's.
 	[[nodiscard]] std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry);
 
 } // namespace ecs
