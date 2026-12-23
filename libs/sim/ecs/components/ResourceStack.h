@@ -65,8 +65,10 @@ struct PileDropPlan {
 /// When `isGround` is given a spot must also pass it, origin included: the search runs
 /// kWalkableSearchRings rings around the origin, then as many around `fallback` (where the
 /// goods came from, when it differs from the origin), then rings a quarter as far apart around the
-/// fallback (the gaps of a small room fall between the wide ones), and only then lays the rest by
-/// clearance alone, spiralling from the fallback, so a drop where no ground is known still lands.
+/// fallback (the gaps of a small room fall between the wide ones). It runs first for spots where
+/// `hasRoom` holds too (the whole footprint clear of what the ground test sees only a point of), then
+/// without it, then for ground on top of what lies there. Only then is the rest laid by clearance
+/// alone, spiralling from the fallback, so a drop where no ground is known still lands.
 /// Before ring N (N >= 1) of the origin opens a new pile, same-item piles out to that ring's
 /// radius are topped up, nearest first, so repeated drops fill the overflow piles earlier drops left.
 /// A pile where `isGround` fails (across a wall, say) is never topped up.
@@ -82,7 +84,8 @@ struct PileDropPlan {
 	const std::vector<GroundOccupant>&			   nearby,
 	const std::function<bool(world::WorldPoint)>& isGround = {},
 	const std::function<bool(world::WorldPoint)>& kept = {},
-	std::optional<world::WorldPoint>			   fallback = std::nullopt
+	std::optional<world::WorldPoint>			   fallback = std::nullopt,
+	const std::function<bool(world::WorldPoint)>& hasRoom = {}
 ) {
 	PileDropPlan plan;
 	if (totalQty == 0) {
@@ -113,7 +116,7 @@ struct PileDropPlan {
 	// Same-item piles nearest the origin first; each is topped up at most once.
 	std::vector<std::size_t> sameDefByDistance;
 	for (std::size_t i = 0; i < nearby.size(); ++i) {
-		if (nearby[i].sameDef && (!isGround || isGround(nearby[i].position))) {
+		if (nearby[i].sameDef) {
 			sameDefByDistance.push_back(i);
 		}
 	}
@@ -131,7 +134,7 @@ struct PileDropPlan {
 			}
 			const uint32_t room = unbounded ? remaining : (nearby[i].quantity < stackCap ? stackCap - nearby[i].quantity : 0U);
 			const uint32_t added = room < remaining ? room : remaining;
-			if (added > 0) {
+			if (added > 0 && (!isGround || isGround(nearby[i].position))) {
 				plan.topUps.emplace_back(i, added);
 				remaining -= added;
 			}
@@ -148,7 +151,8 @@ struct PileDropPlan {
 	constexpr float				kCloseStepShare = 0.25F;
 	constexpr uint32_t			kUnboundedRings = UINT32_MAX;
 
-	const auto spiral = [&](glm::vec2 center, uint32_t ringLimit, float ringStep, bool checkGround, bool topUpRings) {
+	enum class Spot : uint8_t { Clear, ClearGround, Roomy, AnyGround };
+	const auto spiral = [&](glm::vec2 center, uint32_t ringLimit, float ringStep, Spot wanted, bool topUpRings) {
 		for (uint32_t ring = 0; remaining > 0 && ring < ringLimit; ++ring) {
 			const uint32_t slotsInRing = (ring == 0) ? 1U : 6U * ring;
 			const float	   radius = static_cast<float>(ring) * ringStep;
@@ -166,7 +170,9 @@ struct PileDropPlan {
 				const glm::vec2 pos{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)};
 
 				bool clear = true;
-				for (const Placed& other : occupied) {
+				// Ground on top of things still keeps this drop's own piles apart: they lie at the end of the list.
+				for (std::size_t i = wanted == Spot::AnyGround ? nearby.size() : 0; i < occupied.size(); ++i) {
+					const Placed& other = occupied[i];
 					const float minDist = footprintRadius + other.radius + kGroundClearanceGap - kEpsilon;
 					if (distSq(pos, other.position) < minDist * minDist) {
 						clear = false;
@@ -174,7 +180,7 @@ struct PileDropPlan {
 					}
 				}
 				const world::WorldPoint spot = frame.point(pos);
-				if (!clear || (checkGround && !isGround(spot)) || (kept && kept(spot))) {
+				if (!clear || (kept && kept(spot)) || (wanted != Spot::Clear && !isGround(spot)) || (wanted == Spot::Roomy && !hasRoom(spot))) {
 					continue;
 				}
 				const uint32_t qty = (unbounded || remaining < stackCap) ? remaining : stackCap;
@@ -186,16 +192,23 @@ struct PileDropPlan {
 	};
 
 	if (!isGround) {
-		spiral(origin, kUnboundedRings, step, false, true);
+		spiral(origin, kUnboundedRings, step, Spot::Clear, true);
 		return plan;
 	}
-	spiral(origin, kWalkableSearchRings, step, true, true);
 	const glm::vec2 from = fallback.has_value() ? frame.meters(*fallback) : origin;
-	if (from != origin) {
-		spiral(from, kWalkableSearchRings, step, true, false);
+	const auto		search = [&](Spot wanted, bool topUpRings) {
+		 spiral(origin, kWalkableSearchRings, step, wanted, topUpRings);
+		 if (from != origin) {
+			 spiral(from, kWalkableSearchRings, step, wanted, false);
+		 }
+		 spiral(from, kWalkableSearchRings, step * kCloseStepShare, wanted, false);
+	};
+	if (hasRoom) {
+		search(Spot::Roomy, true);
 	}
-	spiral(from, kWalkableSearchRings, step * kCloseStepShare, true, false);
-	spiral(from, kUnboundedRings, step, false, false);
+	search(Spot::ClearGround, true);
+	search(Spot::AnyGround, false);
+	spiral(from, kUnboundedRings, step, Spot::Clear, false);
 	return plan;
 }
 

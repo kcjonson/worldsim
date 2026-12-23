@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -39,7 +40,8 @@ MeterPlan drops(
 	const std::vector<MeterOccupant>&	   nearby,
 	const std::function<bool(glm::vec2)>& isGround = {},
 	const std::function<bool(glm::vec2)>& kept = {},
-	std::optional<glm::vec2>			   fallback = std::nullopt
+	std::optional<glm::vec2>			   fallback = std::nullopt,
+	const std::function<bool(glm::vec2)>& hasRoom = {}
 ) {
 	std::vector<GroundOccupant> occupants;
 	for (const MeterOccupant& occupant : nearby) {
@@ -51,7 +53,7 @@ MeterPlan drops(
 	};
 	const PileDropPlan plan = resourcePileDrops(
 		stackCap, totalQty, kLanding + origin, footprintRadius, occupants, meters(isGround), meters(kept),
-		fallback.has_value() ? std::optional<world::WorldPoint>(kLanding + *fallback) : std::nullopt
+		fallback.has_value() ? std::optional<world::WorldPoint>(kLanding + *fallback) : std::nullopt, meters(hasRoom)
 	);
 	MeterPlan out{.topUps = plan.topUps, .spawns = {}};
 	for (const auto& [point, quantity] : plan.spawns) {
@@ -319,6 +321,18 @@ TEST(ResourcePileDropsTests, NeverTopsUpAPileOffGround) {
 }
 
 // A 3 m room with someone asleep near one wall: the free ground beside him is between the wide rings.
+// The whole footprint clear is asked for first, the fallback's close rings included, then a clear centre, then ground on
+// top of something: a pile never leaves the ground to find a clear spot.
+TEST(ResourcePileDropsTests, RoomThenAClearCentreThenGroundOnTopOfThings) {
+	const auto room = [](glm::vec2 p) { return std::abs(p.x) < 1.5F && std::abs(p.y) < 1.5F; };
+	const auto planWith = [&](const std::vector<MeterOccupant>& nearby, float roomyFrom) {
+		return drops(40, 4, {0.0F, 0.0F}, kWoodRadius, nearby, room, {}, std::nullopt, [&](glm::vec2 p) { return p.x > roomyFrom; }).spawns.at(0).first;
+	};
+	EXPECT_GT(planWith({}, 0.7F).x, 0.7F);
+	EXPECT_EQ(planWith({}, 9.0F), glm::vec2(0.0F)) << "no room anywhere: the drop's own spot will do";
+	EXPECT_TRUE(room(planWith({{{0.0F, 0.0F}, 3.0F, 0, false}}, 9.0F))) << "on top of what fills the room";
+}
+
 TEST(ResourcePileDropsTests, SmallRoomKeepsThePileInside) {
 	const auto inRoom = [](glm::vec2 p) { return p.x > -0.4F && p.x < 2.4F && p.y > -1.4F && p.y < 1.4F; };
 	const auto plan = drops(40, 4, {0.0F, 0.0F}, kWoodRadius, {{{0.0F, 0.0F}, 0.95F, 0, false}}, inRoom);

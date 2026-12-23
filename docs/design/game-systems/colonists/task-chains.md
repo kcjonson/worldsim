@@ -170,6 +170,7 @@ His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordin
    colonist's position as a loose pile
 2. Original colonist's chain progress and claims for it end
 3. The pile is an ordinary source with no claims (anyone can haul it)
+4. No ownership: first colonist to select it starts new chain
 
 ### Falling Asleep with Full Arms
 
@@ -177,7 +178,6 @@ His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordin
 2. An armful goes as an item dropped, above; the record of its delivery is discarded
 3. Packaged furniture is set down as it is on the nearest clear ground on his side of any wall, and its placement
    is offered again: he goes on with it once awake, or another colonist does meanwhile
-4. No ownership: first colonist to select it starts new chain
 
 ---
 

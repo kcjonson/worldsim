@@ -216,19 +216,29 @@ class PlacementSystem {
 	/// doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
 	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at) const;
 
+	/// Lays `quantity` x `defName` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
+	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
+	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
+	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
+	/// and while there is such ground, its whole footprint is clear as a crate's is (footprintKeepOff). A def with no
+	/// itemProperties is one unbounded pile. The single loose-drop path: every sim drop callback, a cancelled site's
+	/// salvage, and the dev `give where=loose`.
+	void dropPiles(const std::string& defName, world::WorldPoint at, world::WorldPoint fallback, uint32_t quantity);
+
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every construction site, clear of `occupants` (the piles and crates already down), of every wall,
+	/// a doorway), off every construction site, clear of the piles, crates, and sleepers already down, of every wall,
 	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
 	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
-	/// reach, reachable clear ground (isValidPosition at its centre), then any clear ground, whose search's own last
-	/// resort is clearance alone, so a set-down never fails.
-	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at, const std::vector<ecs::GroundOccupant>& occupants) const;
+	/// reach, reachable clear ground (isValidPosition at its centre), on top of something before it is past a wall, then
+	/// any clear ground on that side of the walls, whose search's own last resort is clearance alone, so a set-down never
+	/// fails.
+	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at) const;
 
 	/// A freshly crafted `defName` in its crate, set down from `station` (crateSetDownSpot) with no target: it stays a
 	/// crate until the player places it.
-	ecs::EntityID spawnCrate(const std::string& defName, world::WorldPoint station, const std::vector<ecs::GroundOccupant>& occupants);
+	ecs::EntityID spawnCrate(const std::string& defName, world::WorldPoint station);
 
 	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
 	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
@@ -306,6 +316,22 @@ class PlacementSystem {
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.
 	[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
+
+	/// What lies on the ground, for a drop to space around: every pile and set-down crate, their footprints from the shared
+	/// layouts so spacing matches what's drawn, and every sleeper where he is drawn. Only a pile of `dropDef` off `sites`
+	/// can take a top-up; an empty `dropDef` tops up nothing.
+	struct GroundSurvey {
+		std::vector<ecs::GroundOccupant> occupants;
+		std::vector<ecs::ResourceStack*> stacks;			///< the piles' stacks, in occupants' order
+		float							 dropRadius = 0.0F; ///< `dropDef`'s full-pile footprint at scale 1
+	};
+	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
+
+	/// Whether a box `half` either side of a centre, in `frame`'s metres, meets what a thing set down keeps off: a
+	/// construction site, a wall, planned or built, or a placed item's reserved region (its body among it), flat footprint,
+	/// or use area.
+	[[nodiscard]] std::function<bool(glm::vec2)>
+	footprintKeepOff(const world::Frame& frame, glm::vec2 half, const std::vector<ecs::FootprintBounds>& sites) const;
 
 	/// The walls' outlines in `frame`'s metres (construction::wallOutlines), kept until the construction world's version
 	/// moves or another frame asks.

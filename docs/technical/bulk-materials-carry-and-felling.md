@@ -174,7 +174,7 @@ first). Not code — engine touch-points are named so the work is concrete.
   it's gone; the pile is removed when empty.
 - Every loose drop goes through this one path (`DropResourceCallback` on ActionSystem,
   AIDecisionSystem, and ConstructionSystem, plus the dev `give where=loose`), landing in
-  `GameScene::dropResourcePiles`. There is no per-unit Packaged drop any more; `Packaged` is
+  `PlacementSystem::dropPiles`. There is no per-unit Packaged drop any more; `Packaged` is
   crafted furniture only.
 - Store first: when a colonist gets rid of something it holds (freeing its hands for a pickup,
   stowing a tool for an armful, a chain-interrupted carry, crafted output that doesn't fit),
@@ -203,13 +203,19 @@ first). Not code — engine touch-points are named so the work is concrete.
 - Footprints come from the shared layouts so spacing matches what's drawn:
   `worldview::pileFootprintRadius` in `PileLayout.h` (the circle around a FULL pile of the item,
   so top-ups never outgrow it) and `kPackagedFootprintRadius` in `PackagedLayout.h` (half the
-  crate's diagonal, centered on the crate box). `GameScene::dropResourcePiles` gathers every pile
-  and crate. It always passes the nav mesh's `isValidPosition` as the ground test and every
-  unbuilt footprint as ground to keep: the origin itself must pass (a river bank or a wall band
-  doesn't), the search runs `kWalkableSearchRings` rings around the origin, then as many around
+  crate's diagonal, centered on the crate box). `PlacementSystem::dropPiles` gathers every pile,
+  crate, and sleeper (`groundSurvey`, the same for a crate set down), a sleeper as three circles of
+  0.35 m along his body where he is drawn. The ground test is the nav mesh's `isValidPosition` on
+  the side of every built wall that the drop, or where the goods came from, is on, and every
+  unbuilt footprint is ground to keep: the origin itself must pass (a river bank or a wall band
+  doesn't). The search runs `kWalkableSearchRings` rings around the origin, then as many around
   the drop's fallback (where the goods came from: the worker for a harvest, a moved pile's old
-  spot), and only past both does clearance alone decide, from the fallback, so a drop where no
-  mesh is loaded still lands. `ResourceStack.h` holds only
+  spot), then rings a quarter as far apart around the fallback. It runs first for a spot with room
+  for the whole footprint, off walls and unbuilt sites and off every placed item's body, clearance,
+  flat footprint, and use areas (`footprintKeepOff`, a crate's rule too), then for one whose centre
+  is clear, then for ground on top of what lies there, which is better than ground beyond a wall.
+  Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
+  loaded still lands. `ResourceStack.h` holds only
   the merge radius, the gap, and the ring count; tuning is deferred. Deterministic, no RNG.
 - Visual: `worldview::pileLayout` (`libs/world-view/world/rendering/PileLayout.h`) draws a pile
   as 1 sprite for a single unit, otherwise ceil(fill x 5) sprites clamped to 2..5 (one per unit
