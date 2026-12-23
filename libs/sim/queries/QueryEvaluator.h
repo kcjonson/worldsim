@@ -83,7 +83,8 @@ namespace queries {
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
 		world::WorldPoint		   destinationPosition;
 		uint32_t				   item = 0;
-		uint8_t					   destinationPriority = 0;
+		/// A storage container destination's priority for the item; none for any other destination.
+		std::optional<uint8_t> destinationPriority;
 		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.

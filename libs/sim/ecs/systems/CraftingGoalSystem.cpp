@@ -1,14 +1,13 @@
 #include "CraftingGoalSystem.h"
 
 #include "ColonyHarvest.h"
-#include "GoalSystemHelpers.h"
+#include "ColonyStock.h"
 #include "PlacedItemSystem.h"
 
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../WorkingStation.h"
 #include "../components/Location.h"
-#include "../components/Memory.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -18,6 +17,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace ecs {
@@ -31,23 +31,6 @@ namespace ecs {
 			auto h = std::hash<std::string>{}(recipeDefName);
 			auto id = static_cast<uint32_t>(h ^ (h >> 32));
 			return id == 0 ? 1U : id; // never collide with the "no recipe" sentinel
-		}
-
-		// Colony "availability" = the union of colony members' memories. Knowledge is per-colonist (no
-		// god-view), but a craft goal is colony-level, so we resolve against what ANY colonist knows.
-		// A goal created from this is still only fulfilled by a colonist that actually remembers the
-		// source. Throttled and bounded by the (few) colonists and their capability-indexed memories.
-		bool colonyKnowsStock(World* world, uint32_t itemDefNameId) {
-			const auto carryable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable));
-			for (auto [colonist, memory, member] : colonyMemories(*world)) {
-				(void)colonist;
-				for (const PlaceKey& key : memory.worldEntitiesOfDef(itemDefNameId)) {
-					if ((memory.getWorldEntity(key)->capabilityMask & carryable) != 0) {
-						return true;
-					}
-				}
-			}
-			return false;
 		}
 
 		GoalTask provisioningChild(GoalType type, const GoalTask& craft, uint32_t inputDefNameId, GoalStatus status) {
@@ -90,8 +73,9 @@ namespace ecs {
 
 		activeGoalCount = 0;
 
-		// What the colony can cut, worked out at the first station with an input to provision.
-		std::optional<ColonyHarvest> harvest;
+		// What the colony has in stock and what it can cut, worked out at the first station with an input to provision.
+		std::optional<std::unordered_set<uint32_t>> stock;
+		std::optional<ColonyHarvest>				harvest;
 
 		for (auto [entity, workQueue, location] : world->view<WorkQueue, Location>()) {
 			const world::WorldPoint position = location.point;
@@ -137,8 +121,8 @@ namespace ecs {
 
 			// Provisioning children per input the station store still lacks, re-resolved against what the
 			// colony knows each poll: one per way of getting it. Known stock opens a fetch Haul, a known
-			// harvestable a Harvest, both when both are known, so a regrowing bush never hides a known
-			// pile; with neither, a Haul waits NoSource. A child only marks which source kind is open; how
+			// harvestable a Harvest, both when both are known, so a regrowing bush never hides known
+			// stock; with neither, a Haul waits NoSource. A child only marks which source kind is open; how
 			// much more to bring is the Craft root's remaining need net of in-flight, so an input is
 			// provisioned unit after unit of a multi-unit job without rebuilding anything.
 			// A station with nowhere to stand (rotatable-placed-items 12) has its craft and every child NowhereToStand in
@@ -154,10 +138,11 @@ namespace ecs {
 				}
 				const bool needed = goalRegistry.remainingNeed(*world, craftId, inputId, NeedBasis::Stock) > 0;
 				allStaged = allStaged && !needed;
-				const bool stockKnown = needed && colonyKnowsStock(world, inputId);
-				if (needed && !harvest.has_value()) {
+				if (needed && !stock.has_value()) {
+					stock = collectColonyStock(*world, assetRegistry);
 					harvest = collectColonyHarvest(*world, assetRegistry);
 				}
+				const bool stockKnown = needed && stock->contains(inputId);
 				const bool harvestKnown = needed && harvest->knows(inputId);
 				const auto keep = [&](GoalType type, bool wanted, GoalStatus own) {
 					const GoalStatus status = statusOf(own);

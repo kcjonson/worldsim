@@ -477,11 +477,11 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	    << "no fetch Haul: the cut carries itself in";
 }
 
-// Regression: leftover material sitting in ANOTHER station's (or storage's) store must NOT count
-// as stock on its way. An earlier pack scan viewed every Inventory, so a stack stranded in a
-// second crafting station made the input resolve to a fetch Haul that can never source it (a
-// craft-material haul only delivers from a colonist's pack or a loose ground pile), stranding the
-// craft. It must still resolve to a Harvest of the known source.
+// Regression: leftover material sitting in ANOTHER station's store must NOT count as stock. An
+// earlier pack scan viewed every Inventory, so a stack stranded in a second crafting station made
+// the input resolve to a fetch Haul that can never source it (a craft's haul takes from a loose
+// pile or a storage container), stranding the craft. It must still resolve to a Harvest of the
+// known source.
 TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	auto& assetReg = assets::AssetRegistry::Get();
 
