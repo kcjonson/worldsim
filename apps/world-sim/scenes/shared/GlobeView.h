@@ -45,10 +45,6 @@ class GlobeView {
 	// this the globe renders with empty textures and should stay hidden.
 	bool hasContent() const { return colorizer.hasContent(); }
 
-	// Snap the orbit distance (planet radii). Decorative uses set this so the
-	// whole disc fits inside the render rect with a margin.
-	void setViewDistance(float dist) { camera.setDistance(dist); }
-
 	// Orbit so the whole disc is `fill` of the shorter side of `rect`, until the wheel first zooms: from then on
 	// the distance is the player's. Called each frame, it follows a resized window.
 	void fitDisc(const cedar::Rect& rect, float fill);
