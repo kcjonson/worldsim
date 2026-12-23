@@ -8,7 +8,7 @@ Most ships go around. Some people are still adventurous enough to go in, or stup
 
 The ship is inside the zone, with everyone aboard asleep in cryo, when its computers go dark. The engines go with them. The pods switch to emergency power and try to wake people up, and most of them can't. The few who do wake find a dead ship falling toward a planet that isn't on any chart. They come down hard, with whatever didn't burn.
 
-The planet can support people. It's Earth-like, with plants and animals that look nearly familiar.
+The planet can support people. It's Earth-like. Some of the plants and animals are ones the crew know from home, and some are like nothing they've seen.
 
 That's all the crew knows, and all the player is told. What made the ship go dark, why the zone was forbidden, what else has come down here, and whether anyone can leave are what the game is for ([Game philosophy](./game-philosophy.md)).
 
@@ -24,9 +24,10 @@ It's the same zone and the same mystery whichever ship the player takes. The shi
 
 ## What it means for the game
 
-- Plants, animals, and materials are nearly familiar and often strange, without Earth names where they aren't Earth things.
+- Life on the planet is a mix. Some species are native, often strange, and don't have Earth names. Others are known ones, seeded by the ships that crashed here before and growing wild since. Wheat and an alien shrub can share a meadow.
+- Materials are a mix too: ordinary wood, stone, and ore, and some found nowhere else.
 - Other ships have come down here, some human and some not, so wrecks, survivors, and stranger things can be found.
-- High technology is possible, but anything complicated needs an answer to whatever broke the ship.
+- High technology is out of reach until the colony has done enough research to counter the effects of the zone. Some of it may also take unique materials that have to be found.
 - The crew saw the planet on the way in, some better than others ([Landing](./features/game-start/landing.md)).
 
 How the start tells this is in [Game start](./features/game-start/README.md).
@@ -39,4 +40,6 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 
 - "the galactic goverment has marked this area of the galaxy as a forbidden zone. some are still adventurous or stupid enough to go there."
 - "the zone is a huge section of space. independant prospectors are often lured by tales of unexploited riches."
+- Species: "previous ships have crashed and seeded the planet with known species. its a mix."
+- High technology: "only after enough research is done to counter the effects of the zone. and maybe find unique materials."
 - An earlier version opened by saying nobody had come back to tell what happens there, then told it. Outsiders have only stories; the ship going dark is something the crew lives through.

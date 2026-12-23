@@ -93,7 +93,7 @@ Zero raster input. Every visual element is vector-based, rendering crisp at any 
 ### Mystery-Driven Progression
 Technology isn't gated by arbitrary research points. It's gated by manufacturing capability, discovered knowledge, and materials. You can't build advanced electronics because you lack the materials, tools, and understanding - not because you haven't clicked "research" enough times.
 
-The central mystery - why does technology fail in this zone? - drives long-term progression. Countermeasures must be discovered and developed, not simply researched.
+The central mystery - why does technology fail in this zone? - drives long-term progression. High technology comes only after enough research to counter the effects of the zone, and perhaps unique materials that have to be found first. The research is work the colony does, not points spent in a menu.
 
 ## Plants and produce are stands, not individuals
 
