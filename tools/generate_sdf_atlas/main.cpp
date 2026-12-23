@@ -49,7 +49,7 @@ struct AtlasConfig {
 	static constexpr int kMaxAtlasSize = 4096;
 	int atlasWidth = 512;
 	int atlasHeight = 512;
-	double pixelRange = 4.0;  // Distance field range in pixels
+	double pixelRange = 6.0;   // Distance field range in pixels; cedar warns under a sixth of glyphSize
 	int glyphSize = 32;        // Size of each glyph in atlas (pixels)
 
 	// Character set to include: ASCII printable, then the Latin-1 Supplement (U+00A0 to U+00FF).
