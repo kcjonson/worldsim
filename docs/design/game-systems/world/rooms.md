@@ -77,7 +77,7 @@ Every room has these base properties:
 ### Bedroom
 Colonists strongly prefer bedrooms and have a happiness reduction if not. They also prefer to have their own owned bedroom.
 
-A bedroom has an owner, in which all items in the bedroom are used by that owner. A bedroom may have no owners, and the act of sleeping in a bed once does not set the owner.
+A bedroom has an owner, in which all items in the bedroom are used by that owner. A bedroom may have no owners, and the act of sleeping in a bed once does not set the owner. The bed itself can become the sleeper's, unless it's set communal ([Ownership](../colonists/ownership.md)).
 
 **Variants:**
 - **Bunkhouse** - Shared sleeping space (multiple beds)

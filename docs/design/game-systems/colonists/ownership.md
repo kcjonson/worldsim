@@ -11,16 +11,18 @@ Some things belong to somebody. Ana's coat is Ana's: nobody else wears it, nobod
 
 A thing has one owner or none. A thing with no owner is **shared**, and any colonist can use it. Everything starts shared unless a rule below says otherwise.
 
-Two rules marked *(draft)* still need a word from Kevin.
-
 ## How a thing gets an owner
 
 | Thing | Becomes owned |
 |---|---|
 | Clothes | when a colonist puts them on; starting clothes are owned from landing |
 | Tools | only when the player gives one to someone |
-| Beds | when the player gives one to someone, or when a colonist with no bed sleeps in a shared one *(draft)* |
+| Beds | when the player gives one to someone, or when a colonist with no bed sleeps in a shared one that isn't set communal |
 | Storage containers | only when the player gives one to someone |
+
+The player can set a bed **communal**. Anyone can sleep in it and it never gets an owner, however often the same person uses it: good for a bunkhouse, or for guests after a party. Setting it on an owned bed takes the bed from its owner.
+
+Owning a bed doesn't make the [bedroom](../world/rooms.md#bedroom) theirs.
 
 Tools stay shared because a new colony may have one axe. If picking it up made it yours, nobody else could fell a tree.
 
@@ -63,9 +65,9 @@ It's still theirs in every case. Things left on the floor don't stay there for g
 
 A thing becomes shared again when:
 
-- the player takes it back
+- the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name *(draft)*
+- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name
 
 A garment that's being worn is never let go, nor is one that's only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
 
@@ -75,7 +77,7 @@ A garment that becomes shared is hauled to shared storage like anything else.
 
 ## What the player sees
 
-- Selecting an owned thing shows its owner, and the owner can be changed there.
+- Selecting an owned thing shows its owner, and the owner can be changed there. A bed can be set communal in the same place.
 - A colonist's Gear tab shows what they own as well as what they're wearing.
 - A container's storage dialog names its owner.
 - When someone can't do a job because the only tool is owned by someone else, the reason says so: "the only Axe is Ana's".
@@ -107,4 +109,4 @@ Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if 
 
 Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
 
-Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two: claiming a bed by sleeping in it, and letting go of clothes that have been replaced.
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".

@@ -11,7 +11,7 @@ Colonists wear real clothes. A shirt is woven, sewn, carried home, put on, taken
 
 This doc covers what can be worn together, what a garment is made of, how colonists choose and change clothes, and how a garment is made and modded. Who owns a garment, and where it goes when it's taken off, is [Ownership](./ownership.md). How a garment is drawn on a body is [Skeleton figures](../../../technical/rendering/skeleton-figures.md). Hands, belt slots, and pack capacity are [Equipment](./equipment.md).
 
-Two rules marked *(draft)* still need a word from Kevin. The rest follows the decisions in the [addendum](#addendum-decisions).
+The decisions behind this are in the [addendum](#addendum-decisions).
 
 ## What can be worn together
 
@@ -50,7 +50,7 @@ So a padded jacket goes under a breastplate, a cap stays on under a helmet, and 
 
 A place is something the garment states. It isn't worked out from the shape: boots reach up the shin but only cover the feet, or they'd clash with trousers.
 
-Layers also decide what's drawn outside what. Where two garments on one layer meet, a shirt's hem and a waistband, either can lie outside: a shirt is worn tucked or loose. That belongs to how it's being worn, not to the shirt, and it's set with the starting clothes or on an outfit's entry *(draft)*.
+Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the body lies outside: a shirt hangs over the waistband. There's no tucking in.
 
 ## Outfits
 
@@ -144,8 +144,6 @@ Later terms join the same choice as their systems arrive: warmth against the day
 **Changing has to be worth the trip.** A colonist changes at the start of a real stretch of an activity, when the clothes are close by, and keeps them on until the stretch ends. One tree isn't a stretch. Small gains never cause a change, so nobody swaps between two equal shirts.
 
 Changing happens between jobs, never in the middle of one. Each garment takes a moment to put on or take off, more for armour. If an urgent need cuts in, the colonist goes as they are and finishes dressing after.
-
-**Told directly** *(draft)*. The player can tell a colonist to wear a particular garment, one that's theirs or shared; somebody else's has to be given to them first. It becomes theirs, and goes into a set of their own at the top of their version of the outfit, always on, where the player can see it and remove it. Going Medieval's forced items silently block later changes, and this avoids that.
 
 **Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it.
 
@@ -439,7 +437,7 @@ Kevin, 2026-12-22, on helmets: agreed, from a sketch of one helmet on six heads,
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
-Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two: tucked or loose, and telling a colonist directly.
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Tucked or loose shirts: "Too much detail. No". A separate order to wear one garment: "There is a whole system of controls for how outfits work planned. This is included in those requirements". So it's an outfit entry for that exact garment and nothing more.
 
 ## Addendum: prior work
 
