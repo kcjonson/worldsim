@@ -380,9 +380,13 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	for (const FigureMeshArgs& args : wanted) {
 		alone.push_back(buildFigureMesh(args));
 		ASSERT_TRUE(alone.back().error.empty()) << alone.back().error;
-		// A skirt lies over his lap, so one turned to the viewer can have all of him before both strips: one slice.
+		// A skirt lies over his lap, so one turned to the viewer can be drawn wholly over the seat: one slice, after
+		// both strips.
 		const bool skirted = args.outfit.data() == outfits.back().data();
 		ASSERT_EQ(alone.back().slices.size() > (skirted ? 0U : 1U), args.seat != nullptr);
+		if (alone.back().slices.size() == 1) {
+			EXPECT_TRUE(alone.back().slices.front().afterItem);
+		}
 	}
 
 	constexpr size_t					 kThreads = 4;
