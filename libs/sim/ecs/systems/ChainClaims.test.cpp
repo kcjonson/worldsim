@@ -3475,6 +3475,80 @@ namespace ecs::test {
 		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
 	}
 
+	// He sets out for a full load from a storage container of the short one's own level, and others fill a higher one beside
+	// him. He turns to it, and takes the shortage alone; that much he goes on for, past other work, though others then cover it.
+	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAHigherContainerTakesTheShortageAlone) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+		setMinimum(low, "Stick", 3);
+		const EntityID equal = storageHolding({40.0F, 0.0F}, "Stick", 40, {colonist}, StoragePriority::Low);
+		const EntityID high = storageHolding({5.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::High);
+		makePile({0.0F, 1.0F}, stoneId, 5);
+		remember(colonist, {0.0F, 1.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		ASSERT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+		world->getComponent<Inventory>(high)->addItem("Stick", 40);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), high);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+		world->getComponent<Inventory>(low)->addItem("Stick", 3);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), high);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+	}
+
+	// A higher storage container gets room for the Sticks while he is on his way to a full load of them, lying loose or in
+	// storage. The load he set out for keeps its size; one nearer that he turns to is the shortage alone.
+	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAnotherSourceTakesTheShortageAloneOnceAHigherContainerHasRoom) {
+		for (const bool isStored : {false, true}) {
+			SCOPED_TRACE(isStored ? "in storage" : "lying loose");
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+			setMinimum(low, "Stick", 3);
+			const EntityID high = ruledStorageContainer(
+				{0.0F, -20.0F},
+				{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}},
+				/*slots=*/1
+			);
+			world->getComponent<Inventory>(high)->addItem("Stone", 1);
+			remember(colonist, {0.0F, -20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			const auto fortySticks = [&](glm::vec2 at) {
+				if (isStored) {
+					return storageHolding(at, "Stick", 40, {colonist}, StoragePriority::Low);
+				}
+				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+				return makePile(at, stickId, 40);
+			};
+			const char*	   chain = isStored ? "haul_from_container" : "haul_from_pile";
+			const EntityID farther = fortySticks({40.0F, 0.0F});
+			ASSERT_EQ(setsOutOn(colonist), chain);
+			ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+			takeOut(high, "Stone", 1);
+			for (int frame = 0; frame < 200; ++frame) {
+				world->update(0.016F);
+			}
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, chain));
+			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+			const EntityID nearer = fortySticks({-10.0F, 0.0F});
+			for (int frame = 0; frame < 200 && metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)) > 1.0F; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_TRUE(running(colonist, chain));
+			EXPECT_LT(metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)), 1.0F);
+			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+			world->destroyEntity(colonist);
+			for (const EntityID each : {low, high, farther, nearer}) {
+				destroyWorldEntity(*world, each);
+			}
+		}
+	}
+
 	// Another's haul covers the whole shortage while he walks to the near box of five. Weighed for all the room there is, the
 	// far box of sixty would turn him, and the other's trip would be weighed afresh in its turn.
 	TEST_F(CraftFromStorageTest, APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage) {
