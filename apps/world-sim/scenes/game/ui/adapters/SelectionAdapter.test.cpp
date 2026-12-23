@@ -75,7 +75,7 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A coat says what it is made of and whose it is, in the pack and lying on the ground; a shared one names nobody.
+	// A coat says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
 	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const char* name : {"Coat", "Leather"}) {
@@ -94,10 +94,11 @@ namespace world_sim {
 		ASSERT_EQ(addItem(world, inventory, "Coat", 1), 1U);
 		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Coat, Leather (Ada's)", "Coat"}));
+		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Coat, Leather (Ada's)"}));
 
 		const ecs::EntityID pile = world.createEntity();
-		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.items[0], 1));
-		inventory.items.erase(inventory.items.begin());
+		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.belt[0], 1));
 		const auto lines = [&] {
 			std::vector<std::string> text;
 			for (const InfoSlot& slot : adaptResourcePile(world, registry, ResourcePileSelection{.entityId = pile, .defName = "Coat", .point = {}}).slots) {

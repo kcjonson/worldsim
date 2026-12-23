@@ -872,7 +872,7 @@ namespace ecs::test {
 		coat.itemProperties = assets::ItemProperties{};
 		coat.itemProperties->stackSize = 1;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
-		endItemsWithTheirHolder(*world);
+		followDestroyedHoldersAndOwners(*world);
 		std::vector<EntityID> moved;
 		construction->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
 			moved.insert(moved.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());

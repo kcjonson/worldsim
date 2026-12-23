@@ -2,6 +2,7 @@
 
 #include "World.h"
 #include "components/Appearance.h"
+#include "components/Colonist.h"
 #include "components/Inventory.h"
 #include "components/Owner.h"
 #include "components/ResourceStack.h"
@@ -56,7 +57,7 @@ namespace ecs {
 
 	EntityID ownerOf(const World& world, EntityID entity) {
 		const auto* owner = world.getComponent<Owner>(ownedThing(world, entity));
-		return owner != nullptr && world.isAlive(owner->colonist) ? owner->colonist : kInvalidEntity;
+		return owner != nullptr ? owner->colonist : kInvalidEntity;
 	}
 
 	void setOwner(World& world, EntityID entity, EntityID colonist) {
@@ -70,8 +71,20 @@ namespace ecs {
 		}
 	}
 
-	void endItemsWithTheirHolder(World& world) {
+	void followDestroyedHoldersAndOwners(World& world) {
 		world.addDestroyObserver([&world](EntityID holder) {
+			if (world.hasComponent<Colonist>(holder)) {
+				std::vector<EntityID> owned;
+				world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+					if (owner.colonist == holder) {
+						owned.push_back(thing);
+					}
+					return true;
+				});
+				for (const EntityID thing : owned) {
+					world.removeComponent<Owner>(thing);
+				}
+			}
 			std::vector<EntityID> held;
 			const auto			  hold = [&held](EntityID item) {
 				   if (item != kInvalidEntity) {

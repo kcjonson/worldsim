@@ -133,7 +133,7 @@ namespace ecs {
 		/// never exceeds the requirement for that material. delivered[] is the authoritative
 		/// tracker (a build site holds no Inventory): haul deposits call this, and the material
 		/// gate reads it. Over-target deliveries are recorded only up to remaining; the surplus
-		/// is the caller's to bounce back. Returns the amount actually recorded (<= qty).
+		/// stays with the caller. Returns the amount actually recorded (<= qty).
 		uint32_t recordDelivery(const std::string& defName, uint32_t qty) {
 			const uint32_t room = remaining(defName);
 			if (room == 0 || qty == 0) {

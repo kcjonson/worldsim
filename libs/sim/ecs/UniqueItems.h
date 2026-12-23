@@ -20,15 +20,15 @@ namespace ecs {
 	/// What `entity` is to an owner: a pile's unique item, or `entity` itself.
 	[[nodiscard]] EntityID ownedThing(const World& world, EntityID entity);
 
-	/// The colonist who owns `entity`, or the item in it when it is a pile; kInvalidEntity when it is shared. A thing
-	/// whose owner is gone is shared.
+	/// The colonist who owns `entity`, or the item in it when it is a pile; kInvalidEntity when it is shared.
 	[[nodiscard]] EntityID ownerOf(const World& world, EntityID entity);
 
-	/// Give `entity`, or the item in it when it is a pile, to `colonist`; kInvalidEntity shares it.
+	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
-	/// From now on the unique items a destroyed entity holds end with it. Once for each world, before it holds any.
-	void endItemsWithTheirHolder(World& world);
+	/// From now on the unique items a destroyed entity holds end with it, and what a destroyed colonist owned is shared.
+	/// Once for each world, before it holds any.
+	void followDestroyedHoldersAndOwners(World& world);
 
 	/// Where an item is: a slot of an inventory, or a pile. A two-hand item is in BothHands once.
 	enum class ItemPlace : std::uint8_t { LeftHand, RightHand, BothHands, Belt, Pack, Pile };

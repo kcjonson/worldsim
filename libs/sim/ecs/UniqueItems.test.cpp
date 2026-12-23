@@ -6,6 +6,7 @@
 #include "World.h"
 #include "WorldSource.h"
 #include "components/Appearance.h"
+#include "components/Colonist.h"
 #include "components/Inventory.h"
 #include "components/Owner.h"
 #include "components/ResourceStack.h"
@@ -32,8 +33,9 @@ namespace ecs::test {
 			registerItem("Carcass", 1, 2);
 			registerItem("Berry", 20, 1);
 			registerItem("Wood", 40, 2);
-			endItemsWithTheirHolder(world);
+			followDestroyedHoldersAndOwners(world);
 			colonist = world.createEntity();
+			world.addComponent<Colonist>(colonist, Colonist{"Ada"});
 			world.addComponent<Inventory>(colonist, Inventory::createForColonist());
 		}
 
@@ -115,6 +117,21 @@ namespace ecs::test {
 		EXPECT_TRUE(uniqueItemFaults(world).empty());
 		EXPECT_EQ(materialOf(leather), "Leather");
 		EXPECT_EQ(materialOf(woven), "WovenCloth");
+
+		// One to each hand, belt slot, and pack slot, and the pack gives before the hands.
+		carried().maxCapacity = 2;
+		coats = carried().pickUp(makeGoods(world, "Coat", 7));
+		EXPECT_EQ(coats.quantity(), 5U);
+		coats = carried().stowToBelt(std::move(coats));
+		EXPECT_EQ(coats.quantity(), 3U);
+		coats = carried().addItem(std::move(coats));
+		EXPECT_EQ(coats.quantity(), 1U) << "nowhere to go";
+		EXPECT_FALSE(carried().stowToBackpack("Coat")) << "a full pack leaves it in the hand";
+		coats.join(removeAvailable(carried(), "Coat", 3));
+		EXPECT_EQ(coats.quantity(), 4U);
+		EXPECT_EQ(handHeldQuantity(carried(), "Coat"), 1U);
+		EXPECT_EQ(spend(world, std::move(coats)), 4U);
+		EXPECT_TRUE(uniqueItemFaults(world).empty());
 	}
 
 	TEST_F(UniqueItemsTest, ATwoHandItemIsOneItemInBothHands) {
@@ -205,8 +222,24 @@ namespace ecs::test {
 		setOwner(world, bed, kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, bed), kInvalidEntity);
 
+		const EntityID other = world.createEntity();
+		world.addComponent<Colonist>(other, Colonist{"Bob"});
+		setOwner(world, bed, other);
+		const uint64_t alive = world.revisionOf<Owner>();
 		world.destroyEntity(colonist);
 		EXPECT_EQ(ownerOf(world, coat), kInvalidEntity);
+		EXPECT_FALSE(world.hasComponent<Owner>(coat));
+		EXPECT_NE(world.revisionOf<Owner>(), alive) << "what was the dead colonist's is shared now";
+		EXPECT_EQ(ownerOf(world, bed), other);
+	}
+
+	TEST_F(UniqueItemsTest, LayingNothingOnAPileLeavesItsItem) {
+		const EntityID pile = pileOf(makeGoods(world, "Coat", 1));
+		auto&		   stack = *world.getComponent<ResourceStack>(pile);
+		const EntityID coat = stack.uniqueItem;
+		layOnPile(stack, Goods{});
+		EXPECT_EQ(stack.quantity, 1U);
+		EXPECT_EQ(stack.uniqueItem, coat);
 	}
 
 	TEST_F(UniqueItemsTest, FaultsNameEachBrokenRule) {

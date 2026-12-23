@@ -11,6 +11,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/ColonyMembership.h>
@@ -22,6 +23,7 @@
 #include <ecs/components/Transform.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/UniqueItem.h>
 #include <ecs/components/WildAnimal.h>
 #include <offset/WallOffset.h>
 #include <world/coordinates/Frame.h>
@@ -60,6 +62,16 @@ namespace world_sim {
 			return id + " is " + structureName(structure->kind) +
 				   ", whose construction record would stay behind; take it down as the game does, from its panel "
 				   "(Cancel or Demolish), or order a wall down with the work verb";
+		}
+		if (world.hasComponent<ecs::UniqueItem>(entity)) {
+			std::string refusal = id + " is an item on its way to a place; kill the pile it lands in";
+			ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {
+				if (stack.uniqueItem == entity) {
+					const std::string holder = "#" + std::to_string(static_cast<unsigned long long>(stack.holder));
+					refusal = id + " is an item " + holder + " holds, which would keep its id; kill " + holder + ", and the item ends with it";
+				}
+			});
+			return refusal;
 		}
 		return {};
 	}

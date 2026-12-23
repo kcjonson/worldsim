@@ -12,19 +12,19 @@ Every move of items goes through `Goods` (`libs/sim/ecs/Goods.h`): take, put, se
 
 ### The id
 
-An item whose `stackSize` is 1 is an entity that only holds data (`UniqueItem`, `Owner`). Its id sits in the slot, the pile, or the goods that have it. `uniqueItemFaults` checks that each is in exactly one place, alone, and that nothing counted has an id. A destroyed holder ends what it held.
+An item whose `stackSize` is 1 is an entity that only holds data (`UniqueItem`, `Owner`). Its id sits in the slot, the pile, or the goods that have it. `uniqueItemFaults` checks that each is in exactly one place, alone, and that nothing counted has an id. A destroyed holder ends what it held, and what a destroyed colonist owned is shared.
 
 Test definitions that left `stackSize` at its default of 1 and meant a material have a real stack size now.
 
 ### Seeing them
 
-Each is a row of its own in the selection panel and the personnel file, named with its material and its owner ("Primitive Axe, Stick (Ada's)"). `/api/state?what=items` lists every one with its place and the faults. `/api/dev/give` takes `madeOf`, and `/api/dev/owner` sets an owner.
+Each is a row of its own in the selection panel and the personnel file, named with its material and its owner ("Primitive Axe, Stick (Ada's)"). The belt squares of the personnel file's Gear tab still show only an icon; "Gear tab: what's worn on each place, by layer, and why" (WOR-1606) redoes that tab. `/api/state?what=items` lists every one with its place and the faults. `/api/dev/give` takes `madeOf`, and `/api/dev/owner` sets an owner.
 
 ## Related Documentation
 
 - `docs/technical/physical-stack-inventory.md` ("Items that are their own thing")
 - `docs/public/data/asset-definitions.md` (`stackSize`)
-- `docs/testing/scenarios/43-items-that-are-their-own-thing.md`
+- `docs/testing/scenarios/44-items-that-are-their-own-thing.md`
 
 ## Next Steps
 

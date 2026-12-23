@@ -231,7 +231,8 @@ namespace world_sim {
 			gearBody.addChild<sitka::Text>({.id = "entity_info_gear_hands", .style = bodyText, .text = "Armed: (empty)", .wrap = true});
 		sitka::Ref<sitka::Component> belt = gearBody.addChild<sitka::Component>({
 			.id = "entity_info_belt",
-			.layout = {.display = sitka::Display::Flex, .gap = tight, .alignItems = sitka::AlignItems::Center},
+			.layout =
+				{.display = sitka::Display::Flex, .flexWrap = sitka::FlexWrap::Wrap, .gap = tight, .alignItems = sitka::AlignItems::Center},
 		});
 		belt.addChild<sitka::Text>({.id = "entity_info_belt_label", .style = dimText, .text = "Belt:"});
 		beltChips.clear();

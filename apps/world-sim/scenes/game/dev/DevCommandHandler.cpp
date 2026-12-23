@@ -2547,28 +2547,16 @@ namespace world_sim {
 			serializeMovement(out, entity, location.point);
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).
-				std::unordered_map<std::string, uint32_t> totals;
-				auto add = [&](const std::optional<ecs::ItemStack>& hand) {
-					if (hand.has_value()) {
-						totals[hand->defName] += hand->quantity;
-					}
-				};
-				add(inv->leftHand);
+				std::vector<ecs::ItemStack> carried = inv->items;
+				if (inv->leftHand.has_value()) {
+					carried.push_back(*inv->leftHand);
+				}
 				// Two-handed items mirror in both hands; don't double-count.
-				if (!(inv->leftHand.has_value() && inv->rightHand.has_value() && inv->leftHand->defName == inv->rightHand->defName &&
-					  ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inv->leftHand->defName))) {
-					add(inv->rightHand);
+				if (inv->rightHand.has_value() && !(inv->leftHand.has_value() && inv->leftHand->defName == inv->rightHand->defName &&
+													ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inv->leftHand->defName))) {
+					carried.push_back(*inv->rightHand);
 				}
-				for (const auto& stack : inv->items) {
-					totals[stack.defName] += stack.quantity;
-				}
-				out << ",\"inventory\":{";
-				bool firstItem = true;
-				for (const auto& [defName, qty] : totals) {
-					out << (firstItem ? "" : ",") << "\"" << jsonEscape(defName) << "\":" << qty;
-					firstItem = false;
-				}
-				out << "}";
+				out << ",\"inventory\":" << totalsJson(carried);
 
 				// Hands and belt, broken out explicitly so the carry surfaces (armful vs belted tool)
 				// are visible -- the aggregate above folds hands into the same map as the backpack, so

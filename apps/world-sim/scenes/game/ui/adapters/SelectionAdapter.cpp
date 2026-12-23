@@ -124,7 +124,7 @@ namespace world_sim {
 
 			for (const auto& slot : inventory->belt) {
 				if (slot.has_value()) {
-					data.belt.push_back(assets::AssetRegistry::Get().labelOf(slot->defName));
+					data.belt.push_back(itemLabel(world, assets::AssetRegistry::Get(), *slot));
 				}
 			}
 

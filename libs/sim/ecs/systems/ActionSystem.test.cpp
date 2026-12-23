@@ -2850,8 +2850,8 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 // Hand-aware deposit and craft seams for two-hand bulk material (Wood)
 // =============================================================================
 // Wood rides in BOTH hands as a mirrored armful, never the backpack. A deposit must
-// pull from the hands, bounce any storage-full or destroyed-storage remainder back to
-// the hands (mirror intact), and credit the haul goal only by what actually landed in
+// pull from the hands, leave any storage-full or destroyed-storage remainder in them
+// (mirror intact), and credit the haul goal only by what actually landed in
 // storage. A craft consumes its Wood input from the station's store.
 
 class HandMaterialActionTest : public ::testing::Test {
@@ -2924,10 +2924,10 @@ class HandMaterialActionTest : public ::testing::Test {
 };
 
 // 14-Wood armful deposited into a single-slot storage already holding 32 Wood (Wood's stack
-// size is 40, so only 8 headroom remains): 8 land, the other 6 bounce back mirrored across both
+// size is 40, so only 8 headroom remains): 8 land, the other 6 stay mirrored across both
 // hands, and no wood is lost. This drives the slot-cap
-// overflow path: addItem tops the lone stack to 40 and returns 8, the rest bounces.
-TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBothHands) {
+// overflow path: addItem tops the lone stack to 40 and the rest stays.
+TEST_F(HandMaterialActionTest, DepositFromHandsLeavesWhatTheStorageHasNoRoomForInBothHands) {
 	// One slot, pre-seeded to 8-below Wood's 40 stack cap, so it can take exactly 8 more.
 	auto storage = world->createEntity();
 	Inventory storageInv;
@@ -2947,13 +2947,13 @@ TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBoth
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 40U) << "Storage's lone slot filled to Wood's 40 stack cap (32 + 8)";
 
-	// The 6-unit remainder bounced back as a mirrored armful.
+	// The 6-unit remainder stays a mirrored armful.
 	ASSERT_TRUE(inventory->leftHand.has_value());
 	ASSERT_TRUE(inventory->rightHand.has_value());
 	EXPECT_EQ(inventory->leftHand->quantity, 6U);
 	EXPECT_EQ(inventory->rightHand->quantity, 6U) << "Remainder stays mirrored across both hands";
 	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 6U);
-	EXPECT_EQ(inventory->getQuantity("Wood"), 0U) << "Two-hand Wood never bounces into the backpack";
+	EXPECT_EQ(inventory->getQuantity("Wood"), 0U) << "Two-hand Wood never goes into the backpack";
 
 
 	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U - 8U) << "No wood lost: 8 landed + 6 held == the original 14";
@@ -2987,7 +2987,7 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	}
 }
 
-// Deposit targeting a non-existent storage entity: all 14 bounce back to the hands
+// Deposit targeting a non-existent storage entity: all 14 stay in the hands
 // (mirrored), and nothing is lost.
 TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothHands) {
 	std::vector<ActionEvent> heard;
@@ -3017,8 +3017,8 @@ TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothH
 
 // A build site holds NO Inventory: a deposit records straight onto the blueprint's delivered[]
 // manifest, capped at its requirement. A 14-Wood armful onto a site needing only 10 records 10,
-// bounces the 4-unit surplus back mirrored across both hands, and credits the haul goal 10.
-TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOverDelivery) {
+// leaves the 4-unit surplus mirrored across both hands, and credits the haul goal 10.
+TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndLeavesTheSurplusInHand) {
 	auto& registry = GoalTaskRegistry::Get();
 
 	// A build site: Structure + StructureBlueprint requiring 10 Wood, no Inventory component.
@@ -3052,7 +3052,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOver
 	EXPECT_EQ(recorded->remaining("Wood"), 0U) << "manifest filled to its 10 requirement";
 	EXPECT_TRUE(recorded->materialsComplete()) << "10 recorded >= 10 required";
 
-	// The 4-unit surplus bounced back as a mirrored armful (two-hand Wood never enters the backpack).
+	// The 4-unit surplus stays a mirrored armful (two-hand Wood never enters the backpack).
 	ASSERT_TRUE(inventory->leftHand.has_value());
 	ASSERT_TRUE(inventory->rightHand.has_value());
 	EXPECT_EQ(inventory->leftHand->quantity, 4U);
@@ -3097,12 +3097,12 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 50U) << "All 50 landed -- item capacity, not a 5-item slot cap";
 	EXPECT_EQ(storedInv->getSlotCount(), 2U) << "50 Wood spilled across two slots (40 + 10)";
-	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 0U) << "Nothing bounced -- the storage had room";
+	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 0U) << "the storage had room for all of it";
 	ASSERT_NE(registry.getGoal(haulId), nullptr) << "Goal stays open: three slots are still free";
 }
 
 // A genuinely full storage accepts nothing more. The last slot here is filled to Wood's 40 cap
-// (5 slots x 40 = 200 already stored), so addItem accepts 0 and the whole armful bounces back.
+// (5 slots x 40 = 200 already stored), so it takes none and the whole armful stays.
 // StorageGoalSystem, not the deposit, retires the storage container's goal.
 TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	auto	  storage = world->createEntity();
@@ -3123,7 +3123,7 @@ TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 
 	auto* storedInv = world->getComponent<Inventory>(storage);
 	EXPECT_EQ(storedInv->getQuantity("Wood"), 200U) << "Full storage took nothing";
-	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U) << "The whole armful bounced back, nothing lost";
+	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U) << "The whole armful stays, nothing lost";
 }
 
 // A craft consumes its inputs from the STATION's store (where provisioning hauled them), not
@@ -3397,7 +3397,7 @@ class UniqueItemActionTest : public HandMaterialActionTest {
 		HandMaterialActionTest::SetUp();
 		registerItem("Coat", 1);
 		registerItem("Rag", 40);
-		endItemsWithTheirHolder(*world);
+		followDestroyedHoldersAndOwners(*world);
 		auto& actions = world->getSystem<ActionSystem>();
 		actions.setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
 			dropped.push_back({std::move(goods), at});
@@ -3491,6 +3491,15 @@ class UniqueItemActionTest : public HandMaterialActionTest {
 		return place;
 	}
 
+	/// A coat of wool in a pile at the landing point: the pile.
+	EntityID coatOnTheGround() {
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, kLanding);
+		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		makeLoosePile(*world, pile, kLanding, makeGoods(*world, "Coat", 1, "Wool"));
+		return pile;
+	}
+
 	struct Dropped {
 		Goods			  goods;
 		world::WorldPoint at;
@@ -3532,7 +3541,7 @@ TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
 	EXPECT_EQ(placeOf(coat, owner), "pack");
 	EXPECT_EQ(held(box).getQuantity("Coat"), 1U);
 
-	// A put into a full container gives it back, and a withdraw with no room leaves it.
+	// A put into a full container leaves it in the pack, and a withdraw with no room leaves it.
 	const EntityID other = createColonist();
 	ASSERT_EQ(addItem(*world, held(other), "Coat", 1), 1U);
 	const EntityID spare = held(other).items[0].uniqueItem;
@@ -3563,6 +3572,45 @@ TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
 	EXPECT_EQ(held(ragPicker).items[0].uniqueItem, coat);
 	craftAt(colonist, ragPicker);
 	EXPECT_FALSE(world->isAlive(coat));
+	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
+}
+
+TEST_F(UniqueItemActionTest, APickupWithNoRoomLeavesTheItemInItsPile) {
+	const EntityID colonist = createColonist();
+	held(colonist).maxCapacity = 0;
+	const EntityID pile = coatOnTheGround();
+	const EntityID coat = world->getComponent<ResourceStack>(pile)->uniqueItem;
+	pickUpFromGround(colonist, "Coat");
+	ASSERT_TRUE(world->isAlive(pile));
+	EXPECT_EQ(world->getComponent<ResourceStack>(pile)->uniqueItem, coat);
+	EXPECT_EQ(placeOf(coat, kInvalidEntity), "pile");
+}
+
+// What the target has no room for never leaves the hand or the pack it is in.
+TEST_F(UniqueItemActionTest, APutNothingTakesLeavesEachItemWhereItIs) {
+	const EntityID full = container(0);
+	const EntityID gone = container(1);
+	world->destroyEntity(gone);
+	const EntityID colonist = createColonist();
+	for (const EntityID target : {full, gone}) {
+		for (const bool rightHand : {true, false}) {
+			Inventory& inventory = held(colonist);
+			inventory = Inventory::createForColonist();
+			std::optional<ItemStack>& hand = rightHand ? inventory.rightHand : inventory.leftHand;
+			Goods					  coats = makeGoods(*world, "Coat", 2, "Wool");
+			hand = stackFrom(coats, 1);
+			ASSERT_TRUE(inventory.addItem(std::move(coats)).empty());
+			const EntityID inHand = hand->uniqueItem;
+			const EntityID inPack = inventory.items[0].uniqueItem;
+
+			put(colonist, "Coat", 2, target);
+			ASSERT_TRUE(hand.has_value());
+			EXPECT_EQ(hand->uniqueItem, inHand);
+			ASSERT_EQ(inventory.items.size(), 1U);
+			EXPECT_EQ(inventory.items[0].uniqueItem, inPack);
+			spend(*world, removeAvailable(inventory, "Coat", 2));
+		}
+	}
 	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
 }
 

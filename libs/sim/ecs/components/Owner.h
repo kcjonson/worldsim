@@ -2,8 +2,8 @@
 
 // Owner Component
 //
-// Whose a unique item, a bed, or a storage container is. A thing without one is shared. Added and removed only by setOwner
-// (UniqueItems.h) and never written in place, so World::revisionOf<Owner> moves with every change.
+// Whose a unique item, a bed, or a storage container is. A thing without one is shared. Added and removed only in
+// UniqueItems.cpp, by setOwner and when the colonist is destroyed, and never written in place, so World::revisionOf<Owner> moves with every change.
 //
 // Related docs:
 // - /docs/design/game-systems/colonists/ownership.md

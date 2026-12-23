@@ -38,6 +38,9 @@ namespace ecs {
 	}
 
 	void layOnPile(ResourceStack& pile, Goods goods) {
+		if (goods.empty()) {
+			return;
+		}
 		if (!goods.uniqueItems().empty() && pile.quantity > 0) {
 			return; // it needs a pile of its own; the goods log what is lost
 		}

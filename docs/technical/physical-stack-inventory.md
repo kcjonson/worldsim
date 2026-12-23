@@ -61,7 +61,7 @@ Becomes an ordered slot collection (`std::vector<ItemStack>`), each entry one st
 Stay as totals. **Superseded:** a later refactor made `delivered[]` the authoritative tracker (`StructureBlueprint::recordDelivery`); build sites carry no Inventory and `reconcileDelivered` is gone. `materialsComplete()` unchanged.
 
 ### Build-site delivery inventory
-**Superseded:** build sites no longer carry a delivery Inventory. `applyPut` records straight onto `delivered[]` via `recordDelivery` (capped at the requirement; the surplus bounces back to the colonist's hands); `slotsForManifest`/`createForBuildSite` were deleted.
+**Superseded:** build sites no longer carry a delivery Inventory. `applyPut` records straight onto `delivered[]` via `recordDelivery` (capped at the requirement; the surplus stays in the colonist's hands); `slotsForManifest`/`createForBuildSite` were deleted.
 
 ### Ground-pile drop
 `GameScene` drop-resource callback splits a `> stackSize` quantity into multiple `ResourceStack` entities on nearby tiles.
@@ -169,7 +169,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Pile to colonist | same, loose pile branch | the id leaves the pile as its quantity reaches 0, before the pile is removed |
 | Placed world to colonist | same, pool and single-shot branches; `WorldSource.cpp` `takeWorldSource` | the item is made as it's picked up; a placed thing has no data before that |
 | Kill yield | `systems/action/HuntActions.cpp` `applyKill` | made there, then dropped |
-| Colonist to storage container, station, or site | `systems/action/HaulActions.cpp` `applyPut`, `giveBack` | moved; a site only takes counted materials |
+| Colonist to storage container, station, or site | `systems/action/HaulActions.cpp` `applyPut` | moved, and what the target has no room for stays where it is; a site only takes counted materials |
 | Hands cleared for a load, a crate, or sleep | same file, `stowHeldToolsForArmful`, `clearHandsForTwoHandedPickup`, `clearHandItem`, `setDownForSleep` | moved |
 | Craft | `systems/action/CraftActions.cpp` `applyCraft` | inputs spent, outputs made; furniture still comes out as a crate |
 | Eating and spawning into hands | `systems/action/NeedActions.cpp` `applyConsume`, `applySpawn` | spent, made |
@@ -186,7 +186,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Worn | `components/Worn.h`, `figure/WornRoll.h` | unchanged here: looks only until WOR-1599 |
 | Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | unchanged: counts |
 | Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | unchanged here; owners are added by WOR-1586 "Owners: a thing belongs to one colonist or is shared, and nobody else uses or moves it" |
-| Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held |
+| Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
 | Leaving the colony | `ColonyMembership.cpp` `leaveColony` | unchanged: they keep what they carry |
 | Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`; spawn is unchanged, since what it places becomes an item when picked up |
 | Lists on screen | `SelectionAdapter`, `CraftingAdapter`, `ResourcesAdapter`, `ColonistDetailsModel`, `StorageConfigDialogModel` under `apps/world-sim/scenes/game/ui` | totals stay; `getAllItems` gives each unique item its own row |
@@ -195,7 +195,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
+`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
 
 `material` is the definition name of the item it was cut from, such as Cotton Cloth, or empty for something like an axe that's made of several.
 
@@ -240,7 +240,7 @@ The existing inventory, haul, craft, and storage suites cover the counted paths 
 Each step leaves the game working.
 
 1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes, but two losses that nothing in the game was known to reach can no longer happen: a hand holding more than one of a one-hand item lost the rest when one was stowed in the pack, and what a withdraw couldn't carry was lost if its container had no room to take it back. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
-2. **Unique items** (built). Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer (`endItemsWithTheirHolder`), `uniqueItemFaults`, the validator rules, and the tests above. The functions that read or change an owner, end items, or look for faults are in `libs/sim/ecs/UniqueItems.h`. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
+2. **Unique items** (built). Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer (`followDestroyedHoldersAndOwners`), `uniqueItemFaults`, the validator rules, and the tests above. The functions that read or change an owner, end items, or look for faults are in `libs/sim/ecs/UniqueItems.h`. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
 3. **Seeing them** (built). Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, an `owner` verb, the `what=items` state view with each item's definition, material, owner, and place and the faults, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
 
 Open changes this meets: PR 824 (weigh a source by the whole trip), with PRs 826 (one row of the work table for every task) and 828 (refill storage to its minimum first) on top of it.

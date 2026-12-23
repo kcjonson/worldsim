@@ -1881,7 +1881,7 @@ namespace {
 				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 			});
-			ecs::endItemsWithTheirHolder(*ecsWorld);
+			ecs::followDestroyedHoldersAndOwners(*ecsWorld);
 			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
 
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action

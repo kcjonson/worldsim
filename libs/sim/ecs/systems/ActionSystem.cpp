@@ -228,7 +228,7 @@ namespace ecs {
 			} else if (std::holds_alternative<TakeRow>(row)) {
 				took = applyTake(action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
-				took = applyPut(action, actor.position, actor.inventory);
+				took = applyPut(action, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				took = completeWork(*work, action);
 			} else if (std::holds_alternative<CraftRow>(row)) {

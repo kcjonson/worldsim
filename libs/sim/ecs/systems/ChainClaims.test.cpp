@@ -1790,6 +1790,7 @@ namespace ecs::test {
 			std::string item;
 			uint32_t	quantity = 0;
 			glm::vec2	position{0.0F, 0.0F};
+			EntityID	uniqueItem = kInvalidEntity;
 		};
 
 		void SetUp() override {
@@ -1805,12 +1806,14 @@ namespace ecs::test {
 			axe.itemProperties->massKg = 1.5F;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
 			axeId = assets::AssetRegistry::Get().getDefNameId("Axe");
-			ai->setDropResourceCallback(countedDrops([this](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y;
-				drops.push_back({.item = item, .quantity = quantity, .position = {x, y}});
-			}));
+			ai->setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+				Drop drop{.item = goods.defName(), .position = world::offset(kLanding, at)};
+				if (!goods.uniqueItems().empty()) {
+					drop.uniqueItem = goods.uniqueItems().front();
+				}
+				drop.quantity = unitsOf(std::move(goods));
+				drops.push_back(std::move(drop));
+			});
 		}
 
 		/// A storage container at `kContainerPos` that asks for axes, and its umbrella.
@@ -1830,12 +1833,13 @@ namespace ecs::test {
 			axeGoal = GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 		}
 
-		/// `count` loose axes in a pile at `position`, which the colonist remembers.
-		void looseAxe(glm::vec2 position, uint32_t count = 1) {
+		/// A loose axe at `position`, which the colonist remembers: the axe.
+		EntityID looseAxe(glm::vec2 position) {
 			const EntityID pile = world->createEntity();
 			ecs::setPosition(*world, pile, kLanding + position);
-			makeLoosePile(*world, pile, axeId, kLanding + position, count);
+			makeLoosePile(*world, pile, axeId, kLanding + position, 1);
 			remember(colonist, position, "Axe", assets::CapabilityType::Carryable);
+			return world->getComponent<ResourceStack>(pile)->uniqueItem;
 		}
 
 		/// Another tool, `name`, that stacks to `stackSize` in a pack slot.
@@ -1867,12 +1871,12 @@ namespace ecs::test {
 		}
 
 		/// His haul on its way to lift one more loose axe for the storage container, handed one a gathering carried.
-		void startHaulHandedAnAxe() {
+		void startHaulHandedAnAxe(glm::vec2 pileAt = kPilePos) {
 			ASSERT_EQ(
 				startHandedLeg(
 					colonist,
 					{.work = "haul_pile",
-					 .source = pileSource(kPilePos, axeId, 1),
+					 .source = pileSource(pileAt, axeId, 1),
 					 .destination = container,
 					 .destinationAt = kContainerPos,
 					 .root = axeGoal,
@@ -1919,21 +1923,35 @@ namespace ecs::test {
 			}
 		}
 
-		/// The colonist, carrying his own axe at `where`, is sent for `count` loose axes the storage container asks for.
-		void sendForALooseAxe(OwnTool where, uint32_t count = 1) {
+		/// The colonist, carrying his own axe at `where`, is sent for a loose axe the storage container asks for: the axe.
+		void sendForALooseAxe(OwnTool where) {
 			makeAxeStorageContainer();
 			colonist = createColonist({0.0F, 0.0F});
 			giveOwnAxe(*world->getComponent<Inventory>(colonist), where);
-			looseAxe(kPilePos, count);
+			lifted = {looseAxe(kPilePos)};
 			decide(colonist);
 			ASSERT_TRUE(running(colonist, "haul_from_pile")) << "his own axe is not the storage container's";
-			ASSERT_EQ(getTask(colonist)->chain.goal.quantity, count);
+			ASSERT_EQ(getTask(colonist)->chain.goal.quantity, 1U);
 		}
 
-		/// He has picked the loose axes up and carries them toward the storage container.
-		void beginDelivery(OwnTool where, uint32_t count = 1) {
-			ASSERT_NO_FATAL_FAILURE(sendForALooseAxe(where, count));
-			act(colonist, kPilePos);
+		/// He has picked the loose axe up and carries it toward the storage container.
+		void beginDelivery(OwnTool where) {
+			ASSERT_NO_FATAL_FAILURE(sendForALooseAxe(where));
+			ASSERT_NO_FATAL_FAILURE(liftOnTheWay(kPilePos, 1));
+		}
+
+		/// beginDelivery with his own axe in a hand, and then a second pile on the way: he carries both axes.
+		void beginDeliveryOfTwo() {
+			ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
+			lifted.push_back(looseAxe(kSecondPilePos));
+			ASSERT_NO_FATAL_FAILURE(startHaulHandedAnAxe(kSecondPilePos));
+			carryAbandonedOn(*getTask(colonist));
+			ASSERT_NO_FATAL_FAILURE(liftOnTheWay(kSecondPilePos, 2));
+		}
+
+		/// The pickup at `pileAt` done, he carries `count` axes toward the storage container.
+		void liftOnTheWay(glm::vec2 pileAt, uint32_t count) {
+			act(colonist, pileAt);
 			const Task& task = *getTask(colonist);
 			ASSERT_TRUE(running(colonist, "haul_from_pile")) << "the pickup becomes the delivery";
 			ASSERT_TRUE(claimOf(task, ClaimKind::Inbound).has_value());
@@ -1964,8 +1982,20 @@ namespace ecs::test {
 
 		static constexpr glm::vec2 kContainerPos{0.0F, 10.0F};
 		static constexpr glm::vec2 kPilePos{5.0F, 0.0F};
+		static constexpr glm::vec2 kSecondPilePos{5.0F, 4.0F};
+
+		/// Of the axes he lifts for the storage container, the one stored is the last lifted and the one set down the first.
+		void theLastLiftedIsStoredAndTheFirstSetDown() {
+			ASSERT_EQ(lifted.size(), 2U);
+			const std::vector<ItemStack>& stored = world->getComponent<Inventory>(container)->items;
+			ASSERT_EQ(stored.size(), 1U);
+			EXPECT_EQ(stored[0].uniqueItem, lifted[1]);
+			ASSERT_EQ(drops.size(), 1U);
+			EXPECT_EQ(drops[0].uniqueItem, lifted[0]);
+		}
 
 		std::vector<Drop> drops;
+		std::vector<EntityID> lifted; ///< the axes he is sent for, in order
 		EntityID		  container = kInvalidEntity;
 		EntityID		  colonist = kInvalidEntity;
 		uint64_t		  axeGoal = 0;
@@ -2161,20 +2191,17 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Stick"), 0U);
 	}
 
-	// The storage container takes one of the two axes he brings: the other is set down beside it, and his own stays. The axes
-	// stack here, so one pile holds both.
+	// The storage container takes one of the two axes he brings: the other is set down beside it, and his own stays.
 	TEST_F(EquipmentTest, AToolTheContainerDoesNotTakeIsSetDown) {
-		registerTool("Axe", 10);
-		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand, 2));
+		ASSERT_NO_FATAL_FAILURE(beginDeliveryOfTwo());
 		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
 		act(colonist, kContainerPos);
 		EXPECT_EQ(axesStored(), 1U);
 		EXPECT_FALSE(getTask(colonist)->isActive());
 
 		decide(colonist);
-		EXPECT_EQ(dropped("Axe"), 1U);
 		EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
-		EXPECT_EQ(axesStored(), 1U);
+		theLastLiftedIsStoredAndTheFirstSetDown();
 	}
 
 	// Direct control ends the record of the axe a need kept and the task's own cargo of another tool in one update:
@@ -2238,11 +2265,9 @@ namespace ecs::test {
 	}
 
 	// By the time his need is over the storage container wants one of the two axes his record carries: the carry-in
-	// that takes the record on brings one in, and the other is set down, not left among his own. The axes stack here, so one
-	// pile holds both.
+	// that takes the record on brings one in, and the other is set down, not left among his own.
 	TEST_F(EquipmentTest, AResumedToolDeliveryTheContainerWantsLessOfSetsTheRestDown) {
-		registerTool("Axe", 10);
-		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand, 2));
+		ASSERT_NO_FATAL_FAILURE(beginDeliveryOfTwo());
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed(2));
 		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
 		Task& task = *getTask(colonist);
@@ -2255,8 +2280,8 @@ namespace ecs::test {
 		act(colonist, kContainerPos);
 		EXPECT_EQ(axesStored(), 1U);
 		decide(colonist);
-		EXPECT_EQ(dropped("Axe"), 1U) << "the axe the storage container no longer wants";
 		EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+		theLastLiftedIsStoredAndTheFirstSetDown();
 	}
 
 	// Hands, belt, and pack are all full when a meal needs his hands: the axe in his hand goes to the ground, as the
