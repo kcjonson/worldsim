@@ -362,23 +362,6 @@ namespace {
 		return names;
 	}
 
-	// The first loaded def that names a file std::filesystem can't take, empty when none does. On Windows a path in
-	// bytes that aren't UTF-8 throws, which stops the load it is met in.
-	std::string defWithUnusablePath() {
-		for (const std::string& name : sortedDefNames()) {
-			const AssetDefinition*	 def = AssetRegistry::Get().getDefinition(name);
-			std::vector<std::string> files = def->svgPaths;
-			files.push_back(def->scriptPath);
-			files.push_back(def->motionPath);
-			try {
-				const std::vector<std::filesystem::path> paths(files.begin(), files.end());
-			} catch (const std::exception&) {
-				return name;
-			}
-		}
-		return {};
-	}
-
 	// --- GL context for `render` (hidden window, no debug server) ---
 
 	GLFWwindow* g_window = nullptr;
@@ -771,15 +754,14 @@ namespace {
 					AssetRegistry::Get().checkDetailLevels(report);
 				}
 			} catch (const std::exception& error) {
-				// A load that stopped leaves what it had found in the registry.
+				// A file in the folder whose own name has no form in the system's encoding (on Windows, one with half a surrogate
+				// pair) throws as the walk reads it. A load that stopped leaves what it had found in the registry.
 				if (report.issues.empty()) {
 					report = AssetRegistry::Get().getValidationReport();
 				}
-				const std::string defName = defWithUnusablePath();
 				report.add(
-					Severity::Error, defName, "",
-					std::string(defName.empty() ? "" : "It names a file in text that isn't UTF-8. ") +
-						"The check of this folder stopped here, so the rest of it wasn't checked: " + error.what(),
+					Severity::Error, "", "",
+					std::string("The check of this folder stopped partway, so the rest of it wasn't checked: ") + error.what(),
 					folder.generic_string()
 				);
 			}
@@ -1105,8 +1087,8 @@ int main(int argc, char** argv) {
 		return all.empty() ? kUsage : kOk;
 	}
 
-	// A def naming a file in bytes that aren't UTF-8 throws from std::filesystem on Windows. validate reports it as an
-	// issue of its folder; any other command ends here.
+	// A file name in an asset folder with no form in the system's encoding throws from std::filesystem. validate reports
+	// it as an issue of its folder; any other command ends here.
 	try {
 		return runCommand(all[0], {all.begin() + 1, all.end()});
 	} catch (const std::exception& error) {
