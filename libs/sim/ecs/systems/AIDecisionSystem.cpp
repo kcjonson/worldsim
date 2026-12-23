@@ -648,6 +648,12 @@ namespace ecs {
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
 
+				// With his hands or pack freed of it he decides again, on what he holds now.
+				if (setDownUnwantedGoods(entity, task, inventory, location.point, *trace)) {
+					requestDecision(task);
+					continue;
+				}
+
 				// Get the best option's (tier, score) key
 				const EvaluatedOption* selected = trace->getSelected();
 				// Every option a decision may select is a chain's, filed with its offer.
@@ -1678,29 +1684,70 @@ namespace ecs {
 			return;
 		}
 		const world::WorldPoint position = standing->point;
-		// The list is taken off the task before it is walked: setting goods down calls out, and nothing it does may
-		// touch the list being walked.
-		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
-		for (const AbandonedCargo& cargo : abandoned) {
-			// Only a tool is set down. Food stays his, as provisions, and anything else stays carried: the carry-in
-			// offers it to whichever root wants it.
-			if (!setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
-				continue;
-			}
+		// The tools come off the list before any is set down: setting goods down calls out, and nothing it does may touch
+		// the list being walked.
+		std::vector<AbandonedCargo> tools;
+		std::erase_if(task.abandoned, [&](AbandonedCargo& cargo) {
+			const assets::AssetDefinition* definition = m_registry.getDefinitionById(cargo.itemDefNameId);
 			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
-			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
-			const uint32_t	   held = ecs::availableQuantity(inventory, item);
-			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
-			const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
-			if (setDown == 0) {
-				continue;
+			cargo.quantity = std::min(cargo.quantity, heldBeyondClaims(task, inventory, cargo.itemDefNameId));
+			if (setDownWhenAbandoned(definition)) {
+				tools.push_back(cargo);
 			}
-			ecs::storeOrDrop(*world, item, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
-			LOG_INFO(
-				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
-				item.c_str()
-			);
+			// Food stays his, as provisions; a material's note waits for his next decision (setDownUnwantedGoods).
+			return carriedAsOwn(definition) || cargo.quantity == 0;
+		});
+		for (const AbandonedCargo& cargo : tools) {
+			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended");
 		}
+	}
+
+	uint32_t AIDecisionSystem::heldBeyondClaims(const Task& task, const Inventory& inventory, uint32_t item) const {
+		const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
+		const uint32_t kept = cargoClaimed(task, item) + (chainTook ? task.chain.takenQuantity : 0U);
+		const uint32_t held = ecs::availableQuantity(inventory, m_registry.getDefName(item));
+		return held - std::min(held, kept);
+	}
+
+	bool AIDecisionSystem::putAway(
+		EntityID entity, Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
+	) {
+		const std::string& name = m_registry.getDefName(item);
+		const uint32_t	   setDown = ecs::removeAvailable(inventory, name, quantity);
+		if (setDown == 0) {
+			return false;
+		}
+		ecs::storeOrDrop(*world, name, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+		LOG_INFO(Engine, "[AI] Entity %llu: set down %u x %s %s", static_cast<unsigned long long>(entity), setDown, name.c_str(), why);
+		return true;
+	}
+
+	bool AIDecisionSystem::setDownUnwantedGoods(
+		EntityID entity, Task& task, Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace
+	) {
+		if (task.abandoned.empty() || !onDropResource) {
+			return false;
+		}
+		std::vector<uint32_t> unwanted;
+		std::erase_if(task.abandoned, [&](const AbandonedCargo& cargo) {
+			const bool wanted = isCarriedIn(trace, cargo.itemDefNameId);
+			if (!wanted) {
+				unwanted.push_back(cargo.itemDefNameId);
+			}
+			return !wanted;
+		});
+		bool any = false;
+		for (const uint32_t item : unwanted) {
+			// All he holds of it: one unit is as good as another, and none of a material is his own.
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "that nothing takes any more") || any;
+		}
+		return any;
+	}
+
+	bool AIDecisionSystem::isCarriedIn(const DecisionTrace& trace, uint32_t item) const {
+		return std::ranges::any_of(trace.options, [this, item](const EvaluatedOption& option) {
+			return carriesIn(option, item) && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
+		});
 	}
 
 	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, world::WorldPoint position, const EvaluatedOption& selected) {
@@ -1730,11 +1777,7 @@ namespace ecs {
 		// An armful fills the carry, so every haul and cut would read no room: one that no root he knows
 		// wants is put down where he stands, a pile any colonist can haul once a root wants it. A carry-in he
 		// believes he cannot reach is not offered, so it wants nothing of him.
-		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
-		const bool	   wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
-			return carriesIn(option, item) && option.status == OptionStatus::Available;
-		});
-		if (!wanted) {
+		if (!isCarriedIn(trace, m_registry.getDefNameId(inventory.leftHand->defName))) {
 			putDownArmful(inventory, position);
 		}
 	}
@@ -1793,17 +1836,7 @@ namespace ecs {
 		bool any = false;
 		for (const std::string& name : forbidden) {
 			const uint32_t item = m_registry.getDefNameId(name);
-			const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
-			const uint32_t kept = cargoClaimed(task, item) + (chainTook ? task.chain.takenQuantity : 0U);
-			const uint32_t held = ecs::availableQuantity(inventory, name);
-			const uint32_t setDown = ecs::removeAvailable(inventory, name, held - std::min(held, kept));
-			if (setDown > 0) {
-				any = true;
-				ecs::storeOrDrop(*world, name, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
-				LOG_INFO(
-					Engine, "[AI] Entity %llu: set down %u x %s he may not carry", static_cast<unsigned long long>(entity), setDown, name.c_str()
-				);
-			}
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "he may not carry") || any;
 		}
 		return any;
 	}

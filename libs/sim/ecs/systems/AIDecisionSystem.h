@@ -729,9 +729,28 @@ private:
 
 	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
 	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
-	/// never passes for his equipment; food stays his, as provisions, and anything else stays carried. Never
-	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
+	/// never passes for his equipment; food stays his, as provisions, and a material stays carried and noted until he
+	/// decides (setDownUnwantedGoods). Never more than was abandoned, and never what his claims still carry
+	/// (task-claims.md, Cargo whose delivery ends).
 	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
+
+	/// Of the materials noted on his task as abandoned, set down what no carry-in of `trace` has a taker for. True when
+	/// he set any down: they land at the end of the update, so this decision's options are of goods he no longer holds.
+	bool setDownUnwantedGoods(
+		EntityID entity, struct Task& task, struct Inventory& inventory, world::WorldPoint position, const struct DecisionTrace& trace
+	);
+
+	/// `trace` offers him carrying `item` in somewhere he can now.
+	[[nodiscard]] bool isCarriedIn(const struct DecisionTrace& trace, uint32_t item) const;
+
+	/// What he holds of `item` beyond what his claims carry, and beyond what a need's or an order's chain took.
+	[[nodiscard]] uint32_t heldBeyondClaims(const struct Task& task, const struct Inventory& inventory, uint32_t item) const;
+
+	/// Take `quantity` of `item` off him, into storage within reach or onto the ground where he stands (storeOrDrop), and
+	/// log it with `why`. True when he had any.
+	bool putAway(
+		EntityID entity, struct Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
+	);
 
 	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
 	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on

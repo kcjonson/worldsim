@@ -2246,9 +2246,9 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Nail"), 1U);
 	}
 
-	// A record of goods that are no tool ends the same way when its root wants no more of them, and the goods stay
-	// carried.
-	TEST_F(EquipmentTest, AnArmfulWhoseRecordEndsStaysCarried) {
+	// A record of goods that are no tool ends the same way when its root wants no more of them, and with no other taker
+	// the goods are set down.
+	TEST_F(EquipmentTest, AnArmfulWhoseRecordEndsIsSetDown) {
 		const Site site = constructionSite({0.0F, 6.0F}, "Wood", 10);
 		colonist = createColonist({0.0F, 0.0F});
 		Task&	   task = *getTask(colonist);
@@ -2267,8 +2267,10 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_FALSE(task.suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, woodId, {}), 0U);
-		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Wood"), 4U);
-		EXPECT_TRUE(drops.empty());
+		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Wood"), 0U);
+		EXPECT_EQ(dropped("Wood"), 4U);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "human/relieve_bladder")) << "and he goes on to what he was doing";
 	}
 
 	// By the time his need is over the storage container wants one of the two axes his record carries: the carry-in
@@ -2540,6 +2542,80 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stone"), 1U);
 		EXPECT_FALSE(inventory.isHolding("Stone"));
 		EXPECT_EQ(world->getComponent<Memory>(colonist)->lastPlaces.worked, world->getComponent<Location>(colonist)->point);
+	}
+
+	// The storage container he carries stone to is full when he gets there. The stone goes on to another that takes it, and
+	// what that one has no room for is set down beside it; the food and the knife that are his stay with him.
+	TEST_F(ChainClaimsTest, GoodsItsContainerNoLongerTakesGoToAnotherOrAreSetDown) {
+		uint32_t setDown = 0;
+		world::WorldPoint setDownAt = kLanding;
+		ai->setDropResourceCallback([&](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+			EXPECT_EQ(item, "Stone");
+			setDown += quantity;
+			setDownAt = at;
+		});
+		const auto takesUpTo = [&](EntityID container, uint32_t most) {
+			world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{
+				.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium, .maxAmount = most
+			});
+		};
+		const glm::vec2 nearPos{0.0F, 6.0F};
+		const glm::vec2 farPos{0.0F, -20.0F};
+		const EntityID	nearer = makeStorageContainer(nearPos, StoragePriority::Medium);
+		const EntityID	farther = makeStorageContainer(farPos, StoragePriority::Medium);
+		storageGoal(nearer, nearPos);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		registerItem("Knife", 1, 0.2F, 1, false, assets::ItemCategory::Tool);
+		ASSERT_EQ(inventory.addItem("Stone", 3), 3U);
+		ASSERT_EQ(inventory.addItem("Berry", 2), 2U);
+		ASSERT_EQ(inventory.addItem("Knife", 1), 1U);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+
+		world->getComponent<Inventory>(nearer)->addItem("Stone", 1);
+		takesUpTo(nearer, 1);
+		storageGoal(farther, farPos);
+		act(colonist, nearPos);
+		ASSERT_FALSE(getTask(colonist)->isActive());
+		decide(colonist);
+		EXPECT_EQ(setDown, 0U) << "another container takes it";
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), farther);
+
+		takesUpTo(farther, 1);
+		act(colonist, farPos);
+		EXPECT_EQ(world->getComponent<Inventory>(farther)->getQuantity("Stone"), 1U);
+		decide(colonist);
+		EXPECT_EQ(setDown, 2U);
+		EXPECT_LT(glm::length(world::offset(kLanding + farPos, setDownAt)), 0.1F);
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Stone"), 0U);
+		EXPECT_EQ(inventory.getQuantity("Berry"), 2U);
+		EXPECT_EQ(inventory.getQuantity("Knife"), 1U);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "human/stroll")) << "with nothing in hand he goes on";
+	}
+
+	// A bench wants one stick and he has three, as one cut gives: what the bench had no use for does not stay on him.
+	TEST_F(ChainClaimsTest, WhatABenchHasNoUseForIsSetDown) {
+		uint32_t setDown = 0;
+		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; });
+		const glm::vec2 benchPos{0.0F, 6.0F};
+		const EntityID	bench = world->createEntity();
+		ecs::setPosition(*world, bench, kLanding + benchPos);
+		const uint64_t root = craftRoot(bench, benchPos, "Stick", 1);
+		childGoal(GoalType::Haul, root, bench, benchPos, stickId);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(inventory.addItem("Stick", 3), 3U);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		act(colonist, benchPos);
+		ASSERT_EQ(world->getComponent<Inventory>(bench)->getQuantity("Stick"), 1U);
+
+		decide(colonist);
+		EXPECT_EQ(setDown, 2U);
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Stick"), 0U);
 	}
 
 	// A colonist holding a full armful of wood, standing at a ready tree, skilled at cutting, with a

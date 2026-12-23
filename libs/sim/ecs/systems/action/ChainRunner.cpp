@@ -980,6 +980,13 @@ namespace ecs {
 			const uint32_t heldAfterPut = ecs::availableQuantity(actor.inventory, *putting);
 			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
 			task.abandonCargo();
+			// The rest he holds of a material is noted with it: a cut gives by its yield, not by what was wanted.
+			const uint32_t item = assets::AssetRegistry::Get().getDefNameId(*putting);
+			if (!carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(item))) {
+				const auto	   noted = std::ranges::find(task.abandoned, item, &AbandonedCargo::itemDefNameId);
+				const uint32_t spokenFor = noted != task.abandoned.end() ? noted->quantity : 0U;
+				task.abandon(item, heldAfterPut - std::min(heldAfterPut, spokenFor));
+			}
 		}
 		// A tool may go on his belt, which counts toward nothing he carries.
 		const bool		   seatedTool = lifting != nullptr && action.takeSource().asEquipment && took;

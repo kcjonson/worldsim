@@ -354,8 +354,8 @@ struct Task {
 	/// The cargo whose claims ended with nothing delivering it, one entry an item: what clear() found on the
 	/// task's claims, abandonSuspended() on the record's, and the chain runner on an ended chain's. Survives
 	/// clear(). The AI settles it at the start of its next update: a tool is set down, so it never passes for
-	/// the colonist's equipment, and anything else stays carried, food as provisions and the rest as cargo for
-	/// any root (task-claims.md, Cargo whose delivery ends).
+	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
+	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
 
 	/// Check if a task is currently assigned: a chain runs
