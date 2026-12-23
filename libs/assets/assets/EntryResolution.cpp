@@ -869,7 +869,7 @@ namespace assets::entry_loading {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);
 		// `trip_seconds` reads the trip of work fetching goods for a goal, and 0 for any other asker, whose search it then
-		// does not end.
+		// does not end. Whether a work entry's chain fetches from its source is ecs::resolveChainEntries's to check.
 		std::vector<bool> askedForNoTrip(library.queries.size(), false);
 		const auto		  ranks = [&](const std::optional<EntryReference<QueryEntry>>& query, bool forATrip = false) {
 			 if (query && query->handle.valid()) {

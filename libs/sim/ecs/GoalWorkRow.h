@@ -35,7 +35,7 @@ namespace ecs {
 		assets::EntryHandle<assets::WorkEntry> work;
 		const GoalTask&						   goal;
 		const GoalTask&						   root;
-		/// The item it brings the goal; 0 for none.
+		/// The item it brings the goal; 0 for none. A placing's is the thing placed, read from its goal.
 		uint32_t item = 0;
 		/// The definition of what it takes; 0 while none is found, which leaves the kind of a cut unknown. A marked goal
 		/// names its own.

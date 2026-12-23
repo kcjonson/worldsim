@@ -4,7 +4,7 @@
 
 namespace assets::entry_loading {
 
-	std::optional<WrittenMatch> FileReader::workRowMatch(pugi::xml_node node, const std::string& label) {
+	WrittenMatch FileReader::workRowMatch(pugi::xml_node node, const std::string& label) {
 		const std::string where = label + " <match>";
 		attributesOnly(node, {"work", "recipe", "station", "item", "skill", "root", "itemCategory", "cut", "chain", "need"}, where);
 		childrenOnly(node, {}, where);
@@ -25,7 +25,16 @@ namespace assets::entry_loading {
 			}
 			return written;
 		}
-		written.work = splitNames(required(node, "work", where).c_str());
+		const std::string named = required(node, "work", where);
+		written.work = splitNames(named.c_str());
+		if (!named.empty() && written.work.empty()) {
+			refuse(where, node, "work", "a work entry's id, or several");
+		}
+		for (auto name = written.work.begin(); name != written.work.end(); ++name) {
+			if (std::find(written.work.begin(), name, *name) != name) {
+				fail(where, "work names " + inQuotes(*name) + " twice");
+			}
+		}
 		if (given("recipe")) {
 			written.match.recipe = required(node, "recipe", where);
 		}
@@ -58,6 +67,9 @@ namespace assets::entry_loading {
 		childrenOnly(node, {"row", "match"}, label);
 		reserveScript(node, label);
 		WrittenRow row{.id = shortId, .file = source, .label = required(node, "label", label), .parent = parent, .nested = nested};
+		if (!row.label.empty() && row.label.find_first_not_of(" \t\r\n") == std::string::npos) {
+			refuse(label, node, "label", "a label");
+		}
 		if (!node.attribute("parent").empty()) {
 			if (nested) {
 				refuse(label, node, "parent", "left out; the row is written inside the one it is under");
@@ -66,9 +78,7 @@ namespace assets::entry_loading {
 			}
 		}
 		for (const pugi::xml_node match : node.children("match")) {
-			if (std::optional<WrittenMatch> written = workRowMatch(match, label)) {
-				row.matches.push_back(std::move(*written));
-			}
+			row.matches.push_back(workRowMatch(match, label));
 		}
 		entries.rows.push_back(std::move(row));
 		for (const pugi::xml_node child : node.children("row")) {

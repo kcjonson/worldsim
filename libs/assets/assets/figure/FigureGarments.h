@@ -5,7 +5,7 @@
 // and the marks drawn on any of them. Each is sized from the body and from what is worn under it, so it fits any
 // body in any order of the outfit.
 
-#include "assets/ViewConfig.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigureHead.h"
@@ -74,6 +74,7 @@ namespace assets {
 		float						 pixelsPerMeter = 0.0F;
 		bool						 resting = false; ///< lying or seated
 		bool						 seated = false; ///< a hang past the knees lies over the lap and falls from them
+		float						 steepCheats = 1.0F; ///< ViewProjection's
 	};
 
 	/// The hangs, caps, and packs of an outfit on a posed figure, with those a level of `pixelsPerMeter` draws. A
@@ -102,7 +103,7 @@ namespace assets {
 		float							   from = 0.0F; ///< the stretch of the bone they may show on
 		float							   to = 1.0F;
 		float							   pixelsPerMeter = 0.0F;
-		const ViewConfig&				   view;
+		const ViewProjection&			   view;
 	};
 
 	/// The marks of a layer as the viewer sees them: a line and a ring cut into the runs on the side of the part that

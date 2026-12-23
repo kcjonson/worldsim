@@ -135,7 +135,7 @@ Chain steps are kept together by tier classification, not score inflation. Any w
 
 ### Work priority
 
-A shown step is worth 60 points, which is 12 m of the distance factor, so Crafting at 1 takes a colonist past a haul at 5 up to 48 m nearer. It says the same thing wherever two kinds of work are compared: a cut, a loose pile, and stored goods for one goal are weighed by what each trip costs, and there a step takes off what walking 12 m takes ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)).
+A shown step is worth 60 points, which is 12 m of the distance factor, so Crafting at 1 takes a colonist past a haul at 5 up to 48 m nearer. It says the same thing wherever two kinds of work are compared: a cut, a loose pile, and stored goods for one goal are weighed by what each trip costs a unit, and there a step takes off what walking 12 m takes, over as many units as the largest of those trips is for. So two kinds of work on the same number are weighed as if neither had one. A better number never turns him from a source he is already walking to to another of the same goods; it counts when he next picks ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)).
 
 A storage container's priority is worth 300 a level, so between two stocking jobs the containers decide before the colonist's own numbers do.
 

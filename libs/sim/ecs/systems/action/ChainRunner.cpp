@@ -1499,13 +1499,16 @@ namespace ecs {
 			return false;
 		}
 		static const ClaimIndex kNoClaims;
-		const uint32_t			need = rootAvailable(
-			 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, harvestBasis(*root)),
-			 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
-			 goal.rootGoalId,
-			 lifted.item,
-			 ClaimExclusion::of(task)
-		 );
+		const auto				wants = [&](NeedBasis basis) {
+			 return rootAvailable(
+				 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, basis),
+				 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
+				 goal.rootGoalId,
+				 lifted.item,
+				 ClaimExclusion::of(task)
+			 );
+		};
+		const uint32_t	   need = wants(harvestBasis(*root));
 		const bool		   gathering = goods && gathers(task);
 		const ChainTarget& source = doTarget(task, step);
 		const bool		   cut = gathering && assets::AssetRegistry::Get().hasCapability(source.defNameId, assets::CapabilityType::Harvestable);
@@ -1567,10 +1570,14 @@ namespace ecs {
 		}
 		task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 		fileClaims(actor);
-		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup that adds to cargo already carried.
-		// He decides again at once, so a further leg may come before the walk in, and the decision that keeps the walk
-		// chooses the delivery.
-		if (gathering && (cut || cargo > 0)) {
+		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup. He decides again at once, so a
+		// further leg may come before the walk in, and the decision that keeps the walk chooses the delivery. A first pickup
+		// that fills his hands or covers the need leaves nothing to decide.
+		const auto roomForMore = [&] {
+			const auto& registry = assets::AssetRegistry::Get();
+			return pickupUnitsThatFit(actor.inventory, registry, lifted.item, carriedCargoMassKg(actor.inventory, registry)) > 0;
+		};
+		if (gathering && (cut || cargo > 0 || (wants(NeedBasis::Stock) > carried && roomForMore()))) {
 			requestDecision(task);
 		}
 		return true;

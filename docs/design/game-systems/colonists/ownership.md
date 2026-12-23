@@ -1,0 +1,112 @@
+# Ownership
+
+**Status:** Design
+**Created:** 2026-12-22
+
+---
+
+## What it is
+
+Some things belong to somebody. Ana's coat is Ana's: nobody else wears it, nobody hauls it off to the storeroom, and when she takes it off it goes in her own box. Ownership covers clothes, tools, beds, and the containers people keep their things in.
+
+A thing has one owner or none. A thing with no owner is **shared**, and any colonist can use it. Everything starts shared unless a rule below says otherwise.
+
+## How a thing gets an owner
+
+| Thing | Becomes owned |
+|---|---|
+| Clothes | when a colonist puts them on; starting clothes are owned from landing |
+| Tools | only when the player gives one to someone |
+| Beds | when the player gives one to someone, or when a colonist with no bed sleeps in a shared one that isn't set communal |
+| Storage containers | only when the player gives one to someone |
+
+The player can set a bed **communal**. Anyone can sleep in it and it never gets an owner, however often the same person uses it: good for a bunkhouse, or for guests after a party. Setting it on an owned bed takes the bed from its owner.
+
+Owning a bed doesn't make the [bedroom](../world/rooms.md#bedroom) theirs.
+
+Tools stay shared because a new colony may have one axe. If picking it up made it yours, nobody else could fell a tree.
+
+The player can give anything ownable to any colonist, and take it back, at any time.
+
+## What it changes
+
+- **Nobody else uses it.** Other colonists don't wear it, pick it up to work with, or sleep in it.
+- **Nobody else moves it.** It isn't hauled to shared storage, and storage never pulls it. If it's lying where something is being built, it's set aside and is still owned.
+- **Its owner reaches for it first.** Owning a thing is a strong pull when choosing between things that would do.
+
+This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-forbidden-state) rules out. The player never has to mark or unmark anything to keep hauling going, and an owned thing is still in use by its owner.
+
+## A shared tool somebody is carrying
+
+Carrying a shared tool doesn't make it yours. A colonist whose work needs an axe can fetch one that's lying about or in storage, and keeps it on the belt afterwards, still shared. Another colonist who needs it can get it from them while they're awake and not using it. Nobody takes a tool from someone asleep.
+
+When a shared tool goes back to storage from a belt isn't decided.
+
+## Owned storage
+
+Any storage container can have an owner. A Storage Box given to Bo is Bo's personal storage box: only Bo's things go in, and only Bo puts them in and takes them out. No special container is needed. A wardrobe is a piece of furniture that suits clothes, and follows the same rule.
+
+What the container can hold is unchanged. The [storage rules](../../features/storage-system.md#container-configuration) set on it still apply, to Bo's things only.
+
+When a container is given to someone, the shared things in it are hauled to shared storage, and anything belonging to somebody else is fetched by its owner.
+
+## Where a thing goes when it's put away
+
+When an owner takes something off or puts it down, it goes to the first of these that's close by and has room:
+
+1. a container they own that accepts it
+2. their pack
+3. the floor beside their bed
+4. the floor where they are
+
+It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, and to beside their bed if they have none. Nobody else does it for them.
+
+## Letting go
+
+A thing becomes shared again when:
+
+- the player takes it back, or sets the bed communal
+- its owner dies, or leaves the colony without it
+- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name
+
+A garment that's being worn is never let go, nor is one that's only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
+
+Letting go of what's been replaced matters. In Dwarf Fortress people never do, and the rags pile up in every bedroom.
+
+A garment that becomes shared is hauled to shared storage like anything else.
+
+## What the player sees
+
+- Selecting an owned thing shows its owner, and the owner can be changed there. A bed can be set communal in the same place.
+- A colonist's Gear tab shows what they own as well as what they're wearing.
+- A container's storage dialog names its owner.
+- When someone can't do a job because the only tool is owned by someone else, the reason says so: "the only Axe is Ana's".
+
+## Effects on mood
+
+[Mood](./mood.md) already has behaviors that wait on this: hiding someone's tool, and soiling someone's bed. Its conditions read the owner through `owner(target)` and `owner_present(target)`.
+
+## Out of scope
+
+Rooms, land, money, trade, lending, theft, and inheritance.
+
+## Related documents
+
+- [Clothing](./clothing.md): choosing and changing clothes
+- [Storage System](../../features/storage-system.md): containers and their rules
+- [Equipment](./equipment.md): hands, belt, and pack
+- [Mood](./mood.md): behaviors that read ownership
+
+## Addendum: decisions
+
+Kevin, 2026-12-11: "sleeping spots need owners (we need to design a system of item ownership)".
+
+Kevin, 2026-12-22: "I want clothes (and other tools) to have a concept of an owner. so when things are automatically unequipped, they're not moved to public storage or equipped by other colonists".
+
+Kevin, 2026-12-22: "we'll need the concept of owned storage. for instance a personal storage box."
+
+Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if bob falls asleep with the axe, you can't take it. later we should have a system for unequipping things."
+
+Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
+
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".

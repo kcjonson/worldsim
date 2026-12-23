@@ -338,14 +338,15 @@ preempting `committed_work`.
 
 ### [Work Priorities](../design/game-systems/colonists/work-priorities.md)
 
-Records per-colonist 1-9 work-type preference and the 7 fixed work categories
-(Emergency > Medical > Farming > Crafting > Construction > Hauling > Cleaning).
+Records the work table: a tree of work rows as data, with Recreation among them, and a setting per
+colonist per row, forbid or a priority of 1 to 9 (on or off in simple mode).
 
-**Honor:** the 1-9 UI preference becomes a within-tier score factor on `committed_work` and
-`opportunistic_work` (a colonist set to prefer Crafting ranks crafting higher within the rung it is on).
-The simple-mode category order (Emergency > Medical > ...) becomes the default within-tier
-ordering for `opportunistic_work`. Emergency and Medical as *categories* may deserve higher rungs when their
-tasks land — that mapping is deferred (see open questions).
+**Honor:** forbid removes the row's options at every work rung. A priority is a score term inside the
+rung an option is already on and never moves it to another; with nothing set every row is on at the
+middle value, so no order of categories ranks work. Each work option carries its row
+([Queries and chains](./queries-and-chains.md#the-work-tables-rows)), and [Within-tier score](#4-within-tier-score) says
+where each acts. Emergency and Medical rows may deserve higher rungs when their tasks land; that mapping is
+deferred (see open questions).
 
 ### [Task Registry System](../design/game-systems/colonists/task-registry.md)
 
@@ -559,7 +560,7 @@ is visible.
   `opportunistic_work` otherwise. The "already carrying" in-transit case may warrant explicit classification to
   prevent a carrying colonist from being rerouted mid-carry.
 - **Emergency / Medical category tier mapping.** [Work Priorities](../design/game-systems/colonists/work-priorities.md)
-  lists Emergency and Medical as the top work categories. When these land as concrete task
+  lists Emergency and Medical as the first rows of its table. When these land as concrete task
   types they likely deserve a rung above `opportunistic_work`; mapping is deferred until those task types
   are implemented.
 - **Inspector layout.** How much horizontal space does tier + score + breakdown need? Does

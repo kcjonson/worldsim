@@ -15,17 +15,14 @@
 // drawing outlines (geometry::wallPiecesAndOutline over each connected graph of
 // built walls): both faces, end caps, mitred and trimmed junctions, and the jambs
 // of every gap. Sight stops at a wall's near face, so the band itself is never in
-// sight. A graph the band offsetter rejects (by nav's test) occludes as each wall's
-// untrimmed band outlined on its own, cut at its transparent openings; its body is still the whole
-// graph, its outline the set of those band outlines and its diameter taken over all their vertices.
+// sight.
 //
 // Every occluder lies on a closed loop with the solid on its left, so an eye
 // outside the solid strictly on an edge's left is behind that edge's own solid,
 // and the edge (a back face) can never bound what the eye sees. Where occluders
-// cross or touch other than end to end (a rejected graph's bands at its joints, two
-// graphs' walls that meet, two walls of one graph overlapping away from a joint)
-// the back faces' ends are what turn the crossing into a polygon vertex, so the
-// facing query keeps them near such an occluder.
+// cross or touch other than end to end (two graphs' walls that meet, two walls
+// of one graph overlapping away from a joint) the back faces' ends are what turn the
+// crossing into a polygon vertex, so the facing query keeps them near such an occluder.
 //
 // Doors AND windows pass sight. This is the difference from navigation: nav treats
 // a door as a movement gap but a window as a movement-solid band, whereas for sight
@@ -67,8 +64,7 @@ namespace ecs {
 			geometry::OccluderSegment		seg;
 			// Its body's index in bodies().
 			std::size_t body = 0;
-			// It touches, crosses or runs along another occluder: another graph's; in a rejected graph
-			// another wall's band, which overlap at every joint; or in its own graph one it does not
+			// It touches, crosses or runs along another occluder: another graph's, or in its own graph one it does not
 			// meet end to end, where two walls' bands overlap without a shared vertex.
 			bool crossesAnotherOccluder = false;
 			// Its bounding box.

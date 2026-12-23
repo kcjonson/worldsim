@@ -65,6 +65,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-22 - Cutting without hauling](./entries/2026-12-22-cut-and-leave.md)
+- [2026-12-22 - Skeleton colonists seen from the front](./entries/2026-12-22-figure-front-view.md)
 - [2026-12-22 - Finish buildings: turned shapes, clean joins, and rooms that read as indoors](./entries/2026-12-22-finish-buildings.md)
 - [2026-12-22 - Skeleton colonists, stage 8: the figure preview, and the colonist in his Gear tab](./entries/2026-12-22-figure-preview.md)
 - [2026-12-22 - Skeleton colonists, stage 7: carrying, and a crate that shows its item](./entries/2026-12-22-colonist-carrying.md)

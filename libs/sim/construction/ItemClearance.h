@@ -66,10 +66,10 @@ namespace construction {
 	/// Which walls an outline takes: every wall, blueprint and built, or the built ones only.
 	enum class WallsOf : std::uint8_t { Every, Built };
 
-	/// The walls of `world` that `which` takes, as the offsetter outlines them (geometry::resolveWallBands over each
+	/// The walls of `world` that `which` takes, as the offsetter outlines them (wallBandsClearOfOpenings over each
 	/// connected wall graph: trimmed bands and the junctions that fill their corners, so an L joint's outer corner is
 	/// wall), in `frame`'s metres, and the fills of the seam closures between them (SeamClosure.h). A band runs whole
-	/// across its openings. A graph the offsetter rejects is its raw bands. A structure the frame does not reach is left out.
+	/// across its openings. A structure the frame does not reach is left out.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>>
 	wallOutlines(const ConstructionWorld& world, const world::Frame& frame, WallsOf which = WallsOf::Every);
 	/// wallOutlines' outlines of one structure in `frame`'s metres, appended to `outlines`.
@@ -81,8 +81,7 @@ namespace construction {
 	/// The outline the last segment of `chain` (`frame`'s millimetres, its walls `halfThicknessMm` each side) would have
 	/// among the walls of `world` and the chain's earlier segments: the offsetter resolves the graph with the chain
 	/// added, and this is the segment's trimmed band and the junctions at its ends, the same outline wallOutlines gives
-	/// it once it is built, at any joint angle, in `frame`'s metres. A graph the offsetter rejects gives the
-	/// segment's raw band. Empty for a chain of under two distinct points.
+	/// it once it is built, at any joint angle, in `frame`'s metres. Empty for a chain of under two distinct points.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> drawnWallOutline(
 		const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& chain, std::int64_t halfThicknessMm
 	);

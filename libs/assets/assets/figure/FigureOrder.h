@@ -4,7 +4,7 @@
 // 5.8): each part stands for itself as a few spheres, pairs of parts are judged by the spheres that come closest on
 // the screen, and the answers are sorted.
 
-#include "assets/ViewConfig.h"
+#include "assets/ViewProjection.h"
 
 #include <glm/vec3.hpp>
 
@@ -25,7 +25,10 @@ namespace assets {
 		int group = -1;
 		/// The trunk part every whole arm is judged against.
 		bool torso = false;
-		/// A part of the trunk: an arm takes one side of all of them together.
+		/// The torso or the neck. Of two parts it or a part of the trunk lies between, the one over it is over the
+		/// other, whatever their own spheres say.
+		bool spine = false;
+		/// A part of the trunk, a thigh too: an arm takes one side of all of them together.
 		bool trunk = false;
 		/// A part of an arm: its group goes in front of the trunk or behind it as one.
 		bool arm = false;
@@ -38,7 +41,7 @@ namespace assets {
 		int					loops = 0; ///< parts drawn while something they must follow was still to come
 	};
 
-	[[nodiscard]] PartOrder orderParts(std::span<const OrderPart> parts, const ViewConfig& view);
+	[[nodiscard]] PartOrder orderParts(std::span<const OrderPart> parts, const ViewProjection& view);
 
 	/// The rule for hair that falls down the back (section 5.8), written into the parts' `after`: with the figure's
 	/// back toward the viewer the fall is after the torso, the neck, and any hang, and a pack is after the fall;
@@ -70,6 +73,6 @@ namespace assets {
 
 	/// 1 when the part `first` stands for is nearer the viewer than `second`'s, -1 when further, 0 when the pair is
 	/// not ordered: they are apart on the screen, or too near in depth to tell.
-	[[nodiscard]] int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewConfig& view);
+	[[nodiscard]] int nearerPart(std::span<const OrderProxy> first, std::span<const OrderProxy> second, const ViewProjection& view);
 
 } // namespace assets

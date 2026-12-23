@@ -5,14 +5,13 @@ Status: Design
 
 ## Overview
 
-How a colonist wears and carries things. There are three distinct mechanisms,
-and the key design decision is that they are *not* the same: worn apparel sits in
-fixed body slots, the belt holds a fixed number of quick-draw tool slots, and the
-pack is weight-based bulk storage. An item's **hand class** (size) decides where
+How a colonist carries things. What they wear is [Clothing](./clothing.md). Carrying has
+two mechanisms besides the hands, and the key design decision is that they are *not* the
+same: the belt holds a fixed number of quick-draw tool slots, and the pack is weight-based
+bulk storage. An item's **hand class** (size) decides where
 it is allowed to go.
 
-This supersedes the hands-only model in the current engine (`Inventory` has just
-left hand, right hand, and a backpack map). See [Relationship to current code](#relationship-to-current-code).
+What the engine has of this today is under [Relationship to current code](#relationship-to-current-code).
 
 ## Hand class (item size)
 
@@ -29,23 +28,18 @@ both hands, can't be stowed). The only thing beyond two-hand is *not carryable o
 a person at all* — furniture, a boulder you can only drag/haul — which is a yes/no
 property (the Carryable capability), not another size step.
 
-## Worn equipment slots
+## Worn clothing and gear
 
-One item per slot.
+Clothing is [Clothing](./clothing.md): the places a garment covers, its layer, and how colonists dress. Two of those
+places hold gear that this doc owns, one thing in each:
 
-| Slot | Holds |
+| Place | Holds |
 |------|-------|
-| Head | Helmets, hats |
-| Face | Masks, goggles, respirators |
-| Body — Under | Base layer (shirt, thermal weave) |
-| Body — Over | Outer layer (jacket, armor, duster) |
-| Legs | Trousers, leg armor |
-| Feet | Boots, shoes |
 | Back | A **container** (backpack) — grants pack capacity |
 | Belt | A **container** (tool belt) — grants belt slots |
-| Hands ×2 | Held items (see below) |
 
-Body is two layers (under + over) so light clothing and outer armor coexist.
+The two hands hold items (see below). Whose a tool or a pack is, and where it goes when it's put away, is
+[Ownership](./ownership.md).
 
 ## Carry locations and their rules
 
@@ -127,19 +121,37 @@ Designed in the React prototype (`docs/ui-prototype`), in-game HUD:
 Implemented today (`libs/sim`, `libs/assets`):
 - `handsRequired` on item assets (1 or 2; the pocket = 0 tier is documented in
   [Entity Capabilities](../world/entity-capabilities.md) but not yet used).
-- `Inventory` with left hand, right hand, and a backpack map; two-hand items can't
-  be stowed.
+- `Inventory` with left hand, right hand, a belt of two slots, and a backpack of ten slots; two-hand items can't
+  be stowed. Every colonist has the same pack room, whether a Backpack is worn or not.
 - Storage acceptance by `ItemCategory`, see [Storage System](../../features/storage-system.md).
 
 New systems this spec introduces (not yet built):
-- Worn equipment slots (head/face/body-under/over/legs/feet) and apparel.
-- The belt as a fixed set of one-hand quick-draw slots.
-- Weight-based pack capacity and total carry/encumbrance.
+- Belt slots granted by the tool belt worn, and pack capacity by the pack worn.
+- Slowing down when over-loaded, and the worn pack's own kilogram cap. (The cargo a colonist can carry is already
+  capped in kilograms; tools don't count toward it.)
 - The pocket (0) hand class actually gating placement.
 - Hand-freeing swap logic when picking up two-hand items.
 
 ## Related Documentation
 
+- [Clothing](./clothing.md) — what colonists wear
+- [Ownership](./ownership.md) — whose gear it is
 - [Entity Capabilities](../world/entity-capabilities.md) — `handsRequired` / carryable
 - [Storage System](../../features/storage-system.md) — container storage, hauling
 - [Crafting](../world/crafting.md) — where gear comes from
+
+## Historical Addendum
+
+The worn slots as first designed (2026-06), one item per slot, replaced by [Clothing](./clothing.md) on 2026-12-22:
+
+| Slot | Holds |
+|------|-------|
+| Head | Helmets, hats |
+| Face | Masks, goggles, respirators |
+| Body — Under | Base layer (shirt, thermal weave) |
+| Body — Over | Outer layer (jacket, armor, duster) |
+| Legs | Trousers, leg armor |
+| Feet | Boots, shoes |
+| Back | A **container** (backpack) — grants pack capacity |
+| Belt | A **container** (tool belt) — grants belt slots |
+| Hands ×2 | Held items (see below) |

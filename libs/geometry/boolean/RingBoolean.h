@@ -77,6 +77,13 @@ namespace geometry {
 	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups,
 											OutlineDetail detail = OutlineDetail::Simplified);
 
+	// The same groups with every edge run through the whole-millimetre cells its crossings with the others round to,
+	// and through any other corner's cell it passes (snap rounding), so that the edges meet at vertices alone. The
+	// arrangement rounds a crossing and then looks for the crossings that made, and edges a millimetre apart over
+	// metres can keep it at that for thousands of passes; from these it has none to round. No edge moves farther than
+	// a cell. For the few rings of one join, since it tries every pair of edges.
+	std::vector<std::vector<Ring>> snapRounded(std::vector<std::vector<Ring>> groups);
+
 	// How a group of rings fills: where they wind round a point a nonzero number of times, or a positive one (so a
 	// part of a ring turned inside out, wound clockwise, is left out).
 	enum class FillRule : std::uint8_t { NonZero, Positive };

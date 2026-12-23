@@ -657,6 +657,31 @@ namespace ecs::test {
 		EXPECT_EQ(ecs::testing::shippedEntries().workRows[cutRow.index].id, "fell_trees") << "by what he cuts, whatever it is for";
 	}
 
+	// A goal for a mark brings no item, so what its cut yields is read for the row.
+	TEST_F(FootprintClearingTest, AMarkedBushThatYieldsFoodIsForaging) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berry = *registry.getDefinition("Berry");
+		berry.category = assets::ItemCategory::Food;
+		registry.registerTestDefinition(std::move(berry));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const glm::vec2				bush{12.0F, 12.0F};
+		plantTrees({{14.0F, 12.0F}}, {bush});
+		const EntityID colonist = createColonist({11.0F, 11.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), bush, kBush);
+		marks->registry().mark(entries.findMark("harvest"), registry.getDefNameId(kBush), kLanding + bush, 0.0);
+
+		std::string row;
+		ASSERT_TRUE(runUntil([&] {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.chainGoalId != 0 && option.row.valid()) {
+					row = entries.workRows[option.row.index].id;
+				}
+			}
+			return !row.empty();
+		}));
+		EXPECT_EQ(row, "foraging");
+	}
+
 	// Two colonists clear different things in one footprint. The tree falls while the other
 	// colonist is still on his way to the bush; that must not end his clear (same task, same goal).
 	// Reaching the bush only after the tree fell, the harvest he starts on that clear removes the bush
