@@ -13,13 +13,13 @@ How to read it: **Kevin** marks a ruling. **Prototype** marks something shown to
 ## 1. Rules
 
 1. **Walking distances are true at every latitude.** (Kevin) A lap round the planet near a pole is a short walk. A lap at the equator is a very long one.
-2. **North is always up.** (Kevin) The player never turns the view and never sees it turned.
+2. **North is always up.** (Kevin) Section 7.1 says what that does to the ground as you pan.
 3. **The ground has no grid, no joins, and no special latitudes.** (Kevin) It is one mesh over the whole planet. A player finds no line where the ground changes.
 4. **Chunks are only a way to group memory.** (Kevin) Nothing in play can tell where one ends.
 5. **Things have fixed real sizes.** (Kevin) A door, a wall, a tree, and a colonist are the same size at the equator and beside the pole.
 6. **A colonist who walks off one side of the screen does not come back on the other.** (Kevin) The screen shows the real ground round the camera, once.
 7. **Nothing can be built within 50 km of either pole.** (Kevin) The tools say "the ground is unbuildable". Colonists can walk there.
-8. **A Polar Rock stands at each exact pole.** (Kevin) It is an ordinary grey rock about 2 m across, and its name is the joke. Colonists walk round it. The camera stops short of it.
+8. **A Polar Rock, slightly funny, stands at each exact pole.** (Kevin) Colonists walk round it, and the camera stops short of it. Proposed: about 2 m across, plain grey so that its name is the joke, and there for good.
 9. **What the planet has at a pole is what is there.** (Kevin) It may be ice, tundra, a lake, or open sea.
 10. **There is one time for the whole planet.** (Kevin) Walking east never changes the clock.
 11. **The planet decides the ground.** A valley is the same valley whichever landing reaches it. (Kevin)
@@ -33,7 +33,7 @@ The ground is triangles between points about a metre apart.
 
 - Points lie in rows. Row `k` is `k` metres from the equator, measured along the ground.
 - A row has as many points as its circle is metres round, to the nearest whole number. Rows get shorter toward the poles, as the planet's do.
-- Triangles join each row to the next. Which points they join comes from whole-number sums, so every machine gets the same triangles.
+- Triangles join each row to the next with no gaps, even though one row has a few points more than the other. Whole-number sums pick which points join, so every machine gets the same triangles.
 - The last row before a pole has at least 3 points. It closes on one point at the pole, under the rock.
 
 The rows only say where the ground is sampled. No edge, texture, wall, or path follows them.
@@ -50,11 +50,11 @@ A chunk is a band of rows and a share of the way round.
 - A chunk can have more than one neighbour along an edge. Three chunks can meet at a corner, and several meet at a pole.
 - A chunk's name is its band and its number in that band. The numbering starts at longitude 0, which nothing in play can see.
 
-Today a chunk is a square of 512 by 512 tiles, held in a fixed-size array (`libs/world/world/chunk/Chunk.h`), and always has eight neighbours. Both assumptions go.
+Today a chunk is a square of 512 by 512 tiles, held in a fixed-size array (`libs/world/world/chunk/Chunk.h`), and has eight neighbours except in the world's last rows. Both assumptions go.
 
 ### 2.3 Smooth amounts, not tiles
 
-An edge can only cross a mesh cleanly if the thing it bounds is a smooth amount.
+A shore should curve like a shore, with no stair steps and no sign of the rows underneath. That works when the ground knows how much water is at each point, because the edge can then run anywhere between two points.
 
 - Each mesh point holds how much water, mud, sand, grass, and so on there is. Never yes or no.
 - An edge is traced where an amount passes its threshold.
@@ -69,7 +69,7 @@ Today the game goes the other way. Tiles say water or not, and the shore is rebu
 
 A traced line is smoothed, thinned, and cut at kept points. Both chunks must keep the same points.
 
-- A kept point is picked by a hash of its own position, compared with its neighbours along the line. Today they are where the line crosses a 16 m lattice (`TerrainPolygonBuilder::kPinLatticeMm`).
+- The line must meet itself exactly at a border, so both chunks have to pick the same points to keep. Each point gets a number worked out from where it is, and a point is kept when its number beats those of the points near it on the line. Both chunks work out the same numbers. Today the kept points are where the line crosses a 16 m lattice (`TerrainPolygonBuilder::kPinLatticeMm`).
 - Each chunk reads about 22 m past its edge, so it sees all of the line that matters. Today it reads 20 m (`kApronTiles` in `ChunkCoordinate.h`).
 - Shorelines are thinned to 10 cm in the game today (`kRingSimplifyEpsMm`). Short straight pieces show when the view is under 10 m wide. The prototype thinned land edges to 1 cm, which didn't show.
 
@@ -85,22 +85,31 @@ A traced line is smoothed, thinned, and cut at kept points. Both chunks must kee
 
 ## 3. Places
 
-A place is three whole numbers: millimetres from the planet's centre along three fixed axes.
+A place is three whole numbers: how far it is from the planet's centre along three fixed axes. There are two forms.
+
+| Form | Unit | Who uses it |
+|---|---|---|
+| **Fine place** | Nanometres | Anything with a position of its own: colonists, animals, items, furniture, move targets, and the camera |
+| **Millimetre place** | Millimetres | Corners that exact questions are asked about: buildings, shores, the nav mesh, and the seen area |
+
+A fine place becomes a millimetre place by rounding to the nearest, with one rule for ties. It happens only when a mover meets built things: finding a route, or asking which side of a wall he is on. The rounded copy is used and thrown away, and never written back to the mover.
+
+The finer unit is there because a slow mover covers less than a millimetre in a frame. Both forms fit in 64 bits on the largest planet allowed. Today has the same pair, as two numbers on a flat map (`WorldPoint.h`, `onMillimeterLattice`).
+
+**Open:** the pair is proposed. Millimetres alone would need something to carry a slow mover's leftover distance.
 
 - The pole is an ordinary place. So is longitude 0. Nothing wraps, and there is no map scale to divide by.
 - Equal places have equal numbers. One function makes every place, because a spot of ground can round to more than one set of three numbers.
-- A place is within a millimetre of the spot it stands for, at every latitude and planet size tried. (Prototype)
+- A millimetre place is within a millimetre of the spot it stands for, at every latitude and planet size tried. (Prototype)
 - Height is not part of a place. The game is flat.
 
 **What the player notices:** nothing, which is the point. A wall on the far side of the planet goes up like one at the landing.
 
-Today a place is two whole numbers of nanometres on a flat map (`WorldPoint.h`). Movers use that finer unit: a slow mover covers less than a millimetre in a frame. Three nanometre numbers also fit in 64 bits on the largest planet allowed. This document assumes movers keep nanometres and built things use whole millimetres. A mover is rounded to millimetres before an exact question is asked of it, as it is today.
-
 ### 3.1 Straight, left, and right
 
 - **Straight** means straight on the ground: the shortest line on the globe. Walls, sight lines, and walks all use it.
-- **Which side of a line is a place on?** The sign of one exact whole-number sum of the three places. It has no rounding, so every reader gets the same answer. It fits the 128-bit numbers the game has (`libs/geometry/core/Int128.h`) on every allowed planet size.
-- **Is a place inside the circle through three others?** The triangulator asks this. Rounded places sit a hair off the true sphere, and using them raw broke the prototype's mesh. Scaling each by its own exact length fixed it. That needed up to 207 bits.
+- **Which side of a line is a place on?** This is how the game knows a colonist is inside a wall or out. Nav, sight, and building must all give the same answer, so it is worked out in whole numbers with no rounding. The numbers fit the 128-bit ones the game has (`libs/geometry/core/Int128.h`) on every allowed planet size.
+- **Is a place inside the circle through three others?** The nav mesh asks this to pick well-shaped triangles, and to pick the same ones every time. Rounding leaves each place a hair above or below the true globe, and that hair was enough to break the prototype's mesh. Allowing for each place's own exact distance from the centre fixed it, but the sums needed numbers of up to 207 bits.
 
 **Open:** 207 bits is more than the game's 128-bit numbers hold. A wider number, a smaller sum, or another rule could each solve it. None has been tried.
 
@@ -108,14 +117,15 @@ Today a place is two whole numbers of nanometres on a flat map (`WorldPoint.h`).
 
 - Don't average places, or take a box of latitudes and longitudes. Work in a frame (section 4).
 - Don't round places into a frame and then ask which side one is on. In a prototype, two frames 360 m apart disagreed a third of the time about a point that had been rounded onto a wall. Ask the exact question of the places, or stay in one structure's own numbers.
-- A float holds a gap between two near things. It never holds a place.
+- A float holds a gap between two near things. It never holds a place, and a far place is never rebuilt from a place plus a float gap. Keep the place.
+- A new corner (a crossing, a mitre, a path corner) is an input corner plus a rounded difference. Never round a frame's coordinate to make one: two frames would put the same crossing a millimetre apart.
 - An east-west gap only means something with the spot it was measured from, because north isn't quite the same way at two spots.
 
 ## 4. Frames
 
 A frame is a flat patch that touches the globe at one place. Measuring happens there, in metres: lengths, widths, areas, steering, and collision.
 
-- A place is brought in along the line from the planet's centre. Straight lines on the ground stay straight in the frame.
+- A straight wall or sight line on the ground is a straight line in the frame, so ordinary flat maths works there. That comes from how a place is brought in: along the line from the planet's centre through it.
 - Lengths are true where it touches and grow slightly too long farther out:
 
 | Distance from the middle | Earth size | Smallest planet |
@@ -129,7 +139,7 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 - A frame has its own axes. A direction (a push, a facing, an item's turn) belongs to a frame, and is turned when it moves to another.
 - North is undefined only at the exact pole, where the rock is, so a mover always has one.
 
-Today a frame reaches 537 km from its anchor (`Frame.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
+Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
 **Open:** how far one structure may stretch.
 
@@ -148,14 +158,14 @@ Today a frame reaches 537 km from its anchor (`Frame.h`, `frameReachNanometers`)
 
 | Data | Stored as |
 |---|---|
-| Colonists and animals, move targets, path corners, task targets, the colony's home | Places |
+| Colonists and animals, move targets, path corners, task targets, the colony's home | Fine places |
 | Speeds, radii, sight distance, tolerances | Metres |
 | Trees, rocks, and loose plants | An offset inside their chunk's own flat frame |
 | Remembered places, claims, removed things | A key cut from the place at 10 cm, with the kind of thing |
 | Lookups of near things | Cubes of space |
 | Shorelines, rivers, and ponds | Lines held by their chunk |
 | Walls, floors, doors, and rooms | The structure's own millimetres, with its frame |
-| The nav mesh and the seen area | Places |
+| The nav mesh and the seen area | Millimetre places |
 | The camera | A place and a zoom. North up is worked out, not stored |
 
 ## 6. Nav and sight
@@ -166,6 +176,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 - A route is the shortest on the ground. A long one curves on a map of the planet, as a flight does.
 - A box round a group of places is a box in space, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
+- What colonists have seen is one mesh for the whole planet too, never cut by chunk. Kevin, on cutting it: "straight seams are unaccptable, as are kinks at the borders".
 
 **What the player notices:** near a pole a colonist walks over the top when that is shorter, passing the rock on one side.
 
@@ -181,7 +192,7 @@ The screen shows the true picture from straight above the camera. A metre is the
 
 ### 7.1 The view turns very slightly
 
-The way north changes as you go round a planet. So as the camera pans east, the ground turns a little under it. The amount is the distance panned, divided by the planet's radius, times the tangent of the latitude.
+North stays up, so the ground has to turn a little under the camera as it pans east or west. Picture walking round a pole with north always ahead of you: the ground swings round as you go. Far from a pole it is the same thing, only too slow to see. (The turn is the distance panned, divided by the planet's radius, times the tangent of the latitude.)
 
 | Camera at | Turn for each km panned, Earth size | Smallest planet |
 |---|---|---|
@@ -189,6 +200,7 @@ The way north changes as you go round a planet. So as the camera pans east, the 
 | 60 degrees | 0.016 degrees | 0.16 degrees |
 | 80 degrees | 0.05 degrees | 0.5 degrees |
 | 50 km from a pole | 1.1 degrees | 1.1 degrees |
+| 1 km from a pole, inside the unbuildable ground | 57 degrees | 57 degrees |
 
 **What the player notices:** at most latitudes, nothing. Nearer a pole than 50 km the turn is plain to see, but no base can be there to swing about. That is what the unbuildable ground is for.
 
@@ -230,18 +242,18 @@ A shader's floats can't hold a place. The CPU gives it each chunk's start in the
 
 ### 8.2 Only at the pole
 
-- **The rock.** About 2 m across, solid, one at each pole. Nothing else spawns on it. It never goes away, because the exact pole is the one place with no north for a colonist to stand by.
+- **The rock.** One at each pole, solid. Nothing else spawns on it. Its size, plain grey look, and being there for good are proposed. It should never go away, because the exact pole is the one place with no north for a colonist to stand by.
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole.
 - **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Anything the world makes that looks built stays out of it too.
 - **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock.
 
 **What the player notices:** a colonist beside the pole walks round it in a few steps, and the picture shows exactly that.
 
-**Open:** what counts as building there (furniture, crates, fields), and whether a landing there is refused. Today a pick near 60 degrees is refused (`LandingSite.h`, `kJoinLineMarginRows`); that refusal goes.
+**Open:** what counts as building there (furniture, crates, fields), and whether a landing there is refused. Today's refusal near 60 degrees goes with the edge there (section 13, step 13).
 
 ## 9. What holds a chunk
 
-This section is built and stays as it is, except that "neighbours" and "chunks under a box" come to mean what section 2.2 says.
+This section is built and stays, except that "neighbours" and "chunks under a box" come to mean what section 2.2 says.
 
 A chunk is made, loaded, and simulated while anything holds it. It unloads when nothing does.
 
@@ -255,6 +267,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |
 | View | The camera | The chunks it shows, and a trail behind it |
 
+- A holder that moves takes its new chunks before it gives up the old ones, so a chunk it needs in both places never unloads in between.
 - Holds are counted. Nothing walks every owned thing each frame. A holder that isn't a mover has one component, `ecs::ChunkHolder`, written only through `setChunkHolder` (`libs/sim/ecs/ChunkHolding.h`).
 - The two mover ranges keep a colonist who paces a border from loading the same chunk again and again.
 - Fields, fires, machines, and vehicles don't exist yet. Their kinds come with them.
@@ -286,13 +299,13 @@ Memory for each held chunk with no camera on it, in MB. Medians of five, on Quic
 | Grassland | 148,589 | 22.39 | 27.9 |
 | Desert | 4,374 | 3.17 | 3.8 |
 
-Every one has 2.51 MB of ground in it. The layout switch changes that part, so the table is measured again then.
+Every one has 2.51 MB of ground in it. Step 12 of section 13 changes that part, so the table is measured again then.
 
 A colonist holds up to four chunks today. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
 
 The nav mesh takes 435 to 490 MB for each square kilometre of forest. A colonist adds an estimated 40 to 45 MB for each kilometre walked through it, and about 1 MB in open ground.
 
-A colonist is only offered work within 2 km (`kWorkDistanceLimitMeters` in `AIDecisionSystem.h`), so nobody treks round the planet for a log.
+A colonist is only offered work within 2 km (`kWorkDistanceLimitMeters` in `AIDecisionSystem.h`), so nobody treks round the planet for a log. A chain of work he is already running is the exception: its goal stays his however far he goes to fetch for it.
 
 ## 10. Time, saving, and dev tools
 
@@ -345,11 +358,14 @@ The "anywhere" test exists today as the translation gate (`GameTranslationGate.t
 
 - Inside a structure's own numbers, still identical.
 - Positions of movers, equal within a small tolerance. A choice that sits right on a threshold may fall a tick apart.
+- Things that break this, and that the test looks for: a tie broken by a hash of coordinates, taking the first match in a loop over a container keyed by place, and a key cut from a float by chopping off its end.
 - Turning a scenario round the planet's axis by a quarter only swaps and flips the stored numbers, so exact tests must give identical answers there.
 
 ## 13. Order of work
 
-Places and ground have to change together. Today's map lays the planet at 0.81 of its real size at Quick Start's latitude, and at other sizes elsewhere, so true places on that ground would put every wall and colonist at the wrong size against it. That makes step 9 the one large step. Every step before it exists to make it smaller, and each leaves the game working.
+The large change is split in three: places first (step 10), then nav and sight (step 11), then chunks (step 12). In between, `SheetMapping`, which already takes a spot on today's map to its place on the planet and back, is the one bridge between the parts that have moved and the parts that haven't. It is deleted in step 12.
+
+The bridge works because it takes each corner across by itself, so neighbouring chunks still meet. Sizes are the catch. Today's map is life size at 45 degrees (`kLifeSizeCosine` in `WorldGrid.cpp`), which makes the planet 0.81 of life size at Quick Start: 0.707 divided by the cosine of its latitude, 28.69 degrees ([Landing Sites](./landing-sites.md), section 8). Step 9 makes it life size at the landing instead.
 
 1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down.
    - Changes: `SheetMapping`, the river, pond, and spawn code beside it, facing, dev coordinates, and the scenarios' recorded places. It was merged once and reverted, so the work can be brought back.
@@ -357,24 +373,24 @@ Places and ground have to change together. Today's map lays the planet at 0.81 o
    - Needs: this document approved.
 2. **The view can turn.** Take salal v0.46.0. Give the camera a turn, and make drawing, sorting, clipping, and selecting follow it.
    - Changes: the files in section 7.2, and `WallView`.
-   - Proof: a dev control sets a turn; walls, light, order, and box selection are right at several. In play the turn stays zero until step 9.
+   - Proof: a dev control sets a turn; walls, light, order, and box selection are right at several. In play the turn stays zero until step 10.
    - Perf: the game's views with no turn and with a small one, against main.
    - Needs: 1.
-3. **Measure the new ground.** Build the row mesh, sampling, and tracing as library code with tests, and time a chunk of it against today's.
-   - Changes: new files in `libs/world/world/chunk/`. Nothing in the game calls them until step 9.
-   - Proof: the ground tests in section 12.
-   - Perf: time and memory to make one chunk, for forest, river, and shore. If it's far worse than today, stop and rethink before step 9.
-   - Needs: nothing. It can run beside 1 and 2.
-4. **Smooth water.** Water becomes an amount, the shore is traced from it, and kept points are picked by hash. The yes-or-no water tile stops being the source.
+3. **Smooth water.** Water becomes an amount, the shore is traced from it, and kept points are picked by their own numbers (section 2.4). The yes-or-no water tile stops being the source.
    - Changes: `GeneratedWorldSampler`, `ChunkSampleResult`, `TerrainPolygonBuilder`, `TilePostProcessor`, `ApronField`.
    - Proof: the seam tests; the shore, river, and fording scenarios.
    - Perf: chunk generation.
    - Needs: nothing. The world's shores move.
-5. **Smooth land edges.** The same for sand, mud, grass, and the rest.
+4. **Smooth land edges.** The same for sand, mud, grass, and the rest.
    - Changes: `SurfaceField`, `land.glsl`, `TileBiomes`, and placement's reading of them.
    - Proof: the shader and the CPU still agree (`SurfaceFieldGolden.test.cpp`); scenario 9.
    - Perf: the ground's drawing.
-   - Needs: 4, and the ground texture question answered.
+   - Needs: 3, and the ground texture question answered.
+5. **Measure the new ground.** Build the row mesh and its tracing as library code with tests, fed by the real amounts of steps 3 and 4, and time a chunk of it against today's.
+   - Changes: new files in `libs/world/world/chunk/`. Nothing in the game calls them until step 12.
+   - Proof: the ground tests in section 12.
+   - Perf: time and memory to make one chunk, for forest, river, and shore. If it's far worse than today, stop and rethink. Steps 1 to 4 are worth having either way.
+   - Needs: 3 and 4.
 6. **Any number of neighbours.** Every caller that counts on eight neighbours, or on square chunks lining up, asks for a list and for distances instead.
    - Changes: `WorldGrid`, `ChunkHold`, `ChunkManager`, `PlacementExecutor`, `SpatialIndex`, `AgentSpatialHash`, `PointIndex`, `ColliderEntityIndex`.
    - Proof: nothing in play changes; scenario 38.
@@ -382,22 +398,44 @@ Places and ground have to change together. Today's map lays the planet at 0.81 o
 7. **Each structure keeps its frame.** Walls and floors move into their structure's own millimetres, with a stored frame.
    - Changes: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, `ConstructionValidator`, and what reads outlines from them.
    - Proof: the construction suite; scenarios 3, 4, 16, 20, 26, and 30.
-   - Needs: the merging question answered.
+   - Needs: nothing. All of today's frames have the same axes, so two structures that meet are merged by an exact shift. Merging frames that are turned waits for step 10.
 8. **Geometry on places.** The exact tests, the mesh, routes, and sight are written once and work for flat points and for places.
    - Changes: the `libs/geometry` files in section 6.
    - Proof: existing suites pass on flat points; the prototype's cases, and everything it left out, pass on places.
    - Perf: the nav and sight benchmarks (`PatchableMesh.bench.cpp`, `NavMesh.bench.cpp`, `Visibility.bench.cpp`), flat against main, and places against flat.
    - Needs: the circle test's width answered.
-9. **The switch.** `WorldPoint` becomes three numbers, chunks become bands and shares of the globe, and rivers, ponds, noise, and plants are laid out in true metres.
-   - Changes: `WorldPoint`, `WorldGrid`, `Frame`, `ChunkCoordinate`, `Chunk`, the `libs/worldgen/worldgen/sampling/` files, `NavCoords.h`, `SightPoints.h`, `PlaceKey.h`, movement, landing, and dev coordinates. `Sheet`, `SheetMapping`, `Period.h`, and the flat point path in nav are deleted in the same change.
-   - Proof: every test in section 12 but the poles; the full set of scenarios. The world changes, so recorded places are taken again.
-   - Perf: everything, against main: loading, chunk memory (section 9.4), nav, sight, and frame time.
-   - Needs: 1 to 8. The world still ends near 60 degrees, as it does now.
-10. **The poles.** Open the ground to both poles. Add the pole chunk, the pan's stop, the unbuildable ground, and the Polar Rock.
+9. **True metres, on today's chunks.** The map is life size at the landing. Rivers, ponds, noise, and plant density are worked out in true metres from the place on the planet.
+   - Changes: `WorldGrid::planet` takes the landing's latitude as well as the radius, from `GameLoadingScene` and `LandingSiteSurvey`. `RiverNetwork2D`, `PondNetwork2D`, `Lattice`, `LatticeNoise`, `TileNoiseLattices`, and placement.
+   - Proof: river widths and plant density measured on the planet, at the landing and far from it; landings at several latitudes. The world changes, so recorded places are taken again.
+   - Perf: chunk generation, and the ground's drawing.
+   - Needs: 1, 3, and 4.
+   - Until step 12: the map's width comes in steps of 256 chunks, so the landing is life size to within 0.2% on an Earth-size planet and 2% on the smallest. Two landings at different latitudes lay the same valley out with slightly different chunks and plants. That bends rule 11 for a while, and it sets aside an old ruling to keep 45 degrees "for now" (section 15).
+10. **Places.** A position becomes three numbers. Movement, collision, holds, and buildings work on true ground, and the view turns for real.
+    - Changes: the insides of `WorldPoint`, `Frame`, and `WorldGrid`; the stored structure frames; `PlaceKey.h`; `RenderFrame`; dev coordinates. Chunk data is taken across through `SheetMapping`. Nav and sight stay flat for now, and read places through the one conversion each already has (`NavCoords.h`, `SightPoints.h`).
+    - Proof: the building, view, and "anywhere" tests of section 12; the full set of scenarios.
+    - Perf: finding a place's chunk, which becomes more than a division, and frame time.
+    - Needs: 2, 7, and 9, and the merging question answered.
+    - Until step 11: nav's distances are off by the map's stretch, about 1% for each 100 km north or south of Quick Start on an Earth-size planet, and ten times that on the smallest. Gaps near the landing are safe, since walls stand at least 0.8 m apart and a colonist needs 0.7 m (`constraints.xml`). Far enough north or south, a base could have its narrow gaps misjudged.
+11. **Nav and sight on places.** The nav mesh and the seen area hold millimetre places.
+    - Changes: `NavCoords.h`, `SightPoints.h`, and their callers, `RouteQueue`, `NavInputBuilder`, `GeometryIndex`, `NavigationSystem`, `VisionSystem`, and `VisibilityCoverRenderer`. `Period.h` and nav's flat form are deleted.
+    - Proof: the nav and sight tests of section 12; scenarios 13 and 14.
+    - Perf: routes, patches, and sight in the game.
+    - Needs: 8 and 10.
+12. **Chunks.** Chunks become bands and shares of the globe, holding the ground of section 2. `Sheet` and `SheetMapping` are deleted, and with them the map's life-size latitude and the bridge.
+    - Changes: `ChunkCoordinate`, `Chunk`, `WorldGrid`, the samplers, `TerrainPolygonBuilder`, `RenderTiles`, `ChunkRenderer`, and placement's chunk offsets.
+    - Proof: the ground and edge tests of section 12; the full set of scenarios. The world changes again, so recorded places are taken again.
+    - Perf: loading, chunk memory (section 9.4), and frame time.
+    - Needs: 5, 6, and 11.
+    - The edge: the world still ends at 60 degrees. That edge is the map's last row today. From step 10 it is a latitude that `WorldGrid` holds, and movers, the camera, the building tools, and landing all ask it.
+13. **The poles.** Delete the 60 degree edge, and the landing refusal beside it (`LandingSite.h`, `kJoinLineMarginRows`). Add the pole chunk, the pan's stop, the unbuildable ground, and the Polar Rock.
     - Changes: `WorldGrid`, `WorldCamera`, `ConstructionValidator` and the placing checks, `LandingSite`, and the rock's asset.
     - Proof: the pole tests and the pole scenario.
     - Perf: the view at the pan's stop.
-    - Needs: 9, and the camera stop answered.
+    - Needs: 12, and the camera and landing questions answered.
+
+Step 10 is the largest. About 210 source files name `WorldPoint`, but most only take the gap between two places or work in a frame, and keep doing so. About 30 ask a place for its chunk, and those cross the bridge.
+
+Movement and buildings can't be split into two steps. A colonist and the wall that stops him have to be measured in the same metres.
 
 Perf checks follow the rules in [Testing](../testing/README.md). No target numbers are set here, because nothing has been measured.
 
@@ -409,13 +447,65 @@ Perf checks follow the rules in [Testing](../testing/README.md). No target numbe
 2. When two bases that were begun apart grow into each other, may one be a hair out of square with the other, or must the join be refused?
 3. In the unbuildable ground, are furniture, crates, and fields refused too, or only floors and walls?
 4. Can the player land inside the unbuildable ground?
+5. While the change is under way (steps 9 to 11), may the same valley look a little different from one landing to another?
 
 **For the build to answer**
 
-5. How the circle test gets its answer when 128 bits isn't enough. Before step 8.
-6. How long a chunk of the new ground takes to make, and what it weighs. Step 3.
-7. Whether nav and sight on places are fast enough. Step 8.
-8. How far the smooth edges reach the ground textures. Before step 5. If it changes the look, Kevin sees it first.
-9. How far one structure may stretch. Step 7.
-10. Whether the largest planet, ten Earth radii today (`WorldCreatorModel.cpp`), stays. Places fit 64 bits there, and so do nanometres. The circle test is what might not.
-11. Pieces of two structures that touch are rounded separately, and can miss each other by about a millimetre. Nav and sight must not see a gap or an overlap there. Step 8.
+6. Whether movers keep the finer form of a place (section 3). Before step 10.
+7. How the circle test gets its answer when 128 bits isn't enough. Before step 8.
+8. How long a chunk of the new ground takes to make, and what it weighs. Step 5.
+9. Whether nav and sight on places are fast enough. Step 8.
+10. How far the smooth edges reach the ground textures. Before step 4. If it changes the look, Kevin sees it first.
+11. How far one structure may stretch. Step 7.
+12. Whether the largest planet, ten Earth radii today (`WorldCreatorModel.cpp`), stays. Both forms of a place fit 64 bits there. The circle test is what might not.
+13. Pieces of two structures that touch are rounded separately, and can miss each other by about a millimetre. Nav and sight must not see a gap or an overlap there. Step 8.
+
+## 15. Historical addendum
+
+The earlier version of this document is in this file's history. The development log and some code comments cite its numbers, so what they need is here.
+
+### 15.1 Kevin's earlier rulings that still hold
+
+- **1.** "We need to handle a building or a player controlled entity on the other side of the world. So we need a system that scales globally with no precision drop." Where gameplay happens, the chunk is made, loaded, and simulated.
+- **4.** Two far colonies are both fully alive at once.
+- **5.** One continuous world that a colonist could cross on foot.
+- **6.** Walking east brings you back from the west: "Yes, from the start".
+- **7.** The same valley whichever landing reaches it: "Yes, the planet decides".
+- **8.** What keeps far ground alive is ruling 1's last sentence.
+- **10.** "But the goal is to eventually have poles covered".
+- **11.** A 100 by 100 box looks the same everywhere, close to the poles too.
+- **26.** "Memory management and paging to disk can come later." No limit on far places.
+- **30.** Sight takes the outlines of placed things from nav, exactly as nav has them.
+- **31.** What lands near a chunk border may change: "Accept, changes are ok".
+- **32.** "straight seams are unaccptable, as are kinks at the borders". What has been seen is one mesh.
+- **33.** "things can change if its a fix or more correct. we're not avoiding change, if that change is an improvement."
+- **37.** Placed things are stored inside their chunk: "Just do it now."
+- **38.** The planet's hex count is as high as time and memory allow; 4096 today.
+- **41.** North at the top of the screen: "yes".
+- **48.** "lets just have a single global time. timezones in the real world are awful. and buggy!"
+
+Ruling 28, "Keep 45 for now", holds until step 9. Rulings 9, 14, 27, 29, and 43 were about the old layout. Ruling 42's north always up stays; its slowed turn near the pole doesn't. Build choices 19, 21, 34, 36, 39, and 40 still hold, in sections 5.1, 8.1, 9, and 10.4.
+
+### 15.2 Old section numbers
+
+| Old | Now |
+|---|---|
+| 1 | 1; its rule 11, square chunks, is replaced by 2.2 |
+| 2, 2.1 to 2.4 | Nothing. The built map goes in section 13, steps 10 to 13 |
+| 2.5 | 2.2 |
+| 2.6 | 5 |
+| 2.7, 2.8 | 2.4 |
+| 3, 3.1 | 3, 3.2 |
+| 4 | 4 |
+| 5 | 5.1 |
+| 6, 6.1, 6.2 | 6 |
+| 7, 7.1 | 7 |
+| 8 | 8.1 |
+| 9 | 9 |
+| 9.1 | 10.1 |
+| 10 | 10.4, and 12 for the tests |
+| 11 | 10.2, 10.3 |
+| 12 | 11 |
+| 13 | Nothing. Its steps 1 to 18 are built, and 19 is replaced by section 13 |
+| 13.1 | 6 |
+| Decisions | 15.1 |

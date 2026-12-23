@@ -40,9 +40,9 @@ This spec builds on [world-coordinates.md](./world-coordinates.md). What that me
 
 - **Every layer takes a place on the globe.** The planet surface, ridge and river courses, lake levels, and noise are functions of it. Nothing wraps, and nothing is special at a pole.
 - **One kind of length.** Everything is in true metres on the ground, planet features and game-scale ones alike, at every latitude. Slope needs no correction.
-- **Lattices and cells.** Noise reads the place in three dimensions, so it has no lattice on the ground. The 2 m node lattice and the 1024 m world cells below were designed for square chunks on a flat map. How they are laid out on the globe is open, and has to be settled before this is built.
+- **Lattices and cells.** Noise reads the place in three dimensions, so it has no lattice on the ground. The 2 m node lattice and the 1024 m world cells below were designed for square chunks on a flat map. How they are laid out on the globe is open, and has to be settled before this is built. Where the text below gives their layout, it gives that earlier design.
 - **Seeds and cell ids** hash a cell's own identity with the world seed, in 64 bits, and never the landing.
-- **When.** After the switch to the new chunk layout (world-coordinates.md section 13, step 9).
+- **When.** All of it is built after chunks change shape (world-coordinates.md section 13, step 12).
 
 ## Layers and how they combine
 
@@ -114,7 +114,7 @@ A new `RidgeStage`, appended after `GlacierStage`. Drainage is written by `Preci
 
 The height function evaluates in two parts, the same way everywhere:
 
-- **Free relief** (layers 1 to 4) is smooth at tile scale. It is sampled at the nodes of a 2 m lattice fixed to the world (`WorldGrid::lattice(2 m)`, which divides the chunk, so every chunk's nodes are shared with its neighbours) and read bilinearly between them. A chunk evaluates the nodes over its square and one node beyond on every side; an apron read evaluates the same nodes, so it gets the same bits.
+- **Free relief** (layers 1 to 4) is smooth at tile scale. It is sampled at nodes about 2 m apart, fixed to the planet and shared by neighbouring chunks, and blended between them. How the nodes are laid out is open (Coordinates and scale). A chunk evaluates its own nodes and one beyond on every side; an apron read evaluates the same nodes, so it gets the same bits.
 - **Carving** (layers 5 to 9) is evaluated exactly at the point, so a creek channel a few metres wide stays sharp.
 
 Each tile stores its height. `TileData::elevation` (`uint16_t` centimetres, clamped at 0 and 655.35 m) becomes `heightDecimeters`, an `int16_t` offset from a per-chunk `baseHeightMeters` (float, set from the chunk's planet surface at its centre). That covers plus or minus 3.2 km of relief within one chunk at 10 cm steps, keeps `TileData` at 8 bytes, and allows heights below sea level. Generation itself reads the full-precision function, not the stored value. A chunk whose relief would leave the offset range clamps and logs it, as a check that the layers stay sane.
@@ -184,11 +184,11 @@ Ordered by dependency and by what each step lets the dev view check. Each step i
 2. **Rock and erosion texture** (layers 3 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)), with strength scaled by relief so plains stay flat.
 3. **Rivers and ridges:** river levels and valleys (layer 5) and the planet ridge network (the stage, `ridgeEdges`, the PlanetIO bump, crests in layer 2).
 4. **Per-point classes** (Way 1): swamps, meadows, bare rock, scree, treeline, plant habitat.
-5. **World cells** (Way 2) on `WorldGrid`: the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PondNetwork2D` and the river feeders are deleted.
+5. **World cells** (Way 2): the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PondNetwork2D` and the river feeders are deleted.
 6. **Relief the player sees:** the form (masses, cliff lines, levels, or a mix by terrain) and its rules chosen from the previews and written into this spec, then built: `Surface::Hillside` and its edges and/or cliff lines, nav obstacles, the always-open corridors and the landing move. Drawing them in the game view is designed with this step.
 7. **Generation consumers:** flora placement by slope, aspect, curvature and wetness; frost hollows and sun-facing slopes in what grows where; river meander strength from the river's steepness; the soil and groundwater values those specs write at generation. Shore slope shading keeps reading heights at generation.
 
-Steps 1 to 4 work on today's coordinates: their globe layers read latitude and longitude, and the 2 m lattice divides the chunk. They move onto `WorldGrid` with the rest of generation at coordinate migration step 13. Step 5 needs `WorldGrid`.
+Every step here waits for the new chunk layout (Coordinates and scale). Step 1 also needs the node layout settled, and step 5 the layout of the world cells.
 
 ## Verification
 

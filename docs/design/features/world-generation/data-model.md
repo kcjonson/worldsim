@@ -392,7 +392,7 @@ Position 600m from boundary (inside Tile B):
 - Distances are true and things are their usual size at every latitude
 - North is always up, and the camera stops a little short of each pole
 - Within 50 km of a pole nothing can be built: "the ground is unbuildable". Colonists can walk there
-- The Polar Rock, an ordinary grey rock about 2 m across, stands at each exact pole. Nothing else is there
+- The Polar Rock, slightly funny, stands at each exact pole, and nothing else spawns on it. Its look is proposed: plain grey, about 2 m across
 - The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it
 
 **Example**: The ground at 89°N (near North Pole)
