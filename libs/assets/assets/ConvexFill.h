@@ -48,12 +48,16 @@ namespace assets {
 		if (ring.size() < 3) {
 			return;
 		}
-		const uint32_t first = out.add(ring[0], color);
-		uint32_t	   previous = out.add(ring[1], color);
-		for (size_t i = 2; i < ring.size(); ++i) {
-			const uint32_t current = out.add(ring[i], color);
-			out.indices.insert(out.indices.end(), {first, previous, current});
-			previous = current;
+		const auto	 first = static_cast<uint32_t>(out.positions.size());
+		const size_t firstIndex = out.indices.size();
+		out.positions.insert(out.positions.end(), ring.begin(), ring.end());
+		out.colors.insert(out.colors.end(), ring.size(), color);
+		out.indices.resize(firstIndex + (ring.size() - 2) * 3);
+		uint32_t* index = out.indices.data() + firstIndex;
+		for (uint32_t corner = 2; corner < ring.size(); ++corner) {
+			*index++ = first;
+			*index++ = first + corner - 1;
+			*index++ = first + corner;
 		}
 	}
 
