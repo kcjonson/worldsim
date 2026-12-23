@@ -2,7 +2,7 @@
 
 Part of [Clothing](./README.md). What the player can do on each. None of them is built yet.
 
-## Colonist details, Gear tab
+## Colonist details, Equipped tab
 
 - See the colonist with their [slots](./slots.md), each on Auto or on the types ticked for it.
 - Assign them an outfit, or leave that on Auto. The slots it fills show its name.
@@ -12,6 +12,8 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 - Copy this colonist's slots and conditions to others.
 
 The colonist stands in the middle with the slots on either side, and a sidebar shows the selected slot: what they're wearing there, the reason if something asked for isn't worn, and the choice between Auto and only the ticked types, with the tree under it. One slot is always selected, so the sidebar is never empty. With an outfit assigned, a slot it fills offers the outfit in place of Auto.
+
+Today the tab is called Gear.
 
 Under the clothes are the belt, the tools on it, and what's in each hand, so every tool in use is in one place. The belt is set like a clothing slot, Auto or ticked types. The tools and the hands are only shown, since work decides them. The figure is seen from the front, so the backpack isn't here: it's on the [Inventory tab](../equipment.md#inventory-tab) with what's in it.
 
@@ -23,7 +25,7 @@ The tree is types and nothing else: it doesn't say which exist in the colony, ho
 - Make, name, copy, and delete them.
 - Open one and tick types, slot by slot, from the same tree. A slot with nothing ticked is one the outfit has no say in.
 
-Laid out like the Gear tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
+Laid out like the Equipped tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
 
 No people, conditions, or ranking here.
 

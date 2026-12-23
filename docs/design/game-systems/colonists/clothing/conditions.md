@@ -48,6 +48,6 @@ Kevin, 2026-12-23, on going by the weather alone: "what about a crafter or a coo
 
 Kevin, 2026-12-23, on two conditions at once: "its an ordered list." On amounts: "the effects are not numerical", "behind the scenes when the event is triggered the data payload has the amount", and "their search behavior for an item should try and find something that meets that reqirement + a margin but not excessively more".
 
-Kevin, 2026-12-23, on the Gear screen: "you should be able to hard assign an outfit."
+Kevin, 2026-12-23, on the Equipped tab: "you should be able to hard assign an outfit."
 
 Kevin, 2026-12-23, on one colonist: "a player can specify set management for a specific colonist. this can be accessed through both the colonist details and/or the set management screen".
