@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), every step by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did), the XML's sideways scroll in step 8 wasn't tried, and in step 75 the window stopped at its smallest size, 1582 by 891
+**Last verified:** 2026-12-22 (Debug), every step by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did), and in step 75 the window stopped at its smallest size, 1582 by 891. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -18,7 +18,7 @@ Launch `asset-manager`; the dev server is on its usual port.
 5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
 7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
-8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too, since its lines don't wrap.
+8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
 9. Click Reload: the summary and tree rebuild, the selection kept when it still exists. Select TestPartsBox, change `heightRatio` in `assets/config/rendering/view.xml` to 0.7 and click Reload: the box's front is drawn twice as tall. Put it back and click Reload.
 10. Close asset-manager, delete `%LOCALAPPDATA%\kcjonson\world-sim\cache\ground\` (the game's ground bake cache, which asset-manager shares) and launch it again. Select Ground_Grass and pick Bake: the log says `no bake of Ground_Grass under its current key`, the status counts through generating and baking the variants, then the pane shows the mips, the zoom strip and the report; the log's `Ground bake Ground_Grass` line gives the time and the paths, render and filter split.
 11. Close and relaunch, open Ground_Grass's Bake again: it shows at once, and the log line says `from the cache`.
