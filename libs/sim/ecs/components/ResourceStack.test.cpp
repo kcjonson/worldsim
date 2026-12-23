@@ -47,7 +47,7 @@ MeterPlan drops(
 	const std::function<bool(glm::vec2)>& isGround = {},
 	const std::function<bool(glm::vec2)>& kept = {},
 	std::optional<glm::vec2>			   fallback = std::nullopt,
-	const std::function<bool(glm::vec2)>& offWalls = {}
+	const std::function<bool(glm::vec2, const GroundBox&)>& offWalls = {}
 ) {
 	std::vector<GroundOccupant> occupants;
 	for (const MeterOccupant& occupant : nearby) {
@@ -62,7 +62,7 @@ MeterPlan drops(
 		occupants,
 		{.isGround = meters(isGround),
 		 .kept = meters(kept),
-		 .offWalls = offWalls ? DropGround::AtBox([&](world::WorldPoint point, const GroundBox&) { return offWalls(world::offset(kLanding, point)); })
+		 .offWalls = offWalls ? DropGround::AtBox([&](world::WorldPoint point, const GroundBox& box) { return offWalls(world::offset(kLanding, point), box); })
 							  : DropGround::AtBox{},
 		 .offThings = {}},
 		fallback.has_value() ? std::optional<world::WorldPoint>(kLanding + *fallback) : std::nullopt
@@ -327,20 +327,24 @@ TEST(ResourcePileDropsTests, SiteBesideWallDropsOnGroundOffEverySite) {
 	expectOnGroundOffSites(plan, isGround, onSite);
 }
 
-// A pile takes no more than leaves it off the wall or the sleeper beside it.
-TEST(ResourcePileDropsTests, NeverGrowsAPileIntoAWallOrABody) {
-	// Drawn 0.4 m across, and 1.2 m once it holds more than ten.
-	const DroppedGround growing{.drawn = [](uint32_t quantity) { return square(quantity > 10 ? 0.6F : 0.2F); }, .fullest = square(0.6F)};
+namespace {
+
+// Drawn 0.4 m across, and 1.2 m once it holds more than ten.
+const DroppedGround growing{.drawn = [](uint32_t quantity) { return square(quantity > 10 ? 0.6F : 0.2F); }, .fullest = square(0.6F)};
+
+} // namespace
+
+// A pile takes no more than leaves it off the wall, the furniture, the pile, or the sleeper beside it.
+TEST(ResourcePileDropsTests, NeverGrowsAPileIntoWhatItIsOff) {
 	const GroundOccupant pile{kLanding, square(0.2F), square(0.6F), 5, true};
-	const auto			 topUps = [&](uint32_t quantity, float wallX, const std::vector<GroundOccupant>& others) {
+	const auto			 topUps = [&](uint32_t quantity, float wallX, const std::vector<GroundOccupant>& others, float thingX = 9.0F) {
 		  std::vector<GroundOccupant> nearby{pile};
 		  nearby.insert(nearby.end(), others.begin(), others.end());
+		  const auto westOf = [](float x) {
+			  return [x](world::WorldPoint point, const GroundBox& box) { return world::offset(kLanding, point).x + box.half.x < x; };
+		  };
 		  const DropGround ground{
-			  .isGround = [](world::WorldPoint) { return true; },
-			  .kept = {},
-			  .offWalls =
-				  [wallX](world::WorldPoint point, const GroundBox& box) { return world::offset(kLanding, point).x + box.half.x < wallX; },
-			  .offThings = {}
+			  .isGround = [](world::WorldPoint) { return true; }, .kept = {}, .offWalls = westOf(wallX), .offThings = westOf(thingX)
 		  };
 		  return resourcePileDrops(40, quantity, kLanding, growing, nearby, ground).topUps.size();
 	};
@@ -350,6 +354,44 @@ TEST(ResourcePileDropsTests, NeverGrowsAPileIntoAWallOrABody) {
 	EXPECT_EQ(topUps(20, 0.1F, {}), 1U) << "in the wall already";
 	const GroundOccupant sleeper{kLanding + glm::vec2{0.6F, 0.0F}, square(0.3F), square(0.3F), 0, false, true};
 	EXPECT_EQ(topUps(20, 9.0F, {sleeper}), 0U) << "it would grow onto him";
+	const GroundOccupant sleeperOverIt{kLanding + glm::vec2{0.4F, 0.0F}, square(0.3F), square(0.3F), 0, false, true};
+	EXPECT_EQ(topUps(20, 9.0F, {sleeperOverIt}), 0U) << "it would grow further over him";
+	EXPECT_EQ(topUps(5, 9.0F, {sleeperOverIt}), 1U) << "no further over him";
+	EXPECT_EQ(topUps(20, 9.0F, {}, 0.5F), 0U) << "it would grow into the furniture";
+	const GroundOccupant crate{kLanding + glm::vec2{0.6F, 0.0F}, square(0.3F), square(0.3F)};
+	EXPECT_EQ(topUps(20, 9.0F, {crate}), 0U) << "it would grow into the crate";
+	const GroundOccupant crateOverIt{kLanding + glm::vec2{0.4F, 0.0F}, square(0.3F), square(0.3F)};
+	EXPECT_EQ(topUps(20, 9.0F, {crateOverIt}), 1U) << "it is on the crate already";
+}
+
+// What is left after a top-up keeps clear of the pile as it is drawn now, not as it was.
+TEST(ResourcePileDropsTests, TheRestLiesClearOfThePileItToppedUp) {
+	const auto		 inStrip = [](world::WorldPoint point) {
+		  const glm::vec2 at = world::offset(kLanding, point);
+		  return std::abs(at.x) < 1.05F && std::abs(at.y) < 0.15F;
+	};
+	const PileDropPlan plan = resourcePileDrops(
+		40, 38, kLanding, growing, {{kLanding, square(0.2F), square(0.6F), 5, true}},
+		{.isGround = inStrip, .kept = {}, .offWalls = {}, .offThings = {}}
+	);
+	ASSERT_EQ(plan.topUps.size(), 1U);
+	ASSERT_EQ(plan.spawns.size(), 1U);
+	EXPECT_GE(apart(world::offset(kLanding, plan.spawns[0].first), {0.0F, 0.0F}), 0.6F + 0.2F + kGroundClearanceGap - 1e-3F);
+}
+
+// With no spot apart from every other centre, on a crate's middle is better than on a sleeper; with nowhere off him, the
+// spot least over him is taken, though it is not the nearest.
+TEST(ResourcePileDropsTests, OnACratesMiddleBeforeOnABodyAndThenLeastOverIt) {
+	const std::vector<MeterOccupant> nearby{{{1.0F, 0.0F}, 0.3F, 0, false}, {{-1.0F, 0.0F}, 0.3F, 0, false, true}};
+	const auto						 byEither = [](glm::vec2 p) { return dist(p, {1.0F, 0.0F}) < 0.12F || dist(p, {-0.6F, 0.0F}) < 0.12F; };
+	const auto						 onACrate = drops(40, 4, {0.0F, 0.0F}, 0.4F, nearby, byEither);
+	ASSERT_EQ(onACrate.spawns.size(), 1U);
+	EXPECT_LT(dist(onACrate.spawns[0].first, {1.0F, 0.0F}), 0.12F);
+
+	const auto besideHim = [](glm::vec2 p) { return p.x > 0.35F && p.x < 0.65F && std::abs(p.y) < 0.15F; };
+	const auto overHim = drops(40, 4, {0.4F, 0.0F}, 0.2F, {{{0.0F, 0.0F}, 0.5F, 0, false, true}}, besideHim);
+	ASSERT_EQ(overHim.spawns.size(), 1U);
+	EXPECT_GT(overHim.spawns[0].first.x, 0.55F) << "the drop's own spot, nearer his middle, is ground too";
 }
 
 // Two boxes meet by their own sides, whichever way each lies.
@@ -381,10 +423,10 @@ TEST(ResourcePileDropsTests, NeverTopsUpAPileOffGround) {
 TEST(ResourcePileDropsTests, OffTheWallsThenOnTopOfThingsThenAcrossAWall) {
 	const auto room = [](glm::vec2 p) { return std::abs(p.x) < 1.5F && std::abs(p.y) < 1.5F; };
 	const auto planWith = [&](const std::vector<MeterOccupant>& nearby, float offWallsFrom) {
-		return drops(40, 4, {0.0F, 0.0F}, kWoodRadius, nearby, room, {}, std::nullopt, [&](glm::vec2 p) { return p.x > offWallsFrom; }).spawns.at(0).first;
+		return drops(40, 4, {0.0F, 0.0F}, kWoodRadius, nearby, room, {}, std::nullopt, [&](glm::vec2 p, const GroundBox& box) { return p.x - box.half.x > offWallsFrom; }).spawns.at(0).first;
 	};
-	EXPECT_GT(planWith({}, 0.7F).x, 0.7F);
-	EXPECT_GT(planWith({{{0.0F, 0.0F}, 3.0F, 0, false}}, 1.4F).x, 1.4F) << "on top of what fills the room, off the walls";
+	EXPECT_GT(planWith({}, 0.1F).x, 0.7F);
+	EXPECT_GT(planWith({{{0.0F, 0.0F}, 3.0F, 0, false}}, 0.8F).x, 1.4F) << "on top of what fills the room, off the walls";
 	EXPECT_EQ(planWith({}, 9.0F), glm::vec2(0.0F)) << "no room anywhere: the drop's own spot will do";
 	EXPECT_TRUE(room(planWith({{{0.0F, 0.0F}, 3.0F, 0, false}}, 9.0F))) << "on top of what fills the room";
 }

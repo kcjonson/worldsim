@@ -212,9 +212,16 @@ class PlacementSystem {
 		float turnRadians, ecs::EntityID ignore, const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
-	/// Whether a point is past a built wall from `at`: the straight line to it crosses one. A wall `at` stands in (a
-	/// doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
-	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at) const;
+	/// Where a drop looks: within `reach` of either point (ecs::dropSearchReach).
+	struct DropReach {
+		world::WorldPoint at;
+		world::WorldPoint fallback;
+		float			  reach;
+	};
+
+	/// Whether a point `within` is past a built wall from `at`: the straight line to it crosses one. A wall `at` stands in
+	/// (a doorway, whose band runs whole across the opening) is none to it. The answer holds the walls as they stand now.
+	[[nodiscard]] std::function<bool(world::WorldPoint)> acrossBuiltWalls(world::WorldPoint at, const DropReach& within) const;
 
 	/// Lays `quantity` x `defName` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
@@ -232,9 +239,9 @@ class PlacementSystem {
 	/// a doorway), off every construction site, clear of the piles, crates, and sleepers already down, of every wall,
 	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
 	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
-	/// reach, reachable clear ground (isValidPosition at its centre), on top of something but no sleeper, then
-	/// any clear ground on that side of the walls, where it lies over a sleeper before it is over a wall's edge and whose
-	/// last resort is clearance alone, so a set-down never fails.
+	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a
+	/// wall's edge. Only then any clear ground on that side of the walls, whose last resort is clearance alone, so a
+	/// set-down never fails.
 	[[nodiscard]] world::WorldPoint crateSetDownSpot(world::WorldPoint at) const;
 
 	/// A freshly crafted `defName` in its crate, set down from `station` (crateSetDownSpot) with no target: it stays a
@@ -328,12 +335,14 @@ class PlacementSystem {
 	};
 	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
 
-	/// Whether the ground a thing covers, set down at a point, is off every wall, planned or built. `frame` is the drop's.
-	[[nodiscard]] ecs::DropGround::AtBox offWalls(const world::Frame& frame) const;
+	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built. `frame` is the
+	/// drop's.
+	[[nodiscard]] ecs::DropGround::AtBox offWalls(const world::Frame& frame, const DropReach& within) const;
 
 	/// Whether it is off every construction site and every placed item's reserved region (its body among it), flat
 	/// footprint, and use area.
-	[[nodiscard]] ecs::DropGround::AtBox offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites) const;
+	[[nodiscard]] ecs::DropGround::AtBox
+	offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const;
 
 	/// The walls' outlines in `frame`'s metres (construction::wallOutlines), kept until the construction world's version
 	/// moves or another frame asks.

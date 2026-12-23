@@ -199,7 +199,7 @@ namespace {
 		void SetUp() override {
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
-			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
+			navigation = &meshWorld();
 			// 40 px per metre, where the screen-pixel catch distances are the metres these cases were written for.
 			seen.camera.setZoom(assets::kSnapTuningPixelsPerMeter / world_sim::testing::kPixelsPerMeter);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
@@ -208,6 +208,8 @@ namespace {
 			placement->selectBuildItem(kBox);
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+		virtual ecs::NavigationSystem& meshWorld() { return world_sim::testing::meshCreekWorld(seen.world, emptyPlacement); }
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
@@ -1387,6 +1389,37 @@ TEST_F(DropBySleeperTest, InARoomFullOfCratesTheDrawnPileIsOffTheWalls) {
 		expectInTheRoom(center, center + from, 40, {});
 		seen.world.destroyEntity(sleeper);
 	}
+}
+
+namespace {
+
+	// The creek 3.6 m wide: too deep to wade, so its banks are not joined.
+	class DropByDeepWaterTest : public DropBySleeperTest {
+	  protected:
+		static constexpr float		  kDeepHalfWidth = 1.8F;
+		ecs::NavigationSystem& meshWorld() override {
+			static const std::unique_ptr<world::ChunkManager> chunks = world_sim::testing::streamChunks(kDeepHalfWidth, 1);
+			return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, chunks.get());
+		}
+	};
+
+} // namespace
+
+// A strip of bank with walls on three sides and deep water on the fourth, all but covered by a sleeper: a crate set down
+// there lies over him, not on the clear bank he cannot reach. The walls stop at the water, since the ground under a wall
+// is ground.
+TEST_F(DropByDeepWaterTest, ACrateLiesOverASleeperBeforeItCrossesDeepWater) {
+	ASSERT_NO_FATAL_FAILURE(
+		buildRoom({{8.5F, 17.2F}, {11.5F, 17.2F}, {11.5F, 18.5F}, {12.5F, 18.5F}, {12.5F, 16.0F}, {7.5F, 16.0F}, {7.5F, 18.5F}, {8.5F, 18.5F}})
+	);
+	const glm::vec2 hips{10.0F, 17.85F};
+	const glm::vec2 across{10.0F, 22.5F};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(across)));
+	ASSERT_FALSE(navigation->connected(pointFromLanding(hips), pointFromLanding(across))) << "deep water between them";
+	sleeperAt(hips, nullptr, {}, 0.0F);
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromSheetZero(placement->crateSetDownSpot(pointFromLanding(hips))));
+	EXPECT_LT(spot.y, kCreekY) << "crate at (" << spot.x << ", " << spot.y << ")";
+	EXPECT_FALSE(meetsAny(groundBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
 
 // A room 4 m long and 2.2 m deep, its crate set down by its east wall with crates already down at the two inside spots

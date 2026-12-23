@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -85,7 +84,7 @@ namespace worldview {
 		// Rows stepped in Y, overlapping so each front row covers the bottom of the one behind
 		// (reads as a stack, not a scatter), with a small alternating X stagger. Units of the
 		// item's worldHeight times `scale`, so a 0.4 m log heaps 5 deep inside ~0.5 m and the
-		// whole heap (and its footprint radius) scales linearly with the sprites.
+		// whole heap (and the ground it covers) scales linearly with the sprites.
 		constexpr float								  kRowStep = 0.3F;
 		constexpr std::array<float, kMaxPileSprites> kStagger{0.0F, 0.12F, -0.10F, 0.08F, -0.12F};
 

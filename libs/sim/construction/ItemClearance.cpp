@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 
 namespace construction {
@@ -245,6 +246,121 @@ namespace construction {
 			});
 		}
 
+		// A convex ring's corners, counter-clockwise, and each one's inward normal on the edge it starts.
+		constexpr std::size_t kMaxConvexCorners = 8;
+		struct ConvexRing {
+			std::array<glm::vec2, kMaxConvexCorners> corners;
+			std::array<glm::vec2, kMaxConvexCorners> inward;
+			std::size_t								 count = 0;
+
+			/// How deep inside every edge `point` is; below 0 outside one.
+			[[nodiscard]] float depth(glm::vec2 point) const {
+				float least = std::numeric_limits<float>::max();
+				for (std::size_t i = 0; i < count; ++i) {
+					least = std::min(least, glm::dot(point - corners[i], inward[i]));
+				}
+				return least;
+			}
+		};
+
+		// Nothing for a ring that is not plainly convex, or has more corners than kMaxConvexCorners.
+		std::optional<ConvexRing> convexRing(const std::vector<glm::vec2>& ring) {
+			if (ring.size() < 3 || ring.size() > kMaxConvexCorners) {
+				return std::nullopt;
+			}
+			ConvexRing convex;
+			convex.count = ring.size();
+			float area = 0.0F;
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				const glm::vec2 from = ring[i] - ring[0];
+				const glm::vec2 to = ring[(i + 1) % ring.size()] - ring[0];
+				area += from.x * to.y - to.x * from.y;
+			}
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				convex.corners[i] = area > 0.0F ? ring[i] : ring[ring.size() - 1 - i];
+			}
+			constexpr float kShortestEdge = 1e-3F;
+			constexpr float kLeastTurn = 1e-3F; // the sine of it
+			int				turnsBack = 0;
+			for (std::size_t i = 0; i < convex.count; ++i) {
+				const glm::vec2 along = convex.corners[(i + 1) % convex.count] - convex.corners[i];
+				const float		length = glm::length(along);
+				if (length < kShortestEdge) {
+					return std::nullopt;
+				}
+				convex.inward[i] = glm::vec2{-along.y, along.x} / length;
+			}
+			for (std::size_t i = 0; i < convex.count; ++i) {
+				const glm::vec2 here = convex.inward[i];
+				const glm::vec2 next = convex.inward[(i + 1) % convex.count];
+				if (here.x * next.y - here.y * next.x < kLeastTurn) {
+					return std::nullopt;
+				}
+				turnsBack += (here.x > 0.0F) != (next.x > 0.0F) ? 1 : 0;
+			}
+			// More than once round is a star, which crosses itself.
+			return turnsBack <= 2 ? std::optional(convex) : std::nullopt;
+		}
+
+		// Whether two convex rings meet (ringsMeet), when it is plain without the exact test: an edge of one has the other
+		// wholly beyond it, or the middle of what they share is well past the tolerance inside both.
+		std::optional<bool> convexRingsMeet(const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second) {
+			constexpr float					kPlainlyApart = 1e-4F;
+			constexpr float					kPlainlyInside = 5e-3F;
+			const std::optional<ConvexRing> one = convexRing(first);
+			const std::optional<ConvexRing> other = one.has_value() ? convexRing(second) : std::nullopt;
+			if (!other.has_value()) {
+				return std::nullopt;
+			}
+			const auto beyondAnEdge = [](const ConvexRing& ring, const ConvexRing& past) {
+				for (std::size_t edge = 0; edge < ring.count; ++edge) {
+					float nearest = std::numeric_limits<float>::lowest();
+					for (std::size_t i = 0; i < past.count; ++i) {
+						nearest = std::max(nearest, glm::dot(past.corners[i] - ring.corners[edge], ring.inward[edge]));
+					}
+					if (nearest < -kPlainlyApart) {
+						return true;
+					}
+				}
+				return false;
+			};
+			if (beyondAnEdge(*one, *other) || beyondAnEdge(*other, *one)) {
+				return false;
+			}
+			// What they share: the one cut by each edge of the other.
+			std::array<glm::vec2, 2 * kMaxConvexCorners> shared{};
+			std::size_t									 count = one->count;
+			std::copy_n(one->corners.begin(), count, shared.begin());
+			for (std::size_t edge = 0; edge < other->count && count > 0; ++edge) {
+				std::array<glm::vec2, 2 * kMaxConvexCorners> kept{};
+				std::size_t									 keptCount = 0;
+				const auto inside = [&](glm::vec2 point) { return glm::dot(point - other->corners[edge], other->inward[edge]); };
+				for (std::size_t i = 0; i < count; ++i) {
+					const glm::vec2 here = shared[i];
+					const glm::vec2 next = shared[(i + 1) % count];
+					const float		hereInside = inside(here);
+					const float		nextInside = inside(next);
+					if (hereInside >= 0.0F && keptCount < kept.size()) {
+						kept[keptCount++] = here;
+					}
+					if ((hereInside >= 0.0F) != (nextInside >= 0.0F) && keptCount < kept.size()) {
+						kept[keptCount++] = here + (next - here) * (hereInside / (hereInside - nextInside));
+					}
+				}
+				shared = kept;
+				count = keptCount;
+			}
+			if (count == 0) {
+				return std::nullopt;
+			}
+			glm::vec2 middle{0.0F, 0.0F};
+			for (std::size_t i = 0; i < count; ++i) {
+				middle += (shared[i] - shared[0]) / static_cast<float>(count);
+			}
+			middle += shared[0];
+			return std::min(one->depth(middle), other->depth(middle)) > kPlainlyInside ? std::optional(true) : std::nullopt;
+		}
+
 		std::vector<const ecs::PlacedItemIndex::Entry*>
 		othersNear(const ecs::PlacedItemIndex& items, const world::Frame& frame, const ecs::ItemOutlines& held, ecs::EntityID ignore) {
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
@@ -301,6 +417,9 @@ namespace construction {
 	bool ringsMeet(const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second) {
 		if (first.empty() || second.empty() || !boxOf(first).meets(boxOf(second))) {
 			return false;
+		}
+		if (const std::optional<bool> plain = convexRingsMeet(first, second)) {
+			return *plain;
 		}
 		const std::optional<geometry::Ring> firstLattice = toLattice(first);
 		const std::optional<geometry::Ring> secondLattice = toLattice(second);

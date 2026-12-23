@@ -215,12 +215,16 @@ first). Not code — engine touch-points are named so the work is concrete.
   flat footprint, and use areas (`offWalls` and `offThings`, a crate's rule too), then for the pile as
   it is drawn now. Walls outrank everything after that: while any spot keeps the whole rectangle off
   them it is used, first over an item's clearance, then on top of what lies there, off every sleeper
-  and 0.3 m from every other centre so that no two are drawn as one, then least over a sleeper, then
+  and 0.3 m from every other centre so that no two are drawn as one, then off every sleeper without
+  that spacing, then least over a sleeper, then
   anywhere. A pile crosses a wall's line only where the space is too small to hold it. One laid where
-  only its present size fits takes no top-up that would grow it into a wall or a sleeper.
+  only its present size fits takes no top-up that would grow it into a wall, furniture, or another
+  thing, or further over a sleeper.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
-  loaded still lands. `ResourceStack.h` holds only
-  the merge radius, the gap, and the ring count; tuning is deferred. Deterministic, no RNG.
+  loaded still lands. `ResourceStack.h` holds the
+  tuning: the merge radius, the gap, the spacing on top of things, and the rings of both searches.
+  Only what is near enough to a search to matter is asked (`dropSearchReach`), so what lies elsewhere
+  costs a drop nothing but the gathering. Deterministic, no RNG.
 - Visual: `worldview::pileLayout` (`libs/world-view/world/rendering/PileLayout.h`) draws a pile
   as 1 sprite for a single unit, otherwise ceil(fill x 5) sprites clamped to 2..5 (one per unit
   up to 5 when unbounded), stacked in overlapping rows 0.3 x worldHeight apart with a small X

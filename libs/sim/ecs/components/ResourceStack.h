@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <numbers>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -24,6 +26,7 @@
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
 namespace ecs {
@@ -47,6 +50,10 @@ struct GroundBox {
 	glm::vec2 center{0.0F, 0.0F};
 	glm::vec2 half{0.0F, 0.0F};
 	glm::vec2 along{1.0F, 0.0F};
+
+	/// The furthest any of it is from the thing's point.
+	[[nodiscard]] float reach() const { return glm::length(center) + glm::length(half); }
+	friend bool operator==(const GroundBox&, const GroundBox&) = default;
 };
 
 /// How far `first` about `firstPoint` is into `second` about `secondPoint`: the least either would move, along one of their
@@ -72,6 +79,12 @@ groundBoxesMeet(glm::vec2 firstPoint, const GroundBox& first, glm::vec2 secondPo
 	return groundBoxOverlap(firstPoint, first, secondPoint, second) > kTouching - gap;
 }
 
+/// How near two things' points must be for any of their ground to be within `gap`: past this groundBoxesMeet is false. The
+/// sides' directions see at least 1 / sqrt(2) of the way between the points.
+[[nodiscard]] inline float groundBoxesReach(float firstReach, float secondReach, float gap) {
+	return std::numbers::sqrt2_v<float> * (firstReach + secondReach + gap);
+}
+
 /// Something already on the ground near a drop: the ground it covers now and at its fullest (a pile grows by top-ups),
 /// and, for a pile, what it holds and whether it is the dropped item (only a same-item pile can
 /// be topped up; a crate or any other pile only takes up room). A creature's body is the last thing lain on.
@@ -84,7 +97,8 @@ struct GroundOccupant {
 	bool			  body = false;
 };
 
-/// The ground one pile of the dropped item covers, by what it holds; a full stack's for `fullest`.
+/// The ground one pile of the dropped item covers, by what it holds; a full stack's for `fullest`, which no smaller pile
+/// reaches past.
 struct DroppedGround {
 	std::function<GroundBox(uint32_t quantity)> drawn;
 	GroundBox									fullest;
@@ -101,9 +115,21 @@ struct DropGround {
 	AtBox	offThings;
 };
 
-/// How far a drop's search goes before it gives up: spots clear of everything, or any off walls and bodies, or
-/// anywhere at all, so that nothing is left unlaid.
-enum class DropSearch : uint8_t { Clear, OffBodies, Anywhere };
+/// How far apart the wide rings are: two of the item's fullest piles lie side by side.
+[[nodiscard]] inline float dropRingStep(const GroundBox& fullest) {
+	constexpr float kMinStep = 0.05F; // a zero-size item still steps outward
+	return std::max(2.0F * glm::length(fullest.half) + kGroundClearanceGap, kMinStep);
+}
+
+/// How far from the origin or the fallback any ground a drop asks `isGround`, `offWalls`, or `offThings` about can be.
+[[nodiscard]] inline float dropSearchReach(const GroundBox& fullest) {
+	const float wide = static_cast<float>(kWalkableSearchRings) * dropRingStep(fullest);
+	return std::max(wide, static_cast<float>(kCloseSearchRings) * kCloseRingStep) + groundBoxesReach(fullest.reach(), 0.0F, 0.0F);
+}
+
+/// How far a drop's search goes before it gives up: spots clear of everything, or any spot on the ground, or anywhere at
+/// all, so that nothing is left unlaid.
+enum class DropSearch : uint8_t { Clear, OnGround, Anywhere };
 
 /// What a drop does to the ground: units added to existing piles (index into the `nearby`
 /// list, units added) and new piles to spawn (position, quantity).
@@ -120,18 +146,18 @@ struct PileDropPlan {
 /// dropped item's own fullest ground, so overflow piles of one item sit side by side. Before ring N (N >= 1) of
 /// the origin opens a new pile, same-item piles out to that ring's radius are topped up, nearest first, so repeated
 /// drops fill the overflow piles earlier drops left. A pile where `isGround` fails (across a wall, say) is never topped
-/// up, nor one that would grow into a wall or a body it is off now.
+/// up, nor one that would grow into a wall or a thing it is off now, or further over a body.
 ///
 /// Without `isGround` a spot only has to be clear of every occupant, and of every pile this drop already placed, by
 /// kGroundClearanceGap. With it the search runs kWalkableSearchRings rings around the origin, then as many around
 /// `fallback` (where the goods came from, when it differs), then close rings around both, for the first spot
 ///  1. clear of everything, at the pile's fullest, then as it is drawn, then as it is drawn with no gap;
 ///  2. off walls and occupants, over what is installed;
-///  3. off walls and bodies, kStackedPileSpacing from every centre;
+///  3. off walls and bodies, kStackedPileSpacing from every centre, then without the spacing;
 ///  4. off walls and that far from every centre, the spot least over a body, then only off walls;
 ///  5. across a wall, in the same order: no spot on the ground holds the whole of it.
 /// Only then is the rest laid by clearance alone, spiralling from the fallback, so a drop where no ground is known still
-/// lands. A `search` that stops sooner leaves what it found no spot for out of the plan. A spot that is `kept` is never used.
+/// lands. An `until` that stops sooner leaves what it found no spot for out of the plan. A spot that is `kept` is never used.
 ///
 /// A stackCap of 0 or UINT32_MAX means unbounded: everything lands in one pile. The spiral is laid in a frame anchored at
 /// the origin.
@@ -143,7 +169,7 @@ struct PileDropPlan {
 	const std::vector<GroundOccupant>& nearby,
 	const DropGround&				   ground = {},
 	std::optional<world::WorldPoint>   fallback = std::nullopt,
-	DropSearch						   search = DropSearch::Anywhere
+	DropSearch						   until = DropSearch::Anywhere
 ) {
 	PileDropPlan plan;
 	if (totalQty == 0) {
@@ -159,32 +185,53 @@ struct PileDropPlan {
 		glm::vec2 position;
 		GroundBox drawn;
 		GroundBox fullest;
+		float	  reach;
 		bool	  body;
 	};
 	std::vector<Placed> occupied;
 	occupied.reserve(nearby.size());
 	for (const GroundOccupant& other : nearby) {
-		occupied.push_back({frame.meters(other.position), other.drawn, other.fullest, other.body});
+		occupied.push_back(
+			{frame.meters(other.position), other.drawn, other.fullest, std::max(other.drawn.reach(), other.fullest.reach()), other.body}
+		);
 	}
 
-	auto distSq = [](glm::vec2 a, glm::vec2 b) {
-		const float dx = a.x - b.x;
-		const float dy = a.y - b.y;
-		return dx * dx + dy * dy;
-	};
+	const auto distSq = [](glm::vec2 a, glm::vec2 b) { return glm::dot(a - b, a - b); };
 	const auto offWalls = [&](world::WorldPoint point, const GroundBox& box) { return !ground.offWalls || ground.offWalls(point, box); };
+	const auto offThings = [&](world::WorldPoint point, const GroundBox& box) { return !ground.offThings || ground.offThings(point, box); };
 
-	// Whether the pile at `index` may hold `quantity`: grown to it, it meets no wall and no body it is off now.
-	const auto mayGrow = [&](std::size_t index, uint32_t quantity) {
-		const Placed&	pile = occupied[index];
-		const GroundBox grown = dropped.drawn(quantity);
-		if (!offWalls(nearby[index].position, grown) && offWalls(nearby[index].position, pile.drawn)) {
+	// The next pile laid: what it holds, and the ground it covers.
+	uint32_t   quantity = 0;
+	GroundBox  drawn;
+	const auto take = [&](uint32_t units) {
+		remaining -= units;
+		quantity = unbounded ? remaining : std::min(remaining, stackCap);
+		drawn = dropped.drawn(quantity);
+	};
+	take(0);
+
+	// Whether the pile at `index` may be drawn as `grown`: it meets no wall and no thing it is off now, and is no further over
+	// a body.
+	const auto mayGrow = [&](std::size_t index, const GroundBox& grown) {
+		const Placed&			pile = occupied[index];
+		const world::WorldPoint point = nearby[index].position;
+		if ((!offWalls(point, grown) && offWalls(point, pile.drawn)) || (!offThings(point, grown) && offThings(point, pile.drawn))) {
 			return false;
 		}
-		return std::none_of(occupied.begin(), occupied.end(), [&](const Placed& other) {
-			return other.body && groundBoxesMeet(pile.position, grown, other.position, other.drawn, 0.0F) &&
-				   !groundBoxesMeet(pile.position, pile.drawn, other.position, other.drawn, 0.0F);
-		});
+		for (std::size_t i = 0; i < occupied.size(); ++i) {
+			const Placed& other = occupied[i];
+			const float	  reach = groundBoxesReach(grown.reach(), other.reach, 0.0F);
+			if (i == index || distSq(pile.position, other.position) > reach * reach ||
+				!groundBoxesMeet(pile.position, grown, other.position, other.drawn, 0.0F)) {
+				continue;
+			}
+			constexpr float kSlack = 1e-4F;
+			const float		over = groundBoxOverlap(pile.position, pile.drawn, other.position, other.drawn);
+			if (over <= kSlack || (other.body && groundBoxOverlap(pile.position, grown, other.position, other.drawn) > over + kSlack)) {
+				return false;
+			}
+		}
+		return true;
 	};
 
 	// Same-item piles nearest the origin first; each is topped up at most once.
@@ -200,85 +247,146 @@ struct PileDropPlan {
 		return da != db ? da < db : a < b;
 	});
 	std::size_t topUpCursor = 0;
-	auto		topUpWithin = [&](float reach) {
-		for (; topUpCursor < sameDefByDistance.size() && remaining > 0; ++topUpCursor) {
-			const std::size_t i = sameDefByDistance[topUpCursor];
-			if (distSq(occupied[i].position, origin) > reach * reach) {
-				return;
-			}
-			const uint32_t room = unbounded ? remaining : (nearby[i].quantity < stackCap ? stackCap - nearby[i].quantity : 0U);
-			const uint32_t added = room < remaining ? room : remaining;
-			if (added > 0 && (!ground.isGround || ground.isGround(nearby[i].position)) && mayGrow(i, nearby[i].quantity + added)) {
-				plan.topUps.emplace_back(i, added);
-				remaining -= added;
-			}
-		}
+	const auto	topUpWithin = [&](float reach) {
+		 for (; topUpCursor < sameDefByDistance.size() && remaining > 0; ++topUpCursor) {
+			 const std::size_t i = sameDefByDistance[topUpCursor];
+			 if (distSq(occupied[i].position, origin) > reach * reach) {
+				 return;
+			 }
+			 const uint32_t room = unbounded ? remaining : (nearby[i].quantity < stackCap ? stackCap - nearby[i].quantity : 0U);
+			 const uint32_t added = std::min(room, remaining);
+			 if (added == 0 || (ground.isGround && !ground.isGround(nearby[i].position))) {
+				 continue;
+			 }
+			 if (const GroundBox grown = dropped.drawn(nearby[i].quantity + added); mayGrow(i, grown)) {
+				 plan.topUps.emplace_back(i, added);
+				 occupied[i].drawn = grown;
+				 occupied[i].reach = std::max(occupied[i].reach, grown.reach());
+				 take(added);
+			 }
+		 }
 	};
 	topUpWithin(kPileMergeRadius);
 
-	enum class Spot : uint8_t { ClearFullest, Clear, Touching, OverInstalled, OffBodies, LeastOverBodies, OnAnything };
-	const auto offOccupants = [&](Spot wanted, glm::vec2 position, const GroundBox& drawn) {
-		return std::none_of(occupied.begin(), occupied.end(), [&](const Placed& other) {
-			const auto meets = [&](float gap) { return groundBoxesMeet(position, drawn, other.position, other.drawn, gap); };
-			switch (wanted) {
-				case Spot::ClearFullest:
-					return groundBoxesMeet(position, dropped.fullest, other.position, other.fullest, kGroundClearanceGap);
-				case Spot::Clear:
-					return meets(kGroundClearanceGap);
-				case Spot::Touching:
-				case Spot::OverInstalled:
-					return meets(0.0F);
-				case Spot::OnAnything:
-					return false;
-				default:
-					break;
-			}
-			const glm::vec2 apart = position + drawn.center - other.position - other.drawn.center;
-			return glm::dot(apart, apart) < kStackedPileSpacing * kStackedPileSpacing || (wanted == Spot::OffBodies && other.body && meets(0.0F));
-		});
+	// A spot searched, asked once whether it is ground and once for each shape whether that is off the walls: the searches
+	// differ only in what lies there.
+	struct SearchedSpot {
+		glm::vec2								 at;
+		float									 ring = 0.0F;		 // its ring's radius
+		bool									 aboutOrigin = true; // else about the fallback
+		std::optional<bool>						 onGround;
+		std::optional<std::pair<GroundBox, bool>> offWalls;
 	};
-	const auto isOnGround = [&](world::WorldPoint point) { return (!ground.kept || !ground.kept(point)) && (!ground.isGround || ground.isGround(point)); };
+	// The spots of some rings, and what is near enough to lie on any of them.
+	struct SearchedGround {
+		std::vector<SearchedSpot> spots;
+		std::vector<std::size_t>  occupants;
+	};
+	SearchedGround closeGround;
+	SearchedGround wideGround;
+	// Everything, for a search with no bound.
+	SearchedGround allGround;
+	allGround.occupants.resize(occupied.size());
+	std::iota(allGround.occupants.begin(), allGround.occupants.end(), std::size_t{0});
 
-	// Lays a pile at `position` when the spot will do; `onGround` answers the point's own tests.
-	const auto layAt = [&](Spot wanted, bool keepOffBuilt, glm::vec2 position, const auto& onGround) {
-		const uint32_t			quantity = (unbounded || remaining < stackCap) ? remaining : stackCap;
-		const GroundBox			drawn = dropped.drawn(quantity);
-		const GroundBox&		asked = wanted == Spot::ClearFullest ? dropped.fullest : drawn;
-		const world::WorldPoint point = frame.point(position);
-		if (!offOccupants(wanted, position, drawn) || !onGround(point) || (keepOffBuilt && !offWalls(point, asked)) ||
-			(keepOffBuilt && wanted < Spot::OverInstalled && ground.offThings && !ground.offThings(point, asked))) {
+	enum class Spot : uint8_t { ClearFullest, Clear, Touching, OverInstalled, OffBodiesApart, OffBodies, LeastOverBodies, OnAnything };
+	const float fullestReach = dropped.fullest.reach();
+	// How near a spot must be for `other` to bear on it in any search.
+	const auto bearingReach = [&](const Placed& other) {
+		return std::max(groundBoxesReach(fullestReach, other.reach, kGroundClearanceGap), fullestReach + other.reach + kStackedPileSpacing);
+	};
+	const auto offOccupants = [&](Spot wanted, glm::vec2 position, const std::vector<std::size_t>& occupants) {
+		 return std::ranges::none_of(occupants, [&](std::size_t index) {
+			 const Placed& other = occupied[index];
+			 const float   reach = bearingReach(other);
+			 if (distSq(position, other.position) > reach * reach) {
+				 return false;
+			 }
+			 const auto meets = [&](float gap) { return groundBoxesMeet(position, drawn, other.position, other.drawn, gap); };
+			 const auto stacked = [&] {
+				 return distSq(position + drawn.center, other.position + other.drawn.center) < kStackedPileSpacing * kStackedPileSpacing;
+			 };
+			 switch (wanted) {
+				 case Spot::ClearFullest:
+					 return groundBoxesMeet(position, dropped.fullest, other.position, other.fullest, kGroundClearanceGap);
+				 case Spot::Clear:
+					 return meets(kGroundClearanceGap);
+				 case Spot::Touching:
+				 case Spot::OverInstalled:
+					 return meets(0.0F);
+				 case Spot::OffBodiesApart:
+					 return stacked() || (other.body && meets(0.0F));
+				 case Spot::OffBodies:
+					 return other.body && meets(0.0F);
+				 case Spot::LeastOverBodies:
+					 return stacked();
+				 case Spot::OnAnything:
+					 break;
+			 }
+			 return false;
+		 });
+	};
+	const auto isKept = [&](world::WorldPoint point) { return ground.kept && ground.kept(point); };
+	const auto spotOnGround = [&](SearchedSpot& spot) {
+		if (!spot.onGround.has_value()) {
+			const world::WorldPoint point = frame.point(spot.at);
+			spot.onGround = !isKept(point) && (!ground.isGround || ground.isGround(point));
+		}
+		return *spot.onGround;
+	};
+	const auto spotOffWalls = [&](SearchedSpot& spot, const GroundBox& asked) {
+		if (!spot.offWalls.has_value() || spot.offWalls->first != asked) {
+			spot.offWalls = std::pair(asked, offWalls(frame.point(spot.at), asked));
+		}
+		return spot.offWalls->second;
+	};
+
+	const auto lay = [&](glm::vec2 position) {
+		plan.spawns.emplace_back(frame.point(position), quantity);
+		for (SearchedGround* searched : {&closeGround, &wideGround, &allGround}) {
+			searched->occupants.push_back(occupied.size());
+		}
+		occupied.push_back({position, drawn, dropped.fullest, fullestReach, false});
+		take(quantity);
+	};
+	// Lays a pile on `spot` when it will do.
+	const auto layAt = [&](Spot wanted, bool keepOffBuilt, SearchedSpot& spot, const std::vector<std::size_t>& occupants) {
+		const GroundBox& asked = wanted == Spot::ClearFullest ? dropped.fullest : drawn;
+		if (spot.onGround == false || !offOccupants(wanted, spot.at, occupants) || !spotOnGround(spot) ||
+			(keepOffBuilt && !spotOffWalls(spot, asked)) ||
+			(keepOffBuilt && wanted < Spot::OverInstalled && !offThings(frame.point(spot.at), asked))) {
 			return;
 		}
-		plan.spawns.emplace_back(point, quantity);
-		occupied.push_back({position, drawn, dropped.fullest, false});
-		remaining -= quantity;
+		lay(spot.at);
 	};
 
-	constexpr float kPi = 3.14159265358979323846F;
-	constexpr float kMinStep = 0.05F;		   // a zero-size item still steps outward
+	constexpr float kPi = std::numbers::pi_v<float>;
 	constexpr float kRingReachEpsilon = 1e-3F; // a pile an earlier drop put on this ring still counts as on it
-	const float		step = std::max(2.0F * glm::length(dropped.fullest.half) + kGroundClearanceGap, kMinStep);
+	const float		step = dropRingStep(dropped.fullest);
 
-	// Calls `visit` with each spot of `rings` rings about `center`, and `beforeRing` with each ring's radius, while units remain.
-	const auto spiral = [&](glm::vec2 center, uint32_t rings, float ringStep, const auto& visit, const auto& beforeRing) {
+	// Calls `visit` with each spot of `rings` rings about `center`, and its ring's radius, while units remain.
+	const auto spiral = [&](glm::vec2 center, uint32_t rings, float ringStep, const auto& visit) {
 		for (uint32_t ring = 0; remaining > 0 && ring < rings; ++ring) {
 			const uint32_t slotsInRing = (ring == 0) ? 1U : 6U * ring;
 			const float	   radius = static_cast<float>(ring) * ringStep;
-			beforeRing(radius);
 			// Half-slot angular offset per ring so successive rings don't line up radially.
 			const float baseAngle = (ring == 0) ? 0.0F : (kPi / static_cast<float>(slotsInRing));
 			for (uint32_t slot = 0; slot < slotsInRing && remaining > 0; ++slot) {
 				const float angle = baseAngle + (2.0F * kPi * static_cast<float>(slot) / static_cast<float>(slotsInRing));
-				visit(glm::vec2{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)});
+				visit(glm::vec2{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)}, radius);
 			}
 		}
 	};
-	const auto noTopUps = [](float) {};
-	// Fill the partial piles earlier drops left out to this ring before opening a new one.
-	const auto topUpRings = [&](float radius) { topUpWithin(std::max(radius + kRingReachEpsilon, kPileMergeRadius)); };
+	// Fill the partial piles earlier drops left out to this ring before opening a new one on it.
+	const auto topUpRing = [&](float radius) { topUpWithin(std::max(radius + kRingReachEpsilon, kPileMergeRadius)); };
 
 	if (!ground.isGround) {
-		spiral(origin, UINT32_MAX, step, [&](glm::vec2 at) { layAt(Spot::ClearFullest, true, at, isOnGround); }, topUpRings);
+		spiral(origin, UINT32_MAX, step, [&](glm::vec2 at, float radius) {
+			topUpRing(radius);
+			if (SearchedSpot spot{.at = at}; remaining > 0) {
+				layAt(Spot::ClearFullest, true, spot, allGround.occupants);
+			}
+		});
 		return plan;
 	}
 
@@ -287,35 +395,40 @@ struct PileDropPlan {
 	if (from != origin) {
 		centers.push_back(from);
 	}
-	// The spots searched, each asked once whether it is ground: only the shape tests differ from one search to the next.
-	struct SearchedSpot {
-		glm::vec2			at;
-		std::optional<bool> onGround;
-	};
-	std::vector<SearchedSpot> closeSpots;
-	const auto				  spotOnGround = [&](SearchedSpot& spot) {
-		if (!spot.onGround.has_value()) {
-			spot.onGround = isOnGround(frame.point(spot.at));
+	const auto gather = [&](SearchedGround& searched, uint32_t rings, float ringStep) {
+		for (const glm::vec2 center : centers) {
+			spiral(center, rings, ringStep, [&](glm::vec2 at, float radius) {
+				searched.spots.push_back({.at = at, .ring = radius, .aboutOrigin = center == origin});
+			});
 		}
-		return *spot.onGround;
-	};
-	// How far a pile at `position` would be into the body it is most over.
-	const auto overBodies = [&](glm::vec2 position, const GroundBox& drawn) {
-		float most = 0.0F;
-		for (const Placed& other : occupied) {
-			most = other.body ? std::max(most, groundBoxOverlap(position, drawn, other.position, other.drawn)) : most;
+		for (std::size_t i = 0; i < occupied.size(); ++i) {
+			const float reach = static_cast<float>(rings) * ringStep + bearingReach(occupied[i]);
+			if (std::ranges::any_of(centers, [&](glm::vec2 center) { return distSq(occupied[i].position, center) <= reach * reach; })) {
+				searched.occupants.push_back(i);
+			}
 		}
-		return most;
+	};
+	const auto search = [&](SearchedGround& searched, Spot wanted, bool keepOffBuilt) {
+		for (std::size_t i = 0; remaining > 0 && i < searched.spots.size(); ++i) {
+			layAt(wanted, keepOffBuilt, searched.spots[i], searched.occupants);
+		}
 	};
 	const auto layLeastOverBodies = [&](bool keepOffBuilt) {
 		while (remaining > 0) {
-			const GroundBox drawn = dropped.drawn((unbounded || remaining < stackCap) ? remaining : stackCap);
-			SearchedSpot*	best = nullptr;
-			float			least = std::numeric_limits<float>::max();
-			for (SearchedSpot& spot : closeSpots) {
-				const float over = overBodies(spot.at, drawn);
-				if (over < least && offOccupants(Spot::LeastOverBodies, spot.at, drawn) && spotOnGround(spot) &&
-					(!keepOffBuilt || offWalls(frame.point(spot.at), drawn))) {
+			const SearchedSpot* best = nullptr;
+			float				least = std::numeric_limits<float>::max();
+			for (SearchedSpot& spot : closeGround.spots) {
+				if (spot.onGround == false) {
+					continue;
+				}
+				float over = 0.0F;
+				for (const std::size_t index : closeGround.occupants) {
+					if (const Placed& other = occupied[index]; other.body) {
+						over = std::max(over, groundBoxOverlap(spot.at, drawn, other.position, other.drawn));
+					}
+				}
+				if (over < least && offOccupants(Spot::LeastOverBodies, spot.at, closeGround.occupants) && spotOnGround(spot) &&
+					(!keepOffBuilt || spotOffWalls(spot, drawn))) {
 					best = &spot;
 					least = over;
 				}
@@ -323,66 +436,60 @@ struct PileDropPlan {
 			if (best == nullptr) {
 				return;
 			}
-			layAt(Spot::LeastOverBodies, keepOffBuilt, best->at, [](world::WorldPoint) { return true; });
-		}
-	};
-	std::vector<SearchedSpot> wideSpots;
-	const auto				  gather = [&](std::vector<SearchedSpot>& spots, uint32_t rings, float ringStep) {
-		 for (const glm::vec2 center : centers) {
-			 spiral(center, rings, ringStep, [&](glm::vec2 at) { spots.push_back({at, std::nullopt}); }, noTopUps);
-		 }
-	};
-	const auto layOnSpots = [&](std::vector<SearchedSpot>& spots, Spot wanted, bool keepOffBuilt) {
-		for (std::size_t i = 0; remaining > 0 && i < spots.size(); ++i) {
-			layAt(wanted, keepOffBuilt, spots[i].at, [&](world::WorldPoint) { return spotOnGround(spots[i]); });
+			lay(best->at);
 		}
 	};
 
 	// Room for the fullest pile is worth a longer walk; anything less goes as near as it can.
-	for (const glm::vec2 center : centers) {
-		const auto lay = [&](glm::vec2 at) { layAt(Spot::ClearFullest, true, at, isOnGround); };
-		if (center == origin) {
-			spiral(center, kWalkableSearchRings, step, lay, topUpRings);
-		} else {
-			spiral(center, kWalkableSearchRings, step, lay, noTopUps);
+	gather(wideGround, kWalkableSearchRings, step);
+	for (std::size_t i = 0; remaining > 0 && i < wideGround.spots.size(); ++i) {
+		SearchedSpot& spot = wideGround.spots[i];
+		if (spot.aboutOrigin) {
+			topUpRing(spot.ring);
+		}
+		if (remaining > 0) {
+			layAt(Spot::ClearFullest, true, spot, wideGround.occupants);
 		}
 	}
 	if (remaining == 0) {
 		return plan;
 	}
-	gather(closeSpots, kCloseSearchRings, kCloseRingStep);
-	gather(wideSpots, kWalkableSearchRings, step);
-	const auto searchGround = [&](Spot wanted, bool keepOffBuilt) {
-		layOnSpots(closeSpots, wanted, keepOffBuilt);
-		layOnSpots(wideSpots, wanted, keepOffBuilt);
+	gather(closeGround, kCloseSearchRings, kCloseRingStep);
+	search(closeGround, Spot::ClearFullest, true);
+
+	const auto drawnAtFullest = [&] {
+		return drawn == dropped.fullest &&
+			   std::ranges::all_of(wideGround.occupants, [&](std::size_t index) { return occupied[index].drawn == occupied[index].fullest; });
 	};
-	for (const Spot wanted : {Spot::ClearFullest, Spot::Clear, Spot::Touching}) {
-		searchGround(wanted, true);
-		if (remaining == 0) {
-			return plan;
-		}
+	const auto searchBoth = [&](Spot wanted, bool keepOffBuilt) {
+		search(closeGround, wanted, keepOffBuilt);
+		search(wideGround, wanted, keepOffBuilt);
+	};
+	if (!drawnAtFullest()) {
+		searchBoth(Spot::Clear, true);
 	}
-	if (search == DropSearch::Clear) {
+	searchBoth(Spot::Touching, true);
+	if (remaining == 0 || until == DropSearch::Clear) {
 		return plan;
 	}
 	for (const bool keepOffBuilt : {true, false}) {
-		for (const Spot wanted : {Spot::OverInstalled, Spot::OffBodies, Spot::LeastOverBodies, Spot::OnAnything}) {
+		for (const Spot wanted : {Spot::OverInstalled, Spot::OffBodiesApart, Spot::OffBodies, Spot::LeastOverBodies, Spot::OnAnything}) {
 			if (wanted == Spot::LeastOverBodies) {
-				if (search == DropSearch::OffBodies) {
-					return plan;
-				}
 				layLeastOverBodies(keepOffBuilt);
 			} else {
-				searchGround(wanted, keepOffBuilt);
+				searchBoth(wanted, keepOffBuilt);
 			}
 			if (remaining == 0) {
 				return plan;
 			}
 		}
 	}
-	spiral(from, UINT32_MAX, step, [&](glm::vec2 at) {
-		layAt(Spot::ClearFullest, false, at, [&](world::WorldPoint point) { return !ground.kept || !ground.kept(point); });
-	}, noTopUps);
+	if (until == DropSearch::Anywhere) {
+		spiral(from, UINT32_MAX, step, [&](glm::vec2 at, float) {
+			SearchedSpot spot{.at = at, .onGround = !isKept(frame.point(at))};
+			layAt(Spot::ClearFullest, false, spot, allGround.occupants);
+		});
+	}
 	return plan;
 }
 

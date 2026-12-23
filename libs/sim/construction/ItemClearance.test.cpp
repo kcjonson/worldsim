@@ -27,6 +27,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <test-support/RepoRoot.h>
 #include <utility>
 #include <vector>
@@ -473,6 +474,30 @@ TEST_F(ItemClearanceTest, TurnedTallItemReachingIntoARoomIsRefused) {
 	EXPECT_EQ(indoors(held(kBench, beside), 3.0F), std::nullopt);
 	EXPECT_EQ(indoors(held(kBench, beside, kPi / 2.0F), 3.0F), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(refusal(kBench, beside, kPi / 2.0F), PlacementRefusal::WallInTheWay);
+}
+
+// A corner added on a side changes no shape, and takes a convex ring through the exact test: near, apart, and across each
+// other, two rectangles meet the same both ways.
+TEST(RingsMeetTest, TheSameAnswerForAConvexRingWithACornerOnASide) {
+	std::mt19937						  random(7);
+	std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+	const auto							  rectangle = [&](glm::vec2 center) {
+		   const float	   turn = unit(random) < 0.5F ? 0.0F : unit(random) * std::numbers::pi_v<float>;
+		   const glm::vec2 along = glm::vec2{std::cos(turn), std::sin(turn)} * (0.01F + unit(random));
+		   const glm::vec2 across = glm::vec2{-std::sin(turn), std::cos(turn)} * (0.01F + 0.5F * unit(random));
+		   return std::vector<glm::vec2>{center - along - across, center + along - across, center + along + across, center - along + across};
+	};
+	int meeting = 0;
+	for (int i = 0; i < 400; ++i) {
+		const std::vector<glm::vec2> first = rectangle({30.0F, 20.0F});
+		std::vector<glm::vec2>		 second = rectangle({30.0F + 2.0F * unit(random), 20.0F + unit(random)});
+		const bool					 meet = ringsMeet(first, second);
+		meeting += meet ? 1 : 0;
+		second.insert(second.begin() + 1, (second[0] + second[1]) * 0.5F);
+		EXPECT_EQ(ringsMeet(first, second), meet) << "pair " << i;
+	}
+	EXPECT_GT(meeting, 80);
+	EXPECT_LT(meeting, 320);
 }
 
 // The rule is the placement check's alone. Walls drawn and built round a tall item already standing are not refused for
