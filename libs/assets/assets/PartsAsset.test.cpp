@@ -365,7 +365,7 @@ TEST_F(PartsAssetTest, Rule6DrawingsExistInsideTheItemsFolder) {
 		"<sides color=\"#000000\" drawing=\"missing.svg\"/></part></parts><placements>" + place("a") + "</placements>"
 	);
 	load("Art");
-	EXPECT_TRUE(hasIssue("Art", "is outside the item's folder"));
+	EXPECT_TRUE(hasIssue("Art", "'../Outside.svg' goes up a folder with '..'"));
 	EXPECT_TRUE(hasIssue("Art", "'missing.svg' does not exist"));
 }
 
@@ -969,6 +969,16 @@ TEST_F(PartsAssetTest, Rule6RefusesDrawingAndScriptNamesTheGameMayNotOpen) {
 			"</placements><partsScript>nul.lua</partsScript>"
 	);
 	load("Paths");
+	writeDef(
+		"CoverPath",
+		"<parts>" + block("mattress", -1.0F, -0.4F, 1.0F, 0.4F, 0, 0.3F) + "</parts><placements>" + place("mattress") +
+			"</placements><usePose motion=\"sleep\" x=\"-0.7\" y=\"0\" facing=\"-90\" on=\"mattress\"><cover script=\"aux.lua\"/></usePose>"
+	);
+	const AssetDefinition* covered = load("CoverPath");
+	ASSERT_NE(covered, nullptr);
+	EXPECT_TRUE(hasIssue("CoverPath", "'aux.lua' names a Windows device"));
+	ASSERT_TRUE(covered->usePose.has_value());
+	EXPECT_FALSE(covered->usePose->cover.has_value());
 	EXPECT_TRUE(hasIssue("Paths", "'@shared/top.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "'/elsewhere/side.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "drawing 'con.svg' names a Windows device"));

@@ -58,7 +58,7 @@ namespace assets {
 			for (const char* attribute : {"drawing", "file"}) {
 				if (const pugi::xml_attribute named = node.attribute(attribute); named && named.value()[0] != '\0') {
 					if (const NamedFiles::Resolved file = files.resolve({.written = named.value(), .folder = assetFolder, .shared = {}}); file.problem.empty()) {
-						referenced.insert(file.path.string());
+						referenced.insert(file.path.lexically_normal().string());
 					}
 				}
 			}
@@ -286,7 +286,7 @@ namespace assets {
 			}
 			for (const pugi::xml_node assetDef : doc.child("AssetDefinitions").children("AssetDef")) {
 				const std::string motion = assetDef.child_value("motion");
-				if (!motion.empty() && files.resolve({.written = motion, .folder = folder, .shared = {}}).path == xmlFile.lexically_normal()) {
+				if (!motion.empty() && files.resolve({.written = motion, .folder = folder, .shared = {}}).path.lexically_normal() == xmlFile.lexically_normal()) {
 					return true;
 				}
 			}
@@ -562,7 +562,7 @@ namespace assets {
 					if (!named.problem.empty()) {
 						continue;
 					}
-					referencedSvgs.insert(named.path.string());
+					referencedSvgs.insert(named.path.lexically_normal().string());
 					if (!pathExists(named.path)) {
 						report.add(Severity::Error, defName, "svgPath", "Referenced SVG does not exist", named.path.string());
 					}

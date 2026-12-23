@@ -491,21 +491,22 @@ TEST(AssetValidatorTest, ANameTheGameMayNotOpenIsAnErrorOfTheLoad) {
 		std::string field;
 		std::string written;
 		std::string problem;
+	const std::string climbs = "goes up a folder with '..'";
 	};
 	const std::vector<Row> rows{
 		{simple("CON"), "svgPath", "CON", device},
 		{simple("art/aux.svg"), "svgPath", "art/aux.svg", device},
-		{simple("../Other/other.svg"), "svgPath", "../Other/other.svg", outside},
-		{simple("art/../../Other/other.svg"), "svgPath", "art/../../Other/other.svg", outside},
+		{simple("../Other/other.svg"), "svgPath", "../Other/other.svg", climbs},
+		{simple("art/../stone.svg"), "svgPath", "art/../stone.svg", climbs},
 		{simple("/elsewhere/stone.svg"), "svgPath", "/elsewhere/stone.svg", outside},
 		{simple("@shared/stone.svg"), "svgPath", "@shared/stone.svg", outside},
 		{simple("stone.svg") + "<motion>PRN.xml</motion>", "motion", "PRN.xml", device},
-		{simple("stone.svg") + "<motion>@shared/../motion.xml</motion>", "motion", "@shared/../motion.xml", "is outside the shared folder"},
+		{simple("stone.svg") + "<motion>@shared/../motion.xml</motion>", "motion", "@shared/../motion.xml", climbs},
 		{script("NUL.lua"), "scriptPath", "NUL.lua", device},
 		{script("NUL.lua") + aged, "scriptPath", "NUL.lua", device},
 		{script("@shared/com3.lua"), "scriptPath", "@shared/com3.lua", device},
-		{script("@shared/../secret.lua"), "scriptPath", "@shared/../secret.lua", "is outside the shared folder"},
-		{script("../Other/other.lua"), "scriptPath", "../Other/other.lua", outside},
+		{script("@shared/../secret.lua"), "scriptPath", "@shared/../secret.lua", climbs},
+		{script("../Other/other.lua"), "scriptPath", "../Other/other.lua", climbs},
 		{"<assetType>figure</assetType><figure skeleton=\"CON\"/>", "skeleton", "CON", device},
 	};
 	AssetRegistry& registry = AssetRegistry::Get();

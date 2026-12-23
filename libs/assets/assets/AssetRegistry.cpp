@@ -883,7 +883,7 @@ namespace assets {
 		}
 		PartsAuthored authored = readPartsXml(defNode, def.defName, m_validationReport);
 		if (!authored.scriptPath.empty() && mayOpen(def.defName, "partsScript", {.written = authored.scriptPath, .folder = folder, .shared = {}})) {
-			const std::filesystem::path script = (folder / authored.scriptPath).lexically_normal();
+			const std::filesystem::path script = folder / authored.scriptPath;
 			if (const std::optional<std::string> failure = runPartsScript(script, authored)) {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", *failure, script.string());
 				return;

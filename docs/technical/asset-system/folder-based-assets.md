@@ -403,7 +403,7 @@ For shared SVG components, the `@components/` prefix is planned but not yet impl
 **What a name may be.** Every file a def names (its drawings, scripts, motion, and a figure's five files) goes through `assets/NamedFiles.h` as the def loads. A name that fails is an error of the load naming the def and the name, and the def is kept without it, so nothing opens it:
 
 - It names no Windows device in any of its folders or its file: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, `CONIN$`, `CONOUT$`, in any case and with any extension or trailing dots and spaces. Opening one can wait forever. The rule is the same on every platform, so a mod that loads on one loads on all.
-- It stays inside the asset's folder, or for `@shared/` the shared one: no absolute path, no `..` that climbs out, and no junction or symlink that leads out. Both ends are compared with their links followed, so an assets folder that is itself reached through a link works, as does a link from one place in an asset's folder to another.
+- It stays inside the asset's folder, or for `@shared/` the shared one: no absolute path, no `..` anywhere in the name, even one that comes back inside (after a link, where it leads differs by platform), and no junction or symlink that leads out. Both ends are compared with their links followed, so an assets folder that is itself reached through a link works, as does a link from one place in an asset's folder to another.
 
 ### In XML Definitions
 

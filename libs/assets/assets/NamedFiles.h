@@ -29,7 +29,7 @@ namespace assets {
 			std::optional<std::filesystem::path> shared;
 		};
 		struct Resolved {
-			std::filesystem::path path;	   ///< under the folder as it was given, links in it and all; it may not exist
+			std::filesystem::path path;	   ///< the folder as given and the name as written, what a caller opens; it may not exist
 			std::string			  problem; ///< why the game doesn't open it, worded to follow the name; empty when it may
 		};
 

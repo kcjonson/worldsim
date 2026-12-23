@@ -90,14 +90,17 @@ namespace assets {
 			if (written.has_root_path()) {
 				return outside;
 			}
-			const std::filesystem::path file = (folder / written).lexically_normal();
-			// By its text first, so a name that climbs out is never looked at.
-			if (!isBelow(file, folder.lexically_normal()) || !staysInside(file, folder)) {
+			// Where '..' leads after a link differs by platform, and by whether the path was tidied first.
+			if (std::ranges::find(written, std::filesystem::path("..")) != written.end()) {
+				return {.path = {}, .problem = "goes up a folder with '..', which a def's file name may not"};
+			}
+			const std::filesystem::path file = folder / written;
+			if (!staysInside(file, folder)) {
 				return outside;
 			}
 			return {.path = file, .problem = {}};
 		} catch (const std::system_error&) { // text that is no name in the system's encoding
-			return {.path = {}, .problem = "can't be a file's name: its text isn't UTF-8"};
+			return {.path = {}, .problem = "can't be a file's name: its text isn't valid in the system's encoding"};
 		}
 	}
 
