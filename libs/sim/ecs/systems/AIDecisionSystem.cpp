@@ -1838,6 +1838,9 @@ namespace ecs {
 			task->timeSinceEvaluation = 0.0F;
 			task->decideAtInterval = false;
 		}
+		if (auto* memory = world->getComponent<Memory>(entity)) {
+			memory->lastPlaces.stopIdling();
+		}
 		// He decides nothing while controlled, so his last trace would keep offering its work to the
 		// task panel (ColonyGoalWork) until release.
 		if (auto* trace = world->getComponent<DecisionTrace>(entity)) {

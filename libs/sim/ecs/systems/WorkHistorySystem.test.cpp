@@ -501,12 +501,12 @@ namespace ecs::test {
 			const EntityID waiting = colonist();
 			world.getComponent<Task>(waiting)->reason = "Waiting for ground";
 			const EntityID wandering = colonist();
-			puts(wandering, ChainEntryKind::Idle, "common/wander");
+			puts(wandering, ChainEntryKind::Idle, "human/stroll");
 			lastFound(wandering, 0, OptionStatus::Selected);
 			const EntityID gathering = colonist();
 			puts(gathering, ChainEntryKind::Idle, "human/gather_food");
 			const EntityID thirsty = colonist();
-			puts(thirsty, ChainEntryKind::Idle, "common/wander");
+			puts(thirsty, ChainEntryKind::Idle, "human/stroll");
 			lastFound(thirsty, 0, OptionStatus::NoSource);
 			world.getComponent<DecisionTrace>(thirsty)->options.front().needSlot = 0;
 			const EntityID drafted = colonist();
@@ -581,7 +581,7 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
 			// Awake with nothing to do, she was offered the crate or she can't get to it.
-			puts(ann, ChainEntryKind::Idle, "common/wander");
+			puts(ann, ChainEntryKind::Idle, "human/stroll");
 			findsNothing(ann);
 			table = history->table();
 			EXPECT_EQ(at(table, "furniture_install").stalled.stall, WorkStall::Unreachable);
@@ -616,7 +616,7 @@ namespace ecs::test {
 			const EntityID ann = colonist();
 			knows(ann, "Tree", {24.0F, 0.0F});
 			mark("chop", "Tree", {24.0F, 0.0F});
-			puts(ann, ChainEntryKind::Idle, "common/wander");
+			puts(ann, ChainEntryKind::Idle, "human/stroll");
 			raiseGoals();
 			world.getComponent<Inventory>(colonist())->addItem("Axe", 1);
 			ASSERT_EQ(why("fell_trees").stall, WorkStall::Missing);
@@ -657,7 +657,7 @@ namespace ecs::test {
 				forbid(ann, top);
 			}
 			const EntityID bob = colonist();
-			puts(bob, ChainEntryKind::Idle, "common/wander");
+			puts(bob, ChainEntryKind::Idle, "human/stroll");
 			knows(ann, "Rock", {20.0F, 0.0F});
 			mark("mine", "Rock", {20.0F, 0.0F});
 			const glm::vec2 bushSpot{28.0F, 0.0F};
@@ -709,7 +709,7 @@ namespace ecs::test {
 				lastFound(bob, cut, each.status, berry, each.placed ? std::optional(kLanding + bushSpot) : std::nullopt);
 				puts(bob, ChainEntryKind::Need, "human/sleep");
 				EXPECT_EQ(why("foraging").stall, each.busy) << static_cast<int>(each.status) << each.placed;
-				puts(bob, ChainEntryKind::Idle, "common/wander");
+				puts(bob, ChainEntryKind::Idle, "human/stroll");
 				EXPECT_EQ(why("foraging").stall, each.outOfWork) << static_cast<int>(each.status) << each.placed;
 			}
 
@@ -767,7 +767,7 @@ namespace ecs::test {
 			const EntityID ann = colonist();
 			knows(ann, "Rock", {20.0F, 0.0F});
 			const uint64_t rock = mark("mine", "Rock", {20.0F, 0.0F}).goalId;
-			puts(ann, ChainEntryKind::Idle, "common/wander");
+			puts(ann, ChainEntryKind::Idle, "human/stroll");
 			const auto hers = [&] { return history->stallsByColonist(row("mine")).front().reason.stall; };
 			forbid(ann, "mine");
 			findsNothing(ann);

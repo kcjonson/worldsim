@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 34> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 35> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -94,6 +94,7 @@ namespace assets {
 		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
 		{.name = "marked", .takesArgument = false, .tuning = {}},
 		{.name = "trip_seconds", .takesArgument = false, .tuning = {}},
+		{.name = "idle_place_distance", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -127,10 +128,23 @@ namespace assets {
 		StorageContainer,
 		PlaceHere,
 		PlaceAround,
+		PlaceSlept,
+		PlaceAte,
+		PlaceWorked,
 		GoalDestination,
 		GoalSpots,
 		GoalMarked
 	};
+
+	/// A place he remembers doing something at: where he last slept, ate, or worked.
+	[[nodiscard]] constexpr bool isLastPlace(CandidateSource source) {
+		return source == CandidateSource::PlaceSlept || source == CandidateSource::PlaceAte || source == CandidateSource::PlaceWorked;
+	}
+
+	/// A `place="..."` row.
+	[[nodiscard]] constexpr bool isPlace(CandidateSource source) {
+		return source == CandidateSource::PlaceHere || source == CandidateSource::PlaceAround || isLastPlace(source);
+	}
 
 	struct FromRow {
 		CandidateSource source = CandidateSource::Capability;
@@ -141,7 +155,11 @@ namespace assets {
 		float		radius = 0.0F;
 		float		minRadius = 0.0F;
 		int			count = 0;
-		bool		fallback = false;
+		/// A last place further off than this many metres is no candidate; infinity when the row gives no `within`.
+		float within = std::numeric_limits<float>::infinity();
+		/// What a weighted pick multiplies the chance of each of the row's candidates by.
+		float weight = 1.0F;
+		bool  fallback = false;
 		/// The row's position among the query's rows, for messages.
 		uint16_t row = 0;
 
@@ -185,6 +203,13 @@ namespace assets {
 		/// distance, and every candidate is a drawn point.
 		[[nodiscard]] bool drawsOnlyAround() const {
 			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) { return row.source == CandidateSource::PlaceAround; });
+		}
+
+		/// Every `<from>` row draws points around the creature or names a place it remembers, so the rows bound the draw.
+		[[nodiscard]] bool boundsItself() const {
+			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) {
+				return row.source == CandidateSource::PlaceAround || isLastPlace(row.source);
+			});
 		}
 	};
 
@@ -442,6 +467,10 @@ namespace assets {
 		std::string noSource;
 		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any idle chain.
 		std::string card;
+		/// The query that draws the place he idles about, which `idle_place_distance` measures from, and the game hours he
+		/// keeps to the one it drew.
+		std::optional<EntryReference<QueryEntry>> about;
+		float									  keepHours = 0.0F;
 	};
 
 	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the

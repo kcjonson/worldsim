@@ -520,14 +520,27 @@ namespace ecs::test {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
 		}
 
-		/// He wanders: the shipped wandering behavior's idle row runs.
-		[[nodiscard]] bool wandering(EntityID colonist) { return running(colonist, "common/wander"); }
+		/// He wanders: the shipped idling behavior's idle row runs.
+		[[nodiscard]] bool wandering(EntityID colonist) { return running(colonist, "human/stroll"); }
+
+		/// He decides on a stroll and is at its end at once; how far off that was.
+		float strollAt(EntityID colonist) {
+			world->update(0.016F);
+			EXPECT_TRUE(wandering(colonist));
+			Task&					task = *getTask(colonist);
+			const world::WorldPoint from = world->getComponent<Location>(colonist)->point;
+			const world::WorldPoint to = task.targetPosition;
+			setPosition(*world, colonist, to);
+			task.state = TaskState::Arrived;
+			world->update(0.016F);
+			return glm::length(world::offset(from, to));
+		}
 
 		/// The wander option of a trace, by its chain.
 		[[nodiscard]] static bool isWanderOption(const EvaluatedOption& option) {
 			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 			return option.chain.valid() && option.chain.index < library.chains.size() &&
-				   library.chains[option.chain.index].id == "common/wander";
+				   library.chains[option.chain.index].id == "human/stroll";
 		}
 
 		/// He performs the action entry `action`.
@@ -1097,12 +1110,85 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(wandering(colonist));
 
-		// Wander target should be within radius (8 m, common/wandering's wander_point)
+		// Wander target should be within radius (8 m, human/idling's stroll_point)
 		float distance = std::sqrt(world::offset(kLanding, task->targetPosition).x * world::offset(kLanding, task->targetPosition).x + world::offset(kLanding, task->targetPosition).y * world::offset(kLanding, task->targetPosition).y);
 
 		constexpr float kWanderRadius = 8.0F;
 		EXPECT_LE(distance, kWanderRadius);
 		EXPECT_GT(distance, 0.0F); // Should not be at exact same position
+	}
+
+	// However long he has nothing to do he stays about where he last slept: carried 60 m off, he comes back a stroll at a
+	// time, and hundreds of strolls later he is still there.
+	TEST_F(AIDecisionSystemTest, ALongIdleSpellStaysAboutWhereHeLastSlept) {
+		const EntityID colonist = createHuman({60.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		world->getComponent<Memory>(colonist)->lastPlaces.note(assets::CandidateSource::PlaceSlept, kLanding);
+
+		int back = 0;
+		for (int stroll = 1; stroll <= 400; ++stroll) {
+			const float left = strollAt(colonist);
+			EXPECT_LE(left, 8.0F) << "one stroll, never a march";
+			const float away = glm::length(world::offset(kLanding, world->getComponent<Location>(colonist)->point));
+			if (back == 0 && away <= 10.0F) {
+				back = stroll;
+			}
+			ASSERT_LT(away, back > 0 ? 25.0F : 70.0F) << "stroll " << stroll;
+		}
+		EXPECT_GT(back, 7);
+		EXPECT_LT(back, 100);
+	}
+
+	// Just landed, with nowhere he has slept, eaten, or worked, he strolls about where he fell idle; something else taking
+	// him ends that, and the next idle spell is about where it begins.
+	TEST_F(AIDecisionSystemTest, WithNoLastPlaceHeIdlesAboutWhereHisIdlingBegan) {
+		const EntityID colonist = createHuman({5.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		for (int stroll = 0; stroll < 400; ++stroll) {
+			strollAt(colonist);
+			ASSERT_LT(glm::length(world::offset(fromLanding(5.0F, 0.0F), world->getComponent<Location>(colonist)->point)), 25.0F) << stroll;
+		}
+		const auto& idle = world->getComponent<Memory>(colonist)->lastPlaces.idle;
+		ASSERT_TRUE(idle.has_value());
+		EXPECT_FALSE(idle->drawnFrom.has_value());
+		EXPECT_EQ(idle->position, fromLanding(5.0F, 0.0F));
+
+		addKnownShore(colonist, {60.0F, 0.0F});
+		setNeedValue(colonist, "thirst", 5.0F);
+		world->update(0.016F);
+		ASSERT_FALSE(wandering(colonist));
+		EXPECT_FALSE(idle.has_value());
+	}
+
+	// The place drawn is kept while its hours last, whatever else he does, and goes where he goes when he does there what
+	// named it; after that it is drawn afresh.
+	TEST_F(AIDecisionSystemTest, TheIdlePlaceIsKeptForItsHoursAndFollowsWhatNamedIt) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		LastPlaces& last = world->getComponent<Memory>(colonist)->lastPlaces;
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(4.0F, 0.0F));
+		strollAt(colonist);
+		ASSERT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceWorked);
+		EXPECT_NEAR(last.idle->keptUntil, world->getSystem<TimeSystem>().simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 1.0);
+
+		last.note(assets::CandidateSource::PlaceSlept, fromLanding(-4.0F, 0.0F));
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->position, fromLanding(4.0F, 0.0F)) << "still where he worked";
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(8.0F, 3.0F));
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->position, fromLanding(8.0F, 3.0F)) << "his work moved on, and he with it";
+
+		last.worked.reset();
+		last.idle->keptUntil = 0.0;
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceSlept);
+		EXPECT_EQ(last.idle->position, fromLanding(-4.0F, 0.0F));
 	}
 
 	TEST_F(AIDecisionSystemTest, DeterministicWanderWithSeed) {
@@ -3399,6 +3485,41 @@ namespace ecs::test {
 			<< "Hunger should have been restored by completed eat action, but action was interrupted";
 	}
 
+	/// Where he slept and where he ate are noted as each starts, on the ground or out of his pack as anywhere; a rest that
+	/// serves a need is no work, though it has a row in the work table.
+	TEST_F(AIActionIntegrationTest, AMealAndASleepNoteWhereTheyStart) {
+		const auto needing = [&](glm::vec2 at, std::string_view need) {
+			const EntityID colonist = createColonist(at);
+			for (Need& each : getNeeds(colonist)->all()) {
+				each.value = 100.0F;
+			}
+			setNeedValue(colonist, need, 5.0F);
+			return colonist;
+		};
+		const EntityID eater = needing({0.0F, 0.0F}, "hunger");
+		world->getComponent<Inventory>(eater)->addItem("Berry", 1);
+		const EntityID sleeper = needing({30.0F, 0.0F}, "energy");
+		const EntityID rester = needing({60.0F, 0.0F}, "recreation");
+		for (int i = 0; i < 600 && !ecs::testing::isPerforming(*getAction(rester), "human/enjoy_nature"); ++i) {
+			world->update(0.016F);
+			if (getTask(rester)->state == TaskState::Moving) {
+				setPosition(*world, rester, getTask(rester)->targetPosition);
+				getTask(rester)->state = TaskState::Arrived;
+			}
+		}
+		ASSERT_TRUE(ecs::testing::isPerforming(*getAction(rester), "human/enjoy_nature"));
+		ASSERT_TRUE(getTask(rester)->chain.row.valid());
+
+		const auto placesOf = [&](EntityID colonist) { return world->getComponent<Memory>(colonist)->lastPlaces; };
+		EXPECT_EQ(placesOf(eater).ate, fromLanding(0.0F, 0.0F));
+		EXPECT_FALSE(placesOf(eater).slept.has_value());
+		EXPECT_EQ(placesOf(sleeper).slept, fromLanding(30.0F, 0.0F));
+		EXPECT_FALSE(placesOf(sleeper).ate.has_value());
+		for (const EntityID colonist : {eater, sleeper, rester}) {
+			EXPECT_FALSE(placesOf(colonist).worked.has_value());
+		}
+	}
+
 	/// Test that eat action completes successfully and restores hunger
 	TEST_F(AIActionIntegrationTest, EatActionCompletesAndRestoresHunger) {
 		auto colonist = createColonist({0.0F, 0.0F});
@@ -5512,10 +5633,12 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntilMoving(colonist)) << "the colonist never set off on its wander";
 
 		getNeeds(colonist)->get("digestion").value = 20.0F;
-		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_TRUE(action->isActive());
+		// The spot he draws may be a few strides off.
+		for (int i = 0; i < 300 && !action->isActive(); ++i) {
+			world->update(kTick);
+		}
 		ASSERT_TRUE(performing(colonist, "human/defecate"));
 		const glm::vec2 squatSpot = world::offset(kLanding, task->targetPosition);
 
@@ -9154,6 +9277,17 @@ namespace ecs::test {
 		}
 		EXPECT_GT(nav->routeStats().requests, asked) << "he never wandered";
 		EXPECT_GT(wanders, 0);
+
+		// Nor is a place he slept at over there one to idle about: he can't get to it.
+		LastPlaces& last = world->getComponent<Memory>(colonist)->lastPlaces;
+		last.note(assets::CandidateSource::PlaceSlept, fromLanding(0.0F, 7.0F));
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(3.0F, 1.5F));
+		last.idle.reset();
+		for (int i = 0; i < 300 && !last.idle.has_value(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(last.idle.has_value());
+		EXPECT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceWorked);
 		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a wander point was refused at once";
 	}
 
@@ -12009,6 +12143,8 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, "thirst", 20.0F);
 		addKnownEntity(colonist, waterAt, assets::AssetRegistry::Get().getDefNameId("Water"), assets::CapabilityType::Drinkable);
+		// He goes about where he slept, which is out that way.
+		world->getComponent<Memory>(colonist)->lastPlaces.note(assets::CandidateSource::PlaceSlept, fromLanding(530.0F, 250.0F));
 		nav->finishPendingBuilds();
 		stream({256.0F, 256.0F});
 		nav->finishPendingBuilds();

@@ -102,6 +102,24 @@ namespace ecs {
 			return values.bound == ActionBound::Work;
 		}
 
+		/// An action starts at `at`: a sleep, a meal, or a step of the work table's work is where he last did it. A need's row
+		/// in the table (recreation) is no work.
+		void noteLastPlaces(LastPlaces& last, const ChainProgress& chain, const ActionValues& values, world::WorldPoint at) {
+			if (values.asleep) {
+				last.note(assets::CandidateSource::PlaceSlept, at);
+			}
+			const bool eats = std::ranges::any_of(values.effects, [](const auto& effect) {
+				const auto* consumes = std::get_if<ConsumeRow>(&effect);
+				return consumes != nullptr && consumes->capability == assets::CapabilityType::Edible;
+			});
+			if (eats) {
+				last.note(assets::CandidateSource::PlaceAte, at);
+			}
+			if (chain.row.valid() && chain.entryKind != ChainEntryKind::Need) {
+				last.note(assets::CandidateSource::PlaceWorked, at);
+			}
+		}
+
 		/// How often a burst's walk is looked at, and how much nearer a minute's walking must bring him to the colonist he
 		/// walks after: a colonist standing still is closed on at his full pace (2 m a game minute), one walking off at it
 		/// not at all. A wait for someone to see a spell begin is as long.
@@ -924,6 +942,7 @@ namespace ecs {
 						setDownForSleep(actor);
 					}
 					markEpisodeAct(actor.entity, task);
+					noteLastPlaces(actor.memory.lastPlaces, task.chain, *action.values, actor.position);
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}

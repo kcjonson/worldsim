@@ -444,6 +444,11 @@ namespace assets::entry_loading {
 				resolveReference(
 					behavior.idle[index].chain, library.chainIds, inFolder, label + " " + rowLabel(index, "idle"), "chain", "chain"
 				);
+				if (behavior.idle[index].about) {
+					resolveReference(
+						*behavior.idle[index].about, library.queryIds, inFolder, label + " " + rowLabel(index, "idle"), "about", "query"
+					);
+				}
 			}
 			if (behavior.lowMood) {
 				if (behavior.lowMood->target) {
@@ -1037,9 +1042,7 @@ namespace assets::entry_loading {
 			// `{target}` reads the target's name, which a drawn place does not have.
 			if (lowMood.target && lowMood.target->handle.valid() && behavior.label.find(kLowMoodLabelPlaceholders[0]) != std::string::npos) {
 				const QueryEntry& query = library.queries[lowMood.target->handle.index];
-				const auto		  place = std::ranges::find_if(query.from, [](const FromRow& from) {
-					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround;
-				   });
+				const auto		  place = std::ranges::find_if(query.from, isPlace, &FromRow::source);
 				if (place != query.from.end()) {
 					fail(
 						behavior.file + ": " + entryLabel("behavior", behavior.id) + " label names {target}, and its <target> query " +
@@ -1093,11 +1096,14 @@ namespace assets::entry_loading {
 			if (behavior.lowMood) {
 				ranks(behavior.lowMood->target);
 			}
+			for (const IdleRow& idle : behavior.idle) {
+				ranks(idle.about);
+			}
 		}
 		for (std::size_t index = 0; index < library.queries.size(); ++index) {
 			const QueryEntry& query = library.queries[index];
 			if (ranked[index] && !boundsDistance(query, FactRowKind::Weigh) && !boundsDistance(query, FactRowKind::Exclude) &&
-				!(weighsTrips(query) && !askedForNoTrip[index]) && !query.drawsOnlyAround()) {
+				!(weighsTrips(query) && !askedForNoTrip[index]) && !query.boundsItself()) {
 				fail(
 					query.file + ": " + entryLabel("query", query.id) +
 					" neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"

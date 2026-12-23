@@ -562,7 +562,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	point.goal = point.position;
 	ASSERT_EQ(
 		ecs::testing::startChainAt(
-			*world, ecs::testing::shippedEntries(), colonist, "common/wander", 0, {.target = point, .entryKind = ChainEntryKind::Idle}
+			*world, ecs::testing::shippedEntries(), colonist, "human/stroll", 0, {.target = point, .entryKind = ChainEntryKind::Idle}
 		),
 		ChainRun::Running
 	);

@@ -1181,6 +1181,10 @@ private:
 		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, struct DecisionTrace& trace
 	);
 
+	/// The place an idle row with `about` has him idle about (LastPlaces::idle), before its own query reads it: the one he
+	/// has while its hours last, else one drawn afresh, else, with nothing to draw, where he fell idle.
+	void settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option);
+
 	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
 	/// `option` and `offer`: its status, target, distance, and Reserved holder. A need option asks a nearest-of round of
 	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryRoundWidening); any
@@ -1221,7 +1225,7 @@ private:
 	/// carry-in), and a carry-in of a gathering is a chosen delivery.
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, world::WorldPoint position,
-		const struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
+		struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
 	);
 
 	/// Take the holder's claims on `taken`'s target off his task and the index, mark his task bumped by `bumper`, and ask

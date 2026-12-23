@@ -327,7 +327,7 @@ namespace assets::entry_loading {
 				}
 			} else if (element == "idle") {
 				const std::string where = label + " " + rowLabel(idleRow++, "idle");
-				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card"}, where);
+				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card", "about", "keepHours"}, where);
 				childrenOnly(child, {}, where);
 				IdleRow	   row{.chain = reference<ChainEntry>(child, "chain", where)};
 				const auto optional = [&](const char* name, std::string& into) {
@@ -342,6 +342,13 @@ namespace assets::entry_loading {
 				optional("regrowing", row.regrowing);
 				optional("noSource", row.noSource);
 				optional("card", row.card);
+				const bool hasAbout = !child.attribute("about").empty();
+				if (hasAbout != !child.attribute("keepHours").empty()) {
+					failAt(where + " gives one of about and keepHours; give both or neither");
+				} else if (hasAbout) {
+					row.about = reference<QueryEntry>(child, "about", where);
+					row.keepHours = boundedNumber(child, "keepHours", where, 0.0F, std::numeric_limits<float>::max(), true);
+				}
 				// An idle row's text is read whole: it names no placeholder.
 				for (const auto& [attribute, text] : {std::pair<const char*, const std::string*>{"label", &row.label},
 													  {"noRoom", &row.noRoom},

@@ -740,7 +740,7 @@ namespace ecs {
 						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
 						.condition = condition,
 						.row = &row,
-						.deferred = firstQueryDraws(entries, row.chain.handle),
+						.deferred = firstQueryDraws(entries, row.chain.handle) || row.about.has_value(),
 						.drawsPlace = firstGoDrawsAPlace(entries, row.chain.handle),
 					});
 				}
@@ -2847,6 +2847,28 @@ namespace ecs {
 		return evaluator->evaluate(request, queryWorld);
 	}
 
+	void AIDecisionSystem::settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option) {
+		const assets::EntryHandle<assets::QueryEntry> query = offer.idleRow->about->handle;
+		std::optional<IdlePlace>&					  idle = world->getComponent<Memory>(decision.entity)->lastPlaces.idle;
+		const bool									  sameRow = idle.has_value() && idle->query == query;
+		if (sameRow && idle->drawnFrom.has_value() && decision.now < idle->keptUntil) {
+			return;
+		}
+		const queries::QueryResult drawn =
+			askChainQuery(decision, offer, option, query, 0, 0, std::nullopt, std::nullopt, std::nullopt);
+		if (const queries::QueryCandidate* place = drawn.target()) {
+			const std::vector<assets::FromRow>& rows = library->queries[query.index].from;
+			idle = IdlePlace{
+				.query = query,
+				.position = place->position,
+				.drawnFrom = std::ranges::find(rows, place->sourceRow, &assets::FromRow::row)->source,
+				.keptUntil = decision.now + (static_cast<double>(offer.idleRow->keepHours) * kSimulationSecondsPerGameHour)
+			};
+		} else if (!sameRow || idle->drawnFrom.has_value()) {
+			idle = IdlePlace{.query = query, .position = decision.position};
+		}
+	}
+
 	void AIDecisionSystem::resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option) {
 		option.status = OptionStatus::NoSource;
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
@@ -2991,6 +3013,9 @@ namespace ecs {
 			// A meal is sized to the needs the option serves at each decision, so one who turns critical on the way takes the
 			// larger meal.
 			offer.meal = reached.acting != nullptr && reached.acting->amount == assets::StepAmount::Meal && offer.needs != 0;
+			if (offer.idleRow != nullptr && offer.idleRow->about) {
+				settleIdlePlace(decision, offer, option);
+			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
 				round > 0 ? round - 1 : 0, keep, std::nullopt, offer.meal ? std::optional(mealShortfallOf(decision.needs, offer.chain)) : std::nullopt
@@ -3212,11 +3237,14 @@ namespace ecs {
 		MovementTarget&					   movementTarget,
 		const EvaluatedOption&			   selected,
 		world::WorldPoint				   position,
-		const Memory&					   memory,
+		Memory&							   memory,
 		const std::optional<SuspendedWork>& handedCargo
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (offer.idleRow == nullptr || !offer.idleRow->about) {
+			memory.lastPlaces.stopIdling();
+		}
 		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
 		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
