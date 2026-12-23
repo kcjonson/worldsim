@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did). 2026-12-23 (RelWithDebInfo): steps 74 to 77 by injected input, all pass. Step 79: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
+**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did). 2026-12-23 (RelWithDebInfo): steps 74 to 77 by injected input, all pass. Step 79: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. Steps 74 to 78 once more with the clothing slots (step 78: Human opens, not his controls), the lint at the full size. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -95,8 +95,8 @@ Preconditions: asset-manager running with World selected, a fresh launch, and th
 72. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
 73. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
 74. Select LongCoat: under a GARMENT badge the coat lies by itself, from the front, nobody in it: arms held out a little, and the inside of its back dark where it opens. There are no controls. Its small picture in the tree is the same.
-75. Read the right column, scrolling it: `fits`, `kind`, `worn on`, `layer`, and `made of`, then DEFINITION with the whole of `LongCoat.xml`.
+75. Read the right column, scrolling it: `fits`, `worn in` (Outerwear), `type` (Coats), and `made of`, then DEFINITION with the whole of `LongCoat.xml`.
 76. Select each other garment: each is alone, whole, and outlined in its own colours, a helmet with no head in it, a pair of boots from the front, and the Backpack from behind. `/api/ui/lint`: `"count":0`.
-77. In the checkout the asset manager was built from, in `assets/world/garments/Shirt/`, put a small drawing in `body-front.svg` and one line in `notes.lua`, click Reload, and select Shirt: under the XML are DRAWING - BODY-FRONT.SVG and SCRIPT - NOTES.LUA, each with the file's text, and above the XML a warning says there is no `body-back.svg` to go with it. Take both out and click Reload: they are gone.
+77. In the checkout the asset manager was built from, in `assets/world/garments/Shirt/`, put a small drawing with `viewBox="0 0 200 260"` in `body-front.svg` and one line in `notes.lua`, click Reload, and select Shirt: under the XML are DRAWING - BODY-FRONT.SVG and SCRIPT - NOTES.LUA, each with the file's text, and above the XML a warning says there is no `body-back.svg` to go with it. Take both out and click Reload: they are gone.
 78. Select Human again: he is as step 73 left him.
 79. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.

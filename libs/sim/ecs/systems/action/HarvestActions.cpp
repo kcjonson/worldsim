@@ -117,10 +117,13 @@ namespace ecs {
 		// the source for the next trip rather than dropping items on the floor. A cut whose goods are left takes none of
 		// them on, so all it cuts drops.
 		const uint32_t room =
-			source.leavesGoods
-				? 0U
-				: ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
+			source.leavesGoods	 ? 0U
+			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
+								 : ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
 		const uint32_t wanted = std::min(source.quantity, room);
+		const auto	   seat = [&](Goods goods) {
+			  return source.asEquipment ? ecs::seatOneHandItem(inventory, std::move(goods)) : inventory.addItem(std::move(goods));
+		};
 
 		const ItemsClaimed claimed = claimedItems();
 		uint32_t		   added = 0;
@@ -212,7 +215,7 @@ namespace ecs {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				goods = ecs::addArmful(inventory, harvestRegistry, std::move(goods));
 			} else {
-				goods = inventory.addItem(std::move(goods));
+				goods = seat(std::move(goods));
 			}
 			added = removed - goods.quantity();
 			// The take is capped at what he can hold, so nothing should be left over. If anything is, it goes back in
@@ -273,7 +276,7 @@ namespace ecs {
 			// Off the live component, so the pile tracks what is left, and back on it what he can't hold.
 			Goods		   goods = liftFromPile(*pile.stack, source.itemDefName, twoHandPile ? requested : std::min(requested, room));
 			const uint32_t lifted = goods.quantity();
-			goods = twoHandPile ? ecs::addArmful(inventory, harvestRegistry, std::move(goods)) : inventory.addItem(std::move(goods));
+			goods = twoHandPile ? ecs::addArmful(inventory, harvestRegistry, std::move(goods)) : seat(std::move(goods));
 			added = lifted - goods.quantity();
 			layOnPile(*pile.stack, std::move(goods));
 			took = added > 0;
@@ -401,7 +404,7 @@ namespace ecs {
 				if ((take > 0 || clears || source.leavesGoods) && takeSource(leaves) == SourceState::Ready) {
 					const uint32_t yield = cut || clears ? source.quantity : take;
 					Goods		   goods = makeGoods(*world, source.itemDefName, yield);
-					goods.join(inventory.addItem(goods.split(take)));
+					goods.join(seat(goods.split(take)));
 					added = yield - goods.quantity();
 					dropUncarried(std::move(goods));
 					took = true;

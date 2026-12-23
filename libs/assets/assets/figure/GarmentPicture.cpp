@@ -1,6 +1,5 @@
 #include "assets/figure/GarmentPicture.h"
 
-#include "assets/PartsAsset.h"
 #include "assets/StrokeBands.h"
 #include "assets/figure/FigureCloth.h"
 #include "assets/figure/FigureHead.h"
@@ -114,7 +113,7 @@ namespace assets {
 		}
 
 		/// Whether every corner of `ring` is in a hull, or within `slack` of it.
-		bool holds(const Ring& hull, const Ring& ring, float slack) {
+		bool holds(std::span<const glm::vec2> hull, std::span<const glm::vec2> ring, float slack) {
 			const float turn = signedArea(hull) < 0.0F ? -1.0F : 1.0F;
 			for (size_t corner = 0; corner < hull.size(); ++corner) {
 				const glm::vec2 edge = hull[(corner + 1) % hull.size()] - hull[corner];
@@ -174,7 +173,7 @@ namespace assets {
 				addRims(face.hulls, stand, piece);
 				// A mark that runs past the shapes the outlines go round, a cuff's turned edge, has its own.
 				for (const ClothPatch& patch : face.patches) {
-					if (!patch.big && !patch.stroke && std::ranges::none_of(face.hulls, [&](const Ring& hull) { return holds(hull, patch.ring, stand.hollow); })) {
+					if (!patch.big && !patch.stroke && std::ranges::none_of(face.hulls, [&](const std::vector<glm::vec2>& hull) { return holds(hull, patch.ring, stand.hollow); })) {
 						piece.rims.push_back(grown(patch.ring, stand.rimWidth));
 					}
 				}
@@ -271,7 +270,7 @@ namespace assets {
 		void addCapsAndPacks(const PictureStand& stand, std::vector<PicturePiece>& pieces) {
 			for (const FigureCap& cap : stand.garments.caps) {
 				PicturePiece& piece = pieces.emplace_back(PicturePiece{.layer = PictureLayer::Over});
-				const Ring	  outline = outlineOf(cap.volume, stand.figure.tessellation.lumpPoints.front(), stand.projection);
+				const auto	  outline = outlineOf(cap.volume, stand.figure.tessellation.lumpPoints.front(), stand.projection);
 				// Over the cloth it stands on, so its outline is too.
 				appendConvexFill(grown(outline, stand.rimWidth), stand.view.outlineColor, piece.outside);
 				appendConvexFill(outline, cap.color, piece.outside);
@@ -329,7 +328,7 @@ namespace assets {
 					}
 				}
 			}
-			trunk = convexHull(std::move(trunk));
+			trunk = hullOf(std::move(trunk));
 			if (trunk.size() < 3) {
 				return;
 			}
@@ -373,10 +372,10 @@ namespace assets {
 
 	} // namespace
 
-	bool joinRing(Ring& ring, const Ring& next, float hollow) {
-		Ring both = ring;
+	bool joinRing(std::vector<glm::vec2>& ring, std::span<const glm::vec2> next, float hollow) {
+		Ring both(ring.begin(), ring.end());
 		both.insert(both.end(), next.begin(), next.end());
-		both = convexHull(std::move(both));
+		both = hullOf(std::move(both));
 		if (both.size() < 3) {
 			return false;
 		}
@@ -399,25 +398,25 @@ namespace assets {
 			}
 			both.erase(both.begin() + static_cast<std::ptrdiff_t>(least));
 		}
-		ring = std::move(both);
+		ring.assign(both.begin(), both.end());
 		return true;
 	}
 
-	void addRims(std::span<const Ring> hulls, const PictureStand& stand, PicturePiece& piece) {
-		std::vector<Ring> joined;
-		for (const Ring& hull : hulls) {
-			if (std::ranges::none_of(joined, [&](Ring& other) { return joinRing(other, hull, stand.hollow); })) {
+	void addRims(std::span<const std::vector<glm::vec2>> hulls, const PictureStand& stand, PicturePiece& piece) {
+		std::vector<std::vector<glm::vec2>> joined;
+		for (const std::vector<glm::vec2>& hull : hulls) {
+			if (std::ranges::none_of(joined, [&](std::vector<glm::vec2>& other) { return joinRing(other, hull, stand.hollow); })) {
 				joined.push_back(hull);
 			}
 		}
-		for (const Ring& hull : joined) {
+		for (const std::vector<glm::vec2>& hull : joined) {
 			piece.rims.push_back(grown(hull, stand.rimWidth));
 		}
 	}
 
 	void addLoft(PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, float from, float to, const StandOff& standOff, cedar::Color color) {
-		const LoftGeometry geometry = loftGeometry(spec, from, to, standOff, stand.loftDetail());
-		std::vector<Ring>  hulls;
+		const LoftGeometry					geometry = loftGeometry(spec, from, to, standOff, stand.loftDetail(), stand.ringShares);
+		std::vector<std::vector<glm::vec2>> hulls;
 		for (size_t ring = 0; ring + 1 < geometry.rings.size(); ++ring) {
 			Ring both;
 			for (const std::vector<glm::vec3>& points : {geometry.rings[ring], geometry.rings[ring + 1]}) {
@@ -425,13 +424,13 @@ namespace assets {
 					both.push_back(projectToView(point, stand.projection));
 				}
 			}
-			both = convexHull(std::move(both));
+			both = hullOf(std::move(both));
 			if (hulls.empty() || !joinRing(hulls.back(), both, stand.hollow)) {
-				hulls.push_back(std::move(both));
+				hulls.emplace_back(both.begin(), both.end());
 			}
 		}
 		addRims(hulls, stand, piece);
-		for (const Ring& hull : hulls) {
+		for (const std::vector<glm::vec2>& hull : hulls) {
 			appendConvexFill(hull, color, piece.outside);
 		}
 	}
@@ -469,6 +468,7 @@ namespace assets {
 		if (stand == nullptr || level >= figure.detailLevels.size()) {
 			return {};
 		}
+		const FigureScratch::Use			 scratch;
 		const FigureDef						 flat = cutForPicture(figure, level);
 		std::vector<DrawingIssue>			 reported; // when the garment loaded
 		std::shared_ptr<const GarmentDef>	 cut = cutGarment(garment, flat, reported);
@@ -484,6 +484,7 @@ namespace assets {
 		const FigureGarments				 garments = wearGarments({
 							.figure = flat, .body = body, .outfit = outfit, .dressed = dressed, .pose = pose, .spans = spans, .pixelsPerMeter = pixelsPerMeter, .clip = *stand, .steepCheats = 0.0F,
 		});
+		RingShares		   ringShares(flat.tessellation.ringPoints.front());
 		const PictureStand on{
 			.figure = flat,
 			.body = body,
@@ -499,6 +500,7 @@ namespace assets {
 			.pixelsPerMeter = pixelsPerMeter,
 			.rimWidth = view.lineWidthMeters(view.outlineHalfWidthMeters(), pixelsPerMeter),
 			.hollow = kOutlineHollow / pixelsPerMeter,
+			.ringShares = ringShares,
 			.insideShade = std::pow(figure.shade, kInsideShades),
 		};
 		std::vector<PicturePiece> pieces;

@@ -32,6 +32,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -539,23 +540,22 @@ namespace ecs {
 																  : StoragePriority::Low;
 			}
 
-			/// What a cut for `item` would be of, which its row goes by: a harvestable some member can cut, or failing that one a
+			/// What a cut for `item` would be of, which its row goes by: a harvestable some member could cut, or failing that one a
 			/// member knows of; the lowest id of either.
 			[[nodiscard]] uint32_t sourceOf(uint32_t item) {
 				const auto [found, asked] = sources.try_emplace(item, 0U);
 				if (asked) {
 					bool cuttable = false;
 					for (auto [colonist, memory, member] : colonyMemories(world)) {
-						const auto* inventory = world.getComponent<Inventory>(colonist);
 						for (const uint32_t source : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 							if (definitions.harvestYieldId(source) != item) {
 								continue;
 							}
-							const bool holds = inventory != nullptr && holdsToolToCut(*inventory, definitions, definitions.getDefinitionById(source));
-							if (found->second == 0 || (holds && !cuttable) || (holds == cuttable && source < found->second)) {
+							const bool his = tools.couldHave(toolToCut(definitions.getDefinitionById(source)), colonist, memory);
+							if (found->second == 0 || (his && !cuttable) || (his == cuttable && source < found->second)) {
 								found->second = source;
 							}
-							cuttable = cuttable || holds;
+							cuttable = cuttable || his;
 						}
 					}
 				}
@@ -566,6 +566,7 @@ namespace ecs {
 			const assets::EntryLibrary&	 library;
 			const assets::AssetRegistry& definitions = assets::AssetRegistry::Get();
 			const GoalTaskRegistry&		 goals = GoalTaskRegistry::Get();
+			ObtainableTools				 tools{world, definitions};
 			WorkKinds					 kinds;
 			GoalWorkReading				 reading;
 			OpenWorkCount				 count;
@@ -692,11 +693,13 @@ namespace ecs {
 
 	WorkStalls::WorkStalls(World& judgedWorld, const assets::EntryLibrary& entryLibrary, const OpenWorkCount& openWork)
 		: world(judgedWorld),
+		  tools(judgedWorld, assets::AssetRegistry::Get()),
 		  library(entryLibrary),
 		  count(openWork),
 		  judged(openWork.work.size()) {}
 
-	WorkStallReason WorkStalls::of(RowHandle row) {
+	template <typename Judge>
+	WorkStallReason WorkStalls::firstOf(RowHandle row, Judge&& judge) const {
 		WorkStallReason	   reason;
 		bool			   forbidden = false;
 		const assets::WorkRow& branch = library.workRows[row.index];
@@ -705,7 +708,7 @@ namespace ecs {
 			if (under < row.index || under >= branch.branchEnd) {
 				continue;
 			}
-			const WorkStallReason& piece = judge(index);
+			const WorkStallReason piece = judge(index);
 			if (piece.stall == WorkStall::EveryoneBusy) {
 				return piece;
 			}
@@ -726,6 +729,46 @@ namespace ecs {
 		return reason;
 	}
 
+	WorkStallReason WorkStalls::of(RowHandle row) {
+		return firstOf(row, [this](std::size_t index) {
+			if (!judged[index].has_value()) {
+				judged[index] = reasonFor(count.work[index], allowedOn(count.work[index].row));
+			}
+			return *judged[index];
+		});
+	}
+
+	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
+		return firstOf(row, [&](std::size_t index) { return reasonFor(index, colonist); });
+	}
+
+	std::vector<std::string> WorkStalls::onlyToolsMissingFor(EntityID colonist) {
+		std::set<std::string> lacked;
+		for (std::size_t index = 0; index < count.work.size(); ++index) {
+			const WorkStallReason piece = reasonFor(index, colonist);
+			if (piece.stall == WorkStall::NobodyAllowed) {
+				continue;
+			}
+			if (piece.stall != WorkStall::Missing) {
+				return {};
+			}
+			for (const MissingForWork& each : piece.missing) {
+				if (each.tool.empty()) {
+					return {};
+				}
+				lacked.insert(each.tool);
+			}
+		}
+		return {lacked.begin(), lacked.end()};
+	}
+
+	WorkStallReason WorkStalls::reasonFor(std::size_t index, EntityID colonist) {
+		const std::vector<Colonist*>& allowedHere = allowedOn(count.work[index].row);
+		const auto					  him = colonists.find(colonist);
+		const bool may = him != colonists.end() && std::ranges::find(allowedHere, &him->second) != allowedHere.end();
+		return reasonFor(count.work[index], may ? std::vector{&him->second} : std::vector<Colonist*>{});
+	}
+
 	const std::vector<WorkStalls::Colonist*>& WorkStalls::allowedOn(RowHandle row) {
 		const auto				found = allowed.try_emplace(row.index);
 		std::vector<Colonist*>& allowedHere = found.first->second;
@@ -737,11 +780,13 @@ namespace ecs {
 				const auto [known, first] = colonists.try_emplace(colonist);
 				Colonist& who = known->second;
 				if (first) {
+					who.entity = colonist;
 					who.memory = world.getComponent<Memory>(colonist);
-					who.inventory = world.getComponent<Inventory>(colonist);
 					who.reach = world.getComponent<SourceReachMemo>(colonist);
 					who.foundNoWork = foundNoWork(world, colonist);
+					who.yetToLook = who.foundNoWork;
 					if (const auto* trace = world.getComponent<DecisionTrace>(colonist)) {
+						who.yetToLook = who.foundNoWork && trace->rowsOff != forbiddenWorkRows(world, colonist);
 						for (const EvaluatedOption& option : trace->options) {
 							++readCount.options;
 							if (option.chainGoalId != 0) {
@@ -757,16 +802,8 @@ namespace ecs {
 		return allowedHere;
 	}
 
-	const WorkStallReason& WorkStalls::judge(std::size_t index) {
-		if (!judged[index].has_value()) {
-			judged[index] = reasonFor(count.work[index]);
-		}
-		return *judged[index];
-	}
-
-	WorkStallReason WorkStalls::reasonFor(const OpenWork& work) {
-		const GoalTask*				  goal = GoalTaskRegistry::Get().getGoal(work.goalId);
-		const std::vector<Colonist*>& who = allowedOn(work.row);
+	WorkStallReason WorkStalls::reasonFor(const OpenWork& work, const std::vector<Colonist*>& who) {
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(work.goalId);
 		if (who.empty()) {
 			return {.stall = WorkStall::NobodyAllowed};
 		}
@@ -786,18 +823,19 @@ namespace ecs {
 		}
 		Sighting nearest;
 		for (Colonist* colonist : who) {
+			// One who could settles it, but for somebody out of work who has yet to look.
+			if (nearest.standing == Standing::Able && !colonist->yetToLook) {
+				continue;
+			}
 			Sighting sighting = sightingOf(*colonist, work, *goal);
 			// Of two who would need different tools, the same one is named every time.
 			if (sighting.standing > nearest.standing || (sighting.standing == nearest.standing && sighting.tool < nearest.tool)) {
 				nearest = std::move(sighting);
 			}
-			if (nearest.standing == Standing::Able) {
-				break;
-			}
 		}
 		if (nearest.standing == Standing::Unseen) {
 			const uint32_t cut = cutOf(work, *goal);
-			if (std::ranges::none_of(who, [&](Colonist* colonist) { return holdsToolFor(*colonist, cut); })) {
+			if (std::ranges::none_of(who, [&](Colonist* colonist) { return toolFor(*colonist, cut) != HasTool::No; })) {
 				nearest = {.standing = Standing::NoTool, .tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(cut))};
 			}
 		}
@@ -813,18 +851,25 @@ namespace ecs {
 			case Standing::NoWay: return {.stall = WorkStall::Unreachable};
 			case Standing::NotReady: return {.stall = WorkStall::NotReady};
 			case Standing::NoRoom: return {.stall = WorkStall::NoRoom};
+			case Standing::YetToLook: return {.stall = WorkStall::YetToLook};
 			case Standing::Able: break;
 		}
 		return {.stall = WorkStall::EveryoneBusy};
 	}
 
-	bool WorkStalls::holdsToolFor(Colonist& who, uint32_t definition) {
-		const auto [found, added] = who.holdsToolFor.try_emplace(definition, false);
+	WorkStalls::HasTool WorkStalls::toolFor(Colonist& who, uint32_t definition) {
+		const auto [found, added] = who.tools.try_emplace(definition, HasTool::No);
 		if (added) {
 			++readCount.tools;
-			const auto&		   definitions = assets::AssetRegistry::Get();
-			const auto*		   cut = definitions.getDefinitionById(definition);
-			found->second = toolToCut(cut).empty() || (who.inventory != nullptr && holdsToolToCut(*who.inventory, definitions, cut));
+			const auto& toolType = toolToCut(assets::AssetRegistry::Get().getDefinitionById(definition));
+			switch (tools.accessOf(toolType, who.entity, who.memory)) {
+				case ToolAccess::None: break;
+				case ToolAccess::OthersGet: found->second = HasTool::OthersGet; break;
+				case ToolAccess::CouldGet:
+					found->second = tools.hasRoomForOne(toolType, who.entity, *who.memory) ? HasTool::Yes : HasTool::NoRoom;
+					break;
+				case ToolAccess::Own: found->second = HasTool::Yes; break;
+			}
 		}
 		return found->second;
 	}
@@ -832,9 +877,11 @@ namespace ecs {
 	WorkStalls::Sighting WorkStalls::sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal) {
 		const auto& definitions = assets::AssetRegistry::Get();
 		const auto	hasWay = [&](const PlaceKey& key) { return who.reach == nullptr || !who.reach->hasVerdict(key); };
-		const auto	toolFor = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
+		const auto	toolNamed = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
 		++readCount.sightings;
-		bool way = false;
+		bool		way = false;
+		HasTool		tool = HasTool::Yes;
+		std::string taking;
 		if (goal.marked.has_value()) {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
@@ -843,9 +890,11 @@ namespace ecs {
 			if (!seen) {
 				return {};
 			}
-			if (!holdsToolFor(who, goal.destinationDefNameId)) {
-				return {.standing = Standing::NoTool, .tool = toolFor(goal.destinationDefNameId)};
+			tool = toolFor(who, goal.destinationDefNameId);
+			if (tool == HasTool::No) {
+				return {.standing = Standing::NoTool, .tool = toolNamed(goal.destinationDefNameId)};
 			}
+			taking = toolNamed(goal.destinationDefNameId);
 			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
 		} else {
 			// Its row is by the kind of cut, so only a source of that kind is one.
@@ -860,12 +909,19 @@ namespace ecs {
 						if (definitions.harvestYieldId(source) != work.item || kindOf(source) != kindOf(work.source)) {
 							continue;
 						}
-						if (!holdsToolFor(who, source)) {
-							lacks = std::min(lacks.value_or(toolFor(source)), toolFor(source));
+						const HasTool has = toolFor(who, source);
+						if (has == HasTool::No) {
+							lacks = std::min(lacks.value_or(toolNamed(source)), toolNamed(source));
 							continue;
 						}
 						cuttable = true;
-						way = way || std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay);
+						if ((!way || tool != HasTool::Yes) && std::ranges::any_of(who.memory->worldEntitiesOfDef(source), hasWay)) {
+							if (!way || has > tool || (has == tool && toolNamed(source) < taking)) {
+								tool = has;
+								taking = toolNamed(source);
+							}
+							way = true;
+						}
 					}
 				}
 				if (!cuttable) {
@@ -888,10 +944,11 @@ namespace ecs {
 			}
 			way = way && hasWay(verdictKeyOf(EntityKey{goal.destinationEntity}, goal.destinationPosition));
 		}
-		return {.standing = way ? lastDecisionOn(who, work, goal) : Standing::NoWay};
+		const Standing standing = way ? lastDecisionOn(who, work, goal, tool) : Standing::NoWay;
+		return {.standing = standing, .tool = standing == Standing::NoTool ? std::move(taking) : std::string{}};
 	}
 
-	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal) const {
+	WorkStalls::Standing WorkStalls::lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal, HasTool tool) const {
 		std::optional<Standing> said;
 		const auto				hear = [&](uint64_t goalId) {
 			 const auto options = who.options.find(goalId);
@@ -909,8 +966,10 @@ namespace ecs {
 					 case OptionStatus::Available:
 					 case OptionStatus::Reserved: break;
 					 case OptionStatus::Regrowing: standing = Standing::NotReady; break;
-					 // Hands full of what he is at work on are busy, not full.
-					 case OptionStatus::NoRoom: standing = who.foundNoWork ? Standing::NoRoom : Standing::Able; break;
+					 // Hands full of what he is at work on are busy, not full. What he may carry in decides what room he needs.
+					 case OptionStatus::NoRoom:
+						 standing = who.yetToLook ? Standing::YetToLook : who.foundNoWork ? Standing::NoRoom : Standing::Able;
+						 break;
 					 // With no place named it only says that nothing was found, which is no word on the way there.
 					 case OptionStatus::NoSource:
 						 if (!option->targetPosition.has_value()) {
@@ -929,8 +988,12 @@ namespace ecs {
 		if (work.item != 0 && work.source == 0 && work.rootGoalId != work.goalId) {
 			hear(work.rootGoalId);
 		}
-		// With work to do he was offered only what could outrank it. With none he was offered all he could get to.
-		return said.value_or(who.foundNoWork ? Standing::NoWay : Standing::Able);
+		// With work to do he was offered only what could outrank it. With none he was offered all he could get to, but
+		// for a cut whose tool he has no room for, or others are getting.
+		const Standing passedOver = tool == HasTool::NoRoom		 ? Standing::NoRoom
+									: tool == HasTool::OthersGet ? Standing::NoTool
+																 : Standing::NoWay;
+		return said.value_or(who.yetToLook ? Standing::YetToLook : who.foundNoWork ? passedOver : Standing::Able);
 	}
 
 } // namespace ecs

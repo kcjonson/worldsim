@@ -382,14 +382,23 @@ namespace asset_manager {
 			keyValue("label", def.label);
 		}
 		keyValue("fits", garment.fits);
-		keyValue("kind", garment.kind);
-		std::string places;
-		for (const assets::GarmentPlace place : garment.places) {
-			places += (places.empty() ? "" : ", ") + std::string(assets::kGarmentPlaceNames[static_cast<size_t>(place)]);
+		std::string wornIn;
+		for (const assets::ClothingSlot slot : garment.wornIn) {
+			wornIn += (wornIn.empty() ? "" : ", ") + std::string(assets::kClothingSlotNames[static_cast<size_t>(slot)]);
 		}
-		keyValue("worn on", places);
-		if (garment.layer.has_value()) {
-			keyValue("layer", std::string(assets::kGarmentLayerNames[static_cast<size_t>(*garment.layer)]));
+		if (garment.onBack) {
+			wornIn += wornIn.empty() ? "the back" : ", the back";
+		}
+		keyValue("worn in", wornIn);
+		std::string type;
+		for (const std::string& branch : garment.type) {
+			type += (type.empty() ? "" : " / ") + branch;
+		}
+		if (!type.empty()) {
+			keyValue("type", type);
+		}
+		if (garment.armour) {
+			keyValue("armour", "yes");
 		}
 		keyValue("made of", garment.materialGroup);
 		issues(column);

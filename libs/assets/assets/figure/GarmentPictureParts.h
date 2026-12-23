@@ -48,11 +48,11 @@ namespace assets {
 		float							pixelsPerMeter = 0.0F;
 		float							rimWidth = 0.0F;
 		float							hollow = 0.0F; ///< metres: an edge this far off on average is not seen to be
+		RingShares&						ringShares;
 		float							insideShade = 1.0F; ///< the inside of a back, of its colour
 
 		[[nodiscard]] LoftDetail loftDetail() const {
 			return {
-				.ringPoints = figure.tessellation.ringPoints.front(),
 				.roundEndRings = figure.tessellation.roundEndRings.front(),
 				.midStations = figure.tessellation.midStations.front(),
 			};
@@ -61,10 +61,10 @@ namespace assets {
 
 	/// Joins a convex ring to one it is beside, when what that takes in between them is no deeper than `hollow` on average,
 	/// and leaves out the corners that are nearer than that to the line past them. False when it is deeper.
-	[[nodiscard]] bool joinRing(Ring& ring, const Ring& next, float hollow);
+	[[nodiscard]] bool joinRing(std::vector<glm::vec2>& ring, std::span<const glm::vec2> next, float hollow);
 
 	/// Gives a piece the outlines round `hulls`.
-	void addRims(std::span<const Ring> hulls, const PictureStand& stand, PicturePiece& piece);
+	void addRims(std::span<const std::vector<glm::vec2>> hulls, const PictureStand& stand, PicturePiece& piece);
 
 	/// Paints a stretch of a loft in one colour.
 	void addLoft(PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, float from, float to, const StandOff& standOff, cedar::Color color);

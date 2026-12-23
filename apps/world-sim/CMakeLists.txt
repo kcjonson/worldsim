@@ -6,6 +6,7 @@ add_library(world-sim-game STATIC
     NewGameSetup.cpp
     GameBootstrap.cpp
     UserSettings.cpp
+    WorldSaver.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
@@ -40,6 +41,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/models/GlobalTaskListModel.cpp
     scenes/game/ui/models/EntityInfoModel.cpp
     scenes/game/ui/models/ResourcesModel.cpp
+    scenes/game/ui/models/OwnedElsewhereModel.cpp
     scenes/game/ui/models/ThoughtLogModel.cpp
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
@@ -52,16 +54,21 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
     scenes/game/ui/dialogs/WorkPrioritiesDialog.cpp
     scenes/game/ui/dialogs/WorkPrioritiesModel.cpp
+    scenes/game/ui/dialogs/work/HeldPlace.cpp
     scenes/game/ui/dialogs/work/WorkCell.cpp
     scenes/game/ui/dialogs/work/WorkEdgeFade.cpp
+    scenes/game/ui/dialogs/work/WorkFilterMenu.cpp
     scenes/game/ui/dialogs/work/WorkHeader.cpp
     scenes/game/ui/dialogs/work/WorkLevelStrip.cpp
     scenes/game/ui/dialogs/work/WorkRowLabel.cpp
+    scenes/game/ui/dialogs/work/WorkRowNumbers.cpp
+    scenes/game/ui/dialogs/work/WorkSparkline.cpp
     scenes/game/ui/dialogs/tabs/BioTabView.cpp
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
     scenes/game/ui/dialogs/tabs/SocialTabView.cpp
-    scenes/game/ui/dialogs/tabs/GearTabView.cpp
+    scenes/game/ui/dialogs/tabs/EquippedTabView.cpp
+    scenes/game/ui/dialogs/tabs/InventoryTabView.cpp
     scenes/game/ui/dialogs/tabs/MemoryTabView.cpp
     scenes/game/ui/dialogs/tabs/TasksTabView.cpp
     scenes/game/ui/dialogs/tabs/LogTabView.cpp
@@ -198,6 +205,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
@@ -252,6 +260,7 @@ if(BUILD_TESTING)
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
+        scenes/game/ui/models/OwnedElsewhereModel.test.cpp
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp

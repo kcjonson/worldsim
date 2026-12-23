@@ -104,6 +104,7 @@ namespace ecs {
 	enum class GatheringLeg : uint8_t { Cut, Pile, CarryIn };
 
 	/// Where an option stands in a gathering, within its rung (EvaluatedOption::gatheringRank).
+	constexpr int8_t kGatheringRankHaulsHisTool = -2;  // a haul of the tool a cut open to him would fetch
 	constexpr int8_t kGatheringRankDearerSource = -1;  // a cut or a pile some other way to the goods beats
 	constexpr int8_t kGatheringRankTopUp = 1;		   // the source he adds to his goods from before walking them in
 	constexpr int8_t kGatheringRankChosenDelivery = 2; // the carry-in the colonist has chosen to walk

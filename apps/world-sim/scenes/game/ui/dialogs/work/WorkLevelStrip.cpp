@@ -71,8 +71,11 @@ namespace world_sim {
 
 	} // namespace
 
-	cedar::Color workLevelColor(const sitka::Theme& theme, int level) {
+	cedar::Color workLevelColor(const sitka::Theme& theme, int level, bool dimmed) {
 		constexpr int	   kMiddle = (1 + assets::kLowestWorkLevel) / 2;
+		if (dimmed) {
+			return theme.get(level > kMiddle ? tokens::color::textDisabled : tokens::color::textDim);
+		}
 		const cedar::Color plain = theme.get(tokens::color::textBright);
 		const cedar::Color end = theme.get(level < kMiddle ? tokens::color::statusOk : tokens::color::textDim);
 		const float		   share = static_cast<float>(std::abs(level - kMiddle)) / static_cast<float>(kMiddle - 1);

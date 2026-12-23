@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <iterator>
 #include <numbers>
 #include <utility>
 
@@ -27,6 +26,8 @@ namespace assets {
 		constexpr float kMiddleInset = 0.15F;
 		// A cap stands this far over what its bone wears at the joint.
 		constexpr float kCapClearance = 0.012F;
+		// What a part wears within this of its start is on the joint.
+		constexpr float kCapReach = 0.01F;
 		// A pack sinks this far into what the back wears, so it sits against it.
 		constexpr float kPackSink = 0.012F;
 		// A mark sits this far off its layer, is seen where its normal has more than this along the view ray, and may
@@ -40,18 +41,8 @@ namespace assets {
 		constexpr float kHangsApart = 0.005F;
 		constexpr int	kClearStations = 24;
 
-		// Where garments on one layer meet, the one whose place is later here lies outside.
-		constexpr std::array<GarmentPlace, kGarmentPlaceNames.size()> kInnermostFirst = {
-			GarmentPlace::Body, GarmentPlace::Legs, GarmentPlace::Feet, GarmentPlace::Hands, GarmentPlace::Neck,
-			GarmentPlace::Face, GarmentPlace::Head, GarmentPlace::Belt, GarmentPlace::Back,
-		};
-
-		/// A garment's layer, one with none being outside every layer, and the first of its places in kInnermostFirst. Two
-		/// on one layer that share no place never tie.
-		std::pair<size_t, size_t> depthOf(const GarmentDef& garment) {
-			const size_t layer = garment.layer.has_value() ? static_cast<size_t>(*garment.layer) : kGarmentLayerNames.size();
-			const auto	 place = std::ranges::find_first_of(kInnermostFirst, garment.places);
-			return {layer, static_cast<size_t>(std::distance(kInnermostFirst.begin(), place))};
+		size_t depthOf(const GarmentDef& garment) {
+			return garment.wornIn.empty() ? kClothingSlotNames.size() : static_cast<size_t>(garment.wornIn.front());
 		}
 
 		/// The largest of a section's two half-sizes.
@@ -318,13 +309,12 @@ namespace assets {
 		return kLegsKnee * figure.skeleton.spineBelow / body.boneLengths[SkeletonDef::limbBone(hang.limb, 0)];
 	}
 
-	std::optional<GarmentPlace> clashingPlace(const GarmentDef& first, const GarmentDef& second) {
-		for (const GarmentPlace place : first.places) {
-			if (std::ranges::find(second.places, place) != second.places.end() && (!hasLayers(place) || first.layer == second.layer)) {
-				return place;
-			}
+	std::optional<std::string_view> clashingPlace(const GarmentDef& first, const GarmentDef& second) {
+		const auto shared = std::ranges::find_first_of(first.wornIn, second.wornIn);
+		if (shared != first.wornIn.end()) {
+			return kClothingSlotNames[static_cast<size_t>(*shared)];
 		}
-		return std::nullopt;
+		return first.onBack && second.onBack ? std::optional<std::string_view>("the back") : std::nullopt;
 	}
 
 	bool wornInside(const GarmentDef& inner, const GarmentDef& outer) {
@@ -381,11 +371,11 @@ namespace assets {
 				}
 				for (size_t part = 0; part < args.spans.size(); ++part) {
 					const FigurePartSpan& span = args.spans[part];
-					if (span.bone != *bone) {
+					if (span.bone != *bone || args.dressed[part].coveredOver(garment, kCapReach, kCapReach)) {
 						continue;
 					}
 					// As wide at least as the bone is at the joint with what it wears, its shape kept.
-					const float needed = reachOf(sectionAt(args.body.sections[*bone], 0.0F)) + args.dressed[part].wornBetween(0.0F, 0.01F) + kCapClearance;
+					const float needed = reachOf(sectionAt(args.body.sections[*bone], 0.0F)) + args.dressed[part].wornBetween(0.0F, kCapReach) + kCapClearance;
 					const float growth = std::max(1.0F, needed / std::min(def.radii.x, def.radii.y));
 					const float side = span.limb.has_value() && span.side == kRightSide ? -1.0F : 1.0F;
 					garments.caps.push_back({

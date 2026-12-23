@@ -12,7 +12,7 @@ A garment lying on the ground is drawn: its front view with nobody in it, in the
 
 - Every outline goes first, then the insides of the backs, then the outsides. The insides are much darker, so an open coat or a helmet's face reads as an opening.
 - Turning the arms out lifted the shoulders above the collar. Each sleeve is let down until its top is no higher than the trunk beside it.
-- It's flat, so it is cut far coarser than a worn garment. A shirt at the default zoom was 1,223 triangles in the proof and is 102. The others are 12 (Backpack) to 301 (Helmet), and 342 for the most costly test garment, an open coat.
+- It's flat, so it is cut far coarser than a worn garment. A shirt at the default zoom was 1,223 triangles in the proof and is 102. The others are 12 (Backpack) to 293 (Helmet), and 342 for the most costly test garment, an open coat.
 - `figure/FigureRings` is the outline code `FigureMesh.cpp` had, moved out so both use it.
 
 ### The ground
@@ -28,7 +28,7 @@ A garment's page has its picture, its facts, its validation issues, and the text
 ## Related Documentation
 
 - [Garments drawn on slots](../../technical/rendering/garment-slots.md), section 8
-- [Clothing](../../design/game-systems/colonists/clothing.md)
+- [Drawing garments](../../design/game-systems/colonists/clothing/garment-art.md) and [Garment proofs](../../design/game-systems/colonists/clothing/garment-proofs.md)
 - [Scenario 48](../../testing/scenarios/48-garments-are-things.md) and [scenario 06](../../testing/scenarios/06-asset-manager-browse.md)
 
 ## Next Steps

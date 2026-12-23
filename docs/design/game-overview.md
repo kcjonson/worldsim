@@ -27,7 +27,71 @@ A world level map is generated at the start of a game, this defines high level g
 
 ## Backstory
 
-*Totally not settled on backstory, they all seem so familiar*
+The crew's ship went dark in a part of the galaxy the government forbids anyone to enter, and crashed on a planet no chart shows. See [Backstory](./backstory.md).
+
+## Similar Games
+
+### Rimworld
+- Not infinite, base building area is very small
+- Hex tile world pre-generated
+- No unexplored areas; the player can see everywhere in the current world hex
+- 2D top down isometric
+- Single height level
+- Tech tree
+- Full raids and base defense
+
+### Necesse
+TODO
+
+### Dwarf Fortress
+- Extremely deep
+- Looks like hell
+
+### Factorio
+- 2D top down world
+- Resource production based
+
+### Rise to Ruins
+TODO
+
+### Settlers (All million of them)
+- Supply chain management, heavily focuses on how to move goods around
+- Resource management
+- No individual inhabitant control
+
+### Prison Architect
+- 2D Builder
+- Inhabitant Management
+
+### Foundation
+TODO
+
+### Minecraft
+- Infinite procedurally generated world
+- 3D Voxel
+- Minor base defense
+
+### Space Haven
+
+### ARK
+- Non procedurally generated
+- Tech tree
+
+### Rust
+
+### Miscreated
+
+### Hurtworld
+
+### Icarus
+
+### Manor Lords
+
+---
+
+## Historical Addendum: backstories considered
+
+The settings weighed before the forbidden zone was chosen, which grew out of Crash Landed.
 
 ### Crash Landed
 *Similar to: Rimworld, Factorio*
@@ -103,61 +167,3 @@ Against common wisdom at the time you personally finance an expedition into the 
 - Technologically regressive, mostly around middle ages tech, but some firearms
 - Flora and fauna are earth like since birds make it around the edge. Whales do not - they're torn to pieces, poor whales
 - Planet scale map, at least the other half of the planet
-
-## Similar Games
-
-### Rimworld
-- Not infinite, base building area is very small
-- Hex tile world pre-generated
-- No unexplored areas; the player can see everywhere in the current world hex
-- 2D top down isometric
-- Single height level
-- Tech tree
-- Full raids and base defense
-
-### Necesse
-TODO
-
-### Dwarf Fortress
-- Extremely deep
-- Looks like hell
-
-### Factorio
-- 2D top down world
-- Resource production based
-
-### Rise to Ruins
-TODO
-
-### Settlers (All million of them)
-- Supply chain management, heavily focuses on how to move goods around
-- Resource management
-- No individual inhabitant control
-
-### Prison Architect
-- 2D Builder
-- Inhabitant Management
-
-### Foundation 
-TODO
-
-### Minecraft
-- Infinite procedurally generated world
-- 3D Voxel
-- Minor base defense
-
-### Space Haven
-
-### ARK
-- Non procedurally generated
-- Tech tree
-
-### Rust
-
-### Miscreated
-
-### Hurtworld
-
-### Icarus
-
-### Manor Lords

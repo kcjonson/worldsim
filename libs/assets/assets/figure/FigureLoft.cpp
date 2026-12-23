@@ -3,6 +3,7 @@
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
 #include "assets/figure/FigureCloth.h"
+#include "assets/figure/FigureGarments.h"
 #include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
@@ -85,7 +86,22 @@ namespace assets {
 		return std::lerp(start, end, std::clamp((fraction - from) / (to - from), 0.0F, 1.0F));
 	}
 
-	LoftGeometry loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail) {
+	std::span<const glm::vec2> RingShares::of(float exponent) {
+		const auto found = std::ranges::find(entries, exponent, &Entry::exponent);
+		if (found != entries.end()) {
+			return found->shares;
+		}
+		Entry& entry = entries.emplace_back(Entry{.exponent = exponent, .shares = {}});
+		entry.shares.reserve(static_cast<size_t>(ringPoints));
+		for (int point = 0; point < ringPoints; ++point) {
+			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(ringPoints);
+			entry.shares.emplace_back(superellipse(std::sin(angle), exponent), superellipse(std::cos(angle), exponent));
+		}
+		return entry.shares;
+	}
+
+	LoftGeometry
+	loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail, RingShares& shares) {
 		std::vector<float> stations = {from, to};
 		const auto		   station = [&](float at) {
 			if (at > from + kStationInset && at < to - kStationInset) {
@@ -100,19 +116,20 @@ namespace assets {
 		}
 		std::ranges::sort(stations);
 
+		const std::span<const glm::vec2> ringPoints = shares.of(spec.exponent);
+
 		LoftGeometry geometry;
+		const size_t mostRings = stations.size() + 2 * static_cast<size_t>(detail.roundEndRings);
+		geometry.rings.reserve(mostRings);
+		geometry.centres.reserve(mostRings);
 		const auto	 ring = [&](float at, float shrink, float push) {
 			  const LoftSection section = grown(spec, standOff, at);
 			  const float		mean = (section.width + section.depth) / 2.0F;
 			  const glm::vec3	centre = spec.start + spec.along * (at * spec.length + push * mean) + spec.front * section.forward;
 			  std::vector<glm::vec3>& points = geometry.rings.emplace_back();
-			  points.reserve(static_cast<size_t>(detail.ringPoints));
-			  for (int point = 0; point < detail.ringPoints; ++point) {
-				  const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(detail.ringPoints);
-				  points.push_back(
-					  centre + spec.across * (section.width * shrink * superellipse(std::sin(angle), spec.exponent)) +
-					  spec.front * (section.depth * shrink * superellipse(std::cos(angle), spec.exponent))
-				  );
+			  points.reserve(ringPoints.size());
+			  for (const glm::vec2 share : ringPoints) {
+				  points.push_back(centre + spec.across * (section.width * shrink * share.x) + spec.front * (section.depth * shrink * share.y));
 			  }
 			  geometry.centres.push_back(centre);
 		};
@@ -169,6 +186,17 @@ namespace assets {
 			}
 		}
 		return worn;
+	}
+
+	bool DressedPart::coveredOver(const GarmentDef& inner, float from, float to) const {
+		const auto covers = [&](const FigureWorn* worn, const StandOff& standOff) {
+			return worn != nullptr && standOff.from <= from && standOff.to >= to && wornInside(inner, *worn->garment);
+		};
+		const auto bothSides = [](const GarmentSlotDef& slot) {
+			return std::ranges::none_of(slot.cuts.back()->sides, [](const ClothSide& side) { return side.pieces.empty(); });
+		};
+		return std::ranges::any_of(layers, [&](const PartLayer& layer) { return covers(layer.worn, layer.standOff); }) ||
+			   std::ranges::any_of(cloth, [&](const ClothLayer& layer) { return covers(layer.worn, layer.standOff) && bothSides(*layer.slot); });
 	}
 
 	namespace {
@@ -366,7 +394,7 @@ namespace assets {
 			}
 			wearSlots(worn, figure.skeleton, body, level, parts);
 		}
-		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
+		// A shell lies on everything the outfit puts on its stretch, but for a garment over it that covers it whole.
 		for (const FigureWorn& worn : outfit) {
 			if (!worn.garment->wornDuring(clip)) {
 				continue;
@@ -377,7 +405,7 @@ namespace assets {
 					continue;
 				}
 				for (size_t part = 0; part < parts.size(); ++part) {
-					if (figure.skeleton.partBone(part) != *boneIndex) {
+					if (figure.skeleton.partBone(part) != *boneIndex || parts[part].coveredOver(*worn.garment, shell.from, shell.to)) {
 						continue;
 					}
 					const float off = parts[part].wornBetween(shell.from, shell.to) + shell.standOff;

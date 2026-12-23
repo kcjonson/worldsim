@@ -328,7 +328,7 @@ namespace {
 		}
 	}
 
-	// The Gear tab's box: from the front, facing the viewer, whoever he is and whatever he wears.
+	// The Equipped tab's box: from the front, facing the viewer, whoever he is and whatever he wears.
 	TEST_F(FigureStageTest, TheStageHoldsEveryOutfitAndHairStyleOnTheLargestBody) {
 		const assets::FigureDef&	   figure = *human->figure;
 		const worldview::StageBox	   box = worldview::stageBox(*human, "stand", "", assets::Viewpoint::Front, 1);

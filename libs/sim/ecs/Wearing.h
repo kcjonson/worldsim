@@ -4,7 +4,7 @@
 // gets on and off.
 //
 // Related docs:
-// - /docs/design/game-systems/colonists/clothing.md (what can be worn together)
+// - /docs/design/game-systems/colonists/clothing/slots.md (what can be worn together)
 // - /docs/technical/physical-stack-inventory.md (Items that are their own thing)
 
 #include "EntityID.h"

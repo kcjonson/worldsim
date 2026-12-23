@@ -28,7 +28,7 @@ namespace assets {
 			void SetUp() override {
 				write("Cape", R"(<label>Cape</label><assetType>garment</assetType><category>Clothing</category>
 					<item><stackSize>1</stackSize><mass>1</mass></item>
-					<garment fits="Human" kind="cape" places="neck" layer="Over" materialGroup="cloth"><color name="main"/>
+					<garment fits="Human" wornIn="Neck" materialGroup="cloth"><color name="main"/>
 					<piece bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
 				write("BagOfRags", "<assetType>simple</assetType><item/><placement><groups><group>cloth</group></groups></placement>");
 				load();

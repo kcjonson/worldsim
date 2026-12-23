@@ -1,37 +1,29 @@
 #pragma once
 
-// Rings on the screen, in view metres: how a figure's outlines and cloth are clipped, grown, and filled.
+// Rings on the screen, in view metres: how a figure's outlines and cloth are clipped, grown, and filled. They are cut in
+// a build's scratch memory, so all of this is for use inside a FigureScratch::Use.
 
 #include "assets/ConvexFill.h"
 #include "assets/ViewConfig.h"
 #include "assets/figure/FigureCloth.h"
+#include "assets/figure/FigureScratch.h"
 
 #include <cedar/graphics/Color.h>
 
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 #include <limits>
 #include <span>
-#include <vector>
 
 namespace assets {
 
-	using Ring = std::vector<glm::vec2>;
+	using Ring = ScratchVector<glm::vec2>;
 
-	/// The part of `ring` on the side of the line through `from` and `to` that `keepSign` names (positive: its left),
-	/// into `out`.
-	void clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign, Ring& out);
-	[[nodiscard]] Ring clipToLine(const Ring& ring, glm::vec2 from, glm::vec2 to, float keepSign);
-
-	/// Leaves of the convex `subject` its part inside the convex `clip`, which turns the way `sign` says; `spare` is
-	/// room to work in.
-	void clipConvex(Ring& subject, const Ring& clip, float sign, Ring& spare);
-
-	/// 1 for a ring that turns from x toward y, -1 for one that turns the other way.
-	[[nodiscard]] float turnOf(const Ring& ring);
-
-	/// The part of the convex `subject` inside the convex `clip`.
-	[[nodiscard]] Ring clipConvex(Ring subject, const Ring& clip);
+	/// Which way a ring turns, as insideConvex takes it.
+	[[nodiscard]] inline float turnOf(std::span<const glm::vec2> ring) {
+		return signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
+	}
 
 	struct Box {
 		glm::vec2 low{std::numeric_limits<float>::max()};
@@ -42,17 +34,30 @@ namespace assets {
 		}
 	};
 
-	[[nodiscard]] Box boxOf(std::span<const glm::vec2> ring);
+	[[nodiscard]] inline Box boxOf(std::span<const glm::vec2> ring) {
+		Box box;
+		for (const glm::vec2 point : ring) {
+			box.low = glm::min(box.low, point);
+			box.high = glm::max(box.high, point);
+		}
+		return box;
+	}
 
-	/// The convex `subject` less the convex `hole`, as convex pieces that do not overlap: all of it for a hole
-	/// that is no polygon.
-	[[nodiscard]] std::vector<Ring> convexDifference(Ring subject, const Ring& hole);
+	/// The part of the convex `whole` inside the convex `clip`.
+	[[nodiscard]] Ring clipConvex(std::span<const glm::vec2> whole, std::span<const glm::vec2> clip);
+
+	/// The convex `whole` less the convex `hole`, as convex pieces that do not overlap: all of it for a hole that is
+	/// no polygon.
+	[[nodiscard]] ScratchVector<Ring> convexDifference(std::span<const glm::vec2> whole, std::span<const glm::vec2> hole);
 
 	/// The convex `pieces` less every one of the convex `holes`.
-	[[nodiscard]] std::vector<Ring> convexDifference(std::vector<Ring> pieces, const std::vector<Ring>& holes);
+	[[nodiscard]] ScratchVector<Ring> convexDifference(ScratchVector<Ring> pieces, const ScratchVector<Ring>& holes);
+
+	/// The convex hull of `points`.
+	[[nodiscard]] Ring hullOf(Ring points);
 
 	/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
-	[[nodiscard]] Ring grown(const Ring& ring, float distance);
+	[[nodiscard]] Ring grown(std::span<const glm::vec2> ring, float distance);
 
 	/// A shape that is star-shaped about the mean of its points, as a fan from there.
 	void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out);

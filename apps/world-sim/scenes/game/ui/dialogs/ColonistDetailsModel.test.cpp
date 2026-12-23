@@ -1,5 +1,5 @@
 // The dossier's Bio tendency rows: which readings are named, their order, and how each says how often he picked it lately.
-// And who the Gear tab's figure is, and when a change in him refreshes it.
+// And who the Equipped tab's figure is, what the Inventory tab has of what he carries, and when a change refreshes them.
 
 #include "ColonistDetailsModel.h"
 
@@ -78,7 +78,7 @@ namespace world_sim::test {
 		EXPECT_EQ(lines[2].name, "Snipes");
 	}
 
-	class ColonistDetailsGearTest : public ::testing::Test {
+	class ColonistDetailsBelongingsTest : public ::testing::Test {
 	  protected:
 		using UpdateType = ColonistDetailsModel::UpdateType;
 
@@ -126,9 +126,9 @@ namespace world_sim::test {
 		ecs::EntityID			   colonist{};
 	};
 
-	TEST_F(ColonistDetailsGearTest, ThePersonIsHisOwnBodyAndClothesAndTheDefsWithNone) {
+	TEST_F(ColonistDetailsBelongingsTest, ThePersonIsHisOwnBodyAndClothesAndTheDefsWithNone) {
 		EXPECT_EQ(refresh(), UpdateType::Structure);
-		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = std::nullopt, .worn = std::nullopt}));
+		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = std::nullopt, .worn = std::nullopt}));
 
 		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
 		const ecs::WornLooks worn{{{.defName = "Shirt", .material = "BlueDenim"}, {.defName = "LongCoat", .material = "BrownWool"}}};
@@ -136,49 +136,50 @@ namespace world_sim::test {
 		givenAnInventory();
 		ecs::dressIn(world, colonist, worn);
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = body, .worn = worn}));
-		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Long Coat, Brown Wool", "(Ada's)"}, {"Shirt, Blue Denim", "(Ada's)"}})) << "outermost first";
-		EXPECT_TRUE(model.gear().items.empty()) << "and not in the pack";
-		EXPECT_FLOAT_EQ(model.gear().totalKg, 0.0F) << "nor in what is carried";
+		EXPECT_EQ(model.equipped().person, (EquippedPerson{.defName = "Human", .body = body, .worn = worn}));
+		EXPECT_EQ(model.equipped().worn, (std::vector<ItemName>{{"Long Coat, Brown Wool", ""}, {"Shirt, Blue Denim", ""}})) << "outermost first";
+		EXPECT_TRUE(model.inventory().packStacks.empty()) << "and not in the pack";
+		EXPECT_FLOAT_EQ(model.inventory().carriedKg, 0.0F) << "nor in what is carried";
 	}
 
-	// What covers the back is in its slot and nowhere else, a pack or not, and goes when his clothes do.
-	TEST_F(ColonistDetailsGearTest, WhatIsWornOnTheBackIsInItsSlotAndNotInTheList) {
+	// What covers the back is over the pack and nowhere else, a pack or not, and goes when his clothes do.
+	TEST_F(ColonistDetailsBelongingsTest, WhatIsWornOnTheBackHeadsThePackAndIsNotInTheWornList) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		givenAnInventory();
 		dressAgainIn({"Shirt"});
 		refresh();
-		EXPECT_FALSE(model.gear().back.has_value());
+		EXPECT_FALSE(model.inventory().back.has_value());
 
 		dressAgainIn({"Backpack", "Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().back, (ItemName{"Backpack", "(Ada's)"}));
-		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Boots", "(Ada's)"}, {"Shirt", "(Ada's)"}}));
+		EXPECT_EQ(model.inventory().back, (ItemName{"Backpack", ""}));
+		EXPECT_EQ(model.equipped().worn, (std::vector<ItemName>{{"Boots", ""}, {"Shirt", ""}}));
 		EXPECT_EQ(refresh(), UpdateType::None);
-		EXPECT_EQ(model.gear().back, (ItemName{"Backpack", "(Ada's)"})) << "still there";
+		EXPECT_EQ(model.inventory().back, (ItemName{"Backpack", ""})) << "still there";
 
 		dressAgainIn({"Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_FALSE(model.gear().back.has_value());
+		EXPECT_FALSE(model.inventory().back.has_value());
 
-		const test_support::TempFolder folder("gear-cape");
+		const test_support::TempFolder folder("worn-cape");
 		std::filesystem::create_directories(folder.path() / "Cape");
 		std::ofstream(folder.path() / "Cape" / "Cape.xml") <<
 			R"(<AssetDefinitions><AssetDef><defName>Cape</defName><label>Cape</label><assetType>garment</assetType>
 			<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>
-			<garment fits="Human" kind="cape" places="neck back" layer="Over" materialGroup="cloth"><color name="main"/>
+			<garment fits="Human" wornIn="Neck" onBack="true" materialGroup="cloth"><color name="main"/>
 			<piece bone="torso" from="0" to="1" standOff="0.01"/></garment></AssetDef></AssetDefinitions>)";
 		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Cape"), nullptr);
 		ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
 		dressAgainIn({"Shirt", "Cape"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().back, (ItemName{"Cape", "(Ada's)"}));
-		EXPECT_EQ(model.gear().worn, (std::vector<ItemName>{{"Shirt", "(Ada's)"}}));
+		EXPECT_EQ(model.inventory().back, (ItemName{"Cape", ""}));
+		EXPECT_EQ(model.equipped().worn, (std::vector<ItemName>{{"Shirt", ""}}));
 	}
 
-	// Two coats are two rows, each with its cloth and whose it is, beside one row for all the berries.
-	TEST_F(ColonistDetailsGearTest, EachUniqueItemIsARowOfItsOwn) {
+	// Three coats are three rows, each with its cloth and, for somebody else's alone, whose it is, and so are berries that
+	// fill a slot and start another.
+	TEST_F(ColonistDetailsBelongingsTest, EachUniqueItemIsARowOfItsOwn) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		for (const auto& [name, label, stackSize] : {std::tuple{"Leather", "Leather", 40U}, std::tuple{"Berry", "Berry", 2U}}) {
 			assets::AssetDefinition definition;
@@ -190,6 +191,11 @@ namespace world_sim::test {
 		}
 		ecs::Goods coats = ecs::makeGoods(world, "LongCoat", 1, "Leather");
 		ecs::setOwner(world, coats.uniqueItems().front(), colonist);
+		const ecs::EntityID bob = world.createEntity();
+		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
+		ecs::Goods bobs = ecs::makeGoods(world, "LongCoat", 1, "Leather");
+		ecs::setOwner(world, bobs.uniqueItems().front(), bob);
+		coats.join(std::move(bobs));
 		coats.join(ecs::makeGoods(world, "LongCoat", 1));
 		ecs::Inventory& inventory = givenAnInventory();
 		ASSERT_TRUE(inventory.addItem(std::move(coats)).empty());
@@ -197,13 +203,88 @@ namespace world_sim::test {
 
 		refresh();
 		std::vector<std::string> rows;
-		for (const GearItem& item : model.gear().items) {
+		for (const CarriedItem& item : model.inventory().packStacks) {
 			rows.push_back(item.name.kind + item.name.owner + " x" + std::to_string(item.quantity));
 		}
-		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather(Ada's) x1", "Long Coat x1", "Berry x3"}));
+		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather x1", "Long Coat, Leather(Bob's) x1", "Long Coat x1", "Berry x2", "Berry x1"}));
 	}
 
-	TEST_F(ColonistDetailsGearTest, AChangeOfClothOrOwnerAloneRefreshesTheTab) {
+	// The slots are the inventory's own, the weight is everything in the hands, on the belt, and in the pack, and a thing
+	// that takes both hands is there once.
+	TEST_F(ColonistDetailsBelongingsTest, TheInventoryHasTheHandsTheBeltThePackAndTheWeightOfAll) {
+		refresh();
+		EXPECT_EQ(model.inventory(), InventoryData{}) << "no inventory";
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const auto& [name, hands, stackSize, massKg] :
+			 {std::tuple{"Log", 2, 40U, 3.0F}, std::tuple{"Axe", 1, 1U, 2.0F}, std::tuple{"Berry", 1, 20U, 0.1F}}) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = name;
+			definition.handsRequired = static_cast<uint8_t>(hands);
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = stackSize;
+			definition.itemProperties->massKg = massKg;
+			registry.registerTestDefinition(std::move(definition));
+		}
+		ecs::Inventory& inventory = givenAnInventory();
+		inventory.maxCapacity = 7;
+		inventory.carryCapacityKg = 25.0F;
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_EQ(model.inventory(), (InventoryData{.beltSlots = inventory.belt.size(), .packSlots = 7, .capacityKg = 25.0F}));
+
+		inventory.leftHand = ecs::stackOf(world, "Axe");
+		inventory.rightHand = ecs::ItemStack{.defName = "Berry", .quantity = 5};
+		ASSERT_TRUE(ecs::stowToBelt(world, inventory, "Axe"));
+		ASSERT_EQ(addItem(inventory, "Berry", 10), 10U);
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		const CarriedItem axe{.name = {.kind = "Axe"}, .quantity = 1, .totalKg = 2.0F};
+		EXPECT_EQ(model.inventory().leftHand, axe);
+		EXPECT_EQ(model.inventory().rightHand, (CarriedItem{.name = {.kind = "Berry"}, .quantity = 5, .totalKg = 0.5F}));
+		EXPECT_FALSE(model.inventory().bothHands);
+		EXPECT_EQ(model.inventory().beltTools, std::vector<CarriedItem>{axe});
+		ASSERT_EQ(model.inventory().packStacks.size(), 1U);
+		EXPECT_FLOAT_EQ(model.inventory().packStacks[0].totalKg, 1.0F);
+		EXPECT_FLOAT_EQ(model.inventory().carriedKg, 5.5F);
+		EXPECT_EQ(refresh(), UpdateType::None);
+
+		ASSERT_EQ(addItem(inventory, "Berry", 1), 1U);
+		EXPECT_EQ(refresh(), UpdateType::Values) << "a stack that only grew";
+
+		ecs::spend(world, inventory.putDown());
+		inventory.leftHand = ecs::ItemStack{.defName = "Log", .quantity = 4};
+		inventory.rightHand = inventory.leftHand;
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_TRUE(model.inventory().bothHands);
+		EXPECT_EQ(model.inventory().leftHand, (CarriedItem{.name = {.kind = "Log"}, .quantity = 4, .totalKg = 12.0F}));
+		EXPECT_FALSE(model.inventory().rightHand.has_value());
+		EXPECT_FLOAT_EQ(model.inventory().carriedKg, 15.1F);
+	}
+
+	// The hands' stack doesn't say which crate it is, so whose it is comes from the crate.
+	TEST_F(ColonistDetailsBelongingsTest, ACrateInTheHandsNamesItsOwnerWhenThatIsSomebodyElse) {
+		assets::AssetDefinition bed;
+		bed.defName = "Bed";
+		bed.label = "Bed";
+		bed.handsRequired = 2;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		const ecs::EntityID crate = world.createEntity();
+		const ecs::EntityID bob = world.createEntity();
+		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
+		ecs::setOwner(world, crate, bob);
+		ecs::Inventory& inventory = givenAnInventory();
+		inventory.leftHand = ecs::ItemStack{.defName = "Bed", .quantity = 1};
+		inventory.rightHand = inventory.leftHand;
+		inventory.carryingPackagedEntity = crate;
+		refresh();
+		ASSERT_TRUE(model.inventory().leftHand.has_value());
+		EXPECT_EQ(model.inventory().leftHand->name, (ItemName{"Bed", "(Bob's)"}));
+
+		ecs::setOwner(world, crate, colonist);
+		EXPECT_EQ(refresh(), UpdateType::Values);
+		EXPECT_EQ(model.inventory().leftHand->name, (ItemName{"Bed", ""}));
+	}
+
+	TEST_F(ColonistDetailsBelongingsTest, AChangeOfClothOrOwnerAloneRefreshesTheTab) {
 		givenAnInventory();
 		dressAgainIn({"Shirt"});
 		EXPECT_EQ(refresh(), UpdateType::Structure);
@@ -212,14 +293,16 @@ namespace world_sim::test {
 		dressAgainIn({});
 		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "RustLinen"}}});
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		ASSERT_TRUE(model.gear().person.worn.has_value());
-		EXPECT_EQ(model.gear().person.worn->garments[0].material, "RustLinen");
+		ASSERT_TRUE(model.equipped().person.worn.has_value());
+		EXPECT_EQ(model.equipped().person.worn->garments[0].material, "RustLinen");
 		EXPECT_EQ(refresh(), UpdateType::None);
 
-		EXPECT_EQ(model.gear().worn.front(), (ItemName{"Shirt, Rust Linen", "(Ada's)"}));
-		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), ecs::kInvalidEntity);
+		EXPECT_EQ(model.equipped().worn.front(), (ItemName{"Shirt, Rust Linen", ""}));
+		const ecs::EntityID bob = world.createEntity();
+		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
+		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), bob);
 		EXPECT_EQ(refresh(), UpdateType::Values);
-		EXPECT_EQ(model.gear().worn.front(), (ItemName{"Shirt, Rust Linen", ""}));
+		EXPECT_EQ(model.equipped().worn.front(), (ItemName{"Shirt, Rust Linen", "(Bob's)"}));
 	}
 
 } // namespace world_sim::test

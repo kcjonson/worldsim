@@ -43,7 +43,7 @@ perf-results/nightly/
 tests/golden/*.actual.png
 tests/diffs/
 
-# Generated planet files (quickstart bake + runtime world saves)
+# Generated planet files (quickstart bake)
 *.wsplanet
 /planets/
 

@@ -4,6 +4,7 @@
 
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
+#include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
@@ -195,6 +196,50 @@ namespace ecs {
 		}
 		task.claims.eraseIf([](const Claim& claim) {
 			return (claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.quantity() == 0;
+		});
+	}
+
+	bool holdsOwnTool(
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry, uint32_t item
+	) {
+		const std::string& defName = registry.getDefName(item);
+		const bool		   belongsToHim = !forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			return stack.defName != defName || stack.uniqueItem == kInvalidEntity || ownerOf(world, stack.uniqueItem) != holder;
+		});
+		// A tool among his goods is in a hand or the pack, never on the belt (makeRoomToEat, handleChainInterruption).
+		if (belongsToHim || std::ranges::any_of(inventory.belt, [&](const auto& slot) {
+				return slot.has_value() && slot->defName == defName && mayTake(world, holder, slot->uniqueItem);
+			})) {
+			return true;
+		}
+		uint32_t goods = cargoClaimed(task, item);
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			goods += cargo.itemDefNameId == item ? cargo.quantity : 0U;
+		}
+		return sharedQuantity(world, inventory, defName) > goods;
+	}
+
+	uint32_t heldToolOf(
+		const World& world, EntityID holder, const Inventory& inventory, const assets::AssetRegistry& registry, const std::string& toolType
+	) {
+		uint32_t held = 0;
+		forEachHeldStack(inventory, [&](const ItemStack& stack) {
+			const uint32_t item = registry.getDefNameId(stack.defName);
+			const bool	   his = registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) && mayTake(world, holder, stack.uniqueItem);
+			held = his ? item : 0U;
+			return held == 0;
+		});
+		return held;
+	}
+
+	bool holdsOwnToolToCut(
+		const World& world, EntityID holder, const Inventory& inventory, const Task& task, const assets::AssetRegistry& registry,
+		const assets::AssetDefinition* definition
+	) {
+		const std::string& toolType = toolToCut(definition);
+		return toolType.empty() || !forEachHeldItem(inventory, [&](const std::string& defName) {
+			const uint32_t item = registry.getDefNameId(defName);
+			return registry.getToolType(item) != toolType || !holdsOwnTool(world, holder, inventory, task, registry, item);
 		});
 	}
 

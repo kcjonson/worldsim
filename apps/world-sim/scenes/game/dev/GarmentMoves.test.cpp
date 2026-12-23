@@ -130,7 +130,7 @@ namespace world_sim::test {
 
 		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "TealSilk"), "");
 		ASSERT_EQ(carried().worn.size(), 1U);
-		EXPECT_EQ(itemLabel(world, registry, carried().worn.front()), "Shirt, Teal Silk (Ada's)");
+		EXPECT_EQ(oneLine(itemName(world, registry, carried().worn.front())), "Shirt, Teal Silk (Ada's)");
 		const auto colorOf = [&](const ecs::ItemStack& garment) {
 			return assets::garmentColors(registry, garment.defName, world.getComponent<ecs::UniqueItem>(garment.uniqueItem)->material).front().toVec4();
 		};

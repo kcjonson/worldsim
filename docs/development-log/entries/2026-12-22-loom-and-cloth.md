@@ -22,7 +22,7 @@ It is in the item group `cloth`, by the `<placement><groups>` the Wood item uses
 
 ## Related Documentation
 
-- [Clothing](../../design/game-systems/colonists/clothing.md)
+- [Clothing](../../design/game-systems/colonists/clothing/README.md)
 - [Scenario 45: Colonists weave cloth](../../testing/scenarios/45-colonists-weave-cloth.md)
 
 ## Next Steps

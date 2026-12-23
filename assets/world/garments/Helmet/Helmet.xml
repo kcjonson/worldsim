@@ -13,7 +13,7 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="metal">
+    <garment fits="Human" wornIn="Head" type="Helmets" armour="true" materialGroup="metal">
       <color name="main"/>
       <color name="trim" shade="0.7"/>
       <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->

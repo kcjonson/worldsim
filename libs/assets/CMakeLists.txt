@@ -42,13 +42,13 @@ add_library(assets
     assets/figure/FigureLook.cpp
     assets/figure/FigureMesh.cpp
     assets/figure/FigureOrder.cpp
-    assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
     assets/figure/FigureRings.cpp
     assets/figure/FigureSlices.cpp
     assets/figure/GarmentCut.cpp
     assets/figure/GarmentPicture.cpp
     assets/figure/GarmentSlots.cpp
+    assets/figure/GarmentTypes.cpp
     assets/figure/HeadCloth.cpp
     assets/figure/MeasuredPicture.cpp
     assets/GroundTint.cpp

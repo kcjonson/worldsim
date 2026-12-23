@@ -1,6 +1,5 @@
 #include "assets/figure/GarmentPictureParts.h"
 
-#include "assets/PartsAsset.h"
 #include "assets/StrokeBands.h"
 #include "assets/figure/FigureHead.h"
 
@@ -69,7 +68,7 @@ namespace assets {
 					for (size_t quad = 0; quad + 3 < paint.directions.size(); quad += 4) {
 						const std::span<const glm::vec3> corners = std::span(paint.directions).subspan(quad, 4);
 						for (const float facing : {-1.0F, 1.0F}) {
-							Ring shape;
+							std::vector<glm::vec2> shape;
 							keptPart(corners, place, [&](glm::vec3 direction) { return facing * glm::dot(direction, normal); }, shape);
 							all.insert(all.end(), shape.begin(), shape.end());
 							appendConvexFill(shape, facing > 0.0F ? paint.color : shaded(paint.color, stand.insideShade), facing > 0.0F ? piece.outside : piece.inside);
@@ -93,7 +92,7 @@ namespace assets {
 				}
 				drawRun();
 			}
-			piece.rims.push_back(grown(convexHull(std::move(all)), stand.rimWidth));
+			piece.rims.push_back(grown(hullOf(std::move(all)), stand.rimWidth));
 		}
 
 	} // namespace
