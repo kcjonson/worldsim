@@ -196,10 +196,6 @@ namespace world_sim::testing {
 				placement = std::make_unique<PlacementSystem>(PlacementSystem::Args{
 					.world = &world,
 					.camera = &camera,
-					.callbacks = {
-						.onShowBuildMenu = [this](const std::vector<BuildMenuItem>& items) { gameUI->showBuildMenu(items); },
-						.onHideBuildMenu = [this] { gameUI->hideBuildMenu(); }
-					},
 				});
 				spawned.station = placement->spawnEntity("CraftingArea", ecs::test::pointFromLanding({4.0F, 0.0F}), 0);
 				spawned.storageContainer = placement->spawnEntity("StorageBox", ecs::test::pointFromLanding({-4.0F, 0.0F}), 0);
@@ -229,8 +225,6 @@ namespace world_sim::testing {
 				gameUI.reset();
 				ecs::GoalTaskRegistry::Get().clear();
 			}
-
-			void openBuildMenu() { placement->toggleBuildMenu(); }
 
 			// The Drawing Settings the key guide reads, as GameScene reads the player's.
 			DrawingSettings drawingSettings{.showKeyGuide = true};
@@ -865,10 +859,10 @@ namespace world_sim::testing {
 		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
 
-	// The build menu, both task lists and a stack of toasts, everything that grows over the play area at once.
+	// Both task lists and a stack of toasts, everything that grows over the play area at once, under each of the
+	// gameplay bar's menus in turn.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithItsPopupsOpen) {
 		HudScene& scene = openHud([](HudScene& opened) {
-			opened.openBuildMenu();
 			for (const sitka::ToastSeverity severity :
 				 {sitka::ToastSeverity::Critical,
 				  sitka::ToastSeverity::Warning,
@@ -879,11 +873,10 @@ namespace world_sim::testing {
 					"Ada Lovelace is starving", "She has nothing to eat within reach of the colony.", severity, 0.0F
 				);
 			}
-		});
+		}, true);
 		press("tasks_header");
 		scene.hud().toggleTaskList();
 		frame();
-		ASSERT_TRUE(scene.hud().isBuildMenuVisible());
 		const sitka::Component* globalTasks = shown("tasks_scroll");
 		ASSERT_NE(globalTasks, nullptr);
 		ASSERT_FALSE(globalTasks->getChildren().empty());
@@ -894,12 +887,19 @@ namespace world_sim::testing {
 		const sitka::Component* queue = shown("task_list_content");
 		ASSERT_NE(queue, nullptr);
 		ASSERT_FALSE(queue->getChildren().empty());
-		EXPECT_EQ(lintEverywhere(), "");
+		for (const char* id : {"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown"}) {
+			press(id);
+			auto* dropdown = static_cast<sitka::DropdownButton*>(shown(id));
+			ASSERT_NE(dropdown, nullptr) << id;
+			ASSERT_TRUE(dropdown->isOpen()) << id;
+			EXPECT_EQ(lintEverywhere(), "") << id;
+			EXPECT_TRUE(dropdown->isOpen()) << id << " is still open after every window size and interface size";
+			dropdown->closeMenu();
+		}
 		// The colony's task list is a fixed-height box whose rows scroll.
 		EXPECT_EQ(unexpectedScrollbars({{.id = "tasks_scroll"}}), "");
 		EXPECT_EQ(debugReadoutCrowding(), "");
 		// Still open after every window size and interface size, so none drops out of the later ones unnoticed.
-		EXPECT_TRUE(scene.hud().isBuildMenuVisible());
 		EXPECT_NE(shown("task_list"), nullptr);
 		EXPECT_NE(shown("tasks_scroll"), nullptr);
 		EXPECT_NE(shown("toast_stack"), nullptr);

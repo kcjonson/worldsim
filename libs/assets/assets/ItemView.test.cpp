@@ -1993,7 +1993,7 @@ TEST_F(ItemViewTest, Rule12ChecksATurnWhereTwoArtFacesShowBetweenStops) {
 // is built, as one line naming the def, the turn, the level, and the limit, under the logger's 255 characters for a
 // long def name, while its other turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's
 // previews) builds through buildItemMesh and draws nothing for a view with an error; a parts def's template, its turn-0
-// view, is built when first asked for (a thumbnail, the build menu, a packaged crate) and refused the same way, filed
+// view, is built when first asked for (a thumbnail, a packaged crate) and refused the same way, filed
 // with no mesh and logged once. The box is placed turned 135 degrees, so both its drawn faces show at the item's turn 0.
 TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 	const std::string name = "AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench";

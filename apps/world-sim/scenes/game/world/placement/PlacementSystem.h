@@ -3,12 +3,11 @@
 // PlacementSystem - Manages entity placement in the world.
 //
 // Coordinates placement mode, ghost rendering, and entity spawning.
-// Handles both new entity placement (via build menu) and furniture
+// Handles both new entity placement (via the Production menu) and furniture
 // relocation (via Place button on packaged items).
 
 #include "GhostRenderer.h"
 #include "PlacementMode.h"
-#include "PlacementTypes.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ItemClearance.h>
@@ -53,7 +52,7 @@ namespace world_sim {
 /// PlacementSystem - Coordinates entity placement workflow.
 ///
 /// Responsibilities:
-/// - Build menu flow (B key → select item → place)
+/// - New items (Production menu, then a click to place)
 /// - Furniture relocation (Place button → select position → place)
 /// - Turning a parts item while placing it: Q/E, and press-drag to face the pointer, with the turn and flush
 ///   snaps (rotatable-placed-items 14.3)
@@ -62,12 +61,6 @@ namespace world_sim {
 class PlacementSystem {
   public:
 	struct Callbacks {
-		/// Called to show/hide the build menu
-		std::function<void(bool)> onBuildMenuVisibility;
-		/// Called to show build menu with items
-		std::function<void(const std::vector<BuildMenuItem>&)> onShowBuildMenu;
-		/// Called to hide build menu
-		std::function<void()> onHideBuildMenu;
 		/// Called when selection should be cleared (after placing)
 		std::function<void()> onSelectionCleared;
 	};
@@ -93,12 +86,9 @@ class PlacementSystem {
 		roomsVersion = UINT64_MAX;
 	}
 
-	// --- Build Menu Flow ---
+	// --- New Item Flow ---
 
-	/// Toggle build menu visibility (B key)
-	void toggleBuildMenu();
-
-	/// Select item from build menu for placement, its ghost at the turn last used for it this game.
+	/// Begin placing a new `defName`, its ghost at the turn last used for it this game.
 	void selectBuildItem(const std::string& defName);
 
 	// --- Furniture Relocation Flow ---
