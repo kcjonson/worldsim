@@ -69,6 +69,7 @@ namespace ecs {
 		}
 
 		removeKilled();
+		settleLaidByPacks();
 
 		for (const ActionEvent& event : m_reportedActions) {
 			for (const ActionObserver& observer : m_actionObservers) {
@@ -242,8 +243,12 @@ namespace ecs {
 				took = applyKill(action);
 			} else if (std::holds_alternative<WearRow>(row)) {
 				took = applyWear(actor, action);
-			} else if (std::holds_alternative<UndressRow>(row)) {
-				took = applyUndress(actor, action);
+			} else if (const auto* undress = std::get_if<UndressRow>(&row)) {
+				if (undress->gear) {
+					layGearBy(actor);
+				} else {
+					took = applyUndress(actor, action);
+				}
 			}
 			if (!took) {
 				return false;

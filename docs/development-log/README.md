@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Colonists change clothes](./entries/2026-12-23-colonists-change-clothes.md)
 - [2026-12-23 - Clothing slots and the tree of garment types](./entries/2026-12-23-clothing-slots.md)
 - [2026-12-23 - Crowds of colonists at a close zoom](./entries/2026-12-23-figure-crowds.md)
 - [2026-12-23 - Hovers, search, and filters in the work table](./entries/2026-12-23-work-table-search.md)

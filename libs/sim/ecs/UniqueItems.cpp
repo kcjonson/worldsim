@@ -4,6 +4,7 @@
 #include "components/Appearance.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
+#include "components/LaidByPack.h"
 #include "components/Owner.h"
 #include "components/ResourceStack.h"
 #include "components/UniqueItem.h"
@@ -100,6 +101,9 @@ namespace ecs {
 			if (const auto* pile = world.getComponent<ResourceStack>(holder)) {
 				hold(pile->uniqueItem);
 			}
+			if (const auto* laidBy = world.getComponent<LaidByPack>(holder)) {
+				std::ranges::for_each(laidBy->items, hold, &ItemStack::uniqueItem);
+			}
 			for (const EntityID item : held) {
 				world.destroyEntity(item);
 			}
@@ -171,6 +175,12 @@ namespace ecs {
 					   .defName = appearance != nullptr ? appearance->defName : kUnnamed,
 					   .quantity = stack.quantity,
 					   .uniqueItem = stack.uniqueItem});
+			}
+			return true;
+		});
+		world.visitEach<LaidByPack>([&](EntityID pack, const LaidByPack& laidBy) {
+			for (const ItemStack& stack : laidBy.items) {
+				visit({.holder = pack, .place = ItemPlace::Pack, .defName = stack.defName, .quantity = stack.quantity, .uniqueItem = stack.uniqueItem});
 			}
 			return true;
 		});

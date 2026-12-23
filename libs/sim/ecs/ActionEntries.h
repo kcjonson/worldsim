@@ -80,8 +80,10 @@ namespace ecs {
 	/// A `<wear>` row: the step's garment, held, goes on.
 	struct WearRow {};
 
-	/// An `<undress>` row: the step's garment, worn, comes off.
-	struct UndressRow {};
+	/// An `<undress>` row: the step's garment, worn, comes off, or with `gear` the packs and armour he has on.
+	struct UndressRow {
+		bool gear = false;
+	};
 
 	/// One effect row as the engine applies it. `<damage>` has no row: the sim has no condition for it to lower.
 	using EffectRow = std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow>;

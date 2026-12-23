@@ -74,6 +74,11 @@ namespace ecs {
 		return off;
 	}
 
+	bool comesOffToSleep(const std::string& defName) {
+		const assets::GarmentDef* garment = garmentDefOf(defName);
+		return garment != nullptr && (garment->onBack || garment->armour);
+	}
+
 	void dressIn(World& world, EntityID colonist, const WornLooks& looks) {
 		for (const WornLooks::Garment& look : looks.garments) {
 			// Nothing comes off: no two garments of a look clash.

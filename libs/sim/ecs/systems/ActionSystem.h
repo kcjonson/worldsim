@@ -458,7 +458,10 @@ private:
 	[[nodiscard]] const assets::ChainStep& currentStep(const struct Task& task) const;
 
 	/// The current step is done: the next one in its chain.
-	static void nextStep(struct Task& task);
+	void nextStep(struct Task& task) const;
+
+	/// Whether the chain still has an `asleep` step to do, the current one included: what Task::boundForSleep holds.
+	[[nodiscard]] bool sleepsAhead(const struct Task& task) const;
 
 	/// The current step is the last of the outermost chain: a walk there ends where the movement does, not within
 	/// reach of its target.
@@ -744,6 +747,14 @@ private:
 
 	/// `<undress>`: the garment comes off and is settled, and the step is done. False when it is not on him.
 	bool applyUndress(const Actor& actor, const struct Action& action);
+
+	/// `<undress what="gear">`: every pack and piece of armour he has on comes off and lands beside him, each with a step
+	/// filed to go back on. The pack keeps what is in it (LaidByPack), but for the goods of work he goes back to.
+	void layGearBy(const Actor& actor);
+
+	/// What is in each pack laid by goes back to its wearer once he wears the pack again, and beside the pack once it is his no
+	/// longer (he died, left, or it was given away).
+	void settleLaidByPacks();
 
 	/// Put a garment that has come off where it goes (ecs::whereItGoes): one bound for a storage container stays in his
 	/// hand, or his pack, with a step filed to carry it there.

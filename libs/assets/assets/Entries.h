@@ -243,8 +243,11 @@ namespace assets {
 	/// The step's garment goes on the creature.
 	struct WearEffect {};
 
-	/// The step's garment comes off the creature.
-	struct UndressEffect {};
+	/// The step's garment comes off the creature; or, with `what="gear"`, the packs and armour it has on, laid down where it
+	/// stands until it wakes.
+	struct UndressEffect {
+		bool gear = false;
+	};
 
 	using EffectRow = std::variant<
 		RestoreEffect,

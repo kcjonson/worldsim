@@ -149,8 +149,8 @@ namespace ecs {
 			if (std::holds_alternative<assets::WearEffect>(row)) {
 				return WearRow{};
 			}
-			if (std::holds_alternative<assets::UndressEffect>(row)) {
-				return UndressRow{};
+			if (const auto* undress = std::get_if<assets::UndressEffect>(&row)) {
+				return UndressRow{.gear = undress->gear};
 			}
 			return std::nullopt;
 		}

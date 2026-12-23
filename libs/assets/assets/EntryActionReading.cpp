@@ -99,6 +99,11 @@ namespace assets::entry_loading {
 			attributesOnly(node, {"amount"}, label);
 			return DamageEffect{.amount = boundedNumber(node, "amount", label, 0.0F, std::numeric_limits<float>::max(), true)};
 		}
+		if (element == "undress") {
+			attributesOnly(node, {"what"}, label);
+			static constexpr std::array<std::string_view, 1> kWhat = {"gear"};
+			return UndressEffect{.gear = choice(node, "what", label, kWhat, false).has_value()};
+		}
 		attributesOnly(node, {}, label);
 		if (element == "put") {
 			return PutEffect{};
@@ -111,9 +116,6 @@ namespace assets::entry_loading {
 		}
 		if (element == "wear") {
 			return WearEffect{};
-		}
-		if (element == "undress") {
-			return UndressEffect{};
 		}
 		return InstallEffect{};
 	}

@@ -25,6 +25,9 @@ namespace ecs {
 		EntityID item = kInvalidEntity;
 		/// The condition a garment goes on for, kept as UniqueItem::putOnFor while it is on; empty for none.
 		std::string putOnFor;
+		/// Set on what they took off to sleep and will put on again: only its going on, or its being theirs no longer, ends
+		/// the step.
+		bool laidBy = false;
 	};
 
 	struct ClothesChange {

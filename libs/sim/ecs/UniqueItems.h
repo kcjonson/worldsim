@@ -57,8 +57,8 @@ namespace ecs {
 	/// isn't an item.
 	void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit);
 
-	/// Every stack in an inventory and every pile, by inventory then by pile. A crate in the hands isn't an item, and a
-	/// pile at zero is gone.
+	/// Every stack in an inventory, every pile, and what is in each pack laid by to sleep (its holder the pack's own item),
+	/// in that order. A crate in the hands isn't an item, and a pile at zero is gone.
 	void forEachPlacedStack(const World& world, const std::function<void(const PlacedStack&)>& visit);
 
 	struct ItemWhere {

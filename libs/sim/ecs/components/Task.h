@@ -302,8 +302,8 @@ struct Task {
 	/// is. Reset by clear().
 	ChainProgress chain;
 
-	/// The chain's next action is an `asleep` one, or one runs: set when such a chain takes the task (the walk to a bed
-	/// included) and cleared with the action, so the suspended record holds nothing for its goods (ClaimIndex).
+	/// The chain has an `asleep` action still to do, or one runs: true from the choice to sleep until they wake, the walk to a
+	/// bed and the laying by of gear included, so the suspended record holds nothing for its goods (ClaimIndex).
 	bool boundForSleep = false;
 
 	/// Who took this task's target by bumping it (task-claims.md, Bumping): its claims on the target are gone, and his

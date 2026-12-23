@@ -90,7 +90,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
+| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, true from the choice of a chain with an `asleep` action until that action ends, the steps before it included |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
@@ -636,6 +636,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
+    <do action="lay_gear_by" claims="use" when="wears_gear"><ends on="target_gone"/></do>
     <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
@@ -760,7 +761,8 @@ stands.
 Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
 lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
 is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
-Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+Sleeping Spot (55) up to 15 m farther. Packs and armour come off first ([Gear laid by to sleep](#gear-laid-by-to-sleep)).
+A bed is claimed (`claims="use"` on both `do` steps) from selection until the
 sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
 gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
@@ -805,7 +807,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<damage amount>` | lowers the target's condition by the amount; a target with no condition is a load error for the step's query |
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
 | `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
-| `<undress>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing |
+| `<undress what>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing. With `what="gear"` it takes off every pack and piece of armour the creature has on instead, whatever the step's target, and lays them down beside it ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
@@ -900,6 +902,7 @@ clear's own action.
 | put_on_armour (`on` armour) | wear | 90 s | free | yes | end |
 | take_off_clothes (`on` clothes) | undress | 15 s | free | yes | end |
 | take_off_armour (`on` armour) | undress | 60 s | free | yes | end |
+| lay_gear_by | undress, gear | 60 s | any | yes | end |
 | pause | none | 15 s | any | yes | end |
 
 Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
@@ -2516,6 +2519,22 @@ Putting on a shared garment makes it theirs, from the moment they pick it up.
 It stays theirs in every one. For a storage container they carry it there as a step of its own (`put_away`), filed as
 the garment comes off, so an interruption leaves it with them and the step for later.
 
+### Gear laid by to sleep
+
+The chains that sleep in a bed or on the ground run `lay_gear_by` before the sleep, `when="wears_gear"`: every pack and
+piece of armour, by the garment's own definition (`onBack`, `armour`), comes off and lands beside them as a pile of
+its own. For each one a step to put it on again is filed ahead of the rest of their change, with the condition it
+was on for, so it is offered as soon as they are up, and before they go back to work set aside. A night broken by an
+urgent need leaves it lying: they go as they are, and tired still, they go back to bed.
+
+- It stays theirs, so nobody else takes or hauls it, however long it lies. Only its going on, or its being theirs no
+  longer, ends the step. While there is no way to it the step waits.
+- What is in the pack stays in it, as the `LaidByPack` on the pack's own item, and is back among their things once they
+  wear the pack again. Only the goods of work set aside stay on them, so that work is still theirs.
+- When the pack is theirs no longer (they died, left the colony, or it was given to somebody else), what was in it is
+  put down beside it.
+- Hungry, with all the food they have in the pack, they put the pack on first, on the rung of the need it is for.
+
 ---
 
 ## Requirements on the chain runner
@@ -3923,6 +3942,8 @@ Choices made in writing this document, not put to the owner:
 
 - 2026-12-23: A change of clothes is a list of steps a colonist holds, offered one at a time by the `<changeClothes>` row of
   a behavior (WOR-1601 "Colonists put clothes on and take them off"). What came off is put away by the same list.
+- 2026-12-23: A creature is bound for sleep while its chain has an `asleep` action still to do, whatever steps come first,
+  so taking gear off before bed doesn't make its suspended record count again (widens the ruling of 2026-11-30).
 
 ## Historical addendum
 

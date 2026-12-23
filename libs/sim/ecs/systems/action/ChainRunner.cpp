@@ -264,10 +264,9 @@ namespace ecs {
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		keepLeftTool(actor, start);
-		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
-		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
-		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
-							  actionEntries.of(reached.firstDo->action.handle).asleep;
+		// Bound for sleep from the choice on, the walk to a bed and the laying by of gear included, so the record holds
+		// nothing from the decision.
+		task->boundForSleep = sleepsAhead(*task);
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
 		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
@@ -432,8 +431,37 @@ namespace ecs {
 		return task.chain.depth == 1 && frame.step + 1U >= chainWiring.library->chains[frame.chain.index].steps.size();
 	}
 
-	void ActionSystem::nextStep(Task& task) {
+	void ActionSystem::nextStep(Task& task) const {
 		++task.chain.frame().step;
+		task.boundForSleep = task.boundForSleep && sleepsAhead(task);
+	}
+
+	bool ActionSystem::sleepsAhead(const Task& task) const {
+		const assets::EntryLibrary& library = *chainWiring.library;
+		const auto sleepsFrom = [&](const auto& self, assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) -> bool {
+			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
+			for (std::size_t index = from; index < steps.size(); ++index) {
+				if (const auto* doStep = std::get_if<assets::DoStep>(&steps[index].step)) {
+					if (!library.actions[doStep->action.handle.index].group && actionEntries.of(doStep->action.handle).asleep) {
+						return true;
+					}
+				} else if (const auto* run = std::get_if<assets::RunStep>(&steps[index].step); run != nullptr && depth < ChainProgress::kMaxDepth) {
+					if (self(self, run->chain.handle, 0, static_cast<uint8_t>(depth + 1))) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		for (uint8_t depth = task.chain.depth; depth > 0; --depth) {
+			// An outer chain is on the step that runs the one inside it.
+			const ChainFrame& frame = task.chain.frames[depth - 1];
+			const std::size_t			from = depth == task.chain.depth ? frame.step : frame.step + 1U;
+			if (sleepsFrom(sleepsFrom, frame.chain, from, depth)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void ActionSystem::endChain(const ChainActor& actor, const char* why) {
@@ -822,7 +850,6 @@ namespace ecs {
 				return;
 			}
 			action.clear();
-			task.boundForSleep = false;
 			releaseStepClaims(task, std::get<assets::DoStep>(step.step));
 			fileClaims(actor);
 			nextStep(task);
@@ -920,7 +947,6 @@ namespace ecs {
 					}
 					return;
 				case DoStart::Started:
-					task.boundForSleep = action.values->asleep;
 					if (action.values->asleep) {
 						setDownForSleep(actor);
 					}
@@ -974,7 +1000,6 @@ namespace ecs {
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
-		task.boundForSleep = false;
 		// A take that took nothing is a take that lifted nothing, which ends the chain unless it carries cargo on.
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");
@@ -1257,7 +1282,6 @@ namespace ecs {
 		Task& task = actor.task;
 		if (const auto* acting = std::get_if<assets::DoStep>(&currentStep(task).step)) {
 			actor.action.clear();
-			task.boundForSleep = false;
 			releaseStepClaims(task, *acting);
 			fileClaims(actor);
 		}
@@ -1266,6 +1290,7 @@ namespace ecs {
 		}
 		task.chain.depth = 1;
 		task.chain.frames[0].step = 0;
+		task.boundForSleep = sleepsAhead(task);
 		runSteps(actor, nullptr);
 	}
 

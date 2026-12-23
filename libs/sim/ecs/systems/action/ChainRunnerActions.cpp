@@ -131,7 +131,8 @@ namespace ecs {
 			installs = installs || std::holds_alternative<InstallRow>(row);
 			kills = kills || std::holds_alternative<KillRow>(row);
 			wears = wears || std::holds_alternative<WearRow>(row);
-			undresses = undresses || std::holds_alternative<UndressRow>(row);
+			const auto* undress = std::get_if<UndressRow>(&row);
+			undresses = undresses || (undress != nullptr && !undress->gear);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;

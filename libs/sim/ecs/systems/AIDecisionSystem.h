@@ -1004,6 +1004,9 @@ private:
 	/// The first step of his change of clothes (ClothesChange) that can be done now, between jobs: nothing while he is at a
 	/// need, work, an order, or an episode. Steps with nothing left to do are dropped.
 	void addChangeOption(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// First, when a need he has to eat for seeks and all the food he has is in the pack he laid by to sleep: the pack goes
+	/// back on, on that need's rung and before a meal from anywhere else. Whether it was offered.
+	bool addPackForMeal(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	/// What a step of his change of clothes comes to at this decision.
 	enum class StepOutlook : uint8_t { Offered, NotNow, Over };
 	/// `offer` takes the step's chain and targets when it is Offered.

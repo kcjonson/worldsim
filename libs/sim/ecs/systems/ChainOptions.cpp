@@ -38,6 +38,7 @@
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -1306,7 +1307,7 @@ namespace ecs {
 			}
 		}
 		if (!has && !chainRouteEnd(decision, *target).has_value()) {
-			return StepOutlook::Over;
+			return step.laidBy ? StepOutlook::NotNow : StepOutlook::Over;
 		}
 		offer.target = *target;
 		return StepOutlook::Offered;
@@ -1359,9 +1360,57 @@ namespace ecs {
 		return StepOutlook::Over;
 	}
 
+	bool AIDecisionSystem::addPackForMeal(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		const auto isFood = [&](const ItemStack& stack) {
+			const auto* definition = m_registry.getDefinition(stack.defName);
+			return definition != nullptr && definition->isEdible();
+		};
+		const auto& steps = world->getComponent<ClothesChange>(decision.entity)->steps;
+		const auto	step = std::ranges::find_if(steps, [&](const ClothesStep& each) {
+			 const auto* pack = each.laidBy ? world->getComponent<LaidByPack>(each.item) : nullptr;
+			 return pack != nullptr && std::ranges::any_of(pack->items, isFood);
+		 });
+		if (step == steps.end() || std::ranges::any_of(decision.inventory.items, isFood)) {
+			return false;
+		}
+		const CreatureChains::NeedChain* hungry = nullptr;
+		uint8_t							 hungrySlot = kNoNeedSlot;
+		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
+			const uint8_t slot = needChainSlots[index];
+			if (slot != kNoNeedSlot && decision.needs.at(slot).value < needChainLevels[index] &&
+				(hungry == nullptr || decision.needs.at(slot).level() > decision.needs.at(hungrySlot).level()) &&
+				assets::mealFill(*library, creature.needChains[index].chain).has_value()) {
+				hungry = &creature.needChains[index];
+				hungrySlot = slot;
+			}
+		}
+		ChainOffer offer{.chain = creature.changeClothes->row->putOn.handle, .kind = ChainEntryKind::Change};
+		if (hungry == nullptr || outlookOnPutOn(decision, *step, offer) != StepOutlook::Offered) {
+			return false;
+		}
+		const Need&		need = decision.needs.at(hungrySlot);
+		const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
+		EvaluatedOption option;
+		option.needSlot = hungrySlot;
+		option.needValue = need.value;
+		option.critical = need.isCritical();
+		option.tier = rungOf(need);
+		option.needsServed = 1;
+		option.orderRank = 1;
+		option.reason = creature.changeClothes->label;
+		option.wholeReason = true;
+		offerChain(decision, std::move(offer), option, stableKey, trace);
+		if (trace.options.back().status == OptionStatus::Available) {
+			return true;
+		}
+		trace.options.pop_back();
+		chainOffers.pop_back();
+		return false;
+	}
+
 	void AIDecisionSystem::addChangeOption(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
 		auto* change = world->getComponent<ClothesChange>(decision.entity);
-		if (change == nullptr || !creature.changeClothes.has_value()) {
+		if (change == nullptr || !creature.changeClothes.has_value() || addPackForMeal(decision, creature, trace)) {
 			return;
 		}
 		const CreatureChains::ChangeClothes& changing = *creature.changeClothes;
@@ -1372,7 +1421,7 @@ namespace ecs {
 			(changing.condition.has_value() && !rowConditions->holds(*changing.condition, {.world = *world, .colonist = decision.entity}))) {
 			return;
 		}
-		// Goods still on their way somewhere are a job half done: they are seen to first.
+		// Goods still on their way somewhere are a job half done: they are seen to first, but by somebody with their pack on.
 		const bool midJob = task.suspended.has_value() || !task.abandoned.empty() || taskCargo(task) > 0;
 		for (std::size_t index = 0; index < change->steps.size();) {
 			const ClothesStep& step = change->steps[index];
@@ -1413,9 +1462,10 @@ namespace ecs {
 				continue;
 			}
 			const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
+			const bool		waits = midJob && !step.laidBy;
 			EvaluatedOption option;
-			option.tier = midJob ? m_rungs.idle : changing.row->rung;
-			option.orderRank = midJob ? kAboveIdleRows : uint8_t{0};
+			option.tier = waits ? m_rungs.idle : changing.row->rung;
+			option.orderRank = waits ? kAboveIdleRows : uint8_t{0};
 			option.reason = changing.label;
 			offerChain(decision, std::move(offer), option, stableKey, trace);
 			if (trace.options.back().status == OptionStatus::Available) {

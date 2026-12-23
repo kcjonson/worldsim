@@ -9,6 +9,8 @@
 
   <chain id="sleep">
     <go query="place_to_sleep"/>
+    <!-- The bed is his through both steps. -->
+    <do action="lay_gear_by" claims="use" when="wears_gear"><ends on="target_gone"/></do>
     <!-- A bed crated, torn down, or destroyed under him is forgotten when he sees it gone, which ends the sleep
          with what it has paid, and he decides again. -->
     <do action="sleep" claims="use"><ends on="target_gone"/></do>

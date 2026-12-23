@@ -19,8 +19,8 @@ namespace ecs {
 	class World;
 
 	/// `colonist` is to go through `steps`, puts on and takes off, in order. They replace the ones given before that
-	/// aren't done; what already came off is still put away. A garment that is on already only has its reason changed, and
-	/// one that is off already is left. Returns the items refused: no garment, somebody else's, or on another colonist.
+	/// aren't done; what already came off is still put away, and what was laid by to sleep still goes back on first. A
+	/// garment that is on already only has its reason changed, and one that is off already is left. Returns the items refused: no garment, somebody else's, or on another colonist.
 	std::vector<EntityID> changeClothes(World& world, EntityID colonist, std::span<const ClothesStep> steps);
 
 	/// Whether `colonist` still has a garment to put on, take off, or put away.
@@ -28,6 +28,9 @@ namespace ecs {
 
 	/// The step of `kind` for `item` `colonist` has still to do; null for none. Good until their steps next change.
 	[[nodiscard]] const ClothesStep* clothesStepFor(const World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item);
+
+	/// Files that `item`, laid by to sleep, goes back on `colonist` before anything else, for `putOnFor` as before.
+	void fileLaidByStep(World& world, EntityID colonist, EntityID item, std::string putOnFor);
 
 	/// Files that `item`, which came off `colonist` and is still on them, goes in a storage container.
 	void fileAwayStep(World& world, EntityID colonist, EntityID item);

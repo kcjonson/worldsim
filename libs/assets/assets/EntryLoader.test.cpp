@@ -1075,6 +1075,8 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		 "<actionGroup id=\"pickup\"> action \"pickup\" is defined twice, first in [actions] shared.xml"},
 		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
 		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
+		{R"(<action id="lay_by" seconds="1" interruptable="true"><undress what="boots"/></action>)",
+		 "<action id=\"lay_by\"> effect 1 <undress> what must be one of gear, got \"boots\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, packaged, clothes, or armour, got \"tree\""},
 	};

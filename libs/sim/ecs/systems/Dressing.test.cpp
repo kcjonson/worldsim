@@ -28,6 +28,7 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 #include "../components/UniqueItem.h"
+#include "../components/WorkPriorities.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
@@ -148,6 +149,7 @@ namespace ecs {
 				world->addComponent<SourceReachMemo>(colonist, SourceReachMemo{});
 				world->addComponent<Appearance>(colonist, Appearance{"Human"});
 				joinColony(*world, colonist);
+				world->removeComponent<WorkPriorities>(colonist); // allowed every kind of work
 				return colonist;
 			}
 
@@ -194,6 +196,7 @@ namespace ecs {
 			void land(Goods goods, world::WorldPoint at) {
 				const EntityID pile = world->createEntity();
 				setPosition(*world, pile, at);
+				world->addComponent<Appearance>(pile, Appearance{goods.defName()});
 				makeLoosePile(*world, pile, at, std::move(goods));
 			}
 
@@ -527,6 +530,332 @@ namespace ecs {
 			world->getComponent<Action>(ada)->clear();
 			ASSERT_TRUE(runUntilChanged(ada));
 			EXPECT_EQ(wornItems(inventoryOf(ada)), std::vector<EntityID>{coat});
+		}
+
+		// ===== To bed =====
+
+		/// Ada with a pack and a breastplate on, berries and an axe of her own in the pack, too tired to stay up.
+		class ToBedTest : public DressingTest {
+		  protected:
+			void SetUp() override {
+				DressingTest::SetUp();
+				registerItem("Axe", assets::ItemCategory::Tool, 1);
+				assets::AssetDefinition bed;
+				bed.defName = "Bed";
+				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+				shirt = wearing(ada, "Shirt");
+				armour = wearing(ada, "Breastplate");
+				pack = wearing(ada, "Backpack");
+				world->getComponent<UniqueItem>(armour)->putOnFor = "guarding";
+				addItem(inventoryOf(ada), "Berry", 7);
+				addItem(inventoryOf(ada), "Stone", 4);
+				axe = store(ada, "Axe");
+				setOwner(*world, axe, ada);
+				tire();
+			}
+
+			void tire() { setNeed(ada, "energy", 25.0F); }
+
+			void fallAsleep() {
+				ASSERT_TRUE(runUntil([&] { return performs(ada, "human/sleep"); }));
+				ASSERT_TRUE(runUntil([&] { return drops.empty(); }));
+			}
+
+			void wake(float energy = 100.0F) {
+				setNeed(ada, "energy", energy);
+				world->getComponent<Task>(ada)->clear();
+				world->getComponent<Action>(ada)->clear();
+			}
+
+			EntityID makeBed(glm::vec2 position) {
+				const EntityID bed = world->createEntity();
+				setPosition(*world, bed, kLanding + position);
+				world->addComponent<Appearance>(bed, Appearance{"Bed"});
+				remember(ada, position, "Bed", assets::CapabilityType::Sleepable);
+				return bed;
+			}
+
+			/// Units of `defName` anywhere in the world: in an inventory, a pile, or a pack laid by.
+			uint32_t everywhere(const std::string& defName) {
+				uint32_t units = 0;
+				forEachPlacedStack(*world, [&](const PlacedStack& stack) { units += stack.defName == defName ? stack.quantity : 0U; });
+				for (const auto& [goods, at] : drops) {
+					units += goods.defName() == defName ? goods.quantity() : 0U;
+				}
+				return units;
+			}
+
+			void expectNothingLostOrDoubled(const char* when) {
+				SCOPED_TRACE(when);
+				EXPECT_EQ(everywhere("Berry"), 7U);
+				EXPECT_EQ(everywhere("Stone"), 4U);
+				EXPECT_EQ(everywhere("Axe"), 1U);
+				EXPECT_EQ(everywhere("Backpack"), 1U);
+				EXPECT_EQ(everywhere("Breastplate"), 1U);
+				std::vector<EntityID> onTheirWay;
+				for (const auto& [goods, at] : drops) {
+					onTheirWay.insert(onTheirWay.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+				}
+				const std::vector<std::string> faults = uniqueItemFaults(*world, onTheirWay);
+				EXPECT_TRUE(faults.empty()) << ::testing::PrintToString(faults);
+			}
+
+			void expectDressedWithEverything() {
+				EXPECT_EQ(inventoryOf(ada).worn.size(), 3U);
+				EXPECT_EQ(inventoryOf(ada).getQuantity("Berry"), 7U);
+				EXPECT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
+				EXPECT_EQ(whereIs(axe).holder, ada);
+				EXPECT_EQ(reasonOf(armour), "guarding");
+			}
+
+			EntityID shirt = kInvalidEntity;
+			EntityID armour = kInvalidEntity;
+			EntityID pack = kInvalidEntity;
+			EntityID axe = kInvalidEntity;
+		};
+
+		TEST_F(ToBedTest, PackAndArmourWaitBesideTheBedAndGoBackOnInTheMorning) {
+			makeBed({5.0F, 0.0F});
+			fallAsleep();
+			EXPECT_EQ(wornItems(inventoryOf(ada)), std::vector<EntityID>{shirt});
+			EXPECT_TRUE(inventoryOf(ada).items.empty());
+			for (const EntityID item : {pack, armour}) {
+				const ItemWhere where = whereIs(item);
+				EXPECT_EQ(where.place, ItemPlace::Pile);
+				EXPECT_LT(world::distanceMeters(world->getComponent<Location>(where.holder)->point, world->getComponent<Location>(ada)->point), 2.0);
+				EXPECT_EQ(ownerOf(*world, item), ada);
+			}
+			EXPECT_EQ(whereIs(axe).holder, pack) << "still in the pack";
+			expectNothingLostOrDoubled("asleep");
+
+			wake();
+			ASSERT_TRUE(runUntil([&] { return !inventoryOf(ada).items.empty(); }));
+			EXPECT_NE(whereIs(armour).place, ItemPlace::Worn) << "the pack goes on first";
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// The whole night at once, from the choice of a bed 5 m off to getting up: the flag that keeps her set-aside work
+		// from counting never drops on the way.
+		TEST_F(ToBedTest, SheIsBoundForSleepUntilSheWakes) {
+			makeBed({5.0F, 0.0F});
+			walking = true;
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/sleep"); }));
+			EXPECT_TRUE(world->getComponent<Task>(ada)->boundForSleep) << "on the walk";
+			walking = false;
+			bool laidBy = false;
+			int	 awake = 0;
+			ASSERT_TRUE(runUntil([&] {
+				laidBy = laidBy || performs(ada, "lay_gear_by");
+				awake += world->getComponent<Task>(ada)->boundForSleep ? 0 : 1;
+				return performs(ada, "human/sleep");
+			}));
+			EXPECT_TRUE(laidBy);
+			EXPECT_EQ(awake, 0) << "taking her gear off, and between that and sleep";
+			world->getComponent<Action>(ada)->elapsed = 28799.0F;
+			ASSERT_TRUE(runUntil([&] { return !performs(ada, "human/sleep"); }, 200));
+			EXPECT_FALSE(world->getComponent<Task>(ada)->boundForSleep);
+		}
+
+		TEST_F(ToBedTest, WithNoGearOnSheGoesStraightToSleep) {
+			for (const EntityID item : {pack, armour}) {
+				spend(*world, takeOff(*world, ada, item));
+			}
+			bool laidBy = false;
+			ASSERT_TRUE(runUntil([&] {
+				laidBy = laidBy || performs(ada, "lay_gear_by");
+				return performs(ada, "human/sleep");
+			}));
+			EXPECT_FALSE(laidBy);
+			EXPECT_EQ(inventoryOf(ada).getQuantity("Berry"), 7U) << "what she carries stays with her";
+		}
+
+		// Thirsty at night she goes as she is; still tired she goes back to bed; and in the morning it all goes on.
+		TEST_F(ToBedTest, AfterAnInterruptedNightToo) {
+			fallAsleep();
+			setNeed(ada, "thirst", 5.0F);
+			world->getComponent<Memory>(ada)->rememberWorldEntity(
+				kLanding + glm::vec2{8.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Pond"),
+				static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Drinkable))
+			);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "common/drink"); }));
+			EXPECT_EQ(inventoryOf(ada).worn.size(), 1U);
+			setNeed(ada, "energy", 20.0F);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/sleep"); }));
+			expectNothingLostOrDoubled("asleep again");
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+		}
+
+		// All her food is in the pack beside her: she puts it on and eats, tired as she is, rather than go hungry.
+		TEST_F(ToBedTest, HungryAtNightSheReachesForThePackFirst) {
+			fallAsleep();
+			setNeed(ada, "hunger", 5.0F);
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }));
+			EXPECT_EQ(world->getComponent<Task>(ada)->chain.target.uniqueItem, pack);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/eat"); }));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(armour).place, ItemPlace::Pile);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/sleep"); }));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile) << "off again for the rest of the night";
+			EXPECT_EQ(whereIs(axe).holder, pack);
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
+		// Ben wants clothes, an axe, and stone in store, and sees it all lie there.
+		TEST_F(ToBedTest, NobodyElseTakesThemMeanwhile) {
+			world->registerSystem<StorageGoalSystem>();
+			const EntityID box = wardrobe({9.0F, 0.0F});
+			world->getComponent<StorageConfiguration>(box)->setRule(
+				StorageRule{.defName = "Backpack", .category = assets::ItemCategory::Clothing, .minAmount = 2}
+			);
+			world->getComponent<StorageConfiguration>(box)->setRule(
+				StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 4}
+			);
+			const EntityID ben = createColonist({3.0F, 0.0F});
+			remember(ben, {9.0F, 0.0F}, "Wardrobe", assets::CapabilityType::Storage);
+			fallAsleep();
+			for (const EntityID item : {pack, armour}) {
+				const auto& at = *world->getComponent<Location>(whereIs(item).holder);
+				world->getComponent<Memory>(ben)->rememberWorldEntity(
+					at.point, assets::AssetRegistry::Get().getDefNameId(world->getComponent<UniqueItem>(item)->defName),
+					static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable))
+				);
+			}
+			land(makeGoods(*world, "Stone", 4), kLanding + glm::vec2{3.0F, 1.0F});
+			remember(ben, {3.0F, 1.0F}, "Stone", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).getQuantity("Stone") == 4; })) << "Ben is hauling";
+			runUntil([] { return false; }, 1500);
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile);
+			EXPECT_EQ(whereIs(armour).place, ItemPlace::Pile);
+			EXPECT_EQ(inventoryOf(box).items.size(), 1U) << "only the loose stone";
+			EXPECT_TRUE(performs(ada, "human/sleep"));
+			EXPECT_EQ(everywhere("Berry"), 7U);
+			EXPECT_EQ(everywhere("Stone"), 8U);
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
+		TEST_F(ToBedTest, ThePackOutlivesTheBedAndAHeapOfOtherGoodsAndIsFoundFromAnotherBed) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			fallAsleep();
+			const world::WorldPoint beside = world->getComponent<Location>(whereIs(pack).holder)->point;
+			for (int heap = 0; heap < 6; ++heap) {
+				land(makeGoods(*world, "Berry", 20), beside);
+			}
+			world->destroyEntity(bed);
+			world->getComponent<Memory>(ada)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Bed"));
+			makeBed({-12.0F, 0.0F});
+			tire();
+			ASSERT_TRUE(runUntil([&] {
+				return performs(ada, "human/sleep") && world::distanceMeters(world->getComponent<Location>(ada)->point, kLanding + glm::vec2{-12.0F, 0.0F}) < 2.0;
+			}));
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile) << "it waits where she left it";
+			EXPECT_EQ(whereIs(axe).holder, pack);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			EXPECT_EQ(everywhere("Berry"), 127U);
+		}
+
+		// Stone on its way into store when she had to lie down stays on her, so the haul is still hers and goes on in the
+		// morning, after the pack.
+		TEST_F(ToBedTest, TheGoodsOfWorkSheWillGoBackToStayWithHer) {
+			world->registerSystem<StorageGoalSystem>();
+			spend(*world, inventoryOf(ada).removeItem("Stone", 4));
+			setNeed(ada, "energy", 100.0F);
+			const EntityID box = wardrobe({12.0F, 0.0F});
+			world->getComponent<StorageConfiguration>(box)->setRule(
+				StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 4}
+			);
+			land(makeGoods(*world, "Stone", 4), kLanding + glm::vec2{2.0F, 0.0F});
+			remember(ada, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runUntil([&] {
+				const Task& task = *world->getComponent<Task>(ada);
+				return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.state == TaskState::Arrived;
+			}));
+			walking = true;
+			ASSERT_TRUE(runUntil([&] {
+				return (inventoryOf(ada).isHolding("Stone") || inventoryOf(ada).hasItem("Stone")) &&
+					   world->getComponent<Task>(ada)->state == TaskState::Moving;
+			}));
+			if (inventoryOf(ada).isHolding("Stone")) {
+				ASSERT_TRUE(inventoryOf(ada).addItem(inventoryOf(ada).putDown("Stone")).empty());
+			}
+			ASSERT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
+			setNeed(ada, "energy", 5.0F);
+			ASSERT_TRUE(runUntil([&] { return world->getComponent<Task>(ada)->boundForSleep; }));
+			walking = false;
+			fallAsleep();
+			ASSERT_TRUE(world->getComponent<Task>(ada)->suspended.has_value());
+			EXPECT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
+			EXPECT_EQ(inventoryOf(ada).getQuantity("Berry"), 0U) << "in the pack";
+			setNeed(ada, "energy", 100.0F);
+			world->getComponent<Action>(ada)->elapsed = 28799.0F;
+			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).getQuantity("Stone") == 4; }));
+			EXPECT_FALSE(isChanging(*world, ada)) << "dressed first";
+			expectNothingLostOrDoubled("the haul done");
+		}
+
+		// Whoever finds the pack finds what was in it, beside it, once.
+		TEST_F(ToBedTest, HerDeathLeavesThePackAndItsContentsToEverybody) {
+			fallAsleep();
+			world->destroyEntity(ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(axe).place == ItemPlace::Pile; }, 10));
+			expectNothingLostOrDoubled("she is dead");
+			EXPECT_EQ(ownerOf(*world, pack), kInvalidEntity);
+			EXPECT_EQ(ownerOf(*world, axe), kInvalidEntity);
+		}
+
+		TEST_F(ToBedTest, LeavingTheColonyWithoutItSharesItAndItsContents) {
+			fallAsleep();
+			leaveColony(*world, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(axe).place == ItemPlace::Pile; }, 10));
+			expectNothingLostOrDoubled("she has left");
+			EXPECT_EQ(ownerOf(*world, pack), kInvalidEntity);
+		}
+
+		// Hers no longer, the pack stays where it is, its contents beside it, and she doesn't go for it.
+		TEST_F(ToBedTest, GivenAwayAtNightItLeavesItsContentsToHer) {
+			fallAsleep();
+			setOwner(*world, pack, createColonist({20.0F, 0.0F}));
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(wornItems(inventoryOf(ada)).size(), 2U);
+			EXPECT_EQ(whereIs(pack).place, ItemPlace::Pile);
+			EXPECT_EQ(ownerOf(*world, axe), ada);
+			expectNothingLostOrDoubled("it is somebody else's");
+		}
+
+		// What is in the pack ends with it, as with any holder.
+		TEST_F(ToBedTest, ADestroyedPackLeavesNoItemBehind) {
+			fallAsleep();
+			world->destroyEntity(whereIs(pack).holder);
+			EXPECT_FALSE(world->isAlive(axe));
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(armour).place, ItemPlace::Worn);
+		}
+
+		// Told at night what to wear by day: first what she took off, then the new, and the old pack is put away empty.
+		TEST_F(ToBedTest, AChangeOrderedWhileSheSleepsWaitsForTheMorning) {
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			const EntityID fresh = store(box, "Backpack");
+			fallAsleep();
+			tellAda({on(fresh), on(armour, "raid")});
+			runUntil([] { return false; }, 200);
+			EXPECT_TRUE(performs(ada, "human/sleep"));
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(fresh).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(pack).holder, box);
+			EXPECT_EQ(reasonOf(armour), "raid");
+			EXPECT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
+			EXPECT_EQ(everywhere("Berry"), 7U);
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
 	} // namespace

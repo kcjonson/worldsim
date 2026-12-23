@@ -42,7 +42,8 @@ namespace world_sim {
 				return numbered(garment) + " is no garment";
 			}
 			const std::optional<ecs::ItemWhere> where = ecs::findItem(world, garment);
-			if (!where.has_value() || (where->place != ecs::ItemPlace::Worn && where->place != ecs::ItemPlace::Pack)) {
+			if (!where.has_value() || (where->place != ecs::ItemPlace::Worn && where->place != ecs::ItemPlace::Pack) ||
+				!world.hasComponent<ecs::Inventory>(where->holder)) {
 				return numbered(garment) + " is not worn, in a pack, or in a storage container";
 			}
 			found.holder = where->holder;

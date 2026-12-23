@@ -32,6 +32,9 @@ namespace ecs {
 	/// Takes `garment` off `colonist`, for the caller to put somewhere. Empty when they don't have it on.
 	Goods takeOff(World& world, EntityID colonist, EntityID garment);
 
+	/// Whether a garment of `defName` comes off to sleep: a pack (worn on the back) or armour, by its definition.
+	[[nodiscard]] bool comesOffToSleep(const std::string& defName);
+
 	/// Makes the garments `looks` shows, of the materials it names, and puts them on `colonist`, who has nothing on.
 	void dressIn(World& world, EntityID colonist, const WornLooks& looks);
 

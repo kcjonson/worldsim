@@ -112,7 +112,9 @@ namespace ecs {
 					needed |= dataBit(TargetData::Install);
 				} else if (std::holds_alternative<KillRow>(row)) {
 					needed |= dataBit(TargetData::Kill);
-				} else if (std::holds_alternative<WearRow>(row) || std::holds_alternative<UndressRow>(row)) {
+				} else if (const auto* undress = std::get_if<UndressRow>(&row); undress != nullptr && undress->gear) {
+					needed |= dataBit(TargetData::None);
+				} else if (undress != nullptr || std::holds_alternative<WearRow>(row)) {
 					needed |= dataBit(TargetData::Garment);
 				} else if (const auto* restore = std::get_if<RestoreRow>(&row); restore != nullptr && restore->onTarget) {
 					needed |= dataBit(TargetData::None);

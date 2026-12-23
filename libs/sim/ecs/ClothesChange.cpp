@@ -38,7 +38,9 @@ namespace ecs {
 		const auto*				 held = world.getComponent<ClothesChange>(colonist);
 		std::vector<ClothesStep> todo;
 		if (held != nullptr) {
-			std::ranges::copy_if(held->steps, std::back_inserter(todo), [](const ClothesStep& step) { return step.kind == ClothesStep::Kind::PutAway; });
+			std::ranges::copy_if(held->steps, std::back_inserter(todo), [](const ClothesStep& step) {
+				return step.laidBy || step.kind == ClothesStep::Kind::PutAway;
+			});
 		}
 		for (const ClothesStep& step : steps) {
 			const std::optional<ItemWhere> where = findItem(world, step.item);
@@ -52,13 +54,19 @@ namespace ecs {
 				world.getComponent<UniqueItem>(step.item)->putOnFor = step.putOnFor;
 				continue;
 			}
-			const bool again = std::ranges::any_of(todo, [&step](const ClothesStep& other) { return isFor(other, step.kind, step.item); });
-			if (again || (!on && step.kind == ClothesStep::Kind::TakeOff)) {
+			const auto again = std::ranges::find_if(todo, [&step](const ClothesStep& other) { return isFor(other, step.kind, step.item); });
+			if (again != todo.end()) {
+				again->putOnFor = step.putOnFor;
+				continue;
+			}
+			// One laid by goes on first, with what is in it, and then comes off to be put away.
+			const bool laidBy = std::ranges::any_of(todo, [&step](const ClothesStep& other) { return other.laidBy && other.item == step.item; });
+			if (!on && !laidBy && step.kind == ClothesStep::Kind::TakeOff) {
 				continue;
 			}
 			// What they put on they no longer put away.
 			std::erase_if(todo, [&step](const ClothesStep& other) { return isFor(other, ClothesStep::Kind::PutAway, step.item); });
-			todo.push_back(step);
+			todo.push_back({.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor});
 		}
 		if (todo.empty()) {
 			world.removeComponent<ClothesChange>(colonist);
@@ -83,6 +91,15 @@ namespace ecs {
 		}
 		const auto step = std::ranges::find_if(change->steps, [&](const ClothesStep& each) { return isFor(each, kind, item); });
 		return step != change->steps.end() ? &*step : nullptr;
+	}
+
+	void fileLaidByStep(World& world, EntityID colonist, EntityID item, std::string putOnFor) {
+		ClothesStep back{.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true};
+		if (auto* change = world.getComponent<ClothesChange>(colonist)) {
+			change->steps.insert(change->steps.begin(), std::move(back));
+		} else {
+			world.addComponent<ClothesChange>(colonist, ClothesChange{{std::move(back)}});
+		}
 	}
 
 	void fileAwayStep(World& world, EntityID colonist, EntityID item) {

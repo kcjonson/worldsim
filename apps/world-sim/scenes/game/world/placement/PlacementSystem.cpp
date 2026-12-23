@@ -19,6 +19,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityPosition.h>
@@ -486,7 +487,9 @@ namespace world_sim {
 			);
 		}
 		for (auto [entity, location, action] : ecsWorld->view<ecs::Location, ecs::Action>()) {
-			if (!action.asleep()) {
+			// Somebody laying their gear by lies down there next.
+			const auto* task = ecsWorld->getComponent<ecs::Task>(entity);
+			if (!action.asleep() && (task == nullptr || !task->boundForSleep || task->state != ecs::TaskState::Arrived)) {
 				continue;
 			}
 			// He lies with his hips where he stood, or with his head where the item he sleeps on puts it, his feet the way he
