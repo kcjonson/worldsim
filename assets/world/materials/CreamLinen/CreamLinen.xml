@@ -14,6 +14,7 @@
       <mass>0.4</mass>
       <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
       <color name="Cream">#D9D2BD</color>
+      <effect name="warmth" factor="0.8"/>
     </item>
     <placement>
       <groups>
