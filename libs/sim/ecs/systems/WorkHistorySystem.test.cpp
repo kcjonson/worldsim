@@ -615,10 +615,10 @@ namespace ecs::test {
 		TEST_F(WorkHistoryTest, AReasonIsWhatHoldsUpThoseWhoMayDoIt) {
 			using enum assets::ItemCategory;
 			const EntityID ann = colonist();
+			const EntityID bob = colonist();
 			for (const char* top : {"food", "crafting", "construction", "gathering", "hauling"}) {
 				forbid(ann, top);
 			}
-			const EntityID bob = colonist();
 			puts(bob, ChainEntryKind::Idle, "common/wander");
 			knows(ann, "Rock", {20.0F, 0.0F});
 			mark("mine", "Rock", {20.0F, 0.0F});
