@@ -81,7 +81,7 @@ namespace world_sim {
 		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
 		[[nodiscard]] WorkPrioritiesModel::Hover	  hoverText(HoverOf what) const;
 		static void									  fillHover(sitka::Tooltip& tip, const WorkPrioritiesModel::Hover& text);
-		// The one open says what the numbers beside it now do.
+		// The one open says what the numbers beside it now do, once they have been read since it was filled.
 		void refillHover();
 
 		void sizeToContent();
@@ -96,6 +96,8 @@ namespace world_sim {
 		// Empty room under the rows, for the one he is at to be scrolled back to where it was when there are too few to scroll.
 		void setRoomBelow(float height);
 		void giveUpRoomBelow();
+		// The pointer is anywhere in the table's box, whatever it is on or lies over it there.
+		[[nodiscard]] bool isPointerInTable() const;
 		// The strip, or a menu.
 		[[nodiscard]] bool isMenuOpen() const;
 		void showWhatIsFocused();
@@ -120,12 +122,14 @@ namespace world_sim {
 		std::optional<ecs::EntityID> scrollTo;		  // the column to bring into view at the next update
 		std::optional<ecs::EntityID> openedFor;		  // the colonist whose column is marked
 		float						 headsAcross = 0.0F; // how far the heads were last put, sideways
+		std::optional<cedar::Vec2>	 pointerAt;			 // on the screen, while it is the dialog's
 		sitka::Ref<sitka::Component> focusShown;		  // what showWhatIsFocused last looked at
 
 		uint32_t					 readingShown = 0;	  // which of the model's readings the numbers are of
 		sitka::Ref<sitka::Tooltip>	 hover;				  // the last opened, and what it is of and says
 		HoverOf						 hoverIsOf;
 		WorkPrioritiesModel::Hover	 hoverSays;
+		uint32_t					 hoverReading = 0;	  // the reading it was filled from
 
 		sitka::Ref<sitka::Dialog>	 dialog;
 		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header

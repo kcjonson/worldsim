@@ -1666,40 +1666,102 @@ namespace world_sim::testing {
 		};
 		const auto top = [this](std::string_view id) { return shown(id)->screenBounds().y; };
 
-		// With fewer rows than it has room for. As the pointer leaves the rows, or the player scrolls back up, there is no more
-		// below them than before; on the strip of one of them it hasn't left.
+		const auto key = [this](sitka::Key pressed, char32_t types = 0) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			if (types != 0) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = types});
+			}
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+			frame();
+		};
+		const auto focus = [this](std::string_view id) { ASSERT_TRUE(app->scenes().top()->ui().focus(shown(id)->self())); };
+
+		// With fewer rows than it has room for, there is room below them while the pointer is anywhere in the table: on a row, a
+		// strip over it, the scrollbar, or that room itself.
 		const cedar::Rect few = shown("cell_hauling_everyone")->screenBounds();
+		const cedar::Vec2 onHauling{few.x + 20.0F, few.y + 11.0F};
 		const float		  firstRow = top("label_food");
 		const auto		  chooseMode = [&](float across) {
 			   const cedar::Rect choice = shown("work_mode")->screenBounds();
 			   clickAt({choice.x + (choice.width * across), choice.y + (choice.height * 0.5F)});
 		};
 		chooseMode(0.75F);
-		restAt({few.x + 20.0F, few.y + 11.0F});
+		restAt(onHauling);
+		focus("label_construction");
+		key(sitka::Key::Enter);
+		ASSERT_LT(top("cell_hauling_everyone"), few.y) << "folded";
+		key(sitka::Key::Enter);
+		EXPECT_EQ(top("cell_hauling_everyone"), few.y) << "what the player unfolds pushes down what is under it";
+		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
 		ASSERT_NO_FATAL_FAILURE(worksAt("clear_site"));
 		EXPECT_EQ(top("cell_hauling_everyone"), few.y);
-		press("cell_hauling_everyone");
-		frame();
-		ASSERT_NE(shown("level_3"), nullptr);
-		const cedar::Rect level = shown("level_3")->screenBounds();
-		restAt({level.x + 10.0F, level.y + 10.0F});
-		EXPECT_EQ(top("cell_hauling_everyone"), few.y);
-		ASSERT_NE(shown("work_levels"), nullptr);
+		const cedar::Rect table = shown("work_table")->screenBounds();
+		const cedar::Rect last = shown("cell_recreation_everyone")->screenBounds();
+		for (const cedar::Vec2 place :
+			 {cedar::Vec2{few.x + 20.0F, last.bottom() + 6.0F}, cedar::Vec2{few.x + 20.0F, table.bottom() - 2.0F},
+			  cedar::Vec2{table.right() - 5.0F, last.y}, onHauling}) {
+			restAt(place);
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y) << place.x << ", " << place.y;
+		}
+		for (const bool byKey : {false, true}) {
+			SCOPED_TRACE(byKey ? "by key" : "by a click");
+			press("cell_hauling_everyone");
+			frame();
+			ASSERT_NE(shown("level_5"), nullptr);
+			const cedar::Rect level = shown("level_5")->screenBounds();
+			restAt({2.0F, 2.0F}); // off the table, with the strip open still
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+			restAt({level.x + 10.0F, level.y + 10.0F});
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+			ASSERT_NE(shown("work_levels"), nullptr);
+			if (byKey) {
+				key(sitka::Key::Num5);
+			} else {
+				press("level_5"); // as it was
+				frame();
+				frame();
+			}
+			EXPECT_EQ(shown("work_levels"), nullptr);
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+		}
 		chooseMode(0.25F);
 		frame();
 		frame();
-		EXPECT_EQ(shown("work_levels"), nullptr);
 		EXPECT_EQ(top("label_food"), firstRow);
 		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
+		// Held by its number, and then by its label, the pointer never leaving the table as a search does away with the room.
+		const auto		  on = [&](const char* id) {
+			 const cedar::Rect box = shown(id)->screenBounds();
+			 return cedar::Vec2{box.x + 20.0F, box.y + 11.0F};
+		};
+		for (const auto& [part, joins] : {std::pair("numbers_hauling", "hunting"), std::pair("label_hauling", "mine")}) {
+			restAt(on(part));
+			const float held = top(part);
+			ASSERT_NO_FATAL_FAILURE(worksAt(joins));
+			EXPECT_EQ(top(part), held) << part;
+			ASSERT_GT(shown("work_table")->getScroll().y, 0.0F);
+			focus("work_search");
+			key(sitka::Key::W, 'w');
+			EXPECT_EQ(shown("label_food"), nullptr);
+			EXPECT_EQ(top("label_crafting"), firstRow);
+			EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F) << part;
+			key(sitka::Key::Escape);
+			EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F) << part;
+		}
 
 		const float hauling = top("cell_hauling_everyone");
 		restAt({few.x + 20.0F, hauling + 11.0F});
 		ASSERT_NO_FATAL_FAILURE(worksAt("gather_plants"));
 		EXPECT_EQ(top("cell_hauling_everyone"), hauling);
+		const cedar::Vec2 underTheRows{few.x + 20.0F, table.bottom() - 2.0F};
+		restAt(underTheRows);
+		ASSERT_GT(shown("work_table")->getScroll().y, 0.0F);
 		platform->push(
-			{.type = sitka::InputEvent::Type::Scroll,
-			 .position = cedar::Vec2{few.x + 20.0F, hauling + 11.0F} * app->uiLayoutScale(),
-			 .scroll = {0.0F, 5.0F}}
+			{.type = sitka::InputEvent::Type::Scroll, .position = underTheRows * app->uiLayoutScale(), .scroll = {0.0F, 5.0F}}
 		);
 		frame();
 		frame();
@@ -1718,7 +1780,7 @@ namespace world_sim::testing {
 
 		const cedar::Rect pointed = shown("cell_enjoy_nature_everyone")->screenBounds();
 		restAt({pointed.x + 20.0F, pointed.y + 11.0F});
-		ASSERT_NO_FATAL_FAILURE(worksAt("mine"));
+		ASSERT_NO_FATAL_FAILURE(worksAt("furniture_install"));
 		EXPECT_EQ(top("cell_enjoy_nature_everyone"), pointed.y);
 		EXPECT_GT(down->getScroll().y, 0.0F);
 
@@ -1726,28 +1788,34 @@ namespace world_sim::testing {
 		restAt({2.0F, 2.0F});
 		const float first = top("label_crafting");
 		ASSERT_LT(top("label_food"), shown("work_table")->screenBounds().y) << "scrolled past";
-		ASSERT_NO_FATAL_FAILURE(worksAt("hunting"));
+		ASSERT_NO_FATAL_FAILURE(worksAt("foraging"));
 		EXPECT_EQ(top("label_crafting"), first);
 
-		// The strip's own row, with the pointer on the strip.
+		// The strip's own row, with the pointer on the strip. From part of a pixel down its cell is back in its place but for the
+		// rounding, and the strip stays.
+		shown("work_table")->scrollBy({0.0F, -0.231F});
+		frame();
 		const cedar::Rect choice = shown("work_mode")->screenBounds();
 		clickAt({choice.x + (choice.width * 0.75F), choice.y + (choice.height * 0.5F)});
-		press("cell_supply_everyone");
+		press("cell_construction_everyone");
 		frame();
 		ASSERT_NE(shown("work_levels"), nullptr);
-		const float		  cell = top("cell_supply_everyone");
+		const float		  cell = top("cell_construction_everyone");
 		const cedar::Rect strip = shown("level_3")->screenBounds();
 		restAt({strip.x + 10.0F, strip.y + 10.0F});
 		ASSERT_NO_FATAL_FAILURE(worksAt("woodworking"));
-		EXPECT_EQ(top("cell_supply_everyone"), cell);
+		EXPECT_NEAR(top("cell_construction_everyone"), cell, 0.01F);
 		EXPECT_NE(shown("work_levels"), nullptr);
+		shown("work_table")->scrollBy({0.0F, -1.0F});
+		frame();
+		frame();
+		EXPECT_EQ(shown("work_levels"), nullptr) << "it lies off its cell";
 
-		press("work_mode"); // closes the strip, and no more
 		const float scrolled = down->getScroll().y;
 		press("work_show_all");
 		frame();
 		frame();
-		ASSERT_NE(shown("label_foraging"), nullptr);
+		ASSERT_NE(shown("label_supply_build_sites"), nullptr);
 		EXPECT_EQ(down->getScroll().y, scrolled);
 	}
 
@@ -1802,6 +1870,15 @@ namespace world_sim::testing {
 		EXPECT_NEAR(focused()->screenBounds().y, place, 0.5F) << "the names above it moved up, and the list with them";
 		EXPECT_NE(shown("head_" + std::to_string(others[9])), nullptr);
 		EXPECT_EQ(shown("head_" + std::to_string(others[8])), nullptr) << "still filtered to the one";
+
+		// The pointer is on a name, and the keyboard's place on one further down: the name under the pointer stays.
+		const cedar::Rect pointed = shown(itemOf(others[6]))->screenBounds();
+		restAt({pointed.x + 10.0F, pointed.y + (pointed.height * 0.5F)});
+		scene.ecsWorld().destroyEntity(others[7]);
+		change();
+		EXPECT_EQ(shown(itemOf(others[7])), nullptr);
+		EXPECT_NEAR(shown(itemOf(others[6]))->screenBounds().y, pointed.y, 0.5F);
+		EXPECT_LT(focused()->screenBounds().y, place - 1.0F);
 
 		// He who is shown and has the keyboard's place goes: everybody is shown again, and the next has it.
 		scene.ecsWorld().destroyEntity(others[9]);
@@ -1896,12 +1973,23 @@ namespace world_sim::testing {
 		decide(scene.entities().newcomer);
 		EXPECT_EQ(shownStatus(), "");
 		const cedar::Rect status = statusBox("deconstruct");
-		restAt({status.x + 20.0F, status.y + 12.0F});
+		platform->push(
+			{.type = sitka::InputEvent::Type::PointerMove, .position = cedar::Vec2{status.x + 20.0F, status.y + 12.0F} * app->uiLayoutScale()}
+		);
+		platform->clock().advance((sitka::kTooltipDelayMs / 1000.0) + 0.1);
+		for (int tick = 0; tick < 60 && tooltip() == nullptr; ++tick) {
+			frame();
+		}
+		// What is asked of the world for it isn't asked again until the numbers beside it are read again.
+		scene.ecsWorld().addComponent<ecs::PlayerControlled>(scene.entities().newcomer, ecs::PlayerControlled{});
+		frame();
+		frame();
 		EXPECT_EQ(
 			hoverWords(),
 			(std::vector<std::string>{"Nobody can reach it", "Ada Lovelace", "Can't reach it", "Grace Hopper", "Can't reach it"})
 		);
 		EXPECT_EQ(shownStatus(), "Nobody can reach it");
+		scene.ecsWorld().removeComponent<ecs::PlayerControlled>(scene.entities().newcomer);
 
 		(void)scene.addColonist("Zed New");
 		scene.passMinutes(1);

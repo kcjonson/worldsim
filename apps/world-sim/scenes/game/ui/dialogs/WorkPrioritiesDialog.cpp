@@ -20,6 +20,7 @@
 #include <sitka/theme/Variants.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,6 +54,7 @@ namespace world_sim {
 		constexpr float kStatusHoverWidth = 360.0F;
 		constexpr float kHoverNameWidth = 140.0F; // the most of it a name takes
 		constexpr float kHoverLineGap = 4.0F;	   // sitka::Tooltip's own
+		constexpr float kMoved = 0.5F;			   // less is rounding, as a cell scrolled back to its place is out by
 
 		float widthOf(const Column& column) {
 			return column.id == ecs::kEveryone ? kEveryoneWidth : kColonistWidth;
@@ -131,10 +133,15 @@ namespace world_sim {
 		sized = false;
 		headsAcross = 0.0F;
 		focusShown = {};
+		pointerAt.reset();
+		const auto follow = [this](sitka::PointerEvent& event) { pointerAt = event.screen; };
 		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.id = "work_priorities",
+				.onPointerMove = follow,
+				.onPointerEnter = follow,
+				.onPointerLeave = [this](sitka::PointerEvent&) { pointerAt.reset(); },
 				.onKeyDown = [this](sitka::KeyEvent& event) { handleKey(event); },
 				.title = "Work",
 				.panelSize = {sitka::kAuto, sitka::kAuto},
@@ -281,6 +288,7 @@ namespace world_sim {
 			.size = {sitka::kAuto, 0.0F},
 			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel under the rows
 		});
 		sitka::Layout table = rowOf(sitka::AlignItems::Start);
 		table.padding = {0.0F, kScrollbarRoom, 0.0F, 0.0F};
@@ -413,14 +421,19 @@ namespace world_sim {
 		rowsBody.get()->setMargin({0.0F, 0.0F, height, 0.0F});
 	}
 
-	// As much of it as he has scrolled up out of view, and all of it once he is at no row: the table then scrolls back to where
-	// its rows fill it.
+	// As much of it as he has scrolled up out of view, and all of it once the pointer is out of the table and no strip is open:
+	// the table then scrolls back to where its rows fill it. It goes by the pointer's place: nothing is hovered as a
+	// strip closes under it until the next layout, and a menu may lie over the table.
 	void WorkPrioritiesDialog::giveUpRoomBelow() {
 		const float room = rowsBody.get()->getMargin().bottom;
 		if (room > 0.0F) {
 			const float unseen = down.get()->getScrollMax().y - down.get()->getScroll().y;
-			setRoomBelow(lineHeIsAt() != nullptr ? std::max(0.0F, room - unseen) : 0.0F);
+			setRoomBelow(strip.get() != nullptr || isPointerInTable() ? std::max(0.0F, room - unseen) : 0.0F);
 		}
+	}
+
+	bool WorkPrioritiesDialog::isPointerInTable() const {
+		return pointerAt.has_value() && down.get()->screenBounds().contains(*pointerAt);
 	}
 
 	void WorkPrioritiesDialog::openFilter(int player) {
@@ -542,6 +555,7 @@ namespace world_sim {
 			hover = sitka::Tooltip::open(owner, at, {.maxWidth = kStatusHoverWidth}, [&](sitka::Tooltip& tip) { fillHover(tip, text); });
 			hoverIsOf = what;
 			hoverSays = std::move(text);
+			hoverReading = model.readings();
 			return hover;
 		};
 	}
@@ -600,9 +614,10 @@ namespace world_sim {
 
 	void WorkPrioritiesDialog::refillHover() {
 		sitka::Tooltip* tip = hover.get();
-		if (tip == nullptr) {
+		if (tip == nullptr || hoverReading == model.readings()) {
 			return;
 		}
+		hoverReading = model.readings();
 		WorkPrioritiesModel::Hover now = hoverText(hoverIsOf);
 		if (now == hoverSays) {
 			return;
@@ -788,7 +803,8 @@ namespace world_sim {
 			return;
 		}
 		const sitka::Component* cell = stripCell.get();
-		if (cell == nullptr || cell->localToScreen({0.0F, 0.0F}) != stripCellAt) {
+		const cedar::Vec2		moved = cell != nullptr ? cell->localToScreen({0.0F, 0.0F}) - stripCellAt : cedar::Vec2{0.0F, 0.0F};
+		if (cell == nullptr || std::abs(moved.x) > kMoved || std::abs(moved.y) > kMoved) {
 			closeStrip();
 		}
 	}

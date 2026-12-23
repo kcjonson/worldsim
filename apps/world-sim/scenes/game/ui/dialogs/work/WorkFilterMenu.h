@@ -53,8 +53,8 @@ namespace world_sim {
 
 		static sitka::Ref<WorkFilterMenu> open(sitka::Component& opener, const Args& args, int player);
 
-		// As one joined or went: the list with what is in force now, and what is in view, or has the keyboard's place there,
-		// where it is.
+		// As one joined or went: the list with what is in force now, and the name under the pointer where it is, or the one with
+		// the keyboard's place, or the first, of those in view.
 		void show(const WorkPrioritiesModel::Filter& inForce, const std::vector<WorkPrioritiesModel::Column>& colony);
 
 		[[nodiscard]] const char*	 typeName() const override { return "WorkFilterMenu"; }

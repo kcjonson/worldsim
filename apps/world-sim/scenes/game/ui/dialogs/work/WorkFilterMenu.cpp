@@ -179,19 +179,21 @@ namespace world_sim {
 	sitka::Component* WorkFilterMenu::nameToHold() const {
 		const float top = names.get()->getScroll().y;
 		const float bottom = top + names.get()->getSize().y;
-		sitka::Component* hold = nullptr;
+		sitka::Component* focused = nullptr;
+		sitka::Component* firstShown = nullptr;
 		for (const sitka::ComponentId id : names.get()->getChildren()) {
 			sitka::Component& name = *getContext()->find(id);
 			const cedar::Rect box = name.getBounds();
 			if (box.bottom() <= top || box.y >= bottom || !isInColony(name)) {
 				continue;
 			}
-			if (name.isFocusedBy(player)) {
+			if (name.isHovered()) {
 				return &name;
 			}
-			hold = hold != nullptr ? hold : &name;
+			focused = name.isFocusedBy(player) ? &name : focused;
+			firstShown = firstShown != nullptr ? firstShown : &name;
 		}
-		return hold;
+		return focused != nullptr ? focused : firstShown;
 	}
 
 	void WorkFilterMenu::showColonists() {

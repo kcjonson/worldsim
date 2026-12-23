@@ -1,6 +1,7 @@
 #pragma once
 
-// HeldPlace - keeps something in a vertical scroller where it is on the screen while what is before it comes or goes.
+// HeldPlace - keeps something in a vertical scroller where it is on the screen while what is before it comes or goes. It
+// sees it move only within its own parent, so what comes or goes is beside it there: a parent that moves goes unseen.
 //
 // A scroller goes no further than its content, so one that isn't full, or is near its end, can fall short of it.
 
@@ -24,8 +25,7 @@ namespace world_sim {
 		float						 top;
 	};
 
-	// The first of `list`'s children, its rows, that shows by half or more in `scroller`; `list` is at the scroller's top, or is it. Null with
-	// none.
+	// The first of `list`'s children, its rows, that shows by half or more in `scroller`, at whose top `list` is. Null with none.
 	[[nodiscard]] sitka::Component* firstInView(const sitka::Component& scroller, const sitka::Component& list);
 
 } // namespace world_sim
