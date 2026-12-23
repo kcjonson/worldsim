@@ -27,6 +27,7 @@
 #include "../../StorageChanges.h"
 #include "../../SyntheticEntries.test.h"
 #include "../../ThoughtTesting.test.h"
+#include "../../WorkPriorities.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -4268,7 +4269,8 @@ namespace ecs::test {
 	}
 
 	// A mark makes a tree worth a longer trip against a pile as it does against another tree: marking the far one takes him to
-	// it, never to the pile he would have passed over for the near one.
+	// it, never to the pile he would have passed over for the near one. The player's priority for the work adds to that and
+	// does not take its place.
 	TEST_F(ChainGatheringTest, AMarkedTreeWinsOverAPileAsItDoesOverANearerTree) {
 		auto&		   marks = world->registerSystem<MarkSystem>().registry();
 		const EntityID colonist = createTester();
@@ -4280,6 +4282,12 @@ namespace ecs::test {
 		marks.mark({0}, id("StickTree"), fromLanding(100.0F, 0.0F), 0.0);
 		ai->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver")) << "marking a tree sent him to a pile";
+		EXPECT_FLOAT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F);
+		ASSERT_TRUE(isColonyMember(*world, colonist));
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("gathering"), workPriorityAt(9));
+		decideAtOnce(colonist);
+		ai->update(kTick);
+		ASSERT_TRUE(running(colonist, "cut_and_deliver")) << "the priority took the mark's place";
 		EXPECT_FLOAT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F);
 	}
 

@@ -7476,15 +7476,15 @@ namespace ecs::test {
 		EXPECT_TRUE(runStill([&] { return running(colonist, "haul_from_container"); }));
 	}
 
-	// Every row on one number is no preference, though the pile's trip is for all the room in the box and the cut's only for
-	// the two Sticks its minimum lacks: he goes for what he goes for with nothing set. A number better for the pile's row
-	// never turns him to the tree.
+	// Every row on one number is no preference: he goes for what he goes for with nothing set. The box is two Sticks short, so
+	// the tree and the pile of twelve are both weighed for two, and three steps the other way are enough to turn him.
 	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberPicksWhatNothingSetPicks) {
 		struct Setting {
-			int hauling = 0; // 0 for nothing set
-			int gathering = 0;
+			int			hauling = 0; // 0 for nothing set
+			int			gathering = 0;
+			const char* goesFor = "haul_from_pile";
 		};
-		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{3, 3}, Setting{9, 9}, Setting{1, 2}}) {
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{3, 3}, Setting{9, 9}, Setting{1, 2}, Setting{4, 1, "cut_and_carry_in"}}) {
 			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
 			startOver();
 			registerTree("StickTree", "Stick");
@@ -7497,39 +7497,102 @@ namespace ecs::test {
 				set(colonist, "hauling", workPriorityAt(setting.hauling));
 				set(colonist, "gathering", workPriorityAt(setting.gathering));
 			}
-			EXPECT_EQ(setsOutOn(colonist), "haul_from_pile");
+			EXPECT_EQ(setsOutOn(colonist), setting.goesFor);
 			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the tree was a choice";
 		}
 	}
 
-	// So is what he would come back for. With nine Bales in his arms and room for one he passes reeds on his way in: cutting
-	// them now costs more than coming back to the pile by the box, and less than coming back to the reeds. He would come
-	// back to the pile, a trip for ten, the reeds' being for the two still short, so he walks in.
-	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberComesBackForWhatNothingSetComesBackFor) {
+	// He is on his way to a pile of eight when a minimum comes up one short. The rock would bring the one, and a number its
+	// row shares with the pile's counts for no more over the one than over the eight he has promised.
+	TEST_F(WorkTableDecisionTest, ATripForFewerUnitsGainsNoMoreFromAPriority) {
 		for (const int level : {0, 1, 9}) {
 			SCOPED_TRACE(::testing::Message() << "level " << level);
 			startOver();
-			registerItem("Bale", 1, 3.5F, 10);
-			registerHarvestable("BaleReed", "Bale", 1, 1, 30.0F);
-			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
-			const EntityID box = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
-			setMinimum(box, "Bale", 11);
-			const EntityID colonist = createColonist({40.0F, 0.0F});
-			makePile({40.0F, 1.0F}, baleId, 9);
-			makePile({-2.0F, 0.0F}, baleId, 10);
-			remember(colonist, {40.0F, 1.0F}, "Bale", assets::CapabilityType::Carryable);
-			remember(colonist, {5.0F, 0.0F}, "BaleReed", assets::CapabilityType::Harvestable);
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID container = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
+			remember(colonist, {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(colonist, {1.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			makePile({-14.0F, 0.0F}, stoneId, 8);
+			remember(colonist, {-14.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 			if (level != 0) {
 				set(colonist, "hauling", workPriorityAt(level));
 				set(colonist, "gathering", workPriorityAt(level));
 			}
+			ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+			ASSERT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 8U);
+			setMinimum(container, "Stone", 1);
+			const auto cutOffered = [&] { return chainOptionOf(colonist, "cut_and_carry_in", OptionStatus::Available) != nullptr; };
+			runStill([&] { return cutOffered() || !running(colonist, "haul_from_pile"); });
+			EXPECT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_TRUE(cutOffered());
+		}
+	}
+
+	// What he would come back for is weighed the same way. With eight Bales in his arms he is on his way to two more when the minimum drops to
+	// nine, he passes reeds on his way in, and he sees a pile by the box, too big for the room he has left. Cutting the one
+	// still short costs more now than coming back to the pile, and less than coming back to the reeds. He would come back to
+	// the pile, a trip for two, the reeds' being for one, so he walks in; he cuts only where he would sooner cut anyway.
+	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberComesBackForWhatNothingSetComesBackFor) {
+		struct Setting {
+			int			hauling = 0; // 0 for nothing set
+			int			gathering = 0;
+			const char* goesOnWith = "carry_in";
+		};
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}, Setting{9, 1, "cut_and_carry_in"}}) {
+			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			registerHarvestable("BaleReed", "Bale", 1, 1, 10.0F);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			const EntityID box = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
+			setMinimum(box, "Bale", 10);
+			const EntityID colonist = createColonist({30.0F, 30.0F});
+			makePile({30.0F, 30.0F}, baleId, 8);
+			makePile({30.0F, 0.0F}, baleId, 2);
+			remember(colonist, {30.0F, 30.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {30.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			if (setting.hauling != 0) {
+				set(colonist, "hauling", workPriorityAt(setting.hauling));
+				set(colonist, "gathering", workPriorityAt(setting.gathering));
+			}
 			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
-			remember(colonist, {-2.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
 			arriveEveryone();
-			ASSERT_TRUE(runStill([&] { return carried(colonist, "Bale") == 9; }));
+			const auto onToTheTwo = [&] {
+				return carried(colonist, "Bale") == 8 && running(colonist, "haul_from_pile") && !getTask(colonist)->chain.goodsTaken;
+			};
+			ASSERT_TRUE(runStill(onToTheTwo));
+			makePile({-1.0F, 0.0F}, baleId, 10);
+			remember(colonist, {-1.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {5.0F, 5.0F}, "BaleReed", assets::CapabilityType::Harvestable);
+			setMinimum(box, "Bale", 9);
+			ASSERT_TRUE(runStill([&] { return optionsOn(colonist, "cut_and_carry_in") > 0; })) << "the reeds were a choice";
 			decide(colonist);
-			EXPECT_FALSE(cutting(colonist));
-			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the reeds were a choice";
+			EXPECT_TRUE(running(colonist, setting.goesOnWith));
+		}
+	}
+
+	// A pile beside the box costs as much now as coming back for it would, so with one Bale in his arms he goes on to it,
+	// wherever rounding puts the two costs.
+	TEST_F(WorkTableDecisionTest, MoreFromAPileBesideTheBoxIsTakenOnTheWayInFromAnyDistance) {
+		for (int step = 0; step < 20; ++step) {
+			const float distance = 11.0F + (static_cast<float>(step) * 1.37F);
+			SCOPED_TRACE(::testing::Message() << distance << " m");
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			setMinimum(ruledStorageContainer({0.0F, 0.0F}, storageBoxRules()), "Bale", 6);
+			const EntityID colonist = createColonist({distance, 0.0F});
+			makePile({distance, 0.0F}, baleId, 1);
+			makePile({0.0F, 0.0F}, baleId, 5);
+			remember(colonist, {distance, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			remember(colonist, {0.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return carried(colonist, "Bale") == 1; }));
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_FALSE(getTask(colonist)->chain.goodsTaken);
 		}
 	}
 
