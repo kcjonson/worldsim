@@ -19,7 +19,9 @@ The tree is types and nothing else: it doesn't say which exist in the colony, ho
 
 - See the list of [outfits](./outfits.md), each one an item in it.
 - Make, name, copy, and delete them.
-- Open one and tick types, slot by slot, from the same tree.
+- Open one and tick types, slot by slot, from the same tree. A slot with nothing ticked is one the outfit has no say in.
+
+Laid out like the Gear tab, so the player learns it once: a dummy in the middle with the slots around it, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
 
 No people, conditions, or ranking here.
 
