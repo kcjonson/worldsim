@@ -32,7 +32,7 @@ UI and previews work in float world meters. Geometry that gets **committed** (a 
 
 1 mm resolution is far below any gameplay constraint (smallest constraint is the 0.3 m opening margin) and invisible at render scale.
 
-A structure's points are all on one sheet of the planet, its home sheet, and it can stand across a polar join line in that sheet's numbers. Two structures with different homes that come together are put on one, each building of the one that gives way moved whole. [World coordinates](./world-coordinates.md) section 2.6 has the rule; it isn't built, and until it is a shape across a join line is refused.
+A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres in it, wherever on the planet it stands. A building that joins another takes that one's frame; otherwise its axes are north and east where it is begun. How two structures begun apart are merged is open. Nothing can be built within 50 km of a pole. [World coordinates](./world-coordinates.md) sections 5 and 8.2 have the rules; none of this is built yet.
 
 ### D2: No new dependencies — geometry built in-house, concepts borrowed
 

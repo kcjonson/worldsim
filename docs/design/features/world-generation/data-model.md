@@ -285,7 +285,7 @@ Players can terraform (flatten ground, build foundations, construct roads). The 
 **Infinite World Experience**:
 - Chunks load on-demand from spherical data
 - Walking east/west: Eventually wrap around planet (return to start)
-- Walking north/south: Reach poles and can't go farther
+- Walking north/south: Reach a pole, go round the Polar Rock, and carry on down the other side
 - World is finite (planet has limited surface area) but feels infinite due to scale
 
 **Technical Implementation**: See [Chunk Management System](/docs/technical/chunk-management-system.md) and [3D to 2D Sampling](/docs/technical/3d-to-2d-sampling.md) for complete technical design.
@@ -388,17 +388,17 @@ Position 600m from boundary (inside Tile B):
 
 ### Poles and Extreme Latitudes
 
-**Challenge**: Spherical projection to 2D distorts near poles
+**Handling** ([World coordinates](../../../technical/world-coordinates.md) has the design):
+- Distances are true and things are their usual size at every latitude
+- North is always up, and the camera stops a little short of each pole
+- Within 50 km of a pole nothing can be built: "the ground is unbuildable". Colonists can walk there
+- The Polar Rock, an ordinary grey rock about 2 m across, stands at each exact pole. Nothing else is there
+- The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it
 
-**Handling**:
-- Tiles near poles are smaller in spherical terms (latitude lines converge)
-- 2D game may adjust tile size to compensate
-- Polar regions playable but may feel different (intentional - they ARE different)
-
-**Example**: Landing at 89°N (near North Pole)
+**Example**: The ground at 89°N (near North Pole)
 - Tile data: Arctic tundra, -30°C, permanent ice
 - 2D game: Renders icy, barren landscape
-- If player walks in circle, returns to start quickly (near pole, circumference small)
+- A colonist who walks a lap round the pole is back quickly (the circle is small)
 
 ## World Wrapping
 
@@ -407,14 +407,14 @@ Position 600m from boundary (inside Tile B):
 - Spherical longitude wraps: 179.9°E → 180° → -179.9°W → ... → 0° → back to start
 - 2D game: Seamless transition (player doesn't notice teleport)
 
-**North-South Boundaries**:
-- Walking north → reach North Pole (90°N), can't go farther
-- Walking south → reach South Pole (90°S), can't go farther
-- Poles are boundaries, not wrappable
+**Over the Poles**:
+- Walking north → reach the North Pole (90°N), go round the Polar Rock, and carry on south down the other side
+- The South Pole is the same
+- The camera doesn't cross: it stops short, and the player pans round or jumps to a colonist on the far side
 
 **Implications**:
 - Planet feels infinite when traveling along latitude
-- Planet has clear "top" and "bottom" (poles)
+- Planet has a clear "top" and "bottom", and north is always up on screen
 - Realistic for spherical world
 
 ## Data Persistence

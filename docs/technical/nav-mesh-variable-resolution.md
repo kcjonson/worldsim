@@ -936,8 +936,9 @@ Status: the path search, widths, and constructed points are built (entry 120), t
 period (entry 121), the sim's book-keeping and routes on world points (entry 122), and point forms of
 nav's queries beside the float ones (entry 123), which world coordinates step 16 deletes.
 
-[World coordinates](./world-coordinates.md) section 6 sets the rules; this is how the mesh and its
-book-keeping carry them. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
+This is what is built, for a flat map that wraps. [World coordinates](./world-coordinates.md) section 6
+replaces it: mesh corners become places on the globe, nothing wraps, and the period goes (its steps 8 and 9).
+The step numbers and "section 4", "section 5", and "section 6" below are those of the plan this was built under. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
 number, its period `P` in millimetres: zero for a plane, and the main sheet's width once the game
 runs on the planet's sheet (world coordinates step 17). Until then the game passes zero, and with
 zero every answer is the same, to the bit, as a mesh with no period.
@@ -1046,13 +1047,10 @@ patch is refused or changes nothing, and the Earth's rows fail unless every rout
 of the ground are the plane's to the bit. `buildNavMesh` stays planar, so `NavMesh.bench.cpp` has no
 period.
 
-### 4.14 The polar caps
+### 4.14 The poles
 
-Not built. The planet's two caps are sheets of their own, each with its own mesh at a period of zero.
-A mesh covers its sheet and 64 m past the join line. A route that has to leave it, or that could be
-cheaper leaving it, is a chain of searches through crossings on the line. A shape astride the line is
-judged part by part, each on its own side's mesh. [World coordinates](./world-coordinates.md) section 6.1 has the
-rules, and step 19 in its section 13 the order they're built in: 19b, 19j, 19k, and 19l are this document's.
+Not built. One mesh covers the whole planet, the poles included. A route may cross a pole and goes round
+the Polar Rock like any other rock. [World coordinates](./world-coordinates.md) sections 6 and 8 have the rules.
 
 ## 5. What gets deleted
 

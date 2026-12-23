@@ -403,7 +403,7 @@ Estimated Time Remaining: 14 seconds
 - As player explores (moves camera), new chunks load
 - Each chunk samples the spherical world model at those coordinates
 - Walking east eventually wraps around planet
-- Walking north/south reaches poles
+- Walking north/south reaches a pole, and colonists can walk past it. The camera stops a little short, with north still up
 
 **Player Understanding**:
 - They're now "on the surface" of the planet they created

@@ -3,7 +3,7 @@
 **Status:** Draft (planned, not implemented)
 **Created:** 2026-12-13
 **Epic:** Chunk height map (see Specboard)
-**Related:** [Terrain Relief](../design/game-systems/world/terrain-relief.md) (undecided: what the player sees), [world-coordinates.md](./world-coordinates.md) (sheets, world points, lattices; PR #645), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) (D4 seams, D14 determinism), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
+**Related:** [Terrain Relief](../design/game-systems/world/terrain-relief.md) (undecided: what the player sees), [world-coordinates.md](./world-coordinates.md) (places, chunks, smooth amounts), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) (D4 seams, D14 determinism), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
 
 ## Problem
 
@@ -29,22 +29,20 @@ Every chunk is generated from a real height map: continuous across chunk borders
 1. **A chunk decides nothing.** It reads its square of a world fixed by the planet and the seed: the height map and every feature on it.
 2. **Every layer is a function of a point,** or reads world-fixed cell plans built in bounded stages (World features). Two chunks evaluating the same place get the same bits, so nothing is ever stitched at a border, the same way terrain polygons work (D4, D14).
 3. **Nothing is simulated over a region.** Water flow over the height map, filling hollows and running erosion all depend on the region computed, so none of them are used. They are faked with planet data, plans and carving.
-4. **Places are world points on the planet's sheets** ([world-coordinates.md](./world-coordinates.md)). Nothing here is laid out from the landing.
+4. **Places are places on the globe** ([world-coordinates.md](./world-coordinates.md)). Nothing here is laid out from the landing.
 5. **One evaluation route.** A tile, an apron read and a test call the same function with the same arithmetic. A per-chunk gather of nearby triangles, rivers, ridges and cells is allowed only as a lookup accelerator feeding that function, never as a second formula.
 6. **Not gameplay.** Generation reads height, slope, curvature and wetness; tiles store height for the dev view; no gameplay system reads any of them. Gameplay reads what height produced (Relief the player sees), never height itself, unless levels are chosen.
 7. **Planet data defines terrain; nothing here defines water extent.** Terrain polygons stay the authority for where water is; each water body's level is the authority for its height; the height map is made to agree with both (Shores).
 
 ## Coordinates and scale
 
-This spec builds on [world-coordinates.md](./world-coordinates.md), which replaces the landing-centred projection with planet-fixed sheets: a main sheet between 60 degrees south and north that wraps east to west, and a cap over each pole. What that means here:
+This spec builds on [world-coordinates.md](./world-coordinates.md). What that means here:
 
-- **Globe layers take latitude and longitude.** The planet surface, ridge courses, river courses and lake levels are functions of a place on the globe, read through the sheet's latitude and longitude. They do not depend on the coordinate migration and can be built before it.
-- **Two kinds of length.** Planet features appear on the sheet at the local scale (0.71 at the equator to 1.41 at the join lines, at Earth radius): where a ridge or river runs and how large a basin is. Everything made at game scale is in sheet metres and the same everywhere: crest profile widths, valley and channel cross-sections, pond sizes, erosion texture wavelengths, the world cell size. A length is compared in the space it was measured in.
-- **Slope.** The main sheet is conformal, so downhill directions are true everywhere. The magnitude of planet-scale slope on the sheet is the globe slope divided by the local scale: up to 1.41 times steeper at the equator, 0.71 times near the join lines. Game-scale layers are unaffected. A consumer that needs true regional slope (climate-like uses) multiplies by the local scale.
-- **Lattices come from `WorldGrid::lattice`.** Every repeating grid here (noise, world cells) is worked in 64-bit integer cell plus fraction from the chunk, never as a float measured from a sheet's zero, and has a whole number of cells around the main sheet. The main sheet's chunk count is a multiple of 256, so 1024 m world cells divide its width exactly and wrap with no remainder.
-- **Seeds and cell ids** hash the sheet, the wrapped column and the row with the world seed, in 64 bits.
-- **Join lines.** No plan or carve spans a join line. Each sheet generates its own cells in its margin past the line, as it does for all ground. How features meet across a join is designed with the caps (coordinate migration step 19).
-- **When.** The 2 m node lattice, noise lattices and cells are built on `WorldGrid`'s generation calls (coordinate migration step 13), on the planet's main sheet since step 17.
+- **Every layer takes a place on the globe.** The planet surface, ridge and river courses, lake levels, and noise are functions of it. Nothing wraps, and nothing is special at a pole.
+- **One kind of length.** Everything is in true metres on the ground, planet features and game-scale ones alike, at every latitude. Slope needs no correction.
+- **Lattices and cells.** Noise reads the place in three dimensions, so it has no lattice on the ground. The 2 m node lattice and the 1024 m world cells below were designed for square chunks on a flat map. How they are laid out on the globe is open, and has to be settled before this is built.
+- **Seeds and cell ids** hash a cell's own identity with the world seed, in 64 bits, and never the landing.
+- **When.** After the switch to the new chunk layout (world-coordinates.md section 13, step 9).
 
 ## Layers and how they combine
 
@@ -201,7 +199,7 @@ Steps 1 to 4 work on today's coordinates: their globe layers read latitude and l
 - **Ridges:** every edge is written once, by its lower TileId; no ridge lift inside any river corridor; a stored planet round-trips through PlanetIO.
 - **Cell plans:** a cell built twice (after eviction, and with neighbouring chunks loaded in a different order) is identical; both cells on an edge list the same crossings.
 - **Invariant sweep:** a test builds thousands of random cells across climates and planets and checks every rule directly: beds never rise downstream, every creek ends in water or a seep, no channel cuts a pond rim except at its outlet, no point is claimed by two areas, both sides of each edge list the same crossings, every cell with water has an outbound crossing. A failure names the cell and the rule. The same checks run in the dev view over loaded cells.
-- **Wrap:** with a small test sheet, heights, classes and cell plans are identical across the seam meridian.
+- **Everywhere:** heights, classes and cell plans agree between neighbouring chunks at the equator, at 80 degrees, across longitude 0, and at a pole.
 - **No regression:** the river and lake scenarios in `docs/testing/scenarios/` still pass; the Quick Start landing's river still draws as water.
 
 ## Performance
@@ -213,7 +211,6 @@ Memory is small: tile heights add nothing to `TileData`'s 8 bytes, and the 2 m n
 - Showing height to the player directly, and any gameplay rule that reads height or slope other than through the relief forms above. Height exists to generate the world; the player sees what it produced.
 - Caves, overhangs, cliffs as geometry.
 - Glacial landforms (U-shaped valleys, moraines from `GlacierStage`'s ice), volcanic cones and lava fields, permafrost patterning: follow-ups that read existing planet data.
-- How features meet across a join line (with the caps, coordinate migration step 19).
 
 ## Open questions
 
