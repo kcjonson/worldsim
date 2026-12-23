@@ -7068,7 +7068,7 @@ namespace ecs::test {
 			));
 		}
 
-		void registerTree(const std::string& name, const std::string& yield, uint32_t amount = 2) {
+		void registerTree(const std::string& name, const std::string& yield, uint32_t amount = 2, const char* cut = "chop") {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -7077,7 +7077,7 @@ namespace ecs::test {
 			def.capabilities.harvestable->amountMin = amount;
 			def.capabilities.harvestable->amountMax = amount;
 			def.capabilities.harvestable->durability = 100.0F;
-			def.capabilities.harvestable->orderKind = "chop";
+			def.capabilities.harvestable->orderKind = cut;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
 
@@ -7165,6 +7165,26 @@ namespace ecs::test {
 		set(colonist, "gathering", kWorkForbidden);
 		set(colonist, "fell_trees", workPriorityOn());
 		EXPECT_TRUE(cutsAt(5.0F)) << "the tree, with all other gathering off";
+	}
+
+	// A cut's row isn't known until a plant is picked: with Gathering off he still forages, which is under Food, and with
+	// Food off he still gathers.
+	TEST_F(WorkTableDecisionTest, ForagingIsItsOwnWhileGatheringIsOff) {
+		registerTree("BerryPlant", "Berry", 2, "harvest");
+		registerTree("StickPlant", "Stick", 2, "harvest");
+		makeStation({0.0F, 6.0F}, {{"Berry", 0, 2}, {"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {20.0F, 0.0F}, "BerryPlant", assets::CapabilityType::Harvestable);
+		remember(colonist, {5.0F, 0.0F}, "StickPlant", assets::CapabilityType::Harvestable);
+		const auto cutsAt = [&](float east) {
+			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+		};
+		ASSERT_TRUE(cutsAt(5.0F));
+		set(colonist, "gathering", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(20.0F)) << "the berries";
+		set(colonist, "gathering", workPriorityOn());
+		set(colonist, "food", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(5.0F)) << "the sticks";
 	}
 
 	// Goods on their way are delivered though their row is switched off, ahead of other work of their rung, and then no more
