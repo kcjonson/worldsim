@@ -919,7 +919,13 @@ namespace ecs::test {
 		const auto			  isGround = [](glm::vec2 p) { return p.x < 9.0F; };
 		ai->setSetDownSpotCallback([&](world::WorldPoint at) {
 			const auto inMeters = [](const auto& test) { return [test](world::WorldPoint point) { return test(world::offset(kLanding, point)); }; };
-			return resourcePileDrops(1, 1, at, 0.6F, {}, inMeters(isGround), inMeters(onSite)).spawns.front().first;
+			const GroundBox crate{.half = {0.5F, 0.375F}};
+			return resourcePileDrops(
+					   1, 1, at, {.drawn = [crate](uint32_t) { return crate; }, .fullest = crate}, {},
+					   {.isGround = inMeters(isGround), .kept = inMeters(onSite), .offWalls = {}, .offThings = {}}
+			)
+				.spawns.front()
+				.first;
 		});
 		const glm::vec2 itemPos{3.0F, 0.0F};
 		const EntityID	shelf = world->createEntity();

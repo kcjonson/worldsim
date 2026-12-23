@@ -195,27 +195,29 @@ first). Not code — engine touch-points are named so the work is concrete.
   of the drop, nearest first, to their stackSize before spawning anything.
 - Footprint spacing: the rest spawns as new stack-capped piles on the first clear spot of a
   deterministic spiral (origin, then rings of 6, 12, 18 ... spots) stepped by the dropped item's
-  own footprint diameter plus `kGroundClearanceGap` (0.1 m). Before a ring opens a new pile, any
+  own fullest ground (its diagonal) plus `kGroundClearanceGap` (0.1 m). Before a ring opens a new pile, any
   same-def pile out to that ring's radius with room is topped up, nearest first, so repeated
   drops at one spot fill the partial overflow piles earlier drops left instead of starting more.
-  A spot is clear when it is at least both footprint radii plus the gap from every pile and
+  A spot is clear when the ground it would cover is at least the gap from that of every pile and
   packaged crate nearby, so a different item dropped on a pile lands beside it, never on it.
 - Footprints come from the shared layouts so spacing matches what's drawn:
-  `worldview::pileFootprintRadius` in `PileLayout.h` (the circle around a FULL pile of the item,
-  so top-ups never outgrow it) and `kPackagedFootprintRadius` in `PackagedLayout.h` (half the
-  crate's diagonal, centered on the crate box). `PlacementSystem::dropPiles` gathers every pile,
-  crate, and sleeper (`groundSurvey`, the same for a crate set down), a sleeper as three circles of
-  0.35 m along his body where he is drawn. The ground test is the nav mesh's `isValidPosition` on
+  `worldview::pileBounds` in `PileLayout.h`, the rectangle a pile of so many units is drawn in, and
+  `kPackagedGroundWidth` by `kPackagedGroundDepth` in `PackagedLayout.h`. One test serves both
+  (`ecs::GroundBox`). `PlacementSystem::dropPiles` gathers every pile,
+  crate, and sleeper (`groundSurvey`, the same for a crate set down), a sleeper as a rectangle 0.7 m
+  wide along his body where he is drawn, as long as he is tall. The ground test is the nav mesh's `isValidPosition` on
   the side of every built wall that the drop, or where the goods came from, is on, and every
   unbuilt footprint is ground to keep: the origin itself must pass (a river bank or a wall band
   doesn't). The search runs `kWalkableSearchRings` rings around the origin, then as many around
   the drop's fallback (where the goods came from: the worker for a harvest, a moved pile's old
-  spot), then rings a quarter as far apart around the fallback. It runs first for a spot with room
-  for the whole footprint, off walls and unbuilt sites and off every placed item's body, clearance,
-  flat footprint, and use areas (`footprintKeepOff`, a crate's rule too), then for one whose centre
-  is clear, then for ground on top of what lies there, which is better than ground beyond a wall: off every
-  sleeper and 0.3 m from every other centre, so that no two are drawn as one, and only when that
-  fails without either limit.
+  spot), then rings 0.1 m apart out to 3 m around both. It runs first for a spot with room
+  for the pile at its fullest, off walls and unbuilt sites and off every placed item's body, clearance,
+  flat footprint, and use areas (`offWalls` and `offThings`, a crate's rule too), then for the pile as
+  it is drawn now. Walls outrank everything after that: while any spot keeps the whole rectangle off
+  them it is used, first over an item's clearance, then on top of what lies there, off every sleeper
+  and 0.3 m from every other centre so that no two are drawn as one, then least over a sleeper, then
+  anywhere. A pile crosses a wall's line only where the space is too small to hold it. One laid where
+  only its present size fits takes no top-up that would grow it into a wall or a sleeper.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
   loaded still lands. `ResourceStack.h` holds only
   the merge radius, the gap, and the ring count; tuning is deferred. Deterministic, no RNG.

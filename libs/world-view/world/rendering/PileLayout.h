@@ -6,6 +6,7 @@
 #include "assets/placement/WorldDepthSort.h" // computeAnchorY
 #include <cedar/graphics/Rect.h>
 
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
@@ -111,24 +112,26 @@ namespace worldview {
 		return out;
 	}
 
-	/// Radius of the circle around a pile's position that holds every sprite of the FULLEST pile
-	/// of this item (a full stack; one sprite for an unstackable item), so a pile that grows by
-	/// top-ups never outgrows the room a drop left it. The drop planner keeps footprints apart.
-	[[nodiscard]] inline float pileFootprintRadius(const cedar::Rect& itemBounds, float scale, const PileItem& item) {
-		const std::uint32_t fullStack =
-			(item.stackSize == 0 || item.stackSize == UINT32_MAX) ? static_cast<std::uint32_t>(kMaxPileSprites) : item.stackSize;
-		const PileLayout pile = pileLayout({0.0F, 0.0F}, std::string{}, 0, scale, {1.0F, 1.0F, 1.0F, 1.0F}, itemBounds, item, fullStack);
-		float			 reachX = 0.0F;
-		float			 reachY = 0.0F;
+	/// The quantity that draws the fullest pile of this item: a full stack, or every sprite there is when unbounded.
+	[[nodiscard]] inline std::uint32_t fullestPile(const PileItem& item) {
+		return (item.stackSize == 0 || item.stackSize == UINT32_MAX) ? static_cast<std::uint32_t>(kMaxPileSprites) : item.stackSize;
+	}
+
+	/// The rectangle that holds every sprite of a pile of `quantity`, from the pile's position: the ground it covers, which
+	/// a drop keeps clear.
+	[[nodiscard]] inline cedar::Rect pileBounds(const cedar::Rect& itemBounds, float scale, const PileItem& item, std::uint32_t quantity) {
+		const PileLayout pile = pileLayout({0.0F, 0.0F}, std::string{}, 0, scale, {1.0F, 1.0F, 1.0F, 1.0F}, itemBounds, item, quantity);
+		glm::vec2		 least{0.0F};
+		glm::vec2		 most{0.0F};
 		for (std::size_t i = 0; i < pile.count; ++i) {
 			const assets::EntitySprite&		sprite = pile.sprites[i];
 			const assets::InstanceTransform drawn(sprite.position, sprite.rotation, sprite.scale);
 			const glm::vec2					low	 = drawn.toWorld({itemBounds.x, itemBounds.y});
 			const glm::vec2					high = drawn.toWorld({itemBounds.x + itemBounds.width, itemBounds.y + itemBounds.height});
-			reachX = std::max({reachX, std::abs(low.x), std::abs(high.x)});
-			reachY = std::max({reachY, std::abs(low.y), std::abs(high.y)});
+			least = i == 0 ? low : glm::min(least, low);
+			most = i == 0 ? high : glm::max(most, high);
 		}
-		return std::hypot(reachX, reachY);
+		return {least.x, least.y, most.x - least.x, most.y - least.y};
 	}
 
 } // namespace worldview

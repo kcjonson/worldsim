@@ -101,7 +101,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 64. Set his Energy to 100 and wake him by teleporting him to where he lies (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`): he picks the crate up from where it stands and sets the chair up where you placed it.
 65. Do step 63 with a Sleeping Spot 4 m from him, then with a Straw Bed (`/api/dev/spawn?def=<def>&at=<x>,<y>`, two seconds of running time for him to know of it), and Energy 18 instead of 0: he carries the crate there, and it is beside the spot or the bed, never under him or on it.
 66. Give Ed an armful (`/api/dev/give?material=Wood&n=4&where=colonist&at=<x>,<y>&slot=hands`, at his own position) and set his Energy to 0 at once: the wood lies on the ground beside him as a pile, and his Gear tab shows empty hands.
-67. Do steps 63 and 66 again with him in a small walled room: the load stays in the room, off him, the walls, and any furniture.
+67. Do steps 63 and 66 again with him in a small walled room: the load stays in the room, off him, the walls, and any furniture, no end of a log past a wall. Then with eight crates spawned in the room: the wood lies on a crate before it crosses a wall.
 68. Exit the game.
 
 ---
