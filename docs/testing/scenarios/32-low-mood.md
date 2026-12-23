@@ -61,15 +61,15 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 7. `/api/dev/time?skip=13h`: his mood reads 30 to 40, band Low, and no toast names him.
 8. His panel: "Mood cause: Bottled up" under the bar.
 9. `/api/dev/time?skip=2h`: his mood is under 30; a warning toast reads "Bob" over "Very low".
-10. `/api/dev/time?skip=1h`: no second toast.
+10. `/api/dev/time?skip=30m`: no second toast.
 11. Move the camera away: `/api/control?action=camera&x=100&y=100`.
 12. Press his toast (Preconditions, Pressing a toast), with the game running or paused: Bob is selected.
 13. The camera is centred on him.
 14. His panel: the bar reads his percent (20 to 29) and "Very low"; under it, "Mood cause: Bottled up".
 15. `/api/dev/thought?colonist=ID&type=ate_good_meal`, then `type=talked_with_friend`, then `type=slept_in_bed`: his target reads 34.
-16. `/api/dev/time?skip=3h`: his band is Low again.
+16. `/api/dev/time?skip=150m`: his band is Low again.
 17. `/api/dev/thought?colonist=ID&type=slept_on_ground`: his target falls under 30.
-18. `/api/dev/time?skip=3h`: his band is Very low again, within six game hours of the first toast: no new toast.
+18. `/api/dev/time?skip=2h`: his band is Very low again, within six game hours of the first toast: no new toast.
 19. Spawn a colonist (`/api/dev/colonist?at=<x,y near Bob>&name=Mara`) and give her `accident_in_public` alone:
     she stays Content, and her panel shows no "Mood cause" line.
 20. Give Mara `bottled_up` 30 times and skip 10 game hours: she is below Content, and her panel reads "Mood cause: Bottled up".
