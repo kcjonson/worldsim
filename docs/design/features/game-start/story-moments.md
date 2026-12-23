@@ -15,7 +15,7 @@ The camera moves to the place it's about before the dialog opens, and the game g
 
 ## Words
 
-- Up to 60 words, written by hand. Never generated, and never stitched together out of parts beyond a name or a place.
+- Up to 60 words, or 90 for the opening's story, written by hand. Never generated, and never stitched together out of parts beyond a name or a place.
 - Dry, warm, and brief. It can be funny about bad news.
 - It says only what the colonists could know. A story moment never explains a fact about the world that nobody in the colony has worked out.
 - A choice is a few words, and says what the colony will do ("Let them stay").
@@ -46,25 +46,45 @@ A story moment is data: an id, what triggers it (the same [conditions](../../gam
 
 ## The opening
 
-One per scenario. Its button is **Get up**. `{ship}` is the [name picked for the ship](./scenarios.md#ship-names).
+The first story moment does two jobs: it says how the crew got here, and it tells the player what to do about it. It has three parts, in order: the ship's own story, the same three goals for every ship, and the button, **Get up**.
+
+`{ship}` is the [name picked for the ship](./scenarios.md#ship-names). The texts give no number of survivors, since Custom can change it.
 
 **Colony ship: The {ship}**
 
-> Four hundred people went to sleep on the *{ship}*, headed into the forbidden zone for a world nobody had claimed yet. They had all signed a form about the risks. Then every light on the ship went out at once.
+> Four hundred people went to sleep on the *{ship}*, headed into the forbidden zone for a world nobody had claimed yet. They had all signed a form about the risks.
 >
-> Five pods opened. You're down, you're in one piece, and some of the cargo even came with you.
+> Then every light on the ship went out at once. The pods tried to wake everybody up. Yours opened. Most didn't. The ship came down in pieces, and some of the cargo came down with it.
+>
+> You wanted a new world, and here it is. It has air and trees. It doesn't have anybody to meet you.
 
 **Mining expedition: The {ship}**
 
-> Eighteen years out from Outpost 28-B, deep in the forbidden zone, chasing a tale of riches nobody had touched. The computers died first, then the engines.
+> Eighteen years out from Outpost 28-B, deep in the forbidden zone, chasing a tale of riches nobody had touched. The computers died first. The engines went next, and after that the *{ship}* was a very expensive rock.
 >
-> Three of you got out of the pods. The next ship is eighteen years behind you, if anyone sends one.
+> Your pods opened. Most didn't. The rock landed the way rocks do, but some of the tools came through it.
+>
+> Nobody knows where you are. You kept the location to yourselves, so nobody would beat you to it.
 
 **Private pleasurecraft: The {ship}**
 
 > The *{ship}* sold tickets to the one place in the galaxy nobody is supposed to go. Dinner was excellent. The lights went out somewhere after dessert, with everybody asleep.
 >
-> You woke up. The ship did not survive the landing, and neither did the bar. There's some luggage in the trees. Most of it is yours.
+> You woke up. Most people didn't. The ship did not survive the landing, and neither did the bar. There's some luggage in the trees, and most of it is yours.
+>
+> Nothing in the brochure covered this part.
+
+**The three goals**
+
+> **Survive.** Find water and food, then get a roof over your head.
+>
+> **Learn what happened.** Something put the ship out like a lamp. It could still be out there.
+>
+> **Escape.** Nobody is coming for you. If there's a way off this planet, you'll have to build it.
+
+They're set apart from the story, one to a line, with the name of each in the display face, so a player who skims still reads them.
+
+The first is what the [tutorial](./tutorial.md) teaches, the second is what exploring answers, and the third is the long game. Nothing checks them off, and nobody is held to the third: staying is one of the [endings](../../game-philosophy.md#endings). They stay at the top of the colony's Story list, for a player who comes back after a week and wonders what they were doing.
 
 ---
 
@@ -74,3 +94,4 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23, unles
 
 - "there is a narrative modal dialog open and gameplay is paused in the background. it gives a little backstory. [...] we'll re-use these narrative moments for events throughout play, this is a reusable gamplay pattern."
 - 2026-11-16: "Its a novel, and we want a movie." The word limit and the rarity follow from that.
+- The opening, after a first version that only told the story: "the opening is too thin. they need to prompt the user what to do. survive, learn what happened, escape"

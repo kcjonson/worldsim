@@ -32,7 +32,7 @@ Hundreds of materials. Complex production chains. Manufacturing capability gates
 The planet is filled with handcrafted anomalies, ruins, crashed ships, other survivors, alien life - some friendly, some not. Exploration isn't just fog-clearing; it's a primary driver of progression. Resources vary by region, but the world offers multiple paths forward - exploration, scavenging crashed ships, trade with other survivors. Each playthrough presents different opportunities based on where you land and what you find. Other colonies might teach you things you can't figure out alone.
 
 ### Choice
-Four endings, none pre-selected. You build toward capabilities, then decide what to do with them. Escape to the galaxy. Fly deeper into the forbidden zone. Establish an official settlement. Or simply keep building. The ending emerges from what you've accomplished and what you choose in the moment.
+Four endings, none pre-selected. The opening names three goals (survive, learn what happened, escape), and holds nobody to the last. You build toward capabilities, then decide what to do with them. Escape to the galaxy. Fly deeper into the forbidden zone. Establish an official settlement. Or simply keep building. The ending emerges from what you've accomplished and what you choose in the moment.
 
 ### Creativity
 Build a beautiful settlement, not just a functional one. Freeform construction with non-tile-based positioning allows real architecture - not chunky grid squares. The "high tech cowboy" aesthetic rewards visual expression. Room design affects colonist mood. A lovingly-designed dining hall makes people happier than a functional box.

@@ -24,7 +24,7 @@ The setting behind it all is [Backstory](../../backstory.md).
 | 4 | [Awakening](./story-scenes.md#awakening) | watches their own people | the ship goes dark, a few pods open, a planet fills the window | alarm |
 | 5 | [Pick a landing](./landing.md) | lands where the marker is, or moves it | the planet, with a marker on it | a held breath |
 | 6 | [Crash](./story-scenes.md#crash) | watches; the game loads | the ship breaks up on the way down | release |
-| 7 | [Crash site](./landing.md#the-crash-site) | reads one short panel, then has control | smoke, scattered goods, everyone alive | relief |
+| 7 | [Crash site](./landing.md#the-crash-site) | reads how they got here and what to do now, then has control | smoke, scattered goods, everyone alive | relief |
 | 8 | [Tutorial](./tutorial.md) | meets one challenge at a time | the first days, up to the first night indoors | competence |
 
 Scenario comes before crew because it says how many people there are and what they're good at. Crew comes before the awakening because the awakening is about them.
@@ -37,7 +37,7 @@ The setup screens, the scenes, and the tutorial are one thing seen by one player
 2. **A scene starts on the picture the player is already looking at.** Pressing Depart clears the controls off the launch site and the ship in it lifts off. The awakening opens in the cryo bay the crew screen was showing. There's no cut to a loading screen between any two beats.
 3. **Every choice is seen again.** The ship picked is the ship that leaves, breaks up, and lies in the trees. The people made are the people who climb out of the pods, dressed as they were dressed. A pilot in the crew takes the controls, and the player sees more of the planet for it.
 4. **Difficulty is a circumstance.** No screen says easy or hard. The colony ship has five people and a full hold, the pleasurecraft has one guest, and the player can work out the rest.
-5. **Show it.** Scenes have no dialogue and no narration. The only prose is the short panel at the crash site. See [Story moments](./story-moments.md#words).
+5. **Show it.** Scenes have no dialogue and no narration. The only prose is the panel at the crash site, which ends on three goals: survive, learn what happened, escape. See [Story moments](./story-moments.md#words).
 6. **Every default is good.** A scenario is already chosen, a crew is already made, and a landing is already picked. A player who changes nothing still gets a fair start.
 7. **Nothing holds up a returning player.** Every scene can be skipped, and finished lessons never come back. New Game to the crash is five presses and two skips.
 8. **The scenes set up the lessons.** The crew wakes knowing nothing about this world, and so does the player. The first lessons (look at a person, walk somewhere new) are what anyone would do after climbing out of a wreck.
