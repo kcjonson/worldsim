@@ -1453,6 +1453,9 @@ namespace ecs::test {
 			setNeedValue(colonist, "energy", 100.0F);
 			setNeedValue(colonist, "bladder", 100.0F);
 		}
+		for (int i = 0; i < kPiles; ++i) {
+			makeLoosePile(*world, world->createEntity(), woodId, fromLanding(3.0F + static_cast<float>(i), 0.0F), 40);
+		}
 		for (int i = 0; i < kWaters; ++i) {
 			addKnownEntity(
 				full, {static_cast<float>(i), static_cast<float>(i)}, kWaterDefId + static_cast<uint32_t>(i), assets::CapabilityType::Drinkable
@@ -1470,8 +1473,8 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(task->chain.active());
 
-		// The first to decide fetches a pile before it cuts. Nobody has counted a pile, so its fetch promises one unit, which
-		// leaves the storage container's minimum short and the second a cut to do. One haul option stands for the three piles and one cut option for both
+		// The first to decide fetches a pile before it cuts; its fetch covers the storage container's minimum, so the
+		// second is offered no cut. One haul option stands for the three piles and one cut option for both
 		// trees; the second also shows the first's pile, nearest, as the haul's Reserved row.
 		for (EntityID colonist : {lean, full}) {
 			const auto& options = getTrace(colonist)->options;
@@ -1482,7 +1485,7 @@ namespace ecs::test {
 			};
 			EXPECT_EQ(count("haul_from_pile"), colonist == lean ? 1 : 2);
 			EXPECT_EQ(count("haul_from_pile", OptionStatus::Reserved), colonist == lean ? 0 : 1);
-			EXPECT_EQ(count("cut_and_carry_in"), 1);
+			EXPECT_EQ(count("cut_and_carry_in"), colonist == lean ? 1 : 0);
 		}
 		EXPECT_TRUE(running(lean, "haul_from_pile"));
 
