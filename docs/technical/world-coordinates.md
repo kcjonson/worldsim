@@ -1,6 +1,6 @@
 # World coordinates: flat ground on a round planet
 
-**Status:** waiting for Kevin's approval. Nothing in sections 2 to 8 is built in the game. Section 9 is built.
+**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Nothing in sections 2 to 8 is built in the game. Section 9 is built.
 
 **Companions:** [Terrain Polygons Architecture](./organic-terrain/terrain-polygons-architecture.md), [Nav Mesh: One Mesh, Variable Resolution](./nav-mesh-variable-resolution.md), [Building & Construction Architecture](./building-construction-architecture.md), [Player Visibility](./player-visibility.md), [Wall look](../design/game-systems/world/wall-look.md), [Landing Sites](./landing-sites.md), [Chunk Management System](./chunk-management-system.md), [3D to 2D Sampling](./3d-to-2d-sampling.md)
 
@@ -460,7 +460,7 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 
 ### 13.1 The budget
 
-**Proposed,** for Kevin to accept with this document. It is for the finished game, against main on the same idle machine.
+**Agreed** with this document, 2026-12-23. It is for the finished game, against main on the same idle machine.
 
 | What | Limit for the finished game | For steps 1 to 8 |
 |---|---|---|
@@ -525,14 +525,14 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 
 1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down. This was merged once and reverted (`9cbf8b22f`); bring it back. It comes first because it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
-   - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: this document approved.
+   - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: nothing.
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
    - Proof: two runs of main agree.
    - Needs: 1.
 3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums where 128 bits don't fit, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too, with section 6's cure. The agreements above are written out as function names.
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. The argument that cutting always ends is written down again for places.
    - **Stop rule:** one wrong answer, one cut that doesn't end, or its number missed. Steps 4, 6, and 7 wait for a better sum.
-   - Needs: this document approved; 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.
+   - Needs: 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.
 4. **One outline for all water.** Rivers, ponds, and the sea joined into one outline that every chunk rounds the same way. The proof used one shared local frame, which a whole planet doesn't have.
    - Try first: each chunk gathers whole original segments, not a fixed distance, and cuts before it thins. Each new corner is worked out from the two input lines that cross there, never from one already cut, in an order that depends only on their places.
    - Proof, on water laid out by hand: a river that joins another, a pond on a river, and a mouth, each across a border and where three chunks meet, at 60 degrees and 51 km from a pole. The hardest is three rivers joining right on a chunk corner, with each chunk given a different set of segments. Every chunk gets the same outline to the last bit, in whatever order the water comes.
@@ -632,8 +632,7 @@ If a stop rule fires, the unused code goes, unless the answer Kevin picks still 
 
 **For Kevin**
 
-1. Approving this document, with its budget (section 13.1). No code is written until he does.
-2. When a pole is open sea, nobody can walk there, so the player never sees that rock, until perhaps an aircraft (section 8.2). Is that fine?
+1. When a pole is open sea, nobody can walk there, so the player never sees that rock, until perhaps an aircraft (section 8.2). Is that fine?
 
 A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
