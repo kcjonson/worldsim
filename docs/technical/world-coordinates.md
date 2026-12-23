@@ -23,7 +23,7 @@ How to read it:
 5. **Things have fixed real sizes.** (Stated: "doors are fixed sizes".) A door, a wall, a tree, and a colonist are the same size at the equator and beside the pole.
 6. **A colonist who walks off one side of the screen does not come back on the other.** (Stated: "its pretty immersion breaking to see a walker do what old school video games do, off one edge of the screen, back on the other.") The screen shows the real ground round the camera, once.
 7. **Nothing can be built within 50 km of either pole.** (Stated: "the ground is unbuildable", and "50km is fine".) Furniture and fields count, the player can't land there, and colonists can walk there and drop things. (Agreed)
-8. **A Polar Rock stands at each exact pole.** (Stated) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is plain grey, about 2 m across (Agreed, 2026-12-23: "rock is fine"), solid, and there for good. (Ours) The player can inspect it, and its note is a joke. (Stated; section 8.2)
+8. **A Polar Rock stands at each exact pole.** (Stated) In data the thing is the pole; a rock is only how it looks for now. (Stated, 2026-12-23) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is plain grey, about 2 m across (Agreed, 2026-12-23: "rock is fine"), solid, and there for good. (Ours) The player can inspect it, and its note is a joke. (Stated; section 8.2)
 9. **What the planet has at a pole is what is there.** (Stated: "sample it at the exact top and bottom of the globe".) It may be ice, tundra, a lake, or open sea.
 10. **There is one time for the whole planet.** (Stated) Walking east never changes the clock.
 11. **The planet decides the ground.** (Agreed) A valley is the same valley whichever landing reaches it.
@@ -271,8 +271,8 @@ Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNe
 
 ### 8.2 Only at the pole
 
-- **The rock.** One at each pole, solid. Nothing else spawns on it. It should never go away, because the exact pole is the one place with no north for a colonist to stand by.
-- **Inspecting it.** (Stated, 2026-12-23: "it should be inspectable", with "a funny note in the inspector about santa being found in another castle") Selecting it opens the inspector like anything else, with its name, Polar Rock, and the note: "Thank you, traveler! But Santa is in another castle." The note is text in the rock's own asset definition, and both poles share it.
+- **The pole.** One thing at each pole, solid. In data it is the pole and not a rock (Stated, 2026-12-23: "in data it should be listed as a the pole. it just currently appears as a rock"): two definitions, `NorthPole` and `SouthPole`, with one shared drawing, the rock. Changing the drawing changes nothing else, and no code or rule treats it as a rock. This document says "the rock" for what the player sees. Nothing else spawns on it. It should never go away, because the exact pole is the one place with no north for a colonist to stand by.
+- **Inspecting it.** (Stated, 2026-12-23: "it should be inspectable", with "a funny note in the inspector about santa being found in another castle") Selecting it opens the inspector like anything else, with its name, North Pole or South Pole, and the note: "Thank you, traveler! But Santa is in another castle." The note is text in each pole's definition, the same in both.
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole. In open sea the ground round the pole stays unexplored, so the player never sees the rock unless someone gets close enough to. Nobody can today, because colonists don't cross deep water.
 - **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Floors, walls, furniture, and fields are all refused. (Agreed) Anything the world makes that looks built stays out of it too.
 - **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock, and can drop things. (Agreed) A crate can be put down there like anything else a colonist carries. Setting it up is refused.
@@ -553,7 +553,7 @@ The branch opens when steps 9 to 14 are on main and no stop rule has fired.
     - Drawing: the View lane's files of 13.2 (the walking scene is gone), and the `globe` folder in `libs/world-view`.
     - Proof: the game builds, Quick Start loads, and the walked-distance test passes in it. Perf: the whole budget, once, the day it runs.
     - **Kevin sees:** the whole game on the round planet, the day it runs. Colonists live, build, and walk to a pole, and two houses begun apart at 51 km are joined. Rough edges are expected, and what he says goes into steps 16 and 17.
-16. **The poles.** The unbuildable ground, the landing refusal, the pan's stop, and the Polar Rock as an asset.
+16. **The poles.** The unbuildable ground, the landing refusal, the pan's stop, and the two poles as definitions that share the rock drawing.
     - Files: `ConstructionValidator` and the placing checks, the landing code, `WorldCamera`, scenario 27, and a new pole scenario.
     - Proof: the pole tests and the pole scenario. Perf: the view at the pan's stop.
     - **Kevin sees:** the rock, its note in the inspector, and "the ground is unbuildable" at 49 km.
