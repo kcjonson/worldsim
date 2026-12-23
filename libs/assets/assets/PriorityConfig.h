@@ -56,7 +56,7 @@ namespace assets {
 	/// storage priority DOMINATES distance within that rung (a Critical storage container farther away beats a Low one
 	/// nearer). It can never cross a tier boundary: tier is compared first, lexicographically.
 	struct StoragePriorityConfig {
-		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight)
+		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight, 4..7 while short of its minimum)
 	};
 
 	/// Marked work (colony-orders.md): a player mark adds `bonus` to its work option's within-rung score.

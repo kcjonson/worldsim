@@ -69,7 +69,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
       + skillBonus          // 0 to +100
       + taskAgeBonus        // 0 to +100 (old tasks rise)
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
-      + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3) * 300
+      + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3, or 4..7 while short of its minimum) * 300
 ```
 
 `chainBonus` (+2000) is gone; a chain step is classified on `committed_work` (active work order), not scored higher within `opportunistic_work`. `inProgressBonus` is gone; it is replaced by the `hysteresisBonus` (50) applied within the same tier only. `kWorkOrderProvisionFloor` and `kStorageStockingFloor` are deleted; tiers make them unnecessary.
@@ -157,7 +157,7 @@ The "hauling problem" (from RimWorld) is colonists hauling everything before oth
    - skill bonus, `min(skillLevel * 10, 100)`;
    - task age, for a Haul or Harvest option with a goal whose status is Available only, and the same for every such option today (see Task Age Bonus);
    - hysteresis, +50 on the option the colonist is already doing;
-   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one.
+   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one. While it holds less of the item than its minimum, counting what others are bringing, it ranks above every storage container that doesn't (the priority plus 4). Work begun with that rank keeps it until it ends, so a colonist does not turn back when the storage container reaches its minimum on his way.
 4. **Ties** break on `tiebreakId`, a stable id, never container order.
 
 ---
@@ -224,7 +224,7 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 
 **Symptom:** A higher-priority storage container is stocked after a nearer lower-priority one, or the reverse is wanted.
 
-**Fix:** `<StoragePriority><weight>` at or above `maxFactor` makes storage container priority beat distance within `opportunistic_work`; below it, a much nearer lower storage container can win.
+**Fix:** `<StoragePriority><weight>` at or above `maxFactor` makes storage container priority beat distance within `opportunistic_work`; below it, a much nearer lower storage container can win. The rank a storage container gains while short of its minimum is worth four `<weight>`s, and is not tuned apart: it also decides which storage containers it may pull from (`ecs::destinationRank`).
 
 ### Chain continuation (no score to tune)
 

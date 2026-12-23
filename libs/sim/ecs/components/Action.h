@@ -152,8 +152,8 @@ namespace ecs {
 		/// take from the ground.
 		uint64_t sourceStorageId = 0;
 
-		/// The take is colony work's, which leaves a storage container the minimum its own rules keep of the item, as they
-		/// stand when it lands.
+		/// The take leaves the storage container the minimum its own rules set for the item, as they stand when it lands:
+		/// one bound for another storage container (ecs::leavesMinimum).
 		bool leavesMinimum = false;
 	};
 
