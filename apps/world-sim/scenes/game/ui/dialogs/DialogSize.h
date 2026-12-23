@@ -2,8 +2,9 @@
 
 // DialogSize - one opening's size, worked out from the dialog's content and held until it closes (the sizing rule in
 // docs/design/ui/design-system/components.md, Dialog). Open the dialog with its panel's height auto, and have its body
-// scroll in components declared 0 tall with a flexGrow. They stay 0 tall until the panel is given a height, and until
-// then how far each could scroll is how tall its content is. measure() everything the dialog can show, then hold().
+// scroll in components that are 0 tall until the panel has a height: declared 0 with a flexGrow, or stretched in a row
+// that is. Until then how far each could scroll is how tall its content is. measure() everything the dialog can show,
+// then hold().
 
 #include <sitka/components/Dialog.h>
 

@@ -234,7 +234,9 @@ namespace world_sim {
 			.onPress = [this] { addToQueue(); },
 		});
 		// A station with nowhere to stand takes no new order (rotatable-placed-items 12): said where the order is given.
-		blockedNote = adding.addChild<sitka::Text>({.style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"});
+		blockedNote = adding.addChild<sitka::Text>(
+			{.id = "crafting_blocked", .style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"}
+		);
 		blockedNote.get()->setVisible(false);
 
 		// The queue.
@@ -280,9 +282,11 @@ namespace world_sim {
 		}
 	}
 
-	// Every recipe's details in turn, the selected one's last, beside the list and the queue as they are now.
+	// Every recipe's details in turn, the selected one's last, beside the list and the queue as they are now. The blocked
+	// note is measured whether or not it shows, since the station can become blocked while the dialog is open.
 	void CraftingDialog::sizeToContent(ecs::World& world, const assets::RecipeRegistry& registry) {
 		DialogSize size(*dialog.get());
+		blockedNote.get()->setVisible(true);
 		const auto measure = [&](const SelectedRecipeDetails& recipe) {
 			showDetails(recipe);
 			size.measure({recipeColumn.get(), detailsColumn.get(), queueColumn.get()});
@@ -291,6 +295,7 @@ namespace world_sim {
 			measure(recipe);
 		}
 		measure(model.selectedDetails());
+		blockedNote.get()->setVisible(stationBlocked);
 		size.hold();
 		sized = true;
 	}

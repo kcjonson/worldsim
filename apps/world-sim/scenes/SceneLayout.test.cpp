@@ -22,6 +22,7 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/ColliderEntityIndex.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
@@ -43,6 +44,7 @@
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/MoodSystem.h>
+#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <test-support/TempFolder.h>
@@ -1275,8 +1277,9 @@ namespace world_sim::testing {
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
 	}
 
-	// As tall as its tallest recipe needs and no taller, it keeps that size whichever is chosen and however long the queue
-	// gets, the queue scrolling; opened again, it is measured again.
+	// As tall as its tallest recipe needs with the blocked note under it, and no taller, it keeps that size when its station
+	// becomes blocked, whichever recipe is chosen, and however long the queue gets, the queue scrolling; opened again, it is
+	// measured again.
 	TEST_F(SceneLayout, TheCraftingDialogIsSizedByItsTallestRecipeAndHoldsIt) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showCraftingDialog(opened.entities().station, "CraftingArea"); });
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("crafting_dialog");
@@ -1284,6 +1287,17 @@ namespace world_sim::testing {
 		const cedar::Vec2 opened = panel.get()->getSize();
 		const auto		  recipes = assets::RecipeRegistry::Get().getRecipesForStation("CraftingArea");
 		ASSERT_GT(recipes.size(), 1U);
+
+		EXPECT_EQ(shown("crafting_blocked"), nullptr);
+		const ecs::EntityID		 station = scene.entities().station;
+		ecs::ColliderEntityIndex obstacles;
+		static_cast<void>(obstacles.refresh(scene.ecsWorld(), assets::AssetRegistry::Get()));
+		ecs::PlacedItemIndex& placedItems = scene.ecsWorld().registerSystem<ecs::PlacedItemSystem>().items();
+		placedItems.refresh(obstacles, scene.ecsWorld(), assets::AssetRegistry::Get());
+		placedItems.setUse(station, false, ecs::UseState::Blocked, {}, false);
+		ASSERT_TRUE(ecs::nowhereToStand(scene.ecsWorld(), station));
+		frame();
+
 		float leastEmpty = std::numeric_limits<float>::infinity();
 		for (const assets::RecipeDef* recipe : recipes) {
 			press("crafting_recipe_" + recipe->defName);
@@ -1293,8 +1307,15 @@ namespace world_sim::testing {
 			for (const char* column : {"crafting_recipes", "crafting_details", "crafting_queue"}) {
 				leastEmpty = std::min(leastEmpty, emptyUnder(column));
 			}
+			const sitka::Component* note = shown("crafting_blocked");
+			ASSERT_NE(note, nullptr) << recipe->defName;
+			const cedar::Rect noteBounds = note->screenBounds();
+			const cedar::Rect column = shown("crafting_details")->screenBounds();
+			EXPECT_GE(noteBounds.y, column.y) << recipe->defName;
+			EXPECT_LE(noteBounds.y + noteBounds.height, column.y + column.height + 0.5F) << recipe->defName << ": the note is cut off";
+			EXPECT_EQ(shown("crafting_details")->getScroll().y, 0.0F) << recipe->defName;
 		}
-		EXPECT_NEAR(leastEmpty, 0.0F, 0.5F) << "the tallest column fills the dialog and doesn't scroll";
+		EXPECT_NEAR(leastEmpty, 0.0F, 0.5F) << "with the note, the tallest column fills the dialog and doesn't scroll";
 
 		auto* queue = scene.ecsWorld().getComponent<ecs::WorkQueue>(scene.entities().station);
 		ASSERT_NE(queue, nullptr);

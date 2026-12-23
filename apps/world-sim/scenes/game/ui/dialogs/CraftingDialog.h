@@ -4,9 +4,9 @@
 // recipe list (dimmed where the colony lacks an input), the selected recipe's details with a quantity
 // picker and Add to Queue, and the running job's progress over the queue with a Cancel for each job. It
 // stays open after adding, for batches. It is as wide as its columns and as tall as the tallest of them
-// needs, whichever recipe is chosen, measured when it opens and held until it closes; a queue that
-// outgrows that scrolls. The game runs on while it is open, and update() feeds the queue from the world
-// every frame.
+// needs, whichever recipe is chosen and with its station blocked or not, measured when it opens and
+// held until it closes; a queue that outgrows that scrolls. The game runs on while it is open, and
+// update() feeds the queue from the world every frame.
 
 #include "CraftingDialogModel.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
