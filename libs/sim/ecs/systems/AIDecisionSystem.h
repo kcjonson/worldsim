@@ -250,6 +250,9 @@ struct ChainOffer {
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
+	/// Its query knows a source, and a start on each it ranked failed a short while ago (chainRefused): no option now, but
+	/// none to look for either.
+	bool refused = false;
 
 	/// An idle row's chain that goes looking for a source of the needs it names, rather than meeting them.
 	[[nodiscard]] bool searches() const { return idleRow != nullptr && needs != 0; }
@@ -629,8 +632,11 @@ private:
 		struct SourceReachMemo& sourceReach,
 		struct DecisionTrace& trace);
 
-	/// With no option at all he holds where he stands, with no task and movement off, and decides again at the interval.
-	void holdWithNoOption(struct Task& task, struct MovementTarget& movementTarget);
+	/// With no option at all he holds where he stands, with no task and movement off, and decides again at the interval;
+	/// `why` is his reason text.
+	void holdWithNoOption(struct Task& task, struct MovementTarget& movementTarget, const char* why);
+	/// A try of his search came to nothing: count it, and give the search up for a while once it is one too many.
+	void noteSearchMiss(struct Task& task) const;
 
 	/// Ask nav for a route from where the colonist stands to the task's target (NavigationSystem::requestRoute),
 	/// under his belief (known segments and openings), and keep the ticket and its goal on the task,
@@ -943,6 +949,10 @@ private:
 		float secondsPerMeter = 0.0F;
 		/// His column of the player's work table, found with the runner; null while nothing is set in it.
 		const struct WorkPriorities* priorities = nullptr;
+		/// A search the selection came to drew no point that will do.
+		bool searchDrewNothing = false;
+		/// And ended the selection with nothing selected, for him to draw again at the next decision: the search row's label.
+		const char* waitsToSearch = nullptr;
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
@@ -984,8 +994,9 @@ private:
 	bool resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option);
 
 	/// What the selection finds of an Available row: one it may take, one passed over (marked as it is: NoSource with no
-	/// known way to its target, or what its deferred chain resolved to), or one gone from the trace: a wander none of
-	/// whose drawn points fits, or a search in that case, which ends the selection with nothing selected.
+	/// known way to its target, or what its deferred chain resolved to), one gone from the trace (a wander none of whose
+	/// drawn points fits), or a search in that case, which the selection takes from the trace: it ends there with nothing
+	/// selected, or goes on once he has tried enough (Task::kSearchTries).
 	enum class RowCheck : uint8_t { Takeable, Passed, Gone, SearchDrewNothing };
 	/// Check the Available row `at` of `trace` as the selection does, resolving a deferred chain and testing the reach
 	/// of its target. The selection calls it in priority order, and a bumped colonist's carry-in is chosen by it.
@@ -1016,8 +1027,10 @@ private:
 		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
 	);
 	/// The idle rows that look for a need's source (`searchesFor`), each on the rung of the most pressing need it looks for
-	/// that is urgent with no source known, and not offered while there is none. Read from the need options in `trace`, and
-	/// sets DecisionTrace::needsWithNoSource. Never part of an arrival's re-check (reconsiderOnArrival).
+	/// that is urgent with no source known, and not offered while there is none, while the task under way serves another
+	/// need that is still urgent (it is seen to first, or the two would take turns every few decisions), or while he has
+	/// given the search up (Task::searchAgainAt). Read from the need options in `trace`, and sets
+	/// DecisionTrace::needsWithNoSource. Never part of an arrival's re-check (reconsiderOnArrival).
 	void addSearchOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	/// The idle rows that look for nothing, on the idle rung.
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);

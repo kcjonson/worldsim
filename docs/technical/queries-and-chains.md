@@ -2401,7 +2401,7 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 | a player's order | `player_order` |
 | work whose root is a craft or a build, a craft, a build, a teardown, a site clear, a placement being carried | `committed_work` |
 | other colony work | `opportunistic_work` |
-| an idle chain | `idle` |
+| an idle chain | `idle`, but one that looks for a need's source is on that need's rung ([The place he idles about](#the-place-he-idles-about)) |
 
 `own_unfinished_work` is where a craft under way ranks against a switch: no other work order takes a crafter off his
 running Craft action, only a rung above it. The held-craft options [Interruptable crafts](#interruptable-crafts) gives
@@ -2416,15 +2416,18 @@ row.
 
 ## Idle and player orders
 
-An idle chain is a behavior's `<idle>` row, offered on the idle rung. A creature's idle rows rank in
-its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it wanders.
+An idle chain is a behavior's `<idle>` row, offered on the idle rung, except one with `searchesFor`, which is offered on
+the rung of the need it looks for a source of, and only then ([The place he idles about](#the-place-he-idles-about)). A
+creature's idle rows rank in its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it
+wanders.
 
 - With no option at all, the creature holds where it stands, with no task, and decides again at the interval; its
-  reason reads "Waiting for the area to settle". The idle hands rule runs then as at any idle outcome: a two-hand
+  reason reads "Waiting for the area to settle", or the search's own label while a search has no point to walk to. The idle hands rule runs then as at any idle outcome: a two-hand
   armful no root wants is put down.
 - A wander is an idle row whose chain walks first to a place its query draws around the creature. With a nav system
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
-  draw and not the point's distance chose it, and when no drawn point fits it is no option at all.
+  draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
+  ends the decision instead, for a few decisions.
 - A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
@@ -2476,12 +2479,26 @@ place, and its `searchesFor` lists the needs its walk looks for a source of. At 
 urgent, and that he knows no source of he can get to, are missing one. With any missing the row is offered, on the rung
 of the most pressing of them: an urgent hunger sends him looking before his work, and a critical one before the player's
 order and out of his sleep. With none missing it isn't offered at all, and it is never on the idle rung. So a source he
-knows of but has to wait for, held by another or regrowing, is no reason to look, and he works or strolls in the
-meantime. The search meets no need itself, so on its own rung any option that does comes first, and water he sees on the
-way is drunk at once.
+knows of but has to wait for, held by another, regrowing, or refused him a moment ago, is no reason to look, and he works
+or strolls in the meantime. The search meets no need itself, so on its own rung any option that does comes first, and
+water he sees on the way is drunk at once.
 
-When none of the points it draws can be reached he stands until the next decision draws others, half a second or so,
-rather than start on work he would leave again. What fills both his arms is set down as he sets out, and what is left of
+While what he is doing serves another need that is still urgent, no search is offered. Worn out and dying of thirst, he
+sleeps until his energy is no longer urgent, looks for water until he is worn out again, and so on by turns of hours;
+without the rule the search took him out of bed at every decision and the bed took him back at the next. A sleeper who is
+no longer that tired is still woken by a critical thirst.
+
+A try of the search can come to nothing two ways: none of the points it draws will do, or no known way leads to the one
+that did, as when he is walled in (the draw takes walls as open, and only a route knows better). When no point will do he
+goes on with what he was at, if it is still his to do, and draws others at the next decision, half a second or so;
+otherwise he stands until then, rather than start on work he would leave again. The order he holds and the work he put
+down stay his meanwhile. After four tries in a row that came to nothing (`Task::searchMisses`) he gives the search up for
+15 seconds and does whatever ranks below it, taking down the wall that shuts him in included. Then he tries again, and one
+more try for nothing gives it up again; a way found starts the count over. Without the wait he would swap between his work
+and the search wherever only the odd draw finds a point, and a walled-in colonist, whose every draw finds one, would never
+get to the wall.
+
+What fills both his arms is set down as he sets out, and what is left of
 the work he left stays his to go back to but holds no goods meanwhile, as when he sleeps
 ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
 

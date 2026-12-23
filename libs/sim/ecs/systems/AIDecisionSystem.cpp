@@ -651,6 +651,12 @@ namespace ecs {
 
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				if (decision.searchDrewNothing) {
+					noteSearchMiss(task);
+				} else if (trace->needsWithNoSource == 0) {
+					task.searchMisses = 0;
+				}
+				const bool waitsToSearch = decision.waitsToSearch != nullptr;
 
 				// With his hands or pack freed of it he decides again, on what he holds now.
 				if (setDownUnwantedGoods(entity, task, inventory, location.point, *trace)) {
@@ -662,7 +668,10 @@ namespace ecs {
 				const EvaluatedOption* selected = trace->getSelected();
 				// Every option a decision may select is a chain's, filed with its offer.
 				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
-				settleUnstartedOrder(entity, *trace, selected);
+				// A selection a search ended says nothing of the order: what ranks below was not looked at.
+				if (!waitsToSearch) {
+					settleUnstartedOrder(entity, *trace, selected);
+				}
 				settleUnstartedEpisode(entity, *trace);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
@@ -680,7 +689,8 @@ namespace ecs {
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
 				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
-				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
+				// one; and while he waits to draw another point to search from, any chain keeps its task. One whose route
+				// failed is a fresh pick, as is one whose item has nowhere to stand, an order's
 				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
 				// ended by its own <ends>, work its guards
 				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
@@ -703,13 +713,15 @@ namespace ecs {
 				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
 				// included, as when its mark is taken off.
 				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
-				const bool unofferedChainHolds =
-					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+				const bool mayHold =
+					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
-					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
-					(selected == nullptr || selected->tier > currentTier);
-				if (unofferedChainHolds) {
+					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+				const bool offered =
+					mayHold && std::ranges::any_of(chainOffers, [&task](const ChainOffer& offer) { return chainMatches(offer, task); });
+				const bool keepsUnselected =
+					mayHold && (offered || !crafts) && (waitsToSearch || (!offered && (selected == nullptr || selected->tier > currentTier)));
+				if (keepsUnselected) {
 					task.timeSinceEvaluation = 0.0F;
 				}
 
@@ -718,7 +730,7 @@ namespace ecs {
 				// no claim on the target it was bound for, so nothing may keep it, not the armful guard and not an action
 				// begun at that target after the bump.
 				const bool bumped = task.bumpedBy != kInvalidEntity;
-				bool	   shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork || bumped;
+				bool	   shouldSwitch = (!isSameTask && !keepsUnselected) || leftColonyWork || bumped;
 
 				// Two-hand-carry-must-finish-deposit invariant. A two-hand armful (e.g. Wood) rides in
 				// BOTH hands and can't be stowed to belt/backpack, so ANY switch whose first action needs
@@ -820,7 +832,13 @@ namespace ecs {
 					// A meal is sized to the hunger at each decision: one who turns critical on the way takes
 					// the larger meal, and the source share it claims follows.
 					if (task.chain.active()) {
-						resizeMeal(entity, task, chainOffers[selected->chainOffer]);
+						const ChainOffer& offer = chainOffers[selected->chainOffer];
+						resizeMeal(entity, task, offer);
+						// Another need may have come to be met by the same chain, or searched for with it.
+						if (task.chain.needs != offer.needs) {
+							task.chain.needs = offer.needs;
+							m_claims.append(entity, task);
+						}
 					}
 				}
 
@@ -898,9 +916,15 @@ namespace ecs {
 						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
 					} else {
-						holdWithNoOption(task, movementTarget);
+						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
 						task.priority = newScore;
+						// The hold takes no goods on: the suspended record goes, its cargo abandoned. Its claims are indexed
+						// under its own instance id, so they leave through the index. Between two walks of a search it stays.
+						if (task.suspended && !waitsToSearch) {
+							m_claims.retire(task.suspended->instanceId);
+							task.abandonSuspended();
+						}
 						acceptClaims(entity, task);
 					}
 					// Every idle outcome (an idle row's chain, or the hold with no option) lets go of an armful nobody wants.
@@ -953,12 +977,6 @@ namespace ecs {
 		const uint64_t seq = GoalTaskRegistry::Get().allocateClaimSeq();
 		task.instanceId = seq;
 		task.claimSeq = seq;
-		// The hold takes no goods on: the suspended record goes, its cargo abandoned. Its claims are indexed under its own
-		// instance id, so they leave through the index.
-		if (task.suspended) {
-			m_claims.retire(task.suspended->instanceId);
-			task.abandonSuspended();
-		}
 		m_claims.append(entity, task);
 	}
 
@@ -1155,10 +1173,17 @@ namespace ecs {
 			if (check == RowCheck::Gone) {
 				continue;
 			}
-			// He waits where he is to draw others at the next decision: what ranks below a search would only take him off for
-			// that long and be left again.
+			// He draws others at the next decision, about what he was: what ranks below a search would only take him off for that
+			// long and be left again. After enough such tries he turns to it all the same.
 			if (check == RowCheck::SearchDrewNothing) {
-				break;
+				chainDecision.searchDrewNothing = true;
+				const char* label = trace.options[at].reason;
+				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
+				if (currentTask.searchMisses + 1 < Task::kSearchTries) {
+					chainDecision.waitsToSearch = label;
+					break;
+				}
+				continue;
 			}
 			if (check == RowCheck::Passed) {
 				++at;
@@ -1189,9 +1214,11 @@ namespace ecs {
 		if (resolveDeferredChain(decision, option)) {
 			// A wander none of whose drawn points fits is no option: the next decision draws others.
 			if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
-				const bool searches = !chainOffers[option.chainOffer].idleRow->searchesFor.empty();
+				if (chainOffers[option.chainOffer].searches()) {
+					return RowCheck::SearchDrewNothing;
+				}
 				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
-				return searches ? RowCheck::SearchDrewNothing : RowCheck::Gone;
+				return RowCheck::Gone;
 			}
 			priority(option);
 			if (option.status != OptionStatus::Available) {
@@ -1216,12 +1243,19 @@ namespace ecs {
 		return RowCheck::Takeable;
 	}
 
-	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget) {
+	void AIDecisionSystem::noteSearchMiss(Task& task) const {
+		task.searchMisses = static_cast<std::uint8_t>(std::min<int>(task.searchMisses + 1, Task::kSearchTries));
+		if (task.searchMisses == Task::kSearchTries) {
+			task.searchAgainAt = m_elapsedTime + Task::kSearchRestSeconds;
+		}
+	}
+
+	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget, const char* why) {
 		// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't built yet, so the wander
-		// was withheld on purpose. Hold: stand in place with no task and movement off, deciding again at the interval, not
-		// every frame; the colonist takes the first option a decision offers once the mesh lands.
+		// was withheld on purpose, or a search drew no point that will do. Hold: stand in place with no task and movement
+		// off, deciding again at the interval, not every frame; the colonist takes the first option a decision offers once the mesh lands.
 		task.decideAtInterval = true;
-		task.reason = "Waiting for the area to settle";
+		task.reason = why;
 		movementTarget.active = false;
 	}
 
@@ -1368,6 +1402,9 @@ namespace ecs {
 				movementTarget.active	 = true;
 				task.snapWaitDecisions	 = 0;
 				task.routeFailureDecided = false;
+				if (task.chain.searches()) {
+					task.searchMisses = 0;
+				}
 				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr) {
 					if (std::uint8_t* widening = roundWideningOf(*memo, task)) {
 						*widening = 0;
@@ -1535,6 +1572,10 @@ namespace ecs {
 			*widening = std::min<std::uint8_t>(static_cast<std::uint8_t>(*widening + 1), kMaxRoundWidening);
 		}
 		task.sourceChoices.clear();
+		// Walls read open to the draw, so shut in by them he draws points well enough and finds no way to any.
+		if (task.chain.searches() && why != RouteFailure::SnapHeld) {
+			noteSearchMiss(task);
+		}
 		setNavState(entity, task, NavState::CantFindWayTo);
 		LOG_DEBUG(Engine, "[Nav] Entity %llu: no known way to %s, stopping", static_cast<unsigned long long>(entity),
 				  pointText(task.targetPosition).c_str());

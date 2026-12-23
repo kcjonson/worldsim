@@ -1233,17 +1233,21 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::addSearchOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
-		// A source he knows of but can't use now, held by another or regrowing, is not one to look for.
+		// A source he knows of but can't use now, held by another, regrowing, or just refused him, is not one to look for.
 		NeedMask known = 0;
 		NeedMask unknown = 0;
 		for (const EvaluatedOption& option : trace.options) {
-			const bool none = option.status == OptionStatus::NoSource || option.status == OptionStatus::NoRowApplies;
-			NeedMask&  into = none ? unknown : known;
-			into = static_cast<NeedMask>(
-				into | (option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].needs : slotBit(option.needSlot))
-			);
+			const ChainOffer* offer = option.chainOffer < chainOffers.size() ? &chainOffers[option.chainOffer] : nullptr;
+			const bool		  none = (option.status == OptionStatus::NoSource || option.status == OptionStatus::NoRowApplies) &&
+							  (offer == nullptr || !offer->refused);
+			NeedMask& into = none ? unknown : known;
+			into = static_cast<NeedMask>(into | (offer != nullptr ? offer->needs : slotBit(option.needSlot)));
 		}
 		unknown = static_cast<NeedMask>(unknown & ~known);
+		const Task& task = decision.currentTask;
+		const bool	seesToANeed = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
+		const auto	urgentServed = static_cast<NeedMask>(seesToANeed ? task.chain.needs & task.urgentNeedsAtDecision : 0);
+		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			NeedMask	missing = 0;
 			const Need* pressing = nullptr;
@@ -1258,7 +1262,7 @@ namespace ecs {
 				}
 			}
 			trace.needsWithNoSource = static_cast<NeedMask>(trace.needsWithNoSource | missing);
-			if (pressing != nullptr) {
+			if (pressing != nullptr && !givenUp && (urgentServed & ~missing) == 0) {
 				offerIdleRow(decision, creature, row, rungOf(*pressing), missing, trace);
 			}
 		}
@@ -3178,6 +3182,7 @@ namespace ecs {
 			}
 			if (chosen == picked.ranked.size()) {
 				option.targetDefNameId = first.defNameId;
+				offer.refused = true;
 				return;
 			}
 			first = chainTargetOf(picked.ranked[chosen]);
@@ -3215,6 +3220,7 @@ namespace ecs {
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
 			option.targetDefNameId = namedDefinition;
+			offer.refused = true;
 			return;
 		}
 		// The target work names itself, where no query passed over what claims take, is reserved while another holds the

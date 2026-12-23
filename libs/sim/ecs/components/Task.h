@@ -282,6 +282,13 @@ struct Task {
 	// timer; a decision while the snap does not hold him resets it.
 	std::uint8_t snapWaitDecisions = 0;
 	static constexpr std::uint8_t kSnapWaitDecisions = 4;
+	// Tries in a row to look for a need's source that came to nothing: no point drawn would do, or no known way led to the
+	// one that did. From kSearchTries on, each gives the search up until searchAgainAt (AIDecisionSystem's elapsed time),
+	// and he does what ranks below it; a way found starts the count over. Both survive clear().
+	std::uint8_t searchMisses = 0;
+	static constexpr std::uint8_t kSearchTries = 4;
+	static constexpr float kSearchRestSeconds = 15.0F;
+	float searchAgainAt = 0.0F;
 	// The target itself when targetPosition is the stand point beside the placed obstacle it lies in (a
 	// pile at a source's centre), or beside the built wall it lies in (an opening, or the wall itself);
 	// nullopt when targetPosition is the target. Arrival is judged at targetPosition, the work done on this.

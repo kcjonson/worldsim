@@ -61,7 +61,7 @@ An order the player gave a colonist, such as harvesting a bush they clicked, run
 
 A need below its urgent threshold; see the ladder table in [Interruptable crafts](../../../technical/interruptable-crafts.md#the-ladder).
 
-Urgently hungry or thirsty with no food or water he knows a way to, a colonist puts down his work and goes looking for some ([Memory System](./memory.md#search--discovery-behaviors)). He wanders with no place to keep to, however far that takes him, and his card reads "Seeking food/water". The moment he sees some he goes to it, and once he has eaten or drunk he goes back to his work. Food he knows of that isn't ripe yet, or that someone else is taking, is no reason to look: he works on and waits for it. A grubby or bored colonist never goes looking.
+Urgently hungry or thirsty with no food or water he knows a way to, a colonist puts down his work and goes looking for some ([Memory System](./memory.md#search--discovery-behaviors)). He wanders with no place to keep to, however far that takes him, and his card reads "Seeking food/water". The moment he sees some he goes to it, and once he has eaten or drunk he goes back to his work. Food he knows of that isn't ripe yet, or that someone else is taking, is no reason to look: he works on and waits for it. Too tired as well, he sleeps until the worst of it is over before he goes. Where there is nowhere to go looking, on an islet or shut in by walls, he gives it up after a few tries and gets on with his work, taking down the wall if he was told to, and tries again every so often. A grubby or bored colonist never goes looking.
 
 ### `own_unfinished_work`
 

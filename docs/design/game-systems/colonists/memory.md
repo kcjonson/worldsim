@@ -117,7 +117,7 @@ What an agent does when memory runs out or turns out to be wrong. Three behavior
 - **Last-known-position search** (hunting). Go to where the target was last seen, then search outward: an expanding pattern of looks biased toward where it could plausibly have gone. The hunter who saw a deer by the river checks the river first.
 - **Door discovery** (perimeter probe). The agent knows a building but no way in. Walk the exterior, watching the walls, until an opening is found or the loop closes ("sealed, as far as I know" is itself remembered). A raider casing the colony and a newcomer finding the kitchen door are the same behavior.
 
-**Nothing known at all.** With no food or water in memory that he can get to, an urgently hungry or thirsty colonist leaves his work and wanders without keeping near home, so that he sees new ground until he comes on some ([AI behavior](./ai-behavior.md#urgent_need)). An idle colonist keeps near home.
+**Nothing known at all.** With no food or water in memory that he can get to, an urgently hungry or thirsty colonist leaves his work and wanders without keeping near home, so that he sees new ground until he comes on some, or, where he can go nowhere, works on and tries now and then ([AI behavior](./ai-behavior.md#urgent_need)). An idle colonist keeps near home.
 
 These read as intent, not error, only if the UI helps: the current-task line surfaces the navigation state with status colors (see Current Task Navigation States under UI Elements), and the re-route moment is shown rather than silent.
 

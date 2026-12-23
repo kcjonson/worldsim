@@ -6237,6 +6237,65 @@ namespace ecs::test {
 		EXPECT_TRUE(dawdling(colonist)) << "he never carried the order out";
 	}
 
+	// Walking back to the work of his order when a hunger he knows no food for turns urgent, and no point he draws to look
+	// from will do: he walks on, the order still his.
+	TEST_F(LongOrderTest, AnOrderUnderWayOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = humanAtHisOrder();
+		world->update(kTick);
+		getNeeds(colonist)->get("thirst").value = 15.0F;
+		bool drank = false;
+		for (int tick = 0; tick < 2000 && !(drank && running(colonist, "dawdle_at_target") && followingRoute(colonist)); ++tick) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+		}
+		ASSERT_TRUE(running(colonist, "dawdle_at_target"));
+		ASSERT_TRUE(held(colonist)->underWay);
+		const uint64_t walk = getTask(colonist)->instanceId;
+		getNeeds(colonist)->get("hunger").value = 15.0F;
+		passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "dawdle_at_target")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		for (int tick = 0; tick < 10; ++tick) {
+			world->update(kTick);
+			ASSERT_NE(held(colonist), nullptr) << "the order was dropped at update " << tick;
+		}
+		EXPECT_EQ(getTask(colonist)->chain.entryKind, ChainEntryKind::Need) << "and once a draw does, he goes to look";
+	}
+
+	// Where one draw in seven finds a point, he neither stands about nor swaps between his orders' work and the search at
+	// each that does: he works on for a while before he tries again.
+	TEST_F(LongOrderTest, HeDoesNotSwapBetweenWorkAndASearchThatSeldomFindsAPoint) {
+		const EntityID colonist = humanAtHisOrder();
+		getNeeds(colonist)->get("hunger").value = 0.5F;
+		int	 changes = 0;
+		int	 worked = 0;
+		int	 searched = 0;
+		bool works = true;
+		for (int tick = 0; tick < 1200; ++tick) {
+			getNeeds(colonist)->get("thirst").value = 90.0F;
+			if (tick % 7 != 0) {
+				passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+			}
+			if (held(colonist) == nullptr) {
+				ASSERT_NO_FATAL_FAILURE(orderToDawdle(colonist));
+			}
+			world->update(kTick);
+			const bool dawdles = running(colonist, "dawdle_at_target");
+			const bool looks = getTask(colonist)->chain.searches();
+			worked += dawdles ? 1 : 0;
+			searched += looks ? 1 : 0;
+			if ((dawdles && !works) || (looks && works)) {
+				works = dawdles;
+				++changes;
+			}
+		}
+		EXPECT_LE(changes, 2 * (1200 / 150) + 2) << "over two minutes, at most one search each 15 s";
+		EXPECT_GT(worked, 600);
+		EXPECT_GT(searched, 0);
+	}
+
 	// Put down for an urgent tiredness, the order waits while he sleeps: he sleeps until rested, his night not cut short
 	// when his Energy passes its urgent level, and goes back to the order after.
 	TEST_F(LongOrderTest, AnOrderPutDownForSleepWaitsUntilHeIsRested) {
@@ -6497,14 +6556,14 @@ namespace ecs::test {
 		}
 
 		/// `colonist` carries two pebbles a craft station at kSpot needs for a queued job: committed work, its goal a haul
-		/// whose root is the craft.
-		void carryForACraft(EntityID colonist) {
+		/// whose root is the craft. Pebbles of two `hands` ride in both of his, never stowed.
+		void carryForACraft(EntityID colonist, uint8_t hands = 1) {
 			auto& registry = assets::AssetRegistry::Get();
 			if (registry.getDefinition("Order_Pebble") == nullptr) {
 				assets::AssetDefinition pebble;
 				pebble.defName = "Order_Pebble";
 				pebble.label = "Pebble";
-				pebble.handsRequired = 1;
+				pebble.handsRequired = hands;
 				pebble.category = assets::ItemCategory::RawMaterial;
 				pebble.capabilities.carryable = assets::CarryableCapability{1};
 				pebble.itemProperties = assets::ItemProperties{};
@@ -6534,7 +6593,8 @@ namespace ecs::test {
 			haul.status = GoalStatus::Available;
 			GoalTaskRegistry::Get().createGoal(std::move(haul));
 
-			addItem(*world->getComponent<Inventory>(colonist), "Order_Pebble", 2);
+			Inventory& inventory = *world->getComponent<Inventory>(colonist);
+			ASSERT_EQ(hands == 2 ? liftArmful(inventory, registry, "Order_Pebble", 2) : addItem(inventory, "Order_Pebble", 2), 2U);
 		}
 
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
@@ -6878,6 +6938,21 @@ namespace ecs::test {
 				world->update(kTick);
 			}
 		}
+
+		/// The next update, any point a search of his draws in it one that will not do.
+		void tickDrawingNothing(EntityID colonist) {
+			passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+			world->update(kTick);
+		}
+
+		/// Until one walk of his search is over and the next not yet drawn.
+		void toTheEndOfAWalk(EntityID colonist) {
+			for (int tick = 0; tick < 600 && getTask(colonist)->isActive(); ++tick) {
+				world->update(kTick);
+				ASSERT_TRUE(searching(colonist) || !getTask(colonist)->isActive()) << getTask(colonist)->reason;
+			}
+			ASSERT_FALSE(getTask(colonist)->isActive());
+		}
 	};
 
 	// A carry-in under way gives way to the search, which lets go of its hold on the goods for as long as it lasts, between
@@ -6994,6 +7069,7 @@ namespace ecs::test {
 		needAt(colonist, "energy", 15.0F);
 		ticks(5);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		needAt(colonist, "energy", 25.0F);
 		needAt(colonist, "thirst", 20.0F);
 		for (int tick = 0; tick < 60; ++tick) {
 			world->update(kTick);
@@ -7002,6 +7078,39 @@ namespace ecs::test {
 		needAt(colonist, "thirst", 0.5F);
 		world->update(kTick);
 		EXPECT_TRUE(searching(colonist));
+	}
+
+	// Dying of thirst with no water he knows, and worn out: he sleeps until he is no longer urgently tired, looks for water
+	// until he is worn out again, and so on, each for hours at a stretch.
+	TEST_F(SearchForASourceTest, WornOutAndDyingOfThirstHeSleepsAndSearchesByTurns) {
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 2.0F);
+		needAt(colonist, "energy", 5.0F);
+		std::vector<std::string> turns;
+		int						 since = 0;
+		for (int tick = 0; tick < 1600; ++tick) {
+			for (const char* other : {"hunger", "bladder", "digestion", "hygiene"}) {
+				needAt(colonist, other, 90.0F);
+			}
+			const float energy = getNeeds(colonist)->get("energy").value;
+			world->update(kTick);
+			const std::string turn = searching(colonist) ? "searches" : running(colonist, "human/sleep") ? "sleeps" : "";
+			if (turn.empty() || (!turns.empty() && turns.back() == turn)) {
+				continue;
+			}
+			EXPECT_TRUE(turns.empty() || tick - since >= 60) << "a turn of " << tick - since << " game minutes, to update " << tick;
+			since = tick;
+			if (turn == "searches") {
+				EXPECT_GE(energy, 20.0F) << "he was up before he had slept enough, at update " << tick;
+			} else {
+				EXPECT_LT(energy, 10.1F) << "he lay down before he was worn out, at update " << tick;
+			}
+			turns.push_back(turn);
+		}
+		EXPECT_GE(turns.size(), 6U) << "the run is too short to see him take turns";
+		EXPECT_LE(turns.size(), 16U) << "over 27 game hours";
 	}
 
 	// With work on offer all along, he starts looking once, as the thirst turns urgent, and keeps at it down to nothing.
@@ -7038,11 +7147,124 @@ namespace ecs::test {
 		passOverTheNextDraw(colonist, kStart);
 		world->update(kTick);
 		ASSERT_FALSE(getTask(colonist)->isActive()) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->reason, "Looking for food or water");
 		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("thirst"));
 		for (int tick = 0; tick < 20 && !getTask(colonist)->isActive(); ++tick) {
 			world->update(kTick);
 		}
 		EXPECT_TRUE(searching(colonist)) << getTask(colonist)->reason;
+	}
+
+	// Walking to his order's spot when the thirst turns critical, and no point he draws will do: he walks on until one does,
+	// and then the order waits for him.
+	TEST_F(SearchForASourceTest, AnOrderHeWalksOnOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		ticks(2);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+		const uint64_t walk = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 0.5F);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "relieve_at_target")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		EXPECT_TRUE(followingRoute(colonist));
+		for (int tick = 0; tick < 10 && !searching(colonist); ++tick) {
+			world->update(kTick);
+			ASSERT_NE(held(colonist), nullptr) << "the order was dropped at update " << tick;
+		}
+		EXPECT_TRUE(searching(colonist));
+		EXPECT_NE(held(colonist), nullptr);
+		for (int tick = 0; tick < 5 && !followingRoute(colonist); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(getTask(colonist)->searchMisses, 0U) << "a way found starts the count over";
+	}
+
+	// An order he could not carry out now waits behind his search, and still does when a draw of the search comes to nothing.
+	TEST_F(SearchForASourceTest, AWaitingOrderOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(relieveAt(colonist, {5000.0F, 5000.0F}), AIDecisionSystem::OrderRefusal::None);
+		ASSERT_NO_FATAL_FAILURE(toTheEndOfAWalk(colonist));
+		ASSERT_NE(held(colonist), nullptr);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_NE(held(colonist), nullptr);
+	}
+
+	// An armful only his two hands hold is not dropped for a search that has nowhere to go: he carries it on.
+	TEST_F(SearchForASourceTest, ATwoHandLoadIsCarriedOnWhileTheSearchDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist, 2));
+		ticks(2);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		const uint64_t delivery = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 0.5F);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "carry_in")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, delivery);
+		EXPECT_TRUE(world->getComponent<Inventory>(colonist)->isHolding("Order_Pebble"));
+	}
+
+	// The work he put down for the search is still his when a draw between two of its walks comes to nothing.
+	TEST_F(SearchForASourceTest, TheWorkPutDownForASearchOutlastsADrawOfNothingBetweenTwoWalks) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		const uint64_t delivery = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 20.0F);
+		world->update(kTick);
+		ASSERT_NO_FATAL_FAILURE(toTheEndOfAWalk(colonist));
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		EXPECT_EQ(getTask(colonist)->suspended->instanceId, delivery);
+	}
+
+	// On ground where no point ever does, he turns to his work after a few draws, for as long as he is thirsty.
+	TEST_F(SearchForASourceTest, HeWorksWhereThereIsNowhereToSearch) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		needAt(colonist, "thirst", 0.5F);
+		for (int tick = 0; tick < 400 && ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble") != 0; ++tick) {
+			tickDrawingNothing(colonist);
+			ASSERT_FALSE(searching(colonist)) << "test setup: a draw did, at update " << tick;
+		}
+		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 0U) << getTask(colonist)->reason;
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("thirst"));
+	}
+
+	// Water he knows and was refused a moment ago is not water to go looking for.
+	TEST_F(SearchForASourceTest, ASourceThatRefusedHimIsStillOneHeKnows) {
+		const EntityID	colonist = createActingColonist(kStart);
+		const glm::vec2 shore{2.0F, 6.0F};
+		addKnownShore(colonist, shore);
+		refuseShippedChain(colonist, "common/drink_at_water", placeKey(kLanding + shore, kWaterDefId));
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "common/drink_at_water"));
+		EXPECT_FALSE(searching(colonist));
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, 0U);
+	}
+
+	// Hungry too on the way, he looks for both.
+	TEST_F(SearchForASourceTest, ASearchTakesOnANeedThatTurnsUrgentOnTheWay) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 20.0F);
+		ticks(3);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(getTask(colonist)->chain.needs, bitOf("thirst"));
+		const uint64_t walk = getTask(colonist)->instanceId;
+		needAt(colonist, "hunger", 20.0F);
+		ticks(2);
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		EXPECT_EQ(getTask(colonist)->chain.needs, bitOf("thirst") | bitOf("hunger"));
 	}
 
 	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A
@@ -8651,6 +8873,55 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(wall), nullptr) << "its Deconstruct goal outlived it";
 		EXPECT_LT(workedFrom.x, wallAt.x) << "he works it from his side";
 		EXPECT_LT(glm::distance(workedFrom, wallAt), 1.0F) << "beside the wall";
+	}
+
+	// Shut in by walls he knows, dying of thirst with no water he knows: a drawn point lies beyond them, no way leads to it,
+	// and after a few he takes down the wall he was told to, then goes to look.
+	TEST_F(AIDecisionWallTest, WalledInAndDyingOfThirstHeTakesTheWallDownThenSearches) {
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
+		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
+		constexpr std::int64_t					   kHalf = 1500;
+		const geometry::Vec2i64					   centre{static_cast<std::int64_t>(kStart.x * 1000.0F), static_cast<std::int64_t>(kStart.y * 1000.0F)};
+		const std::array<geometry::Vec2i64, 4>	   corners{
+			{{centre.x - kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y + kHalf}, {centre.x - kHalf, centre.y + kHalf}}
+		};
+		const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
+		const EntityID							   wall = world->createEntity();
+		ecs::setPosition(*world, wall, kLanding + kStart + glm::vec2{0.0F, -1.5F});
+		world->addComponent<Structure>(wall, Structure{StructureKind::Wall, static_cast<uint64_t>(walls.front())});
+		StructureBlueprint blueprint;
+		blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+		blueprint.workTotal = 20.0F;
+		blueprint.workDone = 20.0F;
+		blueprint.demolishing = true;
+		world->addComponent<StructureBlueprint>(wall, std::move(blueprint));
+		bool removed = false;
+		actions.setStructureDeconstructedCallback([&](EntityID entity) {
+			removed = construction.removeSegment(walls.front());
+			world->destroyEntity(entity);
+		});
+
+		const auto colonist = addBuilder(kStart);
+		makeHuman(colonist);
+		rememberWalls(colonist, walls);
+		setNeedValue(colonist, "thirst", 0.5F);
+		nav->finishPendingBuilds();
+
+		int failedRoutes = 0;
+		for (int tick = 0; tick < 1200 && !removed; ++tick) {
+			const NavState before = getTask(colonist)->navState;
+			world->update(kTick);
+			failedRoutes += getTask(colonist)->navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
+		}
+		EXPECT_GT(failedRoutes, 0) << "test setup: the walls are to stop him";
+		ASSERT_TRUE(removed) << "he never took the wall down: " << getTask(colonist)->reason;
+		const auto fromStart = [&] { return glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kStart); };
+		const auto searchesOutside = [&] { return fromStart() > 3.0F && getTask(colonist)->chain.searches(); };
+		for (int tick = 0; tick < 600 && !searchesOutside(); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(searchesOutside()) << fromStart() << " m from his pen's middle: " << getTask(colonist)->reason;
 	}
 
 	// A built door's centre is in its doorway, ground he walks: ordered demolished, he is routed there, its
