@@ -10,7 +10,7 @@ The start of the game is now designed as one story, from New Game to the first n
 - `docs/design/backstory.md` settles the forbidden zone as the setting for all three ships. The settings considered before it moved to an addendum in `game-overview.md`.
 - `assets/config/scenarios/ship-names.xml` holds eight names for each of the three ships. A new game picks one at random, and the opening texts take it as `{ship}`.
 - `scenario-select.md` and `party-selection.md` are rewritten for the new screens. Their old mocks are gone, and new ones are still to be drawn.
-- `landing-site.md` and `world-generation.md` follow the new order: landing first on the default planet, generating another one optional.
+- `landing-site.md` now covers planet settings and site picking as the one screen they already are in the game, and `world-generation.md` is folded into it. The change from the built screen is that it opens on the default planet with a site picked.
 - Smaller updates where a system is touched: farming, mood, needs, skills, attributes, memory, and the in-game screen's lesson panel.
 
 ## Related Documentation

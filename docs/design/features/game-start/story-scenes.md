@@ -39,7 +39,7 @@ Plays when the player leaves the crew screen. It's assembled from the crew they 
 4. **Out.** The player's people climb and fall out, one after another, and look at each other.
 5. **The window.** One of them gets to a window and wipes it. A planet fills it, close, lit only along one edge. No land or sea can be made out.
 6. **The seat.** Another gets to the pilot's seat. Half the controls light up. The planet slides across the glass, and it's getting bigger.
-7. **Dark.** The last lights go out. One console flickers back on, which is the [landing screen](./landing.md).
+7. **Dark.** The last lights go out, and the planet is all there is to see. The controls of the [landing screen](./landing.md) come up around it.
 
 ### Who wakes where
 

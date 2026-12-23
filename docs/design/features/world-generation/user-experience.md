@@ -7,7 +7,7 @@ Status: Design
 
 World generation is experienced in **two distinct phases**: first, a standalone 3D world generation UI where players create their planet, then transition to the 2D tile-based gameplay. This document describes the player experience, UI/UX, and flow between phases.
 
-Generating a planet is optional. A new game starts on the default planet, and the player reaches this from the landing screen's "Change planet" ([Landing](../game-start/landing.md#a-different-planet)).
+Generating a planet is optional. Planet settings and landing site selection are one screen, which opens on the default planet with a site already picked ([Landing](../game-start/landing.md#a-different-planet)). Its layout and states are in [Landing site](../../ui/screens/landing-site.md).
 
 ## Two-Phase Game Experience
 
@@ -30,7 +30,7 @@ Generating a planet is optional. A new game starts on the default planet, and th
 - View completed world from different angles
 - Switch visualization modes (terrain, biomes, climate)
 - Evaluate world characteristics
-- Regenerate or accept world
+- Regenerate, or pick a landing site
 
 ---
 
@@ -58,20 +58,15 @@ Generating a planet is optional. A new game starts on the default planet, and th
 ### User Flow
 
 ```
-Landing Screen (default planet)
-    ↓
-[Change planet]
-    ↓
-World Generation Screen
-    ↓
-Adjust Parameters → Preview → Generate → Watch Progress → View Result
-    ↓                                                            ↓
-[Regenerate]                                                [Accept World]
-    ←──────────────────────────────────────────────────────────┘
-                                                                 ↓
-                                                        Choose Landing Site
-                                                                 ↓
-                                                        Start 2D Gameplay
+Landing screen: default planet, site already picked
+    |                         |
+    |          [Adjust parameters, Regenerate] -> Watch progress -> new planet, new site picked
+    |                         |
+Pick another site, or keep the one picked
+    |
+[Confirm Landing Site]
+    |
+Start 2D Gameplay
 ```
 
 ### Screen Layout
@@ -276,11 +271,11 @@ Estimated Time Remaining: 14 seconds
 
 ### Generation States
 
-#### State 1: Parameter Setup (Initial)
+#### State 1: Default Planet (Initial)
 
-**Planet View**: Default Earth-like planet (placeholder)
-**Info Panel**: Shows stats for default parameters
-**Actions**: Adjust parameters, select preset, randomize, generate
+**Planet View**: The default planet, with a landing site already picked
+**Info Panel**: The default planet's statistics
+**Actions**: Land, pick another site, or adjust parameters, select preset, randomize, and regenerate
 
 **UX Goal**: Make parameter selection approachable, not overwhelming
 
@@ -314,7 +309,7 @@ Estimated Time Remaining: 14 seconds
 - Switch visualization modes
 - Save world
 - Regenerate (with same or different parameters)
-- Accept world (proceed to landing site selection)
+- Pick a landing site and confirm it
 
 **UX Goal**: Give player time to evaluate and decide if this is the world they want
 
@@ -360,11 +355,7 @@ Estimated Time Remaining: 14 seconds
 
 ## Landing Site Selection
 
-**After Accepting World**:
-
-**Transition Screen**: "Select your landing site"
-
-**View**: Same 3D planet, now in "landing mode"
+**View**: The same globe on the same screen. A site can be picked whenever there's a planet to pick on
 
 **Interaction**:
 - Click anywhere on land to pick a rough area to land in, not a precise coordinate: the ship is crashing and the crew don't control exactly where it comes down

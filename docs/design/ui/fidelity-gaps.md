@@ -77,7 +77,7 @@ High:
   accordingly.
 - Replace the preset `Select` dropdown with the 2-column preset button grid
   (active = data-tinted).
-- Title: "World Creator" (centered, 20px) → "Generate Planet" (left, 38px) + a
+- Title: "World Creator" (centered, 20px) → "Select Landing Site" (left, 38px) + a
   kicker.
 
 Med:
@@ -96,14 +96,12 @@ dev/advanced area (not in the player spec).
 ## Landing site  (`scenes/landing/`, `WorldCreatorScene` reviewing overlay vs `LandingSite.tsx`)
 
 Status: partially implemented — the details panel + tile selection exist, but the
-whole screen shell (header, footer, two-column grid, confirmation modal) is absent;
-landing currently renders as an overlay on the worldgen scene.
+whole screen shell (header, footer, confirmation modal) is absent;
+landing and world generation are one screen by design ([Landing site](./screens/landing-site.md)),
+so the parameter panel stays and there is no "Back to Survey".
 
 High:
-- Restructure to the two-column grid (`1fr 360px`), no parameter panel in this
-  phase; padding 24/32, gap 16.
-- Header: kicker "// Expedition · Final Approach" + title "Select Landing Site"
-  (38px) left; ghost "Back to Survey" button right. Remove the centered "World
+- Header: kicker "// Final Approach" + title "Select Landing Site" (38px) left. Remove the centered "World
   Creator" title + ESC/mode hints.
 - Info panel: widen 270 → 360, wrap in the `Panel` component (title "Landing Zone",
   kicker "Site Analysis", accent) instead of a raw rect; add the biome-name header

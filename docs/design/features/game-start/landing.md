@@ -1,8 +1,6 @@
 # Landing
 
-One console comes back on. It shows the planet, a marker, and a button that says **Land here**.
-
-The landing screen is where the player picks a place to come down, and the crash site is what they find there.
+The landing screen is where the player picks a place to come down, and the crash site is what they find there. Picking a place and making a planet are the same screen: settings on the left, the globe in the middle, what's known about the planet and the place on the right ([Landing site](../../ui/screens/landing-site.md)).
 
 ## Just land
 
@@ -10,13 +8,13 @@ When the screen opens, the player can land at once:
 
 - The planet is the default one, which ships with the game and loads while the player is making the crew. Nothing is generated.
 - A good landing site is already picked, with its marker on the globe and the globe turned to face it.
-- Land here is lit and is the only prominent button.
+- Confirm Landing Site is lit, and is the most prominent button on the screen.
 
-Moving the marker is optional, and so is everything else on the screen. There's no countdown. The room shakes and the planet grows, but it waits.
+Moving the marker is optional, and so is everything else on the screen. There's no countdown.
 
 ## How much the player sees
 
-How much works on that console depends on the ship, and on whether anyone aboard can fly.
+How much the screen can tell the player depends on the ship, and on whether anyone aboard can fly.
 
 | Level | The globe | What it says about a place |
 |---|---|---|
@@ -31,7 +29,7 @@ How much works on that console depends on the ship, and on whether anyone aboard
 | Mining expedition | Rough | Clear |
 | Private pleasurecraft | Dark | Rough |
 
-What's missing is shown as broken: dead panels, static, a map button that sparks and does nothing. The player should see that a better ship or a pilot would have told them more. The Settings switch "Show suggested landing sites" marks good places on the globe at Full only.
+The survey of the whole planet, on the right, is there at Clear and Full. The screen keeps the same layout at every level, and what's missing reads "No data" in its place, so the player can see there was more to know. The Settings switch "Show suggested landing sites" marks good places on the globe at Full only.
 
 ## Where they come down
 
@@ -48,9 +46,9 @@ Water can't be picked at any level that shows it. At Dark, a pick on water goes 
 
 ## A different planet
 
-**Change planet** is a quiet button beside the globe. It opens [World generation](../../ui/screens/world-generation.md), where the player sets up and generates a planet of their own. That takes a while, and the button says so before anything starts. When it's done the player is back at the console over the new planet, with a new default site picked. Cancelling goes back to the planet they had.
+The planet's settings are on the left of the same screen, showing the default planet's own. A player who wants a different one changes them and presses Regenerate, and the globe is replaced where it stands. It takes a while, which is why nobody has to. When it's done a good site is picked on the new planet. Cancelling goes back to the planet they had.
 
-It's offered at every level. At Dark and Rough, the generation screen hides what the console would hide: the player gets the settings and the progress, and sees the result as the console shows it.
+This works at every level of sight. At Dark and Rough the settings still work, and the new planet is shown as that level shows any planet.
 
 ## The crash site
 
@@ -81,5 +79,6 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23, unles
 - The level comes from the scenario, and a captain or pilot raises it by one.
 - The lowest level is a dark planet the player can still turn and pick on. No planet at all, and a choice of three glimpses, were offered and turned down.
 - Default planet and default site first, customizing optional: quoted in the [overview](./README.md#addendum-decisions).
+- "the screen does not change much from how it is today. world gen is not a unique screen." A separate world generation screen, reached from a button on this one, was drafted and turned down.
 - The crash site, the debris line, the burning trees, and the teardrop are his: "the initial explored area is the teardrop shape covering the debris field leading up to the crashed ship (they saw a little terrain from the ship window while crashing)."
 - 2026-11-20: a pick is a rough area, "the ship is crashing, you don't have control."

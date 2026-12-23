@@ -22,7 +22,7 @@ The setting behind it all is [Backstory](../../backstory.md).
 | 2 | [Departure](./story-scenes.md#departure) | watches | the same ship lifts off and leaves | wonder |
 | 3 | [Make the crew](./crew.md) | makes the people | they're asleep in cryo, under way | affection |
 | 4 | [Awakening](./story-scenes.md#awakening) | watches their own people | the ship goes dark, a few pods open, a planet fills the window | alarm |
-| 5 | [Pick a landing](./landing.md) | lands where the marker is, or moves it | one console comes back | a held breath |
+| 5 | [Pick a landing](./landing.md) | lands where the marker is, or moves it | the planet, with a marker on it | a held breath |
 | 6 | [Crash](./story-scenes.md#crash) | watches; the game loads | the ship breaks up on the way down | release |
 | 7 | [Crash site](./landing.md#the-crash-site) | reads one short panel, then has control | smoke, scattered goods, everyone alive | relief |
 | 8 | [Tutorial](./tutorial.md) | meets one challenge at a time | the first days, up to the first night indoors | competence |
@@ -33,7 +33,7 @@ Scenario comes before crew because it says how many people there are and what th
 
 The setup screens, the scenes, and the tutorial are one thing seen by one player in one sitting. These rules keep them that way.
 
-1. **Every screen is a place in the story.** The scenario screen is the launch site, the crew screen is the cryo bay, and the landing screen is the ship's last working console. None is a form on a starfield.
+1. **Every screen is a place in the story.** The scenario screen is the launch site, the crew screen is the cryo bay, and the landing screen is the planet the ship is falling toward.
 2. **A scene starts on the picture the player is already looking at.** Pressing Depart clears the controls off the launch site and the ship in it lifts off. The awakening opens in the cryo bay the crew screen was showing. There's no cut to a loading screen between any two beats.
 3. **Every choice is seen again.** The ship picked is the ship that leaves, breaks up, and lies in the trees. The people made are the people who climb out of the pods, dressed as they were dressed. A pilot in the crew takes the controls, and the player sees more of the planet for it.
 4. **Difficulty is a circumstance.** No screen says easy or hard. The colony ship has five people and a full hold, the pleasurecraft has one guest, and the player can work out the rest.
@@ -58,7 +58,7 @@ The setup screens, the scenes, and the tutorial are one thing seen by one player
 ## Related documents
 
 - [Game philosophy](../../game-philosophy.md): the forbidden zone, the endings
-- [Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md), [World generation](../../ui/screens/world-generation.md), and [Landing site](../../ui/screens/landing-site.md): the screens
+- [Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md), and [Landing site](../../ui/screens/landing-site.md): the screens
 - [Landing sites](../../../technical/landing-sites.md): what makes a good place to start
 - [Player visibility](../../../technical/player-visibility.md): explored ground
 

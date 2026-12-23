@@ -1,6 +1,6 @@
 # Screens
 
-The pre-game flow runs linearly: Splash, then Main Menu, then scenario, crew, and landing, with a story scene between each. Generating a planet is an optional side trip from the landing screen. The whole sequence, and the scenes, are in [Game start](../../features/game-start/README.md). In-game is a separate surface; the player reaches it either via "Continue" from the main menu or at the end of the setup flow.
+The pre-game flow runs linearly: Splash, then Main Menu, then scenario, crew, and landing, with a story scene between each. Making a different planet is part of the landing screen, and optional. The whole sequence, and the scenes, are in [Game start](../../features/game-start/README.md). In-game is a separate surface; the player reaches it either via "Continue" from the main menu or at the end of the setup flow.
 
 ## Pre-game flow (in order)
 
@@ -8,8 +8,7 @@ The pre-game flow runs linearly: Splash, then Main Menu, then scenario, crew, an
 - [Main Menu](./main-menu.md) — top-level navigation: new game, continue, load, settings, credits, exit
 - [Scenario select](./scenario-select.md): choose the ship, and any easing options
 - [Party selection](./party-selection.md): the crew editor
-- [Landing site](./landing-site.md): land where the marker is, or move it
-- [World generation](./world-generation.md): optional, from the landing site; configure and generate another planet
+- [Landing site](./landing-site.md): land where the marker is, move it, or generate a different planet
 
 ## In-game
 
