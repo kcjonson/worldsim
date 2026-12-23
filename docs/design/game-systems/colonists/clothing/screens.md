@@ -6,6 +6,7 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 
 - See the colonist with their [slots](./slots.md), each on Auto or on the types ticked for it.
 - Assign them an outfit, or leave that on Auto. The slots it fills show its name.
+- See the one garment they were told to wear, in the slots it fills.
 - Take a slot off Auto, which shows the [tree of types](./slots.md#the-tree-of-types) for that slot, and tick what they may wear there. The colonist picks among the ticked ones.
 - Set the slot back to Auto.
 - Open this colonist's own conditions.
@@ -58,6 +59,7 @@ From [Scenarios](./scenarios.md):
 | 4 checks on someone | yes | | | | |
 | 5 settles whose it is | | | | | the selected garment |
 | 6 limits a slot, 7 rules one out, 8 undoes it | yes | | | | |
+| 23 hands someone one thing | | | | | the selected garment |
 | 9 one person in an outfit | yes | yes | | | |
 | 10 warmth first, 11 logging, 12 nightclothes, 14 two at once, 17 a uniform | | yes | yes | | |
 | 13 offers a choice | | yes | yes | | |
@@ -71,7 +73,7 @@ Nearly all the scenarios for the whole colony need Outfits and Conditions togeth
 
 ## Elsewhere
 
-Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)).
+Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)). The player can also tell a colonist to [wear it](./dressing.md#told-to-wear-one-thing) from there.
 
 ## Open
 

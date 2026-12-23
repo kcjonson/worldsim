@@ -23,7 +23,7 @@ They build on each other in that order. Slots are used by dressing, outfits, and
 
 ## First version, and what waits
 
-**In:** slots; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; slots on Auto or on ticked types; outfits; and conditions, with activity, sleep, and time first.
+**In:** slots; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; slots on Auto or on ticked types; telling someone to wear one garment; outfits; and conditions, with activity, sleep, and time first.
 
 Drawing garments on slots comes in with the first version once its proofs pass. The limit of one hanging garment is gone, so a dress or a Nightshirt goes under a coat.
 
@@ -51,7 +51,7 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 
 Kevin, 2026-12-22, agreed: SVG is artwork laid onto a garment, not whole garments (replaced the same day by [drawing slots](./garment-art.md)); new shapes come from a Lua script; places and layers (since replaced by [slots](./slots.md)); and a first version of making, storing, wearing, and swapping, with warmth designed but waiting on air temperature.
 
-Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. A choice of tucked or loose shirts: "Too much detail. No", and then "Shirts are always tucked." A separate order to wear one garment: "There is a whole system of controls for how outfits work planned. This is included in those requirements". The next day that became types ticked for a slot ([Slots](./slots.md#the-tree-of-types)), with no way to name one actual garment.
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. A choice of tucked or loose shirts: "Too much detail. No", and then "Shirts are always tucked." A separate order to wear one garment: "There is a whole system of controls for how outfits work planned. This is included in those requirements". The next day that became types ticked for a slot ([Slots](./slots.md#the-tree-of-types)), with no way to name one actual garment. Kevin brought that back later the same day: [select a coat and force someone to wear it](./dressing.md#told-to-wear-one-thing).
 
 ## Prior work
 
