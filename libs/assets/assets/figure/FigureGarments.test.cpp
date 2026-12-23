@@ -299,6 +299,50 @@ TEST_F(FigureGarmentsTest, AMarkIsDrawnOnlyWhereItsSideFacesTheViewer) {
 
 // Every shipped outfit on every build is one mesh inside 16-bit indices at every level, in a clean order at every
 // turn of the walk. The counts are printed: the design doc quotes them (section 5.13).
+TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
+	const std::vector<FigureWorn> outfit = wearing({"Trousers", "Breastplate"});
+	const FigureDef&			  figure = *human->figure;
+	const ClipDef&				  stand = *figure.clip("stand");
+	const ViewProjection		  view = viewProjection(Viewpoint::Front, human->view);
+	const cedar::Color			  steel = outfit.back().colors.front();
+	const size_t				  shin = *figure.skeleton.boneIndex("shin");
+	for (const float degrees : {0.0F, 45.0F, 180.0F}) {
+		const float		 turn = degrees * std::numbers::pi_v<float> / 180.0F;
+		const FigureMesh built = buildFigureMesh({
+			.figure = figure,
+			.body = human->body,
+			.outfit = outfit,
+			.clip = stand,
+			.turnRadians = turn,
+			.level = detailLevelFor(figure.detailLevels, kFinest),
+			.viewpoint = Viewpoint::Front,
+			.view = human->view,
+		});
+		const FigurePose pose =
+			poseFigure(figure, human->body, stand, evaluateClip(figure, stand, 0.0F, human->body.girth), {}, turn, view.steepCheats);
+		for (const FigurePartSpan& span : figurePartSpans(figure.skeleton, pose)) {
+			if (span.bone != shin) {
+				continue;
+			}
+			const glm::vec2 point = projectToView(glm::mix(span.start, span.end, 0.16F), view); // the greave starts at 0.1
+			cedar::Color	painted{};
+			for (size_t index = 0; index < built.mesh.indices.size(); index += 3) {
+				const auto side = [&](size_t from, size_t to) {
+					const cedar::Vec2 a = built.mesh.vertices[built.mesh.indices[index + from]];
+					const cedar::Vec2 b = built.mesh.vertices[built.mesh.indices[index + to]];
+					return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+				};
+				const std::array<float, 3> sides = {side(0, 1), side(1, 2), side(2, 0)};
+				if (std::ranges::min(sides) > 0.0F || std::ranges::max(sides) < 0.0F) {
+					painted = built.mesh.colors[built.mesh.indices[index]];
+				}
+			}
+			EXPECT_NEAR(painted.r / steel.r, painted.b / steel.b, 0.01F) << "steel or its shade, at turn " << degrees;
+			EXPECT_GE(painted.r / steel.r, figure.shade - 0.01F) << "at turn " << degrees;
+		}
+	}
+}
+
 TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 	for (const char* name : kOutfits) {
 		const std::vector<FigureWorn> outfit = human->wearing(name);

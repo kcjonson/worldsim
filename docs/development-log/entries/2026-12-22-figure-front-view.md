@@ -26,6 +26,12 @@ With height out of the ordering, legs and torso closed loops at some turns. Two 
 
 The game's own meshes were compared with those built before the change, over clips, turns, outfits, hair, beards, bodies, and detail levels, with seats, crates, and covers. They are the same but where the game's order had a loop too, which the rule settles there as well: mostly long hair over a pack, walking nearly side on or bent over a bench, where a tip of the hair lay over the pack's edge or the arm and is now under it.
 
+### Garments
+
+A garment's page in the asset manager is the figure preview too, on the figure the garment fits, over the outfit its def marks `under="true"`. The small pictures in the list are from the front.
+
+A guard's trousers lay over the tops of his greaves from the front: a leg that hangs straight has neither end nearer the viewer, so a slight lean chose the order. There a hanging shin is now after its thigh, and the outer of two garments on a limb is over the inner.
+
 ## Related Documentation
 
 - `docs/technical/rendering/skeleton-figures.md` (section 3, 5.8, 5.17, stage 8)
