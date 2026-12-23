@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <numbers>
+#include <utility>
 
 namespace assets {
 
@@ -34,6 +36,19 @@ namespace assets {
 		constexpr float kDecalOverrun = 0.012F;
 		constexpr float kPatchSeenShare = 0.6F;
 		constexpr int	kRingSteps = 24;
+
+		// Where garments on one layer meet, the later lies outside. After them the belt and the back, over every layer.
+		constexpr std::array<GarmentPlace, kGarmentPlaceNames.size()> kInnermostFirst = {
+			GarmentPlace::Body, GarmentPlace::Legs, GarmentPlace::Feet, GarmentPlace::Hands, GarmentPlace::Neck,
+			GarmentPlace::Face, GarmentPlace::Head, GarmentPlace::Belt, GarmentPlace::Back,
+		};
+
+		/// A garment's layer and the first of its places. Two on one layer that share no place never tie.
+		std::pair<size_t, size_t> depthOf(const GarmentDef& garment) {
+			const size_t layer = garment.layer.has_value() ? static_cast<size_t>(*garment.layer) : kGarmentLayerNames.size();
+			const auto	 place = std::ranges::find_first_of(kInnermostFirst, garment.places);
+			return {layer, static_cast<size_t>(std::distance(kInnermostFirst.begin(), place))};
+		}
 
 		/// The largest of a section's two half-sizes.
 		float reachOf(const LoftSection& section) {
@@ -204,6 +219,23 @@ namespace assets {
 		}
 
 	} // namespace
+
+	std::optional<GarmentPlace> clashingPlace(const GarmentDef& first, const GarmentDef& second) {
+		for (const GarmentPlace place : first.places) {
+			if (std::ranges::find(second.places, place) != second.places.end() && (!hasLayers(place) || first.layer == second.layer)) {
+				return place;
+			}
+		}
+		return std::nullopt;
+	}
+
+	bool wornInside(const GarmentDef& inner, const GarmentDef& outer) {
+		return depthOf(inner) < depthOf(outer);
+	}
+
+	std::vector<FigureWorn> putOn(std::vector<FigureWorn>& worn, FigureWorn garment) {
+		return putOn(worn, std::move(garment), [](const FigureWorn& other) { return other.garment; });
+	}
 
 	FigureGarments wearGarments(const GarmentArgs& args) {
 		const SkeletonDef& skeleton = args.figure.skeleton;

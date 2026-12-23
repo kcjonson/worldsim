@@ -3,8 +3,11 @@
 #include "ecs/RandomDraw.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureGarments.h>
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace ecs {
 
@@ -16,6 +19,13 @@ namespace ecs {
 
 	} // namespace
 
+	std::vector<Worn::Garment> putOn(Worn& worn, Worn::Garment garment, const assets::AssetRegistry& registry) {
+		return assets::putOn(worn.garments, std::move(garment), [&](const Worn::Garment& other) -> const assets::GarmentDef* {
+			const assets::AssetDefinition* def = registry.getDefinition(other.defName);
+			return def != nullptr ? def->garment.get() : nullptr;
+		});
+	}
+
 	Worn wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry) {
 		Worn worn;
 		for (const assets::OutfitWearDef& wear : outfit.wears) {
@@ -23,8 +33,7 @@ namespace ecs {
 			if (def == nullptr || def->garment == nullptr) {
 				continue; // reported when the defs loaded (checkFigureReferences)
 			}
-			Worn::Garment& garment = worn.garments.emplace_back();
-			garment.defName = wear.garment;
+			Worn::Garment garment{.defName = wear.garment, .colors = {}};
 			for (const assets::GarmentColorDef& color : def->garment->colors) {
 				garment.colors.push_back(color.value);
 			}
@@ -33,6 +42,8 @@ namespace ecs {
 					garment.colors[*index] = override.value;
 				}
 			}
+			// Nothing comes off: an outfit's garments don't clash (checkFigureReferences).
+			static_cast<void>(putOn(worn, std::move(garment), registry));
 		}
 		return worn;
 	}
@@ -58,28 +69,21 @@ namespace ecs {
 		}
 		Worn worn = outfit != nullptr ? wornOutfit(*outfit, registry) : Worn{};
 		for (const assets::WardrobeDyeDef& dye : wardrobe.dyes) {
-			const cedar::Color			   value = dye.values[drawIndex(rng, dye.values.size())];
-			const assets::AssetDefinition* def = registry.getDefinition(dye.garment);
-			if (outfit == nullptr || def == nullptr || def->garment == nullptr) {
+			const cedar::Color value = dye.values[drawIndex(rng, dye.values.size())];
+			const auto		   garment = std::ranges::find(worn.garments, dye.garment, &Worn::Garment::defName);
+			if (garment == worn.garments.end()) {
 				continue;
 			}
-			const std::optional<size_t> color = def->garment->colorIndex(dye.color);
-			const std::optional<size_t> shade = dye.shade.empty() ? std::nullopt : def->garment->colorIndex(dye.shade);
-			// The outfit's wears and the garments made from them run side by side, less the wears with no def.
-			size_t made = 0;
-			for (const assets::OutfitWearDef& wear : outfit->wears) {
-				const assets::AssetDefinition* wornDef = registry.getDefinition(wear.garment);
-				if (wornDef == nullptr || wornDef->garment == nullptr) {
-					continue;
-				}
-				Worn::Garment& garment = worn.garments[made++];
-				if (wear.garment != dye.garment || !color.has_value() || overrides(wear, dye.color)) {
-					continue;
-				}
-				garment.colors[*color] = value;
-				if (shade.has_value() && !overrides(wear, dye.shade)) {
-					garment.colors[*shade] = {value.r * dye.shadeFactor, value.g * dye.shadeFactor, value.b * dye.shadeFactor, value.a};
-				}
+			const assets::OutfitWearDef& wear = *std::ranges::find(outfit->wears, dye.garment, &assets::OutfitWearDef::garment);
+			const assets::GarmentDef&	 def = *registry.getDefinition(dye.garment)->garment;
+			const std::optional<size_t>	 color = def.colorIndex(dye.color);
+			const std::optional<size_t>	 shade = dye.shade.empty() ? std::nullopt : def.colorIndex(dye.shade);
+			if (!color.has_value() || overrides(wear, dye.color)) {
+				continue;
+			}
+			garment->colors[*color] = value;
+			if (shade.has_value() && !overrides(wear, dye.shade)) {
+				garment->colors[*shade] = {value.r * dye.shadeFactor, value.g * dye.shadeFactor, value.b * dye.shadeFactor, value.a};
 			}
 		}
 		return worn;

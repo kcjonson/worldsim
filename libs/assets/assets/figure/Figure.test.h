@@ -5,6 +5,7 @@
 #include "assets/AssetValidator.h"
 #include "assets/ViewConfig.h"
 #include "assets/figure/FigureBody.h"
+#include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLoft.h"
 
@@ -29,11 +30,11 @@ namespace assets {
 		FigureBody												 body;
 		ViewConfig												 view;
 
-		/// One of the figure's outfits as its def writes it.
+		/// One of the figure's outfits in its def's colours, innermost first.
 		[[nodiscard]] std::vector<FigureWorn> wearing(const std::string& outfit) const {
 			std::vector<FigureWorn> worn;
 			for (const OutfitWearDef& wear : figure->outfit(outfit)->wears) {
-				worn.push_back(wornGarment(*garments.at(wear.garment), wear));
+				putOn(worn, wornGarment(*garments.at(wear.garment), wear));
 			}
 			return worn;
 		}
@@ -63,8 +64,9 @@ namespace assets {
 		for (const std::filesystem::directory_entry& folder : std::filesystem::directory_iterator(world / "garments")) {
 			const std::string  name = folder.path().filename().string();
 			pugi::xml_document garment;
-			garment.load_file((folder.path() / (name + ".xml")).string().c_str());
-			human.garments[name] = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), name, human.report);
+			const std::filesystem::path file = folder.path() / (name + ".xml");
+			garment.load_file(file.string().c_str());
+			human.garments[name] = loadGarment(garment.child("AssetDefinitions").child("AssetDef"), file, name, human.report);
 			if (human.garments[name] == nullptr) {
 				human.figure = nullptr;
 				return human;

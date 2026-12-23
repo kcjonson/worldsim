@@ -2,6 +2,9 @@
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/figure/FigureGarments.h"
+
+#include <utility>
 
 namespace assets {
 
@@ -15,7 +18,7 @@ namespace assets {
 			worn.colors.assign(colors.begin(), colors.end());
 		}
 		look.garments.push_back(def->garment);
-		look.outfit.push_back(std::move(worn));
+		putOn(look.outfit, std::move(worn));
 	}
 
 	std::optional<FigureLook> figureLook(const AssetDefinition& def, const AssetRegistry& registry) {
@@ -26,7 +29,7 @@ namespace assets {
 				return; // reported when the defs loaded (checkFigureReferences)
 			}
 			look.garments.push_back(garment->garment);
-			look.outfit.push_back(wornGarment(*garment->garment, worn));
+			putOn(look.outfit, wornGarment(*garment->garment, worn));
 		};
 		if (def.figure != nullptr) {
 			look.figure = def.figure;

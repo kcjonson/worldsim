@@ -5,7 +5,7 @@
     <defName>Backpack</defName>
     <label>Backpack</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" kind="pack" places="back">
       <color name="main" value="#8A7A4A"/>
       <color name="trim" value="#5D5231"/>
       <color name="strap" value="#3F3620"/>
