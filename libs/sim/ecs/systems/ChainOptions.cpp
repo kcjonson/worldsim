@@ -1015,6 +1015,15 @@ namespace ecs {
 		});
 	}
 
+	bool AIDecisionSystem::toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const {
+		const RefusedTarget target = refusalKeyOf(tool);
+		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
+			const assets::HaveStep* step = assets::toolStepOf(*library, {refusal.chain});
+			return step != nullptr && step->fetch.handle == fetch && refusal.creature == entity && refusal.kind == tool.kind() &&
+				   refusal.target == target;
+		});
+	}
+
 	void AIDecisionSystem::fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey) {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.chainOffer = index;
@@ -2395,8 +2404,7 @@ namespace ecs {
 			held.targetReachable = false;
 			held.sourceKey.reset();
 			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
-			held.distanceToTarget = (offered.heldAhead->wayMeters > 0.0F ? offered.heldAhead->distance
-																		 : metersApart(decision.position, offered.heldAhead->position)) +
+			held.distanceToTarget = offered.heldAhead->distance +
 									(trip ? metersApart(offered.heldAhead->position, offered.destination.position) : 0.0F);
 			return held;
 		};
@@ -2599,9 +2607,23 @@ namespace ecs {
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
 		queryWorld.heldTools = spareTools();
-		if (const queries::QueryResult found = evaluator->evaluate(request, queryWorld); found.target() != nullptr) {
-			tool.source = chainTargetOf(*found.target());
-			tool.through = {.position = found.target()->position, .meters = found.target()->distance};
+		const auto refused = [&](const queries::QueryCandidate& candidate) {
+			return toolRefused(decision.entity, tool.fetch, chainTargetOf(candidate));
+		};
+		queries::QueryResult		   found = evaluator->evaluate(request, queryWorld);
+		const queries::QueryCandidate* pick = found.target();
+		// One a start on failed gives way to the next, as a source does. The only one there is stays: the refusal was for one goal,
+		// whose option reads it, and he may want the tool for another.
+		if (pick != nullptr && refused(*pick)) {
+			request.alternates = std::max<std::size_t>(found.visits, 1);
+			request.keepKey.reset();
+			found = evaluator->evaluate(request, queryWorld);
+			const auto next = std::ranges::find_if_not(found.ranked, refused);
+			pick = next != found.ranked.end() ? &*next : found.target();
+		}
+		if (pick != nullptr) {
+			tool.source = chainTargetOf(*pick);
+			tool.through = {.position = pick->position, .meters = pick->distance};
 		}
 		toolsToGet.push_back(tool);
 	}

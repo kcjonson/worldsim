@@ -256,7 +256,7 @@ namespace ecs {
 			if (target.claimKind == assets::ClaimKind::SourceQuantity && target.claimQuantity > 0) {
 				return target.claimQuantity;
 			}
-			return tool ? 1U : std::max(progress.goal.quantity, 1U);
+			return std::max(progress.goal.quantity, 1U);
 		};
 		// A take to full or a packful is sized where he stands, as a meal's walk is at each decision: his hunger or his pack
 		// may have moved since its claim was sized, which bounds it, and the claim lets go of what it no longer takes. One

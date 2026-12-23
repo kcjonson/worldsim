@@ -8231,6 +8231,19 @@ namespace ecs::test {
 
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
 		uint64_t toolListings() const { return ai->spareToolListings; }
+		/// The start he just made failed on the first thing it walked to.
+		void refuseStart(EntityID colonist) {
+			Task& task = *getTask(colonist);
+			ai->chainRefusals.push_back(
+				{.creature = colonist,
+				 .chain = task.chain.frames[0].chain.index,
+				 .goalId = task.chain.goal.goalId,
+				 .kind = task.chain.stepTarget.kind(),
+				 .target = {.identity = task.chain.stepTarget.identity},
+				 .until = 1000000}
+			);
+			task.clear();
+		}
 
 		/// Sees every pile land.
 		EntityID watcher = kInvalidEntity;
@@ -8876,6 +8889,9 @@ namespace ecs::test {
 			EXPECT_EQ(axesOn(holder), 1U);
 			EXPECT_EQ(axesOn(feller), 0U);
 			EXPECT_EQ(indexedClaimsOf(feller), 0U);
+			world->getComponent<Action>(holder)->clear();
+			decide(feller);
+			EXPECT_TRUE(fetching(feller)) << "awake again, he has one to spare the next time she decides";
 		}
 	}
 
@@ -9071,6 +9087,91 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_FALSE(running(feller, "cut_and_carry_in"));
 		EXPECT_EQ(indexedClaimsOf(feller), 0U);
+	}
+
+	// The walk by way of the next axe is held to the distance anyone works at, as the first one's was.
+	TEST_F(FetchToolTest, TheNextAxeMayNotTakeHimPastTheWorkLimit) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{-300.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		looseAxe({kWorkDistanceLimitMeters - 100.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		ASSERT_EQ(heading(feller), glm::vec2(5.0F, 0.0F));
+		world->destroyEntity(actions->loosePiles().find(*world, axeId, kLanding + glm::vec2{5.0F, 0.0F}));
+		world->getComponent<Memory>(feller)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, axeId);
+		world->update(0.016F);
+		EXPECT_FALSE(fetching(feller));
+		EXPECT_EQ(indexedClaimsOf(feller), 0U);
+	}
+
+	// The tree by the axe is another's to cut, and the other too far by way of a fellow colonist's axe until he walks nearer with it. A
+	// decision that found nothing to cut for that holds no longer than the axe stays where it was.
+	TEST_F(FetchToolTest, AnAxeWalkingNearerOpensTheCut) {
+		wantWood(200);
+		const EntityID cutter = createFeller({1885.0F, 0.0F}, {{1890.0F, 0.0F}});
+		world->getComponent<Inventory>(cutter)->rightHand = ItemStack{"Axe", 1};
+		ASSERT_TRUE(runStill([&] { return running(cutter, "cut_and_carry_in"); }));
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{1890.0F, 0.0F}, {-300.0F, 0.0F}});
+		const EntityID holder = createColonist({kWorkDistanceLimitMeters - 100.0F, 0.0F});
+		world->addComponent<PlayerControlled>(holder, PlayerControlled{});
+		world->getComponent<Inventory>(holder)->rightHand = ItemStack{"Axe", 1};
+		EXPECT_FALSE(runStill([&] { return fetching(feller); }));
+		decide(feller);
+		decide(feller);
+		ASSERT_FALSE(fetching(feller));
+		ASSERT_TRUE(shippedChains.evaluator->waits(feller)) << "it remembers there is nothing to cut";
+		ecs::setPosition(*world, holder, kLanding + glm::vec2{5.0F, 0.0F});
+		decide(feller);
+		EXPECT_TRUE(fetching(feller));
+	}
+
+	// An axe a start failed on gives way to the next one he knows of.
+	TEST_F(FetchToolTest, AnAxeAStartFailedOnGivesWayToTheNext) {
+		wantWood(20);
+		const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+		looseAxe({5.0F, 0.0F}, {feller});
+		ASSERT_TRUE(runStill([&] { return fetching(feller); }));
+		refuseStart(feller);
+		decide(feller);
+		EXPECT_FALSE(fetching(feller));
+		looseAxe({-6.0F, 0.0F}, {feller});
+		decide(feller);
+		ASSERT_TRUE(fetching(feller));
+		EXPECT_EQ(heading(feller), glm::vec2(-6.0F, 0.0F));
+	}
+
+	// Carrying an axe to a storage container when a cut that takes one comes up, he cuts with it: it is his, and the storage
+	// container wants one again. With an axe of his own, the one he was carrying is set down.
+	TEST_F(FetchToolTest, AnAxeHeWasCarryingInIsHisToCutWith) {
+		for (const bool hasHisOwn : {false, true}) {
+			SCOPED_TRACE(hasHisOwn ? "with an axe of his own" : "with none");
+			startOver();
+			const EntityID shelf = ruledStorageContainer(
+				{0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}}
+			);
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{60.0F, 0.0F}});
+			if (hasHisOwn) {
+				world->getComponent<Inventory>(feller)->belt[0] = ItemStack{"Axe", 1};
+			}
+			looseAxe({5.0F, 0.0F}, {feller});
+			ASSERT_TRUE(runLanding([&] { return world->getComponent<Action>(feller)->isActive(); }));
+			ASSERT_TRUE(runStill([&] { return axesOn(feller) == (hasHisOwn ? 2U : 1U); }, 4000));
+			ASSERT_TRUE(running(feller, "haul_from_pile"));
+			const uint64_t shelfGoal = getTask(feller)->chain.goal.rootGoalId;
+			makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+			ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+			world->update(0.016F);
+			EXPECT_FALSE(fetching(feller));
+			EXPECT_EQ(axesOn(feller), 1U);
+			update();
+			EXPECT_EQ(lying(axeId), hasHisOwn ? 1U : 0U);
+			EXPECT_EQ(ai->claimIndex().inFlight(shelfGoal, axeId, {}), 0U);
+			ASSERT_TRUE(runLanding([&] { return carried(feller, "Wood") > 0; }));
+			EXPECT_EQ(axesOn(feller), 1U);
+			EXPECT_EQ(stored(shelf, "Axe"), 0U);
+			looseAxe({-5.0F, 0.0F}, {feller});
+			EXPECT_TRUE(runLanding([&] { return stored(shelf, "Axe") >= 1U; }, 12000)) << "it takes another";
+		}
 	}
 
 	// Called away before he has it, he leaves the axe to anybody. Called away after, or the tree gone, he keeps it: it is

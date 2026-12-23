@@ -15,15 +15,12 @@
 
 namespace ecs {
 
-	namespace {
-		/// Whether the work of `task` cuts with a tool of `toolType`.
-		[[nodiscard]] bool cutsWith(const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
-			const auto takesIt = [&](const ChainTarget& target) {
-				return toolToCut(registry.getDefinitionById(target.defNameId)) == toolType;
-			};
-			return task.chain.active() && (takesIt(task.chain.source) || takesIt(task.chain.target));
-		}
+	bool cutsWith(const Task& task, const assets::AssetRegistry& registry, const std::string& toolType) {
+		const auto takesIt = [&](const ChainTarget& target) { return toolToCut(registry.getDefinitionById(target.defNameId)) == toolType; };
+		return !toolType.empty() && task.chain.active() && (takesIt(task.chain.source) || takesIt(task.chain.target));
+	}
 
+	namespace {
 		/// The units of `defName` in his hands, on his belt, and in his pack.
 		[[nodiscard]] uint32_t unitsHeld(const Inventory& inventory, const std::string& defName) {
 			uint32_t held = inventory.getQuantity(defName);

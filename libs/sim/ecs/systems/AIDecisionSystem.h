@@ -953,6 +953,8 @@ private:
 
 	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
 	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
+	/// The same of a chain that goes for `tool` first with the fetch chain `fetch`, whatever goal it was for.
+	[[nodiscard]] bool toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const;
 
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;

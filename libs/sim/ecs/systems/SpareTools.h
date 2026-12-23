@@ -20,6 +20,10 @@ namespace ecs {
 
 	class World;
 	struct Inventory;
+	struct Task;
+
+	/// Whether the work of `task` cuts with a tool of `toolType`.
+	[[nodiscard]] bool cutsWith(const Task& task, const assets::AssetRegistry& registry, const std::string& toolType);
 
 	/// How many of `tool` a fellow colonist may take from `holder` now. None from one who is asleep. One stays with a
 	/// colonist whose task cuts with a tool of its type, from his setting out until the goods it cut are in; whatever a task

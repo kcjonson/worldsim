@@ -1952,12 +1952,15 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
   another.
 - Should the tool be gone when he gets there, or on the way, the step asks the query again as any walk does, and he goes for
-  the next in the same task; with none left the chain ends and he decides again.
+  the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
+  again.
+- A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
-  chain touches it, and he keeps it whatever becomes of the cut
+  chain touches it, and he keeps it when the cut is called off; with belt and pack full, an armful pushes it out of his
+  hands onto the ground
   ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
-- An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the line or neither
-  does.
+- An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the same line or neither
+  does. Only that line names a chain that gets a tool; the loader refuses any other use of one.
 
 #### Builder spots and station slots
 

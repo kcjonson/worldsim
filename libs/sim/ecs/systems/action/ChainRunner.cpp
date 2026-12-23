@@ -7,6 +7,7 @@
 #include "../MarkSystem.h"
 
 #include "../../ColonyMembership.h"
+#include "../../EntityPosition.h"
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
@@ -1002,7 +1003,7 @@ namespace ecs {
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
-		if (served != nullptr && toolFetch == nullptr) {
+		if (served != nullptr) {
 			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
@@ -1013,7 +1014,10 @@ namespace ecs {
 		}
 		const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
 		const queries::QueryCandidate* pick = result.target();
-		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
+		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
+		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
+							pick->distance + metersApart(pick->position, actor.task.chain.source.position) > kWorkDistanceLimitMeters;
+		return pick != nullptr && !tooFar ? chainTargetOf(*pick) : ChainTarget{};
 	}
 
 	uint64_t ActionSystem::rootTakenFor(const Task& task) const {
