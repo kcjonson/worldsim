@@ -85,8 +85,8 @@ Configs load in dependency order:
 3. ConfigValidator       ← Validates cross-references
 4. The behavior library and the creatures   ← References the ladder's rungs and the asset definitions;
                                               the action entries and the human's need
-                                              levels are resolved from it; the work categories are
-                                              its <category> entries
+                                              levels are resolved from it; the work table's rows are
+                                              its <row> entries
 5. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
                            actions are resolved against the behavior library
 6. The entries' names, their row conditions, and the chain entries
@@ -113,8 +113,8 @@ assets/world/creatures/Human/traits.xml
 assets/world/creatures/Human/attributes.xml
 ```
 
-The work categories (their ids, labels, default order, and `canDisable`) are the `<category>` entries of
-`assets/config/work/categories.xml`. The arbitration folder holds one file, whose root is
+The rows of the player's work table are the `<row>` entries of `assets/config/work/tree.xml` and any other file there
+([Queries and chains](./queries-and-chains.md#the-work-tables-rows)). The arbitration folder holds one file, whose root is
 `<arbitration>`: its `<ladder>` of `<rung name>` entries, given once, at most 255 rungs and one of them
 `survival`, each with an optional `bumps` that is `true` or `false` (a bumping rung, task-claims.md's Bumping), and
 `<Bonuses>`; any other element is an error, and a

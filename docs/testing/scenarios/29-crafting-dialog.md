@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, and 12 to 16; the rest 2026-12-03; 17 to 20 2026-12-22)
+**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, 12 to 19, and 21 to 25; 20 earlier the same day; the rest 2026-12-03)
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
@@ -53,7 +53,12 @@ the window.
 18. While he crafts, the dialog's Workbench reads "6x Wood [OK]". `time?speed=3` until the job is done; then Wood reads "6x Wood [no Axe]" again.
 19. Pause, put Wood 3, Stick 4, PlantFiber 4 in the box and `give?material=Wood&n=3&where=loose&at=<CX-3>,<CY-3>`, queue another Workbench, and resume at speed 1: he takes both the loose and the stored Wood, 6 in all.
 20. Queue a third with Wood 6 and Stick 4 in the box, and once he walks toward the box remove it (`kill?colonist=<box id>`, the id from `what=storage`): his task changes at once, he carries nothing from it, and he goes on to another source or other work.
-21. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+21. Relaunch, set up as in the preconditions, pause, and spawn three Woody Bushes and four Reeds a few metres from Bob (`spawn?def=Flora_WoodyBush&at=<BX+2>,<BY+2>&n=3&scatter=1`, `spawn?def=Flora_Reed` the same way). `spawn?def=StorageBox` 60 m off with 1 Stick in it (`give?material=Stick&n=1&where=storage`), queue a Storage Box (`craft?recipe=StorageBox&n=1&at=<CX>,<CY>`), and resume: he cuts reeds, then the bushes, several cuts from each, and carries all 8 Sticks in at once; he never walks to the box, and `what=storage` still shows its 1 Stick when the job is done.
+22. The same again with the box 20 m off holding 8 Sticks: he fetches all 8 in one trip and cuts no bush.
+23. The same again with no bushes, 1 Stick in a box 8 m off, and 10 in a second box 40 m off the same way, teleporting Bob past both first so he has seen them: he takes the 1, goes straight on for 7 more, and carries all 8 in at once. Same at speed 3.
+24. Relaunch, no Crafting Area. Drop 10 loose Sticks about 80 m from Bob (`give?material=Stick&n=10&where=loose`), spawn four Woody Bushes about 8 m from him, show him both, then spawn a box at his side and give it a Stick minimum of 8 and no maximum (`storage?at=<X>,<Y>&item=Stick&priority=High&min=8&max=0`): he cuts the bushes and carries in at least 8 before he goes near the loose Sticks.
+25. Relaunch and pause. With `<X>`,`<Y>` where Bob stands, drop Wood in three places (`give?material=Wood&n=<count>&where=loose&at=...`): 5 at `<X-36>,<Y-24>`, 4 at `<X+49>,<Y-53>`, and 1 at `<X-28>,<Y+1>` (move a pile a few metres if `ground` reads it not `valid`). Add a second colonist (`colonist?at=...&n=1&name=Ann`), teleport both past each pile so they have seen it, then put Bob at `<X+1>,<Y-2>` and Ann at `<X+16>,<Y-24>`. Spawn a box at `<X>,<Y>` with `storage?at=<X>,<Y>&item=Wood&priority=High&min=5&max=16` and resume: once done with any food gathering, one goes for the 5 and the other for the 4, neither turns round on the way, and the lone Wood is added after a pickup or fetched later. Same at speed 3.
+26. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 
@@ -64,8 +69,8 @@ with no axe carried the Workbench reads blocked on Wood for want of an Axe on it
 in the queue, and on the panel, and a Wood minimum on a storage container reads blocked for the
 same reason in its dialog and in the Tasks panel; a full storage container asks for nothing; a loose axe changes none of them; an axe in Bob's pack clears all
 three in the open dialog and on the panel, and he crafts the Workbench; stored material reads as available
-and is fetched, alone or beside loose material.
+and is fetched, alone or beside loose material, when that costs him less time than cutting beside him.
 
 **Fail:** a work time in seconds or under a minute; the Workbench shown as craftable while no
 colonist carries an axe; a blocked order under "In Progress:" or at 0/1 with no Blocked line on the
-panel; a material read as "[OK]" that nobody fetches; fetched goods hauled back to storage; a line that stays red, or a row that stays dim, in the open dialog once Bob carries an axe.
+panel; a material read as "[OK]" that nobody fetches or cuts; a long walk for one stored Stick with a bush beside him; a colonist turning back and forth between two sources; fetched goods hauled back to storage; a line that stays red, or a row that stays dim, in the open dialog once Bob carries an axe.

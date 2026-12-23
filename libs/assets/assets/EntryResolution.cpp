@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <map>
+#include <tuple>
 #include <type_traits>
 
 namespace assets {
@@ -98,6 +100,81 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::layOutWorkRows() {
+		EntryLibrary& library = result.library;
+		const auto	  labelOf = [](const WrittenRow& row) { return row.file + ": " + entryLabel("row", row.id); };
+		// An id given twice is registerIds' error, and leaves which row a parent names open.
+		bool								  sound = true;
+		std::map<std::string, std::size_t>	  positions;
+		std::vector<std::size_t>			  topLevel;
+		std::vector<std::vector<std::size_t>> under(writtenRows.size());
+		for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+			sound = positions.try_emplace(writtenRows[position].id, position).second && sound;
+		}
+		for (const bool nested : {true, false}) {
+			for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+				const WrittenRow& row = writtenRows[position];
+				if (row.nested != nested) {
+					continue;
+				}
+				if (row.parent.empty()) {
+					topLevel.push_back(position);
+				} else if (const auto parent = positions.find(row.parent); parent != positions.end()) {
+					under[parent->second].push_back(position);
+				} else {
+					fail(labelOf(row) + " parent " + inQuotes(row.parent) + " names no row");
+					sound = false;
+				}
+			}
+		}
+		const auto place = [&](auto& self, std::size_t position, EntryHandle<WorkRow> parent, uint32_t depth) -> void {
+			const WrittenRow&		   written = writtenRows[position];
+			const EntryHandle<WorkRow> row{static_cast<uint32_t>(library.workRows.size())};
+			library.workRows.push_back(
+				WorkRow{.id = written.id, .file = written.file, .label = written.label, .parent = parent, .depth = depth}
+			);
+			for (const WrittenMatch& match : written.matches) {
+				rowMatches.emplace_back(row, match);
+			}
+			for (const std::size_t child : under[position]) {
+				self(self, child, row, depth + 1);
+			}
+			library.workRows[row.index].branchEnd = static_cast<uint32_t>(library.workRows.size());
+		};
+		if (sound) {
+			for (const std::size_t position : topLevel) {
+				place(place, position, {}, 0);
+			}
+			if (library.workRows.size() == writtenRows.size()) {
+				return;
+			}
+			// A row no top-level row leads to is under itself, or under a row that is.
+			std::vector<bool> placed(writtenRows.size(), false);
+			for (const WorkRow& row : library.workRows) {
+				placed[positions.at(row.id)] = true;
+			}
+			std::size_t at = static_cast<std::size_t>(std::ranges::find(placed, false) - placed.begin());
+			std::set<std::size_t> seen;
+			while (seen.insert(at).second) {
+				at = positions.at(writtenRows[at].parent);
+			}
+			const std::size_t start = at;
+			std::string		  loop = inQuotes(writtenRows[start].id);
+			do {
+				at = positions.at(writtenRows[at].parent);
+				loop += " -> " + inQuotes(writtenRows[at].id);
+			} while (at != start);
+			fail(labelOf(writtenRows[start]) + " is under itself: " + loop);
+		}
+		// The load has failed; every row still stands, so nothing naming one is reported as well.
+		library.workRows.clear();
+		rowMatches.clear();
+		under.assign(writtenRows.size(), {});
+		for (std::size_t position = 0; position < writtenRows.size(); ++position) {
+			place(place, position, {}, 0);
+		}
+	}
+
 	void Loader::registerIds() {
 		EntryLibrary& library = result.library;
 		registerEach(library.behaviors, library.behaviorIds, "behavior", "behavior");
@@ -127,7 +204,7 @@ namespace assets::entry_loading {
 				);
 			}
 		}
-		registerEach(library.categories, library.categoryIds, "category", "category");
+		registerEach(library.workRows, library.workRowIds, "row", "row");
 		registerEach(library.work, library.workIds, "work", "work entry");
 		registerEach(library.orders, library.orderIds, "order", "order");
 		registerEach(library.marks, library.markIds, "mark", "mark");
@@ -271,12 +348,7 @@ namespace assets::entry_loading {
 		}
 		for (WorkEntry& work : library.work) {
 			const std::string label = work.file + ": " + entryLabel("work", work.id);
-			resolveReference(work.category, library.categoryIds, "", label, "category", "category");
-			for (WorkRootText& text : work.rootTexts) {
-				if (text.category) {
-					resolveReference(*text.category, library.categoryIds, "", label + " <text>", "category", "category");
-				}
-			}
+			resolveReference(work.category, library.workRowIds, "", label, "category", "row");
 			if (work.source) {
 				resolveReference(*work.source, library.queryIds, "", label + " <source>", "query", "query");
 			}
@@ -287,6 +359,85 @@ namespace assets::entry_loading {
 		}
 		for (OrderEntry& order : library.orders) {
 			resolveReference(order.chain, library.chainIds, "", order.file + ": " + entryLabel("order", order.id), "chain", "chain");
+		}
+	}
+
+	namespace {
+
+		/// What a match names, a bit each, the narrowest the highest: of two that fit one task, the one with the higher number
+		/// decides its row.
+		unsigned int narrowness(const WorkRowMatch& match) {
+			unsigned int bits = 0;
+			for (const bool named :
+				 {!match.recipe.empty(),
+				  match.station.has_value(),
+				  match.item.has_value(),
+				  !match.skill.empty(),
+				  match.root.has_value(),
+				  match.itemCategory.has_value(),
+				  match.cut.valid()}) {
+				bits = (bits << 1U) | (named ? 1U : 0U);
+			}
+			return bits;
+		}
+
+		unsigned int narrowness(const NeedRowMatch& match) { return (match.chain.valid() ? 2U : 0U) | (match.need.has_value() ? 1U : 0U); }
+
+		bool asksTheSame(const WorkRowMatch& left, const WorkRowMatch& right) {
+			const auto asked = [](const WorkRowMatch& match) {
+				return std::tie(match.recipe, match.station, match.item, match.skill, match.root, match.itemCategory, match.cut.index);
+			};
+			return asked(left) == asked(right);
+		}
+
+		bool asksTheSame(const NeedRowMatch& left, const NeedRowMatch& right) { return left.chain == right.chain && left.need == right.need; }
+
+	} // namespace
+
+	void Loader::resolveRowMatches() {
+		EntryLibrary& library = result.library;
+		const auto	  labelOf = [&](EntryHandle<WorkRow> row) {
+			   return library.workRows[row.index].file + ": " + entryLabel("row", library.workRows[row.index].id) + " <match>";
+		};
+		// Into `matches`, before the first that is less narrow.
+		const auto add = [&](auto& matches, auto match, const std::string& of) {
+			const auto same = std::ranges::find_if(matches, [&](const auto& other) { return asksTheSame(other, match); });
+			if (same != matches.end()) {
+				fail(
+					labelOf(match.row) + " asks the same of " + of + " as " + labelOf(same->row) + ", so neither is narrower; give one of them more to ask"
+				);
+				return;
+			}
+			matches.insert(
+				std::ranges::find_if(matches, [&](const auto& other) { return narrowness(other) < narrowness(match); }), std::move(match)
+			);
+		};
+		for (auto& [row, written] : rowMatches) {
+			const std::string label = labelOf(row);
+			if (written.chain || written.need) {
+				NeedRowMatch match{.row = row, .chain = {}, .need = written.need};
+				if (written.chain) {
+					if (!resolveReference(*written.chain, library.chainIds, "", label, "chain", "chain")) {
+						continue;
+					}
+					match.chain = written.chain->handle;
+				}
+				add(library.needRowMatches, match, "a need");
+				continue;
+			}
+			written.match.row = row;
+			if (written.cut) {
+				if (!resolveReference(*written.cut, library.markIds, "", label, "cut", "mark")) {
+					continue;
+				}
+				written.match.cut = written.cut->handle;
+			}
+			for (const std::string& name : written.work) {
+				EntryReference<WorkEntry> work{.written = name, .handle = {}};
+				if (resolveReference(work, library.workIds, "", label, "work", "work entry")) {
+					add(library.work[work.handle.index].rowMatches, written.match, inQuotes(name));
+				}
+			}
 		}
 	}
 
@@ -315,6 +466,12 @@ namespace assets::entry_loading {
 		for (const WorkEntry& work : library.work) {
 			if (work.need) {
 				checkNeedDefined(*work.need, work.file + ": " + entryLabel("work", work.id), "need");
+			}
+		}
+		for (const NeedRowMatch& match : library.needRowMatches) {
+			if (match.need) {
+				const WorkRow& row = library.workRows[match.row.index];
+				checkNeedDefined(*match.need, row.file + ": " + entryLabel("row", row.id) + " <match>", "need");
 			}
 		}
 	}
@@ -689,9 +846,13 @@ namespace assets::entry_loading {
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);
-		const auto			ranks = [&](const std::optional<EntryReference<QueryEntry>>& query) {
+		// `trip_seconds` reads the trip of work fetching goods for a goal, and 0 for any other asker, whose search it then
+		// does not end. Whether a work entry's chain fetches from its source is ecs::resolveChainEntries's to check.
+		std::vector<bool> askedForNoTrip(library.queries.size(), false);
+		const auto		  ranks = [&](const std::optional<EntryReference<QueryEntry>>& query, bool forATrip = false) {
 			 if (query && query->handle.valid()) {
 				 ranked[query->handle.index] = true;
+				 askedForNoTrip[query->handle.index] = askedForNoTrip[query->handle.index] || !forATrip;
 			 }
 		};
 		for (const ChainEntry& chain : library.chains) {
@@ -702,7 +863,7 @@ namespace assets::entry_loading {
 			}
 		}
 		for (const WorkEntry& work : library.work) {
-			ranks(work.source);
+			ranks(work.source, work.goal != WorkGoal::Marked);
 		}
 		for (const BehaviorEntry& behavior : library.behaviors) {
 			if (behavior.lowMood) {
@@ -712,7 +873,7 @@ namespace assets::entry_loading {
 		for (std::size_t index = 0; index < library.queries.size(); ++index) {
 			const QueryEntry& query = library.queries[index];
 			if (ranked[index] && !boundsDistance(query, FactRowKind::Weigh) && !boundsDistance(query, FactRowKind::Exclude) &&
-				!query.drawsOnlyAround()) {
+				!(weighsTrips(query) && !askedForNoTrip[index]) && !query.drawsOnlyAround()) {
 				fail(
 					query.file + ": " + entryLabel("query", query.id) +
 					" neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"

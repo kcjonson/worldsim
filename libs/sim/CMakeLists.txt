@@ -54,6 +54,7 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/GoalWorkRow.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp

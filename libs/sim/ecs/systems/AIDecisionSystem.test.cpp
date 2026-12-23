@@ -1453,6 +1453,9 @@ namespace ecs::test {
 			setNeedValue(colonist, "energy", 100.0F);
 			setNeedValue(colonist, "bladder", 100.0F);
 		}
+		for (int i = 0; i < kPiles; ++i) {
+			makeLoosePile(*world, world->createEntity(), woodId, fromLanding(3.0F + static_cast<float>(i), 0.0F), 40);
+		}
 		for (int i = 0; i < kWaters; ++i) {
 			addKnownEntity(
 				full, {static_cast<float>(i), static_cast<float>(i)}, kWaterDefId + static_cast<uint32_t>(i), assets::CapabilityType::Drinkable
@@ -4017,7 +4020,8 @@ namespace ecs::test {
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
 
-		// A loose ground pile of Pellet the colonist knows about (the haul source).
+		// A loose ground pile of Pellet the colonist knows about (the haul source), holding more than the storage has room for.
+		makeLoosePile(*world, world->createEntity(), pelletId, fromLanding(2.0F, 0.0F), 300);
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 
 		// A 5-slot storage with an empty Inventory, plus the StorageGoalSystem-style Haul goal
@@ -8145,9 +8149,9 @@ namespace ecs::test {
 	}
 
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
-	// way to it, it holds back no cut for the site that wants the wood: the tree beside the colonist is cut
+	// way to it, it is not weighed against a cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.
-	TEST_F(AIDecisionWallTest, AnUnreachablePileHoldsNoCutBack) {
+	TEST_F(AIDecisionWallTest, AnUnreachablePileIsNotWeighedAgainstACut) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint8_t hands) {
 			assets::AssetDefinition def;
@@ -10072,6 +10076,11 @@ namespace ecs::test {
 
 		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
 			written.write("creatures/Tester/Tester.xml", kNatureLover);
+			written.write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="recreation" label="Recreation"><match need="recreation"/>)"
+				R"(<row id="enjoy_nature" label="Enjoy nature"><match chain="human/enjoy_nature"/></row></row></colonyWork>)"
+			);
 		}
 
 		/// The decision's option for his Recreation, from the last decision's trace.
@@ -10115,6 +10124,7 @@ namespace ecs::test {
 		const std::optional<glm::vec2> spot = walkOutToEnjoyNature(colonist);
 		ASSERT_TRUE(spot.has_value()) << "never went out to enjoy nature";
 		EXPECT_LE(glm::distance(*spot, kStart), 30.0F) << "went further than the query's 30 m";
+		EXPECT_EQ(getTask(colonist)->chain.row, library.findWorkRow("enjoy_nature")) << "a need the work table lists falls under its row";
 		const float atStart = recreation(colonist);
 
 		for (int i = 0; i < kHalfGameHourTicks; ++i) {

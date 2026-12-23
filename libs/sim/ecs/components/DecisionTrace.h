@@ -69,12 +69,11 @@ namespace ecs {
 		bool					 targetIsPlace = false;
 
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier
-		// before the score, higher first. A loose pile toward a root the colonist gathers for (2) comes
-		// before a further cut toward it (1), and both before any option that is no leg of a trip (0), the
-		// carry-in of the goods included, so a colonist gathers a full trip before walking. A fresh cut
-		// toward a root and item a known pile also serves (-1) comes after everything else in its tier,
-		// so a pile is taken up before another plant is cut. A source that is regrowing, unreachable, or
-		// reserved is passed over at selection, so the carry-in wins as soon as none is left.
+		// before the score, higher first. The carry-in the colonist has chosen to walk (2) comes before a
+		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
+		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
+		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs).
 		int8_t gatheringRank = 0;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
@@ -96,9 +95,9 @@ namespace ecs {
 		uint64_t chainGoalId = 0;
 		// The item a chain option of work serves its goal with, which its entry's `{item}` names; 0 for every other option.
 		uint32_t chainItem = 0;
-		// The work category a chain option of work falls under, by what it serves: its root kind's `<text root category>`,
-		// else its entry's (work-priorities.md, Rows); none for every other option.
-		assets::EntryHandle<assets::CategoryEntry> category;
+		// The row of the player's work table the option falls under (work-priorities.md, Rows): always one for work
+		// (goalWorkRow), one for a need the table lists, and none for every other option.
+		assets::EntryHandle<assets::WorkRow> row;
 
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher

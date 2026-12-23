@@ -20,6 +20,7 @@
         <output thing="Workbench" count="1"/>
     </outputs>
 
+    <skill>Woodworking</skill>
     <!-- 4 game hours at 100 work a game minute -->
     <workAmount>24000</workAmount>
 
