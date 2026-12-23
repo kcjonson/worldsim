@@ -1092,6 +1092,7 @@ namespace ecs {
 		chainOffers.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
+		fetchedItem = 0;
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1407,6 +1408,15 @@ namespace ecs {
 	std::optional<world::WorldPoint>
 	AIDecisionSystem::askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
+	}
+
+	bool AIDecisionSystem::standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const {
+		const PlacedItemIndex::Entry* container = stored ? itemUsedAt(*world, goods) : nullptr;
+		if (container != nullptr) {
+			return label != geometry::nav::kNoComponent &&
+				   standPointIn(*m_navSystem, container->frame, container->standing, goods, label).has_value();
+		}
+		return m_navSystem->hasStandPointOn(label, goods, radius);
 	}
 
 	std::optional<world::WorldPoint>

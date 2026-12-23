@@ -667,6 +667,10 @@ private:
 	[[nodiscard]] std::optional<world::WorldPoint>
 	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
+	/// Whether a colonist of `radius` on the ground labelled `label` has somewhere to stand to take `goods`, wherever on that
+	/// ground he is: in the use areas of the storage container they are in (`stored`), else NavigationSystem::hasStandPointOn.
+	[[nodiscard]] bool standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const;
+
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.
 	[[nodiscard]] std::optional<world::WorldPoint>
 	routeEndFor(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target);
@@ -1065,14 +1069,17 @@ private:
 		/// what the storage containers want toward their minimums that no other has to spare.
 		uint32_t supplying = 0;
 		uint32_t stocking = 0;
-		/// Units lying loose that the colony knows of, nobody has claimed, and someone can fetch, and the armful he holds, set
-		/// down before he starts a cut to be left.
-		uint32_t lying = 0;
 		/// The most the cuts under way whose goods will be left can give, his own aside.
 		uint32_t coming = 0;
+		/// Units lying loose (countLying), counted only for one who would leave what he cuts.
+		std::optional<uint32_t> lying;
 	};
-	/// The shortfall of `item`, worked out once a decision.
-	const CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
+	/// The shortfall of `item`, worked out once a decision, `lying` aside.
+	CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
+	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch, and those in
+	/// colonists' arms that no claim of theirs takes anywhere, set down or carried in before long; he sets his own armful
+	/// down before he starts a cut to be left. No more are counted once these and what is coming cover `shortfall`.
+	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
 	/// CutShortfall::coming for `item`.
 	[[nodiscard]] uint32_t comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const;
 	/// How much of `item` is still to be cut for `root`. For one who `leaves` his goods, what no goods lying about, stored,
@@ -1088,11 +1095,11 @@ private:
 	[[nodiscard]] StoredUnits countStored(const ChainDecision& decision, uint32_t item);
 
 	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
-	/// with no mesh, when nothing is known to be out of reach.
+	/// with no mesh, when nothing is known to be out of reach. Listed once for an item asked about again.
 	void listFetchers(const ChainDecision& decision, uint32_t item);
-	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known, by the reach test the options use:
-	/// he is connected to where a route to them ends, and holds no verdict on them. A wall splits no component, so goods
-	/// behind one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
+	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
+	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
+	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
 	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
 	[[nodiscard]] bool someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored);
 
@@ -1448,18 +1455,18 @@ private:
 	};
 	std::vector<ReturnTrip> returnTrips;
 
-	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one is counted from; reused across colonists.
-	std::vector<CutShortfall> cutShortfalls;
-	std::vector<PlaceKey>	  knownPiles;
-	/// Whoever could fetch the item being counted (listFetchers).
+	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
+	std::vector<CutShortfall>	 cutShortfalls;
+	std::unordered_set<PlaceKey> countedPiles;
+	/// Whoever could fetch `fetchedItem` (listFetchers), 0 before the decision asks.
 	struct Fetcher {
 		const struct SourceReachMemo* reach = nullptr;
 		const struct Memory*		  memory = nullptr;
-		world::WorldPoint			  position;
 		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
 		float						  radius = 0.0F;
 	};
 	std::vector<Fetcher> fetchers;
+	uint32_t			 fetchedItem = 0;
 #ifdef DEVELOPMENT_BUILD
 	/// Shortfalls worked out since construction; tests read it to show each is worked out once a decision.
 	uint64_t cutShortfallsCounted = 0;

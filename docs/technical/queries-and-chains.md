@@ -2055,7 +2055,8 @@ a second colonist from cutting what this one's cut covers. The site clear is the
 ```
 
 A colonist the player forbids carrying a cut's goods in sets them down where he cut them, and goes on to the next plant.
-Whoever may haul carries them from there.
+Whoever may haul carries them from there. The whole yield lands beside the plant as it is cut, none of it by way of his
+hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut nor keeps part of it.
 
 - **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
   with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
@@ -2068,9 +2069,11 @@ Whoever may haul carries them from there.
 - **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
   what is short past the goods at hand (`AIDecisionSystem::cutShortfallOf`, worked out once an item a decision): what every
   goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units
-  lying loose that anyone in the colony remembers, less the most the other cuts under way to be left can give. Crafts and
-  sites have the goods first, storage containers what is over. So two choppers together never pass the need by more than
-  one plant. A colonist who carries his own cuts in counts only the cuts under way to be left.
+  lying loose that anyone in the colony remembers, less the most the other cuts under way to be left can give. An armful
+  someone holds counts as lying for what he is not on his way to deliver. Crafts and sites have the goods first, storage
+  containers what is over. So two choppers together never pass the need by more than one plant. A colonist who carries his
+  own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
+  (`countLying`), and only until it covers the need.
 - **Stored goods count for whoever may take them**, by the rules a fetch follows (`ecs::leavesMinimum`,
   `ecs::destinationRank`). A bench or a site may take the last unit, so one beside a box at its minimum is never his to
   cut for; the box is once goods have gone out of it. A storage container short of its minimum may draw on any other,
@@ -2084,9 +2087,15 @@ Whoever may haul carries them from there.
   the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
   goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
-  carry it the chopper's own reach is asked. Each pile and storage container with unclaimed goods costs a lookup in each
-  carrier's memo and one search for where to stand, kept for the decision, with another for a carrier on ground not joined
-  to the chopper's. No route is asked for.
+  carry it the chopper's own reach is asked. No route is asked for.
+- **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
+  as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
+  (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
+  that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
+  changes (the mesh's `epoch`, which every patch moves; the count of changes to the obstacles' keys; the construction
+  world's `version`). The mesh's `connectivityEpoch` would not do, as it stays put when an obstacle lands in open ground.
+  What else decides (memos, memories, claims, what a pile holds, who may carry) is read each time, and so is the room
+  beside a storage container with a use area, which placed items change with no patch.
 - **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
   shorter, does not turn him from a plant he has set out for.
 - **The pile is known as it lands.** Sight looks at a colonist one update in five; until it did the goods would be neither
