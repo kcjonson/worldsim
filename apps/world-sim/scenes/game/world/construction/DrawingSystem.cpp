@@ -1958,6 +1958,7 @@ namespace world_sim {
 				.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
 				.minCornerAngleDegrees = registry.constraints().minCornerAngleDegrees,
 				.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
+				.minParallelClearanceMm = registry.constraints().minParallelClearanceMm,
 			}
 		);
 		// The wall end is the millimetre point a click places, so everything below judges what commits.

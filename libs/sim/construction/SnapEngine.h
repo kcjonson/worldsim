@@ -350,6 +350,9 @@ namespace construction {
 		// far a wall point moves out of a foundation edge's band. Unused by snap().
 		float minCornerAngleDegrees = assets::ConstraintConfig{}.minCornerAngleDegrees;
 		float minWallJunctionAngleDegrees = assets::ConstraintConfig{}.minWallJunctionAngleDegrees;
+		// The constraints' clearance between walls that don't join: a wall end goes onto a wall's end from no
+		// farther than this. Unused by snap().
+		std::int64_t minParallelClearanceMm = assets::ConstraintConfig{}.minParallelClearanceMm;
 	};
 
 	class SnapEngine {
