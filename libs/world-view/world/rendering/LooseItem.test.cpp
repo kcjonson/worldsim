@@ -1,0 +1,99 @@
+// A garment on the ground is drawn: by itself, in what it is made of, each at an angle of its own.
+
+#include "world/rendering/LooseItem.h"
+
+#include "world/rendering/DynamicEntityRenderSystem.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/AssetRegistry.test.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/Goods.h>
+#include <ecs/WorldSource.h>
+#include <ecs/TestPlanetClock.test.h>
+#include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Transform.h>
+#include <ecs/systems/TimeSystem.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+	const world::WorldPoint kLanding{};
+
+	class LooseItemTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			registry.clear();
+			registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+			for (const char* folder : {"materials", "garments", "creatures/Human"}) {
+				registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / folder).string(), assets::AssetChecks::Authoring);
+			}
+			ASSERT_TRUE(assets::loadShippedViewConfig());
+			ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
+		}
+		void TearDown() override { registry.clear(); }
+
+		void drop(const char* garment, const char* material, glm::vec2 at) {
+			const ecs::EntityID pile = world.createEntity();
+			ecs::setPosition(world, pile, kLanding + at);
+			world.addComponent<ecs::Rotation>(pile, ecs::Rotation{});
+			world.addComponent<ecs::Appearance>(pile, ecs::Appearance{garment, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			ecs::makeLoosePile(world, pile, kLanding + at, ecs::makeGoods(world, garment, 1, material));
+		}
+
+		assets::AssetRegistry&				  registry = assets::AssetRegistry::Get();
+		ecs::World							  world;
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+	};
+
+} // namespace
+
+TEST_F(LooseItemTest, EveryGarmentOnTheGroundIsDrawn) {
+	std::vector<std::string> garments;
+	for (const std::string& name : registry.getDefinitionNames()) {
+		if (registry.getDefinition(name)->garment != nullptr) {
+			garments.push_back(name);
+			drop(name.c_str(), "", {2.0F * static_cast<float>(garments.size()), 0.0F});
+		}
+	}
+	ASSERT_FALSE(garments.empty());
+	world.update(0.016F);
+	const std::vector<assets::EntitySprite>& drawn = render.getRenderData();
+	for (const std::string& name : garments) {
+		const auto found = std::ranges::find(drawn, name, &assets::EntitySprite::defName);
+		ASSERT_NE(found, drawn.end()) << name;
+		const cedar::TessellatedMesh* mesh = registry.getTemplate(found->templateId);
+		ASSERT_NE(mesh, nullptr) << name;
+		EXPECT_FALSE(mesh->indices.empty()) << name;
+	}
+}
+
+TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
+	for (int i = 0; i < 6; ++i) {
+		drop("Shirt", i < 3 ? "RustLinen" : "BlueDenim", {static_cast<float>(i), 0.0F});
+	}
+	world.update(0.016F);
+	std::vector<float> turns;
+	std::set<uint32_t> meshes;
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		turns.push_back(sprite.rotation);
+		meshes.insert(sprite.templateId);
+		EXPECT_LT(std::abs(sprite.rotation), 0.71F) << "still read as a shirt";
+	}
+	ASSERT_EQ(turns.size(), 6U);
+	EXPECT_EQ(meshes, (std::set<uint32_t>{registry.garmentTemplate("Shirt", "RustLinen"), registry.garmentTemplate("Shirt", "BlueDenim")}));
+	EXPECT_EQ(std::set<float>(turns.begin(), turns.end()).size(), 6U);
+
+	world.update(0.016F);
+	for (size_t i = 0; i < turns.size(); ++i) {
+		EXPECT_EQ(render.getRenderData()[i].rotation, turns[i]) << "it stays as it lies";
+	}
+}

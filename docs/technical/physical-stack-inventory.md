@@ -210,7 +210,7 @@ A garment stores no colour. `assets::garmentColors(registry, garment, material)`
 
 A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one has no material until crafting passes it on (WOR-1617 "Recipes that take any item of a group, such as any cloth").
 
-How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack. Taking clothes off and making them both wait for that drawing.
+On the ground a garment is a pile of one, drawn as its front view with nobody in it, in the colours of what it is made of ([Garments drawn on slots](rendering/garment-slots.md), section 8). Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack.
 
 Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps the clothes they have on, and when a colonist dies the clothes they wear end with them.
 

@@ -560,7 +560,8 @@ namespace worldview {
 			return;
 		}
 		// What his hands held last frame was looked up then: the registry is asked only when they change.
-		const uint64_t package = crate ? *inventory->carryingPackagedEntity + 1 : 0;
+		const uint64_t		package = crate ? *inventory->carryingPackagedEntity + 1 : 0;
+		const ecs::EntityID uniqueItem = crate ? ecs::kInvalidEntity : inventory->leftHand->uniqueItem;
 		const uint32_t quantity = crate ? 0 : inventory->leftHand->quantity;
 		const auto*	   packaged = crate ? world.getComponent<ecs::Appearance>(*inventory->carryingPackagedEntity) : nullptr;
 		if (crate && packaged == nullptr) {
@@ -570,7 +571,7 @@ namespace worldview {
 			return;
 		}
 		const std::string& defName = crate ? packaged->defName : inventory->leftHand->defName;
-		if (mine.carriedRead && mine.carriedPackage == package && mine.carriedQuantity == quantity && mine.carriedDef == defName) {
+		if (mine.carriedRead && mine.carriedPackage == package && mine.carriedItem == uniqueItem && mine.carriedQuantity == quantity && mine.carriedDef == defName) {
 			return;
 		}
 		if (!mine.carriedRead || mine.carriedPackage != package || mine.carriedDef != defName) {
@@ -578,13 +579,14 @@ namespace worldview {
 		}
 		mine.carriedRead = true;
 		mine.carriedPackage = package;
+		mine.carriedItem = uniqueItem;
 		mine.carriedQuantity = quantity;
 		mine.carriedDef = defName;
 		if (crate) {
 			mine.carried = crateLook(defName);
 			return;
 		}
-		mine.carried = ecs::itemIsTwoHand(assets::AssetRegistry::Get(), defName) ? pileLook(defName, quantity) : nullptr;
+		mine.carried = ecs::itemIsTwoHand(assets::AssetRegistry::Get(), defName) ? pileLook(world, defName, uniqueItem, quantity) : nullptr;
 	}
 
 	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::crateLook(const std::string& itemDefName) {
@@ -602,9 +604,9 @@ namespace worldview {
 		return found->second;
 	}
 
-	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::pileLook(const std::string& defName, uint32_t quantity) {
+	std::shared_ptr<const FigureDrawing::CarriedLook> FigureDrawing::pileLook(const ecs::World& world, const std::string& defName, ecs::EntityID uniqueItem, uint32_t quantity) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const uint32_t		   templateId = registry.templateId(defName, {});
+		const uint32_t		   templateId = looseItem(world, defName, {}, uniqueItem).templateId;
 		const PileItem		   item = pileItem(registry.getDefinition(defName));
 		// A pile's look is its sprites, and every quantity that makes as many sprites makes the same ones.
 		const auto [found, added] = carriedLooks.try_emplace((static_cast<uint64_t>(pileSpriteCount(quantity, item.stackSize)) << 32) | templateId);
@@ -615,7 +617,7 @@ namespace worldview {
 		if (bounds.width <= 0.0F || bounds.height <= 0.0F) {
 			return nullptr;
 		}
-		const PileLayout pile = pileLayout({0.0F, 0.0F}, defName, templateId, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}, bounds, item, quantity);
+		const PileLayout pile = pileLayout({0.0F, 0.0F}, defName, {.templateId = templateId}, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}, bounds, item, quantity);
 		glm::vec2		 low{std::numeric_limits<float>::max()};
 		glm::vec2		 high{std::numeric_limits<float>::lowest()};
 		for (size_t index = 0; index < pile.count; ++index) {

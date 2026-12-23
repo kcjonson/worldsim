@@ -15,6 +15,8 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/Goods.h>
+#include <ecs/WorldSource.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
@@ -660,6 +662,37 @@ TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {
 	EXPECT_LT(high.y, feet.y + 0.2F);
 	EXPECT_GT(low.x, feet.x - 0.45F);
 	EXPECT_LT(high.x, feet.x + 0.45F);
+}
+
+TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) {
+	const glm::vec2		at{5.0F, 6.0F};
+	const ecs::EntityID coat = seen.world.createEntity();
+	ecs::setPosition(seen.world, coat, ecs::test::pointFromLanding(at));
+	seen.world.addComponent<ecs::Rotation>(coat, ecs::Rotation{});
+	seen.world.addComponent<ecs::Appearance>(coat, ecs::Appearance{"LongCoat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	ecs::makeLoosePile(seen.world, coat, ecs::test::pointFromLanding(at), ecs::makeGoods(seen.world, "LongCoat", 1, "BlueDenim"));
+	seen.world.update(0.016F);
+	const auto drawn = std::ranges::find(render.getRenderData(), "LongCoat", &assets::EntitySprite::defName);
+	ASSERT_NE(drawn, render.getRenderData().end());
+
+	const auto clicked = [&](glm::vec2 meters) {
+		selection->clearSelection();
+		const glm::vec2 screen = seen.screenOf(meters);
+		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+		return !std::holds_alternative<world_sim::NoSelection>(selection->current());
+	};
+	// Its hem is far from its middle along the way it is turned, and as far straight across is grass.
+	const glm::vec2 down{-std::sin(drawn->rotation), std::cos(drawn->rotation)};
+	EXPECT_TRUE(clicked(at));
+	EXPECT_TRUE(clicked(at + 0.4F * down));
+	EXPECT_FALSE(clicked(at + 0.55F * glm::vec2{down.y, -down.x}));
+
+	ASSERT_TRUE(clicked(at));
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	ASSERT_EQ(outline.pieces.size(), 1U);
+	EXPECT_EQ(outline.pieces.front().anchorY, drawn->anchorY);
+	EXPECT_LT(drawn->anchorY, drawn->position.y) << "under what stands on it";
 }
 
 // The candidates' order is total, so which wins never depends on the order the loop meets them: the larger anchor,

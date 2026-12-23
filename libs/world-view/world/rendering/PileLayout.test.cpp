@@ -21,7 +21,7 @@ TEST(PileLayout, SpriteCountFollowsFillFraction) {
 // A single unit draws where a lone dynamic entity draws, its pivot at the entity's position.
 TEST(PileLayout, SingleUnitDrawsAtThePosition) {
 	const glm::vec2 pos{10.0F, -4.0F};
-	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 1);
+	const auto		pile = pileLayout(pos, "Wood", {}, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 1);
 	ASSERT_EQ(pile.count, 1U);
 	EXPECT_FLOAT_EQ(pile.sprites[0].position.x, pos.x);
 	EXPECT_FLOAT_EQ(pile.sprites[0].position.y, pos.y);
@@ -32,7 +32,7 @@ TEST(PileLayout, SingleUnitDrawsAtThePosition) {
 // within ~0.5 m of each other, deterministic, and front rows sort in front of back rows.
 TEST(PileLayout, FullPileIsCompactAndCentered) {
 	const glm::vec2 pos{0.0F, 0.0F};
-	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 40);
+	const auto		pile = pileLayout(pos, "Wood", {}, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 40);
 	ASSERT_EQ(pile.count, 5U);
 	float sumY = 0.0F;
 	for (std::size_t i = 0; i < pile.count; ++i) {
@@ -47,6 +47,26 @@ TEST(PileLayout, FullPileIsCompactAndCentered) {
 		sumY += pile.sprites[i].position.y;
 	}
 	EXPECT_NEAR(sumY / static_cast<float>(pile.count), 0.0F, 1e-5F);
+}
+
+// What lies flat is keyed at its far edge, so all that stands on it is drawn over it, and the ground it covers holds it
+// at any turn.
+TEST(PileLayout, WhatLiesFlatIsTurnedAndUnderWhatStandsOnIt) {
+	const cedar::Rect		  bounds{-0.4F, -0.3F, 0.8F, 0.6F};
+	const worldview::PileItem flat{.worldHeight = 0.05F, .stackSize = 1, .flat = true};
+	const cedar::Rect		  covered = worldview::pileBounds(bounds, 1.0F, flat, 1);
+	for (const float turn : {-0.7F, 0.0F, 0.5F}) {
+		const worldview::PileLayout pile = worldview::pileLayout({5.0F, 5.0F}, "Shirt", {.templateId = 3, .turnRadians = turn}, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}, bounds, flat, 1);
+		ASSERT_EQ(pile.count, 1U);
+		EXPECT_EQ(pile.sprites[0].templateId, 3U);
+		EXPECT_EQ(pile.sprites[0].rotation, turn);
+		const cedar::Rect drawn = worldview::turnedBounds(bounds, turn, 1.0F);
+		EXPECT_NEAR(pile.sprites[0].anchorY, 5.0F + drawn.y, 1e-5F);
+		EXPECT_LE(covered.x, drawn.x + 1e-5F);
+		EXPECT_LE(covered.y, drawn.y + 1e-5F);
+		EXPECT_GE(covered.x + covered.width, drawn.x + drawn.width - 1e-5F);
+		EXPECT_GE(covered.y + covered.height, drawn.y + drawn.height - 1e-5F);
+	}
 }
 
 // The ground a pile covers is the rectangle of its sprites, no larger, and grows with the pile.

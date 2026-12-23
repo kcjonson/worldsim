@@ -175,7 +175,7 @@ class InstancedEntityRenderer {
 		uint8_t							 reference = 0;
 		uint8_t							 readyMask = 0; // bit i: level i is Ready
 		bool							 resolved = false;
-		bool							 parts = false; // a parts def's: its mesh is built from the view config
+		bool							 viewed = false; // a parts def's or a garment's: its mesh is built from the view config
 		uint64_t						 frame = 0;
 		uint32_t						 drawSlot = kNoSlot; // kNoSlot: no level is ready
 		cedar::Vec2				 boundsMin{0.0F, 0.0F};

@@ -253,6 +253,7 @@ namespace worldview {
 			std::shared_ptr<const CarriedLook> carried;
 			bool							   carriedRead = false;
 			uint64_t						   carriedPackage = 0; ///< the packaged entity's id and one, 0 for an armful
+			ecs::EntityID					   carriedItem = ecs::kInvalidEntity; ///< the armful's one unique thing
 			std::string						   carriedDef;
 			uint32_t						   carriedQuantity = 0;
 			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
@@ -313,7 +314,7 @@ namespace worldview {
 		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
 		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
-		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const std::string& defName, uint32_t quantity);
+		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const ecs::World& world, const std::string& defName, ecs::EntityID uniqueItem, uint32_t quantity);
 		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's and its item's
 		/// layouts there.
 		[[nodiscard]] static size_t carriedPieces(const CarriedLook& carried, float turn);

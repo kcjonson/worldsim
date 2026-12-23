@@ -136,7 +136,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         std::string defName = appearance.defName + std::string(side);
 
         placed.traits = appearance.traits;
-        placed.templateId = assetRegistry.templateId(defName, appearance.traits);
+        const auto*           stack = world->getComponent<ecs::ResourceStack>(entity);
+        const worldview::LooseItem look = stack != nullptr ? worldview::looseItem(*world, defName, appearance.traits, stack->uniqueItem)
+                                                           : worldview::LooseItem{.templateId = assetRegistry.templateId(defName, appearance.traits)};
+        placed.templateId = look.templateId;
 
         // A parts item enters the stream as its depth strips, each anchored on its own stretch of the
         // item's collider, its turn carried by the strip layout (rotatable-placed-items 8). Told by the
@@ -163,14 +166,18 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         // Loose ground pile: a heap of sprites sized by its count, laid out by the shared pile
         // layout so the hit-test and outline match what's drawn.
-        if (const auto* stack = world->getComponent<ecs::ResourceStack>(entity)) {
+        if (stack != nullptr) {
+            const worldview::PileItem   item = worldview::pileItem(assetRegistry.getDefinition(appearance.defName));
             const worldview::PileLayout pile = worldview::pileLayout(
-                position, defName, placed.templateId, appearance.scale, appearance.colorTint, bounds,
-                worldview::pileItem(assetRegistry.getDefinition(appearance.defName)), stack->quantity
+                position, defName, look, appearance.scale, appearance.colorTint, bounds, item, stack->quantity
             );
             for (std::size_t i = 0; i < pile.count; ++i) {
                 const assets::EntitySprite& sprite = pile.sprites[i];
-                // A pile lies flat and its sprite is drawn about the middle of its ground: the lower half is what a
+                if (item.flat) {
+                    renderData.push_back(sprite);
+                    continue;
+                }
+                // A pile is low and its sprite is drawn about the middle of its ground: the lower half is what a
                 // colonist walking through it stands in.
                 groundSpans.push_back({
                     .minX = sprite.position.x + bounds.x * sprite.scale,
