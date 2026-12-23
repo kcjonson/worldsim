@@ -354,16 +354,15 @@ namespace ecs {
 	}
 
 	/// Canonical "give an item to a colonist" cascade, weight-respecting at every step.
-	/// A fresh output (a crafted tool, a gift) lands somewhere sensible instead of being
+	/// A fresh output (a crafted good, a gift) lands somewhere sensible instead of being
 	/// force-stuffed into one slot. Seating order for a ONE-hand item:
-	///   1. an empty hand           (so a just-made axe is actually held)
+	///   1. an empty hand
 	///   2. a free belt slot        (quick-draw stow when hands are full)
 	///   3. the backpack            (stack/slot limited)
 	///   4. drop on the ground      (nothing fits) -- via onDrop, at the colonist's position
 	/// A TWO-hand item can only ride in the hands (addArmful) or drop; it never enters belt/backpack.
 	/// Weight binds throughout: cargoUnitsThatFit gates how many units may be carried before the
-	/// carry-weight cap, so an over-weight colonist's output drops rather than exceeding the cap. A tool
-	/// is equipment and weighs nothing here, so a loaded crafter keeps the axe he made.
+	/// carry-weight cap, so an over-weight colonist's output drops rather than exceeding the cap.
 	/// `onDrop(defName, count)` performs the loose-ground drop (the harvest overflow mechanism).
 	/// Returns the number of units that ended up carried (hands + belt + backpack); the rest dropped.
 	template <typename DropFn>
@@ -384,10 +383,7 @@ namespace ecs {
 			return carried;
 		}
 
-		const auto*	   def = registry.getDefinition(defName);
-		const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
-		const uint32_t toCarry = tool ? quantity : std::min(quantity, ecs::cargoUnitsThatFit(inv, registry, defName));
-		const uint32_t carried = ecs::seatOneHandItem(inv, defName, toCarry);
+		const uint32_t carried = ecs::seatOneHandItem(inv, defName, std::min(quantity, ecs::cargoUnitsThatFit(inv, registry, defName)));
 
 		const uint32_t dropped = quantity - carried;
 		if (dropped > 0) {

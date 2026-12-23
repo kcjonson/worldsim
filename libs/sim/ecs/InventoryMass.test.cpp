@@ -309,18 +309,6 @@ TEST_F(GiveItemCascadeTest, WeightCapBinds_OverflowDrops) {
 	EXPECT_LE(carriedCargoMassKg(inv, reg), 35.0F); // never exceeds the cap
 }
 
-// A tool is no part of the load: a crafter laden past the axe's weight keeps the one he made, as one who fetches it does.
-TEST_F(GiveItemCascadeTest, LoadedColonist_KeepsATool) {
-	Inventory inv = Inventory::createForColonist();
-	auto&	  reg = assets::AssetRegistry::Get();
-	inv.carryCapacityKg = 31.0F;
-	inv.addItem("Brick", 3); // 1 kg short of the cap, the axe 1.5 kg
-	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, "Axe", 1, std::ref(drops)), 1U);
-	EXPECT_EQ(drops.total, 0U);
-	EXPECT_TRUE(roomForTool(inv, reg, reg.getDefNameId("Axe")));
-}
-
 TEST_F(GiveItemCascadeTest, OverweightColonist_OutputDropsEntirely) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
