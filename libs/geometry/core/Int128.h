@@ -3,9 +3,8 @@
 #include <cstdint>
 
 // Minimal signed 128-bit integer for exact geometry predicates and area
-// accumulation. Only the operations the predicates need are provided: products
-// of two int64 values, addition/subtraction of such products, negation,
-// comparison, and sign extraction.
+// accumulation. Only the operations the predicates need are provided: products,
+// addition/subtraction, negation, comparison, and sign extraction.
 //
 // MSVC x64 has no __int128. Where the platform offers a native 128-bit integer
 // (GCC/Clang) we delegate to it; on MSVC we use the _mul128 intrinsic for the
@@ -22,6 +21,19 @@
 #endif
 
 namespace geometry {
+
+	namespace detail {
+
+		// From the magnitude, with the sign put on after: combining a negative high
+		// limb with a large unsigned low limb directly would catastrophically cancel.
+		// Every compiler converts this way; a native __int128 cast rounds once where
+		// this rounds twice, and the last bit can differ.
+		inline double magnitudeToDouble(std::uint64_t low, std::uint64_t high) {
+			constexpr double kTwoPow64 = 18446744073709551616.0;
+			return static_cast<double>(high) * kTwoPow64 + static_cast<double>(low);
+		}
+
+	} // namespace detail
 
 #if GEOMETRY_INT128_NATIVE
 
@@ -40,6 +52,9 @@ namespace geometry {
 		Int128 operator-(const Int128& rhs) const { return Int128(value - rhs.value, tag{}); }
 		Int128 operator-() const { return Int128(-value, tag{}); }
 
+		// The product must fit in 128 bits.
+		Int128 operator*(const Int128& rhs) const { return Int128(value * rhs.value, tag{}); }
+
 		bool operator==(const Int128& rhs) const { return value == rhs.value; }
 		bool operator!=(const Int128& rhs) const { return value != rhs.value; }
 		bool operator<(const Int128& rhs) const { return value < rhs.value; }
@@ -49,9 +64,24 @@ namespace geometry {
 
 		int sign() const { return value < 0 ? -1 : (value > 0 ? 1 : 0); }
 
-		// Lossy: only valid when the value fits in a double's mantissa. Used for
-		// UI readouts (areas, distances), never on the exact comparison path.
-		double toDouble() const { return static_cast<double>(value); }
+		Int128 magnitude() const { return value < 0 ? -*this : *this; }
+
+		// Good to a few parts in 2^53. For measuring, and for a first guess that exact compares then put right, never to decide
+		// an exact question by itself.
+		double toDouble() const {
+			std::uint64_t low  = 0;
+			std::uint64_t high = 0;
+			magnitudeLimbs(low, high);
+			const double magnitude = detail::magnitudeToDouble(low, high);
+			return value < 0 ? -magnitude : magnitude;
+		}
+
+		// The two halves of the two's complement value.
+		std::uint64_t lowLimb() const { return static_cast<std::uint64_t>(value); }
+		std::int64_t  highLimb() const { return static_cast<std::int64_t>(value >> 64); }
+
+		// Sign of (|a|*|b| - |c|*|d|), computed exactly in 256 bits. Returns -1, 0, or +1.
+		static int compareMagnitudeProducts(const Int128& a, const Int128& b, const Int128& c, const Int128& d);
 
 		// Sign of (c*c - a*b), computed exactly. Inputs must be non-negative.
 		// Used for the interior point-to-segment comparison, where both products
@@ -104,6 +134,14 @@ namespace geometry {
 			return Int128(low, high);
 		}
 
+		// The product must fit in 128 bits.
+		Int128 operator*(const Int128& rhs) const {
+			std::uint64_t high = 0;
+			std::uint64_t low = _umul128(lo, rhs.lo, &high);
+			high += lo * static_cast<std::uint64_t>(rhs.hi) + static_cast<std::uint64_t>(hi) * rhs.lo;
+			return Int128(low, static_cast<std::int64_t>(high));
+		}
+
 		bool operator==(const Int128& rhs) const { return lo == rhs.lo && hi == rhs.hi; }
 		bool operator!=(const Int128& rhs) const { return !(*this == rhs); }
 
@@ -127,17 +165,22 @@ namespace geometry {
 			return 1;
 		}
 
+		Int128 magnitude() const { return hi < 0 ? -*this : *this; }
+
 		double toDouble() const {
-			// Build from the magnitude then apply sign: combining a negative hi
-			// limb with a large unsigned lo limb directly would catastrophically
-			// cancel (the lo cast rounds, the 2^64 terms then nearly subtract out).
-			constexpr double kTwoPow64 = 18446744073709551616.0;
-			std::uint64_t	 low	   = 0;
-			std::uint64_t	 high	   = 0;
+			std::uint64_t low  = 0;
+			std::uint64_t high = 0;
 			magnitudeLimbs(low, high);
-			double mag = static_cast<double>(high) * kTwoPow64 + static_cast<double>(low);
-			return hi < 0 ? -mag : mag;
+			const double magnitude = detail::magnitudeToDouble(low, high);
+			return hi < 0 ? -magnitude : magnitude;
 		}
+
+		// The two halves of the two's complement value.
+		std::uint64_t lowLimb() const { return lo; }
+		std::int64_t  highLimb() const { return hi; }
+
+		// Sign of (|a|*|b| - |c|*|d|), computed exactly in 256 bits. Returns -1, 0, or +1.
+		static int compareMagnitudeProducts(const Int128& a, const Int128& b, const Int128& c, const Int128& d);
 
 		// Sign of (c*c - a*b), computed exactly. Inputs must be non-negative.
 		// Used for the interior point-to-segment comparison, where both products
@@ -229,20 +272,24 @@ namespace geometry {
 
 	} // namespace detail
 
-	inline int Int128::compareSquareToProduct(const Int128& c, const Int128& a, const Int128& b) {
-		std::uint64_t cLo = 0;
-		std::uint64_t cHi = 0;
+	inline int Int128::compareMagnitudeProducts(const Int128& a, const Int128& b, const Int128& c, const Int128& d) {
 		std::uint64_t aLo = 0;
 		std::uint64_t aHi = 0;
 		std::uint64_t bLo = 0;
 		std::uint64_t bHi = 0;
-		c.magnitudeLimbs(cLo, cHi);
+		std::uint64_t cLo = 0;
+		std::uint64_t cHi = 0;
+		std::uint64_t dLo = 0;
+		std::uint64_t dHi = 0;
 		a.magnitudeLimbs(aLo, aHi);
 		b.magnitudeLimbs(bLo, bHi);
+		c.magnitudeLimbs(cLo, cHi);
+		d.magnitudeLimbs(dLo, dHi);
+		return detail::compareU256(detail::mul128(aLo, aHi, bLo, bHi), detail::mul128(cLo, cHi, dLo, dHi));
+	}
 
-		detail::U256 lhs = detail::mul128(cLo, cHi, cLo, cHi);
-		detail::U256 rhs = detail::mul128(aLo, aHi, bLo, bHi);
-		return detail::compareU256(lhs, rhs);
+	inline int Int128::compareSquareToProduct(const Int128& c, const Int128& a, const Int128& b) {
+		return compareMagnitudeProducts(c, c, a, b);
 	}
 
 } // namespace geometry
