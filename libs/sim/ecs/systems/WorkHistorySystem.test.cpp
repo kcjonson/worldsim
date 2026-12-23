@@ -571,6 +571,13 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "construction").stalled.stall, WorkStall::EveryoneBusy) << "one of its two could be done";
 			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
+			// Forbidden to fell or not, whoever has an axe could hand it over.
+			const EntityID holder = colonist();
+			forbid(holder, "fell_trees");
+			EXPECT_EQ(why("fell_trees").missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
+			world.getComponent<Inventory>(holder)->addItem("Axe", 1);
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy);
+			world.destroyEntity(holder);
 
 			// Awake with nothing to do, she was offered the crate or she can't get to it.
 			puts(ann, ChainEntryKind::Idle, "common/wander");

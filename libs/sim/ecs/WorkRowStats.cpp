@@ -527,7 +527,7 @@ namespace ecs {
 																  : StoragePriority::Low;
 			}
 
-			/// What a cut for `item` would be of, which its row goes by: a harvestable some member can cut, or failing that one a
+			/// What a cut for `item` would be of, which its row goes by: a harvestable some member could cut, or failing that one a
 			/// member knows of; the lowest id of either.
 			[[nodiscard]] uint32_t sourceOf(uint32_t item) {
 				const auto [found, asked] = sources.try_emplace(item, 0U);
@@ -539,11 +539,11 @@ namespace ecs {
 							if (definitions.harvestYieldId(source) != item) {
 								continue;
 							}
-							const bool holds = inventory != nullptr && holdsToolToCut(*inventory, definitions, definitions.getDefinitionById(source));
-							if (found->second == 0 || (holds && !cuttable) || (holds == cuttable && source < found->second)) {
+							const bool his = tools.couldHave(toolToCut(definitions.getDefinitionById(source)), memory, inventory);
+							if (found->second == 0 || (his && !cuttable) || (his == cuttable && source < found->second)) {
 								found->second = source;
 							}
-							cuttable = cuttable || holds;
+							cuttable = cuttable || his;
 						}
 					}
 				}
@@ -554,6 +554,7 @@ namespace ecs {
 			const assets::EntryLibrary&	 library;
 			const assets::AssetRegistry& definitions = assets::AssetRegistry::Get();
 			const GoalTaskRegistry&		 goals = GoalTaskRegistry::Get();
+			ObtainableTools				 tools{world, definitions};
 			WorkKinds					 kinds;
 			GoalWorkReading				 reading;
 			OpenWorkCount				 count;
@@ -678,6 +679,7 @@ namespace ecs {
 
 	WorkStalls::WorkStalls(World& judgedWorld, const assets::EntryLibrary& entryLibrary, const OpenWorkCount& openWork)
 		: world(judgedWorld),
+		  tools(judgedWorld, assets::AssetRegistry::Get()),
 		  library(entryLibrary),
 		  count(openWork),
 		  judged(openWork.work.size()) {}
@@ -783,7 +785,7 @@ namespace ecs {
 		}
 		if (nearest.standing == Standing::Unseen) {
 			const uint32_t cut = cutOf(work, *goal);
-			if (std::ranges::none_of(who, [&](Colonist* colonist) { return holdsToolFor(*colonist, cut); })) {
+			if (std::ranges::none_of(who, [&](Colonist* colonist) { return couldHaveToolFor(*colonist, cut); })) {
 				nearest = {.standing = Standing::NoTool, .tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(cut))};
 			}
 		}
@@ -804,13 +806,12 @@ namespace ecs {
 		return {.stall = WorkStall::EveryoneBusy};
 	}
 
-	bool WorkStalls::holdsToolFor(Colonist& who, uint32_t definition) {
-		const auto [found, added] = who.holdsToolFor.try_emplace(definition, false);
+	bool WorkStalls::couldHaveToolFor(Colonist& who, uint32_t definition) {
+		const auto [found, added] = who.couldHaveToolFor.try_emplace(definition, false);
 		if (added) {
 			++readCount.tools;
-			const auto&		   definitions = assets::AssetRegistry::Get();
-			const auto*		   cut = definitions.getDefinitionById(definition);
-			found->second = toolToCut(cut).empty() || (who.inventory != nullptr && holdsToolToCut(*who.inventory, definitions, cut));
+			const std::string& toolType = toolToCut(assets::AssetRegistry::Get().getDefinitionById(definition));
+			found->second = toolType.empty() || (who.memory != nullptr && tools.couldHave(toolType, *who.memory, who.inventory));
 		}
 		return found->second;
 	}
@@ -829,7 +830,7 @@ namespace ecs {
 			if (!seen) {
 				return {};
 			}
-			if (!holdsToolFor(who, goal.destinationDefNameId)) {
+			if (!couldHaveToolFor(who, goal.destinationDefNameId)) {
 				return {.standing = Standing::NoTool, .tool = toolFor(goal.destinationDefNameId)};
 			}
 			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity) : *thing);
@@ -846,7 +847,7 @@ namespace ecs {
 						if (definitions.harvestYieldId(source) != work.item || kindOf(source) != kindOf(work.source)) {
 							continue;
 						}
-						if (!holdsToolFor(who, source)) {
+						if (!couldHaveToolFor(who, source)) {
 							lacks = std::min(lacks.value_or(toolFor(source)), toolFor(source));
 							continue;
 						}
