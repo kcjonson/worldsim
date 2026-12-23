@@ -57,14 +57,19 @@ namespace world_sim {
 																 : count(ecs::kSimulationSecondsPerGameDay, "day");
 		}
 
+		// By name: the ids they come in the order of follow the order the assets loaded in.
 		std::string missingNames(const std::vector<ecs::MissingForWork>& missing) {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			std::string					 names;
+			std::vector<std::string>	 names;
 			for (const ecs::MissingForWork& each : missing) {
-				names += names.empty() ? "" : ", ";
-				names += each.item != 0 ? registry.labelOf(registry.getDefName(each.item)) : each.tool;
+				names.push_back(each.item != 0 ? registry.labelOf(registry.getDefName(each.item)) : each.tool);
 			}
-			return names;
+			std::ranges::sort(names);
+			std::string listed;
+			for (const std::string& name : names) {
+				listed += (listed.empty() ? "" : ", ") + name;
+			}
+			return listed;
 		}
 
 		// What isn't ready yet waits on another row, or on time, and that row is the one to look at.
