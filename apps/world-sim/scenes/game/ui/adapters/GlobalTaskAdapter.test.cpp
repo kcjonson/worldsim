@@ -10,6 +10,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -25,6 +26,7 @@
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 
 #include <gtest/gtest.h>
@@ -33,6 +35,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
+#include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -208,6 +212,7 @@ namespace world_sim::adapters {
 				ecs::test::pointFromLanding(glm::vec2{5.0F, 5.0F}), treeId, registry.getCapabilityMask(treeId)
 			);
 			ecs::joinColony(world, colonist);
+			world.registerSystem<ecs::WorkHistorySystem>().setEntries(&ecs::testing::shippedEntries());
 		}
 		void TearDown() override {
 			assets::AssetRegistry::Get().clearDefinitions();
@@ -335,7 +340,64 @@ namespace world_sim::adapters {
 		rootWithCut(ecs::GoalOwner::StorageGoalSystem, ecs::GoalType::Haul, container);
 		ASSERT_EQ(panel().size(), 1U);
 		giveAxe();
-		EXPECT_TRUE(panel().empty()) << "no goal system has polled, and no colonist has been offered the cut yet";
+		const auto rows = panel();
+		ASSERT_EQ(rows.size(), 1U) << "no goal system has polled, and no colonist has been offered the cut yet";
+		EXPECT_EQ(rows[0].status, "Unassigned");
+		EXPECT_EQ(rows[0].statusDetail, "needs 10");
+	}
+
+	// A storage container short of its minimum is a row whether or not anybody was offered the work, with what it waits on and
+	// never where the goods are. One that only has room for more is none.
+	TEST_F(GlobalTaskAdapterCutTest, AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn) {
+		const ecs::EntityID container = world.createEntity();
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		const auto stockTo = [&](uint32_t minimum) {
+			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
+				{.defName = "Test_TaskWood", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
+			);
+		};
+		world.addComponent<ecs::StorageConfiguration>(container);
+		stockTo(10);
+		ecs::GoalTask stocking;
+		stocking.type = ecs::GoalType::Haul;
+		stocking.owner = ecs::GoalOwner::StorageGoalSystem;
+		stocking.destinationEntity = container;
+		stocking.acceptedDefNameIds = {wood};
+		const uint64_t		root = ecs::GoalTaskRegistry::Get().createGoal(std::move(stocking));
+		const ecs::EntityID hauler = world.createEntity();
+		world.addComponent<ecs::Colonist>(hauler, ecs::Colonist{.name = "Idris"});
+		world.addComponent<ecs::Task>(hauler, ecs::Task{});
+		world.addComponent<ecs::Memory>(hauler);
+		ecs::joinColony(world, hauler);
+		const auto& entries = ecs::testing::shippedEntries();
+		const auto	forbidHauling = [&](ecs::EntityID who) {
+			 ecs::setWorkPriority(world, entries.workRows, who, entries.findWorkRow("hauling"), ecs::kWorkForbidden);
+		};
+		forbidHauling(colonist);
+		const auto onlyRow = [&] {
+			const auto rows = panel();
+			EXPECT_TRUE(getKnownTasks(world, claims, hauler, world::WorldPoint{}).empty());
+			return rows.size() == 1 ? rows[0].description + " / " + rows[0].status + " / " + rows[0].statusDetail : std::format("{} rows", rows.size());
+		};
+
+		EXPECT_EQ(onlyRow(), "Haul Wood / Waiting (no known source) / needs 10");
+		world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(
+			ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), wood, assets::AssetRegistry::Get().getCapabilityMask(wood)
+		);
+		EXPECT_EQ(onlyRow(), "Haul Wood / Waiting (nobody allowed has seen it) / needs 10");
+		forbidHauling(hauler);
+		EXPECT_EQ(onlyRow(), "Haul Wood / Waiting (nobody allowed) / needs 10");
+
+		stockTo(0);
+		EXPECT_EQ(onlyRow(), "0 rows") << "it has room for the Wood there is, and is short of none";
+		stockTo(10);
+		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 6);
+		EXPECT_EQ(onlyRow(), "Haul Wood / Waiting (nobody allowed) / needs 4");
+		ASSERT_TRUE(world.getComponent<ecs::Task>(colonist)->claims.push(ecs::Claim::inFlight(root, wood, 4)));
+		EXPECT_EQ(onlyRow(), "0 rows") << "the rest is on its way";
+		world.getComponent<ecs::Task>(colonist)->claims.clear();
+		world.getComponent<ecs::Inventory>(container)->addItem("Test_TaskWood", 4);
+		EXPECT_EQ(onlyRow(), "0 rows") << "it has its minimum";
 	}
 
 	// Nothing is offered toward a storage container with nowhere to stand, so its cut is no row, axe or no axe.

@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - The next craft on offer at once, and storage jobs that wait](./entries/2026-12-23-work-on-offer-and-waiting.md)
 - [2026-12-23 - Hovers, search, and filters in the work table](./entries/2026-12-23-work-table-search.md)
 - [2026-12-23 - Colonists go and get the tool their work needs](./entries/2026-12-23-fetching-tools.md)
 - [2026-12-23 - The work table's numbers](./entries/2026-12-23-work-table-numbers.md)

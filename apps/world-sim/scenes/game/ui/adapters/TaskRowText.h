@@ -34,9 +34,11 @@ namespace world_sim::adapters {
 		bool  nowhereToStand = false;	 // goal status NowhereToStand: its item has no room in any use area
 		bool  allSourcesClaimed = false;
 		std::string missingTool;		 // the tool type a cut waits on, "" when a colonist could cut for it
+		std::string waitsOn;			 // why nobody takes up a storage container's short goods, "" when nothing keeps them from it
 		float distance = 0.0F;					   // meters from the reference point
 		std::optional<CraftMaterials> materials; // a blocked craft's
 		uint32_t					  needed = 0;	   // beyond what is on its way
+		std::string					  neededItems;	   // "60 Wood, 8 Stick" in place of `needed`, where the row is for several things
 		uint32_t					  onTheWay = 0;
 		std::string					  workers; // joined names of who works it, "" for none
 		std::string					  knownTo; // joined names of who was offered work toward it
@@ -49,8 +51,8 @@ namespace world_sim::adapters {
 		bool		unassigned = false;
 	};
 
-	/// The row's status, by precedence Blocked: nowhere to stand (over every other, a build site's too), Blocked, Waiting (no source found)
-	/// (the detail names whoever carries in part of what is wanted), Working, Blocked: needs a tool (the detail names it), Waiting (all known sources claimed), then Available (further than 50m) or Unassigned; a build site reads Needs
+	/// The row's status, by precedence Blocked: nowhere to stand (over every other, a build site's too), Blocked, Waiting (no known source)
+	/// (the detail names whoever carries in part of what is wanted), Working, Blocked: needs a tool (the detail names it), Waiting (`waitsOn`), Waiting (all known sources claimed), then Available (further than 50m) or Unassigned; a build site reads Needs
 	/// materials, Building, or Ready to build, and a teardown site Blocked (something still stands on
 	/// it), Deconstructing, or Ready to deconstruct. The detail joins with "; " the status's own part, the
 	/// quantities, and, while nobody works it, "known to" whoever was offered work toward it.

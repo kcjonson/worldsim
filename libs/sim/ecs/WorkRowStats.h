@@ -22,10 +22,12 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ecs {
 
+	class ClaimIndex;
 	struct EvaluatedOption;
 	struct GoalTask;
 	struct Inventory;
@@ -144,6 +146,8 @@ namespace ecs {
 		/// loose or in storage counts for him, one somebody else holds doesn't. So NobodyAllowed is that he isn't allowed any
 		/// of what is open, and EveryoneBusy that he could do some.
 		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row, EntityID colonist);
+		/// The reason for what is open for one goal, however long anybody has been on it.
+		[[nodiscard]] WorkStallReason ofGoal(uint64_t goalId);
 		/// The types of tool `colonist` hasn't got and couldn't get, each once, where that is all that keeps him from every piece
 		/// of open work he is allowed; empty where he could do one, or something else keeps him from one. Of the pieces, and
 		/// not the rows: a row's reason is the first of its pieces', and says nothing of the rest.
@@ -177,9 +181,11 @@ namespace ecs {
 		};
 
 		[[nodiscard]] const std::vector<Colonist*>& allowedOn(assets::EntryHandle<assets::WorkRow> row);
-		/// The reason of `row` from its pieces', each `judged` by its place in the count.
-		template <typename Judge>
-		[[nodiscard]] WorkStallReason				firstOf(assets::EntryHandle<assets::WorkRow> row, Judge&& judge) const;
+		/// The reason of the pieces that are `among` those asked about, from each one's, `judged` by its place in the count.
+		template <typename Among, typename Judge>
+		[[nodiscard]] WorkStallReason				firstOf(Among&& among, Judge&& judge) const;
+		/// The reason of one piece, by its place in the count, for all those allowed it.
+		[[nodiscard]] WorkStallReason				reasonFor(std::size_t index);
 		/// The reason of one piece, by its place in the count, as if the colony were only `colonist`.
 		[[nodiscard]] WorkStallReason				reasonFor(std::size_t index, EntityID colonist);
 		/// Why none of `who`, those allowed it, is on `work`.
@@ -197,6 +203,22 @@ namespace ecs {
 		std::unordered_map<uint32_t, std::vector<Colonist*>> allowed;
 		Reads												 readCount;
 	};
+
+	/// Why what a storage container is short of isn't coming.
+	struct RefillWait {
+		/// The items it is short of its minimum of that this goal would bring, and how many beyond what is on its way.
+		std::vector<std::pair<uint32_t, uint32_t>> lacking;
+		/// None while no member knows of any to be had.
+		std::optional<WorkStallReason> reason;
+	};
+
+	/// What the storage containers short of a minimum wait on, by the goal that would bring it: the container's own for goods
+	/// lying loose, for goods in another container, and for goods nobody knows of; its cut for what is still short after
+	/// those. One with all of its minimums, or on their way, has none, nor has one nobody can stand at. Each is asked as if
+	/// the stock were for it alone. A minimum is what the player asked for; a rule without one takes what turns up, and waits
+	/// on nothing.
+	[[nodiscard]] std::unordered_map<uint64_t, RefillWait>
+	refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims);
 
 	/// The rows work or a need can fall under, by index. A row over others takes some itself only where they leave any over
 	/// (Crafting, a recipe of a skill with no row); with none left over (Gathering, every kind of cut having its row) its

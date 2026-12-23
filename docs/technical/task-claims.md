@@ -1248,19 +1248,24 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   while the goal still stands. It reads "Blocked" while something still stands on it (the cascade gate), "Deconstructing"
   with its workers and how much is torn down ("Alice (25%)"), or "Ready to deconstruct" with the
   percent. A site demolished before any build work was done is removed at once and never shows one.
-- The panel lists only goals with something to do (`ColonyGoalWork::hasWork`): a storage umbrella or
-  stocking cut shows only while some colonist was offered work toward it or is working it, and a
+- The panel lists only goals with something to do: a storage umbrella or stocking cut shows while some
+  colonist was offered work toward it or is working it (`ColonyGoalWork::hasWork`), and a
   stocking cut also while it waits on a tool for more than is on its way ("Blocked: needs a tool",
-  after "Working"), unless its storage container has nowhere to stand. A full storage container, a storage container that wants
-  an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
-  stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
+  after "Working"), unless its storage container has nowhere to stand. With neither, the umbrella or the cut of a
+  storage container short of a minimum, net of what is on its way, shows what it waits on (`refillWaits`,
+  `WorkRowStats.h`): the work table's judgement (`WorkStalls`) of the goods in stock and the source to cut that would make
+  the shortage up, each container asked as if it were the only one, or "no known source" when no member knows of any. The
+  umbrella speaks for goods in stock and for goods nobody knows of, the cut for what is short beyond those, so one
+  shortage isn't told twice. It is read only once a goal has nobody, and only containers with a minimum are looked at. A
+  full storage container short of nothing, a storage container with room for goods it has no minimum of that nobody was
+  offered, and a stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
   cut nobody could have the tool for, while its open Haul of the same item has more of it known, loose or stored, or
   all that is still needed is on its way (`haulServesInstead`).
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
   goal, and none held a Selected, Available, NoRoom (a free source exists, his own load is in the
-  way), or Regrowing (the wait is regrowth) one. It comes after "Blocked", "Waiting (no source found)",
-  and "Working", and before "Available" and "Unassigned". The other statuses are "Blocked" (with
-  landed/required materials for a craft), "Waiting (no source found)", "Needs materials", "Building",
+  way), or Regrowing (the wait is regrowth) one. It comes after "Blocked", "Waiting (no known source)",
+  "Working", and a storage container's waits, and before "Available" and "Unassigned". The other statuses are "Blocked" (with
+  landed/required materials for a craft), "Waiting (no known source)", "Needs materials", "Building",
   and "Ready to build" for a site, "Deconstructing" and "Ready to deconstruct" for a teardown, "Working", "Available" (detail "far"), and "Unassigned".
 - Per-colonist task list: the dossier's Known work tab shows the panel's rows for the goals that
   colonist works or its last decision offered work toward, measured from the colonist, refreshed on the
