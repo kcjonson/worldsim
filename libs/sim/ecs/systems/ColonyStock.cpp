@@ -1,14 +1,23 @@
 #include "ColonyStock.h"
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
 #include "GoalSystemHelpers.h"
 
+#include "../ColonyMembership.h"
+#include "../LoosePileIndex.h"
+#include "../Ownership.h"
+#include "../PlaceKey.h"
+#include "../UniqueItems.h"
 #include "../World.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+
+#include <algorithm>
 
 namespace ecs {
 
@@ -27,18 +36,66 @@ namespace ecs {
 			stored.quantity = unitsAboveMinimum(world, registry, stored.storageContainer, stored.item, stored.quantity);
 		}
 		std::erase_if(stores, [](const queries::KnownStorageContainer& stored) {
-			return stored.packaged || stored.nowhereToStand || stored.quantity == 0;
+			return stored.owner != kInvalidEntity || stored.packaged || stored.nowhereToStand || stored.quantity == 0;
 		});
 		return stores;
 	}
 
 	std::unordered_set<uint32_t> collectLooseSources(World& world) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto*					 actions = world.tryGetSystem<ActionSystem>();
+		const LoosePileIndex*		 piles = actions != nullptr ? &actions->loosePiles() : nullptr;
 		std::unordered_set<uint32_t> loose;
 		for (auto [colonist, memory, member] : colonyMemories(world)) {
-			const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
-			loose.insert(carryables.begin(), carryables.end());
+			for (const uint32_t item : memory.definitionsWith(assets::CapabilityType::Carryable)) {
+				if (loose.contains(item)) {
+					continue;
+				}
+				// Counted goods are always shared. What he remembers and has gone still counts, as he will walk there for it.
+				const bool ownable = piles != nullptr && canHaveOwner(registry.getDefinitionById(item));
+				const bool shared = !ownable || std::ranges::any_of(memory.rememberedOfDefinition(item)->keys, [&](const PlaceKey& key) {
+					return piles->mayHoldShared(world, item, memory.getWorldEntity(key)->position);
+				});
+				if (shared) {
+					loose.insert(item);
+				}
+			}
 		}
 		return loose;
+	}
+
+	std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item) {
+		const std::string&	   name = registry.getDefName(item);
+		ColonyStorageKnowledge knowledge;
+		std::vector<EntityID>  owners;
+		bool				   anyShared = false;
+		if (!canHaveOwner(registry.getDefinitionById(item))) {
+			return owners;
+		}
+		const auto remembered = [&](EntityID pile) {
+			const auto* at = world.getComponent<Location>(pile);
+			for (auto [colonist, memory, member] : colonyMemories(world)) {
+				if (at != nullptr && memory.knowsWorldEntity(at->point, item)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const auto known = [&](const PlacedStack& stack) {
+			if (stack.place == ItemPlace::Pile) {
+				return remembered(stack.holder);
+			}
+			return world.hasComponent<ColonyMember>(stack.holder) ||
+				   (world.hasComponent<StorageConfiguration>(stack.holder) && knowledge.knows(world, registry, stack.holder));
+		};
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			if (stack.defName == name && !anyShared && known(stack)) {
+				const EntityID owner = ownerOf(world, stack.uniqueItem);
+				anyShared = owner == kInvalidEntity;
+				owners.push_back(owner);
+			}
+		});
+		return anyShared ? std::vector<EntityID>{} : owners;
 	}
 
 	std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry) {

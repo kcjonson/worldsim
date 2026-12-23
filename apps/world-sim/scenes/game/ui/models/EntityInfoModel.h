@@ -108,6 +108,7 @@ class EntityInfoModel {
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
 		MarkOrderCallbacks		   markOrders;		  // A world thing's order button and its press
+		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // Give an item to a colonist, or share it
 	};
 
 	/// Refresh model with current selection state

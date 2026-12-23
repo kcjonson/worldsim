@@ -88,6 +88,7 @@ namespace world_sim {
 			std::function<void()> onCancelRemoval;			///< Called when a floor removal panel's Cancel clicked
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			MarkOrderCallbacks	  markOrders;				///< A world thing's order button (Chop, Cancel chop) and its press
+			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
 			std::function<void(assets::FoundationTool)>
 				onFoundationToolSelected; ///< Called when the config strip's tool picker picks a foundation tool

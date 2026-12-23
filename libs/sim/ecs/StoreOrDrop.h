@@ -30,16 +30,16 @@ namespace ecs {
 
 	/// How many more units of `defName` a storage container takes: 0 unless its configuration
 	/// accepts the item; otherwise its physical room (stack headroom + free slots, the Inventory's
-	/// addableCount) clamped to the configured max for the item. The one "what does this storage container
+	/// addableCount) clamped to the configured max for the item, against which only shared units count. The one "what does this storage container
 	/// take" rule, shared by the storage-to-storage pull and storeOrDrop.
 	[[nodiscard]] uint32_t storageRoomFor(
-		const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
+		const World& world, const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
 	);
 
 	/// Get rid of `goods` a colonist standing at `position` has let go of: deposit
 	/// as much as fits into placed storage within kStoreWithinReachMeters (nearest first; not
 	/// Packaged, not a crafting station, not behind a built wall), then drop the rest through
-	/// `drop`. Safe inside a system's view loop: it only mutates existing Inventory components and
+	/// `drop`. Goods somebody owns go to no storage: all of them drop, still his. Safe inside a system's view loop: it only mutates existing Inventory components and
 	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns
 	/// units stored.
 	uint32_t storeOrDrop(

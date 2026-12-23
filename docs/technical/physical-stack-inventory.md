@@ -163,7 +163,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 
 | Path | Where | With unique items |
 |---|---|---|
-| Hands, belt, pack | `addItem`, `removeItem`, `pickUp`, `putDown`, `stowToBackpack`, `stowToBelt`, `removeFromHands`, `removeAvailable`, `addArmful`, `stowHeldOneHandItemsToFreeHands`, `giveItemToColonist` | take and give `Goods` |
+| Hands, belt, pack | `addItem`, `removeItem`, `pickUp`, `putDown`, `stowToBackpack`, `stowToBelt`, `removeFromHands`, `removeShared`, `takeItem`, `addArmful`, `stowHeldOneHandItemsToFreeHands`, `giveItemToColonist` | take and give `Goods` |
 | Storage container to colonist | `systems/action/HarvestActions.cpp` `takeFromSource`, withdraw branch | what doesn't fit goes back as the same goods |
 | Pile to colonist | same, loose pile branch | the id leaves the pile as its quantity reaches 0, before the pile is removed |
 | Placed world to colonist | same, pool and single-shot branches; `WorldSource.cpp` `takeWorldSource` | the item is made as it's picked up; a placed thing has no data before that |
@@ -183,10 +183,10 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Leaving the game with drops still queued | same file, `onExit` | spent |
 | Crates | `systems/action/HaulActions.cpp` `liftPackaged`, `applyInstall`; `SetDown.cpp`; `PlacementSystem::spawnCrate` | unchanged: a crate is the furniture's own entity, so its owner stays on it |
 | Worn | `Wearing.h` `putOn`, `takeOff`, `dressIn` | what clashes comes off as goods, for the caller to put somewhere |
-| Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | unchanged: counts |
-| Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | unchanged here; owners are added by WOR-1586 "Owners: a thing belongs to one colonist or is shared, and nobody else uses or moves it" |
+| Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | counts of shared goods; an item fetched by its id is claimed by its id |
+| Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | shared goods by name; an owned item is a row of its own, for its owner only |
 | Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
-| Leaving the colony | `ColonyMembership.cpp` `leaveColony` | unchanged: they keep what they carry |
+| Leaving the colony | `ColonyMembership.cpp` `leaveColony` | they keep what they carry, and what they leave behind is shared |
 | Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`; spawn is unchanged, since what it places becomes an item when picked up |
 | Lists on screen | `SelectionAdapter`, `CraftingAdapter`, `ResourcesAdapter`, `ColonistDetailsModel`, `StorageConfigDialogModel` under `apps/world-sim/scenes/game/ui` | totals stay; `getAllItems` gives each unique item its own row |
 
@@ -208,15 +208,19 @@ What a colonist has on is `Inventory::worn`: one stack a garment, innermost firs
 
 The colours a garment was made in are a component of its own, `GarmentColors`, on the item. It is separate from `UniqueItem` so that it can go when the material decides the colour (WOR-1600 "A garment's material decides its colour"). A garment without one has its definition's colours. A garment never changes its look once it is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names and colours only when they differ.
 
-How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: making room to eat can set it on the ground, and a carry-in can take it to storage. Taking clothes off and making them both wait for that drawing.
+How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack. Taking clothes off and making them both wait for that drawing.
+
+Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps the clothes they have on, and when a colonist dies the clothes they wear end with them.
 
 ### Asking by count, and asking for one
 
-Counts work as they do now, and each unique item is one. `getQuantity`, `availableQuantity`, `inventoryHoldsToolType` ("any Axe"), demand, and claims don't change. A take by name takes the last matching slot first, as `removeItem` does today, so which of two shared axes goes is always the same.
+By name means shared goods, whoever asks, the owner included. `libs/sim/ecs/Ownership.h` is the one place that decides: `mayTake(world, colonist, item)` says whether a colonist may use or move a thing, with `kInvalidEntity` for the colony, and `sharedQuantity` and `removeShared` count and take by name through it. Storage rows, minimums and maximums, colony stock, demand, a station's inputs, what is carried toward a goal, food, and the player's counts all leave out what somebody owns. A take by name takes the last matching shared slot first, so which of two shared axes goes is always the same. `getQuantity` still counts everything in an inventory, for room and for display.
 
-To ask for one exact item, a caller gives its id, and gets that item or nothing. The task claims `ClaimTarget::entity(item)` so two colonists can't go for the same coat, besides the usual claim of 1 on the source it's in. The first caller is dressing (WOR-1601 "Colonists put clothes on and take them off"), and the call is added there.
+To ask for one exact item, a caller gives its id, and gets that item or nothing. `targetOfItem` (`ChainClaims.h`) turns an id into the target a chain fetches: the pile it lies in, the storage container or station it's in, or the colonist's own hands, belt, or pack. It gives nothing for somebody else's item, for one another colonist is carrying, or for one that is worn. The chain then runs as any other fetch, with `ChainTarget::uniqueItem` saying which one, and the task claims `Use` on the item, so two colonists can't go for the same coat. That is the only claim on it: every count and take by name (a pile, a storage container's shelf, a station's inputs) leaves out an item claimed by its id, so nobody is sent for a thing they'd have to leave. An item given to somebody else on the way is found so when the walk ends, and nothing is taken. Shared tools (WOR-1589 "Shared tools: get the axe from whoever has it, unless they're using it or asleep") and dressing (WOR-1601 "Colonists put clothes on and take them off") are the callers to come.
 
-Work asks by name, so it must never be handed somebody's own coat. A colonist hauling a shared coat with a spare of their own in the pack is the case to get right: today's `removeAvailable` would take whichever is last. WOR-1586 therefore filters takes and counts by name to shared items, lists owned items in a container as rows of their own, and leaves them out of minimums and maximums.
+A query lists each owned item as a candidate of its own, apart from the shared ones beside it, and passes over somebody else's. A colonist's own thing is weighed with the rest: `<weigh fact="owned_by_self" by="20"/>` makes it worth a walk 20 points longer and no more. Work and low mood behaviors draw shared goods only.
+
+A thing given to somebody else while a colonist holds it in a hand, on the belt, or in the pack is the new owner's at once, but the holder sets it down only when awake and between actions, never asleep or in the middle of a swing. Until then nobody is sent to them for it. If it was cargo, the haul it was part of shrinks by it, or ends when nothing else is left to deliver. Things on a building's site are moved off it by the site itself, with nobody carrying them, and keep their owner.
 
 ### Mass, slots, and cost
 
@@ -256,11 +260,10 @@ Open changes this meets: PR 824 (weigh a source by the whole trip), with PRs 826
 
 - In code the overlap is small. 828 edits the comment above the withdraw branch of `takeFromSource`, which step 1 rewrites. `AIDecisionSystem.cpp` (824 and 828), `ChainRunner.cpp`, and `ActionSystem.h` (826 and 828) are edited too, in functions these steps leave alone.
 - In tests it's larger: `Chains.test.cpp`, `ChainClaims.test.cpp`, `AIDecisionSystem.test.cpp`, `ConstructionClearing.test.cpp`, and `CraftingDialogModel.test.cpp`. New tests in 824 and 828 fill inventories with `addItem(name, count)`, which won't compile after step 1 even where git merges cleanly.
-- The larger overlap is WOR-1586's. Owners go into `listStorageContainers`, `storageContainersAboveMinimum`, `takeableUnits`, `ColonyStock.cpp`, and `QueryEvaluator.cpp`, and those are what 824 and 828 change.
 
 Step 1 is best started from a main that has all three.
 
 ### Not settled
 
 - How an owner finds a thing that was moved while they weren't looking. Memory records that a coat lies at a place, not which coat. WOR-1601 needs an answer.
-- `dropPiles` keeps piles apart, but with no clear ground left it can put two on one spot, and `LoosePileIndex::find` looks a pile up by item and place. Two shared coats there are interchangeable; for an exact take, the lookup has to go by id.
+- `dropPiles` keeps piles apart, but with no clear ground left it can put two on one spot, and `LoosePileIndex::find` looks a pile up by item and place. Two shared coats there are interchangeable, and an exact take looks for its own id (`LoosePileIndex::holding`).

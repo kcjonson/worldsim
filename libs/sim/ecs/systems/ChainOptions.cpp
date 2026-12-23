@@ -19,7 +19,9 @@
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
+#include "../Ownership.h"
 #include "../PointText.h"
+#include "../UniqueItems.h"
 #include "../WorkServices.h"
 #include "../WorkingStation.h"
 #include "../components/Action.h"
@@ -30,6 +32,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/Owner.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/LowMood.h"
@@ -333,7 +336,7 @@ namespace ecs {
 			return target;
 		}
 
-		/// Two of a chain's targets are one: both unresolved, the same remembered thing, the same storage container and item, the same
+		/// Two of a chain's targets are one: both unresolved, the same remembered thing or storage container and the same item of it, the same
 		/// creature or entity, or a place within 0.5 m (ActionSystem::kSameSpotMeters) that is the same builder spot. A
 		/// builder spot that moved that far (a cut reshaped its floor) is another walk, to where it lies.
 		[[nodiscard]] bool sameChainTarget(const ChainTarget& first, const ChainTarget& second) {
@@ -344,12 +347,12 @@ namespace ecs {
 				return false;
 			}
 			switch (first.kind()) {
-				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
 					return first.identity == second.identity;
+				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::StorageContainer:
-					return first.identity == second.identity && first.item == second.item;
+					return first.identity == second.identity && first.item == second.item && first.uniqueItem == second.uniqueItem;
 				case ChainTarget::Kind::Place: {
 					const float apart = metersApart(first.position, second.position);
 					if (first.claimKind != second.claimKind) {
@@ -445,9 +448,10 @@ namespace ecs {
 					.goal = candidate.goal,
 					.sourceKey = *sourceKey,
 					.storageId = static_cast<uint64_t>(candidate.entity()),
-					.itemDefNameId = fromSource ? candidate.item : 0U,
+					.itemDefNameId = fromSource || candidate.uniqueItem != kInvalidEntity ? candidate.item : 0U,
 					.quantity = candidate.claimQuantity,
 					.left = fromSource ? candidate.left : 0U,
+					.uniqueItem = candidate.uniqueItem,
 				});
 			}
 		}
@@ -536,10 +540,11 @@ namespace ecs {
 			const bool	   noRoom = nowhereToStand(world, container);
 			const size_t   first = containers.size();
 			for (const ItemStack& stack : store.items) {
+				const EntityID owner = stack.uniqueItem != kInvalidEntity ? ownerOf(world, stack.uniqueItem) : kInvalidEntity;
 				const auto same = std::find_if(containers.begin() + static_cast<std::ptrdiff_t>(first), containers.end(), [&](const queries::KnownStorageContainer& known) {
-					return registry.getDefName(known.item) == stack.defName;
+					return known.owner == kInvalidEntity && registry.getDefName(known.item) == stack.defName;
 				});
-				if (same != containers.end()) {
+				if (owner == kInvalidEntity && same != containers.end()) {
 					same->quantity += stack.quantity;
 					continue;
 				}
@@ -551,6 +556,8 @@ namespace ecs {
 					.position = at.point,
 					.item = item,
 					.quantity = stack.quantity,
+					.uniqueItem = owner != kInvalidEntity ? stack.uniqueItem : kInvalidEntity,
+					.owner = owner,
 					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
 					.packaged = packaged,
 					.nowhereToStand = noRoom,
@@ -560,6 +567,8 @@ namespace ecs {
 		for (const queries::KnownStorageContainer& known : containers) {
 			mix(static_cast<uint64_t>(known.storageContainer));
 			mix((uint64_t{known.item} << 32) | known.quantity);
+			mix(static_cast<uint64_t>(known.uniqueItem));
+			mix(static_cast<uint64_t>(known.owner));
 			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
 		}
 		return stamp;
@@ -582,6 +591,7 @@ namespace ecs {
 		keep(from.memoriesOfStorageContainers, Memory::storageChanges());
 		keep(from.memories, world->revisionOf<Memory>());
 		keep(from.members, world->revisionOf<ColonyMember>());
+		keep(from.owners, world->revisionOf<Owner>());
 		return current;
 	}
 
@@ -607,6 +617,9 @@ namespace ecs {
 			uint64_t   mixed = knownStamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
 			for (const queries::KnownStorageContainer& container : known) {
+				if (container.owner != kInvalidEntity) {
+					continue;
+				}
 				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
 				if (spare == 0) {
 					continue;
@@ -1587,11 +1600,13 @@ namespace ecs {
 				workItems.push_back(item);
 			}
 		};
-		// A carry-in is offered for each item he carries, in item id order, whatever the goal names (a craft's goal names no
+		// A carry-in is offered for each shared item he carries, in item id order, whatever the goal names (a craft's goal names no
 		// item: its station's recipe says what it still needs); the root's need decides whether it wants it.
 		if (carriesIn) {
 			const auto note = [&](const ItemStack& stack) {
-				take(stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U);
+				if (stack.quantity > 0 && mayTake(*world, kInvalidEntity, stack.uniqueItem)) {
+					take(m_registry.getDefNameId(stack.defName));
+				}
 			};
 			for (const std::optional<ItemStack>& hand : {decision.inventory.leftHand, decision.inventory.rightHand}) {
 				if (hand.has_value()) {
@@ -1660,7 +1675,7 @@ namespace ecs {
 			return;
 		}
 		// His goods toward the root (carriedToward), asked only while the root wants some of the item.
-		const uint32_t cargo = item != 0 ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
+		const uint32_t cargo = item != 0 ? carriedToward(*world, decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
 		// Work that fetches or cuts goes for what the root still wants beyond his goods on their way; a carry-in delivers
 		// them.
 		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
@@ -1697,7 +1712,7 @@ namespace ecs {
 		}
 		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
 		if (!work.sourceCarried && item != 0) {
-			offer.goal.heldAtOffer = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
+			offer.goal.heldAtOffer = sharedQuantity(*world, decision.inventory, m_registry.getDefName(item));
 		}
 		// A gathering's cut handed nothing claims the goods he holds toward the root, his own food and tools aside, as cargo
 		// beside its yield, so no one is sent for them again.
@@ -1791,7 +1806,7 @@ namespace ecs {
 			return;
 		}
 		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
-		// pile of the item (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
+		// pile of the item that work may take (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
 		// withdraw's sources are few, so it asks them and is sized to no room after (sizeWorkOption).
 		if (picksUp && !resolved.withdraws && carryRoom == 0) {
 			const auto knowsPile = [&] {
@@ -1801,7 +1816,8 @@ namespace ecs {
 				const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
 				return std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
 					const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
-					return known != nullptr && (known->capabilityMask & carryable) != 0;
+					return known != nullptr && (known->capabilityMask & carryable) != 0 &&
+						   (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
 				});
 			};
 			if (!knowsPile()) {
@@ -1926,7 +1942,7 @@ namespace ecs {
 			// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds
 			// every input of the job.
 			reading.state = item != nullptr && item->use == UseState::Unexplored									  ? CraftStationReading::State::Unexplored
-							: !ActionSystem::craftInputsHeld(world->getComponent<Inventory>(station), *recipe) ? CraftStationReading::State::Awaiting
+							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
 																												  : CraftStationReading::State::Ready;
 		}
 		m_craftStations.emplace_back(station, reading);
@@ -1998,6 +2014,7 @@ namespace ecs {
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;
+		request.sharedOnly = sharedGoodsOnly(offer.kind);
 		request.position = decision.position;
 		request.agentRadius = decision.agentRadius;
 		request.memory = &decision.memory;
@@ -2601,19 +2618,23 @@ namespace ecs {
 		target.position = choice.target;
 		target.goal = choice.goal;
 		target.item = choice.itemDefNameId;
+		target.uniqueItem = choice.uniqueItem;
 		if (const KnownWorldEntity* known = target.thing() != nullptr ? memory->getWorldEntity(*target.thing()) : nullptr) {
 			target.defNameId = known->defNameId;
 			if (target.item == 0) {
 				target.item = m_registry.harvestYieldId(known->defNameId);
 			}
 		}
-		target.claimKind = choice.itemDefNameId != 0 ? assets::ClaimKind::SourceQuantity : assets::ClaimKind::Use;
-		target.claimTarget = target.thing() != nullptr ? ClaimTarget::worldKey(choice.sourceKey) : ClaimTarget::entity(choice.storageId);
+		const bool byId = choice.uniqueItem != kInvalidEntity;
+		target.claimKind = choice.itemDefNameId != 0 && !byId ? assets::ClaimKind::SourceQuantity : assets::ClaimKind::Use;
+		target.claimTarget = byId						  ? ClaimTarget::entity(choice.uniqueItem)
+							 : target.thing() != nullptr ? ClaimTarget::worldKey(choice.sourceKey)
+														  : ClaimTarget::entity(choice.storageId);
 		target.claimQuantity = choice.quantity;
 		// A meal is sized to the needs at this moment, as each decision sizes the walked one (resizeMeal): the round's
 		// quantities are as of the decision that asked it.
 		const auto* needs = world->getComponent<NeedsComponent>(entity);
-		if (needs != nullptr && task.chain.needs != 0 && walksToMeal(task)) {
+		if (needs != nullptr && task.chain.needs != 0 && !byId && walksToMeal(task)) {
 			const uint32_t meal = mealUnits(m_registry, target.item, mealShortfallOf(*needs, task.chain.frames[0].chain));
 			target.claimQuantity = choice.itemDefNameId != 0 ? std::min(meal, choice.left) : meal;
 		}

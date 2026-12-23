@@ -226,7 +226,7 @@ namespace ecs {
 					episode->ateTaken = true;
 				}
 			} else if (std::holds_alternative<TakeRow>(row)) {
-				took = applyTake(action, actor.position, actor.inventory, actor.memory);
+				took = applyTake(actor.entity, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
 				took = applyPut(action, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {

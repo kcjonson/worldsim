@@ -40,8 +40,21 @@ namespace world_sim {
 		std::function<void()> onClick;
 	};
 
+	/// One of several values the player picks from: "Owner: [Ana v]"
+	struct ChoiceSlot {
+		struct Option {
+			std::string label;
+			std::string value;
+			bool		operator==(const Option&) const = default;
+		};
+		std::string								label;
+		std::vector<Option>						options;
+		std::string								value; // the chosen option's
+		std::function<void(const std::string&)> onChoose;
+	};
+
 	/// Union of all slot types - adapters return vectors of these
-	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot>;
+	using InfoSlot = std::variant<TextSlot, ProgressBarSlot, TextListSlot, ActionButtonSlot, ChoiceSlot>;
 
 	/// Colonist data for the tabbed panel: header (name/mood/task) + Needs/Bio/Gear
 	/// tabs + the Draft/Go-to action row. Produced by adaptColonistStatus.
