@@ -464,6 +464,8 @@ The feature shapes are fixed in code for the first version (a face editor is not
 
 ### 4.7 Garments
 
+This is how garments are made today. [Garments drawn on slots](./garment-slots.md) is the design that replaces everything here but caps, packs, and shells.
+
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
 ```xml
