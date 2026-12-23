@@ -689,13 +689,13 @@ namespace queries {
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
-			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and bumping, and the traits. Not
-			// the units wanted: a candidate is passed over for claims only when nothing is left once the takers' claims
-			// are counted, which reads quantities, never the units. Not the kept target: a wait holds only a walk that
-			// passed everything over, the kept one included. The exclusion is read with the claims, so the wait stamps
-			// it with them (claimsNow), only when a candidate was passed over as taken.
+			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and bumping, the traits, and
+			// the gate's stamp. Not the units wanted: a candidate is passed over for claims only when nothing is left once the
+			// takers' claims are counted, which reads quantities, never the units. Not the kept target: a wait holds only a
+			// walk that passed everything over, the kept one included. The exclusion is read with the claims, so the wait
+			// stamps it with them (claimsNow), only when a candidate was passed over as taken.
 			const ClaimReading& reading = request.claims;
-			uint64_t			stamp = combined(traits, reading.kinds);
+			uint64_t			stamp = combined(combined(traits, reading.kinds), request.gateStamp);
 			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16) | (uint64_t{reading.bumps} << 24));
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
@@ -864,6 +864,13 @@ namespace queries {
 			};
 		}
 
+		/// Units one pickup of a loose thing of `definition` lifts when nobody has counted it; 0 for no limit, as the take has
+		/// none for a thing with no carryable.
+		[[nodiscard]] uint32_t uncountedUnits(uint32_t definition) const {
+			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
+			return def != nullptr && def->capabilities.carryable.has_value() ? std::max(def->capabilities.carryable->quantity, 1U) : 0U;
+		}
+
 		/// The trip for `candidate` as request.supply makes it. The walk to the source is worked out here alone.
 		[[nodiscard]] SupplyTrip tripTo(const QueryCandidate& candidate) const {
 			const SupplyReading& supply = *request.supply;
@@ -878,9 +885,10 @@ namespace queries {
 				.wanted = wanted,
 				.harvestedLean = supply.harvestedLean,
 			};
+			const uint32_t units = candidate.uncounted ? uncountedUnits(candidate.defNameId) : candidate.claimQuantity;
 			// With nothing left of it for him it is only shown, at what it would cost were the holder not there.
-			if (harvested && candidate.claimQuantity > 0) {
-				trip.source.holds = static_cast<float>(candidate.claimQuantity);
+			if (harvested && units > 0) {
+				trip.source.holds = static_cast<float>(units);
 			}
 			if (request.goal != nullptr) {
 				trip.walkInSeconds = walk(candidate.position, request.goal->destinationPosition);
@@ -1107,6 +1115,7 @@ namespace queries {
 						liveCountRead = true;
 					}
 				}
+				candidate.uncounted = !live.has_value();
 				ecs::ClaimIndex::SourceShare taken;
 				uint32_t					 claimed = 0;
 				if (claims != nullptr) {
@@ -1329,6 +1338,9 @@ namespace queries {
 				}
 				score += std::max(margin, 0.0F);
 			}
+			if (candidate.trip.has_value() && tripWeight < 0.0F) {
+				candidate.trip->favoredSeconds = apartFromDistance / -tripWeight;
+			}
 			candidate.score = score;
 			candidate.apartFromDistance = apartFromDistance;
 			candidate.preferClass = below ? 1 : 0;
@@ -1474,7 +1486,6 @@ namespace queries {
 		[[nodiscard]] float seedHorizon(const Seed& seed, bool fallbackPhase) const {
 			return horizon(seed.bound, seed.meterWeight, thresholdFor(fallbackPhase, !fallbackPhase && seed.terms->preferredBelow));
 		}
-
 
 		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
 		/// good for that spot alone.

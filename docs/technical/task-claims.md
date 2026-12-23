@@ -389,9 +389,9 @@ A colonist gathering for a root delivers when one of these holds:
   its pool lasts: a further cut of it is the trip's next leg (`chainMatches`).
 
 Until then the next leg for the same root and item outranks the carry-in, as long as it is worth the walk (below).
-Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least goes
-first ([What a source costs](./queries-and-chains.md#what-a-source-costs)): the walk and the work, a little less
-for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
+Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least (less what
+a player's mark on it is worth) goes first ([What a source costs](./queries-and-chains.md#what-a-source-costs)):
+the walk and the work, a little less for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
 before score) is: the carry-in the colonist has already chosen (2), then the cheapest source for the root he
 gathers for (1), then every other option, the carry-in it has not chosen yet and the cheapest source of a fresh
 trip included (0), then last a source that another known one for the same root and item beats (-1). A pile is

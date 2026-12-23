@@ -1384,7 +1384,7 @@ namespace ecs {
 
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
 		const WorkChains& resolved = workChains[workIndex];
-		// A pull between storage containers neither tops a trip up nor holds a cut back.
+		// A pull between storage containers neither tops a trip up nor is weighed against a cut.
 		const bool pulls = resolved.withdraws && (root == nullptr || root->owner == GoalOwner::StorageGoalSystem);
 		return pulls ? std::nullopt : resolved.gatheringLeg;
 	}
@@ -1675,11 +1675,13 @@ namespace ecs {
 			} else if (option.status == OptionStatus::Available && offer.trip.has_value()) {
 				// The leg he is on holds unless another beats it by more than the in-progress margin, as the cut his query
 				// keeps does.
-				const bool headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
+				const bool	headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
+				const float nearer = headingThere ? margin : 0.0F;
 				supplyLegs.push_back({
 					.root = root,
 					.item = item,
-					.secondsPerUnit = tripCostPerUnit(*offer.trip, headingThere ? margin : 0.0F),
+					.weighedPerUnit = weighedCostPerUnit(*offer.trip, nearer),
+					.secondsPerUnit = tripCostPerUnit(*offer.trip, nearer),
 					.cuts = offer.gatheringLeg == GatheringLeg::Cut,
 					.option = at,
 				});
@@ -1688,14 +1690,15 @@ namespace ecs {
 		// The cheapest for each root and item first; of two that cost the same, goods already harvested, then the one
 		// offered first.
 		std::ranges::sort(supplyLegs, {}, [](const SupplyLeg& leg) {
-			return std::tuple(leg.root, leg.item, leg.secondsPerUnit, leg.cuts, leg.option);
+			return std::tuple(leg.root, leg.item, leg.weighedPerUnit, leg.cuts, leg.option);
 		});
 		for (std::size_t first = 0; first < supplyLegs.size();) {
 			const SupplyLeg& cheapest = supplyLegs[first];
 			const bool		 gathering = gathersFor(task, cheapest.root, cheapest.item);
 			// With goods in hand he adds more only from a source that costs no more now than coming back for it would.
 			const bool worthIt =
-				!gathering || cheapest.secondsPerUnit <= returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace);
+				!gathering ||
+				queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace));
 			std::size_t at = first;
 			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
 				const bool		 taken = at == first && worthIt;
@@ -1742,12 +1745,15 @@ namespace ecs {
 		}
 		const uint64_t root = offer.goal.rootGoalId;
 		const uint32_t item = offer.goal.item;
-		const float	   secondsPerUnit = queries::returnCostPerUnit(*source.trip, static_cast<float>(*offer.returnWanted));
-		const auto noted = std::ranges::find_if(returnTrips, [&](const ReturnTrip& trip) { return trip.root == root && trip.item == item; });
+		const queries::SupplyTrip back = queries::returnTrip(*source.trip, static_cast<float>(*offer.returnWanted));
+		const ReturnTrip trip{
+			.root = root, .item = item, .weighedPerUnit = weighedCostPerUnit(back), .secondsPerUnit = tripCostPerUnit(back)
+		};
+		const auto noted = std::ranges::find_if(returnTrips, [&](const ReturnTrip& each) { return each.root == root && each.item == item; });
 		if (noted == returnTrips.end()) {
-			returnTrips.push_back({.root = root, .item = item, .secondsPerUnit = secondsPerUnit});
-		} else {
-			noted->secondsPerUnit = std::min(noted->secondsPerUnit, secondsPerUnit);
+			returnTrips.push_back(trip);
+		} else if (trip.weighedPerUnit < noted->weighedPerUnit) {
+			*noted = trip;
 		}
 	}
 
@@ -2182,6 +2188,11 @@ namespace ecs {
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
 		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
 			request.gate = queries::DefinitionGate::of(cuttable);
+			// Each room as the gate reads it: one that holds the whole of what the option plans turns nothing away.
+			const uint32_t unbounded = std::numeric_limits<uint32_t>::max();
+			const uint32_t carry = offer.cutRoom.carry < offer.goal.quantity ? offer.cutRoom.carry : unbounded;
+			const uint32_t container = offer.cutRoom.container < offer.cutRoom.asks ? offer.cutRoom.container : unbounded;
+			request.gateStamp = (uint64_t{carry} << 32U) | container;
 			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
 			request.keepMarginMeters = keepMarginMeters();
 		}

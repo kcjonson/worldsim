@@ -224,6 +224,8 @@ namespace queries {
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
+		/// The room `gate` goes by, so that a wait recorded with one room is never replayed for another; 0 for none.
+		uint64_t gateStamp = 0;
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
 		bool decisionDraws = false;
@@ -310,6 +312,8 @@ namespace queries {
 		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
+		/// A remembered loose thing with no live count: `left` is then what the asker wants, not what lies there.
+		bool uncounted = false;
 		/// The trip for it, as its request's supply costs it once its claims are read; none without one.
 		std::optional<SupplyTrip> trip;
 

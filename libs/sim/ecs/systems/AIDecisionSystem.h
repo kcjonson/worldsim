@@ -82,7 +82,6 @@ inline void requestDecision(Task& task) {
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
 [[nodiscard]] std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at);
 
-
 /// What a storage container offers each item before inbound claims are taken out: the headroom in that
 /// item's partial stacks, its stack size, and the storage container's free slots. None of it depends on who asks, so
 /// each (container, item) is read from the world once per update; every colonist then takes its own claim
@@ -1094,12 +1093,13 @@ private:
 
 	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
-	/// one root and item, the one whose trip costs him least a unit (queries::tripCostPerUnit) goes before the others. While
-	/// he gathers it tops his trip up, unless coming back for more once his goods are in would cost less; then he walks in.
+	/// one root and item, the one whose trip costs him least a unit, less what a player's mark is worth
+	/// (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless coming back for
+	/// more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
-	/// The least a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed,
-	/// of the sources this decision has seen, those his hands are too full for now included.
+	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
+	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.
 	[[nodiscard]] float returnTripPerUnit(
 		const ChainDecision& decision, uint64_t root, uint32_t item, std::size_t firstOffer, const struct DecisionTrace& trace
 	);
@@ -1291,11 +1291,13 @@ private:
 	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
 	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
-	/// The cheapest return trip the deciding colonist has seen for each root and item he gathers for (noteReturnTrip),
-	/// reused across colonists.
+	/// The return trip that ranks first of those the deciding colonist has seen for each root and item he gathers for
+	/// (noteReturnTrip), reused across colonists. Trips are ranked by `weighedPerUnit` (queries::weighedCostPerUnit);
+	/// `secondsPerUnit` is what one takes him (queries::tripCostPerUnit), as in SupplyLeg.
 	struct ReturnTrip {
 		uint64_t root = 0;
 		uint32_t item = 0;
+		float	 weighedPerUnit = 0.0F;
 		float	 secondsPerUnit = 0.0F;
 	};
 	std::vector<ReturnTrip> returnTrips;
@@ -1305,6 +1307,7 @@ private:
 	struct SupplyLeg {
 		uint64_t	root = 0;
 		uint32_t	item = 0;
+		float		weighedPerUnit = 0.0F;
 		float		secondsPerUnit = 0.0F;
 		bool		cuts = false;
 		std::size_t option = 0;

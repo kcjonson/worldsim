@@ -7,13 +7,14 @@ A colonist who needs goods used to take any known pile or stored supply before c
 ## Details
 
 - `libs/sim/queries/SupplyTrip.h` is the one cost, in game seconds. The source queries read it as the fact `trip_seconds`, and the decision compares cuts, piles, and stored goods for the same goal with the same function, per unit.
-- A source that holds too little is charged for the walks to the others he'd need. A plant holds the mean of its pool, as the decision has no view of what is left in a given bush.
+- A source that holds too little is charged for the walks to the others he'd need. A scattered stone nobody has counted holds one. A plant holds the mean of its pool, as the decision has no view of what is left in a given bush.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2.
 - The old ranks (a known pile over a further cut, a fresh cut demoted while a pile was known) are gone. What is left is the chosen carry-in, the source that tops up his trip, everything else, then the sources another one beats.
+- A player's mark is worth its 9,000 seconds against a pile too, not only against another tree.
 - With goods in hand he adds more only if the detour costs no more per unit than coming back for it.
 - The source he is walking to counts as 10 m nearer, so he doesn't turn round for one hardly cheaper.
 - Goods more than 2 km off are no source.
-- The entry loader took distance alone as what ends a query's search. It now accepts `trip_seconds` too, but only in the source query of work, since nothing else has a trip to cost.
+- The entry loader took distance alone as what ends a query's search. It now accepts `trip_seconds` too, but only in the source query of work that takes from its source, since nothing else has a trip to cost.
 - A bush with several cuts in it is now cut until his trip is full. He used to carry in one Stick at a time from it, as a second cut of the same plant read as the task he already had.
 
 ## Related Documentation

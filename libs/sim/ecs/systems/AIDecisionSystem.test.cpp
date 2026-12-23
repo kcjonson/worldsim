@@ -8145,9 +8145,9 @@ namespace ecs::test {
 	}
 
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
-	// way to it, it holds back no cut for the site that wants the wood: the tree beside the colonist is cut
+	// way to it, it is not weighed against a cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.
-	TEST_F(AIDecisionWallTest, AnUnreachablePileHoldsNoCutBack) {
+	TEST_F(AIDecisionWallTest, AnUnreachablePileIsNotWeighedAgainstACut) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint8_t hands) {
 			assets::AssetDefinition def;
