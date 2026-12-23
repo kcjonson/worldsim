@@ -27,7 +27,7 @@ The player can also select one garment, lying on the ground or in a container, a
 Temperature is a [need](../needs.md#temperature), and clothes are one way to meet it. Each colonist has their own comfort band, and a garment shifts it: a coat insulates, and light clothes don't, or cool.
 
 - **Too cold:** they look for something warmer, among their own things first. If they own nothing that helps, they go for things nobody owns.
-- **Too hot:** they take off outerwear and midlayers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
+- **Too hot:** they take off outerwear and midlayers, unless the player's settings ask for them: what an assigned outfit, a condition's outfit, a slot set by hand, or a garment they were told to wear calls for stays on, however hot they get. The shirt and trousers never just come off, nor do shoes and underwear, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
 
 ## A change of mind lasts
 
@@ -61,9 +61,10 @@ Changing happens between jobs, never in the middle of one, and it has to be wort
 
 - How long "I'm cold" and "I'm hot" last. Tuning.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
-- Whether clothes the player chose for one person come off when that person is too hot: a garment they were told to wear, an outfit assigned to them, or types ticked for their slot.
 
 ## Decisions
+
+Kevin, 2026-12-23, on whether clothes the player asked for come off in the heat: "if the player has put in custom settings that are requiring a certain outfit, it stays on since thats what the outfit requires".
 
 Kevin, 2026-12-23, on the ways to put clothes on one person, besides assigning an outfit and setting a slot: "you forgot the 3rd option, you select the coat, then force someone to wear it".
 
