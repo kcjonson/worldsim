@@ -8,9 +8,8 @@
  * engine file sees only the engine's roots, as the engine's own builds do, and
  * a theme file only those and its own, since theme links nothing else; so a
  * header the engine generates (sitka/theme/Tokens.h, theme/Tokens.h) counts as
- * external. The roots are the library directories under libs/, plus libs/
- * itself for planet-view, which exports it; they are hardcoded here and match
- * CMake as of 2026-12-11. The engine's six libraries are not in this repo: they
+ * external. The roots are the library directories under libs/; they are
+ * hardcoded here and match CMake as of 2026-12-22. The engine's six libraries are not in this repo: they
  * come through FetchContent from three repos, salal (foundation, app), cedar
  * (core, renderer) and sitka (input, ui), so their roots, and their rows, are
  * read from those checkouts, --salal, --cedar and --sitka, which default to the
@@ -107,8 +106,8 @@ function libDirs(root, checkouts) {
 	);
 }
 
-function includeRoots(dirs, root) {
-	return [...LIBS.map((lib) => dirs.get(lib)), join(root, "libs")]; // planet-view exports libs/ so "planet-view/X.h" works
+function includeRoots(dirs) {
+	return LIBS.map((lib) => dirs.get(lib));
 }
 
 function isFile(p) {
@@ -225,7 +224,7 @@ function checkCheckouts(checkouts) {
 
 function collectRows(root, checkouts) {
 	const dirs = libDirs(root, checkouts);
-	const roots = includeRoots(dirs, root);
+	const roots = includeRoots(dirs);
 	const engineRoots = [...ENGINE_LIBS.keys()].map((lib) => dirs.get(lib));
 	const themeRoots = [...engineRoots, dirs.get("theme")];
 	const rows = [];

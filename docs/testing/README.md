@@ -66,14 +66,16 @@ A test's key is a hash of:
 
 - the git tree of the source dir of every in-repo target in its exe's dependency closure, from
   CMake's file API, custom targets included (the base shader, shader staging, the font atlases'
-  `tools/generate_sdf_atlas`), and the tree of the dir of any source a target lists from outside
-  its own dir. A submodule counts by its commit;
+  `tools/font-atlas` and `tools/generate_sdf_atlas`), and the tree of the dir of any source a
+  target lists from outside its own dir. A submodule counts by its commit;
 - every keyed top-level entry, claimed ones included, when the closure has a target defined in the
-  root `CMakeLists.txt` (`font-atlas`, so `theme-tests`), since such a target's inputs can be
-  anywhere;
-- any in-repo include dir those targets compile with that isn't inside one of their own dirs, whole:
-  planet-view exports `libs/`, so `planet-view-tests` reruns on any change under `libs/`. A
-  library whose include root is its own dir adds nothing;
+  root `CMakeLists.txt`, since such a target's inputs can be anywhere. Only the
+  `asset-cli-validate-*` entries have one (`asset-cli-assets`, the copy of `assets/` beside the exe),
+  so they rerun on any change there. Give any other target a test depends on its own folder, as
+  `font-atlas` has;
+- any in-repo include dir those targets compile with that isn't inside one of their own dirs, whole.
+  No library has one: each one's include root is its own dir, which adds nothing, and one that
+  exported `libs/` would rerun its tests on any change there;
 - every `CMakeLists.txt` in a dir above one of those targets' dirs (a target's own is in its tree);
 - its command line and the properties that change what runs (`ENVIRONMENT`, `WORKING_DIRECTORY`;
   not `TIMEOUT`, `PROCESSORS` or `LABELS`);
@@ -121,8 +123,8 @@ worldsim_test_data(theme-tests fonts)
 
 `cmake/test-data.cmake` stores the dirs as the test's `REQUIRED_FILES`, which ctest's JSON reports
 and the script reads back; ctest also reports the test Not Run if one is missing. Today
-`assets-tests` and the `asset-cli-validate-*` entries declare `assets`, `world-sim-tests` `assets` and
-`fonts`, each `sim-tests-<n>` shard `assets/config`, and `theme-tests` `fonts`.
+`assets-tests` and the `asset-cli-validate-*` entries declare `assets`, each `sim-tests-<n>` shard
+`assets/config`, `theme-tests` `fonts`, and `world-sim-tests` `assets` and `fonts`.
 
 **Forcing a full run.** Run the workflow by hand (Actions, Tests, Run workflow) with "Ignore
 recorded passes and run every test" ticked. The nightly run at 09:00 UTC does the same and records
@@ -565,7 +567,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
   - With the pointer still where the last click placed a point or an opening (it has moved less than half a screen pixel, the camera's motion included), `proposed` is false, `valid` true, `reason` empty, and `status` shows the ordinary hint (`Right-click / Enter to finish` on a wall chain, `Click a wall to place` on an opening), so a read straight after a click shows no "points too close", "wall too short" or "openings overlap", and a second click there places nothing and toasts nothing. Move the pointer off the point to read those refusals.
 - `settings`: the Drawing Settings as they are now, there with or without a tool; see [the settings keys](#the-settings-keys). The views exist only while a game is running (`what=drawing` and `what=camera` answer 404 in the Settings scene and the menus), and `settings` shows the values the Settings scene set once one is. They start at the defaults ([the settings keys](#the-settings-keys)) under `--no-settings`, and at the saved values without it.
 - `keyGuide`: `{shown, collapsed}`, there with or without a tool. `shown` is true while a tool is active and `settings.showKeyGuide` is on, which is the panel's own rule; `collapsed` is true while it is folded to its chip (the `?` or H key, or the chip, toggles it), and stays what it was while the panel is hidden. A folded guide is still `shown`.
-- `dialogOpen`: true while a dialog is open over the game (the pause menu, Settings), false otherwise, tool or not. While it is true the world's hotkeys and the key guide's toggle do not act.
+- `dialogOpen`: true while a modal dialog is open over the game (the pause menu; the colonist details dialog is not modal), false otherwise, tool or not. While it is true the world's hotkeys and the key guide's toggle do not act.
 - `status`: the strip's readouts: `active`, `material`, `pointCount`, `areaSquareMeters`, `valid`, `message`, `hint`, plus `thicknessPreset`, `segmentLengthMeters`, `totalLengthMeters`, `wallCost`, `wallWork` for a wall, `subtractToggle` (the strip's toggle on Subtract) and `areaDeltaSquareMeters` for Modify, `openingType`, `openingWidthMeters`, `openingThickness` (the picked thickness preset), and `openingThicknessesRefused` (the presets thicker than the wall under the pointer, which the strip fades; empty off a wall) for an opening. Each group is there only while its tool is active.
   - `hint` is the line the strip shows under its readouts, from the same function the strip calls. It is the refusal or an instruction, by tool:
     - Rectangle: `Click or drag from a corner` (no corner yet), `Click the opposite corner` (one corner placed).
@@ -656,7 +658,7 @@ For a scenario author. Everything goes through `/api/input`, the way a player's 
    - A cut on a built foundation places a removal order and leaves the outline whole until its floor work is done. Before the click the strip's hint lists what it takes ("Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint"). While it is pending, a wall's first point or segment on the part reads "being removed", an item or a moved item on it "Being removed", a new foundation touching the part's outer edge "being removed", and another Modify of that foundation "finish the pending removal first". A cut over an installed item or a pending install target reads "an item is installed there". A wall ending on the middle of a wall marked for demolition reads "the wall is being demolished".
    - A blueprint no build work has gone into reads "Cancel", which takes it out at once with what was delivered dropped at the site; anything else reads a demolish button, which starts the demolition. The wall and opening panels' only button is "Cancel", or "Demolish segment" on a wall and "Demolish" on a door or window.
    - A foundation that hosts walls offers "Demolish building" instead of "Demolish foundation" (on a blueprint with no work done, either reads "Cancel").
-4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. Settings opens from the pause menu as a full screen with the game paused beneath it and not drawn: the clock stops when the pause menu opens, stays stopped through Settings and Back, and restarts at the player's speed on Resume (`top_bar_menu`, then `pause_menu_settings`; `settings_back` and then `pause_menu_resume` return to the game, which never ended). It also opens from the main menu (`menu_settings`). A launch with `--no-settings` starts the Drawing Settings at their defaults and keeps what Settings changes for the process only; without it they start from the saved ones. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
+4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. Settings opens from the pause menu as a full screen with the game paused beneath it and not drawn: the clock stops when the pause menu opens, stays stopped through Settings and Back, and on Resume restarts at the speed it had, or stays paused if the player had paused before opening the menu (`top_bar_menu`, then `pause_menu_settings`; `settings_back` and then `pause_menu_resume` return to the game, which never ended). It also opens from the main menu (`menu_settings`). A launch with `--no-settings` starts the Drawing Settings at their defaults and keeps what Settings changes for the process only; without it they start from the saved ones. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
 5. Place points with `ev=click,x,y`, the pixel from the camera formulas above. A point that is buildable at the Quick Start landing is (30, 10); the Rectangle from (30, 10) to (34, 13) places there, while (0, 0) is water.
 6. Read `what=construction` to see what was committed. The drawing view does not say that a shape was committed; it shows the tool's state, not the shapes it built. Each foundation carries `pendingRemoval` (0 for none), each wall, opening, and removal with a blueprint `demolishing`, and `removals` lists each pending removal: its `target`, the part's `area` and `corners`, the `outline` it leaves, `wallsLeft` (walls on the foundation still reaching over the part), `state` ("waitingOnWalls", then "removing"), the orders it gave (`wallsOrderedDown`, `openingsOrderedDown`), and its work, whose `workDone` counts down to 0 as the floor goes and whose `teardownBegun` reads true once it has started. The foundation's `area` drops by the part only when the removal leaves the list.
 

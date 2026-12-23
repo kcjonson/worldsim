@@ -2292,8 +2292,8 @@ namespace {
 	}
 
 	// WOR-1569: a wireframe, or walls at one height step, can stop at the end of another's in a part narrower than its
-	// insets: its own walls then stand straight there, and the graph keeps its view at every level. A plan of two walls
-	// against built ones shorter than their corners, and a 100 mm Heavy piece a step behind the Light wall it joins.
+	// insets: it then stands straight, and the graph keeps its view at every level. A plan of two walls against built
+	// ones shorter than their corners, and a 100 mm Heavy piece a step behind the Light wall it joins.
 	TEST_F(WallViewTest, APartNarrowerThanItsInsetsStandsStraight) {
 		const auto drawnAtEveryLevel = [&]() {
 			for (const worldview::WallLook each : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
@@ -2319,6 +2319,63 @@ namespace {
 			{wall({4300, 1297}, {4636, 4403}, "Light", FoundationState::Blueprint), 4},
 		};
 		drawnAtEveryLevel();
+	}
+
+	// WOR-1576: only the narrow part stands straight. A Standard piece shorter than its corners and a Heavy wall running
+	// north from it, part built against two built walls: the Heavy wall keeps its side strips along its whole length.
+	// Standing straight, a wall that runs north to south shows no side at all.
+	TEST_F(WallViewTest, WallsBesideANarrowPartKeepTheirTaper) {
+		fullHeightSteps = 5;
+		const SegmentId piece = wall({0, 0}, {193, -52}, "Standard", FoundationState::Blueprint);
+		const SegmentId beside = wall({0, 0}, {0, -3000}, "Heavy", FoundationState::Blueprint);
+		heightStepsOf = {{piece, 3}, {beside, 3}};
+		wall({-3000, 0}, {0, 0}, "Light");
+		wall({193, -52}, {2608, -699}, "Light");
+		for (const worldview::WallLook each : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = each;
+			for (const float level : {24.0F, 48.0F, 96.0F, 160.0F}) {
+				pixelsPerMeter = level;
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << level << ": " << drawn.error;
+				for (const float side : {-1.0F, 1.0F}) {
+					const Box strip = boxOf(drawn, faceColor(side, 0.0F));
+					ASSERT_FALSE(strip.empty()) << level << ", side " << side;
+					EXPECT_GT(strip.maxY - strip.minY, 2.5F) << level << ", side " << side;
+				}
+			}
+		}
+	}
+
+	// A Heavy wall running on from a stub of itself, where a planned wall joins, is an edge both of the stub's narrow part,
+	// which stands straight, and of the outline that keeps its taper. A door lying flat across its cap spans the cap as the
+	// second draws it, as it does on that wall alone.
+	TEST_F(WallViewTest, ADoorOnAWallBesideANarrowPartSpansItsCap) {
+		config.walls.notchMinimumPixels = 100.0F;
+		const auto doorTops = [&](bool besideANarrowPart) {
+			world = construction::ConstructionWorld();
+			const SegmentId				  doored = wall({0, -111}, {0, -3092}, "Heavy");
+			const construction::OpeningId door = world.addOpening(doored, 0.5F, "Door", "Wood", "Regular");
+			EXPECT_TRUE(world.setOpeningState(door, FoundationState::Built));
+			if (besideANarrowPart) {
+				wall({0, 0}, {0, -111}, "Heavy");
+				wall({0, 0}, {-113, -741}, "Light", FoundationState::Blueprint);
+			}
+			std::vector<Box> tops;
+			for (const float level : {24.0F, 48.0F, 96.0F, 160.0F}) {
+				pixelsPerMeter = level;
+				const worldview::WallView drawn = view();
+				EXPECT_TRUE(drawn.error.empty()) << level << ": " << drawn.error;
+				tops.push_back(reachOf(drawn, openingColor));
+				EXPECT_FALSE(tops.back().empty()) << level;
+			}
+			return tops;
+		};
+		const std::vector<Box> alone = doorTops(false);
+		const std::vector<Box> beside = doorTops(true);
+		for (std::size_t level = 0; level < alone.size(); ++level) {
+			EXPECT_NEAR(beside[level].minX, alone[level].minX, 0.002F) << level;
+			EXPECT_NEAR(beside[level].maxX, alone[level].maxX, 0.002F) << level;
+		}
 	}
 
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
