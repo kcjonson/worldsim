@@ -1,7 +1,7 @@
 # Scenario 50: Sew a shirt from any cloth
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo)
+**Last verified:** 2026-12-23 (RelWithDebInfo), but for the `[OK]` line in step 4 and the look of the shirts, whose cloth was read from `what=items`
 
 A recipe takes four of any one cloth. The craft settles on a cloth it can finish with, the shirt is made of it, an order can name the cloth, and nothing stays behind in the station ([Recipes with a choice of material](../../technical/crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)). No shipped recipe does this yet, so the test adds a mod.
 
