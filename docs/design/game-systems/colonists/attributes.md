@@ -55,7 +55,7 @@ See [Skills System](./skills.md) for full skill progression mechanics.
 
 ## Backstory
 
-Each colonist has a procedurally generated backstory affecting:
+Each colonist has a backstory, written by hand and picked in the [crew editor](../../features/game-start/crew.md#backstory) or rolled, affecting:
 - Starting skill levels
 - Starting [preferences](./preferences.md): likes and dislikes of work, food, materials, animals, and rooms, and the budgets for gaining more
 - Personality trait tendencies

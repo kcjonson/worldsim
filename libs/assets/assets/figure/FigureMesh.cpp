@@ -17,6 +17,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -2058,7 +2059,6 @@ namespace assets {
 					carry = FigureCarry{
 						.point = carriedPoint,
 						.indexCount = static_cast<uint32_t>(work.indices.size()),
-						.vertexCount = static_cast<uint32_t>(work.positions.size()),
 						.handsOver = carriedHandsOver,
 					};
 				} else if (index == headIndex) {
@@ -2116,8 +2116,7 @@ namespace assets {
 	}
 
 	int figureOrderLoops(const FigureMeshArgs& args) {
-		const FigureScratch::Use scratch;
-		Builder					 builder(args, args.level, false);
+		Builder builder(args, args.level, false);
 		builder.arrange();
 		return builder.loops;
 	}
@@ -2141,7 +2140,8 @@ namespace assets {
 			builder.hulls = std::move(cut.hulls);
 			result.slices = std::move(cut.slices);
 			result.hullSlices = std::move(cut.hullSlices);
-		} else if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+		}
+		if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
 			if (args.level > 0) {
 				FigureMeshArgs coarser = args;
 				--coarser.level;
@@ -2150,19 +2150,16 @@ namespace assets {
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
 		}
-		result.mesh.vertices = std::move(builder.work.positions);
-		result.mesh.colors = std::move(builder.work.colors);
+		static std::atomic<uint64_t> numbered{0};
+		result.number = ++numbered;
+		// Copies, for their exact size: the vectors they grew in hold up to half as much again, and the mesh is kept.
+		result.mesh.vertices = builder.work.positions;
+		result.mesh.colors = builder.work.colors;
 		result.mesh.indices.reserve(builder.work.indices.size());
 		for (const uint32_t index : builder.work.indices) {
 			result.mesh.indices.push_back(static_cast<uint16_t>(index));
 		}
 		result.carry = builder.carry;
-		if (result.carry.has_value()) {
-			// The run painted after the carried thing is drawn as a record of its own, its indices from its own first vertex.
-			for (size_t index = result.carry->indexCount; index < result.mesh.indices.size(); ++index) {
-				result.mesh.indices[index] = static_cast<uint16_t>(result.mesh.indices[index] - result.carry->vertexCount);
-			}
-		}
 		result.crown = builder.crown;
 		result.frontGroundY = builder.frontGroundY;
 		for (const auto& vertex : result.mesh.vertices) {

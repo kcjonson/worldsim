@@ -5,4 +5,5 @@ Things burn. A fire is a lit entity (a campfire, a torch, a burning wall or tree
 ## Consumers
 
 - [Mood](../colonists/mood.md): arson needs a lit fire in reach; a campfire is a comfort source.
+- [The crash site](../../features/game-start/landing.md#where-the-fires-are): the game opens with trees burning, placed where spread can't reach the crew.
 - Lighting (light emitters), [Wetness](./wetness.md), [Smell](./smell.md) (smoke).

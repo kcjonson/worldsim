@@ -267,9 +267,9 @@ Horns and plumes, which the design doc wants measured, aren't designed here: `<c
 
 ## 7. Cost and caching
 
-Nothing changes in how a figure is kept. `FigureKey` already carries `person`, a number for each distinct body and set of worn garments (`FigureKey.cpp`), and cloth is part of the same mesh, so there is no new key field, no second mesh, and no second draw. `FigureDrawing` keeps its 256 MiB cap, its one build a frame, and its one copy a vertex each frame.
+Nothing changes in how a figure is kept. `FigureKey` already carries `person`, a number for each distinct body and set of worn garments (`FigureKey.cpp`), and cloth is part of the same mesh, so there is no new key field, no second mesh, and no second draw. A drawn garment is built with the figure, on the figure builder's threads ([Skeleton figures](./skeleton-figures.md), section 5.15), and a build reads its drawings and its colours from the look, which keeps them, never from the asset registry.
 
-What can grow is the number of vertices copied, and drawn outfits have more. Triangles at 24, walking:
+Nothing is copied each frame. A mesh is uploaded once, when it is first drawn, and drawn from the GPU after that. So what an outfit with more triangles makes longer is its build on those threads, once for each step a walker takes and once for someone holding still, the one upload of each mesh, and the drawing of it. Triangles at 24, walking:
 
 | | Today | Proof | Built |
 |---|---|---|---|
@@ -290,9 +290,9 @@ On the head, with nothing else worn, the most at eight headings, walking, with a
 
 Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
 
-So on paper the cost per colonist per frame does rise, by about a third, and this design doesn't claim otherwise. The timing says what it costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
+So on paper a colonist in drawn clothes has about a third more triangles to build, upload, and draw. The timing says what that costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
-A figure's mesh has at most 65,535 vertices. One that would have more is drawn as at the finest level under its own that fits (`FigureMesh::level` says which; 48 is cut nearly as fine as 96, so it can be 24), and `FigureDrawing` logs a warning once for each person in each set of clothes. A figure cut among an item's strips, as on a chair, doesn't step down and doesn't need to: the limit there is a slice's, and what is over it goes into another slice at the same place, drawn just after.
+A figure's mesh has at most 65,535 vertices. One that would have more is drawn as at the finest level under its own that fits (`FigureMesh::level` says which; 48 is cut nearly as fine as 96, so it can be 24), and `FigureDrawing` logs a warning once for each person in each set of clothes. The same goes for one cut among an item's strips, as on a chair, since its slices share the one mesh.
 
 ## 8. A garment by itself
 

@@ -109,10 +109,13 @@ Each phase builds on the previous, creating a scientifically plausible world.
 **A**: The sphere is subdivided into spherical tiles (~5km across). The 2D game loads *chunks* (512×512 gameplay tiles, 512m square) by sampling the spherical data at specific coordinates. Chunks load on-demand as the player explores, creating an infinite-feeling world. See [data-model.md](./data-model.md) for complete sampling details.
 
 **Q**: What happens at the poles?
-**A**: Tile projection handles polar distortion. Players can land and play at the poles (arctic/antarctic biomes), but tiles may be smaller/denser. The spherical model remains accurate.
+**A**: The ground there is whatever the planet has: ice, tundra, a lake, or open sea. Everything is its usual size and distances are true, so a lap round a pole is a short walk. Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed ("the ground is unbuildable"). Colonists can walk there and drop things. At the exact pole stands the Polar Rock, which is slightly funny (proposed: a plain grey rock about 2 m across, so its name is the joke).
+
+**Q**: Which way is up on the screen?
+**A**: North, always. Near a pole the ground swings round under the camera as you pan east or west, which is why no base can be there. The camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole). To see the far side, pan round or jump to a colonist there.
 
 **Q**: Can players travel around the entire planet?
-**A**: Yes! Walking east continuously will eventually return to the starting point. The world "wraps" because it's spherical. North/south reach poles and stop.
+**A**: Yes, where there is a land route. Colonists can't cross deep water, so a sea in the way has to be walked round, and a planet of islands can't be circled on foot. With a route, walking east eventually returns to the starting point, because the world is a sphere. Colonists can also walk past a pole, round the Polar Rock, and down the other side.
 
 ### Scientific Realism vs Gameplay
 **Q**: How realistic should the simulation be?
@@ -140,9 +143,9 @@ See [user-experience.md](./user-experience.md) for complete UI/UX design.
 The world generation system interfaces with:
 
 **Game Start Flow**:
-1. Main menu → "New Game"
-2. World generation UI (adjust parameters, generate, view)
-3. Accept world → transition to gameplay
+1. New Game reaches the landing screen on the default planet ([Game start](../game-start/README.md))
+2. Optional: on the same screen, the player adjusts the parameters and generates a different planet
+3. The player picks a site, or keeps the one already picked, and lands
 4. 2D game loads, samples world at landing coordinates
 
 **Colony Building**: Buildings and colonists interact with terrain (slopes, water, biomes) sampled from the world model.
