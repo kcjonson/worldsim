@@ -9,6 +9,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/World.h>
@@ -43,7 +44,10 @@ namespace world_sim {
 				ASSERT_NE(registry.getDefinition(kDeer), nullptr);
 			}
 
-			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+			void TearDown() override {
+				ecs::GoalTaskRegistry::Get().clear();
+				assets::AssetRegistry::Get().clearDefinitions();
+			}
 
 			ecs::EntityID deerAt(glm::vec2 at) {
 				const ecs::EntityID deer = world.createEntity();

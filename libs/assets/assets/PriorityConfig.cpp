@@ -129,6 +129,10 @@ namespace assets {
 		return static_cast<float>((value - workValueOn()) * workPriorityConfig.pointsPerStep) / static_cast<float>(workPriorityConfig.valuePerStep);
 	}
 
+	float PriorityConfig::calculateSeekShift(int value) const {
+		return static_cast<float>((value - workValueOn()) * workPriorityConfig.seekPerStep) / static_cast<float>(workPriorityConfig.valuePerStep);
+	}
+
 	int16_t PriorityConfig::calculateTaskAgeBonus(float taskAge) const {
 		const float minutes = taskAge / 60.0F;
 		const float bonus = minutes * static_cast<float>(taskAgeConfig.bonusPerMinute);
@@ -161,6 +165,7 @@ namespace assets {
 		workPriorityConfig.pointsPerStep = reader.childInteger(workNode, "WorkPriority", "pointsPerStep", 0, kInt16Max);
 		workPriorityConfig.valuePerStep = reader.childInteger(workNode, "WorkPriority", "valuePerStep", 1, kTopWorkValue / kLowestWorkLevel);
 		workPriorityConfig.onLevel = reader.childInteger(workNode, "WorkPriority", "onLevel", 1, kLowestWorkLevel);
+		workPriorityConfig.seekPerStep = reader.childInteger(workNode, "WorkPriority", "seekPerStep", 0, 100);
 
 		const pugi::xml_node ageNode = node.child("TaskAge");
 		taskAgeConfig.bonusPerMinute =
