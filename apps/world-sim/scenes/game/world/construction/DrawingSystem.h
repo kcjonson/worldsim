@@ -379,7 +379,7 @@ namespace world_sim {
 		/// Draw each cached opening (on a wall of a graph with no wall view) that comes within `marginMeters` of what
 		/// the screen shows (`visible`): a built one as its plan drawing, a blueprint as the outline of its footprint in
 		/// the blueprint's line.
-		void renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH);
+		void renderCommittedOpenings(const world::VisibleGround& visible, float marginMeters, int viewportW, int viewportH);
 
 		/// Build progress in [0,1] for a blueprint foundation: workDone/workTotal off its ECS mirror (0 when
 		/// unspawned).

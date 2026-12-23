@@ -22,10 +22,18 @@ inline constexpr std::array<float, 13> kZoomLevels = {
 };
 inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
 
-/// The ground on the screen: its low corner (the screen's top left) and its size in metres east and north.
-struct VisibleArea {
-	WorldPoint low;
-	glm::dvec2 sizeMeters{0.0};
+/// An upright box in metres from a place.
+struct GroundBox {
+	glm::dvec2 low{0.0};
+	glm::dvec2 size{0.0};
+};
+
+/// The ground on the screen: the places under its four corners, clockwise from the top left.
+struct VisibleGround {
+	std::array<WorldPoint, 4> corners;
+
+	/// The smallest upright box that holds the corners, measured from `place`.
+	[[nodiscard]] GroundBox boxFrom(WorldPoint place) const;
 };
 
 /// Camera for 2D world view with panning support.
@@ -100,7 +108,7 @@ class WorldCamera {
 	}
 
 	/// The ground the screen shows.
-	[[nodiscard]] VisibleArea visibleArea(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+	[[nodiscard]] VisibleGround visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
   private:
 	WorldPoint m_center;

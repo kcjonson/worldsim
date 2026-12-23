@@ -265,10 +265,11 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			const world::Frame		 minimapFrame = world::Frame::at(minimapSite);
-			const world::VisibleArea visible = camera.visibleArea(windowWidth, windowHeight, worldPixelsPerMeter);
-			const glm::vec2			 low = minimapFrame.meters(visible.low);
-			const glm::vec2			 size(visible.sizeMeters);
+			const world::Frame	   minimapFrame = world::Frame::at(minimapSite);
+			const world::GroundBox visible =
+				camera.visibleGround(windowWidth, windowHeight, worldPixelsPerMeter).boxFrom(minimapFrame.point(glm::dvec2(0.0)));
+			const glm::vec2			 low(visible.low);
+			const glm::vec2			 size(visible.size);
 			std::vector<cedar::Vec2> dots;
 			dots.reserve(colonistListModel.colonists().size());
 			for (const adapters::ColonistData& colonist : colonistListModel.colonists()) {

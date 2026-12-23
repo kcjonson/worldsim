@@ -101,16 +101,40 @@ TEST_F(EarthSheetCameraTest, ScreenToWorldAndBackRoundTrip) {
 	EXPECT_NEAR(back.y, 100.0F, 1e-3F);
 }
 
-TEST_F(EarthSheetCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
+TEST_F(EarthSheetCameraTest, TheVisibleGroundIsUnderTheScreensCorners) {
 	WorldCamera camera;
 	camera.setCenter(at(300.0, -75.5));
 	camera.setZoom(2.0F);
 	EXPECT_EQ(camera.currentChunk(), ChunkCoordinate(Sheet::Main, 0, -1));
 	// 16 px a metre: 80 m by 45 m, centred on the camera.
-	const VisibleArea visible = camera.visibleArea(kViewportWidth, kViewportHeight, kPixelsPerMeter);
-	EXPECT_EQ(visible.low, camera.screenToWorld(0.0F, 0.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter));
-	EXPECT_EQ(visible.low, at(260.0, -98.0));
-	EXPECT_EQ(visible.sizeMeters, glm::dvec2(80.0, 45.0));
+	const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	EXPECT_EQ(visible.corners[0], camera.screenToWorld(0.0F, 0.0F, kViewportWidth, kViewportHeight, kPixelsPerMeter));
+	EXPECT_EQ(visible.corners[0], at(260.0, -98.0));
+	EXPECT_EQ(visible.corners[1], at(340.0, -98.0));
+	EXPECT_EQ(visible.corners[2], at(340.0, -53.0));
+	EXPECT_EQ(visible.corners[3], at(260.0, -53.0));
+}
+
+// Longitude 0 runs down the middle of this view, and the last place is half way round the world from it, where the
+// short way to the view's west side and to its east side go opposite ways.
+TEST_F(EarthSheetCameraTest, TheVisibleGroundsBoxIsWholeWhereverItIsMeasuredFrom) {
+	WorldCamera camera;
+	camera.setCenter(at(0.0, 0.0));
+	camera.setZoom(2.0F);
+	const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
+	const GroundBox		fromNearby = visible.boxFrom(at(-10.0, 5.0));
+	EXPECT_EQ(fromNearby.low, glm::dvec2(-30.0, -27.5));
+	EXPECT_EQ(fromNearby.size, glm::dvec2(80.0, 45.0));
+	const double halfWorld = static_cast<double>(WorldGrid::active().widthNanometers()) * 0.5e-9;
+	EXPECT_EQ(visible.boxFrom(at(halfWorld, 0.0)).size, glm::dvec2(80.0, 45.0));
+}
+
+// A view turned against north still gives the box that holds all of it.
+TEST_F(EarthSheetCameraTest, ATurnedGroundsBoxHoldsEveryCorner) {
+	const VisibleGround turned{.corners = {at(0.0, -30.0), at(40.0, 0.0), at(10.0, 40.0), at(-30.0, 10.0)}};
+	const GroundBox		box = turned.boxFrom(at(0.0, 0.0));
+	EXPECT_EQ(box.low, glm::dvec2(-30.0, -30.0));
+	EXPECT_EQ(box.size, glm::dvec2(70.0, 70.0));
 }
 
 // The point under a still pointer stops changing once a pan has eased out, whichever way the pan went.
