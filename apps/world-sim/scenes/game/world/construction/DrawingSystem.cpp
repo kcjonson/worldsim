@@ -220,9 +220,9 @@ namespace world_sim {
 		return visibility == nullptr || visibility->isSeen(frame_.point(p));
 	}
 
-	bool DrawingSystem::areaSeen(const std::vector<cedar::Vec2>& pts) const {
+	bool DrawingSystem::areaSeen(const world::PointRing& ring) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->covers(worldPoints(pts));
+		return visibility == nullptr || visibility->covers(ring);
 	}
 
 	bool DrawingSystem::chainSeen(const std::vector<cedar::Vec2>& pts) const {
@@ -328,8 +328,8 @@ namespace world_sim {
 		return frame_.meters(pointer);
 	}
 
-	bool DrawingSystem::footprintBuildable(const std::vector<cedar::Vec2>& pts) const {
-		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(worldPoints(pts));
+	bool DrawingSystem::footprintBuildable(const world::PointRing& ring) const {
+		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(ring);
 	}
 
 	std::string DrawingSystem::placementRefusal(const std::vector<cedar::Vec2>& footprint) const {
@@ -337,11 +337,11 @@ namespace world_sim {
 		// wall chain's line, since what stands on the ground is cleared from the foundation before
 		// anything is built on it. One blocked part refuses the whole placement (commit nothing).
 		const bool wall = activeTool_ == ToolKind::Wall;
-		if (!(wall ? chainSeen(footprint) : areaSeen(footprint))) {
+		if (!(wall ? chainSeen(footprint) : areaSeen(worldPoints(footprint)))) {
 			return "the area is unexplored";
 		}
 		if (navigation_ != nullptr &&
-			!(wall ? navigation_->isLineBuildableOnceCleared(worldPoints(footprint)) : footprintBuildable(footprint))) {
+			!(wall ? navigation_->isLineBuildableOnceCleared(worldPoints(footprint)) : footprintBuildable(worldPoints(footprint)))) {
 			return "not on buildable ground";
 		}
 		return {};
@@ -970,7 +970,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::FoundationModify) {
 			// While the click commits, the move validated the chain it finishes into
 			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
-			if (const std::string refusal = modifyRefusal(modifyPreview_); !refusal.empty()) {
+			if (const std::string refusal = modifyRefusal(modifyPreview_, frame_); !refusal.empty()) {
 				return refusedClose("Can't modify foundation", refusal);
 			}
 			return {};
@@ -1640,7 +1640,7 @@ namespace world_sim {
 	) {
 		FoundationModifyOutcome outcome;
 		outcome.target = target;
-		if (std::string refusal = modifyRefusal(result); !refusal.empty()) {
+		if (std::string refusal = modifyRefusal(result, frame); !refusal.empty()) {
 			outcome.reason = std::move(refusal);
 			return outcome;
 		}
@@ -1823,12 +1823,12 @@ namespace world_sim {
 		willClose_ = true;
 	}
 
-	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result) const {
+	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result, const world::Frame& frame) const {
 		if (!result.ok()) {
 			return construction::validationReason(result.validation.code);
 		}
 		if (!result.subtract) {
-			const std::vector<cedar::Vec2> piece = ec::metersFloatOf(result.piece);
+			const world::PointRing piece = frame.ring(result.piece);
 			if (!areaSeen(piece)) {
 				return "the area is unexplored";
 			}
