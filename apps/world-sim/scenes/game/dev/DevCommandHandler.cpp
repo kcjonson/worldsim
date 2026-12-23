@@ -1254,11 +1254,10 @@ namespace world_sim {
 		if (!PlacementSystem::isPartsDef(def)) {
 			return refuse("place: '" + def + "' is not a parts def, so it can't be placed");
 		}
-		// One tool owns world input, as when the build menu picks an item.
+		// One tool owns world input, as when the Production menu picks an item.
 		if (m_ctx.drawing != nullptr) {
 			m_ctx.drawing->deactivate();
 		}
-		m_ctx.placement->cancel();
 		m_ctx.placement->selectBuildItem(def);
 		LOG_INFO(Game, "[DevAPI] place: '%s'", def.c_str());
 		return {};
@@ -1329,10 +1328,7 @@ namespace world_sim {
 
 	void DevCommandHandler::serializePlacement(std::ostringstream& out) {
 		const PlacementSystem& placement = *m_ctx.placement;
-		const char*			   state = placement.state() == PlacementState::Placing	 ? "placing"
-										 : placement.state() == PlacementState::MenuOpen ? "menu"
-																						 : "none";
-		out << "{\"state\":\"" << state << "\"";
+		out << "{\"state\":\"" << (placement.state() == PlacementState::Placing ? "placing" : "none") << "\"";
 		if (placement.state() == PlacementState::Placing) {
 			const world::WorldPoint ghost = placement.ghostPosition();
 			const glm::vec2			ghostLanding(devMetersFromLanding(ghost));

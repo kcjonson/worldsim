@@ -22,6 +22,7 @@
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
+#include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../ColonyStock.h"
 
@@ -391,6 +392,8 @@ namespace ecs {
 			// What he can't carry drops where he stands to work the source. A cut for a region's mark clears the thing, and
 			// what he can't carry of it drops just outside the region's footprint.
 			collection.dropAt = actor.position;
+			const AIDecisionSystem* decisions = decisionSystem();
+			collection.leavesGoods = decisions != nullptr && decisions->leavesItsGoods(task);
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
 			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
 				goal->marked->region.has_value()) {

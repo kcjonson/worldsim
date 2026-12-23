@@ -602,6 +602,9 @@ namespace assets {
 		std::optional<EntryReference<QueryEntry>> source;
 		bool									  sourceCarried = false;
 		EntryReference<ChainEntry>				  chain;
+		/// The chain a cut runs in place of `chain` for a colonist forbidden to carry its goods (`withoutHauling`): it sets
+		/// them down where he cut. Left out, he runs `chain`.
+		std::optional<EntryReference<ChainEntry>> chainWithoutHauling;
 		/// What the player reads the entry's option as, whatever its status but those below; `{}` names the thing the goal
 		/// works on, `{source}` the source its query picked, and `{item}` the item the goal wants. Left out, the option reads
 		/// as the label of its category's row and its target.

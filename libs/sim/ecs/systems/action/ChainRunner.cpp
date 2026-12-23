@@ -1450,7 +1450,9 @@ namespace ecs {
 		if (goods) {
 			progress.goodsTaken = true;
 		}
-		if (lifted.quantity == 0) {
+		const auto* decisions = decisionSystem();
+		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
+		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
 			if (cargo == 0) {
 				endChain(actor, "its take lifted nothing");
@@ -1485,6 +1487,17 @@ namespace ecs {
 			episode->takenItem = progress.takenItem;
 			episode->takenQuantity = progress.takenQuantity;
 		}
+		// Goods left where they were cut go toward no goal: the drop after the take is the chain's end, whatever became of
+		// the goal it was cut for. The cut's own are on the ground already (TakeSource::leavesGoods).
+		if (leaves) {
+			fileClaims(actor);
+			return true;
+		}
+		// Forbidden to carry them since he began the cut, he holds goods nothing claims, set down at his next decision.
+		if (goods && decisions != nullptr && decisions->carryingForbiddenSince(actor.entity, task)) {
+			endChain(actor, "he may no longer carry its goods in");
+			return false;
+		}
 		// A work entry's `delivering` text is what the task reads from the take that lifts the goal's goods on.
 		if (goods && progress.entryKind == ChainEntryKind::Work && progress.work.valid()) {
 			const assets::WorkEntry& work = chainWiring.library->work[progress.work.index];
@@ -1508,11 +1521,10 @@ namespace ecs {
 			return false;
 		}
 		static const ClaimIndex kNoClaims;
-		const auto*				ai = decisionSystem();
 		const auto				wants = [&](NeedBasis basis) {
 			 return rootAvailable(
 				 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, basis),
-				 ai != nullptr ? ai->claimIndex() : kNoClaims,
+				 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
 				 goal.rootGoalId,
 				 lifted.item,
 				 ClaimExclusion::of(task)

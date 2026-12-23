@@ -70,6 +70,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 - [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
 - [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
 - [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
+- [2026-12-22 - Cutting without hauling](./entries/2026-12-22-cut-and-leave.md)
 - [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
 - [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
 - [2026-12-22 - A loom that weaves cloth](./entries/2026-12-22-loom-and-cloth.md)

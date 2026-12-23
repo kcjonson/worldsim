@@ -19,7 +19,6 @@ namespace world_sim {
 		constexpr float kDockBottom = 12.0F;	  // the gameplay bar's distance from the bottom
 		// The dock's box spans the bottom edge under the corner panels on purpose; only its children take the pointer.
 		constexpr int kDockLayer = -1;
-		constexpr float kBuildMenuBottom = 70.0F; // above the gameplay bar
 		constexpr float kTaskListRoom = 100.0F;	  // the viewport height the task list leaves free
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
 		constexpr float kToastBottom = 130.0F;
@@ -95,13 +94,6 @@ namespace world_sim {
 			.onWork = [this] { showWorkPriorities(); },
 			.onRoomsToggle = args.onRoomsToggle,
 			.onWallViewStep = args.onWallViewStep,
-		});
-		buildMenu = root.addChild<BuildMenu>({
-			.id = "build_menu",
-			.visible = false,
-			.layout = absolute({.bottom = kBuildMenuBottom, .left = 0.0F}),
-			.onSelect = args.onBuildItemSelected,
-			.onClose = [this] { hideBuildMenu(); },
 		});
 
 		colonistList = root.addChild<ColonistListView>({
@@ -215,9 +207,6 @@ namespace world_sim {
 		}
 		fittedViewport = viewport;
 		taskListPanel.get()->setMaxSize({sitka::kAuto, std::min(TaskListView::kMaxHeight, viewport.y - kTaskListRoom)});
-		sitka::Layout menu = buildMenu.get()->getLayout();
-		menu.inset.left = (viewport.x - BuildMenu::kWidth) * 0.5F;
-		buildMenu.get()->setLayout(menu);
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
@@ -360,19 +349,6 @@ namespace world_sim {
 
 	void GameUI::toggleStoragePanel() {
 		resourcesPanel.get()->toggle();
-	}
-
-	void GameUI::showBuildMenu(const std::vector<BuildMenuItem>& items) {
-		buildMenu.get()->setItems(items);
-		buildMenu.get()->setVisible(true);
-	}
-
-	void GameUI::hideBuildMenu() {
-		buildMenu.get()->setVisible(false);
-	}
-
-	bool GameUI::isBuildMenuVisible() const {
-		return buildMenu.get()->isVisible();
 	}
 
 	void GameUI::showOrders(const std::vector<assets::MarkEntry>& kinds) {

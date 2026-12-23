@@ -48,7 +48,8 @@
     </row>
   </row>
 
-  <!-- A cut falls here by what is cut, whatever it is for: carrying the goods in is the same trip. -->
+  <!-- A cut falls here by what is cut, whatever it is for, and carrying the goods in is the same trip. With the row their
+       carrying falls under off, he leaves them where he cut them. -->
   <row id="gathering" label="Gathering">
     <row id="fell_trees" label="Fell trees">
       <match work="cut_for_goal chop_marked" cut="chop"/>

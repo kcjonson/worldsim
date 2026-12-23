@@ -146,6 +146,10 @@ namespace ecs {
 		/// drops it just outside the region's footprint, off the ground the site will stand on.
 		std::optional<world::WorldPoint> dropAt;
 
+		/// The cut's goods are left where they are cut (AIDecisionSystem::leavesItsGoods): its whole yield drops at `dropAt`,
+		/// none of it through his hands or pack, whatever they hold.
+		bool leavesGoods = false;
+
 		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
 		/// collection removes `quantity` of `itemDefName` from that storage container's Inventory (clamped to the live
 		/// quantity) instead of touching a ground entity; the pile/pool/single-shot ground paths are bypassed. 0 for a

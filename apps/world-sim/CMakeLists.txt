@@ -10,7 +10,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
     scenes/game/ui/views/TaskListView.cpp
-    scenes/game/ui/views/BuildMenu.cpp
     scenes/game/ui/views/GameplayBar.cpp
     scenes/game/ui/views/DebugOverlay.cpp
     scenes/game/ui/views/ZoomControlPanel.cpp

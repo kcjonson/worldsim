@@ -1,6 +1,7 @@
 #include "assets/figure/FigureLoader.h"
 
 #include "assets/AssetDefinition.h"
+#include "assets/CheckedSvg.h"
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
 #include "assets/DetailLevels.h"
@@ -1469,10 +1470,14 @@ namespace assets {
 					);
 					continue;
 				}
-				std::ifstream stream(path, std::ios::binary);
-				SlotDrawing	  drawing;
+				std::optional<std::string> svg = readSvgFile(path);
+				if (!svg.has_value()) {
+					problem(name + " can't be read");
+					continue;
+				}
+				SlotDrawing drawing;
 				drawing.file = name;
-				drawing.svg = std::string(std::istreambuf_iterator<char>(stream), {});
+				drawing.svg = std::move(*svg);
 				std::vector<std::string>	  issues;
 				const std::vector<DrawnShape> shapes = readSlotDrawing({.svg = drawing.svg, .file = name, .slot = found->second.first, .colors = garment.colors}, issues);
 				for (const std::string& issue : issues) {

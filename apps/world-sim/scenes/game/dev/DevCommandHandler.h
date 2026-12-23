@@ -186,7 +186,7 @@ namespace world_sim {
 		// a colonist, animal, station, piece of furniture, crate, pile, or loose thing): one of the three, else a 400, as is
 		// a colonist who is no colony member. Answers the colonist or the entity it selected.
 		DevRefusal devSelect(const DevCall& cmd);
-		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
+		// place?def=<asset>: starts placing the def as the Production menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
 		DevRefusal devPlace(const DevCall& cmd);
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed

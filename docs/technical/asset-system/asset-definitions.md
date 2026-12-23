@@ -269,10 +269,41 @@ To inherit from an asset in a different folder, use `@defName`:
 
 | Element | Required | Description |
 |---------|----------|-------------|
-| `svgPath` | Yes | Path to SVG file (relative to asset folder) |
+| `svgPath` | Yes | Path to SVG file (relative to asset folder, and inside it: [what a name may be](./folder-based-assets.md#resolution-rules-phase-1---implemented)) |
 | `worldHeight` | No | Normalize SVG to this height in meters |
 
 A group whose id is `mark-<kind>` (`mark-chop`) is the def's own mark of that kind: left out of the unmarked mesh and drawn in the marked one ([colony-orders.md](../colony-orders.md#drawing-marks)). The registry reads the kinds from the SVG, so a simple def declares nothing. The group must stay visible in the file; an element inside it with an id of its own is drawn unmarked too, and validation warns.
+
+### What a drawing may hold
+
+Every SVG a def names is read through `assets/CheckedSvg.h`, which checks it before cedar flattens or tessellates it; cedar checks nothing itself, and a drawing past these can crash it or keep it busy for minutes. A drawing that fails is an error of the load naming the def and the file, and the def draws nothing.
+
+Every kind of drawing is held to these:
+
+| | Most | Largest shipped |
+|---|---|---|
+| The file, checked before anything parses it | 1,000,000 bytes | 5,476 |
+| Elements nested | 128 deep | |
+| Gradients and stops, the file | 1,024 | none |
+| Drawn elements times gradients and stops, the file | 1,000,000 | none |
+| Points once flattened, a shape | 8,192 | 427, the whole drawing |
+| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535, what one mesh holds; 1,000,000 for a ground tile, which the bake spreads over as many meshes as it needs, each shape at most 65,535 | 556 |
+| Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps; for a parts drawing, that over the times rule 12's views fill it | 0.1% of its share |
+
+Gradients, stops, and drawn elements are counted in the text NanoSVG is given: for a simple def the file's own, comments included, since NanoSVG reads some of what they hold; for the others the drawing written out again, in UTF-8 and without comments. A crossing, for the steps, is also an end of one edge that lies on another. How far a drawing may reach depends on the kind:
+
+| | Simple def | Ground tile | Parts drawing |
+|---|---|---|---|
+| Reader | `SimpleSvg.h` | `GroundSvg.h` | `PartsAsset.h`, [rule 13](../rendering/rotatable-placed-items.md#5-validation) |
+| Points lie within | 100,000 SVG units of zero, and 100 m of the pivot at the def's `worldHeight` | 100 m of the tile | 100 m of what the drawing covers |
+
+A garment's slot drawings are held to the first table too; how far they may reach is in [garment-slots.md](../rendering/garment-slots.md).
+
+The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points.
+
+The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it (SAL-188, "Fill tessellator crashes on a small outline with ordinary coordinates, when its points lie almost on one line").
+
+A collider the drawing authors in its `<metadata><collision>`, and the pivots a `<motion>` file names in it, must lie within 100 m of the pivot too. One that doesn't, or a pivot node past those the part's path has, is an error of the load naming the def. So is a `<collision>` in the drawing that is malformed, has no area, or is of an unknown type, unless the def's own XML gives a collider, which is used then, with a warning. A part drawn as a circle or a rect has no nodes: a drive that turns or scales it turns about the def's pivot, which is right for a centred part, and is a warning to name a part with a path in `pivotPart`.
 
 ### Procedural Asset Elements
 

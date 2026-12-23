@@ -5,6 +5,7 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
@@ -681,6 +682,46 @@ TEST_F(PlacementFordTest, ReleaseWithoutAMoveSeesTheClickOrTheTurn) {
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "the turn stays";
 }
 
+// A pick takes over from the item being placed: the ghost is the new item's, and the click places that one alone.
+TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne) {
+	loadTestPartsBox();
+	ASSERT_EQ(placement->selectedDefName(), kBox);
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_EQ(placement->selectedDefName(), "TestPartsBox");
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	EXPECT_NE(placedRotation(seen.world, "TestPartsBox"), nullptr);
+	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
+}
+
+// A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
+// click that places the new item sets none.
+TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {
+	loadTestPartsBox();
+	const auto beginMove = [this](glm::vec2 meters) {
+		const ecs::EntityID item = seen.world.createEntity();
+		ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(meters));
+		seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
+		placement->beginRelocation(item, kBox);
+		return item;
+	};
+	const ecs::EntityID escaped = beginMove({10.0F, kCreekY + 6.0F});
+	placement->cancel();
+	const ecs::EntityID left = beginMove({14.0F, kCreekY + 6.0F});
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_EQ(placement->selectedDefName(), "TestPartsBox");
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	EXPECT_NE(placedRotation(seen.world, "TestPartsBox"), nullptr) << "a new item, not the moved one's target";
+	for (const ecs::EntityID item : {escaped, left}) {
+		const ecs::Packaged* packaged = seen.world.getComponent<ecs::Packaged>(item);
+		ASSERT_NE(packaged, nullptr);
+		EXPECT_FALSE(packaged->targetPosition.has_value());
+		EXPECT_FALSE(packaged->targetRotation.has_value());
+		EXPECT_FALSE(packaged->beingCarried);
+	}
+}
+
 // Relocation starts from the item's own turn, and the turn given goes onto the crate's target.
 TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	loadTestPartsBox();
@@ -831,9 +872,9 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 	}));
 
 	EXPECT_FALSE(world_sim::PlacementSystem::isPartsDef("OldBox"));
-	placement->cancel();
+	ASSERT_EQ(placement->selectedDefName(), kBox);
 	placement->selectBuildItem("OldBox");
-	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing);
+	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing) << "a refused pick still ends what was being placed";
 	EXPECT_TRUE(
 		placement->refusalAt("OldBox", pointFromLanding({10.0F, kCreekY + 3.0F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
 	);
@@ -1315,6 +1356,24 @@ TEST_F(DropBySleeperTest, ByABedItLiesOffTheBedAndWhereOneStandsToUseIt) {
 	const glm::vec2 wood = droppedWood(standing);
 	EXPECT_GT(std::max(std::abs(wood.x - bedAt.x) - 1.0F, std::abs(wood.y - bedAt.y) - 0.5F), kWoodHalfLength - 0.1F)
 		<< "wood at (" << wood.x << ", " << wood.y << ")";
+}
+
+// Whoever sets goods down knows of the pile at once, a new one or one they top up.
+TEST_F(DropBySleeperTest, WhoeverSetsGoodsDownKnowsOfThePile) {
+	const glm::vec2		at{10.0F, kCreekY + 8.0F};
+	const ecs::EntityID colonist = seen.world.createEntity();
+	ecs::setPosition(seen.world, colonist, pointFromLanding(at));
+	seen.world.addComponent<ecs::ColonyMember>(colonist);
+	auto&		   memory = seen.world.addComponent<ecs::Memory>(colonist);
+	const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+	for (const char* pile : {"new", "topped up"}) {
+		droppedWood(at);
+		const std::vector<ecs::PlaceKey> known(memory.worldEntitiesOfDef(wood).begin(), memory.worldEntitiesOfDef(wood).end());
+		EXPECT_EQ(known.size(), 1U) << pile;
+		for (const ecs::PlaceKey& key : known) {
+			memory.forgetWorldEntity(ecs::placeKeyCentre(key), wood);
+		}
+	}
 }
 
 // A 3 m room with a sleeper by one wall: the pile is inside, its whole footprint off the walls, and tops up no pile across

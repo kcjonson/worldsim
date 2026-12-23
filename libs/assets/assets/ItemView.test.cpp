@@ -1944,10 +1944,11 @@ TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
 	std::string squares;
 	for (int column = 0; column < 10; ++column) {
 		for (int row = 0; row < 1300; ++row) {
+			squares += row % 65 == 0 ? "\"/><path fill=\"#808080\" d=\"" : "";
 			squares += "M" + std::to_string(column * 5) + " " + std::to_string(row * 3 / 4) + "." + std::to_string(row * 3 % 4 * 25) + "h0.4v0.4h-0.4z";
 		}
 	}
-	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 1000\"><path d=\"" + squares + "\" fill=\"#808080\"/></svg>");
+	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 1000\"><path d=\"" + squares + "\"/></svg>");
 	writeDef(
 		"Sideways",
 		"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.025F, 0.5F, 0.025F) +
@@ -1993,7 +1994,7 @@ TEST_F(ItemViewTest, Rule12ChecksATurnWhereTwoArtFacesShowBetweenStops) {
 // is built, as one line naming the def, the turn, the level, and the limit, under the logger's 255 characters for a
 // long def name, while its other turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's
 // previews) builds through buildItemMesh and draws nothing for a view with an error; a parts def's template, its turn-0
-// view, is built when first asked for (a thumbnail, the build menu, a packaged crate) and refused the same way, filed
+// view, is built when first asked for (a thumbnail, a packaged crate) and refused the same way, filed
 // with no mesh and logged once. The box is placed turned 135 degrees, so both its drawn faces show at the item's turn 0.
 TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 	const std::string name = "AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench";
@@ -2033,16 +2034,17 @@ TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 	EXPECT_LT(lines.last.size(), 256U);
 }
 
-// A drawing whose one stroked path of 10,000 points would tessellate past the 65,535 vertices one shape's mesh holds:
-// salal would drop it whole with only a warning, so rule 13 refuses it at load, and nothing is silently lost.
-TEST_F(ItemViewTest, AShapeThatWouldTessellatePastAMeshIsRefusedAtLoad) {
+// A drawing whose stroked paths would tessellate past the 65,535 vertices a mesh holds: cedar would drop one whole with
+// only a warning, so rule 13 refuses the drawing at load, and nothing is silently lost.
+TEST_F(ItemViewTest, ADrawingThatWouldTessellatePastAMeshIsRefusedAtLoad) {
 	std::string zigzag = "M0 0";
-	for (int point = 1; point < 10000; ++point) {
+	for (int point = 1; point < 5000; ++point) {
 		zigzag += " L" + std::to_string(point / 10) + "." + std::to_string(point % 10) + " " + std::to_string(point % 2 == 0 ? 0 : 100);
 	}
 	folder.write(
 		"Scribble/front.svg",
-		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"" + zigzag + "\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>"
+		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><g fill=\"none\" stroke=\"#000\" stroke-width=\"2\"><path d=\"" + zigzag + "\"/><path d=\"" +
+			zigzag + "\"/></g></svg>"
 	);
 	writeDef(
 		"Scribble",
@@ -2052,7 +2054,7 @@ TEST_F(ItemViewTest, AShapeThatWouldTessellatePastAMeshIsRefusedAtLoad) {
 	);
 	const AssetDefinition* def = load("Scribble");
 	ASSERT_NE(def, nullptr);
-	EXPECT_TRUE(hasIssue("Scribble", "has a shape that tessellates into up to")) << ::testing::PrintToString(issues("Scribble"));
+	EXPECT_TRUE(hasIssue("Scribble", "has shapes that tessellate into more than 65535 vertices")) << ::testing::PrintToString(issues("Scribble"));
 	EXPECT_FALSE(def->parts->parts[0].faces[2].drawing.has_value()) << "the face draws without it";
 }
 

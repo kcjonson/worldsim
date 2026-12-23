@@ -262,6 +262,9 @@ step of the same chain. So:
 
 - There is no separate carry-in goal after a harvest, and construction has no per-material
   inventory-source Haul goals.
+- A cut by a colonist forbidden to carry its goods in (`cut_and_leave`) holds Use(source) alone and sets the goods down where
+  he cut them. No goal's need falls for it, so nobody is kept from goods at hand while he cuts; what keeps two choppers from cutting
+  too much is a count, not a claim ([Cutting without hauling](./queries-and-chains.md#cutting-without-hauling)).
 - Goals carry no `targetAmount`/`deliveredAmount`; the root's need and in-flight decide whether
   another cut is wanted.
 - Craft fetch Haul children stay (they open fetch-from-stock), with no counters.
@@ -481,6 +484,10 @@ two-hand armful that no root it knows wants (no carry-in of it is offered; one t
 merges it into a pile at the spot (`AIDecisionSystem::putDownUnwantedArmful`); the pile is an ordinary
 source with no claims, hauled once a root wants it. One-hand surplus stays in the pack. A carried
 packaged item is never put down as a pile (Chain_PlaceItem, below).
+
+He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
+committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
+felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds.
 
 ### Chain_PlaceItem
 

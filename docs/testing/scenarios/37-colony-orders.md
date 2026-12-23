@@ -184,7 +184,8 @@ Drive the drags with `/api/input` (`ev=down,x,y&ev=move,x,y`, then a screenshot,
     takes their marks off.
 15. Right-click: the tool is off.
 16. Pick Chop, press R: the rooms overlay comes on and the tool is off (a click on a tree selects it). Press R
-    again. Pick Chop, press B: the build menu opens and the tool is off.
+    again. Pick Chop, then Crafting Area in the Production menu: its ghost follows the pointer and the tool is off (a click on a
+    tree marks nothing). Press Esc: placement ends.
 
 ---
 

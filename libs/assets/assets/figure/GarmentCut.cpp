@@ -41,7 +41,6 @@ namespace assets {
 		constexpr float		  kPastTemplate = 10.0F;
 		constexpr std::size_t kMostPoints = 4000;
 		constexpr float		  kWidestStroke = 40.0F;
-		constexpr std::size_t kMostShapeVertices = 65535;
 		constexpr float		  kOpaque = 0.999F;
 		// A shape over this share of its template is big: it is outlined, and the rest are marks on it.
 		constexpr float kBigShare = 0.12F;
@@ -423,12 +422,10 @@ namespace assets {
 						}
 						named.push_back(std::move(nearest));
 					},
-				.limits = LodSvgLimits{
+				.limits = SvgLimits{
 					.low = {-kPastTemplate, -kPastTemplate},
 					.high = {size.x + kPastTemplate, size.y + kPastTemplate},
 					.widestStroke = kWidestStroke,
-					.mostPoints = kMostPoints,
-					.mostShapeVertices = kMostShapeVertices,
 				},
 			},
 			read
@@ -461,6 +458,16 @@ namespace assets {
 			}
 		}
 		issues.insert(issues.end(), issuesHere.begin(), issuesHere.end());
+		std::size_t points = 0;
+		for (const LodSvgShape& loaded : drawing.shapes) {
+			for (const cedar::VectorPath& path : loaded.shape.paths) {
+				points += path.vertices.size();
+			}
+		}
+		if (points > kMostPoints) {
+			issues.push_back(prefix + "has curves that flatten into " + std::to_string(points) + " points, more than " + std::to_string(kMostPoints));
+			return {};
+		}
 
 		std::vector<DrawnShape> shapes;
 		std::set<std::size_t>	faulted;

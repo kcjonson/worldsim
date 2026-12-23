@@ -4,7 +4,6 @@
 //
 // States:
 // - None: Normal gameplay, no placement active
-// - MenuOpen: Build menu is displayed, awaiting item selection
 // - Placing: Item selected, ghost preview follows cursor, awaiting click to place
 
 #include <world/coordinates/WorldPoint.h>
@@ -17,13 +16,12 @@ namespace world_sim {
 
 /// Placement state machine states
 enum class PlacementState {
-	None,	  ///< Normal gameplay
-	MenuOpen, ///< Build menu is open
-	Placing	  ///< Placing an item in the world
+	None,	///< Normal gameplay
+	Placing ///< Placing an item in the world
 };
 
 /// State machine for world entity placement.
-/// Manages the flow: None -> MenuOpen -> Placing -> None
+/// Manages the flow: None -> Placing -> None
 class PlacementMode {
   public:
 	/// Called to place `defName` at `point`, turned `turnQuanta` (rotatable-placed-items 3).
@@ -56,10 +54,7 @@ class PlacementMode {
 
 	// --- State transitions ---
 
-	/// Open the build menu (transitions None -> MenuOpen)
-	void enterMenu();
-
-	/// Select an item to place, its ghost starting at `turnQuanta` (transitions MenuOpen -> Placing)
+	/// Select an item to place, its ghost starting at `turnQuanta` (transitions None -> Placing)
 	void selectItem(const std::string& defName, uint32_t turnQuanta);
 
 	/// Cancel placement and return to normal (transitions any -> None)

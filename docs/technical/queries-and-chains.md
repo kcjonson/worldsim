@@ -1134,7 +1134,8 @@ is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority
 storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
 otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
 then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
-changes counts from his next trip, while a kind of work switched off stops at his next decision.
+changes counts from his next trip, while a kind of work switched off stops at his next decision, and its number then holds
+nothing else back.
 
 ### Picking: the best, or a weighted draw
 
@@ -1684,7 +1685,7 @@ The gathering and the pull, with their texts:
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
@@ -1718,6 +1719,10 @@ The gathering and the pull, with their texts:
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
 - `category` names the row its tasks fall under when no row's `<match>` fits them ([The work table's rows](#the-work-tables-rows)).
+- `<chain withoutHauling>` names the chain a cut runs for a colonist forbidden to carry its goods in
+  ([Cutting without hauling](#cutting-without-hauling)). The loader refuses one on work whose own chain does not
+  start by harvesting, and one that does not start by harvesting itself, does not end in `<drop to="ground"/>`, or names
+  an `inbound` or `in_flight` claim.
 
 ### The work table's rows
 
@@ -1855,7 +1860,10 @@ item to the belt, else the pack; a two-hand armful, or one-hand goods with no ro
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
 delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A creature about to idle with a two-hand armful no root wants puts it down first. A
+the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
+sets each tree's wood down at the stump and hauls it once no mark is left. A need, an order, or an episode
+leaves it to him unless its chain needs free hands. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession),
@@ -2018,7 +2026,7 @@ which the carry-in takes on.
 <colonyWork>
   <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <chain id="cut_and_carry_in">
     <go to="source"/>
@@ -2041,6 +2049,69 @@ The inbound and in-flight on the deposit are sized at selection from the cut's e
 rewritten when the cut lands to what it landed, capped at the root's need: the in-flight is what keeps
 a second colonist from cutting what this one's cut covers. The site clear is the same shape with the
 `clear` action and no deposit: it brings nothing toward a need and is never a leg of a gathering.
+
+### Cutting without hauling
+
+```xml
+<chain id="cut_and_leave">
+  <go to="source"/>
+  <do action="harvest" claims="use"/>
+  <drop to="ground"/>
+</chain>
+```
+
+A colonist the player forbids carrying a cut's goods in sets them down where he cut them, and goes on to the next plant.
+Whoever may haul carries them from there. The whole yield lands beside the plant as it is cut, none of it by way of his
+hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut nor keeps part of it.
+
+- **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
+  with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
+  has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
+- **When the player changes it in mid-cut** the cut under way goes on, as a harvest is not interruptable; still walking to the
+  plant, he takes the other chain at his next decision. Switched on in mid-cut, he sets the goods down there and may then
+  carry them in; switched off, he ends with goods nothing claims, and sets them down.
+- **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need
+  while nobody is bringing them, and a crafter with the same goods in a box beside him would wait for the tree.
+- **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
+  what is short past the goods at hand (`AIDecisionSystem::cutShortfallOf`, worked out once an item a decision): what every
+  goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units
+  lying loose that anyone in the colony remembers, less the most the other cuts under way to be left can give. An armful
+  someone holds counts as lying for what he is not on his way to deliver. Crafts and sites have the goods first, storage
+  containers what is over. So two choppers together never pass the need by more than one plant. A colonist who carries his
+  own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
+  (`countLying`), and only until it covers the need.
+- **Stored goods count for whoever may take them**, by the rules a fetch follows (`ecs::leavesMinimum`,
+  `ecs::destinationRank`). A bench or a site may take the last unit, so one beside a box at its minimum is never his to
+  cut for; the box is once goods have gone out of it. A storage container short of its minimum may draw on any other,
+  whatever the two's levels, for what that one holds past its own, which is why one that takes any wood and asks for none
+  doesn't keep the cutting going: the hauler fills the short one first, and what lies in the other is there for it. What
+  is stored is summed once an item a decision, so a colony with many storage containers short of the item reads them all
+  once and not once for each.
+- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+  `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
+  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
+  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
+  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
+  carry it the chopper's own reach is asked. No route is asked for.
+- **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
+  as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
+  (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
+  that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
+  changes (the mesh's `epoch`, which every patch moves; the count of changes to the obstacles' keys; the construction
+  world's `version`). The mesh's `connectivityEpoch` would not do, as it stays put when an obstacle lands in open ground.
+  What else decides (memos, memories, claims, what a pile holds, who may carry) is read each time, and so is the room
+  beside a storage container with a use area, which placed items change with no patch.
+- **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
+  shorter, does not turn him from a plant he has set out for.
+- **The pile is known as it lands.** Sight looks at a colonist one update in five; until it did the goods would be neither
+  claimed nor known, and he would set out to cut the same again. `rememberLandedPile` files a landed pile in the memory of
+  each colonist standing where it was let go.
+
+Goods he already has when the player forbids him to carry them (one-hand goods in the pack too) are set down at his next
+decision, once every row they could be carried in under is off (`setDownForbiddenGoods`). What a delivery under way claims
+goes on, and his food, his tools, and anything he owns stay on him. With some row still on he keeps them for it, and they count toward no root
+he may not bring them to, or a spare stick in his pack would meet the bench's need for good and leave him idle.
 
 ### The craft and its carry-ins
 
