@@ -196,22 +196,19 @@ namespace {
 				if (j.size() < 3) {
 					continue;
 				}
-				std::map<construction::VertexId, std::size_t> endsAt;
-				gnav::NavInputPolygon						  polygon{.ring = j, .blocked = true};
-				std::vector<construction::SegmentId>		  incident;
+				gnav::NavInputPolygon				 polygon{.ring = j, .blocked = true};
+				std::vector<construction::SegmentId> incident;
 				if (ji < bands.junctionSegments.size()) {
 					for (std::size_t segIdx : bands.junctionSegments[ji]) {
 						if (segIdx < segmentIds.size()) {
 							incident.push_back(segmentIds[segIdx]);
 							polygon.blockerGroup.push_back(static_cast<std::int64_t>(segmentIds[segIdx]));
-							++endsAt[segmentStarts[segIdx]];
-							++endsAt[segmentEnds[segIdx]];
+							for (const construction::VertexId end : {segmentStarts[segIdx], segmentEnds[segIdx]}) {
+								if (construction::test::millimeters(world.getVertex(end)->point) == bands.junctionVertices[ji].front()) {
+									polygon.provenanceId = nav::junctionTag(end);
+								}
+							}
 						}
-					}
-				}
-				for (const auto& [vertex, count] : endsAt) {
-					if (count == incident.size()) {
-						polygon.provenanceId = nav::junctionTag(vertex);
 					}
 				}
 				if (outJunctions != nullptr) {
@@ -619,7 +616,7 @@ namespace {
 		EXPECT_TRUE(areaDoubled == geometry::signedAreaDoubled(bands.bands.front()));
 	}
 
-	// Each wall graph comes out as it does with no other wall built, the healthy one as the reference draws it, so the
+	// Each wall graph comes out as the reference draws it with no other wall built, so the
 	// graph with a wall too short for its corners takes nothing from it.
 	void expectEachGraphAsDrawnAlone(const Layout& layout) {
 		ConstructionWorld world;
@@ -644,7 +641,7 @@ namespace {
 			}
 			const bool fits = geometry::everyCornerFits(geometry::resolveWallBands(members, geometry::kDefaultMiterLimit));
 			noRoom += fits ? 0 : 1;
-			const WallOutput part = outputOf(alone, fits ? Extractor(reference::extractWalls) : Extractor(navExtractWalls));
+			const WallOutput part = outputOf(alone, reference::extractWalls);
 			expected.polygons.insert(expected.polygons.end(), part.polygons.begin(), part.polygons.end());
 			expected.junctions.insert(expected.junctions.end(), part.junctions.begin(), part.junctions.end());
 		}

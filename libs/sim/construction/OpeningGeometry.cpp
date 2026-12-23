@@ -205,6 +205,10 @@ namespace construction {
 		enum class Piece { WholeWall, OfALongerWall, CutHere };
 		std::vector<geometry::WallSegment> walls = newPieces;
 		std::vector<Piece>				   pieces(newPieces.size(), newPieces.size() > 1 ? Piece::CutHere : Piece::WholeWall);
+		// The joined walls as they stand, and which of them each piece is of.
+		constexpr std::size_t			   kNewWall = static_cast<std::size_t>(-1);
+		std::vector<geometry::WallSegment> before;
+		std::vector<std::size_t>		   pieceOf(newPieces.size(), kNewWall);
 		for (const DrawnWall& member : standing) {
 			// Contacts are in segments() order, which is ascending id.
 			const auto			  contact = std::ranges::lower_bound(contacts, member.wall->id, {}, &WallContact::wall);
@@ -213,6 +217,8 @@ namespace construction {
 				walls.push_back({member.drawn.a, joint, member.drawn.halfThicknessMm});
 				walls.push_back({joint, member.drawn.b, member.drawn.halfThicknessMm});
 				pieces.insert(pieces.end(), 2, Piece::CutHere);
+				pieceOf.insert(pieceOf.end(), 2, before.size());
+				before.push_back(member.drawn);
 				continue;
 			}
 			const auto endsAt = [&index, &wall = *member.wall](const world::WorldPoint& lineEnd) {
@@ -220,18 +226,20 @@ namespace construction {
 			};
 			walls.push_back(member.drawn);
 			pieces.push_back(endsAt(member.wall->lineStart) && endsAt(member.wall->lineEnd) ? Piece::WholeWall : Piece::OfALongerWall);
+			pieceOf.push_back(before.size());
+			before.push_back(member.drawn);
 		}
 
 		const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
 		if (geometry::everyCornerFits(bands)) {
 			return JoinRoom::Enough;
 		}
-		std::vector<geometry::WallSegment> before;
-		before.reserve(standing.size());
-		for (const DrawnWall& member : standing) {
-			before.push_back(member.drawn);
-		}
-		if (!geometry::everyCornerFits(geometry::resolveWallBands(before, geometry::kDefaultMiterLimit))) {
+		const geometry::WallBands bandsBefore = geometry::resolveWallBands(before, geometry::kDefaultMiterLimit);
+		std::vector<std::size_t>  outOfRoom = bands.segmentsWithoutBand;
+		std::erase_if(outOfRoom, [&](std::size_t piece) {
+			return pieceOf[piece] != kNewWall && std::ranges::binary_search(bandsBefore.segmentsWithoutBand, pieceOf[piece]);
+		});
+		if (outOfRoom.empty() && std::ranges::includes(bandsBefore.brokenJunctions, bands.brokenJunctions)) {
 			return JoinRoom::Enough;
 		}
 
@@ -244,7 +252,7 @@ namespace construction {
 			return false;
 		};
 		JoinRoom room = JoinRoom::WallTooShort;
-		for (const std::size_t piece : bands.segmentsWithoutBand) {
+		for (const std::size_t piece : outOfRoom) {
 			const bool betweenJoins = joined(piece, walls[piece].a) && joined(piece, walls[piece].b);
 			// The rest of its wall can be gone: with no standing wall on it, what is left is a whole wall.
 			const bool leftAlone = pieces[piece] == Piece::OfALongerWall && !joined(piece, walls[piece].a, newPieces.size()) &&

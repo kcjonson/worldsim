@@ -2,6 +2,8 @@
 
 #include "../predicates/Predicates.h"
 
+#include <cedar/utils/Log.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -1281,7 +1283,8 @@ namespace geometry {
 				simplifyRing(poly, kDefaultSimplifyEpsMm);
 				if (const OffsetStatus status = validateAndOrient(poly); status != OffsetStatus::Ok) {
 					failedJunctions[index] = 1;
-					result.status		   = result.status == OffsetStatus::Ok ? status : result.status;
+					result.brokenJunctions.push_back(vertex);
+					result.status = result.status == OffsetStatus::Ok ? status : result.status;
 					continue;
 				}
 				std::vector<std::size_t> incidentSegs;
@@ -1412,11 +1415,13 @@ namespace geometry {
 			}
 		}
 
-		// The ground of a plain junction: each wall from the vertex to its cut, and
+		// The ground of a plain junction: each wall that has a band from the vertex to
+		// its cut (one with none is ground end to end, which the caller adds), and
 		// between two walls that turn away from each other the miter, or a straight
 		// edge across where the miter is past the limit or runs on ahead of either wall.
 		void addPlainGround(const std::vector<WallSegment>& segments, const Vec2i64& vertex, const std::vector<Incidence>& incidences,
-							const Trims& trims, double miterLimit, std::vector<std::vector<Ring>>& ground) {
+							const Trims& trims, const std::vector<Ring>& bands, double miterLimit,
+							std::vector<std::vector<Ring>>& ground) {
 			struct Outgoing {
 				Vec2i64		 direction;
 				std::int64_t half = 0;
@@ -1426,7 +1431,7 @@ namespace geometry {
 				const WallSegment& wall		 = segments[incidence.segIndex];
 				const Vec2i64	   direction = (incidence.atA ? wall.b : wall.a) - vertex;
 				walls.push_back({direction, wall.halfThicknessMm});
-				if (trims.at(incidence) > 0) {
+				if (trims.at(incidence) > 0 && !bands[incidence.segIndex].empty()) {
 					ground.push_back({wallFrom(vertex, direction, wall.halfThicknessMm, trims.at(incidence))});
 				}
 			}
@@ -1553,7 +1558,10 @@ namespace geometry {
 					joined[rootOf(junction)].push_back(junction);
 				}
 			}
-			WallBands result{.status = resolved.status, .bands = std::move(resolved.bands), .segmentsWithoutBand = std::move(resolved.segmentsWithoutBand)};
+			WallBands result{.status = resolved.status,
+							 .bands = std::move(resolved.bands),
+							 .segmentsWithoutBand = std::move(resolved.segmentsWithoutBand),
+							 .brokenJunctions = std::move(resolved.brokenJunctions)};
 			std::size_t kept = 0; // the next of the polygons resolved before
 			for (std::size_t junction = 0; junction < junctions.size(); ++junction) {
 				const bool had = kept < resolved.junctions.size() && resolved.junctionVertices[kept].front() == junctions[junction]->first;
@@ -1571,7 +1579,7 @@ namespace geometry {
 				std::vector<Vec2i64>		   vertices;
 				for (const std::size_t member : joined[junction]) {
 					const auto& [vertex, incidences] = *junctions[member];
-					addPlainGround(standing, vertex, incidences, trims, miterLimit, ground);
+					addPlainGround(standing, vertex, incidences, trims, result.bands, miterLimit, ground);
 					vertices.push_back(vertex);
 					for (const Incidence& incidence : incidences) {
 						const WallSegment& wall = standing[incidence.segIndex];
@@ -1587,15 +1595,25 @@ namespace geometry {
 				// One piece, since every wall here runs to a vertex of the junction and the junction's vertices are joined
 				// by walls: a second is the rounding where two faces meet, and so is a hole.
 				Ring polygon;
-				for (RegionPolygon& piece : unionOfFills(ground)) {
+				for (RegionPolygon& piece : unionOfFills(snapRounded(std::move(ground)), OutlineDetail::Exact)) {
 					if (polygon.empty() || signedAreaDoubled(polygon) < signedAreaDoubled(piece.outer)) {
 						polygon = std::move(piece.outer);
 					}
 				}
-				std::rotate(polygon.begin(), std::min_element(polygon.begin(), polygon.end()), polygon.end());
-				simplifyRing(polygon, kDefaultSimplifyEpsMm);
-				if (validateAndOrient(polygon) != OffsetStatus::Ok) {
+				if (polygon.empty()) {
 					continue; // walls that run straight on, whose bands abut
+				}
+				std::rotate(polygon.begin(), std::min_element(polygon.begin(), polygon.end()), polygon.end());
+				// Taking a vertex out can fold a slit between two walls nearly in line across itself; the ring as it was
+				// is simple.
+				Ring simplified = polygon;
+				simplifyRing(simplified, kDefaultSimplifyEpsMm);
+				if (validateAndOrient(simplified) == OffsetStatus::Ok) {
+					polygon = std::move(simplified);
+				} else if (validateAndOrient(polygon) != OffsetStatus::Ok) {
+					LOG_WARNING(Engine, "The plain wall join at (%lld, %lld) mm has no valid outline, and is not drawn",
+								static_cast<long long>(vertices.front().x), static_cast<long long>(vertices.front().y));
+					continue;
 				}
 				result.junctions.push_back(std::move(polygon));
 				result.junctionSegments.push_back(std::move(walls));
@@ -1633,14 +1651,12 @@ namespace geometry {
 		// straight, that alone would take half of one of its two bands or more, or
 		// reach its opening (a band its trims overrun has an end asking that much);
 		// such a degree-2 join steps both its wedges. A corner further off straight,
-		// or to a third wall beside the failed band, keeps its miter. A junction whose
-		// own polygon failed is no matter of a step, and goes straight to plain.
-		const bool	brokenPolygon = std::find(failedJunctions.begin(), failedJunctions.end(), 1) != failedJunctions.end();
-		bool		changed		  = false;
-		std::size_t junction	  = 0;
+		// or to a third wall beside the failed band, keeps its miter.
+		bool		changed	 = false;
+		std::size_t junction = 0;
 		for (const auto& [vertex, incidences] : byVertex) {
 			JunctionResolution& resolution = resolutions[junction++];
-			if (brokenPolygon || incidences.size() < 2 || std::none_of(incidences.begin(), incidences.end(), fails)) {
+			if (incidences.size() < 2 || std::none_of(incidences.begin(), incidences.end(), fails)) {
 				continue;
 			}
 			std::vector<RetryIncident> retry;
@@ -1670,6 +1686,9 @@ namespace geometry {
 		const bool lone = !result.segmentsWithoutBand.empty();
 		if (lone || std::find(plain.begin(), plain.end(), 1) != plain.end()) {
 			result = resolvePlainly(segments, byVertex, miterLimit, std::move(result), std::move(plain));
+			if (result.status == OffsetStatus::Ok) {
+				result.status = OffsetStatus::CornerReachesOpening;
+			}
 		}
 		if (std::any_of(segments.begin(), segments.end(), [](const WallSegment& segment) { return segment.a == segment.b; })) {
 			result.status = OffsetStatus::ZeroLengthSegment;

@@ -137,12 +137,10 @@ namespace construction {
 			return ring;
 		}
 
-		// Every wall segment of `structure` with a thickness that `which` takes, as the offsetter takes it, in its
-		// frame's millimetres.
 		/// Walls as the offsetter takes them, the id of each, and the world's openings.
 		struct StandingWalls {
-			std::vector<geometry::WallSegment> segments;
-			std::vector<SegmentId>			   ids;
+			std::vector<geometry::WallSegment>		   segments;
+			std::vector<SegmentId>					   ids;
 			std::unordered_map<SegmentId, OpeningGaps> openings;
 
 			/// The bands of the walls `graph` indexes, connected through shared ends.
@@ -159,6 +157,8 @@ namespace construction {
 			}
 		};
 
+		// Every wall segment of `structure` with a thickness that `which` takes, as the offsetter takes it, in its
+		// frame's millimetres.
 		StandingWalls wallSegmentsOf(const ConstructionWorld& world, const StructureGroup& structure, WallsOf which) {
 			StandingWalls walls{.segments = {}, .ids = {}, .openings = openingGapsBySegment(world, {})};
 			for (const WallSegment& segment : world.segments()) {

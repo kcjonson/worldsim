@@ -641,7 +641,7 @@ namespace {
 	Resolved resolveDrawn(const std::vector<WallSegment>& segments, double miterLimit,
 						  const std::vector<std::vector<WallGap>>& gaps = {}) {
 		Resolved resolved;
-		static_cast<WallBands&>(resolved) = resolveWallBands(segments, miterLimit);
+		static_cast<WallBands&>(resolved) = resolveWallBands(segments, miterLimit, gaps);
 		WallPiecesAndOutline shape = wallPiecesAndOutline(segments, gaps, resolved);
 		resolved.pieces			   = std::move(shape.pieces);
 		resolved.outline		   = std::move(shape.outline);
@@ -1034,7 +1034,8 @@ namespace {
 		for (std::size_t i = 0; i < tiles.size(); ++i) {
 			for (std::size_t k = i + 1; k < tiles.size(); ++k) {
 				if (overlapsDeeply(tiles[i], tiles[k])) {
-					return "rings " + std::to_string(i) + " and " + std::to_string(k) + " overlap";
+					return "rings " + std::to_string(i) + " and " + std::to_string(k) + " overlap by " +
+						   std::to_string(overlapDepth(tiles[i], tiles[k]));
 				}
 			}
 		}
@@ -1536,19 +1537,46 @@ namespace {
 		return "";
 	}
 
-	// A graph some corner of has no room, drawn plainly there: every ring valid, the outline closed, each
-	// wall's centreline inside the shape all along, a wall's spans there exactly where it has a band, and the
-	// same whatever the segments' order and direction, but where a corner leaves a band under 2 mm long or
+	// How far segment `own`'s end is cut back where every corner there is mitered.
+	std::int64_t miteredTrim(const std::vector<WallSegment>& segments, std::size_t own, bool atA) {
+		const Vec2i64				 vertex = atA ? segments[own].a : segments[own].b;
+		std::vector<IncidentSegment> incidents;
+		for (std::size_t i = 0; i < segments.size(); ++i) {
+			if (segments[i].a == vertex || segments[i].b == vertex) {
+				incidents.push_back({segments[i].a == vertex ? segments[i].b : segments[i].a, segments[i].halfThicknessMm, i});
+			}
+		}
+		for (const JunctionTrim& trim : resolveJunction(vertex, incidents, kDefaultMiterLimit).trims) {
+			if (trim.index == own) {
+				return trim.trimMm;
+			}
+		}
+		return 0;
+	}
+
+	// A graph some corner of has no room, or would reach an opening, drawn plainly there: every ring valid and
+	// clear of the others, the outline closed, each wall's centreline inside the bands and junctions all along,
+	// each band at a plain corner cut back no farther than another wall there, a wall's spans there exactly where it has a band, and
+	// the same whatever the segments' order and direction, but where a corner leaves a band under 2 mm long or
 	// just none, as its cuts from either end round to different millimetres.
-	std::string checkPlain(const std::vector<WallSegment>& segments, std::mt19937& rng) {
-		const Resolved wb = resolveDrawn(segments, kDefaultMiterLimit);
+	std::string checkPlain(const std::vector<WallSegment>& segments, const Gaps& gaps, std::mt19937& rng) {
+		const Resolved wb = resolveDrawn(segments, kDefaultMiterLimit, gaps);
 		if (wb.status == OffsetStatus::Ok) {
 			return "every corner has room";
 		}
-		const std::vector<Ring> shape = wallShape(wb);
-		for (const Ring& ring : shape) {
+		for (const Ring& ring : wallShape(wb)) {
 			if (ring.size() < 3 || windingOrder(ring) != Winding::CounterClockwise || !isSimple(ring).pass) {
 				return "invalid ring";
+			}
+		}
+		std::vector<Ring> shape = wb.bands;
+		shape.insert(shape.end(), wb.junctions.begin(), wb.junctions.end());
+		for (std::size_t i = 0; i < shape.size(); ++i) {
+			for (std::size_t k = i + 1; k < shape.size(); ++k) {
+				if (overlapsDeeply(shape[i], shape[k])) {
+					return "rings " + std::to_string(i) + " and " + std::to_string(k) + " overlap by " +
+						   std::to_string(overlapDepth(shape[i], shape[k]));
+				}
 			}
 		}
 		std::string problem;
@@ -1556,7 +1584,7 @@ namespace {
 		if (!problem.empty()) {
 			return problem;
 		}
-		const std::vector<std::vector<WallSpan>> spans = wallSpans(segments, {}, wb);
+		const std::vector<std::vector<WallSpan>> spans = wallSpans(segments, gaps, wb);
 		bool									 sliver = false;
 		for (std::size_t i = 0; i < segments.size(); ++i) {
 			if (spans[i].empty() != wb.bands[i].empty()) {
@@ -1566,6 +1594,32 @@ namespace {
 			const Vec2i64& b = segments[i].b;
 			const double   left = distanceBetween(a, b) - static_cast<double>(wb.trimAtA[i] + wb.trimAtB[i]);
 			sliver				= sliver || (!wb.bands[i].empty() && left < 2.0);
+			for (const bool atA : {true, false}) {
+				const std::int64_t trim = atA ? wb.trimAtA[i] : wb.trimAtB[i];
+				if (wb.bands[i].empty() || trim <= 2 || trim == miteredTrim(segments, i, atA)) {
+					continue;
+				}
+				Ring cap = wb.bands[i];
+				std::sort(cap.begin(), cap.end(), [along = atA ? b - a : a - b](const Vec2i64& l, const Vec2i64& r) {
+					return dot(l, along) < dot(r, along);
+				});
+				double clearance = 1e18;
+				for (std::size_t other = 0; other < segments.size(); ++other) {
+					if (other != i && segments[other].a != segments[other].b) {
+						const Ring wall = band(segments[other].a, segments[other].b, segments[other].halfThicknessMm);
+						for (int step = 0; step <= 8; ++step) {
+							const Vec2i64 p{cap[0].x + (cap[1].x - cap[0].x) * step / 8, cap[0].y + (cap[1].y - cap[0].y) * step / 8};
+							clearance = pointInPolygon(p, wall) == PointInPolygon::Inside ? 0.0 : std::min(clearance, distanceToRing(p, wall));
+						}
+						for (const Vec2i64& corner : wall) {
+							clearance = std::min(clearance, distanceToSegment(corner, cap[0], cap[1]));
+						}
+					}
+				}
+				if (clearance > 5.0) {
+					return "segment " + std::to_string(i) + " is cut back " + std::to_string(clearance) + " mm past the walls it joins";
+				}
+			}
 			for (int step = 0; step <= 16; ++step) {
 				const Vec2i64 p{a.x + (b.x - a.x) * step / 16, a.y + (b.y - a.y) * step / 16};
 				const bool	  covered = std::any_of(shape.begin(), shape.end(), [&](const Ring& ring) {
@@ -1576,7 +1630,7 @@ namespace {
 				}
 			}
 		}
-		problem = sliver ? "" : checkInvariance(segments, {}, wb, rng);
+		problem = sliver ? "" : checkInvariance(segments, gaps, wb, rng);
 		return problem == kOtherStatus ? "" : problem;
 	}
 
@@ -1606,6 +1660,10 @@ namespace {
 
 	std::string checkAll(const std::vector<WallSegment>& segments, const Gaps& gaps, std::mt19937& rng) {
 		const Resolved wb = resolveDrawn(segments, kDefaultMiterLimit, gaps);
+		if (wb.status == OffsetStatus::CornerReachesOpening) {
+			const std::string problem = checkPlain(segments, gaps, rng);
+			return problem.empty() ? checkPieces(segments, gaps, wb) : problem;
+		}
 		std::string		problem = checkTiles(segments, wb, kDefaultMiterLimit);
 		if (problem.empty()) {
 			problem = checkPieces(segments, gaps, wb);
@@ -1724,10 +1782,10 @@ TEST(WallProperties, HigherDegreeJunctions) {
 			const std::vector<WallSegment> segments = star(arms);
 			sweep.check(segments, {}, checkAll(segments, {}, rng));
 			// The same junction with an opening somewhere along each arm, at times
-			// reaching into the junction's trim.
+			// reaching into the junction's trim, 0.1 m or more from the arm's ends.
 			Gaps gaps;
 			for (std::size_t i = 0; i < segments.size(); ++i) {
-				const std::int64_t from	 = static_cast<std::int64_t>(rng() % 1600);
+				const std::int64_t from	 = 100 + static_cast<std::int64_t>(rng() % 900);
 				const std::int64_t width = 300 + static_cast<std::int64_t>(rng() % 600);
 				gaps.push_back({{from, from + width}});
 			}
@@ -3182,7 +3240,7 @@ TEST(WallProperties, ShortMixedChainsTileOrDrawPlainly) {
 				problem = checkPieces(segments, {}, wb);
 			}
 		} else {
-			problem = checkPlain(segments, shuffles);
+			problem = checkPlain(segments, {}, shuffles);
 		}
 		sweep.check(segments, {}, problem);
 	}
@@ -3193,23 +3251,29 @@ TEST(WallProperties, ShortMixedChainsTileOrDrawPlainly) {
 TEST(WallProperties, WhatARemovalLeavesIsDrawnPlainlyAtItsJoinAlone) {
 	// WOR-1544: walls left behind when one that joined them was removed. A piece of a few millimetres up to
 	// a few hundred is shorter than the corners at its ends, which had room while the removed wall stood.
-	const std::vector<std::vector<WallSegment>> leftBehind = {
-		{{{-107, 810}, {-61, 105}, 100}, {{-61, 105}, {-56, 20}, 100}, {{-61, 105}, {-794, 1036}, 150}},
-		{{{2962, 1942}, {2969, 1938}, 150}, {{2969, 1938}, {3227, 975}, 75}},
-		{{{2425, -140}, {3096, -386}, 100},
-		 {{1797, -205}, {1563, -229}, 150},
-		 {{1797, -205}, {1618, -870}, 150},
-		 {{1618, -870}, {1556, -1103}, 150},
-		 {{2425, -140}, {2339, -149}, 150},
-		 {{1618, -870}, {2339, -149}, 75}},
+	const std::vector<WallSegment> stubBesideLight = {{{2962, 1942}, {2969, 1938}, 150}, {{2969, 1938}, {3227, 975}, 75}};
+	struct LeftBehind {
+		std::vector<WallSegment> segments;
+		Vec2i64					 toBuilding; // from the last wall's end, clear of the others
+	};
+	const std::vector<LeftBehind> layouts = {
+		{{{{-107, 810}, {-61, 105}, 100}, {{-61, 105}, {-56, 20}, 100}, {{-61, 105}, {-794, 1036}, 150}}, {6000, 5000}},
+		{stubBesideLight, {6000, 5000}},
+		{{{{2425, -140}, {3096, -386}, 100},
+		  {{1797, -205}, {1563, -229}, 150},
+		  {{1797, -205}, {1618, -870}, 150},
+		  {{1618, -870}, {1556, -1103}, 150},
+		  {{2425, -140}, {2339, -149}, 150},
+		  {{1618, -870}, {2339, -149}, 75}},
+		 {-5000, 6000}},
 	};
 	std::mt19937 rng(1544);
-	for (const std::vector<WallSegment>& segments : leftBehind) {
-		EXPECT_EQ(checkPlain(segments, rng), "") << describe(segments, {});
+	for (const auto& [segments, toBuilding] : layouts) {
+		EXPECT_EQ(checkPlain(segments, {}, rng), "") << describe(segments, {});
 
 		// Joined to a building with room at every corner, they leave the building as it is drawn without them.
 		const Vec2i64					end = segments.back().b;
-		const Vec2i64					corner = end + Vec2i64{6000, 5000};
+		const Vec2i64					corner = end + toBuilding;
 		const std::vector<WallSegment> building = {
 			{corner, end, 100},
 			{corner, corner + Vec2i64{4000, 0}, 100},
@@ -3219,7 +3283,7 @@ TEST(WallProperties, WhatARemovalLeavesIsDrawnPlainlyAtItsJoinAlone) {
 		};
 		std::vector<WallSegment> joined = building;
 		joined.insert(joined.end(), segments.begin(), segments.end());
-		EXPECT_EQ(checkPlain(joined, rng), "") << describe(joined, {});
+		EXPECT_EQ(checkPlain(joined, {}, rng), "") << describe(joined, {});
 		const WallBands alone	 = resolveWallBands(building, kDefaultMiterLimit);
 		const WallBands together = resolveWallBands(joined, kDefaultMiterLimit);
 		ASSERT_EQ(alone.status, OffsetStatus::Ok);
@@ -3231,11 +3295,41 @@ TEST(WallProperties, WhatARemovalLeavesIsDrawnPlainlyAtItsJoinAlone) {
 			EXPECT_NE(std::find(together.junctions.begin(), together.junctions.end(), junction), together.junctions.end());
 		}
 	}
+
+	// The 8 mm stub of a 300 mm wall is drawn as thick as the Light wall it joins: the corner turns 45.3 degrees, and
+	// reaches as far as its miter, 75 / cos(22.6).
+	const WallBands stub	 = resolveWallBands(stubBesideLight, kDefaultMiterLimit);
+	double			farthest = 0.0;
+	ASSERT_EQ(stub.junctions.size(), 1u);
+	for (const Vec2i64& corner : stub.junctions.front()) {
+		farthest = std::max(farthest, std::min(distanceToSegment(corner, stubBesideLight[0].a, stubBesideLight[0].b),
+											   distanceToSegment(corner, stubBesideLight[1].a, stubBesideLight[1].b)));
+	}
+	EXPECT_NEAR(farthest, 81.3, 1.0);
+}
+
+TEST(WallProperties, WallsAlongEachOtherJoinInAFewCorners) {
+	// WOR-1544: walls a few degrees apart for metres, where the thinner has no band. Its long faces and the ground cut
+	// from them were unioned as near-coincident lines crossing thousands of times (the count is SnapRounded's
+	// NearlyCoincidentEdgesCrossOnlyAtVertices). What is drawn is a handful of corners.
+	const std::vector<std::vector<WallSegment>> alongEachOther = {
+		{{{0, 0}, {4482, -226}, 150}, {{0, 0}, {4395, -97}, 75}},
+		{{{0, 0}, {79, 2833}, 150}, {{0, 0}, {58, 1240}, 150}, {{0, 0}, {27, 973}, 150}},
+		{{{0, 0}, {-367, 3743}, 75}, {{0, 0}, {-133, 3113}, 100}, {{0, 0}, {-53, 1238}, 100}},
+	};
+	std::mt19937 rng(1544);
+	for (const std::vector<WallSegment>& segments : alongEachOther) {
+		EXPECT_EQ(checkPlain(segments, {}, rng), "") << describe(segments, {});
+		const WallBands plain = resolveWallBands(segments, kDefaultMiterLimit);
+		ASSERT_EQ(plain.junctions.size(), 1u);
+		EXPECT_LE(plain.junctions.front().size(), 10u) << describe(segments, {});
+	}
 }
 
 TEST(WallProperties, ACornerKeepsOutOfAnOpening) {
 	// WOR-1544: two walls of different thickness a few degrees off straight, with a door near the join. Mitered,
-	// the corner cuts the door's wall back past the door's jamb (by 72, 62 and 50 mm); it is a step instead.
+	// the corner cuts the door's wall back past the door's jamb (by 72, 62 and 50 mm); it is a step instead. So it is
+	// at a join of three, where the miter takes 373 mm of a 4.4 m wall whose door starts at 300.
 	struct Join {
 		std::vector<WallSegment> segments;
 		Gaps					 gaps;
@@ -3244,6 +3338,8 @@ TEST(WallProperties, ACornerKeepsOutOfAnOpening) {
 		{{{{439, 2588}, {-1570, 1784}, 75}, {{439, 2588}, {1862, 3409}, 150}}, {{{964, 1864}}, {{443, 1343}}}},
 		{{{{-2922, -3062}, {-6119, -2205}, 75}, {{-2922, -3062}, {-1302, -3756}, 150}}, {{{475, 1375}}, {}}},
 		{{{{2086, -1089}, {2460, -4901}, 100}, {{2086, -1089}, {2086, 2867}, 150}}, {{}, {{450, 1350}}}},
+		{{{{0, 0}, {-1196, -4085}, 100}, {{0, 0}, {3706, 2287}, 150}, {{0, 0}, {-2872, -2670}, 75}},
+		 {{{615, 1515}}, {{300, 1200}}, {{621, 1521}}}},
 	};
 	const auto reachesAnOpening = [](const WallBands& bands, const Gaps& gaps) {
 		for (std::size_t wall = 0; wall < gaps.size(); ++wall) {
@@ -3269,6 +3365,14 @@ TEST(WallProperties, ACornerKeepsOutOfAnOpening) {
 			EXPECT_EQ(checkTiles(join.segments, clear, kDefaultMiterLimit), "") << describe(join.segments, join.gaps);
 		}
 	}
+
+	// Where the other wall itself stands on the opening's near side nothing clears it: the join is plain, and says so.
+	const std::vector<WallSegment> overlapping = {{{0, 0}, {376, -1034}, 150}, {{0, 0}, {-556, -3151}, 150}};
+	const Gaps					   gaps		   = {{{0, 900}}, {}};
+	EXPECT_EQ(resolveWallBands(overlapping, kDefaultMiterLimit).status, OffsetStatus::Ok);
+	EXPECT_EQ(resolveWallBands(overlapping, kDefaultMiterLimit, gaps).status, OffsetStatus::CornerReachesOpening);
+	std::mt19937 rng(1544);
+	EXPECT_EQ(checkPlain(overlapping, gaps, rng), "");
 }
 
 // A loop of the outline is left out only with a fill's edge in it. Four walls

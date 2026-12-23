@@ -2003,7 +2003,7 @@ namespace worldview {
 						static_cast<double>(build.config.walls.strokeWallFraction) * static_cast<double>(thinnestMm) * 0.001;
 				}
 				featherMeters = 1.0 / density;
-				if (!inset(std::move(notched.loops))) {
+				if (!inset(notched.loops)) {
 					return false;
 				}
 				if (how.wireframe) {
@@ -2030,9 +2030,18 @@ namespace worldview {
 		  private:
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
-			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. False when
-			/// the outline insets away to a defect.
-			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline) {
+			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. An outline
+			/// with a part narrower than its insets (what is left of a short wall, at a join) can inset away to a defect:
+			/// this region's walls then stand straight, with no taper. False when it is a defect even so.
+			[[nodiscard]] bool inset(const std::vector<std::vector<geometry::RegionEdge>>& outline) {
+				if (!insetByTapers(outline)) {
+					taperMm.assign(taperMm.size(), 0);
+					return insetByTapers(outline);
+				}
+				return true;
+			}
+
+			[[nodiscard]] bool insetByTapers(std::vector<std::vector<geometry::RegionEdge>> outline) {
 				const construction::WallGraphShape& shape = build.shape;
 				loops = std::move(outline);
 				std::vector<std::vector<std::int64_t>> tapers = geometry::edgeTapersMm(shape.geometrySegments, shape.bands, loops, taperMm);

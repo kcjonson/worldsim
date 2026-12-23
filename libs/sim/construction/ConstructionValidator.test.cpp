@@ -1341,6 +1341,22 @@ TEST_F(WallVsExisting, APartitionTooCloseToAnotherJoinSaysSo) {
 	EXPECT_EQ(std::string(validationReason(ValidationCode::WallJoinsTooClose)), "too close to another join");
 }
 
+// A corner with no room, what a removal can leave, turns the rule off for its own wall and no other: a 40 mm stub on the
+// long wall's end is passed over, and a partition too close to another join on that wall is still refused (WOR-1544).
+TEST_F(WallVsExisting, ACornerWithNoRoomDoesNotTurnTheRuleOffElsewhere) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	const auto		   commit = [&](geometry::Vec2i64 from, geometry::Vec2i64 to) {
+		EXPECT_TRUE(world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", host, world.version()).ok());
+	};
+	commit({2000, 6000}, {10000, 6000});
+	commit({6000, 6000}, {6000, 9000});
+	commit({10000, 6000}, {10000, 6040});
+	EXPECT_EQ(validateSpan(world, {6200, 3000}, {6200, 6000}, host).code, ValidationCode::WallJoinsTooClose);
+	EXPECT_EQ(validateSpan(world, {6220, 3000}, {6220, 6000}, host).code, ValidationCode::Ok);
+	EXPECT_EQ(validateSpan(world, {10000, 6000}, {10000, 3000}, host).code, ValidationCode::Ok) << "at the stub's own corner";
+}
+
 // A wall leaning at 45 degrees off a long wall 0.2 m from its free end leaves nothing past the join.
 TEST_F(WallVsExisting, AWallTooCloseToAFreeEndSaysSo) {
 	ConstructionWorld  world;

@@ -1686,7 +1686,7 @@ namespace construction {
 		if (const ValidationCode room = checkRoomForJoins(a, b, thickness, contacts); room != ValidationCode::Ok) {
 			return {room, 0, 0, 0.0};
 		}
-		return checkSpanClearOfOpenings(a, b, thickness, host);
+		return checkOpeningsKeepClearance(a, b, thickness, host, openingsNearSpan(a, b, thickness, contacts));
 	}
 
 	ValidationCode ConstructionValidator::checkRoomForJoins(
@@ -1996,36 +1996,61 @@ namespace construction {
 	ValidationResult ConstructionValidator::checkSpanClearOfOpenings(
 		geometry::Vec2i64 spanStart, geometry::Vec2i64 spanEnd, const assets::ThicknessPreset& thickness, FoundationId host
 	) const {
-		const auto&				registry = assets::ConstructionRegistry::Get();
-		const double			marginMeters = static_cast<double>(constraints_->openingMarginMeters);
-
-		// The openings whose host wall the span touches (an end on its interior, an end or a pass through one of its
-		// vertices, or a run along it; a proper crossing is refused elsewhere), leaving out those too far from the
-		// contact for the junction's trim to reach them.
-		std::vector<OpeningId>	 touched;
-		std::vector<WallContact> contacts;
-		if (!world_->openings().empty()) {
-			contacts = meetWalls(*world_, frame_, spanStart, spanEnd);
-			for (const Opening& opening : world_->openings()) {
-				// Contacts are in segments() order, which is ascending id.
-				const auto contact = std::ranges::lower_bound(contacts, opening.segment, {}, &WallContact::wall);
-				if (contact == contacts.end() || contact->wall != opening.segment || contact->meeting == WallMeeting::Apart || contact->meeting == WallMeeting::Crossing) {
-					continue;
-				}
-				const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
-				const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
-				if (!openingFarFromSpan(*world_, frame_, opening, halfWidthMeters, spanStart, spanEnd, *contact, thickness.halfThicknessMm, marginMeters)) {
-					touched.push_back(opening.id);
-				}
-			}
+		if (world_->openings().empty()) {
+			return {};
 		}
-		if (touched.empty()) {
+		const std::vector<WallContact> contacts = meetWalls(*world_, frame_, spanStart, spanEnd);
+		const std::vector<OpeningId>   openings = openingsNearSpan(spanStart, spanEnd, thickness, contacts);
+		if (openings.empty()) {
 			return {};
 		}
 		// No room for the joins themselves: that is the reason, not the opening they happen near.
 		if (const ValidationCode room = checkRoomForJoins(spanStart, spanEnd, thickness, contacts); room != ValidationCode::Ok) {
 			return {room, 0, 0, 0.0};
 		}
+		return checkOpeningsKeepClearance(spanStart, spanEnd, thickness, host, openings);
+	}
+
+	std::vector<OpeningId> ConstructionValidator::openingsNearSpan(
+		geometry::Vec2i64				spanStart,
+		geometry::Vec2i64				spanEnd,
+		const assets::ThicknessPreset&	thickness,
+		const std::vector<WallContact>& contacts
+	) const {
+		// The openings whose host wall the span touches (an end on its interior, an end or a pass through one of its
+		// vertices, or a run along it; a proper crossing is refused elsewhere), leaving out those too far from the
+		// contact for the junction's trim to reach them.
+		const auto&			   registry = assets::ConstructionRegistry::Get();
+		const double		   marginMeters = static_cast<double>(constraints_->openingMarginMeters);
+		std::vector<OpeningId> openings;
+		for (const Opening& opening : world_->openings()) {
+			// Contacts are in segments() order, which is ascending id.
+			const auto contact = std::ranges::lower_bound(contacts, opening.segment, {}, &WallContact::wall);
+			if (contact == contacts.end() || contact->wall != opening.segment || contact->meeting == WallMeeting::Apart ||
+				contact->meeting == WallMeeting::Crossing) {
+				continue;
+			}
+			const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
+			const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
+			if (!openingFarFromSpan(*world_, frame_, opening, halfWidthMeters, spanStart, spanEnd, *contact, thickness.halfThicknessMm, marginMeters)) {
+				openings.push_back(opening.id);
+			}
+		}
+		return openings;
+	}
+
+	ValidationResult ConstructionValidator::checkOpeningsKeepClearance(
+		geometry::Vec2i64			   spanStart,
+		geometry::Vec2i64			   spanEnd,
+		const assets::ThicknessPreset& thickness,
+		FoundationId				   host,
+		const std::vector<OpeningId>&  openings
+	) const {
+		if (openings.empty()) {
+			return {};
+		}
+		const auto&	 registry = assets::ConstructionRegistry::Get();
+		const double marginMeters = static_cast<double>(constraints_->openingMarginMeters);
 
 		// A refused commit means a hard topology rule the wall validators check on their own (the segment validator's
 		// loops cover every commitSegment refusal; the point validator defers to the commit), so it is not an opening's.
@@ -2045,7 +2070,7 @@ namespace construction {
 		};
 		const ConstructionValidator before(*constraints_, *world_, frame_);
 		const ConstructionValidator after(*constraints_, trial, frame_);
-		for (const OpeningId id : touched) {
+		for (const OpeningId id : openings) {
 			const Opening* standing = world_->getOpening(id);
 			const Opening* rehosted = trial.getOpening(id);
 			if (standing == nullptr || rehosted == nullptr) {

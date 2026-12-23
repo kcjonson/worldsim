@@ -2,6 +2,8 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "construction/OpeningGeometry.h"
+#include "construction/ItemClearance.h"
+#include "vision/GeometryIndex.h"
 
 #include "NavCoords.h"
 
@@ -1105,7 +1107,7 @@ TEST_F(NavEndToEndTest, ARoomWithNoRoomForACornerStillTakesADoor) {
 
 // Two walls of different thickness a few degrees off straight, each with a door, were cut clear of the doors while a
 // third wall stood at their join (WOR-1544). With the third wall not built yet, or built and removed, their corner
-// still stays out of both doors, in nav's walls and in the drawn ones.
+// still stays out of both doors, in nav's walls, in the drawn ones, in what an item may not stand on, and to sight.
 TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 	const Vec2i64 join{439, 2588};
 	for (const bool removed : {false, true}) {
@@ -1141,6 +1143,44 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 			const construction::OpeningGaps gaps = construction::openingGaps(cw, *cw.getSegment(shapes[0].segments[wall]), {});
 			ASSERT_EQ(gaps.gaps.size(), 1u);
 			EXPECT_LE(shapes[0].bands.trimAtA[wall], gaps.gaps.front().fromMm);
+		}
+
+		// The outline an item is kept off, and sight's, along each door 20 mm from its jambs: only its own wall's band
+		// is over the first, whole across its openings, and the second has a gap there from face to face.
+		const std::vector<std::vector<glm::vec2>> outlines =
+			construction::wallOutlines(cw, construction::test::landingFrame(), construction::WallsOf::Built);
+		ecs::GeometryIndex sight;
+		sight.setConstructionWorld(&cw);
+		sight.rebuildIfStale();
+		std::vector<geometry::OccluderSegment> occluders;
+		sight.queryOccluders(join, 20000, occluders);
+		ASSERT_FALSE(occluders.empty());
+		for (const auto& [segment, door] : {std::pair{light, doors[0]}, std::pair{heavy, doors[1]}}) {
+			const construction::WallSegment& wall = *cw.getSegment(segment);
+			const Vec2i64					 start = construction::test::millimeters(cw.getVertex(wall.v0)->point);
+			const Vec2i64					 end = construction::test::millimeters(cw.getVertex(wall.v1)->point);
+			const geometry::WallGap			 gap = construction::openingGaps(cw, wall, {}).gaps.front();
+			for (const std::int64_t along : {gap.fromMm + 20, gap.toMm - 20}) {
+				const Vec2i64 middle = construction::pointAlong(start, end, along);
+				const Vec2i64 left	 = middle + construction::pointAlong({0, 0}, {start.y - end.y, end.x - start.x}, 1000);
+				const Vec2i64 right	 = middle - (left - middle);
+				EXPECT_TRUE(std::ranges::none_of(occluders, [&](const geometry::OccluderSegment& edge) {
+					return geometry::intersectSegments(left, right, edge.a, edge.b).relation != geometry::SegmentRelation::Disjoint;
+				})) << "door " << door << " " << along << " mm along is open to sight";
+			}
+			for (const std::int64_t side : {-1, 1}) {
+				const std::int64_t half	  = construction::halfThicknessMm(wall);
+				const Vec2i64	   middle = construction::pointAlong(start, end, gap.fromMm + 20);
+				const Vec2i64	   inBand = middle + construction::pointAlong({0, 0}, {side * (start.y - end.y), side * (end.x - start.x)}, half - 20);
+				const auto		   over	  = std::ranges::count_if(outlines, [&](const std::vector<glm::vec2>& outline) {
+					Ring ring;
+					for (const glm::vec2 corner : outline) {
+						ring.push_back({std::llround(static_cast<double>(corner.x) * 1000.0), std::llround(static_cast<double>(corner.y) * 1000.0)});
+					}
+					return geometry::pointInPolygon(inBand, ring) != geometry::PointInPolygon::Outside;
+				});
+				EXPECT_EQ(over, 1) << "door " << door << ": its wall's band alone, no corner";
+			}
 		}
 	}
 }

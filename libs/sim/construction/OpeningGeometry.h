@@ -78,8 +78,8 @@ namespace construction {
 
 	/// Whether the offsetter resolves every wall joined to a new one once it is committed, worked without committing it:
 	/// `newPieces` is the new wall, split where it joins others on its way, and `contacts` its meetings with every wall
-	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. Enough where a
-	/// graph the wall joins has no room for its corners as it stands: that is not the new wall's doing.
+	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. A wall or a corner
+	/// that already had no room as the walls stand is not the new wall's doing, and is passed over; one that had is not.
 	[[nodiscard]] JoinRoom roomForJoins(
 		const ConstructionWorld&				  world,
 		const world::Frame&						  frame,

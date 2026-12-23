@@ -59,7 +59,8 @@ namespace geometry {
 		ZeroLengthSegment,
 		DegenerateRing,	  // a produced ring had zero area or fewer than 3 vertices
 		NonSimpleRing,	  // a produced ring self-intersected
-		TrimOverrunsSegment // cutbacks from both ends exceed the segment length
+		TrimOverrunsSegment,  // cutbacks from both ends exceed the segment length
+		CornerReachesOpening, // the corners have room, but one would be cut back into an opening
 	};
 
 	// The unextended rectangular band of a centerline a->b offset by half
@@ -131,7 +132,7 @@ namespace geometry {
 
 	// Full result of resolving a small wall-graph fragment.
 	struct WallBands {
-		// Not Ok where some junction had to be drawn plainly for want of room.
+		// Not Ok where some junction had to be drawn plainly.
 		OffsetStatus	  status = OffsetStatus::Ok;
 		// One trimmed band per input segment, same order. Empty for a wall shorter
 		// than its corners, which is drawn in the junction at its end.
@@ -151,6 +152,8 @@ namespace geometry {
 		// Where the status is not Ok, the segments that mitered corners and
 		// junctions leave no band of, ascending, whatever was drawn in their place.
 		std::vector<std::size_t> segmentsWithoutBand;
+		// And the vertices whose mitered junction polygon did not hold, ascending.
+		std::vector<Vec2i64> brokenJunctions;
 	};
 
 	// Orchestrate band + junction resolution over a list of segments that share
@@ -168,7 +171,9 @@ namespace geometry {
 	// graph always has usable bands. A segment with both ends at one point is no
 	// wall, and is passed over.
 	// `gaps` are the walls' openings, one list per segment or none at all: a band
-	// cut back into one is taken as failed, so no corner reaches into an opening.
+	// cut back into one is taken as failed, so a corner that can be drawn short of
+	// an opening is. Only where the walls themselves overlap farther along than the
+	// opening's near side, which no opening is placed at, is it still reached.
 	// Leave them out to ask what room the corners themselves take.
 	// A graph whose bands all succeed never takes those paths, so
 	// resolveJunction alone agrees with it there and only there. After

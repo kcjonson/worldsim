@@ -432,12 +432,27 @@ namespace construction {
 	  private:
 		// Whether every wall joined to the span a->b, itself included, is still longer than its corners and junctions
 		// cut from it once the span is committed (roomForJoins): Ok, or the code for what ran out. `contacts` are the
-		// span's with the world's walls. A graph already unresolved as it stands is not this span's doing, and passes.
+		// span's with the world's walls. A wall already out of room as it stands is not this span's doing.
 		[[nodiscard]] ValidationCode checkRoomForJoins(
 			const geometry::Vec2i64&		a,
 			const geometry::Vec2i64&		b,
 			const assets::ThicknessPreset&	thickness,
 			const std::vector<WallContact>& contacts
+		) const;
+
+		// The openings checkSpanClearOfOpenings has to look at, and its rule for them once the joins have room.
+		[[nodiscard]] std::vector<OpeningId> openingsNearSpan(
+			geometry::Vec2i64				spanStart,
+			geometry::Vec2i64				spanEnd,
+			const assets::ThicknessPreset&	thickness,
+			const std::vector<WallContact>& contacts
+		) const;
+		[[nodiscard]] ValidationResult checkOpeningsKeepClearance(
+			geometry::Vec2i64			   spanStart,
+			geometry::Vec2i64			   spanEnd,
+			const assets::ThicknessPreset& thickness,
+			FoundationId				   host,
+			const std::vector<OpeningId>&  openings
 		) const;
 
 		// Shared ring-shape checks (spacing, angle, simplicity, clearance) over a

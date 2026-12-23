@@ -66,7 +66,7 @@ namespace construction {
 	/// Which walls an outline takes: every wall, blueprint and built, or the built ones only.
 	enum class WallsOf : std::uint8_t { Every, Built };
 
-	/// The walls of `world` that `which` takes, as the offsetter outlines them (geometry::resolveWallBands over each
+	/// The walls of `world` that `which` takes, as the offsetter outlines them (wallBandsClearOfOpenings over each
 	/// connected wall graph: trimmed bands and the junctions that fill their corners, so an L joint's outer corner is
 	/// wall), in `frame`'s metres, and the fills of the seam closures between them (SeamClosure.h). A band runs whole
 	/// across its openings. A structure the frame does not reach is left out.
