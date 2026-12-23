@@ -694,10 +694,8 @@ TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
 // A mesh past what one mesh holds cannot be built. It is tried once: the figure keeps the mesh he held, the try takes
 // no build from a figure waiting beside him, and no later frame tries again.
 TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAnother) {
-	// The finest level cut as fine as a figure may ask: standing is past 65,535 vertices, lying is not.
-	rewrite("Human/Human.xml", "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"",
-			"ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
-	rewrite("Human/Human.xml", "lumpPoints=\"8 10 16 24 30\"", "lumpPoints=\"8 10 16 24 48\"");
+	// The walk takes him further from his origin than a kept mesh reaches.
+	rewrite("Human/clips.xml", R"(<clip name="walk" stride="1.454">)", R"(<clip name="walk" stride="1.454"><drive channel="rootForward" offset="20"/>)");
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
 	world.update(kFrameSeconds);
@@ -716,6 +714,7 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
 	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
 
+	world.getComponent<ecs::Velocity>(stander)->value = {0.0F, 1.0F};
 	render.setScreenDensity(96.0F);
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "the sleeper's, whichever of the two was tried first";
@@ -732,6 +731,23 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 		EXPECT_EQ(meshOf(stander), standing);
 	}
 	EXPECT_EQ(render.figureCounters().meshBuildsTotal, builtBefore + 1);
+}
+
+// A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
+TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
+	const std::string rings = "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"";
+	const std::string lumps = "lumpPoints=\"8 10 16 24 30\"";
+	const auto		  verticesAt = [&](float density) {
+		   render.setScreenDensity(density);
+		   const assets::EntitySprite& sprite = frame();
+		   EXPECT_TRUE(sprite.figureMesh != nullptr);
+		   return sprite.figureMesh != nullptr ? sprite.figureMesh->vertices.size() : 0U;
+	};
+	const size_t nextLevel = verticesAt(48.0F);
+	rewrite("Human/Human.xml", rings, "ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
+	rewrite("Human/Human.xml", lumps, "lumpPoints=\"8 10 16 24 48\"");
+	EXPECT_EQ(verticesAt(96.0F), nextLevel);
+	EXPECT_EQ(verticesAt(48.0F), nextLevel);
 }
 
 // Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed. Its script runs once,

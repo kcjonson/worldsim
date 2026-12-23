@@ -173,6 +173,7 @@ A side is drawn as somebody facing it sees it, so on a front the wearer's left i
 - Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
 - A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,400 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
+- Somebody in many garments all drawn nearly that fine can be too much to draw at the closest zoom: over 65,535 vertices. They are then drawn with the detail of a zoom further out, and the log says so once. Three layers and a hat, all that fine, are about the most that fit.
 - A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none.
 
 ### slot

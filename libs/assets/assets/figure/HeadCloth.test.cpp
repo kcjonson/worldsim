@@ -12,6 +12,7 @@
 
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
+#include <glm/vector_relational.hpp>
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
@@ -25,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace assets;
@@ -126,6 +128,37 @@ namespace {
 	bool isTone(cedar::Color seen, cedar::Color color) {
 		return same(seen, color) ||
 			   same(seen, {0.8F * color.r + 0.2F * 0.102F, 0.8F * color.g + 0.2F * 0.059F, 0.8F * color.b + 0.2F * 0.031F, 1.0F});
+	}
+
+	/// `built` without its see-through shading (the crescent on bare skin, a blush), which is over the colours looked for.
+	FigureMesh opaque(FigureMesh built) {
+		std::vector<uint16_t> kept;
+		for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
+			if (built.mesh.colors[built.mesh.indices[corner]].a >= 1.0F) {
+				kept.insert(kept.end(), built.mesh.indices.begin() + corner, built.mesh.indices.begin() + corner + 3);
+			}
+		}
+		built.mesh.indices = std::move(kept);
+		return built;
+	}
+
+	/// `built` with only the triangles that come within `reach` of `point`, which is quicker to look at many times.
+	FigureMesh nearTo(FigureMesh built, glm::vec2 point, float reach) {
+		std::vector<uint16_t> kept;
+		for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
+			glm::vec2 low{std::numeric_limits<float>::max()};
+			glm::vec2 high{std::numeric_limits<float>::lowest()};
+			for (size_t which = 0; which < 3; ++which) {
+				const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[corner + which]];
+				low = glm::min(low, glm::vec2{vertex.x, vertex.y});
+				high = glm::max(high, glm::vec2{vertex.x, vertex.y});
+			}
+			if (glm::all(glm::lessThan(low, point + reach)) && glm::all(glm::greaterThan(high, point - reach))) {
+				kept.insert(kept.end(), built.mesh.indices.begin() + corner, built.mesh.indices.begin() + corner + 3);
+			}
+		}
+		built.mesh.indices = std::move(kept);
+		return built;
 	}
 
 	/// The points of a level edge on either side's drawing, from past one seam to past the other.
@@ -288,8 +321,8 @@ TEST_F(HeadClothTest, AHelmetIsOutsideTheCapUnderItAndComesOffASleeper) {
 }
 
 // Wherever a drawing has cloth well inside its edges and the head faces the viewer there, cloth is what is seen: no
-// hair, ear, or face through it, whatever the hair, the heading, the pose, and the shape of the head. Where the cap is under a helmet it is
-// seen in the helmet's opening alone.
+// hair, ear, or face through it, whatever the hair, the heading, the pose, and the shape of the head. Where the cap is
+// under a helmet it is seen in the helmet's opening alone.
 TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 	constexpr float					 kInside = 9.0F;
 	constexpr std::array<glm::vec3, 3> kShapes = {glm::vec3{1.0F}, glm::vec3{0.87F, 0.98F, 1.12F}, glm::vec3{1.1F, 1.0F, 0.93F}};
@@ -310,8 +343,9 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 	const ViewProjection view = gameProjection(human->view);
 	const glm::vec3		 ray = glm::normalize(viewRay(view));
 	for (const Wear& wear : wears) {
-		// Each is cut on a grid of its own, and 96 on 48's.
-		for (const float density : {8.0F, 24.0F, 48.0F}) {
+		// Each is cut on a grid of its own, and 96 on 48's. What 96 has of its own is a cap's ribs, so there it is the hair
+		// that stands off the head, from the front and from behind.
+		for (const float density : {8.0F, 24.0F, 48.0F, 96.0F}) {
 			const std::vector<HeadClothLayer> cloth = dressHead(wear.outfit, levelOf(density), *human->figure->clip(wear.clip));
 			ASSERT_FALSE(cloth.empty());
 			const auto clothRound = [&](const HeadClothLayer& layer, const HeadPlace& place) {
@@ -340,14 +374,19 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 			}
 			size_t looked = 0;
 			for (size_t style = 0; style < kStyles.size(); ++style) {
+				const std::string_view hair = kStyles[style];
+				const bool			   finest = density == 96.0F;
+				if (finest && hair != "Bun" && hair != "Bob" && hair != "Crest") {
+					continue;
+				}
 				const FigureBody plain = person(kStyles[style], style % 2 == 0 ? Beard::Full : Beard::None);
-				for (int turn = static_cast<int>(style % 2); turn < 8; turn += 2) {
+				for (int turn = static_cast<int>(style % 2); turn < 8; turn += finest ? 4 : 2) {
 					FigureBody body = plain;
 					body.headRadii *= kShapes[(style + static_cast<size_t>(turn / 2)) % kShapes.size()];
 					const float			 degrees = static_cast<float>(turn * 45) + 5.0F * static_cast<float>(style);
 					const FigureMeshArgs args = argsOf(body, wear.outfit, wear.clip, degrees, density);
 					const FigurePose	 pose = poseOf(args);
-					const FigureMesh	 built = buildFigureMesh(args);
+					const FigureMesh	 built = nearTo(buildFigureMesh(args), projectToView(pose.joints[kHeadJoint], view), 0.25F);
 					for (const auto& [place, seen] : spots) {
 						const Ellipsoid surface{.centre = pose.joints[kHeadJoint], .radii = body.headRadii + seen->loose, .axes = pose.headAxes};
 						const glm::vec3 direction = headDirectionAt(place, headTip(human->figure->face, pose.strength));
@@ -366,7 +405,7 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 					}
 				}
 			}
-			EXPECT_GT(looked, 1000U) << wear.clip << " at " << density;
+			EXPECT_GT(looked, density == 96.0F ? 200U : 1000U) << wear.clip << " at " << density;
 		}
 	}
 }
@@ -432,6 +471,165 @@ TEST_F(HeadClothTest, WhatShowsInAnOpeningIsTheHeadAsItWas) {
 				}
 				EXPECT_GT(hair, 0U) << (isHood ? "hood over " : "gap over ") << style << " at " << density;
 			}
+		}
+	}
+}
+
+// Where a hat's opening turns out of sight, what is past the head is an outline and no more: no dark patch from the skull to
+// where the cloth would have been.
+TEST_F(HeadClothTest, AnOpeningAtTheHeadsEdgeIsNotFilledIn) {
+	const ViewProjection		  view = gameProjection(human->view);
+	const std::vector<FigureWorn> helmet = wearing({"SlotHelmet"});
+	const float					  loose = helmet.front().garment->slots.front().looseStart;
+	const PostureDef&			  joyful = *human->figure->posture("joyful");
+	size_t						  opened = 0;
+	for (const char* style : {"Bald", "Bun", "Long"}) {
+		for (const bool lookingUp : {false, true}) {
+			const FigureBody body = person(style, lookingUp ? Beard::Full : Beard::None);
+			for (const float density : {48.0F, 96.0F}) {
+				const float rim = human->view.lineWidthMeters(human->view.outlineHalfWidthMeters(), density);
+				for (const float degrees : {90.0F, 135.0F, 225.0F, 270.0F}) {
+					FigureMeshArgs args = argsOf(body, helmet, lookingUp ? "bounce" : "stand", degrees, density);
+					FigureMeshArgs bareArgs = argsOf(body, {}, lookingUp ? "bounce" : "stand", degrees, density);
+					if (lookingUp) {
+						args.posture = bareArgs.posture = &joyful;
+					}
+					const FigurePose			 pose = poseOf(args);
+					const glm::vec2				 middle = projectToView(pose.joints[kHeadJoint], view);
+					const FigureMesh			 built = nearTo(buildFigureMesh(args), middle, 0.25F);
+					const FigureMesh			 bare = nearTo(buildFigureMesh(bareArgs), middle, 0.25F);
+					const std::vector<glm::vec2> skull = outlineOf({.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes}, 72, view);
+					int							 darkRun = 0;
+					int							 longest = 0;
+					for (size_t step = 0; step < 2 * skull.size(); ++step) {
+						const size_t	point = step % skull.size();
+						const glm::vec2 along = skull[(point + 1) % skull.size()] - skull[(point + skull.size() - 1) % skull.size()];
+						glm::vec2		out = glm::normalize(glm::vec2{along.y, -along.x});
+						if (glm::dot(out, skull[point] - skull[(point + skull.size() / 2) % skull.size()]) < 0.0F) {
+							out = -out;
+						}
+						const auto isDark = [&](const FigureMesh& mesh, float past) {
+							const std::optional<cedar::Color> top = topColorAt(mesh, skull[point] + past * out);
+							return top.has_value() && same(*top, human->view.outlineColor);
+						};
+						// Cloth is there out to its looseness, and an open head's own outline ends before the second.
+						const float beyond = rim + 0.3F * loose;
+						const bool	open = isDark(built, 0.4F * loose);
+						opened += open ? 1U : 0U;
+						darkRun = open && isDark(built, beyond) && !isDark(bare, beyond) ? darkRun + 1 : 0;
+						longest = std::max(longest, darkRun);
+					}
+					// The points are about a rim apart. At an end of the opening the cloth's own outline comes round its corner.
+					EXPECT_LT(longest, 3) << style << (lookingUp ? " looking up" : "") << " at " << degrees << ", " << density;
+				}
+			}
+		}
+	}
+	EXPECT_GT(opened, 100U);
+}
+
+// In a helmet's opening is the face: its skin and its eyes, not cloth or a dark filling.
+TEST_F(HeadClothTest, TheFaceShowsInAHelmetsOpening) {
+	const ViewProjection view = gameProjection(human->view);
+	const FigureBody	 body = person("Short");
+	const FaceDef&		 face = human->figure->face;
+	const auto			 lookAt = [&](const FigureMeshArgs& args, const FigureMesh& built, glm::vec2 at) {
+		const FigurePose pose = poseOf(args);
+		const glm::vec3	 direction = headDirectionAt({.side = SlotSide::Front, .at = at}, headTip(human->figure->face, pose.strength));
+		return topColorAt(built, projectToView(surfacePoint({.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes}, direction), view));
+	};
+	for (const std::vector<FigureWorn>& outfit : {wearing({"SlotHelmet"}), wearing({"SlotCap", "SlotHelmet"})}) {
+		for (const float density : {24.0F, 48.0F, 96.0F}) {
+			for (const float degrees : {0.0F, 45.0F, 315.0F}) {
+				const FigureMeshArgs args = argsOf(body, outfit, "stand", degrees, density);
+				const FigureMesh	 built = opaque(buildFigureMesh(args));
+				const FigureMesh	 bare = opaque(buildFigureMesh(argsOf(body, {}, "stand", degrees, density)));
+				int					 looked = 0;
+				int					 skin = 0;
+				int					 eyes = 0;
+				int					 asBare = 0;
+				// The two halves of the opening, a line's width in from its edges and from the nose guard's, below the cap's.
+				for (const float half : {-1.0F, 1.0F}) {
+					for (int spot = 0; spot < 49; ++spot) {
+						const glm::vec2 at{100.0F + half * (15.3F + 3.1F * static_cast<float>(spot % 7)), 91.7F + 3.3F * static_cast<float>(spot / 7)};
+						const std::optional<cedar::Color> top = lookAt(args, built, at);
+						const std::optional<cedar::Color> was = lookAt(args, bare, at);
+						ASSERT_TRUE(top.has_value() && was.has_value());
+						++looked;
+						skin += same(*top, body.parameters.skin) ? 1 : 0;
+						eyes += same(*top, face.whiteColor) || same(*top, face.irisColor) ? 1 : 0;
+						asBare += same(*top, *was) ? 1 : 0;
+					}
+				}
+				EXPECT_GT(skin, looked / 8) << outfit.size() << " on the head at " << degrees << ", " << density;
+				EXPECT_GT(eyes, looked / 8) << outfit.size() << " on the head at " << degrees << ", " << density;
+				EXPECT_GT(asBare, looked * 3 / 4) << outfit.size() << " on the head at " << degrees << ", " << density;
+			}
+		}
+	}
+}
+
+// At eye level a mass of hair behind the head is painted again past it, and never over a hat or its outline.
+TEST_F(HeadClothTest, HairBehindTheHeadIsNotOverAHatAtEyeLevel) {
+	const ViewProjection		  view = viewProjection(Viewpoint::Front, human->view);
+	const glm::vec3				  ray = glm::normalize(viewRay(view));
+	const std::vector<FigureWorn> cap = wearing({"SlotCap"});
+	const FigureBody			  body = person("Bob");
+	const float					  loose = cap.front().garment->slots.front().looseStart;
+	for (const float density : {24.0F, 48.0F, 96.0F}) {
+		const std::vector<HeadClothLayer> cloth = dressHead(cap, levelOf(density), *human->figure->clip("stand"));
+		const float						  rim = human->view.lineWidthMeters(human->view.outlineHalfWidthMeters(), density);
+		size_t							  hatSeen = 0;
+		size_t							  edgeSeen = 0;
+		size_t							  hairSeen = 0;
+		// From behind, the bob is in front of the head and over the cap.
+		for (const float degrees : {0.0F, 45.0F, 315.0F}) {
+			FigureMeshArgs args = argsOf(body, cap, "stand", degrees, density);
+			args.viewpoint = Viewpoint::Front;
+			const FigurePose pose = poseOf(args);
+			const FigureMesh built = buildFigureMesh(args);
+			for (const cedar::Color& color : built.mesh.colors) {
+				hairSeen += same(color, body.parameters.hairColor) ? 1U : 0U;
+			}
+			for (int spot = 0; spot < 2 * 48 * 48; ++spot) {
+				const HeadPlace place{
+					.side = spot % 2 == 0 ? SlotSide::Front : SlotSide::Back,
+					.at = {4.0F * static_cast<float>(spot / 2 % 48) + 6.3F, 4.0F * static_cast<float>(spot / 96) + 4.9F}
+				};
+				const glm::vec3 direction = headDirectionAt(place, 0.0F);
+				const auto		inside = [&](float margin) {
+					bool all = glm::distance(place.at, glm::vec2{100.0F}) < 97.0F && underHeadCloth(cloth, direction);
+					for (const glm::vec2 by : {glm::vec2{margin, 0.0F}, glm::vec2{-margin, 0.0F}, glm::vec2{0.0F, margin}, glm::vec2{0.0F, -margin}}) {
+						all = all && underHeadCloth(cloth, headDirectionAt({.side = place.side, .at = place.at + by}, 0.0F));
+					}
+					return all;
+				};
+				const glm::vec3 tipped = headDirectionAt(place, headTip(human->figure->face, pose.strength));
+				const glm::vec3 out = pose.headAxes[0] * tipped.x + pose.headAxes[1] * tipped.y + pose.headAxes[2] * tipped.z;
+				const float		facing = glm::dot(out, ray);
+				const Ellipsoid surface{.centre = pose.joints[kHeadJoint], .radii = body.headRadii + loose, .axes = pose.headAxes};
+				if (inside(3.0F) && std::abs(facing) < 0.06F && human->figure->body.headRimLod <= density) {
+					const glm::vec2 edge = projectToView(surfacePoint(surface, tipped), view);
+					const std::optional<cedar::Color> top = topColorAt(built, edge + 0.5F * rim * glm::normalize(edge - projectToView(surface.centre, view)));
+					++edgeSeen;
+					ASSERT_TRUE(top.has_value());
+					EXPECT_TRUE(same(*top, human->view.outlineColor))
+						<< "the edge at " << degrees << ", " << density << ", " << place.at.x << ", " << place.at.y << ": " << top->r << ", " << top->g << ", " << top->b;
+				}
+				if (!inside(9.0F) || facing < 0.15F) {
+					continue;
+				}
+				const std::optional<cedar::Color> top = topColorAt(built, projectToView(surfacePoint(surface, tipped), view));
+				ASSERT_TRUE(top.has_value());
+				++hatSeen;
+				EXPECT_TRUE(same(*top, human->view.outlineColor) || std::ranges::any_of(cap.front().colors, [&](cedar::Color color) { return isTone(*top, color); }))
+					<< "at " << degrees << ", " << density << ", " << place.at.x << ", " << place.at.y << ": " << top->r << ", " << top->g << ", " << top->b;
+			}
+		}
+		EXPECT_GT(hatSeen, 200U) << density;
+		EXPECT_GT(hairSeen, 0U) << density;
+		if (human->figure->body.headRimLod <= density) {
+			EXPECT_GT(edgeSeen, 20U) << density;
 		}
 	}
 }
