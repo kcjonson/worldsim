@@ -895,6 +895,7 @@ The `<craft>` effect is one engine service with the rules the craft has:
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
+- A tool is nobody's: it goes in a storage container within reach that takes it, else on the ground beside the station.
 - Any other output goes to the crafter's hands, then belt, then pack, then is stored or dropped.
 - The item-crafted event fires, the job's completed count goes up, a finished job is cleaned up, and
   the job's progress resets.
@@ -942,7 +943,6 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
-| `<from holder="tool"/>` | the tools of that type fellow colonists have and could spare (`toolsToSpare`), each where its holder stands now; only in the same query |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
@@ -1927,7 +1927,6 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
     <query id="tool_to_get">
       <from pile="tool"/>
       <from container="tool"/>
-      <from holder="tool"/>
       <weigh fact="distance" by="-1"/>
     </query>
 
@@ -1943,17 +1942,9 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- A fellow colonist's tool is his to take when its holder could spare it (`toolsToSpare`, `SpareTools.h`), the one rule the
-  decision, the walk, and the take as it lands all ask:
-  - never from one who is asleep;
-  - one stays with a colonist whose task cuts with a tool of that type, from his setting out until its goods are in, so an
-    axe goes from tree to tree with one feller and not back and forth between two; any beyond it is spare;
-  - never one a task of the holder's carries for a goal, nor a two-hand tool.
-
-  He walks after the holder wherever he goes. When the holder falls asleep or sets to work with it on the way, the tool is
-  gone as any other source is. It comes out of the holder's pack, else off his belt, else from a hand. The colony's spare
-  tools are listed at most once an update, when somebody first looks for one, so a decision reads those of the type it wants
-  and never the colony.
+- Holding is owning, so a tool on another colonist is no candidate, whatever he is doing. One the colonist himself only
+  carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h): the cut isn't open to him by it, nor is it one he
+  could fetch while he carries it.
 - He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack. A two-hand
   tool has nowhere to go while he works, so none is fetched.
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
@@ -1964,8 +1955,8 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   again.
 - A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
-  chain touches it, and he keeps it when the cut is called off; with belt and pack full, an armful pushes it out of his
-  hands onto the ground
+  chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
+  with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
   ([Provisions and equipment](./task-claims.md#provisions-and-equipment)).
 - An entry's chain and the one its `withoutHauling` names make the same cut, so both begin with the same line or neither
   does. Only that line names a chain that gets a tool; the loader refuses any other use of one.

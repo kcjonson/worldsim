@@ -2,20 +2,19 @@
 
 ## Summary
 
-A colonist whose work needs an axe goes and gets one: off the ground, out of a storage container, or from a colonist who is awake and has one to spare. Every place that tells the player a tool is missing says so only when there is none to be had. This is WOR-1568.
+A colonist whose work needs an axe goes and gets one, off the ground or out of a storage container, and it is his from then on. Every place that tells the player a tool is missing says so only when there is none to be had. This is WOR-1568.
 
 ## Details
 
 - `<have tool="source" fetch="get_tool"/>` as the first step of a cut's chain names the chain that gets the tool. The option is the cut's own: it names the tree, scores the whole walk by way of the tool, and reads "Cutting ... for Wood" from the first step. If the tool is gone when he gets there he looks for another, and failing that the cut ends.
-- The tool is his own once taken. It uses none of the room the goods need, and nothing hauls it.
-- `<from holder="tool"/>` adds tools other colonists have to the places the query looks. `toolsToSpare` (`SpareTools.h`) is the one rule for whose may be taken, read by the decision, on the walk, and again at the taking: nothing from a sleeper, no tool of two hands, none he carries for somebody else, and one kept back while his work cuts with it.
-- "While his work cuts with it" runs from setting out until the goods are in. That is what stops two fellers passing one axe to and fro: over 25 trees it changed hands 0 times, and 21 times with the rule taken out.
-- Whoever has the tool is followed as he walks. If he lies down or sets out to cut with it first, the trip ends as it does for a tool already taken.
-- The spare tools are listed once an update, for everybody who decides in it, and only if somebody lacks one. A decision asks the same queries in a colony of 3 and of 40.
-- `ObtainableTools::couldHave` answers "could he hold or get one" for the crafting and storage dialogs, the station panel, the Tasks list, marks, and the work table's reasons. It leaves out what changes from one moment to the next: who else is on his way to it, whether he has room for it now, how far it is, whether he can reach it, and whether its holder is asleep or at work with it. An axe on a sleeper's belt isn't missing; the work table calls that row not ready.
+- Holding is owning until tools have owners of their own. A tool on a colonist is his, and nobody else takes it or counts on it. It uses none of the room the goods need, and nothing hauls it. The first form of this change let a colonist take an axe from another who wasn't using it; Kevin ruled that tools aren't passed around, and all of it came out.
+- A tool he carries as goods isn't his (`holdsOwnTool`, ChainClaims.h). With none of his own he finishes the haul and goes to the Shelf for it. When something else comes up it is put down like any goods, and the storage goal it was for opens again.
+- A crafted tool goes in a storage container within reach, else on the ground beside the station. It used to end up in the crafter's hands, belt, or pack, where it would now have been his for good, though he may be forbidden to fell.
+- A feller laden to his limit still puts his axe in the pack when an armful wants his hands. With every belt slot and pack slot taken he lays it down and fetches it again, and in between somebody else can take it: WOR-1589.
+- `ObtainableTools::couldHave` answers "could he hold or get one" for the crafting and storage dialogs, the station panel, the Tasks list, marks, and the work table's reasons. It leaves out what changes from one moment to the next: who else is on his way to it, whether he has room for it now, how far it is, and whether he can reach it. The work table says those once nobody has moved: no room, or nobody can reach it.
 - Marks are walked nearest first from the tool he would get, not from where he stands. A tool far off counts against each tree by the whole way.
 - The search runs once a decision for each kind of tool, and not at all for a colonist who has it or a colony whose work takes none. Beside the branch before it, 60 random colonies in which nobody needs a tool or everybody holds one do and are offered exactly the same.
-- A hauled axe becomes his own when the work he drops the haul for cuts with it and he has no other. It was set down at his feet and picked up again at first.
+- The marks' watch goes through the colony's packs once an update for all the kinds of tool its marks wait on, and reads only the marks a change can touch: those waiting for a tool of that type when somebody gains one, the others that take it when somebody loses one.
 - The loader refuses a tool fetch anywhere but at the head of a cut that has that tool, and one whose take can't take what its query finds.
 
 ## Related Documentation
@@ -27,4 +26,4 @@ A colonist whose work needs an axe goes and gets one: off the ground, out of a s
 
 ## Next Steps
 
-Owners of tools: whose axe may be taken goes in `toolsToSpare`.
+Owners of tools (WOR-1589): a fetched tool lands in one place in the code, `seat` in `HarvestActions.cpp`, which is where its owner is set.

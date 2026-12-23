@@ -293,10 +293,11 @@ Inbound names. Everything else a colonist carries is cargo for any root that wan
 
 A tool a cut's chain fetches for the cut
 ([A cut whose tool he goes for](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)) is his own from the take on: it is
-seated as anything a colonist is given is (hand, belt, pack, no weight counted), no claim or record carries it, and he
-keeps it when the cut is called off. An armful wants both hands, so with belt and pack full he puts the tool down where he
-cuts two-hand goods, and goes for it again before the next. Before the take it is the tool's one unit under SourceQuantity, on the pile, the storage container, or
-the fellow colonist who has it, beside the cut's own Use, Inbound, and In-flight: the four claims a task may hold.
+seated in a hand, on the belt, or in the pack, no weight counted, no claim or record carries it, and he keeps it when the
+cut is called off. An armful wants both hands, so with every belt slot and pack slot taken he puts the tool down where he
+cuts two-hand goods, and goes for it again before the next. Before the take it is the tool's one unit under
+SourceQuantity, on the pile or the storage container, beside the cut's own Use, Inbound, and In-flight: the four claims a
+task may hold.
 
 A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
 the colonist would fetch or cut for a root nets out its cargo for that root, never its provisions
@@ -304,9 +305,6 @@ or equipment. Eating is not limited by this: a hungry colonist eats from its pac
 record whose goods were eaten shrinks to what is left.
 
 #### Cargo whose delivery ends
-
-A tool he was carrying in is set down unless the work he left the delivery for cuts with one and he has no other: then one
-is his own from there, and the goal it was for wants one again.
 
 Claims end with the goods undelivered when the task is cleared or replaced by other work, when the
 colonist comes under direct control, when a deposit puts in fewer than were brought, when a chain ends

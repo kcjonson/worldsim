@@ -106,14 +106,18 @@ the axe can be drawn back from the belt.
 
 ## Getting a tool for work
 
-A colonist with no tool for a cut goes and gets one on the way to it: one he has seen lying loose, one in a storage
-container, or one a fellow colonist has. Whichever is nearest, and it is his to carry from then on.
+A colonist with no tool for a cut goes and gets one on the way to it: one he has seen lying loose, or one in a storage
+container, whichever is nearest.
 
-- A sleeping colonist's tools are never taken.
-- An awake one keeps the tool he is using, from setting out to cut until the goods are in. Any other he has may be taken,
-  spares included.
-- Only tools change hands this way: never food, goods, or anything he is carrying in for somebody.
-- Once tools have owners ([Ownership](./ownership.md)), one that is somebody else's is not taken.
+- Holding a tool is owning it. The one he took is his, in hand, on his belt, or in his pack, until he dies or leaves:
+  nobody else takes it or counts on it, awake or asleep, and with one axe there is one feller. For a second to fell there
+  has to be a second axe.
+- One on the ground or in storage is nobody's. Whoever's work needs one takes it.
+- One he only carries as goods, to a Shelf say, isn't his. It goes where it was going, or is put down on the way if
+  something else comes up.
+- A crafted tool is nobody's either: it comes out beside the station, and a crafter who wants one for himself fetches it
+  as anybody would.
+- A colonist who has one never fetches a second.
 
 ## UI representation
 

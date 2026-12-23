@@ -56,8 +56,8 @@ the tree only vanishes once fully drained.
 
 - Worn apparel slots (head/face/body/legs/feet) and the rest of equipment.md.
 - Encumbrance / over-weight movement penalty (note the hook, don't tune it).
-- Tool **acquisition** (colonists still don't fetch/equip tools on their own; they start with an
-  axe — see Open Questions). Stowing/dropping an owned axe is in scope; finding one is not.
+- Tool **acquisition** (added since, see Open Questions). Stowing/dropping an owned axe is in scope;
+  finding one is not.
 - Loose-pile **merging** of adjacent stacks.
 - Strength affecting anything other than carry (melee, labor speed) — attributes.md lists those;
   out of scope here.

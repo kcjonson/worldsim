@@ -158,15 +158,23 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
 
-## Two colonists and one axe
+## Two fellers and one axe
 
-On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in step 12.
+On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in step 12. Pick a clear spot `<SX>,<SY>` about 8 m from Bob for the storage container.
 
-32. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` a few metres off with `/api/dev/storage?at=<BX>,<BY>&item=Wood&min=60&max=100`, and a `Shelf` at `<BX+4>,<BY>` with an axe on it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<BX+4>,<BY>`).
-33. Let time run at `speed=3`: one of them goes to the Shelf, his task "Cutting ... for Wood" from the first step, takes it, fells a tree, and brings the Wood in. One alone ever has the axe (`what=colonists`). The other may set out for it while he is off hauling something else, and turns to other work when he goes back to cutting.
-34. While the one with the axe has the Wood in hand or is chopping, the other doesn't take it off him. Watch five trees fall: the axe doesn't go back and forth.
-35. Pause, and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: once he is done with what he carries, the other walks up to him, wherever he goes, takes the axe, and fells. The first has none.
-36. Set the one who has it to Energy 5 (`/api/dev/need?colonist=<id>&need=Energy&value=5`) and the other's `fell_trees` to `on`: he lies down with the axe still on him, and nobody takes it while he sleeps.
+32. Pause. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` at `<SX>,<SY>` with `/api/dev/storage?at=<SX>,<SY>&item=Wood&min=400&max=0`, and a `Shelf` at `<SX+4>,<SY>` with an axe on it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<SX+4>,<SY>`).
+33. Resume at `speed=3`: one of them goes to the Shelf, his task "Cutting ... for Wood" from the first step, takes the axe, fells a tree, and brings the Wood in.
+34. Watch five trees fall: `what=colonists` has the axe on the same one all along, and the other never cuts, whatever the first is doing and when he sleeps too. The work table's hover on Fell trees gives the other "Has no Axe".
+35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe".
+36. Put another axe on the Shelf as in step 32: the other takes it and fells. Set the first's `fell_trees` to `on`: both fell, each with his own axe.
+
+## Whose axe a crafted one is
+
+On a fresh launch with no axe.
+
+37. Pause. Spawn Ann and Cid beside Bob. Forbid Cid `gathering` and `construction`, and Ann `crafting`; `kill?colonist=<Bob's id>`. Spawn a `CraftingArea` and a `StorageBox` a few metres off, the box with `item=Wood&min=60&max=0`, and drop 2 SmallStone, 1 Stick, and 1 PlantFiber beside the Crafting Area.
+38. Order one axe (`/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>`) and resume at `speed=3`: Cid makes it, and it lies on the ground by the Crafting Area with none on him.
+39. Ann picks it up, her task "Cutting ... for Wood", and fells. Cid never has it.
 
 ---
 
@@ -190,8 +198,7 @@ GET /api/state?what=colonists
 and hauling armfuls. The axe was stowed to belt after at least one fell.
 
 **Fail:** Bob stops acting; storage container inventory does not increase over several real minutes at speed 3;
-an axe taken from a sleeper, or from somebody chopping with it or bringing in what he chopped; an axe handed to and fro
-tree by tree; or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
+an axe that goes from one colonist to another; a crafted axe that stays on a crafter who may not fell; or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
 belt-stow regression in [../regressions.md](../regressions.md)).
 
 ---

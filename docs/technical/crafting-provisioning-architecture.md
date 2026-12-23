@@ -84,11 +84,11 @@ its blocker and drops what doesn't fit.
 
 ## 4. The `giveItemToColonist` cascade
 
-Crafted output (and, by intent, every item handed to a colonist) routes through a canonical
+Crafted output but furniture and tools (and, by intent, every item handed to a colonist) routes through a canonical
 `giveItemToColonist` in `libs/sim/ecs/InventoryMass.h`: empty hand, then belt slot, then
 backpack, then ground drop, weight-respecting at every step. Overflow drops a loose pile at the
-colonist. A tool is equipment and no part of the load, so no weight keeps it from him: a loaded crafter
-keeps the axe he made. This replaced a path that force-added output to the backpack, skipping hands and belt and
+colonist. A crafted tool is nobody's: it goes in a storage container within reach that takes it, else on
+the ground beside the station (`storeOrDrop`), for whoever's work needs one. This replaced a path that force-added output to the backpack, skipping hands and belt and
 ignoring carry weight. The ground-drop leg lays the pile by the one loose-drop path,
 `ecs::resourcePileDrops` (see the nav doc). Harvest-yield and pile-pickup add sites should be consolidated onto
 this one cascade (open follow-up).
@@ -135,9 +135,9 @@ open dialog follows it. An input is obtainable when it is
 - all in the station's own store already, or
 - the yield of a harvestable that one colony member remembers and could cut: he holds the tool, in a
   hand, on the belt, or in the pack, or he could go and get one, lying loose where he himself
-  remembers it, in a storage container the colony knows, whatever minimum it keeps, or on another colony
-  member (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A harvestable a human outside the
-  colony remembers is no source, and neither is a tool such a human holds.
+  remembers it or in a storage container the colony knows, whatever minimum it keeps
+  (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A tool somebody else holds is that
+  colonist's and unblocks nothing, and neither does a harvestable a human outside the colony remembers.
 
 What another station's store holds is that station's and counts nowhere else. Neither does anything in a
 storage container nobody has seen.

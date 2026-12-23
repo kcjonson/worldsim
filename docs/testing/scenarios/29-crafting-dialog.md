@@ -4,11 +4,11 @@
 **Last verified:** 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
-whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
+whose tool none of the colonists who know them has or could get reads as blocked with the tool's name, here
 and in the storage dialog: on the material's line, over the job in the dialog's queue, and on the
 station's panel.
 A tool a colonist could go and get unblocks the work as one he carries does: one lying where he has seen
-it, one in a storage container, or one on another colonist. An open dialog shows the change without being
+it, or one in a storage container. One another colonist has is his. An open dialog shows the change without being
 touched. A material in a storage container
 the colony knows reads as available, and a colonist fetches it from there. Spec:
 [crafting-provisioning-architecture.md](../../technical/crafting-provisioning-architecture.md#5-provisioning-model-goal-driven-availability-resolved).
