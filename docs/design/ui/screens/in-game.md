@@ -320,7 +320,7 @@ Trailing muted note: "Relationships deepen as the colony shares meals, work, and
 
 #### Gear tab
 
-This is the tab as built. It's to be renamed Equipped (Kevin, 2026-12-23) and keep the clothes, the belt, and the hands ([Clothing screens](../../game-systems/colonists/clothing/screens.md)), with the pack and the carry load moved to an [Inventory tab](../../game-systems/colonists/equipment.md#inventory-tab).
+This is the tab as built. It's to be renamed Equipped (Kevin, 2026-12-23) and keep the clothes and the belt ([Clothing screens](../../game-systems/colonists/clothing/screens.md)), with the hands, the tools on the belt, the pack, and the carry load moved to an [Inventory tab](../../game-systems/colonists/equipment.md#inventory-tab).
 
 The full paper-doll view. See [equipment.md](../../game-systems/colonists/equipment.md) for the inventory and equipment model that this tab visualizes. The visual structure:
 

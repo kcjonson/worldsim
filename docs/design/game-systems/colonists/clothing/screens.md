@@ -15,7 +15,7 @@ The colonist stands in the middle with the slots on either side, and a sidebar s
 
 Today the tab is called Gear.
 
-Under the clothes are the belt, the tools on it, and what's in each hand, so every tool in use is in one place. The belt is set like a clothing slot, Auto or ticked types. The tools and the hands are only shown, since work decides them. The figure is seen from the front, so the backpack isn't here: it's on the [Inventory tab](../equipment.md#inventory-tab) with what's in it.
+What's in their hands, the tools hanging on the belt, and the backpack aren't here. They're on the [Inventory tab](../equipment.md#inventory-tab).
 
 The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 

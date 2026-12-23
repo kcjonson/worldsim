@@ -5,7 +5,7 @@ Status: Design
 
 ## Overview
 
-How a colonist carries things. What they wear is [Clothing](./clothing/README.md). Carrying has
+How a colonist carries things. What they wear, belts included, is [Clothing](./clothing/README.md). Carrying has
 two mechanisms besides the hands, and the key design decision is that they are *not* the
 same: the belt holds a fixed number of quick-draw tool slots, and the pack is weight-based
 bulk storage. An item's **hand class** (size) decides where
@@ -30,12 +30,12 @@ property (the Carryable capability), not another size step.
 
 ## Worn clothing and gear
 
-Clothing is [Clothing](./clothing/README.md): its slots, and how colonists dress. Two places beside them hold gear, which this doc owns, one thing in each:
+[Clothing](./clothing/README.md) has the slots and how colonists dress. Two things they wear give them room to carry:
 
-| Place | Holds |
+| Worn | Gives |
 |------|-------|
-| Back | A **container** (backpack) — grants pack capacity |
-| Belt | A **container** (tool belt) — grants belt slots |
+| Backpack, on the back | Pack capacity. The back is a place of its own, not a clothing slot, and holds one thing. |
+| A belt, in the [Belt slot](./clothing/slots.md) | Tool slots, as many as that type of belt has. A plain belt may have none. |
 
 The two hands hold items (see below). Whose a tool or a pack is, and where it goes when it's put away, is
 [Ownership](./ownership.md).
@@ -108,20 +108,22 @@ the axe can be drawn back from the belt.
 
 Designed in the React prototype (`docs/ui-prototype`), in-game HUD:
 
-- **Colonist details:** clothes, the belt and the tools on it, and what's in their hands are on the Equipped tab ([Clothing screens](./clothing/screens.md)). The backpack and everything else is on the Inventory tab, below.
+- **Colonist details:** clothes and the belt are on the Equipped tab ([Clothing screens](./clothing/screens.md)). What's in their hands, the tools on the belt, the backpack, and everything else is on the Inventory tab, below.
 - **Quick panel (selected colonist):** the armed item with its class ("Breaker Bar ·
   2H · both hands"), a row of belt tools, a carry-weight meter, and the pack contents
   as compact chips.
 
 ### Inventory tab
 
-A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: "we need an inventory tab for sure". And on the split: "maybe belt is on the gear list (since its front only) and backpack is on the inventory page?" Not built: today the pack and the carry load are on the Gear tab, which becomes Equipped, and they move here.
+A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: "we need an inventory tab for sure". And on the split: "maybe belt is on the gear list (since its front only) and backpack is on the inventory page?" Not built: today what they carry is on the Gear tab, which becomes Equipped, and it moves here.
 
+- **Hands:** left and right, or one box for something that takes both.
+- **On the belt:** one box for each tool slot the belt they're wearing has.
 - **Backpack:** what's on their back, how many of its slots are used, and a row for each stack with its amount and weight. Clothes they carry to swap into are rows here too. With nothing on their back there's no pack to list.
 - **Owned, kept elsewhere:** what they [own](./ownership.md) but don't have on them, each with where it is: the storage container it's in, or the ground.
 - **Carrying:** the weight they carry against what they can.
 
-Nothing on Equipped is listed again here. The player only looks here, there's nothing to set.
+What they're wearing isn't listed here; that's Equipped. The player only looks here, there's nothing to set.
 
 ## Relationship to current code
 

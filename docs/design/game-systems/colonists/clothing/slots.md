@@ -16,6 +16,7 @@ Each slot holds one garment, and each garment says which slot it goes in, or whi
 | Midlayer | sweaters, waistcoats, bulletproof vests, breastplates |
 | Outerwear | coats, jackets, bulletproof coats |
 | Hands | gloves, gauntlets |
+| Belt | plain belts, tool belts, holsters |
 | Bottoms | trousers, shorts |
 | Footwear | shoes, boots |
 | Underwear | underclothes, one garment for the whole body |
@@ -26,7 +27,9 @@ Underwear is one slot for the whole body, socks included. There are no separate 
 
 A dress fills Tops and Bottoms, so it clashes with both a shirt and trousers.
 
-A pack and a tool belt are gear, not clothing. They have places of their own, back and belt, one thing in each ([Equipment](../equipment.md)).
+A belt is a slot like any other, and there can be many types of belt. What hangs on a belt isn't clothing: how many tools it holds comes from the belt worn ([Equipment](../equipment.md)).
+
+A backpack is gear, not clothing. It goes on the back, a place of its own, one at a time.
 
 A slot is something the garment states. It isn't worked out from the shape: boots reach up the shin but go in Footwear, or they'd clash with trousers.
 
@@ -65,6 +68,8 @@ Ticking a branch ticks everything under it, and the player can open it and untic
 The game's code still has the first design, places (body, legs, feet) crossed with layers (Underwear, Clothes, Over, Armour), which these slots replace.
 
 ## Decisions
+
+Kevin, 2026-12-23, on the belt: "belt is just a slot in the equipped list. they can have many types of belts."
 
 Kevin, 2026-12-23, on the slots: "surely there are common terms for these slots". On the names: "'wear' doesn't need to appear on all of them", "Shoes should be footwear", "eyes and face are different slots", "scarves are just neck", "armor is too generic, all these slots could be armor", and "gloves is hands, might not be gloves". On a slot between Tops and Outerwear, proposed as "Vest": "I'd call that a midlayer? maybe?" On the eleven that came out of it: "underclothes are whole body essentially. I think this is the correct level of complexity".
 
