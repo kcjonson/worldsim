@@ -1817,7 +1817,14 @@ namespace ecs {
 			  .item = offer.goal.item,
 			  .source = source.defNameId}
 		 );
-		const float points = workPriorityPoints(decision.priorities->settings[row.index]);
+		float points = workPriorityPoints(decision.priorities->settings[row.index]);
+		// On his way to a source he turns to another for the same goods only for a cheaper trip, never for a better number, or
+		// two colonists would go on taking up what the other lets go of: each covers the shortfall the other set out for.
+		const auto& running = decision.currentTask.chain;
+		if (running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried &&
+			running.goal.rootGoalId == offer.goal.rootGoalId && running.goal.item == offer.goal.item) {
+			points = std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
+		}
 		trip->favoredSeconds += metersWorth(points) * decision.secondsPerMeter;
 		return trip;
 	}

@@ -7463,17 +7463,74 @@ namespace ecs::test {
 	}
 
 	// Where his goods come from is weighed by the same steps: with felling last and supplying first he fetches the stored
-	// Sticks 40 m off, a tree standing beside him.
+	// Sticks 40 m off, a tree standing beside him. Numbers changed once he is on his way turn him to no other source of them.
 	TEST_F(WorkTableDecisionTest, AStoredSourceIsTakenOverANearerTreeByPriority) {
-		registerTree("StickTree", "Stick");
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
-		const EntityID colonist = createColonist({0.0F, 0.0F});
-		storageHolding({40.0F, 0.0F}, "Stick", 4, {colonist});
-		remember(colonist, {0.0F, 1.0F}, "StickTree", assets::CapabilityType::Harvestable);
-		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
-		set(colonist, "fell_trees", workPriorityAt(9));
-		set(colonist, "supply", workPriorityAt(1));
-		EXPECT_TRUE(runStill([&] { return running(colonist, "haul_from_container"); }));
+		const auto colonistBesideTheTree = [&] {
+			registerTree("StickTree", "Stick");
+			makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			storageHolding({40.0F, 0.0F}, "Stick", 4, {colonist});
+			remember(colonist, {0.0F, 1.0F}, "StickTree", assets::CapabilityType::Harvestable);
+			return colonist;
+		};
+		const auto fellLastAndSupplyFirst = [&](EntityID colonist) {
+			set(colonist, "fell_trees", workPriorityAt(9));
+			set(colonist, "supply", workPriorityAt(1));
+		};
+		const EntityID onHisWay = colonistBesideTheTree();
+		ASSERT_EQ(setsOutOn(onHisWay), "cut_and_carry_in");
+		fellLastAndSupplyFirst(onHisWay);
+		EXPECT_FALSE(runStill([&] { return !running(onHisWay, "cut_and_carry_in"); }));
+
+		startOver();
+		const EntityID colonist = colonistBesideTheTree();
+		fellLastAndSupplyFirst(colonist);
+		EXPECT_EQ(setsOutOn(colonist), "haul_from_container");
+		EXPECT_FALSE(runStill([&] { return !running(colonist, "haul_from_container"); })) << "the tree is the cheaper trip";
+	}
+
+	// One box is short of two and the other has room. Whoever is on the pile covers the two, so the other's cut is let go of;
+	// were the first then turned to a cut by its better number, the pile would be the other's to take, and so on for good.
+	TEST_F(WorkTableDecisionTest, TwoColonistsWhoWouldSoonerCutDoNotKeepTradingTheirTrips) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		const std::array colonists{createColonist({-14.0F, 19.0F}), createColonist({24.0F, -8.0F})};
+		const auto		 knownToBoth = [&](glm::vec2 at, const char* name, assets::CapabilityType capability) {
+			  for (const EntityID colonist : colonists) {
+				  remember(colonist, at, name, capability);
+			  }
+		};
+		const auto box = [&](glm::vec2 at, uint32_t minimum, uint32_t most, uint32_t holds) {
+			const EntityID container = ruledStorageContainer(
+				at, {StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum, .maxAmount = most}}
+			);
+			world->getComponent<Inventory>(container)->addItem("Stone", holds);
+			knownToBoth(at, "StorageContainer", assets::CapabilityType::Storage);
+		};
+		box({-16.0F, 29.0F}, 8, 13, 9);
+		box({25.0F, -6.0F}, 9, 12, 7);
+		makePile({10.0F, 16.0F}, stoneId, 2);
+		makePile({50.0F, 22.0F}, stoneId, 4);
+		knownToBoth({10.0F, 16.0F}, "Stone", assets::CapabilityType::Carryable);
+		knownToBoth({50.0F, 22.0F}, "Stone", assets::CapabilityType::Carryable);
+		knownToBoth({9.0F, -3.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		for (const EntityID colonist : colonists) {
+			set(colonist, "hauling", workPriorityAt(9));
+			set(colonist, "gathering", workPriorityAt(1));
+		}
+		std::array<std::optional<world::WorldPoint>, 2> source{};
+		int turns = 0;
+		runStill([&] {
+			for (std::size_t each = 0; each < colonists.size(); ++each) {
+				const auto& chain = getTask(colonists[each])->chain;
+				if (chain.source.resolved() && source[each] != chain.source.position) {
+					source[each] = chain.source.position;
+					++turns;
+				}
+			}
+			return false;
+		}, 1500);
+		EXPECT_GE(turns, 2) << "both set out";
+		EXPECT_LE(turns, 6);
 	}
 
 	// Every row on one number is no preference: he goes for what he goes for with nothing set. The box is two Sticks short, so
@@ -7532,14 +7589,13 @@ namespace ecs::test {
 	// What he would come back for is weighed the same way. With eight Bales in his arms he is on his way to two more when the minimum drops to
 	// nine, he passes reeds on his way in, and he sees a pile by the box, too big for the room he has left. Cutting the one
 	// still short costs more now than coming back to the pile, and less than coming back to the reeds. He would come back to
-	// the pile, a trip for two, the reeds' being for one, so he walks in; he cuts only where he would sooner cut anyway.
+	// the pile, a trip for two, the reeds' being for one, so he walks in.
 	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberComesBackForWhatNothingSetComesBackFor) {
 		struct Setting {
-			int			hauling = 0; // 0 for nothing set
-			int			gathering = 0;
-			const char* goesOnWith = "carry_in";
+			int hauling = 0; // 0 for nothing set
+			int gathering = 0;
 		};
-		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}, Setting{9, 1, "cut_and_carry_in"}}) {
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}}) {
 			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
 			startOver();
 			registerItem("Bale", 1, 3.5F, 10);
@@ -7568,7 +7624,37 @@ namespace ecs::test {
 			setMinimum(box, "Bale", 9);
 			ASSERT_TRUE(runStill([&] { return optionsOn(colonist, "cut_and_carry_in") > 0; })) << "the reeds were a choice";
 			decide(colonist);
-			EXPECT_TRUE(running(colonist, setting.goesOnWith));
+			EXPECT_TRUE(running(colonist, "carry_in"));
+		}
+	}
+
+	// With nine Bales in his arms, reeds on his way in, and a pile by the box, he walks in, to come back to the pile. Where he
+	// would sooner cut he would come back to the reeds instead, and cutting them now costs less than that.
+	TEST_F(WorkTableDecisionTest, APriorityPicksWhatHeWouldComeBackForToo) {
+		for (const bool soonerCuts : {false, true}) {
+			SCOPED_TRACE(soonerCuts ? "Gathering first" : "nothing set");
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			registerHarvestable("BaleReed", "Bale", 1, 1, 30.0F);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			setMinimum(ruledStorageContainer({0.0F, 0.0F}, storageBoxRules()), "Bale", 11);
+			const EntityID colonist = createColonist({40.0F, 0.0F});
+			makePile({40.0F, 1.0F}, baleId, 9);
+			makePile({-2.0F, 0.0F}, baleId, 10);
+			remember(colonist, {40.0F, 1.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {5.0F, 0.0F}, "BaleReed", assets::CapabilityType::Harvestable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile") || cutting(colonist); }));
+			ASSERT_TRUE(running(colonist, "haul_from_pile"));
+			if (soonerCuts) {
+				set(colonist, "hauling", workPriorityAt(9));
+				set(colonist, "gathering", workPriorityAt(1));
+			}
+			remember(colonist, {-2.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return carried(colonist, "Bale") == 9; }));
+			decide(colonist);
+			EXPECT_EQ(cutting(colonist), soonerCuts);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the reeds were a choice";
 		}
 	}
 
