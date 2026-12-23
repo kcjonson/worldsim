@@ -23,7 +23,7 @@ How to read it:
 5. **Things have fixed real sizes.** (Stated: "doors are fixed sizes".) A door, a wall, a tree, and a colonist are the same size at the equator and beside the pole.
 6. **A colonist who walks off one side of the screen does not come back on the other.** (Stated: "its pretty immersion breaking to see a walker do what old school video games do, off one edge of the screen, back on the other.") The screen shows the real ground round the camera, once.
 7. **Nothing can be built within 50 km of either pole.** (Stated: "the ground is unbuildable", and "50km is fine".) Furniture and fields count, the player can't land there, and colonists can walk there and drop things. (Agreed)
-8. **A Polar Rock stands at each exact pole.** (Stated) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is solid, about 2 m across, plain grey, and there for good. (Ours; section 14)
+8. **A Polar Rock stands at each exact pole.** (Stated) The camera stops short of it, with the rock near the edge of the screen at any zoom. (Agreed) It is plain grey, about 2 m across (Agreed, 2026-12-23: "rock is fine"), solid, and there for good. (Ours) The player can inspect it, and its note is a joke. (Stated; section 8.2)
 9. **What the planet has at a pole is what is there.** (Stated: "sample it at the exact top and bottom of the globe".) It may be ice, tundra, a lake, or open sea.
 10. **There is one time for the whole planet.** (Stated) Walking east never changes the clock.
 11. **The planet decides the ground.** (Agreed) A valley is the same valley whichever landing reaches it.
@@ -272,6 +272,7 @@ Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNe
 ### 8.2 Only at the pole
 
 - **The rock.** One at each pole, solid. Nothing else spawns on it. It should never go away, because the exact pole is the one place with no north for a colonist to stand by.
+- **Inspecting it.** (Stated, 2026-12-23: "it should be inspectable", with "a funny note in the inspector about santa being found in another castle") Selecting it opens the inspector like anything else, with its name, Polar Rock, and the note: "Thank you, traveler! But Santa is in another castle." The note is text in the rock's own asset definition, and both poles share it.
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole. In open sea the ground round the pole stays unexplored, so the player never sees the rock unless someone gets close enough to. Nobody can today, because colonists don't cross deep water.
 - **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Floors, walls, furniture, and fields are all refused. (Agreed) Anything the world makes that looks built stays out of it too.
 - **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock, and can drop things. (Agreed) A crate can be put down there like anything else a colonist carries. Setting it up is refused.
@@ -385,7 +386,7 @@ A place only means something with its planet's radius. The radius and the row an
 | Anywhere is the same | One scenario played at the landing and again elsewhere |
 | Buildings | One house built at 0, 60, and 80 degrees has the same walls, corners, and rooms, exactly |
 | View | Screen to ground and back, and the drawing order, at several turns. A person checks that turned walls look no worse than today |
-| Poles | A manual scenario, at both poles. Pan to the stop at the closest, default, and farthest zoom: the rock is near the top of the screen each time (the bottom at the south pole). Walk a colonist across. At 49 km, a floor, a wall, a piece of furniture, and a field are each refused with "the ground is unbuildable"; at 51 km each is allowed. Drop a crate at 49 km, then try to set it up: only the setting up is refused. A landing at 49 km is refused |
+| Poles | A manual scenario, at both poles. Pan to the stop at the closest, default, and farthest zoom: the rock is near the top of the screen each time (the bottom at the south pole). Select the rock: the inspector shows its name and note. Walk a colonist across. At 49 km, a floor, a wall, a piece of furniture, and a field are each refused with "the ground is unbuildable"; at 51 km each is allowed. Drop a crate at 49 km, then try to set it up: only the setting up is refused. A landing at 49 km is refused |
 | Two bases | Begin two at 60 degrees, far enough apart to be out of line, and build until they meet: the join is allowed, and nobody can see or walk through a gap in it |
 
 **What the proof measured.** At 2 m a second, a 628 m lap 100 m from the pole takes 5 min 14 s. The same lap at 60 degrees takes the same time. Today's map makes the lap at the pole 28,312 km long, and the one at 60 degrees 889 m.
@@ -555,7 +556,7 @@ The branch opens when steps 9 to 14 are on main and no stop rule has fired.
 16. **The poles.** The unbuildable ground, the landing refusal, the pan's stop, and the Polar Rock as an asset.
     - Files: `ConstructionValidator` and the placing checks, the landing code, `WorldCamera`, scenario 27, and a new pole scenario.
     - Proof: the pole tests and the pole scenario. Perf: the view at the pan's stop.
-    - **Kevin sees:** the rock, and "the ground is unbuildable" at 49 km.
+    - **Kevin sees:** the rock, its note in the inspector, and "the ground is unbuildable" at 49 km.
 17. **Put it right and merge.** One person.
     - Files: whatever the full run turns up; the scenarios' and `scripts/perf.mjs`'s recorded places, taken again because the world has changed; the table in section 9.4.
     - Proof: every suite, the "anywhere" test, and the full set of scenarios. Where a scenario judges looks, it asks whether they are worse than main's. Perf: every line of the budget, or it isn't merged.
@@ -582,7 +583,6 @@ If a stop rule fires, main still has a working game. The unused code goes, unles
 
 1. Approving this document, with its budget (section 13.1). No code is written until he does.
 2. When a pole is open sea, nobody can walk there, so the player never sees that rock (section 8.2). Is that fine?
-3. The rock's look. He asked for something "maybe slightly funny", and then just "rock." We read that as a plain grey rock about 2 m across. Is that it?
 
 A stop rule that fires, or a look that may be worse, goes to him too.
 
