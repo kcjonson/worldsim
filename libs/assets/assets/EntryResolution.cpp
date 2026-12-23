@@ -11,6 +11,15 @@
 
 namespace assets {
 
+	const ChangeClothesRow* changeClothesOf(const EntryLibrary& library, const CreatureEntry& creature) {
+		for (const EntryHandle<BehaviorEntry> behavior : creature.behaviors) {
+			if (const std::optional<ChangeClothesRow>& change = library.behaviors[behavior.index].changeClothes) {
+				return &*change;
+			}
+		}
+		return nullptr;
+	}
+
 	std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step) {
 		for (std::size_t later = step + 1; later < chain.steps.size(); ++later) {
 			const auto* doStep = std::get_if<DoStep>(&chain.steps[later].step);
@@ -147,6 +156,11 @@ namespace assets {
 				}
 				if (behavior.lowMood) {
 					visit(behavior.lowMood->effect, "a low mood");
+				}
+				if (const std::optional<ChangeClothesRow>& change = behavior.changeClothes) {
+					for (const EntryReference<ChainEntry>* chain : {&change->putOn, &change->takeOff, &change->putAway}) {
+						visit(*chain, "a change of clothes");
+					}
 				}
 			}
 			for (const WorkEntry& work : library.work) {
@@ -452,6 +466,12 @@ namespace assets::entry_loading {
 					);
 				}
 				resolveReference(behavior.lowMood->effect, library.chainIds, inFolder, label + " <lowMood> <effect>", "chain", "chain");
+			}
+			if (std::optional<ChangeClothesRow>& change = behavior.changeClothes) {
+				const std::string where = label + " <changeClothes>";
+				resolveReference(change->putOn, library.chainIds, inFolder, where, "putOn", "chain");
+				resolveReference(change->takeOff, library.chainIds, inFolder, where, "takeOff", "chain");
+				resolveReference(change->putAway, library.chainIds, inFolder, where, "putAway", "chain");
 			}
 		}
 		for (WorkEntry& work : library.work) {
@@ -1141,7 +1161,7 @@ namespace assets::entry_loading {
 				const ChainEntry& entry = library.chains[chain];
 				warn(
 					entry.file + ": " + entryLabel("chain", entry.id) + " chain " + inQuotes(entry.id) +
-					" is started by nothing: no need, idle row, work entry, order, or episode names it"
+					" is started by nothing: no need, idle row, work entry, order, episode, or change of clothes names it"
 				);
 			}
 		}

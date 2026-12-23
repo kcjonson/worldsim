@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -59,6 +60,14 @@ namespace ecs {
 	/// Every stack in an inventory and every pile, by inventory then by pile. A crate in the hands isn't an item, and a
 	/// pile at zero is gone.
 	void forEachPlacedStack(const World& world, const std::function<void(const PlacedStack&)>& visit);
+
+	struct ItemWhere {
+		EntityID  holder = kInvalidEntity;
+		ItemPlace place = ItemPlace::Pile;
+	};
+
+	/// Where the unique item `item` is; none while it is on its way between two places, or gone.
+	[[nodiscard]] std::optional<ItemWhere> findItem(const World& world, EntityID item);
 
 	/// What breaks the rules every unique item keeps: it is in exactly one place, of its own definition, alone; and nothing
 	/// counted has an id. `onTheirWay` are the items in goods between two places. Empty when all is well.

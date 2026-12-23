@@ -365,6 +365,9 @@ namespace assets::entry_loading {
 		std::optional<EffectRow>	   effect(pugi::xml_node node, const std::string& label);
 		std::optional<ActionEntry>	   actionGroup(pugi::xml_node node);
 		std::optional<LowMoodEntry>	   lowMood(pugi::xml_node node, const std::string& behaviorLabel);
+		ChangeClothesRow			   changeClothes(pugi::xml_node node, const std::string& label);
+		/// A required `rung` of the ladder, as its position in it.
+		uint8_t						   rung(pugi::xml_node node, const std::string& label);
 		/// A `<row>` and every row nested in it, into `entries.rows`.
 		void						   workRow(pugi::xml_node node, const std::string& parent, bool nested);
 		WrittenMatch				   workRowMatch(pugi::xml_node node, const std::string& label);

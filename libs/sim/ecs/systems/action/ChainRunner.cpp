@@ -13,6 +13,7 @@
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -1480,6 +1481,10 @@ namespace ecs {
 			}
 			fileClaims(actor);
 			return true;
+		}
+		// A garment taken to put on is his from the moment he has it, so nobody's work moves it meanwhile.
+		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0) {
+			setOwner(*world, lifted.uniqueItem, actor.entity);
 		}
 		const bool rewritten = progress.goodsTaken;
 		// A tool or other good taken on the way leaves the goal's goods' claims to be sized from the plan.

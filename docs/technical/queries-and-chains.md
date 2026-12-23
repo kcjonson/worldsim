@@ -161,7 +161,7 @@ asset folder.
 
 | Folder | Root | Entries |
 |---|---|---|
-| `assets/config/behaviors/<folder>/` | `<behavior>` | one behavior a file, holding its `<need>`, `<chain>`, `<query>`, `<action>`, `<idle>`, and `<lowMood>` entries |
+| `assets/config/behaviors/<folder>/` | `<behavior>` | one behavior a file, holding its `<need>`, `<chain>`, `<query>`, `<action>`, `<idle>`, `<lowMood>`, and `<changeClothes>` entries |
 | `assets/config/actions/` | `<actions>` | `<action>`, `<actionGroup>`: the actions colony work and many behaviors share (take, put, work, install) |
 | `assets/config/work/` | `<colonyWork>` | `<row>`, `<work>`, and the `<chain>`, `<query>`, and `<action>` entries colony work uses |
 | `assets/config/orders/` | `<orders>` | `<order>` and the `<chain>` entries orders use |
@@ -254,8 +254,8 @@ creature gets by including it.
 ```
 
 - A behavior may bring any number of needs, chains, queries, actions, idle rows, and low-mood
-  episodes. Something started by nothing (a chain no need, idle row, work entry, order, or episode
-  names) is a load warning.
+  episodes. Something started by nothing (a chain no need, idle row, work entry, order, episode, or
+  change of clothes names) is a load warning.
 - An effect on a need the creature does not have does nothing, so a deer that includes
   `common/drinking_at_water` drinks without a bladder.
 - A behavior may not include another behavior. Sharing is by a creature listing several, and by
@@ -804,14 +804,16 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<install>` | puts the packaged item the creature carries down at its placement target and unpackages it |
 | `<damage amount>` | lowers the target's condition by the amount; a target with no condition is a load error for the step's query |
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
+| `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
+| `<undress>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
 ids ([Thoughts](../design/game-systems/colonists/thoughts.md)). Effects apply in the order written.
 Effect rows carry no `when`: an action whose effects differ is two actions.
 
-The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`, `<kill>`) are written
-before every `<restore>` and `<spawn>`, and an action that writes one after is a load error. A row
+The rows that can take nothing (`<consume>`, `<take>`, `<put>`, `<craft>`, `<install>`, `<kill>`, `<wear>`,
+`<undress>`) are written before every `<restore>` and `<spawn>`, and an action that writes one after is a load error. A row
 that takes nothing stops the rows after it, so an action that takes nothing pays nothing and does not
 finish.
 
@@ -844,8 +846,9 @@ finish.
   left out, it plays none and stands. An item the action is run on may give its own with a `<usePose>`
   ([asset definitions](../public/data/asset-definitions.md)), which the drawing takes over the action's
   (`ecs::creaturePose`).
-- `on` names the target an action works on (a capability, `storage`, `loose_item`, or `packaged`),
-  for action groups.
+- `on` names the target an action works on (a capability, `storage`, `loose_item`, `packaged`,
+  `clothes`, or `armour`), for action groups. A garment is `armour` when its definition says so and
+  `clothes` when it doesn't.
 
 ### Paying out as it goes
 
@@ -893,6 +896,10 @@ clear's own action.
 | deconstruct | work, Construction, down | open-ended | free | no | along |
 | pickup_packaged (`on` packaged) | take | 90 s | free | no | end |
 | place_packaged | install | 2 min | free | no | end |
+| put_on_clothes (`on` clothes) | wear | 20 s | free | yes | end |
+| put_on_armour (`on` armour) | wear | 90 s | free | yes | end |
+| take_off_clothes (`on` clothes) | undress | 15 s | free | yes | end |
+| take_off_armour (`on` armour) | undress | 60 s | free | yes | end |
 | pause | none | 15 s | any | yes | end |
 
 Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
@@ -2375,6 +2382,7 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 | a need's chain | `critical_need`, `urgent_need`, or `ordinary_need`, by the need's level |
 | a low-mood behavior | `low_mood` |
 | a player's order | `player_order` |
+| a step of a change of clothes | the `rung` its `<changeClothes>` names, `own_unfinished_work` for a human |
 | work whose root is a craft or a build, a craft, a build, a teardown, a site clear, a placement being carried | `committed_work` |
 | other colony work | `opportunistic_work` |
 | an idle chain | `idle` |
@@ -2460,6 +2468,53 @@ under way does not put it down, until it is critical (`PlayerOrder::urgentAtWork
 - a mood episode begins while the order is put down (an order given and never begun waits behind the episode);
 - the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
 - the player takes direct control, which wins over an order; a colonist under direct control is given none.
+
+---
+
+## Changing clothes
+
+A colonist is told what to put on and take off, and does it between jobs. Who chooses the garments, and why, is not
+decided here: `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
+one to put on with the condition it goes on for, or one to take off. The condition stays with the garment while it is
+on (`UniqueItem::putOnFor`) and is cleared as it comes off. A garment that is on already only has its condition
+changed. What is no garment, somebody else's, or on another colonist is refused and returned.
+
+```xml
+<changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" rung="own_unfinished_work"
+               when="need(energy) &gt;= 30" putAwayWithin="30"/>
+```
+
+A behavior holds at most one `<changeClothes>`, and a creature's behaviors bring at most one between them. It names
+the chain that does each kind of step, the rung they are offered on, a condition on being offered at all (optional),
+and how far, in metres, what came off is carried to be put away. The human's is
+`assets/config/behaviors/human/dressing.xml`.
+
+The steps not yet done are the colonist's `ClothesChange`. Each decision offers the first one that can be done, as an
+option whose target is the garment itself, wherever it lies or on them. It is offered while they are at nothing, idle,
+or at a change of clothes already, never in the middle of a need's chain, work, an order, or an episode. With work of
+theirs set aside or goods still on them it is offered on the idle rung, so that is finished first. Because the rung is
+above ordinary needs and work, a change once begun is gone through with, and an urgent need or a player's order cuts
+in: they go as they are, the garment they had fetched stays with them, and the steps left are offered again after.
+
+A step whose garment is gone, given to somebody else, on somebody else, or out of reach is passed over for good. One
+whose garment another colonist has claimed, or which is on its way between two places, waits, and the next step is
+taken meanwhile. An owner knows where their own things are, wherever those were moved to; a shared garment is only
+fetched from where they remember a pile or a storage container.
+
+Putting on a shared garment makes it theirs, from the moment they pick it up.
+
+### Where what came off goes
+
+`ecs::whereItGoes` is the one answer to where a colonist's own thing goes, the first of these that takes it:
+
+1. on them, in the pack, while nothing else they carry, wear, or are about to put on fills the same slot;
+2. the nearest storage container of their own within the distance;
+3. the nearest shared one within it that they know of;
+4. on them after all, when the pack has room;
+5. the ground where they stand.
+
+It stays theirs in every one. For a storage container they carry it there as a step of its own (`put_away`), filed as
+the garment comes off, so an interruption leaves it with them and the step for later.
 
 ---
 
@@ -3865,6 +3920,9 @@ Choices made in writing this document, not put to the owner:
 - The values under Changes to behavior: the food weights, `against_diet` weighed by -20, eating to 95,
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
 - 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
+
+- 2026-12-23: A change of clothes is a list of steps a colonist holds, offered one at a time by the `<changeClothes>` row of
+  a behavior (WOR-1601 "Colonists put clothes on and take them off"). What came off is put away by the same list.
 
 ## Historical addendum
 

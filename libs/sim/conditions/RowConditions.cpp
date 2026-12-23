@@ -145,6 +145,7 @@ namespace conditions {
 
 	bool RowConditions::compiledFrom(const assets::EntryLibrary& library) const {
 		if (queryRows.size() != library.queries.size() || idleRows.size() != library.behaviors.size() ||
+			changeClothesRows.size() != library.behaviors.size() ||
 			satisfiedByRows.size() != library.creatures.size() || rateRows.size() != library.creatures.size()) {
 			return false;
 		}
@@ -179,7 +180,8 @@ namespace conditions {
 		};
 		for (std::size_t behavior = 0; behavior < library.behaviors.size(); ++behavior) {
 			const assets::BehaviorEntry& entry = library.behaviors[behavior];
-			if (!conditionsWhereWritten(idleRows[behavior], entry.idle)) {
+			const bool changesWhen = entry.changeClothes && !entry.changeClothes->when.empty();
+			if (!conditionsWhereWritten(idleRows[behavior], entry.idle) || changeClothesRows[behavior].has_value() != changesWhen) {
 				return false;
 			}
 			const std::vector<assets::WeightRow> noWeights;
@@ -384,6 +386,9 @@ namespace conditions {
 			}
 			warnOfNegations(rows, entry, "idle");
 			conditions.idleRows.push_back(std::move(rows));
+			conditions.changeClothesRows.push_back(
+				behavior.changeClothes ? compile(behavior.changeClothes->when, [&] { return entry + " <changeClothes> when"; }, false) : std::nullopt
+			);
 			compileLowMood(behavior, entry);
 		}
 

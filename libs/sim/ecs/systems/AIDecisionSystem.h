@@ -252,10 +252,10 @@ struct ChainOffer {
 	bool leavesGoods = false;
 };
 
-/// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
-/// work after it; any other chain discards it.
+/// A need's chain, a player's order, an episode, or a change of clothes keeps the colonist's suspended work record, so he
+/// goes back to that work after it; any other chain discards it.
 [[nodiscard]] inline bool keepsSuspendedWork(const ChainOffer& offer) {
-	return offer.needs != 0 || offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
+	return offer.needs != 0 || offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood || offer.kind == ChainEntryKind::Change;
 }
 
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
@@ -815,6 +815,14 @@ private:
 			std::optional<assets::StepFill> fill;
 		};
 		std::vector<LowMoodBehavior> lowMood;
+		struct ChangeClothes {
+			/// The row as the wired library holds it.
+			const assets::ChangeClothesRow* row = nullptr;
+			const char*						label = "";
+			std::optional<uint32_t>			condition;
+		};
+		/// How it changes clothes; none for a creature that never does.
+		std::optional<ChangeClothes> changeClothes;
 	};
 
 	/// Per work entry, what its options read beyond the entry, resolved once when the library is wired.
@@ -993,6 +1001,14 @@ private:
 		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// The first step of his change of clothes (ClothesChange) that can be done now, between jobs: nothing while he is at a
+	/// need, work, an order, or an episode. Steps with nothing left to do are dropped.
+	void addChangeOption(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// What a step of his change of clothes comes to at this decision.
+	enum class StepOutlook : uint8_t { Offered, NotNow, Over };
+	/// `offer` takes the step's chain and targets when it is Offered.
+	StepOutlook outlookOnPutOn(const ChainDecision& decision, const struct ClothesStep& step, ChainOffer& offer);
+	StepOutlook outlookOnPutAway(const ChainDecision& decision, const struct ClothesStep& step, float within, ChainOffer& offer);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.

@@ -156,6 +156,14 @@ namespace {
 </actions>)";
 
 	/// A small sample behavior whose one chain an idle row starts.
+	constexpr const char* kChangeChains = R"(<chain id="dress"><do action="dress"/></chain><chain id="undress"><do action="undress"/></chain>
+  <chain id="stow"><do action="stow"/></chain>
+  <action id="dress" on="clothes" seconds="1" interruptable="true"><wear/></action>
+  <action id="undress" on="armour" seconds="1" interruptable="true"><undress/></action>
+  <action id="stow" seconds="1" interruptable="false"><put/></action>)";
+	constexpr const char* kChange =
+		R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" rung="idle" when="asleep" putAwayWithin="9"/>)";
+
 	constexpr const char* kIdleSample = R"(<idle chain="go_there"/>
   <chain id="go_there"><go query="spot"/></chain>
   <query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query>)";
@@ -543,7 +551,7 @@ TEST_F(BehaviorLoaderTest, AChainNothingStartsLoadsWithAWarning) {
 		warnings(),
 		std::vector<std::string>{"[behaviors] test/sample.xml: <chain id=\"lonely\"> chain \"test/lonely\" is started by nothing: no need, "
 								 "idle row, work entry, "
-								 "order, or episode names it"}
+								 "order, episode, or change of clothes names it"}
 	);
 }
 
@@ -805,6 +813,17 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<behavior id=\"sample\"> <lowMood> <bursts> count the thoughts its <effect> chain \"burst_alone\" gives another, and it has no "
 		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
 		{R"(<chain id="c"><go to="target" follow="no"/></chain>)", "<chain id=\"c\"> step 1 <go> follow must be true or false, got \"no\""},
+		// A change of clothes names three chains and a rung, one to a behavior.
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" rung="idle" putAwayWithin="9"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> putAway is missing"},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dres" takeOff="undress" putAway="stow" rung="idle" putAwayWithin="9"/><need id="n" label="N" seek="3" urgent="2" critical="1"><drains perGameMinute="1"/><satisfiedBy chain="dress"/></need>)",
+		 "<behavior id=\"sample\"> <changeClothes> putOn \"dres\" names no chain"},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" rung="low" putAwayWithin="9"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> rung must be a rung of the ladder (survival, critical_need, low_mood, player_order, urgent_need, "
+		 "own_unfinished_work, committed_work, ordinary_need, opportunistic_work, idle), got \"low\""},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" rung="idle" putAwayWithin="0"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> putAwayWithin must be a number above 0, got \"0\""},
+		{std::string(kChangeChains) + kChange + kChange, "<behavior id=\"sample\"> has more than one <changeClothes>; a behavior holds one"},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
 		{open + R"(<weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <weight> multiply must be a number from 0 to 100, got \"101\""},
@@ -1057,7 +1076,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
 		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
-		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, or packaged, got \"tree\""},
+		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, packaged, clothes, or armour, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1933,6 +1952,28 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 			"[creatures] Cow/Cow.xml: <creature> row 1 <behavior> id \"herbivore/eatin\" names no behavior",
 			"[creatures] Cow/Cow.xml: <moodCost need=\"thrist\"> names a need the creature does not have",
 		})
+	);
+}
+
+TEST_F(CreatureLoaderTest, ACreatureChangesItsClothesOneWay) {
+	const std::string changing = std::string(kChangeChains) + kChange + "</behavior>";
+	write("config/behaviors/common/dressing.xml", "<behavior id=\"dressing\">" + changing);
+	cow(R"(<creature mood="false"><behavior id="common/dressing"/></creature>)");
+	const EntryLoad loaded = load({"Cow"});
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const ChangeClothesRow* row = changeClothesOf(loaded.library, *loaded.library.findCreature("Cow"));
+	ASSERT_NE(row, nullptr);
+	EXPECT_EQ(row->putOn.handle, loaded.library.findChain("common/dress"));
+	EXPECT_EQ(row->takeOff.handle, loaded.library.findChain("common/undress"));
+	EXPECT_EQ(row->putAway.handle, loaded.library.findChain("common/stow"));
+	EXPECT_EQ(row->when, "asleep");
+	EXPECT_FLOAT_EQ(row->putAwayWithin, 9.0F);
+
+	write("config/behaviors/herbivore/dressing.xml", "<behavior id=\"dressing\">" + changing);
+	cow(R"(<creature mood="false"><behavior id="common/dressing"/><behavior id="herbivore/dressing"/></creature>)");
+	EXPECT_EQ(
+		cowError(), "[creatures] Cow/Cow.xml: <creature> includes two behaviors with a <changeClothes>, \"common/dressing\" and \"herbivore/dressing\"; a "
+					"creature changes its clothes one way"
 	);
 }
 

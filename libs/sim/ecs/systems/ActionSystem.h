@@ -537,6 +537,8 @@ private:
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
 	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<wear>` on a garment he holds, `<undress>` on one he has on: Refused on any other.
+	DoStart buildChangeOfClothes(const ChainActor& actor, const ChainTarget& target, bool puttingOn, Action& started);
 	/// `<kill>`: Started on a huntable creature still about and beside the creature, timed from its huntable's durability;
 	/// Ended on one gone or no huntable, Refused while it is out of reach.
 	DoStart buildKill(const ChainActor& actor, const ChainTarget& target, Action& started);
@@ -715,7 +717,7 @@ private:
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
 	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not
 	/// take stays in the hand or pack slot it is in. False when the target took nothing.
-	bool applyPut(const struct Action& action, struct Inventory& inventory);
+	bool applyPut(EntityID putter, const struct Action& action, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.
@@ -735,6 +737,17 @@ private:
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
+
+	/// `<wear>`: the garment he holds goes on for the reason its step gives, what it clashes with is settled, and the step
+	/// is done. False when he no longer holds it or it is somebody else's.
+	bool applyWear(const Actor& actor, const struct Action& action);
+
+	/// `<undress>`: the garment comes off and is settled, and the step is done. False when it is not on him.
+	bool applyUndress(const Actor& actor, const struct Action& action);
+
+	/// Put a garment that has come off where it goes (ecs::whereItGoes): one bound for a storage container stays in his
+	/// hand, or his pack, with a step filed to carry it there.
+	void settleTakenOff(const Actor& actor, class Goods garment);
 
 	/// `<kill>`: the hunted creature dies, its huntable's yield is dropped where it stands, and its mark is done. False when
 	/// the creature is gone.

@@ -292,6 +292,18 @@ namespace assets::entry_loading {
 				}
 			}
 
+			const BehaviorEntry* changes = nullptr;
+			for (const EntryHandle<BehaviorEntry> behavior : creature.behaviors) {
+				const BehaviorEntry& included = library.behaviors[behavior.index];
+				if (included.changeClothes && changes != nullptr) {
+					fail(
+						creature.file + ": <creature> includes two behaviors with a <changeClothes>, " + inQuotes(changes->id) + " and " +
+						inQuotes(included.id) + "; a creature changes its clothes one way"
+					);
+				}
+				changes = included.changeClothes ? &included : changes;
+			}
+
 			// Each need id the included behaviors bring, with every behavior that brings it, in order.
 			std::vector<std::pair<std::string, std::vector<uint32_t>>> brought;
 			for (const EntryHandle<BehaviorEntry> behavior : creature.behaviors) {

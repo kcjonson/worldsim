@@ -109,6 +109,12 @@ namespace assets::entry_loading {
 		if (element == "kill") {
 			return KillEffect{};
 		}
+		if (element == "wear") {
+			return WearEffect{};
+		}
+		if (element == "undress") {
+			return UndressEffect{};
+		}
 		return InstallEffect{};
 	}
 
@@ -141,8 +147,8 @@ namespace assets::entry_loading {
 			if (effectNode.type() != pugi::node_element) {
 				continue;
 			}
-			static constexpr std::array<std::string_view, 10> kEffects = {
-				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill"
+			static constexpr std::array<std::string_view, 12> kEffects = {
+				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress"
 			};
 			if (!indexIn(kEffects, effectNode.name())) {
 				failAt(label + ": unknown element <" + std::string(effectNode.name()) + ">");
@@ -255,10 +261,14 @@ namespace assets::entry_loading {
 				entry.on = ActionTarget{.kind = ActionTarget::Kind::LooseItem};
 			} else if (on == "packaged") {
 				entry.on = ActionTarget{.kind = ActionTarget::Kind::Packaged};
+			} else if (on == "clothes") {
+				entry.on = ActionTarget{.kind = ActionTarget::Kind::Clothes};
+			} else if (on == "armour") {
+				entry.on = ActionTarget{.kind = ActionTarget::Kind::Armour};
 			} else if (const std::optional<CapabilityType> named = capabilityFromName(on)) {
 				entry.on = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = *named};
 			} else {
-				refuse(label, node, "on", "a capability (" + capabilityNames() + "), loose_item, or packaged");
+				refuse(label, node, "on", "a capability (" + capabilityNames() + "), loose_item, packaged, clothes, or armour");
 			}
 		}
 		if (shortId.empty()) {

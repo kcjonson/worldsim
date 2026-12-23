@@ -176,6 +176,19 @@ namespace ecs {
 		});
 	}
 
+	std::optional<ItemWhere> findItem(const World& world, EntityID item) {
+		std::optional<ItemWhere> where;
+		if (item == kInvalidEntity) {
+			return where;
+		}
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				where = {.holder = stack.holder, .place = stack.place};
+			}
+		});
+		return where;
+	}
+
 	std::vector<std::string> uniqueItemFaults(const World& world, std::span<const EntityID> onTheirWay) {
 		std::vector<std::string>		faults;
 		std::map<EntityID, std::uint32_t> placesOf; // an item with none is here too, at 0

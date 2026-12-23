@@ -7,6 +7,7 @@
 #include "../../PointText.h"
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
+#include "../../WhereItGoes.h"
 #include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
@@ -24,17 +25,34 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
 #include <string>
 #include <utility>
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
+	bool ActionSystem::applyPut(EntityID putter, const Action& action, Inventory& inventory) {
 		if (!action.hasPutReceiver()) {
 			return refuseWithoutTarget(action, "put");
 		}
 		const auto& receiver = action.putReceiver();
+
+		// One thing by its id goes whole, whoever's it is, and stays whose it was.
+		if (receiver.uniqueItem != kInvalidEntity) {
+			const auto container = static_cast<EntityID>(receiver.receiverEntityId);
+			if (!holdsItem(inventory, receiver.uniqueItem) || !containerTakes(*world, putter, container, receiver.uniqueItem)) {
+				LOG_DEBUG(Engine, "[Action] %s was not put away: it is gone, or its storage container no longer takes it", receiver.itemDefName.c_str());
+				return false;
+			}
+			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(takeItem(inventory, receiver.uniqueItem));
+			assert(left.empty() && "a storage container that takes it has room");
+			storageChanged(*world);
+			LOG_INFO(
+				Engine, "[Action] Put %s away in storage %llu", receiver.itemDefName.c_str(), static_cast<unsigned long long>(receiver.receiverEntityId)
+			);
+			return true;
+		}
 
 		const auto& registry = assets::AssetRegistry::Get();
 		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that sized this

@@ -184,6 +184,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Leaving the game with drops still queued | same file, `onExit` | spent |
 | Crates | `systems/action/HaulActions.cpp` `liftPackaged`, `applyInstall`; `SetDown.cpp`; `PlacementSystem::spawnCrate` | unchanged: a crate is the furniture's own entity, so its owner stays on it |
 | Worn | `Wearing.h` `putOn`, `takeOff`, `dressIn` | what clashes comes off as goods, for the caller to put somewhere |
+| Clothes put on, taken off, and put away | `systems/action/DressActions.cpp` `applyWear`, `applyUndress`; `systems/action/HaulActions.cpp` `applyPut` | moved by id, still its owner's; where it goes is `WhereItGoes.h` |
 | Claims and demand | `systems/ChainClaims.cpp`, `WorkServices.cpp`, `GoalTaskRegistry.cpp` | counts of shared goods; an item fetched by its id is claimed by its id |
 | Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | shared goods by name; an owned item is a row of its own, for its owner only |
 | Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
@@ -205,19 +206,21 @@ There is no pointer from an item back to its place. That would be a second recor
 
 What a colonist has on is `Inventory::worn`: one stack a garment, innermost first, no two clashing. It isn't carried, so no count, slot, mass, or free hand includes it. It is a place like the others to `forEachPlacedStack`, the faults, and the destroy observer (`ItemPlace::Worn`).
 
-`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps to the clothing slots with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
+`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps the condition a garment goes on for with it while it is on (`UniqueItem::putOnFor`), keeps to the clothing slots with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next: for a colonist changing clothes `whereItGoes` does ([Changing clothes](./queries-and-chains.md#changing-clothes)).
 
 A garment stores no colour. `assets::garmentColors(registry, garment, material)` works them out from the two definitions wherever a look is made: main is the material's colour, and the others are shades of it or fixed ([Garments](../public/data/garments.md#what-it-is-made-of)). With no material, or one that is gone from the definitions, main is a magenta no cloth has, and the log says so once for each garment and material. A `WornLooks` names each garment and its material. Neither changes once a garment is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names only when they differ.
 
 A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one has no material until crafting passes it on (WOR-1617 "Recipes that take any item of a group, such as any cloth").
 
-How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack. Taking clothes off and making them both wait for that drawing.
+How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Colonists change clothes when told to, and only the dev verb `dress` tells them yet. Once a garment is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's is neither stored nor set down to make room.
 
 Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps the clothes they have on, and when a colonist dies the clothes they wear end with them.
 
 ### Asking by count, and asking for one
 
 By name means shared goods, whoever asks, the owner included. `libs/sim/ecs/Ownership.h` is the one place that decides: `mayTake(world, colonist, item)` says whether a colonist may use or move a thing, with `kInvalidEntity` for the colony, and `sharedQuantity` and `removeShared` count and take by name through it. Storage rows, minimums and maximums, colony stock, demand, a station's inputs, what is carried toward a goal, food, and the player's counts all leave out what somebody owns. A take by name takes the last matching shared slot first, so which of two shared axes goes is always the same. `getQuantity` still counts everything in an inventory, for room and for display.
+
+An owner knows where their own things are, also after somebody moved them: going for one, they remember the place it is in now. A shared thing is only fetched from a place they have seen.
 
 To ask for one exact item, a caller gives its id, and gets that item or nothing. `targetOfItem` (`ChainClaims.h`) turns an id into the target a chain fetches: the pile it lies in, the storage container or station it's in, or the colonist's own hands, belt, or pack. It gives nothing for somebody else's item, for one another colonist is carrying, or for one that is worn. The chain then runs as any other fetch, with `ChainTarget::uniqueItem` saying which one, and the task claims `Use` on the item, so two colonists can't go for the same coat. That is the only claim on it: every count and take by name (a pile, a storage container's shelf, a station's inputs) leaves out an item claimed by its id, so nobody is sent for a thing they'd have to leave. An item given to somebody else on the way is found so when the walk ends, and nothing is taken. Going back for one's own tool (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it") and dressing (WOR-1601 "Colonists put clothes on and take them off") are the callers to come.
 
@@ -261,5 +264,4 @@ Each step leaves the game working.
 
 ### Not settled
 
-- How an owner finds a thing that was moved while they weren't looking. Memory records that a coat lies at a place, not which coat. WOR-1601 needs an answer.
 - `dropPiles` keeps piles apart, but with no clear ground left it can put two on one spot, and `LoosePileIndex::find` looks a pile up by item and place. Two shared coats there are interchangeable, and an exact take looks for its own id (`LoosePileIndex::holding`).

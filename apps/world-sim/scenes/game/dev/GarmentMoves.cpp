@@ -41,15 +41,12 @@ namespace world_sim {
 			if (found.definition == nullptr || found.definition->garment == nullptr) {
 				return numbered(garment) + " is no garment";
 			}
-			ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {
-				if (stack.uniqueItem == garment) {
-					found.holder = stack.holder;
-					found.place = stack.place;
-				}
-			});
-			if (found.holder == ecs::kInvalidEntity || (found.place != ecs::ItemPlace::Worn && found.place != ecs::ItemPlace::Pack)) {
+			const std::optional<ecs::ItemWhere> where = ecs::findItem(world, garment);
+			if (!where.has_value() || (where->place != ecs::ItemPlace::Worn && where->place != ecs::ItemPlace::Pack)) {
 				return numbered(garment) + " is not worn, in a pack, or in a storage container";
 			}
+			found.holder = where->holder;
+			found.place = where->place;
 			return {};
 		}
 

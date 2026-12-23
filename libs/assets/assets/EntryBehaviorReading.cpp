@@ -1,8 +1,9 @@
-// FileReader's behavior files: the <behavior> root, its <need>, <idle>, and <lowMood> entries.
+// FileReader's behavior files: the <behavior> root, its <need>, <idle>, <lowMood>, and <changeClothes> entries.
 
 #include "assets/EntryLoading.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace assets::entry_loading {
 
@@ -281,11 +282,24 @@ namespace assets::entry_loading {
 		return entry;
 	}
 
+	ChangeClothesRow FileReader::changeClothes(pugi::xml_node node, const std::string& label) {
+		attributesOnly(node, {"putOn", "takeOff", "putAway", "rung", "when", "putAwayWithin"}, label);
+		childrenOnly(node, {}, label);
+		return {
+			.putOn = reference<ChainEntry>(node, "putOn", label),
+			.takeOff = reference<ChainEntry>(node, "takeOff", label),
+			.putAway = reference<ChainEntry>(node, "putAway", label),
+			.rung = rung(node, label),
+			.when = node.attribute("when").empty() ? std::string() : required(node, "when", label),
+			.putAwayWithin = boundedNumber(node, "putAwayWithin", label, 0.0F, std::numeric_limits<float>::max(), true),
+		};
+	}
+
 	void FileReader::readBehavior(pugi::xml_node root, std::string_view fullBehaviorId) {
 		const std::string_view stem = shortOf(fullBehaviorId);
 		const std::string	   label = entryLabel("behavior", root.attribute("id").value());
 		attributesOnly(root, {"id", "label", "script"}, label);
-		childrenOnly(root, {"need", "chain", "query", "action", "idle", "lowMood"}, label);
+		childrenOnly(root, {"need", "chain", "query", "action", "idle", "lowMood", "changeClothes"}, label);
 		reserveScript(root, label);
 		const std::string declared = required(root, "id", "<behavior>");
 		if (!declared.empty() && declared != stem) {
@@ -358,6 +372,12 @@ namespace assets::entry_loading {
 					continue;
 				}
 				behavior.lowMood = lowMood(child, label);
+			} else if (element == "changeClothes") {
+				if (behavior.changeClothes) {
+					failAt(label + " has more than one <changeClothes>; a behavior holds one");
+					continue;
+				}
+				behavior.changeClothes = changeClothes(child, label + " <changeClothes>");
 			}
 		}
 		// A label names its target only in a low-mood behavior that draws one.

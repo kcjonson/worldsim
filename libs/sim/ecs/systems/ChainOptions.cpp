@@ -17,6 +17,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
@@ -25,13 +26,16 @@
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PointText.h"
+#include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
 #include "../WorkPriorities.h"
 #include "../WorkServices.h"
 #include "../WorkingStation.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
@@ -51,6 +55,7 @@
 #include "../components/Traits.h"
 #include "../components/Location.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
@@ -78,6 +83,9 @@
 namespace ecs {
 
 	namespace {
+
+		/// An orderRank no idle row reaches (addIdleOptions).
+		constexpr uint8_t kAboveIdleRows = std::numeric_limits<uint8_t>::max();
 
 		/// `option` reads as `text` (AIDecisionSystem::WorkChains::Text).
 		template <typename Text>
@@ -506,8 +514,8 @@ namespace ecs {
 			return false;
 		}
 		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
-		// is an episode, by the target its behavior drew.
-		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
+		// is an episode, by the target its behavior drew, and a step of a change of clothes, by its garment and where it is.
+		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood || offer.kind == ChainEntryKind::Change;
 		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
 							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
 							   (!targeted || sameChainTarget(progress.target, offer.target));
@@ -769,6 +777,13 @@ namespace ecs {
 					});
 					rollsEpisodes = true;
 				}
+				if (entry.changeClothes) {
+					chains.changeClothes = CreatureChains::ChangeClothes{
+						.row = &*entry.changeClothes,
+						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
+						.condition = conditions.ofChangeClothes(behavior.index),
+					};
+				}
 				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
 					const assets::IdleRow&		  row = entry.idle[rowIndex];
 					const std::optional<uint32_t> condition = conditions.ofIdle(behavior.index, rowIndex);
@@ -870,7 +885,7 @@ namespace ecs {
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || rollsEpisodes ||
 					   std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
-						   return !chains.needChains.empty() || !chains.idleChains.empty();
+						   return !chains.needChains.empty() || !chains.idleChains.empty() || chains.changeClothes.has_value();
 					   });
 	}
 
@@ -981,6 +996,7 @@ namespace ecs {
 			}
 		}
 		if (creature != nullptr) {
+			addChangeOption(decision, *creature, trace);
 			addIdleOptions(decision, *creature, trace);
 		}
 	}
@@ -1248,13 +1264,169 @@ namespace ecs {
 			}
 			EvaluatedOption option;
 			option.tier = m_rungs.idle;
-			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
+			option.orderRank = static_cast<uint8_t>(kAboveIdleRows - 1 - std::min<std::size_t>(row, kAboveIdleRows - 2));
 			option.reason = idle.label;
 			offerChain(
 				decision,
 				{.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .drawsPlace = idle.drawsPlace, .idleRow = idle.row},
 				option, idle.chain.index, trace
 			);
+		}
+	}
+
+	AIDecisionSystem::StepOutlook AIDecisionSystem::outlookOnPutOn(const ChainDecision& decision, const ClothesStep& step, ChainOffer& offer) {
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool			 has = holdsItem(decision.inventory, step.item);
+		// Once he has it, the running chain goes on from there, wherever it took it from.
+		if (has && running.active() && running.entryKind == ChainEntryKind::Change && running.takenUniqueItem == step.item) {
+			offer.target = running.target;
+			return StepOutlook::Offered;
+		}
+		const std::optional<ItemWhere> where = findItem(*world, step.item);
+		if (!world->isAlive(step.item) || !mayTake(*world, decision.entity, step.item) ||
+			(where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder)) ||
+			(where.has_value() && where->holder == decision.entity && where->place == ItemPlace::Worn)) {
+			return StepOutlook::Over;
+		}
+		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item);
+		// On its way between two places, or another has claimed it, or he has no hand, slot, or belt to take it with.
+		if (!target.has_value() || m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask)).has_value() ||
+			(!has && !roomForTool(decision.inventory, m_registry, target->item))) {
+			return StepOutlook::NotNow;
+		}
+		// Where his own things are he knows; a shared one he has to have seen, or the storage container it is in.
+		const PlaceKey* key = placeKeyOf(target->identity);
+		if (!has && key != nullptr && decision.memory.getWorldEntity(*key) == nullptr) {
+			if (ownerOf(*world, step.item) != decision.entity) {
+				return StepOutlook::Over;
+			}
+			if (target->thing() != nullptr) {
+				world->getComponent<Memory>(decision.entity)
+					->rememberWorldEntity(target->position, target->defNameId, m_registry.getCapabilityMask(target->defNameId));
+			}
+		}
+		if (!has && !chainRouteEnd(decision, *target).has_value()) {
+			return StepOutlook::Over;
+		}
+		offer.target = *target;
+		return StepOutlook::Offered;
+	}
+
+	AIDecisionSystem::StepOutlook
+	AIDecisionSystem::outlookOnPutAway(const ChainDecision& decision, const ClothesStep& step, float within, ChainOffer& offer) {
+		if (!holdsItem(decision.inventory, step.item)) {
+			return StepOutlook::Over;
+		}
+		const auto placeOf = [this](EntityID container) {
+			const auto*	at = world->getComponent<Location>(container);
+			const auto*	appearance = world->getComponent<Appearance>(container);
+			ChainTarget target;
+			target.identity = EntityKey{container};
+			target.defNameId = appearance != nullptr ? m_registry.getDefNameId(appearance->defName) : 0U;
+			target.position = at->point;
+			target.goal = at->point;
+			return target;
+		};
+		const auto reaches = [&](EntityID container) {
+			return !nowhereToStand(*world, container) && chainRouteEnd(decision, placeOf(container)).has_value();
+		};
+		// The one he is walking to stays his pick while it takes it, or two at like distances would turn him back and forth.
+		const ChainProgress& running = decision.currentTask.chain;
+		const EntityID heading = running.active() && running.entryKind == ChainEntryKind::Change && running.target.uniqueItem == step.item
+									 ? running.destination.entity()
+									 : kInvalidEntity;
+		const PutAwayPlace place =
+			heading != kInvalidEntity && containerTakes(*world, decision.entity, heading, step.item) && reaches(heading)
+				? PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = heading}
+				: whereItGoes(*world, decision.entity, step.item, within, reaches);
+		if (place.kind == PutAwayPlace::Kind::Container) {
+			offer.target.identity = EntityKey{step.item};
+			offer.target.uniqueItem = step.item;
+			offer.target.item = m_registry.getDefNameId(world->getComponent<UniqueItem>(step.item)->defName);
+			offer.target.defNameId = offer.target.item;
+			offer.target.position = decision.position;
+			offer.target.goal = decision.position;
+			offer.destination = placeOf(place.container);
+			return StepOutlook::Offered;
+		}
+		// No storage container for it any more: it stays with him, or lands where he stands.
+		Inventory& inventory = *world->getComponent<Inventory>(decision.entity);
+		Goods	   garment = takeItem(inventory, step.item);
+		if (place.kind == PutAwayPlace::Kind::OnThem) {
+			garment = inventory.stowToBelt(inventory.addItem(std::move(garment)));
+		}
+		ecs::storeOrDrop(*world, std::move(garment), decision.position, onDropResource);
+		return StepOutlook::Over;
+	}
+
+	void AIDecisionSystem::addChangeOption(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		auto* change = world->getComponent<ClothesChange>(decision.entity);
+		if (change == nullptr || !creature.changeClothes.has_value()) {
+			return;
+		}
+		const CreatureChains::ChangeClothes& changing = *creature.changeClothes;
+		const Task&							 task = decision.currentTask;
+		const ChainEntryKind				 at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
+		if ((at != ChainEntryKind::None && at != ChainEntryKind::Idle && at != ChainEntryKind::Change) ||
+			world->hasComponent<PlayerOrder>(decision.entity) ||
+			(changing.condition.has_value() && !rowConditions->holds(*changing.condition, {.world = *world, .colonist = decision.entity}))) {
+			return;
+		}
+		// Goods still on their way somewhere are a job half done: they are seen to first.
+		const bool midJob = task.suspended.has_value() || !task.abandoned.empty() || taskCargo(task) > 0;
+		for (std::size_t index = 0; index < change->steps.size();) {
+			const ClothesStep& step = change->steps[index];
+			ChainOffer		   offer{.kind = ChainEntryKind::Change};
+			StepOutlook		   outlook = StepOutlook::Over;
+			switch (step.kind) {
+				case ClothesStep::Kind::PutOn:
+					offer.chain = changing.row->putOn.handle;
+					outlook = outlookOnPutOn(decision, step, offer);
+					break;
+				case ClothesStep::Kind::TakeOff:
+					offer.chain = changing.row->takeOff.handle;
+					if (std::ranges::find(decision.inventory.worn, step.item, &ItemStack::uniqueItem) != decision.inventory.worn.end()) {
+						offer.target.identity = EntityKey{step.item};
+						offer.target.uniqueItem = step.item;
+						offer.target.item = m_registry.getDefNameId(world->getComponent<UniqueItem>(step.item)->defName);
+						offer.target.defNameId = offer.target.item;
+						offer.target.position = decision.position;
+						offer.target.goal = decision.position;
+						outlook = StepOutlook::Offered;
+					}
+					break;
+				case ClothesStep::Kind::PutAway:
+					offer.chain = changing.row->putAway.handle;
+					outlook = outlookOnPutAway(decision, step, changing.row->putAwayWithin, offer);
+					break;
+			}
+			if (outlook == StepOutlook::Over) {
+				LOG_DEBUG(
+					Engine, "[AI] Entity %llu: garment %llu has nothing left to do for it", static_cast<unsigned long long>(decision.entity),
+					static_cast<unsigned long long>(step.item)
+				);
+				change->steps.erase(change->steps.begin() + static_cast<std::ptrdiff_t>(index));
+				continue;
+			}
+			++index;
+			if (outlook == StepOutlook::NotNow) {
+				continue;
+			}
+			const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
+			EvaluatedOption option;
+			option.tier = midJob ? m_rungs.idle : changing.row->rung;
+			option.orderRank = midJob ? kAboveIdleRows : uint8_t{0};
+			option.reason = changing.label;
+			offerChain(decision, std::move(offer), option, stableKey, trace);
+			if (trace.options.back().status == OptionStatus::Available) {
+				return;
+			}
+			// A start that failed a moment ago, say: the next step may do, and only the one he would take is shown.
+			trace.options.pop_back();
+			chainOffers.pop_back();
+		}
+		if (change->steps.empty()) {
+			world->removeComponent<ClothesChange>(decision.entity);
 		}
 	}
 

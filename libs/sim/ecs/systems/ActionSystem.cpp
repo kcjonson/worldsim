@@ -14,6 +14,7 @@
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Location.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 
 #include <cedar/utils/Log.h>
@@ -228,7 +229,7 @@ namespace ecs {
 			} else if (std::holds_alternative<TakeRow>(row)) {
 				took = applyTake(actor.entity, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
-				took = applyPut(action, actor.inventory);
+				took = applyPut(actor.entity, action, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				took = completeWork(*work, action);
 			} else if (std::holds_alternative<CraftRow>(row)) {
@@ -239,6 +240,10 @@ namespace ecs {
 				took = applyInstall(action, actor.inventory);
 			} else if (std::holds_alternative<KillRow>(row)) {
 				took = applyKill(action);
+			} else if (std::holds_alternative<WearRow>(row)) {
+				took = applyWear(actor, action);
+			} else if (std::holds_alternative<UndressRow>(row)) {
+				took = applyUndress(actor, action);
 			}
 			if (!took) {
 				return false;
@@ -332,6 +337,9 @@ namespace ecs {
 			about = registry.getDefNameId(action.takeSource().sourceDefName);
 		} else if (action.hasPutReceiver()) {
 			about = registry.getDefNameId(action.putReceiver().itemDefName);
+		} else if (const ChangedGarment* changed = action.changedGarment()) {
+			const auto* thing = world->getComponent<UniqueItem>(changed->item);
+			about = thing != nullptr ? registry.getDefNameId(thing->defName) : 0U;
 		} else if (task.chain.active()) {
 			about = task.chain.stepTarget.defNameId;
 		}

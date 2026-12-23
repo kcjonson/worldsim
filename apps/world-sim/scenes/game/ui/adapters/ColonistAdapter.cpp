@@ -52,6 +52,7 @@ namespace world_sim::adapters {
 						return *card;
 					}
 					break;
+				case ecs::ChainEntryKind::Change: return "Changing clothes";
 				case ecs::ChainEntryKind::None: break;
 			}
 			return ecs::kRunningChainLabel;
