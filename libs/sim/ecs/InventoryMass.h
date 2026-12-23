@@ -293,7 +293,7 @@ namespace ecs {
 	}
 
 	/// Stow any ONE-hand items held in the hands out of the way so both hands are free for a
-	/// two-hand armful. Stow order per slot: belt (if a slot is free) -> pack (by weight) -> drop.
+	/// two-hand armful. Stow order per slot: belt (if a slot is free) -> pack (a tool whatever is in it weighs) -> drop.
 	/// A two-hand item already in the hands (an existing armful mirrored across both hands) is left
 	/// alone -- it can't be stowed anywhere, and a fresh two-hand pickup grows it rather than needing
 	/// free hands. A stowed tool (an axe) stays valid for the harvest tool-check once belted/packed, so
@@ -317,9 +317,10 @@ namespace ecs {
 				hand.reset();
 				return;
 			}
-			// 2. Pack: weight-respecting, only as many units as fit under the cargo cap.
-			const uint32_t fits	 = ecs::cargoUnitsThatFit(inv, registry, defName);
-			const uint32_t toPack = std::min(quantity, fits);
+			// 2. Pack: only as many units as fit under the cargo cap, which a tool, being equipment, is no part of.
+			const auto*	   def = registry.getDefinition(defName);
+			const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
+			const uint32_t toPack = tool ? quantity : std::min(quantity, ecs::cargoUnitsThatFit(inv, registry, defName));
 			const uint32_t packed = toPack > 0 ? inv.addItem(defName, toPack) : 0U;
 			// 3. Ground: whatever the belt and pack couldn't take drops at the colonist's feet.
 			const uint32_t dropped = quantity - packed;
