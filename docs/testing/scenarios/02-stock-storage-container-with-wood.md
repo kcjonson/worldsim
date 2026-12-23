@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
+**Last verified:** 2026-12-23, steps 32 to 39 (WOR-1568). 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -163,17 +163,17 @@ On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in ste
 
 32. Pause. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` at `<SX>,<SY>` with `/api/dev/storage?at=<SX>,<SY>&item=Wood&min=400&max=0`, and a `Shelf` at `<SX+4>,<SY>` with an axe on it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<SX+4>,<SY>`).
 33. Resume at `speed=3`: one of them goes to the Shelf, his task "Cutting ... for Wood" from the first step, takes the axe, fells a tree, and brings the Wood in.
-34. Watch five trees fall: `what=colonists` has the axe on the same one all along, and the other never cuts, whatever the first is doing and when he sleeps too. The work table's hover on Fell trees gives the other "Has no Axe".
-35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe".
+34. Watch five trees fall: `what=colonists` has the axe on the same one all along, and the other never cuts, whatever the first is doing and when he sleeps too.
+35. Pause and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: he keeps the axe and nobody fells, and after two game hours the work table's Fell trees reads "Missing Axe", its hover "Not allowed" for him and "Has no Axe" for the other. Trees only the other has seen (`teleport` her 600 m off and back), marked with `/api/dev/mark?kind=chop&box=<x0>,<y0>;<x1>,<y1>`, read `needs_tool` in `what=marks`.
 36. Put another axe on the Shelf as in step 32: the other takes it and fells. Set the first's `fell_trees` to `on`: both fell, each with his own axe.
 
 ## Whose axe a crafted one is
 
 On a fresh launch with no axe.
 
-37. Pause. Spawn Ann and Cid beside Bob. Forbid Cid `gathering` and `construction`, and Ann `crafting`; `kill?colonist=<Bob's id>`. Spawn a `CraftingArea` and a `StorageBox` a few metres off, the box with `item=Wood&min=60&max=0`, and drop 2 SmallStone, 1 Stick, and 1 PlantFiber beside the Crafting Area.
+37. Pause. Spawn Ann and Cid beside Bob. Forbid Cid `gathering` and `construction`, and Ann `crafting`; `kill?colonist=<Bob's id>`. Spawn a `CraftingArea` and a `StorageBox` a few metres off, the box with `item=Wood&min=60&max=0`, and give 2 SmallStone, 1 Stick, and 1 PlantFiber with `where=loose` beside the Crafting Area.
 38. Order one axe (`/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>`) and resume at `speed=3`: Cid makes it, and it lies on the ground by the Crafting Area with none on him.
-39. Ann picks it up, her task "Cutting ... for Wood", and fells. Cid never has it.
+39. Ann picks it up, her task "Cutting ... for Wood", and fells. Cid never has it. (`what=colonists` lists what is in a hand under `inventory` too: one axe there and in `hands` is one axe.)
 
 ---
 
