@@ -233,4 +233,9 @@ namespace ecs {
 		return each;
 	}
 
+	std::vector<std::string> WorkHistorySystem::onlyToolsMissingFor(EntityID colonist) {
+		const OpenWorkCount count = countOpenWork(*world, *entries);
+		return WorkStalls(*world, *entries, count).onlyToolsMissingFor(colonist);
+	}
+
 } // namespace ecs

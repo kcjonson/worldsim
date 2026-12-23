@@ -761,6 +761,10 @@ namespace ecs::test {
 				}
 			}
 			EXPECT_EQ(history->stallsOf(empty)[row("mine").index].stall, WorkStall::None) << "nothing open";
+			for (const EntityID who : {forbidden, blind, asleep}) {
+				EXPECT_EQ(history->onlyToolsMissingFor(who), std::vector<std::string>{});
+			}
+			EXPECT_EQ(history->onlyToolsMissingFor(empty), std::vector<std::string>{"Axe"});
 			const WorkTable table = history->table();
 			EXPECT_FALSE(table.colonists[0].allowed[row("fell_trees").index]);
 			EXPECT_TRUE(table.colonists[0].allowed[row("gathering").index]);

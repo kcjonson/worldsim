@@ -643,6 +643,36 @@ namespace world_sim {
 		press(ann, "mine");
 		findsNothing(ann);
 		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "the rock is no work of hers";
+		// Clearing a site is one row, whatever it takes: a tree on it, and then a rock too.
+		ecs::GoalTask building;
+		building.type = ecs::GoalType::Build;
+		building.owner = ecs::GoalOwner::ConstructionGoalSystem;
+		building.destinationEntity = world.createEntity();
+		const ecs::MarkRegion site{
+			.owner = building.destinationEntity,
+			.rootGoalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(building)),
+			.footprint = ecs::FootprintBounds{world::PointRing{}},
+		};
+		const world::WorldPoint		  onSite = ecs::test::fromLanding(30.0F, 0.0F);
+		std::vector<ecs::RegionThing> inTheWay;
+		press(ann, "raise_structures");
+		for (const auto& [kind, thing] : {std::pair("chop", "TableTree"), std::pair("mine", "TableRock")}) {
+			remembers(ann, thing, onSite);
+			inTheWay.push_back(
+				{.kind = entries.findMark(kind), .defNameId = assets::AssetRegistry::Get().getDefNameId(thing), .position = onSite}
+			);
+			marks.keepRegion(site, inTheWay, 0.0);
+			findsNothing(ann);
+			passMinutes(160);
+			EXPECT_EQ(whyNot(ann, "clear_site"), "Has no TableAxe") << thing;
+			EXPECT_EQ(whyNot(ann, "construction"), "Clear site: has no TableAxe") << thing;
+			EXPECT_EQ(head(ann), inTheWay.size() == 1 ? "Idle: has no TableAxe" : "Idle: nothing allowed within reach") << thing;
+		}
+		press(ann, "clear_site");
+		findsNothing(ann);
+		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "nor is the site's";
+		marks.dropRegion(site.owner);
+		ecs::GoalTaskRegistry::Get().removeGoal(site.rootGoalId);
 		press(ann, "mine");
 		findsNothing(ann);
 		offered.chainGoalId = mining;
@@ -650,6 +680,12 @@ namespace world_sim {
 		(void)model.refresh(world);
 		EXPECT_EQ(whyNot(ann, "fell_trees"), "Has no TableAxe");
 		EXPECT_EQ(whyNot(ann, "gathering"), "") << "she could mine";
+		ecs::Task asleep;
+		ASSERT_TRUE(ecs::testing::holdChain(asleep, entries, "human/sleep"));
+		asleep.chain.entryKind = ecs::ChainEntryKind::Need;
+		world.addComponent<ecs::Task>(ann, std::move(asleep));
+		EXPECT_EQ(whyNot(ann, "mine"), "Tending need");
+		EXPECT_EQ(whyNot(ann, "gathering"), "") << "which keeps her from the rock and not from the tree";
 	}
 
 	TEST_F(WorkPrioritiesModelTest, ACellsHoverIsOfOneColonistAndAllTheWorkOfTheRow) {

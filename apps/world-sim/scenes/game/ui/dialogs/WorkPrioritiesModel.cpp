@@ -7,7 +7,6 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
-#include <ecs/systems/ObtainableTools.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <assets/AssetRegistry.h>
@@ -59,6 +58,19 @@ namespace world_sim {
 																 : count(ecs::kSimulationSecondsPerGameDay, "day");
 		}
 
+		// As the reasons a row isn't moving have it: one that others are getting each there is of is none he has.
+		bool hasNone(ecs::ToolAccess access) {
+			return access == ecs::ToolAccess::None || access == ecs::ToolAccess::OthersGet;
+		}
+
+		std::string joined(const std::vector<std::string>& names) {
+			std::string listed;
+			for (const std::string& name : names) {
+				listed += (listed.empty() ? "" : ", ") + name;
+			}
+			return listed;
+		}
+
 		// By name: the ids they come in the order of follow the order the assets loaded in.
 		std::string missingNames(const std::vector<ecs::MissingForWork>& missing) {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -69,11 +81,7 @@ namespace world_sim {
 			std::ranges::sort(names);
 			const auto repeats = std::ranges::unique(names);
 			names.erase(repeats.begin(), repeats.end());
-			std::string listed;
-			for (const std::string& name : names) {
-				listed += (listed.empty() ? "" : ", ") + name;
-			}
-			return listed;
+			return joined(names);
 		}
 
 		// What isn't ready yet waits on another row, or on time, and that row is the one to look at.
@@ -236,33 +244,25 @@ namespace world_sim {
 
 	void WorkPrioritiesModel::readTools(ecs::World& world) {
 		ecs::ObtainableTools obtainable(world, assets::AssetRegistry::Get());
-		const auto			 read = [&](ecs::EntityID colonist, const std::string& toolType) {
-			  if (obtainable.hasOwn(toolType, colonist)) {
-				  return HasTool::Own;
-			  }
-			  const auto* memory = world.getComponent<ecs::Memory>(colonist);
-			  return memory != nullptr && obtainable.couldHave(toolType, colonist, *memory) && !obtainable.othersHaveEach(toolType, colonist, *memory)
-						 ? HasTool::CouldGet
-						 : HasTool::None;
-		};
-		decltype(tools) now;
+		decltype(tools)		 now;
 		for (const Column& column : everyColumn) {
 			if (column.id == ecs::kEveryone) {
 				continue;
 			}
-			std::map<std::string, HasTool>& his = now[column.id];
+			const auto*								hisMemory = world.getComponent<ecs::Memory>(column.id);
+			std::map<std::string, ecs::ToolAccess>& his = now[column.id];
 			for (const ecs::WorkRowNeeds& asked : needs) {
 				for (const std::string& toolType : asked.tools) {
 					if (!toolType.empty() && !his.contains(toolType)) {
-						his.emplace(toolType, read(column.id, toolType));
+						his.emplace(toolType, obtainable.accessOf(toolType, column.id, hisMemory));
 					}
 				}
 			}
 		}
 		// All a cell shows of it is that he has none.
-		const auto hasNone = [](const auto& tool) { return tool.second == HasTool::None; };
+		const auto showsNone = [](const auto& tool) { return hasNone(tool.second); };
 		viewChanged = viewChanged || !std::ranges::equal(now, tools, [&](const auto& his, const auto& before) {
-			return his.first == before.first && std::ranges::equal(his.second, before.second, {}, hasNone, hasNone);
+			return his.first == before.first && std::ranges::equal(his.second, before.second, {}, showsNone, showsNone);
 		});
 		tools = std::move(now);
 	}
@@ -433,13 +433,13 @@ namespace world_sim {
 		if (isSaid(asked.tools)) {
 			for (const std::string& tool : asked.tools) {
 				if (!tool.empty()) {
-					const HasTool has = tools.at(column).at(tool);
+					const ecs::ToolAccess has = tools.at(column).at(tool);
 					hover.lines.push_back(
 						{.of = "Tool",
 						 .says = tool + (allNeedOne(asked.tools) ? "" : " for some of it") +
-								 (has == HasTool::Own		 ? ", has one"
-								  : has == HasTool::CouldGet ? ", could get one"
-															 : ", has none")}
+								 (has == ecs::ToolAccess::Own ? ", has one"
+								  : hasNone(has)			  ? ", has none"
+															  : ", could get one")}
 					);
 				}
 			}
@@ -497,26 +497,12 @@ namespace world_sim {
 		if (his->idle && his->noWork == ecs::NoWorkReason::NothingOpen) {
 			says = "Idle: no work open";
 		} else if (his->idle && his->noWork == ecs::NoWorkReason::NothingAllowedWithinReach) {
-			says = "Idle: " + outOfReach(world.getSystem<ecs::WorkHistorySystem>().stallsOf(column));
+			const std::vector<std::string> lacked = world.getSystem<ecs::WorkHistorySystem>().onlyToolsMissingFor(column);
+			says = lacked.empty() ? "Idle: nothing allowed within reach" : "Idle: has no " + joined(lacked);
 		} else if (says.empty()) {
 			says = "Idle";
 		}
 		return {.title = shown->name, .lines = {{.of = std::move(says)}}};
-	}
-
-	std::string WorkPrioritiesModel::outOfReach(const std::vector<ecs::WorkStallReason>& stalls) {
-		std::vector<ecs::MissingForWork> tools;
-		for (const ecs::WorkStallReason& reason : stalls) {
-			if (reason.stall == ecs::WorkStall::None || reason.stall == ecs::WorkStall::NobodyAllowed) {
-				continue;
-			}
-			// Missing sorts an item, which has no tool, before any tool.
-			if (reason.stall != ecs::WorkStall::Missing || reason.missing.front().item != 0) {
-				return "nothing allowed within reach";
-			}
-			tools.insert(tools.end(), reason.missing.begin(), reason.missing.end());
-		}
-		return tools.empty() ? "nothing allowed within reach" : "has no " + missingNames(tools);
 	}
 
 	void WorkPrioritiesModel::setShowsAll(bool all) {
@@ -608,7 +594,7 @@ namespace world_sim {
 		const std::vector<std::string>& asked = needs[row.index].tools;
 		const auto						his = tools.find(column);
 		shown.dimmed = his != tools.end() && allNeedOne(asked) &&
-					   std::ranges::all_of(asked, [&](const std::string& tool) { return his->second.at(tool) == HasTool::None; });
+					   std::ranges::all_of(asked, [&](const std::string& tool) { return hasNone(his->second.at(tool)); });
 		return shown;
 	}
 

@@ -11,6 +11,7 @@
 #include <ecs/EntityID.h>
 #include <ecs/WorkRowNeeds.h>
 #include <ecs/World.h>
+#include <ecs/systems/ObtainableTools.h>
 #include <ecs/systems/WorkHistorySystem.h>
 
 #include <cstddef>
@@ -178,9 +179,6 @@ namespace world_sim {
 		void			   readColumns(ecs::World& world);
 		// Of every colonist the columns shown, and what of the settings the rows are listed by.
 		void			   narrowColumns(const ecs::World& world);
-		// How a colonist stands to a type of tool: he has one of his own, or could get one, off the ground or out of storage. One
-		// that others are getting each there is of has None, as the reasons a row isn't moving say of him.
-		enum class HasTool : uint8_t { Own, CouldGet, None };
 		void readTools(ecs::World& world);
 		[[nodiscard]] const ecs::WorkTable::Colonist* readingOf(ecs::EntityID colonist) const;
 		[[nodiscard]] bool numbersDue(ecs::World& world) const;
@@ -193,8 +191,6 @@ namespace world_sim {
 		// What keeps one colonist from `row` now, in a hover's words; empty when nothing does, or he could do some of it while
 		// another part is what holds it up.
 		[[nodiscard]] std::string whyNot(ecs::World& world, ecs::EntityID colonist, RowHandle row, bool allowedSome) const;
-		// Why he, with nothing to do, does none of the work there is.
-		[[nodiscard]] static std::string outOfReach(const std::vector<ecs::WorkStallReason>& stalls);
 		// He looks for some rows among them all.
 		[[nodiscard]] bool looksForRows() const { return !searched.empty() || filtered.openWork || filtered.changed; }
 		[[nodiscard]] bool isWanted(uint32_t row) const;
@@ -229,7 +225,7 @@ namespace world_sim {
 		std::vector<Column>					  everyColumn;
 		std::vector<Column>					  shownColumns;
 		// As of the last reading, by colonist and then by type, for each type some row's work takes.
-		std::map<ecs::EntityID, std::map<std::string, HasTool>> tools;
+		std::map<ecs::EntityID, std::map<std::string, ecs::ToolAccess>> tools;
 		std::vector<Row>					  shownRows;
 	};
 
