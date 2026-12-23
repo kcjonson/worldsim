@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string_view>
@@ -96,6 +97,7 @@ namespace assets {
 		storagePriorityConfig = StoragePriorityConfig{};
 		markBonusConfig = MarkBonusConfig{};
 		harvestedLeanConfig = HarvestedLeanConfig{};
+		workPriorityConfig = WorkPriorityConfig{};
 		taskAgeConfig = TaskAgeBonusConfig{};
 		problemList.clear();
 	}
@@ -116,6 +118,15 @@ namespace assets {
 
 	int16_t PriorityConfig::getStoragePriorityWeight() const {
 		return storagePriorityConfig.weight;
+	}
+
+	int PriorityConfig::workLevelOf(int value) const {
+		const float level = static_cast<float>(kTopWorkValue - value) / static_cast<float>(workPriorityConfig.valuePerStep);
+		return std::clamp(static_cast<int>(std::lround(level)), 1, kLowestWorkLevel);
+	}
+
+	float PriorityConfig::calculateWorkPriorityBonus(int value) const {
+		return static_cast<float>((value - workValueOn()) * workPriorityConfig.pointsPerStep) / static_cast<float>(workPriorityConfig.valuePerStep);
 	}
 
 	int16_t PriorityConfig::calculateTaskAgeBonus(float taskAge) const {
@@ -145,6 +156,11 @@ namespace assets {
 		if (harvestedLeanConfig.share < 0.0F || harvestedLeanConfig.share >= 1.0F) {
 			reader.refuseChild(leanNode, "HarvestedLean", "share", "from 0 to below 1");
 		}
+
+		const pugi::xml_node workNode = node.child("WorkPriority");
+		workPriorityConfig.pointsPerStep = reader.childInteger(workNode, "WorkPriority", "pointsPerStep", 0, kInt16Max);
+		workPriorityConfig.valuePerStep = reader.childInteger(workNode, "WorkPriority", "valuePerStep", 1, kTopWorkValue / kLowestWorkLevel);
+		workPriorityConfig.onLevel = reader.childInteger(workNode, "WorkPriority", "onLevel", 1, kLowestWorkLevel);
 
 		const pugi::xml_node ageNode = node.child("TaskAge");
 		taskAgeConfig.bonusPerMinute =

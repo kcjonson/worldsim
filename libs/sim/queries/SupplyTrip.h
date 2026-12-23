@@ -48,8 +48,8 @@ namespace queries {
 		float straightInSeconds = 0.0F;
 		float wanted = 1.0F;
 		float harvestedLean = 0.0F;
-		/// What the query's other rows (a player's mark) make the source worth, in seconds of trip. It weighs one source
-		/// against another (weighedCostPerUnit); it is no time he saves.
+		/// What makes the source worth more to him than its trip says (a player's mark, the player's priority for the work), in
+		/// seconds of trip. It weighs one source against another (weighedCostPerUnit); it is no time he saves.
 		float favoredSeconds = 0.0F;
 	};
 
@@ -87,9 +87,11 @@ namespace queries {
 		return tripCostSeconds(trip, marginSeconds) / trip.wanted;
 	}
 
-	/// What a source ranks by against the others for the same goods: tripCostPerUnit, less what the source is favored by.
-	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float marginSeconds = 0.0F) {
-		return tripCostPerUnit(trip, marginSeconds) - (trip.favoredSeconds / trip.wanted);
+	/// What a source ranks by against the others for the same goods: `costPerUnit`, its trip's own, less what it is favored
+	/// by, spread over `mostWanted`, the most any trip ranked with it is for. One divisor for them all, so sources favored
+	/// alike rank by their costs though their trips are for different amounts.
+	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float costPerUnit, float mostWanted) {
+		return costPerUnit - (trip.favoredSeconds / mostWanted);
 	}
 
 	/// Whether a source taken now costs no more a unit than coming back for one later. The two are equal wherever going now
