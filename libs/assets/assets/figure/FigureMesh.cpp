@@ -997,7 +997,11 @@ namespace assets {
 						std::min(box.high.x - box.low.x, box.high.y - box.low.y) < 4.0F * rimInset) {
 						continue;
 					}
-					fill(placed, shrunk(placed.seen.outline, rimInset));
+					// Nothing is left inside the rim of a thin mass that lies aslant in its box.
+					const Ring within = shrunk(placed.seen.outline, rimInset);
+					if (!within.empty()) {
+						fill(placed, within);
+					}
 				}
 			};
 			for (const PlacedLump& placed : lumps) {

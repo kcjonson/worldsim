@@ -17,6 +17,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,8 +26,8 @@ using namespace assets;
 
 namespace {
 
-	// No garment, skin, or line is this colour, so a vertex of it is hair.
-	constexpr cedar::Color kMarkedHair{1.0F, 0.0F, 1.0F, 1.0F};
+	// No garment, skin, or line is this colour, so a vertex of it is hair. Its shine, brighter, is still a colour of its own.
+	constexpr cedar::Color kMarkedHair{0.7F, 0.0F, 0.7F, 1.0F};
 
 	class FigureHeadTest : public ::testing::Test {
 	  protected:
@@ -201,11 +202,14 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 	};
 	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
 		const ViewProjection projection = viewProjection(viewpoint, human->view);
+		int					 comesIntoSight = 0;
+		int					 ears = 0;
 		for (const HairStyleDef& style : human->figure->hair.styles) {
 			const FigureHead described = head(person(style.name, Beard::None), 96.0F, nullptr, projection.steepCheats);
 			for (size_t index = 0; index < described.lumps.size(); ++index) {
 				const HeadLump& lump = described.lumps[index];
 				LumpSeen		before;
+				int				changesSides = 0;
 				for (int step = 0; step <= 360; ++step) {
 					// Off the axes, where a lump's middle would lie on the edge itself.
 					const float		turn = (45.1F + static_cast<float>(step)) * std::numbers::pi_v<float> / 180.0F;
@@ -219,6 +223,7 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 					};
 					LumpSeen seen = lumpSeen(volume, lump.direction, lump.radii, 30, projection);
 					if (step > 0 && seen.toward != before.toward) {
+						++changesSides;
 						const LumpSeen& behind = seen.toward ? before : seen;
 						const LumpSeen& inFront = seen.toward ? seen : before;
 						ASSERT_EQ(behind.runs.size(), 1U) << style.name << ", lump " << index << ", step " << step;
@@ -227,6 +232,7 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 								<< style.name << ", lump " << index << ", step " << step;
 						}
 					} else if (step > 0 && !seen.toward && seen.runs.empty() != before.runs.empty()) {
+						++comesIntoSight;
 						for (const LumpSeen::Run& run : seen.runs.empty() ? before.runs : seen.runs) {
 							for (const glm::vec2 point : run.meeting) {
 								EXPECT_LT(distanceTo(run.edge, point, false), halfRim)
@@ -236,8 +242,14 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 					}
 					before = std::move(seen);
 				}
+				if (!lump.hair && !lump.rimUnder) {
+					++ears;
+					EXPECT_EQ(changesSides, 2) << style.name << ": an ear goes behind the head and comes back";
+				}
 			}
 		}
+		EXPECT_GT(comesIntoSight, 0);
+		EXPECT_GT(ears, 0);
 	}
 }
 
@@ -265,7 +277,7 @@ TEST_F(FigureHeadTest, TheRimOfAMassIsNeverDrawnAcrossTheHead) {
 				// Down the middle, from a quarter of a head's width under the top to three quarters.
 				const float		width = high.x - low.x;
 				const glm::vec2 point{(low.x + high.x) / 2.0F, low.y + width * (0.25F + 0.025F * static_cast<float>(step))};
-				cedar::Color	painted;
+				std::optional<cedar::Color> painted;
 				for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
 					const auto side = [&](size_t from, size_t to) {
 						const glm::vec2 along = place(corner + to) - place(corner + from);
@@ -279,7 +291,8 @@ TEST_F(FigureHeadTest, TheRimOfAMassIsNeverDrawnAcrossTheHead) {
 						painted = built.mesh.colors[built.mesh.indices[corner]];
 					}
 				}
-				EXPECT_FALSE(painted.r == rim.r && painted.g == rim.g && painted.b == rim.b)
+				ASSERT_TRUE(painted.has_value()) << style << " at " << turn << ", step " << step << ": off the hair";
+				EXPECT_FALSE(painted->r == rim.r && painted->g == rim.g && painted->b == rim.b)
 					<< style << " at " << turn << ", step " << step;
 			}
 		}
