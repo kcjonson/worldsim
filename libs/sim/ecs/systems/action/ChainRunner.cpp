@@ -254,6 +254,7 @@ namespace ecs {
 		progress.work = start.work;
 		progress.order = start.order;
 		progress.lowMood = start.lowMood;
+		progress.row = start.row;
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.

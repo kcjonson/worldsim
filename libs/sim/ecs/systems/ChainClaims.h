@@ -40,6 +40,9 @@ namespace ecs {
 	/// The goods a colonist's task, current or suspended, carries toward `rootGoalId`.
 	[[nodiscard]] uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
+	/// What `task` has promised `rootGoalId` and has yet to fetch: its InFlight beyond the goods it already carries there.
+	[[nodiscard]] uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
+
 	/// Is the item its carrier's own until a task carries it toward a root: food is its provisions and a
 	/// tool its equipment (task-claims.md, Provisions and equipment)? False for an unknown item.
 	[[nodiscard]] bool carriedAsOwn(const assets::AssetDefinition* definition);

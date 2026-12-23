@@ -84,7 +84,7 @@ TEST_F(GameConfigTest, EachKindTheHumanLacksIsOneErrorAndNeitherLoaderRuns) {
 namespace {
 
 	/// The whole shipped config copied beside the human, so every loader runs; the work config's registries are
-	/// cleared after, as the load fills them. The asset registry holds the one definition the shipped entries spawn.
+	/// cleared after, as the load fills them. The asset registry holds the definitions the shipped entries name.
 	class GameConfigNamesTest : public GameConfigTest {
 	  protected:
 		void SetUp() override {
@@ -92,9 +92,11 @@ namespace {
 			std::filesystem::copy(
 				test_support::repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive
 			);
-			assets::AssetDefinition bioPile;
-			bioPile.defName = "Misc_BioPile";
-			assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));
+			for (const char* defName : {"Misc_BioPile", "CraftingArea", "Workbench"}) {
+				assets::AssetDefinition definition;
+				definition.defName = defName;
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			}
 		}
 
 		void TearDown() override {

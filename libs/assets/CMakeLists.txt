@@ -69,6 +69,7 @@ add_library(assets
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp
+    assets/WorkRows.cpp
     assets/lua/CoverScript.cpp
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp

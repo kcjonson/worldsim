@@ -741,6 +741,8 @@ private:
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
 			std::optional<uint32_t>					condition;
+			/// The work table's row it falls under; none for a need the table doesn't list.
+			assets::EntryHandle<assets::WorkRow> workRow;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {
@@ -820,13 +822,13 @@ private:
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
-		/// and why it waits (its category's label).
+		/// and why it waits (the label of the row its category names).
 		struct Text {
 			const char* text = "";
 			bool		whole = false;
 		};
 		/// Its option's texts by status for goals whose root is of one kind: `label` (the root kind's `<text>` row's, else
-		/// the entry's, else its category's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
+		/// the entry's, else its category row's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
 		/// `regrowing` (else `label`).
 		struct Texts {
 			Text label;
@@ -837,8 +839,6 @@ private:
 		};
 		/// By the root's kind (assets::WorkRoot), then for a root of no kind a `<text>` row names.
 		std::array<Texts, assets::kWorkRootKinds + 1> texts;
-			/// The category its option falls under, by the root's kind as `texts`: the root kind's `<text>` row's, else the entry's.
-			std::array<assets::EntryHandle<assets::CategoryEntry>, assets::kWorkRootKinds + 1> categories;
 		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
 		Text carrying;
 		/// A craft's texts while its station's store lacks an input of the job, and while the room to stand at the station

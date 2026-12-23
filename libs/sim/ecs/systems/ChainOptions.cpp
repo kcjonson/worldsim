@@ -18,6 +18,7 @@
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
+#include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
 #include "../PointText.h"
 #include "../WorkServices.h"
@@ -49,6 +50,7 @@
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeDef.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/WorkRows.h>
 
 #include <cedar/utils/Log.h>
 
@@ -60,26 +62,12 @@
 #include <cassert>
 #include <cstdlib>
 #include <limits>
+#include <span>
 #include <tuple>
 
 namespace ecs {
 
 	namespace {
-
-		/// The kind of root a goal is, by its index in WorkChains::texts: a build site, a crafting station, a storage
-		/// container, or none of them.
-		[[nodiscard]] std::size_t workRootKindOf(const GoalTask& root) {
-			if (root.type == GoalType::Build && root.owner == GoalOwner::ConstructionGoalSystem) {
-				return static_cast<std::size_t>(assets::WorkRoot::Build);
-			}
-			if (root.type == GoalType::Craft) {
-				return static_cast<std::size_t>(assets::WorkRoot::Craft);
-			}
-			if (root.type == GoalType::Haul && root.owner == GoalOwner::StorageGoalSystem) {
-				return static_cast<std::size_t>(assets::WorkRoot::Storage);
-			}
-			return assets::kWorkRootKinds;
-		}
 
 		/// `option` reads as `text` (AIDecisionSystem::WorkChains::Text).
 		template <typename Text>
@@ -486,9 +474,10 @@ namespace ecs {
 		}
 		const bool needTargetMoved = offer.kind == ChainEntryKind::Need && !offer.onLaterLeg && keyed(offer.first) &&
 									 keyed(progress.stepTarget) && !sameChainTarget(offer.first, progress.stepTarget);
-		// A bush gives over several cuts, so once one has landed another from it is the trip's next leg, not the walk in.
-		const bool furtherCut = offer.gatheringLeg == GatheringLeg::Cut && progress.goodsTaken;
-		if (sameEntry && !needTargetMoved && !furtherCut && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
+		// A bush gives over several cuts, and a pile or a storage container may have more to give once he has taken what he
+		// came for. Another take there is the trip's next leg, not the walk in.
+		const bool takesOn = progress.goodsTaken && (offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::Pile);
+		if (sameEntry && !needTargetMoved && !takesOn && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
 			sameChainTarget(progress.source, offer.source) && sameChainTarget(progress.destination, offer.destination)) {
 			return true;
 		}
@@ -700,6 +689,7 @@ namespace ecs {
 						.chain = row.chain->handle,
 						.label = need.label.c_str(),
 						.condition = condition,
+						.workRow = assets::needRowOf(entries, need.id, row.chain->handle),
 					});
 					if (std::ranges::find(chainedNeedIds, need.id) == chainedNeedIds.end()) {
 						chainedNeedIds.push_back(need.id);
@@ -739,10 +729,8 @@ namespace ecs {
 		workChains.clear();
 		gathersAny = false;
 		for (const assets::WorkEntry& work : entries.work) {
-			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
-			const WorkChains::Text		 label = !work.label.empty()	? WorkChains::Text{work.label.c_str(), true}
-												 : category.label.empty() ? WorkChains::Text{category.id.c_str(), false}
-																		  : WorkChains::Text{category.label.c_str(), false};
+			const WorkChains::Text label = !work.label.empty() ? WorkChains::Text{work.label.c_str(), true}
+															   : WorkChains::Text{entries.workRows[work.category.handle.index].label.c_str(), false};
 			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			const assets::ActionEntry*		actingEntry = acting.has_value() ? &entries.actions[acting->action.index] : nullptr;
 			const assets::WorkEffect*		works = acting.has_value() ? workOf(entries, acting->action) : nullptr;
@@ -787,15 +775,10 @@ namespace ecs {
 				texts.regrowing = given(work.regrowing, texts.label);
 				return texts;
 			};
-			std::array<WorkChains::Texts, assets::kWorkRootKinds + 1>						   texts;
-			std::array<assets::EntryHandle<assets::CategoryEntry>, assets::kWorkRootKinds + 1> categories;
-			categories.fill(work.category.handle);
+			std::array<WorkChains::Texts, assets::kWorkRootKinds + 1> texts;
 			for (std::size_t kind = 0; kind < assets::kWorkRootKinds; ++kind) {
 				const auto row = std::ranges::find(work.rootTexts, static_cast<assets::WorkRoot>(kind), &assets::WorkRootText::root);
 				texts[kind] = textsFor(row != work.rootTexts.end() ? &*row : nullptr);
-				if (row != work.rootTexts.end() && row->category.has_value()) {
-					categories[kind] = row->category->handle;
-				}
 			}
 			texts[assets::kWorkRootKinds] = textsFor(nullptr);
 			workChains.push_back({
@@ -818,7 +801,6 @@ namespace ecs {
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
 				.texts = texts,
-				.categories = categories,
 				.carrying = given(work.carrying, label),
 				.awaiting = given(work.awaiting, label),
 				.unexplored = given(work.unexplored, label),
@@ -1062,6 +1044,7 @@ namespace ecs {
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
+			assets::EntryHandle<assets::WorkRow> workRow;
 			// A need served has a row that applies, so its other rows naming the chain change nothing here.
 			for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 				const CreatureChains::NeedChain& row = creature.needChains[index];
@@ -1076,6 +1059,7 @@ namespace ecs {
 					shown = &need;
 					shownSlot = slot;
 					label = row.label;
+					workRow = row.workRow;
 				}
 			}
 			EvaluatedOption option;
@@ -1086,6 +1070,7 @@ namespace ecs {
 			option.tier = rungOf(*shown);
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
+			option.row = workRow;
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
@@ -1426,6 +1411,7 @@ namespace ecs {
 		// marks reads the marks nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
+		const std::size_t		firstRow = trace.options.size();
 		nearGoals.clear();
 		goals.goalsWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
 		if (const ChainProgress& running = decision.currentTask.chain; running.active() && running.entryKind == ChainEntryKind::Work) {
@@ -1451,10 +1437,10 @@ namespace ecs {
 			goalOrder.clear();
 			for (const uint64_t goalId : nearGoals) {
 				const GoalTask* goal = goals.getGoal(goalId);
-				// A mark's goal is no root that work for any root serves (workRootKindOf), and work for any root serves a
+				// A mark's goal is no root that work for any root serves (workRootOf), and work for any root serves a
 				// build site, a crafting station, or a storage container.
 				if (goal != nullptr &&
-					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && workRootKindOf(*goal) != assets::kWorkRootKinds
+					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && workRootOf(*goal).has_value()
 						   : goal->type == *resolved.goalType)) {
 					goalOrder.push_back(goalId);
 				}
@@ -1466,6 +1452,19 @@ namespace ecs {
 			}
 		}
 		rankGatheringLegs(decision, firstOffer, trace);
+		// Each option's row of the work table, once what it takes is settled: a cut's is by what is cut.
+		const GoalWorkReading reading{.world = *world, .library = *library, .definitions = m_registry, .recipes = m_recipeRegistry};
+		for (EvaluatedOption& option : std::span(trace.options).subspan(firstRow)) {
+			const ChainOffer& offer = chainOffers[option.chainOffer];
+			option.row = goalWorkRow(
+				reading,
+				{.work = offer.work,
+				 .goal = *goals.getGoal(offer.goal.goalId),
+				 .root = *goals.getGoal(offer.goal.rootGoalId),
+				 .item = offer.goal.item,
+				 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
+			);
+		}
 	}
 
 	void AIDecisionSystem::offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, DecisionTrace& trace) {
@@ -1873,7 +1872,15 @@ namespace ecs {
 		if (weighsSources) {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
-			const uint32_t need = minimumLeft > 0 ? std::min(offer.goal.quantity, minimumLeft) : offer.goal.quantity;
+			uint32_t need = offer.goal.quantity;
+			if (minimumLeft > 0) {
+				// Others' promises lower the shortfall. The trip he is on stays priced for what it promised, and a pile beside it
+				// for as much, or two colonists would go on repricing each other's trips and turning back. Any other cut brings no
+				// more than the shortfall, whatever his pile was to give.
+				const uint32_t pricedFor = std::max(minimumLeft, promisedBeyondCargo(decision.currentTask, root.id, item));
+				const bool	   onACut = decision.currentTask.chain.goal.expectedYield > 0;
+				need = cuts && onACut ? pricedFor : std::min(need, pricedFor);
+			}
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
@@ -1915,9 +1922,8 @@ namespace ecs {
 		option.chainItem = item;
 		option.namesSource = work.source.has_value();
 		// Its text by its status, from the entry's texts for the kind of root the goal serves.
-		const std::size_t		 rootKind = workRootKindOf(root);
-		const WorkChains::Texts& texts = resolved.texts[rootKind];
-		option.category = resolved.categories[rootKind];
+		const std::optional<assets::WorkRoot> rootKind = workRootOf(root);
+		const WorkChains::Texts& texts = resolved.texts[rootKind.has_value() ? static_cast<std::size_t>(*rootKind) : assets::kWorkRootKinds];
 		readAs(option, carriesThing ? resolved.carrying : texts.label);
 		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
@@ -2631,6 +2637,7 @@ namespace ecs {
 			.work = offer.work,
 			.order = offer.order,
 			.lowMood = offer.lowMood,
+			.row = selected.row,
 			.needs = offer.needs,
 			.idleRow = offer.idleRow,
 			.handed = cargo ? &*cargo : nullptr,

@@ -134,6 +134,8 @@ namespace ecs {
 		assets::EntryHandle<assets::WorkEntry>	   work;
 		assets::EntryHandle<assets::OrderEntry>	   order;
 		assets::EntryHandle<assets::BehaviorEntry> lowMood;
+		/// The work table's row the option fell under when it was picked (EvaluatedOption::row).
+		assets::EntryHandle<assets::WorkRow> row;
 		/// For an idle row's chain, the row as the wired library holds it (its card text); none for every other entry.
 		const assets::IdleRow* idleRow = nullptr;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.

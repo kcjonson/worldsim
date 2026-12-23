@@ -38,6 +38,17 @@ namespace ecs {
 		return cargo;
 	}
 
+	uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
+		uint32_t promised = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId && claim.target().goalId() == rootGoalId) {
+				promised += claim.quantity();
+			}
+		}
+		const uint32_t cargo = cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
+		return promised > cargo ? promised - cargo : 0U;
+	}
+
 	bool carriedAsOwn(const assets::AssetDefinition* definition) {
 		return definition != nullptr && (definition->isEdible() || definition->category == assets::ItemCategory::Tool);
 	}

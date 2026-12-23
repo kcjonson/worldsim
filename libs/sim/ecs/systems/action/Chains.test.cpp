@@ -68,6 +68,7 @@
 #include <cstdint>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -289,7 +290,7 @@ namespace ecs::test {
 
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
-  <category id="hauling" label="Hauling" order="1"/>
+  <row id="hauling" label="Hauling"/>
   <work id="supply_site" goal="build" category="hauling" rung="opportunistic_work"><source query="pile_for_goal"/><chain id="haul_from_pile"/></work>
   <work id="cut_for_site" goal="build" category="hauling" rung="opportunistic_work"><source query="cut_for_goal"/><chain id="test/cut_and_deliver"/></work>
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
@@ -305,7 +306,7 @@ namespace ecs::test {
 		/// carry-in of what a colonist carries toward any root, a pile pickup stocking a storage container (on
 		/// committed_work, so it outranks the hand-written haul the same storage goal offers), and a build that brings no goods.
 		constexpr const char* kGatheringWork = R"(<colonyWork>
-  <category id="gathering" label="Gathering" order="2"/>
+  <row id="gathering" label="Gathering"/>
   <work id="gather_cut" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_cut"/><chain id="test/cut_and_deliver"/></work>
   <work id="gather_pile" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
   <work id="gather_in" goal="root" source="carried" category="gathering" rung="opportunistic_work" gathers="true"><chain id="test/deliver_carried"/></work>
@@ -325,7 +326,7 @@ namespace ecs::test {
 		/// priority than the destination, and a gathering's carry-in; both on committed_work, so they outrank the
 		/// hand-written pull and carry-in the same storage goal offers.
 		constexpr const char* kPullWork = R"(<colonyWork>
-  <category id="pulling" label="Pulling" order="3"/>
+  <row id="pulling" label="Pulling"/>
   <work id="pull_up" goal="haul" category="pulling" rung="committed_work"><source query="lower_container"/><chain id="pull_from_container"/></work>
   <work id="carry_up" goal="root" source="carried" category="pulling" rung="committed_work" gathers="true"><chain id="test/deliver_carried"/></work>
   <work id="cut_to_stock" goal="haul" category="pulling" rung="committed_work" gathers="true"><source query="cut_yield"/><chain id="test/cut_and_deliver"/></work>
@@ -339,7 +340,7 @@ namespace ecs::test {
 
 		/// A fetch for a build site with `gathers` whose source query reads storage containers beside piles.
 		constexpr const char* kEitherSourceWork = R"(<colonyWork>
-  <category id="fetching" label="Fetching" order="3"/>
+  <row id="fetching" label="Fetching"/>
   <work id="fetch_either" goal="build" category="fetching" rung="committed_work" gathers="true"><source query="pile_or_container"/><chain id="haul_either"/></work>
   <query id="pile_or_container"><from pile="goal"/><from container="goal"/><weigh fact="distance" by="-1"/></query>
   <chain id="take_either"><go to="source"/><do action="take" claims="source_quantity"/></chain>
@@ -349,7 +350,7 @@ namespace ecs::test {
 		/// A gathering's cut stocking a storage container, and a carry-in whose chain finishes where the destination is: a
 		/// hand-over that does not run.
 		constexpr const char* kHandOverWork = R"(<colonyWork>
-  <category id="handing" label="Handing" order="3"/>
+  <row id="handing" label="Handing"/>
   <work id="stock_cut_on" goal="haul" category="handing" rung="committed_work" gathers="true"><source query="any_cut"/><chain id="test/cut_and_deliver"/></work>
   <work id="arrive_in" goal="root" source="carried" category="handing" rung="committed_work" gathers="true"><chain id="arrive_at_destination"/></work>
   <query id="any_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
@@ -358,7 +359,7 @@ namespace ecs::test {
 
 		/// A pull whose walk to its source is picked by its query, which a walking chain asks again when its source is taken.
 		constexpr const char* kRequeryPullWork = R"(<colonyWork>
-  <category id="pulling" label="Pulling" order="3"/>
+  <row id="pulling" label="Pulling"/>
   <work id="pull_by_query" goal="haul" category="pulling" rung="committed_work"><chain id="pull_picked_on_the_way"/></work>
   <query id="lower_container_go"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>
   <chain id="withdraw_where_picked"><go query="lower_container_go"/><do action="withdraw" claims="source_quantity"/></chain>
@@ -369,7 +370,7 @@ namespace ecs::test {
 		/// root: a cut for a harvest goal, a pile pickup for a haul goal (a craft's fetch or a storage container's), a pile
 		/// pickup for a build site, the carry-in toward any root, and the pull. All on committed_work.
 		constexpr const char* kTextWork = R"xml(<colonyWork>
-  <category id="texts" label="Texts" order="3"/>
+  <row id="texts" label="Texts"/>
   <work id="text_cut" goal="harvest" category="texts" rung="committed_work" gathers="true" label="Cutting {source} for {item}"
         noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
@@ -452,6 +453,9 @@ namespace ecs::test {
 				}
 				if (extraWork != nullptr) {
 					entries->write("work/test_extra.xml", extraWork);
+				}
+				if (extraOrders != nullptr) {
+					entries->write("orders/test_orders.xml", extraOrders);
 				}
 				assets::EntryLoad loaded = entries->load();
 				ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -893,6 +897,7 @@ namespace ecs::test {
 			bool											gatheringWork = false;
 			/// Work entries a fixture of its own adds, alone beside kWork.
 			const char*										extraWork = nullptr;
+			const char*										extraOrders = nullptr;
 			std::optional<ecs::testing::SyntheticEntries>	entries;
 			assets::EntryLibrary							library;
 			ActionEntries									actionEntries;
@@ -1180,11 +1185,41 @@ namespace ecs::test {
 			}
 		};
 
+		/// Rows of the work table that tell options apart: a cut after a snack, and a pile stocked by what it holds.
+		constexpr const char* kRowWork = R"xml(<colonyWork>
+  <row id="rows" label="Rows"/>
+  <row id="felled" label="Felled"><match work="cut_after_a_snack" cut="chop"/></row>
+  <row id="stock_materials" label="Materials"><match work="stock_row" root="storage" itemCategory="RawMaterial"/></row>
+  <row id="stock_food" label="Food"><match work="stock_row" root="storage" itemCategory="Food"/></row>
+  <work id="cut_after_a_snack" goal="harvest" category="rows" rung="committed_work" gathers="true">
+    <source query="row_cut"/><chain id="snack_then_cut"/>
+  </work>
+  <work id="stock_row" goal="haul" category="rows" rung="committed_work"><source query="row_pile"/><chain id="haul_from_pile"/></work>
+  <chain id="snack_then_cut"><have capability="edible" fetch="fetch_snack"/><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+  <chain id="fetch_snack"><go query="snacks"/><do action="pickup" claims="source_quantity"/></chain>
+  <query id="snacks"><from item="Berry"/><weigh fact="distance" by="-1"/></query>
+  <query id="row_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+  <query id="row_pile"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
+</colonyWork>)xml";
+
+		class ChainRowTest : public ChainTextTest {
+		  protected:
+			void SetUp() override {
+				extraWork = kRowWork;
+				extraOrders = R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/></orders>)";
+				ChainsTest::SetUp();
+			}
+
+			[[nodiscard]] std::string rowName(const EvaluatedOption& option) const {
+				return option.row.valid() ? library.workRows[option.row.index].id : "none";
+			}
+		};
+
 		/// Work entries that leave texts out, so every status falls back as the entry's texts say: a cut with `label`
 		/// alone, a cut with `label` and `noRoom`, a pickup whose storage `<text>` row leaves out `noRoom`, and a pickup on
 		/// the opportunistic rung beside one on committed work.
 		constexpr const char* kTextFallbackWork = R"xml(<colonyWork>
-  <category id="fallbacks" label="Fallbacks" order="3"/>
+  <row id="fallbacks" label="Fallbacks"/>
   <work id="cut_label_only" goal="harvest" category="fallbacks" rung="committed_work" gathers="true" label="Cut for {item}">
     <source query="fallback_cut_source"/><chain id="test/cut_and_deliver"/>
   </work>
@@ -2806,7 +2841,7 @@ namespace ecs::test {
 	// decision. One acting on its destination loads.
 	TEST_F(ChainsTest, TheLoadRefusesAWorkEntryWhoseWorkActsOnNoTargetItsOptionNames) {
 		entries->write("work/test_teardowns.xml", R"(<colonyWork>
-  <category id="tearing" label="Tearing" order="5"/>
+  <row id="tearing" label="Tearing"/>
   <work id="tear_at_pick" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_pick"/></work>
   <work id="tear_at_source" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_source"/></work>
   <work id="tear_at_destination" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_destination"/></work>
@@ -2838,7 +2873,7 @@ namespace ecs::test {
 	// and what a chain takes elsewhere is not its source's.
 	TEST_F(ChainsTest, TheLoadRefusesATripCostInWorkThatTakesNothingFromItsSource) {
 		entries->write("work/test_trips.xml", R"(<colonyWork>
-  <category id="tripping" label="Tripping" order="5"/>
+  <row id="tripping" label="Tripping"/>
   <work id="cut_by_trip" goal="harvest" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/cut_and_deliver"/></work>
   <work id="fetch_by_trip" goal="haul" category="tripping" rung="committed_work"><source query="pile_trip"/><chain id="haul_from_pile"/></work>
   <work id="build_by_trip" goal="build" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/build"/></work>
@@ -3218,6 +3253,46 @@ namespace ecs::test {
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::SourceQuantity), 3U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 5U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 5U);
+	}
+
+	TEST_F(ChainRowTest, ACutsRowIsReadFromWhatIsCutNotFromWhatIsFetchedFirst) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition bush = *registry.getDefinition("StickBush");
+		bush.capabilities.harvestable->orderKind = "chop";
+		registry.registerTestDefinition(std::move(bush));
+		const EntityID colonist = createColonist();
+		const Root	   root = buildRoot("Stick", 10, {8.0F, 0.0F});
+		const uint64_t cut = harvestGoal(root.goal, "Stick", GoalOwner::ConstructionGoalSystem);
+		remember(colonist, {4.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		pileAt(colonist, {2.0F, 0.0F}, "Berry", 3, 1);
+		decideAtOnce(colonist);
+		world->update(kTick);
+
+		const std::vector<EvaluatedOption> options = optionsOf(colonist, "cut_after_a_snack", cut);
+		ASSERT_EQ(options.size(), 1U);
+		ASSERT_EQ(options.front().targetDefNameId, id("Berry")) << "he walks to the snack first";
+		EXPECT_EQ(rowName(options.front()), "felled");
+	}
+
+	TEST_F(ChainRowTest, AStorageHaulsRowIsReadFromTheCategoryOfWhatItBrings) {
+		registerItem("Stick", "Stick", assets::ItemCategory::RawMaterial);
+		registerItem("Log", "Log", assets::ItemCategory::Food);
+		const EntityID	  colonist = createColonist();
+		const StorageRoot storage = storageRoot({8.0F, 0.0F}, 4, 0);
+		// A rule takes an item by its name and its category together.
+		world->getComponent<StorageConfiguration>(storage.container)->rules = {
+			{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}, {.defName = "Log", .category = assets::ItemCategory::Food}
+		};
+		pileAt(colonist, {2.0F, 0.0F}, "Stick", 4, 4);
+		pileAt(colonist, {3.0F, 0.0F}, "Log", 4, 4);
+		decideAtOnce(colonist);
+		world->update(kTick);
+
+		std::map<uint32_t, std::string> rows;
+		for (const EvaluatedOption& option : optionsOf(colonist, "stock_row", storage.goal)) {
+			rows[option.chainItem] = rowName(option);
+		}
+		EXPECT_EQ(rows, (std::map<uint32_t, std::string>{{id("Stick"), "stock_materials"}, {id("Log"), "stock_food"}}));
 	}
 
 	TEST_F(ChainsTest, ACutClaimsItsCargoInboundAndTheCargoWithItsExpectedYieldInFlight) {
@@ -4078,6 +4153,28 @@ namespace ecs::test {
 	}
 
 	// With the need covered, or his hands full, there is nothing to ask.
+	// Another colonist's delivery that falls through while he walks leaves more wanted than he claimed of the pile.
+	TEST_F(ChainGatheringTest, MoreFromThePileHeStandsAtIsTakenBeforeHeWalksIn) {
+		const EntityID colonist = createTester();
+		const EntityID carrier = createTester({0.0F, 50.0F});
+		const Root	   site = gatheringSite("Stick", 8, {10.0F, 0.0F});
+		inventory(carrier).addItem("Stick", 5);
+		ASSERT_TRUE(startChainAt(
+			carrier,
+			"deliver_carried",
+			0,
+			{},
+			{.destination = entityTarget(site.site, {10.0F, 0.0F}),
+			 .goal = {.goalId = site.goal, .rootGoalId = site.goal, .item = id("Stick"), .quantity = 5, .carried = true}}
+		));
+		pileAt(colonist, {-4.0F, 0.0F}, "Stick", 20, 0);
+		world->update(kTick);
+		ASSERT_EQ(claimed(task(colonist), ClaimKind::SourceQuantity), 3U);
+		world->destroyEntity(carrier);
+		ASSERT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0; }));
+		EXPECT_EQ(deliveredTo(site, "Stick"), 8U);
+	}
+
 	TEST_F(ChainGatheringTest, AFirstPickupThatCoversTheNeedOrFillsHisHandsAsksForNoDecision) {
 		const auto asksAfter = [&](float row, uint32_t needed, uint32_t pile, float capacityKg) {
 			gatheringSite("Pebble", needed, {20.0F, row});
@@ -4604,7 +4701,7 @@ namespace ecs::test {
 	// A craft's waiting texts belong to a craft, and a craft to a craft goal.
 	TEST_F(ChainsTest, TheLoadRefusesACraftsTextsOnOtherWorkAndACraftForAnotherGoal) {
 		entries->write("work/test_crafting.xml", R"xml(<colonyWork>
-  <category id="crafting" label="Crafting" order="4"/>
+  <row id="crafting" label="Crafting"/>
   <work id="craft_here" goal="craft" category="crafting" rung="committed_work" awaiting="Waiting" unexplored="Unseen"><chain id="test/craft"/></work>
   <work id="cut_waiting" goal="harvest" category="crafting" rung="committed_work" awaiting="Waiting"><source query="yields_here"/><chain id="test/cut_and_deliver"/></work>
   <work id="craft_for_haul" goal="haul" category="crafting" rung="committed_work"><chain id="test/craft"/></work>
@@ -5253,7 +5350,7 @@ namespace ecs::test {
 
 	/// A pile pickup for a storage container that takes only a pile within ten metres of him.
 	constexpr const char* kNearPileWork = R"(<colonyWork>
-  <category id="near" label="Near" order="3"/>
+  <row id="near" label="Near"/>
   <work id="near_pile" goal="haul" category="near" rung="committed_work"><source query="near_pile_source"/><chain id="haul_from_pile"/></work>
   <query id="near_pile_source"><from pile="goal"/><exclude fact="distance" above="10"/><weigh fact="distance" by="-1"/></query>
 </colonyWork>)";

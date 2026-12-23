@@ -386,7 +386,8 @@ A colonist gathering for a root delivers when one of these holds:
   cut shows NoRoom);
 - what it carries covers the root's remaining need net of others' in-flight;
 - it knows no source of the item that is ready, reachable, and not reserved. The plant it has just cut is one while
-  its pool lasts: a further cut of it is the trip's next leg (`chainMatches`).
+  its pool lasts, and so is the pile or the storage container he has just taken from, when more is wanted than he
+  claimed of it: a further take there is the trip's next leg (`chainMatches`).
 
 Until then the next leg for the same root and item outranks the carry-in, as long as it is worth the walk (below).
 Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least (less what

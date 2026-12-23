@@ -637,10 +637,14 @@ namespace ecs::test {
 		plantTrees({tree});
 		const EntityID colonist = createColonist({11.0F, 11.0F}, {tree});
 
-		bool	   fetched = false;
-		bool	   waited = false;
-		const bool built = runUntil([&] {
+		bool								 fetched = false;
+		bool								 waited = false;
+		assets::EntryHandle<assets::WorkRow> cutRow;
+		const bool							 built = runUntil([&] {
 			const ChainProgress& chain = world->getComponent<Task>(colonist)->chain;
+			if (chain.active() && chain.goal.expectedYield != 0) {
+				cutRow = chain.row;
+			}
 			fetched = fetched || (chain.active() && chain.goal.item != 0 && chain.goal.expectedYield == 0 && !chain.goal.carried);
 			const auto hauls = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul);
 			waited = waited || std::ranges::any_of(hauls, [](const GoalTask* haul) { return haul->status == GoalStatus::NoSource; });
@@ -649,6 +653,33 @@ namespace ecs::test {
 		EXPECT_TRUE(built) << "the felled Wood reaches the site";
 		EXPECT_FALSE(fetched) << "the cut is its own deposit leg";
 		EXPECT_FALSE(waited);
+		ASSERT_TRUE(cutRow.valid());
+		EXPECT_EQ(ecs::testing::shippedEntries().workRows[cutRow.index].id, "fell_trees") << "by what he cuts, whatever it is for";
+	}
+
+	// A goal for a mark brings no item, so what its cut yields is read for the row.
+	TEST_F(FootprintClearingTest, AMarkedBushThatYieldsFoodIsForaging) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berry = *registry.getDefinition("Berry");
+		berry.category = assets::ItemCategory::Food;
+		registry.registerTestDefinition(std::move(berry));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const glm::vec2				bush{12.0F, 12.0F};
+		plantTrees({{14.0F, 12.0F}}, {bush});
+		const EntityID colonist = createColonist({11.0F, 11.0F}, {});
+		remember(*world->getComponent<Memory>(colonist), bush, kBush);
+		marks->registry().mark(entries.findMark("harvest"), registry.getDefNameId(kBush), kLanding + bush, 0.0);
+
+		std::string row;
+		ASSERT_TRUE(runUntil([&] {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.chainGoalId != 0 && option.row.valid()) {
+					row = entries.workRows[option.row.index].id;
+				}
+			}
+			return !row.empty();
+		}));
+		EXPECT_EQ(row, "foraging");
 	}
 
 	// Two colonists clear different things in one footprint. The tree falls while the other
@@ -771,7 +802,7 @@ namespace ecs::test {
 	}
 
 	// The site owns its marks: each is a mark of the site's region, its goal a child of the site's root, so the work falls
-	// under the build's row (Construction, worded as the build root's) and takes no mark bonus. The player can neither
+	// under the build's row (Clear site, worded as the build root's) and takes no mark bonus. The player can neither
 	// take one off nor clear them all; marking one himself adds his own and leaves the site's.
 	TEST_F(FootprintClearingTest, TheSiteOwnsItsMarksAndTheirWorkIsTheBuildsRow) {
 		const glm::vec2 tree{2.0F, 2.0F};
@@ -791,7 +822,10 @@ namespace ecs::test {
 
 		const std::vector<const EvaluatedOption*> options = clearOptions(colonist);
 		ASSERT_EQ(options.size(), 1U);
-		EXPECT_EQ(options.front()->category, ecs::testing::shippedEntries().findCategory("construction")) << "the build's row";
+		const auto clearSite = ecs::testing::shippedEntries().findWorkRow("clear_site");
+		ASSERT_TRUE(clearSite.valid());
+		EXPECT_EQ(options.front()->row, clearSite) << "the build's row, not the kind of cut's";
+		EXPECT_EQ(world->getComponent<Task>(colonist)->chain.row, clearSite) << "his task keeps the row it was picked under";
 		EXPECT_EQ(options.front()->markBonus, 0) << "a region's mark takes no bonus";
 		EXPECT_EQ(describeOption(*world, *options.front()), "Clearing Clear Test Tree from build site");
 
