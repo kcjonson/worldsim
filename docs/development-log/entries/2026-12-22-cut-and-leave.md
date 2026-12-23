@@ -8,6 +8,7 @@ A colonist who may cut but not haul leaves the goods where he cut them and goes 
 
 - `<chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>` names the leaving chain in the data, for goal cuts and marked cuts alike.
 - The leaving cut claims the plant and nothing toward the goal. The first design kept an in-flight claim until the goods landed; it kept a crafter waiting for a tree with the wood in the box beside him, so choppers are held to the need by counting instead: what the goals want, less what is stored, lying, or being cut to be left. The count is made once an item a decision.
+- Goods count only if someone the player lets carry them can get to them, and within the distance work is done over. Reading the chopper's own reach would have been cheaper and wrong: he never goes for goods, so he never learns that there is no way to them.
 - A landed pile goes into the memory of whoever stands where it was let go (`rememberLandedPile`), as sight could take five updates to find it.
 - A chopper with more marks to cut sets each tree's wood down at the stump and hauls once the marks are done. He would otherwise have to break off committed work for stocking, which a rung never lets him do.
 - Goods he already has when the last way of carrying them is forbidden are set down at the next decision. A delivery under way finishes; food and tools stay on him.

@@ -1716,8 +1716,9 @@ The gathering and the pull, with their texts:
   performs.
 - `category` names the row its tasks fall under when no row's `<match>` fits them ([The work table's rows](#the-work-tables-rows)).
 - `<chain withoutHauling>` names the chain a cut runs for a colonist forbidden to carry its goods in
-  ([Cutting without hauling](#cutting-without-hauling)). The loader refuses one that does not end in
-  `<drop to="ground"/>`, or that names an `inbound` or `in_flight` claim.
+  ([Cutting without hauling](#cutting-without-hauling)). The loader refuses one on work whose own chain does not
+  start by harvesting, and one that does not start by harvesting itself, does not end in `<drop to="ground"/>`, or names
+  an `inbound` or `in_flight` claim.
 
 ### The work table's rows
 
@@ -2047,6 +2048,16 @@ Whoever may haul carries them from there.
   the colony remembers, less the most the other cuts under way to be left can give. Crafts and sites have the goods first,
   storage containers what is over. So a bench beside a full box is never his to cut for, and two choppers together never
   pass the need by more than one plant. A colonist who carries his own cuts in counts only the cuts under way to be left.
+- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+  `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
+  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
+  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
+  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
+  carry it the chopper's own reach is asked. Each pile and storage container with unclaimed goods costs a lookup in each
+  carrier's memo and, once a decision, one search for where to stand; no route is asked for.
+- **What is stored is summed once** an item a decision, by the level of the storage container it is in, so a colony with
+  many storage containers short of the item reads them all once and not once for each.
 - **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
   shorter, does not turn him from a plant he has set out for.
 - **The pile is known as it lands.** Sight looks at a colonist one update in five; until it did the goods would be neither

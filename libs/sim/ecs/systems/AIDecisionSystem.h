@@ -1059,12 +1059,15 @@ private:
 	/// their way to no goal, so no goal's need falls as they are cut: a cut for a goal is offered against this instead.
 	struct CutShortfall {
 		uint32_t item = 0;
+		/// Units in storage near him that work may take, nobody has claimed, and someone can fetch (someoneCanFetch), by the
+		/// level of the storage container for the item (StoragePriority).
+		std::array<uint32_t, static_cast<std::size_t>(StoragePriority::Critical) + 1> stored{};
 		/// What the build sites and crafting stations near him want that nobody is bringing and storage doesn't hold, and
 		/// what the storage containers want toward their minimums that no lower-priority one could give.
 		uint32_t supplying = 0;
 		uint32_t stocking = 0;
-		/// Units lying loose that the colony knows of and nobody has claimed, and the armful he holds, set down before he starts
-		/// a cut to be left.
+		/// Units lying loose that the colony knows of, nobody has claimed, and someone can fetch, and the armful he holds, set
+		/// down before he starts a cut to be left.
 		uint32_t lying = 0;
 		/// The most the cuts under way whose goods will be left can give, his own aside.
 		uint32_t coming = 0;
@@ -1076,12 +1079,20 @@ private:
 	/// How much of `item` is still to be cut for `root`. For one who `leaves` his goods, what no goods lying about, stored,
 	/// or being cut to be left would meet; for one who carries his in, everything unless cuts under way to be left meet it.
 	[[nodiscard]] uint32_t stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves);
-	/// Units of `item` in storage that work may take and nobody has claimed, only from storage containers of a priority
-	/// lower than `below` when given.
-	[[nodiscard]] uint32_t storedUnits(const ChainDecision& decision, uint32_t item, std::optional<uint8_t> below);
-	/// What `root`, a storage container, wants of `item` toward its minimum that nobody is bringing and no lower-priority
-	/// storage container could give.
-	[[nodiscard]] uint32_t stockingShort(const ChainDecision& decision, const GoalTask& root, uint32_t item);
+	/// Fill CutShortfall::stored.
+	void countStored(const ChainDecision& decision, CutShortfall& shortfall);
+	/// What `root`, a storage container, wants of the shortfall's item toward its minimum that nobody is bringing and no
+	/// lower-priority storage container could give.
+	[[nodiscard]] uint32_t stockingShort(const ChainDecision& decision, const GoalTask& root, const CutShortfall& shortfall);
+
+	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
+	/// with no mesh, when nothing is known to be out of reach.
+	void listFetchers(const ChainDecision& decision, uint32_t item);
+	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known, by the reach test the options use:
+	/// he is connected to where a route to them ends, and holds no verdict on them. A wall splits no component, so goods
+	/// behind one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
+	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
+	[[nodiscard]] bool someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
@@ -1410,6 +1421,15 @@ private:
 	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one is counted from; reused across colonists.
 	std::vector<CutShortfall> cutShortfalls;
 	std::vector<PlaceKey>	  knownPiles;
+	/// Whoever could fetch the item being counted (listFetchers).
+	struct Fetcher {
+		const struct SourceReachMemo* reach = nullptr;
+		const struct Memory*		  memory = nullptr;
+		world::WorldPoint			  position;
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radius = 0.0F;
+	};
+	std::vector<Fetcher> fetchers;
 #ifdef DEVELOPMENT_BUILD
 	/// Shortfalls worked out since construction; tests read it to show each is worked out once a decision.
 	uint64_t cutShortfallsCounted = 0;

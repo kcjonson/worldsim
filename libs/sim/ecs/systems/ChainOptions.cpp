@@ -67,6 +67,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <limits>
+#include <numeric>
 #include <span>
 #include <tuple>
 
@@ -1574,29 +1575,74 @@ namespace ecs {
 		});
 	}
 
-	uint32_t AIDecisionSystem::storedUnits(const ChainDecision& decision, uint32_t item, std::optional<uint8_t> below) {
-		uint64_t stamp = 0;
-		uint32_t units = 0;
-		for (const queries::KnownStorageContainer& container : storageContainersAboveMinimum(stamp)) {
-			if (container.item != item || container.packaged || container.nowhereToStand || (below.has_value() && container.priority >= *below)) {
-				continue;
-			}
-			const uint32_t claimed =
-				m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), item, ClaimExclusion::of(decision.currentTask));
-			units += container.quantity - std::min(container.quantity, claimed);
+	void AIDecisionSystem::listFetchers(const ChainDecision& decision, uint32_t item) {
+		fetchers.clear();
+		if (!decision.haveMesh) {
+			return;
 		}
-		return units;
+		const auto add = [&](EntityID colonist, const SourceReachMemo& reach, const Memory& memory, world::WorldPoint at) {
+			const auto* radius = world->getComponent<AgentRadius>(colonist);
+			fetchers.push_back({
+				.reach = &reach,
+				.memory = &memory,
+				.position = at,
+				.label = m_navSystem->componentAt(at),
+				.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+			});
+		};
+		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
+			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
+			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
+				add(colonist, reach, memory, location.point);
+			}
+		}
+		if (fetchers.empty()) {
+			add(decision.entity, decision.sourceReach, decision.memory, decision.position);
+		}
 	}
 
-	uint32_t AIDecisionSystem::stockingShort(const ChainDecision& decision, const GoalTask& root, uint32_t item) {
-		const uint32_t wanted = rootAvailable(
-			m_needs.get(*world, root.id, item, NeedBasis::Harvest), m_claims, root.id, item, ClaimExclusion::of(decision.currentTask)
-		);
-		if (wanted == 0) {
-			return 0;
+	bool AIDecisionSystem::someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored) {
+		if (!decision.haveMesh) {
+			return true;
 		}
-		const uint32_t lower = storedUnits(decision, item, queryGoalOf(*world, m_registry, m_constructionWorld, root, item).destinationPriority);
-		return wanted - std::min(wanted, lower);
+		const bool tried = std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
+		return std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) {
+			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
+				return false;
+			}
+			if (fetcher.label == decision.hisLabel) {
+				return routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, at).has_value();
+			}
+			return askRouteEnd(fetcher.position, fetcher.label, fetcher.radius, at).has_value();
+		});
+	}
+
+	void AIDecisionSystem::countStored(const ChainDecision& decision, CutShortfall& shortfall) {
+		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		uint64_t			 stamp = 0;
+		for (const queries::KnownStorageContainer& container : storageContainersAboveMinimum(stamp)) {
+			if (container.item != shortfall.item || container.packaged || container.nowhereToStand ||
+				metersApart(decision.position, container.position) > kWorkDistanceLimitMeters) {
+				continue;
+			}
+			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), shortfall.item, self);
+			if (container.quantity > claimed && someoneCanFetch(decision, container.key, container.position, true)) {
+				shortfall.stored[container.priority] += container.quantity - claimed;
+			}
+		}
+	}
+
+	uint32_t AIDecisionSystem::stockingShort(const ChainDecision& decision, const GoalTask& root, const CutShortfall& shortfall) {
+		const uint32_t wanted = rootAvailable(
+			m_needs.get(*world, root.id, shortfall.item, NeedBasis::Harvest),
+			m_claims,
+			root.id,
+			shortfall.item,
+			ClaimExclusion::of(decision.currentTask)
+		);
+		const auto	   level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, shortfall.item);
+		const auto	   lower = std::span(shortfall.stored).first(level.has_value() ? static_cast<std::size_t>(*level) : 0U);
+		return wanted - std::min(wanted, std::accumulate(lower.begin(), lower.end(), 0U));
 	}
 
 	uint32_t AIDecisionSystem::comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const {
@@ -1622,8 +1668,10 @@ namespace ecs {
 		CutShortfall		 shortfall{.item = item};
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		shortfall.coming = comingFromCutsLeft(decision, item);
+		listFetchers(decision, item);
+		countStored(decision, shortfall);
 		// Goods a colonist is taking to storage are as good as stored there: a hauler lifting a pile makes nobody short.
-		uint32_t stored = storedUnits(decision, item, std::nullopt);
+		uint32_t stored = std::accumulate(shortfall.stored.begin(), shortfall.stored.end(), 0U);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
 			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !workRootOf(*root).has_value() ||
@@ -1634,7 +1682,7 @@ namespace ecs {
 				shortfall.supplying += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self);
 				continue;
 			}
-			shortfall.stocking += stockingShort(decision, *root, item);
+			shortfall.stocking += stockingShort(decision, *root, shortfall);
 			const auto*	   store = world->isAlive(root->destinationEntity) ? world->getComponent<Inventory>(root->destinationEntity) : nullptr;
 			const uint32_t arriving = store != nullptr ? m_claims.inFlight(goalId, item, self) : 0U;
 			if (arriving > 0) {
@@ -1663,7 +1711,10 @@ namespace ecs {
 				continue;
 			}
 			const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
-			shortfall.lying += units - std::min(units, m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self));
+			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
+			if (units > claimed && someoneCanFetch(decision, key, at, false)) {
+				shortfall.lying += units - claimed;
+			}
 		}
 		cutShortfalls.push_back(shortfall);
 		return cutShortfalls.back();
@@ -1680,7 +1731,7 @@ namespace ecs {
 			return shortfall.supplying - std::min(shortfall.supplying, there);
 		}
 		const uint32_t left = there - std::min(there, shortfall.supplying);
-		return std::min(shortfall.stocking - std::min(shortfall.stocking, left), stockingShort(decision, root, item));
+		return std::min(shortfall.stocking - std::min(shortfall.stocking, left), stockingShort(decision, root, shortfall));
 	}
 
 	void AIDecisionSystem::offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, DecisionTrace& trace) {

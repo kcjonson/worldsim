@@ -1316,27 +1316,37 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 	}
 }
 
-// The chain a cut runs when its goods may not be carried in puts them down at its end, and claims nothing toward a goal.
-TEST_F(WorkLoaderTest, TheChainWithoutHaulingEndsInADropAndHoldsNoNeed) {
+// The chain a cut runs when its goods may not be carried in cuts too, puts them down at its end, and claims nothing toward
+// a goal.
+TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 	write("config/actions/shared.xml", kSharedActions);
+	const std::string harvests = R"(<go to="source"/><do action="harvest" claims="use"/>)";
 	struct Case {
 		std::string steps;
 		std::string expected;
+		std::string worked;
 	};
 	const std::vector<Case> cases{
 		{R"(<go to="source"/><do action="harvest" claims="use"/>)",
-		 " does not end in <drop to=\"ground\"/>, so the goods stay with a colonist forbidden to carry them in"},
+		 " does not end in <drop to=\"ground\"/>, so the goods stay with a colonist forbidden to carry them in",
+		 harvests},
 		{R"(<go to="source"/><do action="harvest" claims="use in_flight"/><drop to="ground"/>)",
-		 " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal"},
-		{R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/>)", ""},
+		 " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal",
+		 harvests},
+		{R"(<go to="source"/><do action="pickup" claims="source_quantity"/><drop to="ground"/>)",
+		 " does not start by harvesting, so the plant is never cut",
+		 harvests},
+		{R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/>)",
+		 " stands in for a cut, and chain \"c\" does not start by harvesting",
+		 R"(<go to="source"/><do action="pickup" claims="source_quantity"/>)"},
+		{R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/>)", "", harvests},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.steps);
 		write(
 			"config/work/w.xml",
 			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
-			R"(<chain id="c"><go to="source"/><do action="harvest" claims="use"/></chain><chain id="leave">)" +
-				entry.steps +
+			R"(<chain id="c">)" + entry.worked + R"(</chain><chain id="leave">)" + entry.steps +
 				R"(</chain><work id="w" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="c" withoutHauling="leave"/></work></colonyWork>)"
 		);
 		if (entry.expected.empty()) {

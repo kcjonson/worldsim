@@ -7051,6 +7051,98 @@ namespace ecs::test {
 		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
 	}
 
+	struct WoodToFetch {
+		const char* name;
+		bool		walledIn = false;
+		bool		inStorage = false;
+		bool		nowhereToStand = false;
+	};
+	class WoodToFetchTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodToFetch> {};
+
+	// A chopper who may not haul leaves the bench's wood to the pile that is there, but not one its hauler can't get to: he
+	// has found no way in, or there is nowhere to stand beside it.
+	TEST_P(WoodToFetchTest, OnlyWoodSomeoneCanGetToStopsTheCutting) {
+		const WoodToFetch& wood = GetParam();
+		world->registerSystem<StorageGoalSystem>();
+		world->registerSystem<CraftingGoalSystem>();
+		registerHarvestable("Oak", "Wood", 6, 6, 100.0F);
+		const auto forbid = [&](EntityID colonist, std::string_view row) {
+			const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+			setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow(row), kWorkForbidden);
+		};
+		const EntityID chopper = createColonist({0.0F, 0.0F});
+		forbid(chopper, "hauling");
+		forbid(chopper, "crafting");
+		remember(chopper, {-10.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		forbid(hauler, "gathering");
+		const EntityID unaware = createColonist({2.0F, 0.0F}); // may haul too, and has never heard of the wood
+		forbid(unaware, "gathering");
+		if (wood.nowhereToStand) {
+			for (const std::int64_t y : {-350, 350}) {
+				const auto commit = construction.commitSegment(
+					construction::test::at({11000, y}), construction::test::at({17000, y}), "Wood", "Standard", construction::kInvalidFoundation,
+					construction.version()
+				);
+				ASSERT_TRUE(commit.ok());
+				for (const auto id : commit.createdSegments) {
+					construction.setSegmentState(id, construction::FoundationState::Built);
+				}
+			}
+		} else if (wood.walledIn) {
+			wallIn({10000, -4000}, {18000, 4000}, hauler);
+			for (const auto& wall : construction.segments()) {
+				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+			}
+		}
+		const glm::vec2 at{14.0F, 0.0F};
+		if (wood.inStorage) {
+			world->getComponent<Inventory>(makeStorageContainer(at, StoragePriority::Medium))->addItem("Wood", 20);
+		} else {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, kLanding + at);
+			makeLoosePile(*world, pile, woodId, kLanding + at, 20);
+		}
+		for (const EntityID colonist : {chopper, hauler}) {
+			remember(
+				colonist, at, wood.inStorage ? "StorageContainer" : "Wood",
+				wood.inStorage ? assets::CapabilityType::Storage : assets::CapabilityType::Carryable
+			);
+		}
+		assets::RecipeDef recipe;
+		recipe.defName = recipe.label = "Recipe_Bench";
+		recipe.workAmount = 10.0F;
+		recipe.inputs = {{"Wood", 0, 4}};
+		recipe.outputs.push_back({"Berry", 0, 1});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const EntityID station = world->createEntity();
+		ecs::setPosition(*world, station, kLanding + glm::vec2{0.0F, 6.0F});
+		world->addComponent<WorkQueue>(station).addJob(recipe.defName);
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+
+		bool cut = false;
+		for (int tick = 0; tick < 200 && !cut; ++tick) {
+			world->update(kTick);
+			cut = running(chopper, "cut_and_leave");
+		}
+		EXPECT_EQ(cut, wood.walledIn || wood.nowhereToStand);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		WoodToFetchTest,
+		::testing::Values(
+			WoodToFetch{.name = "InTheOpen"},
+			WoodToFetch{.name = "InAStorageContainer", .inStorage = true},
+			WoodToFetch{.name = "WalledIn", .walledIn = true},
+			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true},
+			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.
 	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {
@@ -7432,11 +7524,14 @@ namespace ecs::test {
 		}
 		const uint32_t inHand = carried(colonist, "Stone");
 		ASSERT_GT(inHand, 0U);
+		uint32_t setDown = 0;
+		ai->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; });
 		set(colonist, "hauling", kWorkForbidden);
 		setMinimum(container, "Stick", 5); // a cut on the same rung, right beside him
 		EXPECT_FALSE(runStill([&] { return cutting(colonist); }, 100)) << "he left his goods for a cut";
 		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") > 0; }));
 		EXPECT_EQ(stored(container, "Stone"), inHand);
+		EXPECT_EQ(setDown, 0U);
 		EXPECT_FALSE(runUntil([&] { return carried(colonist, "Stone") > 0; }, 600)) << "the second pile";
 	}
 
@@ -7876,6 +7971,60 @@ namespace ecs::test {
 		EXPECT_EQ(carried(other, "Wood"), kTreeYield);
 	}
 
+	// A pile someone has set out for is counted once, off what the bench wants: the rest is still to cut.
+	TEST_F(CutAndLeaveTest, APileOnItsWayIsNotCountedTwice) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		makePile({20.0F, 0.0F}, woodId, 6);
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		remember(hauler, {20.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(hauler, "haul_from_pile"); }));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 6U);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+	}
+
+	// The bench has first call on what lies there, and the storage container what is over.
+	TEST_F(CutAndLeaveTest, WoodForTheBenchIsNotCountedForTheStorageContainerToo) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, kTreeYield}}, 1);
+		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", kTreeYield);
+		createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}, {-30.0F, 18.0F}});
+		runLanding([] { return false; });
+		EXPECT_EQ(lying(woodId), 2 * kTreeYield);
+	}
+
+	// Goods farther off than anyone goes for work are nobody's to fetch.
+	TEST_F(CutAndLeaveTest, WoodTooFarOffToFetchDoesNotStopTheCutting) {
+		constexpr float kFar = kWorkDistanceLimitMeters + 100.0F;
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		storageHolding({kFar, 0.0F}, "Wood", 20, {chopper});
+		makePile({0.0F, kFar}, woodId, 20);
+		remember(chopper, {0.0F, kFar}, "Wood", assets::CapabilityType::Carryable);
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+	}
+
+	// A cut to be left serves whoever wants the goods. The bench he set out for supplied by someone else, he goes on to the
+	// same plant for the other one, though he has heard of one a little nearer.
+	TEST_F(CutAndLeaveTest, TheGoalHeCutForMetHeGoesOnToTheSamePlant) {
+		const std::vector<EntityID> stations{
+			makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1), makeStation({3.0F, 6.0F}, {{"Wood", 0, 2}}, 1)
+		};
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		set(chopper, "crafting", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const uint64_t setOutOn = getTask(chopper)->instanceId;
+		const EntityID cutFor = GoalTaskRegistry::Get().getGoal(getTask(chopper)->chain.goal.rootGoalId)->destinationEntity;
+		ASSERT_EQ(std::ranges::count(stations, cutFor), 1);
+		remember(chopper, {-27.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		world->getComponent<Inventory>(cutFor)->addItem("Wood", 2);
+		ecs::storageChanged(*world);
+		runStill([] { return false; });
+		EXPECT_EQ(optionsOn(chopper, "cut_and_leave"), 1U) << "only the other bench still wants wood";
+		EXPECT_TRUE(running(chopper, "cut_and_leave"));
+		EXPECT_EQ(getTask(chopper)->instanceId, setOutOn);
+	}
+
 	// Each kind of carrying decides for its own goods: one who may stock but not supply carries his cut to the box, and
 	// leaves the one he makes for the bench.
 	TEST_F(CutAndLeaveTest, WhatHeMayNotCarryIsDecidedByWhoWantsIt) {
@@ -7908,10 +8057,16 @@ namespace ecs::test {
 		EXPECT_EQ(shortfallsCounted() - before, 1U);
 	}
 
-	// Switching hauling off, he sets down what he has of the colony's goods, and keeps his food and his tool.
+	// Switching hauling off, he sets down what he has of the colony's goods, and keeps his food and his tool. What he set
+	// down is there for the bench he might not supply, so he cuts no more of it.
 	TEST_F(CutAndLeaveTest, GoodsHeMayNoLongerCarryAreSetDownAndHisOwnThingsKept) {
 		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
+		registerTree("StickTree", "Stick", 2);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 5}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		set(colonist, "supply", kWorkForbidden);
+		set(colonist, "gathering", kWorkForbidden);
 		auto&		   inventory = *world->getComponent<Inventory>(colonist);
 		inventory.addItem("Stick", 5);
 		inventory.addItem("Berry", 2);
@@ -7920,8 +8075,9 @@ namespace ecs::test {
 		runLanding([] { return false; }, 60);
 		EXPECT_EQ(lying(stickId), 0U);
 
+		set(colonist, "gathering", workPriorityOn());
 		set(colonist, "hauling", kWorkForbidden);
-		runLanding([] { return false; }, 60);
+		EXPECT_FALSE(runLanding([&] { return running(colonist, "cut_and_leave"); }, 60));
 		EXPECT_EQ(lying(stickId), 5U);
 		EXPECT_EQ(lying(stoneId), 3U);
 		EXPECT_EQ(carried(colonist, "Stick") + carried(colonist, "Stone"), 0U);
@@ -7971,6 +8127,21 @@ namespace ecs::test {
 		EXPECT_EQ(carried(chopper, "Stick"), 1U);
 		EXPECT_EQ(lying(woodId), 2U);
 		EXPECT_FALSE(wentForWood) << "he set out for a tree with its wood in hand";
+	}
+
+	// The wood in his hands covers part of what the bench wants. He sets it down before he goes to cut the rest, not at the
+	// tree, where it would be the farther to carry.
+	TEST_F(CutAndLeaveTest, AnArmfulOfTheSameWoodIsSetDownBeforeTheCut) {
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{30.0F, 0.0F}});
+		set(chopper, "hauling", workPriorityOn());
+		set(chopper, "supply", kWorkForbidden);
+		set(chopper, "gathering", kWorkForbidden);
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		runLanding([] { return false; }, 120);
+		set(chopper, "gathering", workPriorityOn());
+		ASSERT_EQ(ecs::addArmful(*world->getComponent<Inventory>(chopper), assets::AssetRegistry::Get(), "Wood", 2), 2U);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		EXPECT_EQ(carried(chopper, "Wood"), 0U);
 	}
 
 	struct HaulingChangedMidCut {

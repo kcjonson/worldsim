@@ -657,6 +657,33 @@ namespace assets::entry_loading {
 			}
 		}
 
+		// The first action the chain does, in its own steps or in a chain it runs, which decides what the work is: a group is
+		// no one action. It walks the runs, so it waits until no chain runs itself.
+		const auto firstAction = [&](auto& self, uint32_t chain) -> const ActionEntry* {
+			for (const ChainStep& step : library.chains[chain].steps) {
+				const ActionEntry* found = nullptr;
+				if (const auto* doStep = std::get_if<DoStep>(&step.step); doStep != nullptr && doStep->action.handle.valid()) {
+					const ActionEntry& action = library.actions[doStep->action.handle.index];
+					found = action.group ? nullptr : &action;
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have != nullptr && have->fetch.handle.valid()) {
+					found = self(self, have->fetch.handle.index);
+				} else if (const auto* run = std::get_if<RunStep>(&step.step); run != nullptr && run->chain.handle.valid()) {
+					found = self(self, run->chain.handle.index);
+				}
+				if (found != nullptr) {
+					return found;
+				}
+			}
+			return nullptr;
+		};
+		const auto cuts = [&](uint32_t chain) {
+			const ActionEntry* first = firstAction(firstAction, chain);
+			return first != nullptr && first->on.has_value() && first->on->kind == ActionTarget::Kind::Capability &&
+				   first->on->capability == CapabilityType::Harvestable && std::ranges::any_of(first->effects, [](const EffectRow& row) {
+					   return std::holds_alternative<TakeEffect>(row);
+				   });
+		};
+
 		// A cut whose goods are left claims nothing toward its goal: a claim would hold the goal's need from whoever may
 		// carry while the goods lie where nobody is bringing them.
 		for (const WorkEntry& work : library.work) {
@@ -666,6 +693,11 @@ namespace assets::entry_loading {
 			const uint32_t	  leaving = work.chainWithoutHauling->handle.index;
 			const std::string label = work.file + ": " + entryLabel("work", work.id) + " <chain> withoutHauling " +
 									  inQuotes(work.chainWithoutHauling->written);
+			if (!anyCycle && work.chain.handle.valid() && !cuts(work.chain.handle.index)) {
+				fail(label + " stands in for a cut, and chain " + inQuotes(work.chain.written) + " does not start by harvesting");
+			} else if (!anyCycle && !cuts(leaving)) {
+				fail(label + " does not start by harvesting, so the plant is never cut");
+			}
 			const auto& steps = library.chains[leaving].steps;
 			const auto* last = steps.empty() ? nullptr : std::get_if<DropStep>(&steps.back().step);
 			if (last == nullptr || !last->toGround) {
