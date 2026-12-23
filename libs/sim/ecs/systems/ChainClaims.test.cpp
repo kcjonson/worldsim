@@ -7365,7 +7365,7 @@ namespace ecs::test {
 	// Wood wanted, two choppers who may not haul: what they have cut, let lie, and are cutting never passes the need by more
 	// than one tree. They stop there, with nothing in hand.
 	TEST_F(CutAndLeaveTest, TwoChoppersNeverCutMoreThanOneTreePastTheNeed) {
-		constexpr uint32_t kNeed = 20;
+		constexpr uint32_t kNeed = 14; // two trees and a bit: the third is one chopper's, however they keep in step
 		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", kNeed);
 		const std::vector<EntityID> choppers{
 			createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}, {-30.0F, 18.0F}}),
@@ -7383,7 +7383,7 @@ namespace ecs::test {
 			return false;
 		}, 6000);
 		EXPECT_EQ(atOnce, 2);
-		EXPECT_EQ(lying(woodId), 24U) << "four trees cover 20";
+		EXPECT_EQ(lying(woodId), 18U) << "three trees cover 14";
 		EXPECT_LE(most, kNeed + kTreeYield);
 	}
 
