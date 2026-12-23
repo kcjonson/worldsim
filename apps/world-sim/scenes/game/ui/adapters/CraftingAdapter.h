@@ -51,7 +51,7 @@ struct ObtainableMaterials {
 /// True iff the colony knows `itemDefName` lying somewhere a colonist would haul it into
 /// `destinationContainer` from: a loose pile, or a storage container of strictly lower priority for it.
 /// Cutting is not asked about. `looseSources` is ecs::collectLooseSources(world) and `stores`
-/// ecs::collectFetchableStores(world): a caller asking about several items builds both once.
+/// ecs::collectPullableStores(world): a caller asking about several items builds both once.
 [[nodiscard]] bool isHaulSourceKnown(
 	const ecs::World& world, const std::unordered_set<uint32_t>& looseSources, std::span<const queries::KnownStorageContainer> stores,
 	ecs::EntityID destinationContainer, const std::string& itemDefName

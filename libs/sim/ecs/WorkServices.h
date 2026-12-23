@@ -73,6 +73,12 @@ namespace ecs {
 		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	);
 
+	/// Whether a storage root holds less of `item` than its minimum (a category rule's counts for each item), net of the
+	/// in-flight of every task `self` leaves out: goods others are bringing count as there, his own do not.
+	[[nodiscard]] bool shortOfMinimum(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	);
+
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 

@@ -122,6 +122,9 @@ namespace ecs {
 		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
 		// a tier (tier is compared first).
 		int16_t storagePriorityBias = 0;
+		// Stocking a storage container that holds less than its minimum only (ChainGoal::refills): one priority level's worth, so
+		// filling it up goes ahead of ordinary stocking of its level. 0 for everything else.
+		int16_t belowMinimumBonus = 0;
 
 		// Work on a player's mark only (ChainOffer::marked; a region's mark ranks as the region's work): the mark bonus, about one priority
 		// step, so a marked job wins over other work of its rung at a similar distance and loses to work right beside him. 0 for everything
@@ -164,7 +167,7 @@ namespace ecs {
 		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
-				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus);
+				   static_cast<float>(storagePriorityBias) + static_cast<float>(belowMinimumBonus) + static_cast<float>(markBonus);
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.

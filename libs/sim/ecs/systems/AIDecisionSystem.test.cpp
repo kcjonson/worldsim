@@ -2419,6 +2419,7 @@ namespace ecs::test {
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
 		EXPECT_GT(harvestOption->storagePriorityBias, 0) << "the harvest is not ranked as stocking a storage container";
+		EXPECT_GT(harvestOption->belowMinimumBonus, 0) << "nor as filling one up to its minimum";
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2469,7 +2470,8 @@ namespace ecs::test {
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
 		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		const EntityID highStorageContainer =
+			makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*minAmount=*/5);
 
 		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
@@ -2487,6 +2489,7 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
 		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
+		EXPECT_GT(pull->belowMinimumBonus, 0) << "nor as filling one up to its minimum";
 	}
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).

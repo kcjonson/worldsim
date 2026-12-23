@@ -223,14 +223,14 @@ namespace ecs {
 	}
 
 	std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
 				return std::nullopt;
 			}
 			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
-			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
+			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
 		const EntityID pile = piles.find(world, target.item, target.position);
 		if (pile == kInvalidEntity) {

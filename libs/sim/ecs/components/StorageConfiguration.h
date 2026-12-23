@@ -11,7 +11,7 @@
 // - Rules: Individual storage preferences (item + priority + min/max amounts)
 // - Wildcards: Rules with defName="*" match entire categories
 // - Priority: Higher priority containers "pull" items from lower priority ones
-// - Min Amount: Pull threshold - maintain at least this many items
+// - Min Amount: The colony fills the storage container up to this many; only a pull to another one leaves them there
 // - Max Amount: Stop accepting after this many (0 = unlimited); a minimum above it counts as the maximum
 // - A rule naming an item governs that item alone; a category wildcard governs the rest
 //
@@ -59,7 +59,7 @@ struct StorageRule {
 	std::string					   defName;	 // Item defName, or "*" for category wildcard
 	assets::ItemCategory category; // Category this rule applies to
 	StoragePriority				   priority = StoragePriority::Medium;
-	uint32_t					   minAmount = 0; // Pull threshold (maintain at least this many)
+	uint32_t					   minAmount = 0; // Filled up to this many
 	uint32_t					   maxAmount = 0; // Max to store (0 = unlimited)
 
 	// Quality filtering (placeholder for future)
@@ -133,7 +133,7 @@ struct StorageConfiguration {
 		return rule != nullptr ? rule->maxAmount : 0U;
 	}
 
-	/// The min amount (pull threshold) the governing rule sets; 0 when none governs the item
+	/// The min amount the governing rule sets; 0 when none governs the item
 	[[nodiscard]] uint32_t getMinAmountFor(const std::string& defName,
 										   assets::ItemCategory category) const {
 		const StorageRule* rule = governingRule(defName, category);

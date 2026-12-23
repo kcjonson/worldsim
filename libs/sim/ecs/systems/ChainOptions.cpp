@@ -602,13 +602,18 @@ namespace ecs {
 		return knownStorageContainers;
 	}
 
-	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersAboveMinimum(uint64_t& stamp) {
-		uint64_t								  knownStamp = 0;
-		const std::span<const queries::KnownStorageContainer> known = storageContainers(knownStamp);
+	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersFor(uint64_t rootGoalId, uint64_t& stamp) {
+		const std::span<const queries::KnownStorageContainer> known = storageContainers(stamp);
+		if (!leavesMinimum(rootGoalId)) {
+			return known;
+		}
 		if (!storageAboveMinimumBuilt) {
 			storageAboveMinimum.clear();
-			uint64_t   mixed = knownStamp;
+			uint64_t   mixed = stamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
+			// One query reads either list by whom it asks for, so with every storage container at its minimum the empty list
+			// still has a stamp of its own.
+			mix(known.size());
 			for (const queries::KnownStorageContainer& container : known) {
 				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
 				if (spare == 0) {
@@ -1986,8 +1991,13 @@ namespace ecs {
 			return;
 		}
 		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
+		// One short of its minimum ranks a level higher, and work begun for that keeps it though others fill the storage
+		// container meanwhile, so nobody turns back halfway.
 		if (toContainer) {
 			chainOffers.back().stocks = true;
+			const ChainGoal& running = decision.currentTask.chain.goal;
+			const bool		 atIt = running.refills && running.rootGoalId == root.id && running.item == item;
+			chainOffers.back().goal.refills = atIt || shortOfMinimum(*world, m_registry, m_claims, self, root, item);
 		}
 		if (chainOffers.back().heldAhead.has_value()) {
 			trace.options.push_back(heldRow());
@@ -2205,8 +2215,7 @@ namespace ecs {
 			queryWorld.marks = &marks->registry();
 		}
 		if (evaluator->readsStorageContainers(query)) {
-			queryWorld.storageContainers = offer.kind == ChainEntryKind::Work ? storageContainersAboveMinimum(queryWorld.storageContainersStamp)
-																			  : storageContainers(queryWorld.storageContainersStamp);
+			queryWorld.storageContainers = storageContainersFor(offer.goal.rootGoalId, queryWorld.storageContainersStamp);
 		}
 		return evaluator->evaluate(request, queryWorld);
 	}

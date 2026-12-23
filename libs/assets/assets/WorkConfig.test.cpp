@@ -70,7 +70,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
       <bonus>40</bonus>
     </InProgress>
     <TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>
-    <StoragePriority><weight>300</weight></StoragePriority>
+    <StoragePriority><weight>300</weight><belowMinimum>300</belowMinimum></StoragePriority>
     <MarkBonus><bonus>60</bonus></MarkBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
   </Bonuses>
@@ -125,14 +125,14 @@ namespace {
 	/// Every bonus an <arbitration> file must give, at the shipped values.
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"
 								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
-								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
+								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight><belowMinimum>300</belowMinimum></"
 								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses>";
 
 	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
 		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
 			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
 			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
-			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>";
+			   "<StoragePriority><weight>300</weight><belowMinimum>300</belowMinimum></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>";
 	}
 
 	std::string moodWith(const std::string& easing) {
@@ -165,6 +165,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_FLOAT_EQ(config.getDistanceFactorConfig().maxFactor, 300.0F);
 	EXPECT_EQ(config.getInProgressBonus(), 50);
 	EXPECT_EQ(config.getStoragePriorityWeight(), 300);
+	EXPECT_EQ(config.getBelowMinimumBonus(), 300);
 	EXPECT_EQ(config.getMarkBonus(), 60);
 	EXPECT_FLOAT_EQ(config.getHarvestedLean(), 0.2F);
 	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
@@ -356,7 +357,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight><belowMinimum>300</belowMinimum></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
 		".xml"
 	);
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), path));
@@ -373,7 +374,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight><belowMinimum>300</belowMinimum></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
 		".xml"
 	);
 	EXPECT_FALSE(loadTemp(PriorityConfig::Get(), path));

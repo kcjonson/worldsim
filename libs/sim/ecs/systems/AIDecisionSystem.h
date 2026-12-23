@@ -556,10 +556,10 @@ public:
 	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
 
-	/// storageContainers as work reads them: each storage container's quantity of an item above the minimum its own rules
-	/// keep of it, so work never moves goods out of a storage container below that minimum; one holding no more than its
-	/// minimum is no source. The stamp moves whenever what it lists does.
-	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersAboveMinimum(uint64_t& stamp);
+	/// storageContainers as a chain serving the root goal `rootGoalId` (0 for none) reads them: for one that leaves a storage
+	/// container its minimum (ecs::leavesMinimum), each one's quantity above it, those with nothing above it left out. The
+	/// stamp moves whenever what it lists does, and the two lists never share one.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -1232,8 +1232,8 @@ private:
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
-	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
-	/// above it left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	/// knownStorageContainers with each one's quantity above the minimum its own rules set for the item, those with none
+	/// above it left out (storageContainersFor); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;

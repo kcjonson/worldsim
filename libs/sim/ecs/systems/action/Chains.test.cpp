@@ -4230,6 +4230,44 @@ namespace ecs::test {
 		EXPECT_LT(stickBias(near.goal), stickBias(far.goal));
 	}
 
+	// Filling a storage container up to its minimum goes before ordinary stocking of the same level, however much nearer that
+	// is, until what is on its way covers the minimum.
+	TEST_F(ChainPullTest, AStorageContainerShortOfItsMinimumIsFilledBeforeANearerOneOfItsLevel) {
+		const EntityID	  first = createTester();
+		const EntityID	  second = createTester({0.0F, 1.0F});
+		const StorageRoot near = ruledRoot(first, {4.0F, 0.0F}, "Pebble", 4, StoragePriority::Medium, 4);
+		const StorageRoot far = ruledRoot(first, {40.0F, 0.0F}, "Pebble", 0, StoragePriority::Medium, 3);
+		for (const glm::vec2 at : {glm::vec2{4.0F, 0.0F}, glm::vec2{40.0F, 0.0F}}) {
+			remember(second, at, "StorageContainer", assets::CapabilityType::Storage);
+		}
+		pileAt(first, {2.0F, 0.0F}, "Pebble", 3, 3);
+		pileAt(second, {2.0F, 1.0F}, "Pebble", 3, 3);
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "haul_from_pile"));
+		EXPECT_EQ(task(first).chain.goal.goalId, far.goal) << "stocked the nearer one, above its minimum, first";
+		ASSERT_TRUE(running(second, "haul_from_pile"));
+		EXPECT_EQ(task(second).chain.goal.goalId, near.goal) << "drawn to a storage container whose minimum is already on its way";
+	}
+
+	// The storage container reaches its minimum while he walks: he is not turned round for the nearer one of the same level.
+	TEST_F(ChainPullTest, HeKeepsFillingAStorageContainerThatReachesItsMinimumOnTheWay) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot near = ruledRoot(colonist, {4.0F, 0.0F}, "Pebble", 4, StoragePriority::Medium, 4);
+		const StorageRoot far = ruledRoot(colonist, {40.0F, 0.0F}, "Pebble", 0, StoragePriority::Medium, 3);
+		pileAt(colonist, {-6.0F, 0.0F}, "Pebble", 3, 3);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(task(colonist).chain.goal.goalId, far.goal);
+		const uint64_t instance = task(colonist).instanceId;
+		world->getComponent<Inventory>(far.container)->addItem("Pebble", 3);
+		storageChanged(*world);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_EQ(task(colonist).instanceId, instance) << "turned round for goal " << task(colonist).chain.goal.goalId << ", the nearer being "
+													   << near.goal;
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(far.container)->getQuantity("Pebble") >= 6U; }, 60.0F));
+	}
+
 	// A need that interrupts a gathering keeps its goods as a chain's suspended record, under the gathering's instance,
 	// holding them inbound and in flight; the next cut takes the record on, its claims moving with it and counted once.
 	TEST_F(ChainGatheringTest, AGatheringsGoodsKeptAcrossANeedAreTakenOnByTheNextCutUnderTheirInstance) {

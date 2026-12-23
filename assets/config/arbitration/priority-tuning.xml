@@ -64,9 +64,13 @@
          destination storage container's per-item priority (Low..Critical, ranked 0..3). The within-tier
          score gains rank * weight, so a higher-priority storage container wins even when farther. Set to the distance
          factor's max (300) so storage priority DOMINATES distance within that rung. The rung is
-         compared first, so this can never preempt an ordinary need or committed work. -->
+         compared first, so this can never preempt an ordinary need or committed work.
+         belowMinimum is added while the storage container holds less of the item than its minimum, counting what others
+         are bringing: one level, so filling it up goes ahead of ordinary stocking of its own level, wherever each is, and
+         level with stocking one a level higher. -->
     <StoragePriority>
       <weight>300</weight>
+      <belowMinimum>300</belowMinimum>
     </StoragePriority>
 
     <!-- Marked work (colony-orders.md): a player mark adds this to its work option's within-rung score, about one

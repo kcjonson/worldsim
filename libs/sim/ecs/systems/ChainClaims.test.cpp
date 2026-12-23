@@ -2930,6 +2930,12 @@ namespace ecs::test {
 			ecs::storageChanged(*world);
 		}
 
+		/// Someone else takes `quantity` of `item` out of `container`.
+		void takeOut(EntityID container, const char* item, uint32_t quantity) {
+			world->getComponent<Inventory>(container)->removeItem(item, quantity);
+			ecs::storageChanged(*world);
+		}
+
 		[[nodiscard]] bool withdrawing(EntityID colonist, EntityID container) {
 			const auto& action = *world->getComponent<Action>(colonist);
 			return action.isActive() && action.hasTakeSource() && action.takeSource().sourceStorageId == static_cast<uint64_t>(container);
@@ -3078,15 +3084,13 @@ namespace ecs::test {
 		EXPECT_EQ(stored(west, "Stone") + stored(east, "Stone") + stored(container, "Stone") + carried(first, "Stone") + carried(second, "Stone"), 1U);
 	}
 
-	// What nobody has seen, and what a storage container's own minimum keeps, is nobody's to fetch.
-	TEST_F(CraftFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumServeNothing) {
+	// What nobody has seen is nobody's to fetch.
+	TEST_F(CraftFromStorageTest, AnUnknownStorageContainerServesNothing) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
-		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(kept, "Stone", 5);
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
-		EXPECT_EQ(stored(unseen, "Stone") + stored(kept, "Stone"), 10U);
+		EXPECT_EQ(stored(unseen, "Stone"), 5U);
 		const auto fetches = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul);
 		EXPECT_TRUE(std::ranges::any_of(fetches, [&](const GoalTask* goal) {
 			return goal->destinationEntity == station && goal->status == GoalStatus::NoSource;
@@ -3095,7 +3099,49 @@ namespace ecs::test {
 		remember(colonist, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
 		EXPECT_EQ(stored(unseen, "Stone"), 3U);
-		EXPECT_EQ(stored(kept, "Stone"), 5U);
+	}
+
+	// A minimum is what the colony refills to, not what it keeps: the craft empties a storage container standing at its
+	// minimum, and that alone opens the cuts that bring it back up.
+	TEST_F(CraftFromStorageTest, AStorageContainerAtItsMinimumFeedsTheCraftAndIsFilledAgain) {
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});
+		setMinimum(container, "Stick", 4);
+		remember(colonist, {40.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		const uint64_t root = [&] {
+			EXPECT_TRUE(setsOutToStorage(colonist));
+			return GoalTaskRegistry::Get().getGoalByDestination(container)->id;
+		}();
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts opened for a storage container at its minimum";
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
+		EXPECT_EQ(stored(container, "Stick"), 0U) << "taken down to nothing";
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") >= 4; })) << "never filled up again";
+		runUntil([] { return false; }, 60);
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts still open at the minimum";
+	}
+
+	// A storage container short of its minimum, of the highest priority and beside him, waits for a craft far off.
+	TEST_F(CraftFromStorageTest, FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft) {
+		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID container = storageHolding({2.0F, 0.0F}, "Stick", 0, {}, StoragePriority::Critical);
+		world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{
+			.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 5
+		});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({0.0F, 30.0F}, stoneId, 2);
+		remember(colonist, {0.0F, 30.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+		// Everything the stocking takes turns up as he sets out for the stones.
+		makePile({1.0F, 0.0F}, stickId, 5);
+		remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		remember(colonist, {2.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		decide(colonist);
+		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) { return option.belowMinimumBonus > 0; }));
+		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
+		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stick") == 5; })) << "and he fills it after";
 	}
 
 	TEST_F(CraftFromStorageTest, AStorageContainerRemovedOnTheWayReleasesTheFetch) {
@@ -3119,40 +3165,29 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID near = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		const EntityID far = storageHolding({-9.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(near, "Stone", 2);
 		ASSERT_TRUE(setsOutToStorage(colonist));
 		ASSERT_EQ(getTask(colonist)->chain.source.entity(), near);
-		world->getComponent<Inventory>(near)->removeItem("Stone", 2);
-		ecs::storageChanged(*world);
+		takeOut(near, "Stone", 4);
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") > 0; }));
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 1U) << "his claims follow what he lifted";
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 1U);
 		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
-		EXPECT_EQ(stored(near, "Stone"), 2U) << "the three left, less the one above its minimum";
+		EXPECT_EQ(stored(near, "Stone"), 0U);
 		EXPECT_EQ(stored(far, "Stone"), 3U) << "the two that were gone";
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
-	// The minimum read is the one that stands as he takes the goods, not the one his fetch was planned on.
-	TEST_F(CraftFromStorageTest, AMinimumRaisedOnTheWayOrDuringTheWithdrawIsKept) {
+	TEST_F(CraftFromStorageTest, AMinimumRaisedOnTheWayOrDuringTheWithdrawHoldsNothingBack) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const EntityID first = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
-		const EntityID second = storageHolding({-9.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(first, "Stone", 1);
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(setsOutToStorage(colonist));
-		ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 4U);
-		setMinimum(first, "Stone", 4);
-		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") > 0; }));
-		EXPECT_EQ(stored(first, "Stone"), 4U);
-		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 1U) << "his claims follow what he lifted";
-		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 1U);
-
-		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, second); }));
-		setMinimum(second, "Stone", 3);
-		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, second); }));
-		EXPECT_EQ(stored(second, "Stone"), 3U);
-
-		setMinimum(first, "Stone", 0);
-		ASSERT_TRUE(runUntil([&] { return crafted(station); })) << "and the craft gets the rest once it may be taken";
-		EXPECT_EQ(stored(first, "Stone") + stored(second, "Stone"), 6U);
+		setMinimum(container, "Stone", 4);
+		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, container); }));
+		setMinimum(container, "Stone", 5);
+		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, container); }));
+		EXPECT_EQ(carried(colonist, "Stone"), 4U) << "the whole of what the craft needs";
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
 	}
 
 	TEST_F(CraftFromStorageTest, AFetchWithNothingLeftToTakeEndsOnceAndClaimsNothing) {
@@ -3163,9 +3198,8 @@ namespace ecs::test {
 		const uint64_t root = getTask(colonist)->chain.goal.rootGoalId;
 		// He has arrived, and has not yet begun to take.
 		getTask(colonist)->state = TaskState::Arrived;
-		setMinimum(container, "Stone", 5);
+		takeOut(container, "Stone", 5);
 		EXPECT_FALSE(runUntil([&] { return withdrawing(colonist, container) || hauling(colonist); }, 300));
-		EXPECT_EQ(stored(container, "Stone"), 5U);
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 0U);
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
 		EXPECT_FALSE(crafted(station));
@@ -3179,13 +3213,12 @@ namespace ecs::test {
 		const EntityID second = storageHolding({-9.0F, 0.0F}, "Stone", 2, {colonist});
 		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, second); }));
 		ASSERT_EQ(carried(colonist, "Stone"), 2U);
-		setMinimum(second, "Stone", 2);
+		takeOut(second, "Stone", 2);
 		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, second); }));
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 2U);
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 2U);
 		ASSERT_TRUE(runUntil([&] { return stored(station, "Stone") == 2; }));
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
-		EXPECT_EQ(stored(second, "Stone"), 2U);
 	}
 
 	TEST_F(CraftFromStorageTest, ABushBesideHimIsCutBeforeSticksStoredFarOffAreFetched) {
@@ -3349,12 +3382,13 @@ namespace ecs::test {
 		expectHaulServedBy(colonist, "Stick", 4, site, GoalStatus::Available, 2);
 	}
 
-	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumLeaveTheSiteWaitingOnASource) {
+	// The site waits while nobody has seen the stones there are, and then takes them all, the storage container's minimum
+	// or no.
+	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerLeavesTheSiteWaitingAndAKnownOneGivesItsMinimumToo) {
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
-		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(kept, "Stone", 5);
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 2, {});
+		setMinimum(container, "Stone", 2);
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
 		const uint64_t umbrella = GoalTaskRegistry::Get().getGoalByDestination(site)->id;
 		const auto	   ways = GoalTaskRegistry::Get().getChildGoals(umbrella);
@@ -3364,8 +3398,7 @@ namespace ecs::test {
 
 		remember(colonist, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
-		EXPECT_EQ(stored(unseen, "Stone"), 3U);
-		EXPECT_EQ(stored(kept, "Stone"), 5U);
+		EXPECT_EQ(stored(container, "Stone"), 0U);
 		runUntil([] { return false; }, 60);
 		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(umbrella).empty()) << "a supplied site asks for nothing";
 	}
