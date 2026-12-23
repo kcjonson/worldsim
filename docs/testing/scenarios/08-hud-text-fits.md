@@ -3,7 +3,7 @@
 **Status:** ready  
 **Last verified:** 2026-11-20, step 8 not yet driven
 
-Every label in the game's HUD sits inside its box: buttons size to their labels, long names wrap.
+Every label in the game's HUD sits inside its box: buttons size to their labels, long names wrap. The colonist list scrolls when the colony outgrows it.
 
 ---
 
@@ -20,3 +20,8 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 7. `/api/ui/lint`: no `text-overflow` or `child-outside-parent`.
 8. Open the TASKS list and Bob's dossier: the wheel over the world beside them zooms; the wheel over either panel scrolls it and the zoom doesn't change.
 9. With Bob still selected, look at the top left: Chunks, Position and Biome sit right of the roster, clear of the panel, and Position changes as the camera pans.
+10. Spawn 23 more colonists round Bob (`/api/dev/colonist?at=<x>,<y>&n=1&name=<name>`, each at a point of its own): the list at the left scrolls and ends above Bob's panel, with a bar beside the cards. Close the panel: the list stays the same size.
+11. Wheel down over the cards: the list scrolls to the 24th colonist and the zoom doesn't change, there or past the end. Wheel on the world just right of the bar: the camera zooms.
+12. Click the lowest card in sight, then double-click it: he is selected, the camera goes to him, and the list doesn't move under the pointer.
+13. Scroll the list to the top and select the last colonist in the world (`/api/dev/select?colonist=<id>`): his card scrolls into view.
+14. `/api/ui/lint`: `"count":0`.

@@ -56,6 +56,8 @@ namespace ecs {
 			std::optional<NoWorkReason> noWork;
 			/// The row he is on; none for a need outside the table, an order, or nothing.
 			assets::EntryHandle<assets::WorkRow> row;
+			/// Whether he is one of each row's `allowed`, by index.
+			std::vector<bool> allowed;
 			/// When he last did each row or one under it, by index, on the simulation clock.
 			std::vector<std::optional<double>> lastDoneAt;
 		};
@@ -65,6 +67,12 @@ namespace ecs {
 		uint32_t			 open = 0;
 		uint32_t			 idle = 0;
 		OpenWorkCount::Reads reads;
+	};
+
+	/// What keeps a colonist from a row's open work (WorkStalls::of).
+	struct ColonistStall {
+		EntityID		colonist = kInvalidEntity;
+		WorkStallReason reason;
 	};
 
 	/// Priority 370: after the actions, so a sample is of what each colonist did with the frame.
@@ -86,6 +94,10 @@ namespace ecs {
 
 		/// The table now. It counts the open work, so it is for a screen that asks now and then, not for every frame.
 		[[nodiscard]] WorkTable table();
+
+		/// What keeps each colonist from the open work of `row` now, in the order table() has them. It counts the open work as
+		/// table() does, so it is for when the player asks about one row.
+		[[nodiscard]] std::vector<ColonistStall> stallsByColonist(assets::EntryHandle<assets::WorkRow> row);
 
 	  private:
 		using HourOfWork = std::vector<float>; // colonist-hours by row
