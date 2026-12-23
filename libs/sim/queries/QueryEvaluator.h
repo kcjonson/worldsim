@@ -33,6 +33,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -164,6 +165,21 @@ namespace queries {
 	/// edible.
 	[[nodiscard]] bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item);
 
+	/// Where the creature goes before it walks to a candidate (the tool its cut takes), and how far that is from it.
+	struct WayPoint {
+		world::WorldPoint position;
+		float			  meters = 0.0F;
+	};
+
+	/// What a gate says of a definition: whether it serves, and the way point its things are walked to through, which the
+	/// caller keeps alive for the evaluation. Every distance to such a thing is the whole walk.
+	struct GateAnswer {
+		bool			admits = false;
+		const WayPoint* through = nullptr;
+
+		GateAnswer(bool newAdmits, const WayPoint* newThrough = nullptr) : admits(newAdmits), through(newThrough) {}
+	};
+
 	/// Whether a remembered definition can serve the request at all (a tool to cut it, room to carry its yield,
 	/// a storage container's room for it): asked once per definition per evaluation, before any of its things is visited, and
 	/// never cached, since the answer follows the creature's inventory. It refers to a callable the caller keeps
@@ -177,7 +193,7 @@ namespace queries {
 			DefinitionGate gate;
 			gate.context = &callable;
 			gate.ask = [](const void* context, uint32_t defNameId) {
-				return (*static_cast<const Callable*>(context))(defNameId);
+				return GateAnswer((*static_cast<const Callable*>(context))(defNameId));
 			};
 			return gate;
 		}
@@ -186,11 +202,11 @@ namespace queries {
 		template <typename Callable>
 		static DefinitionGate of(const Callable&&) = delete;
 
-		[[nodiscard]] bool admits(uint32_t defNameId) const { return ask == nullptr || ask(context, defNameId); }
+		[[nodiscard]] GateAnswer answerFor(uint32_t defNameId) const { return ask == nullptr ? GateAnswer(true) : ask(context, defNameId); }
 
 	  private:
 		const void* context = nullptr;
-		bool (*ask)(const void*, uint32_t) = nullptr;
+		GateAnswer (*ask)(const void*, uint32_t) = nullptr;
 	};
 
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
@@ -209,6 +225,8 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
+		/// The tool type a row asking for a tool looks for; with none those rows find nothing.
+		std::string_view toolType;
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
@@ -224,7 +242,8 @@ namespace queries {
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
-		/// The room `gate` goes by, so that a wait recorded with one room is never replayed for another; 0 for none.
+		/// The room and the way points `gate` goes by, so that a wait recorded with one is never replayed for another; 0 for
+		/// none.
 		uint64_t gateStamp = 0;
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
@@ -295,9 +314,11 @@ namespace queries {
 		world::WorldPoint position;
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		world::WorldPoint goal;
-		/// Where it lies from the creature, and how far.
+		/// Where it lies from the creature, and how far the creature walks to it: by its gate's way point, when it has one,
+		/// whose `wayMeters` are the first of them.
 		glm::vec2 offset{0.0F, 0.0F};
 		float	  distance = 0.0F;
+		float	  wayMeters = 0.0F;
 		float	  score = 0.0F;
 		/// The score less its distance-measuring terms (FactSpec::measuresDistance) and any kept margin: how good it is wherever it lies.
 		float apartFromDistance = 0.0F;
@@ -478,6 +499,8 @@ namespace queries {
 			/// A `<from container>` row's items, sorted; empty when the item is the goal's.
 			std::vector<uint32_t> items;
 			bool				  itemIsGoal = false;
+			/// A row asking for a tool: its definitions and items are every tool there is, of which the request's type serves.
+			bool  asksForTool = false;
 			float				  radius = 0.0F;
 			float				  minRadius = 0.0F;
 			int					  count = 0;
@@ -562,12 +585,14 @@ namespace queries {
 			/// The most a metre of distance adds to the score of a thing of it: what its bound falls by on the way out.
 			float				   meterWeight = 0.0F;
 			const DefinitionTerms* terms = nullptr;
+			/// The way point its things are walked to through; none when he walks to them from where he stands.
+			const WayPoint* through = nullptr;
 			/// Its definition's walk in the candidate memo, and how far along that walk's ordered things this evaluation is.
 			uint32_t	walk = 0;
 			std::size_t next = 0;
 		};
 
-		/// An occupied cell of a definition (`ring` negative), or the next ring of cells around the creature to look
+		/// An occupied cell of a definition (`ring` negative), or the next ring of cells around the walk's origin to look
 		/// in, keyed by the nearest any of it can be.
 		struct CellStep {
 			float	 distanceSquared = 0.0F;
@@ -578,25 +603,27 @@ namespace queries {
 		struct ThingStep {
 			float		   distanceSquared = 0.0F;
 			ecs::PlaceKey key;
-			glm::vec2	   offset{0.0F, 0.0F}; // from the creature
+			glm::vec2	   offset{0.0F, 0.0F}; // from its walk's origin
 			uint32_t	   defNameId = 0;
 		};
 
-		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
+		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold. The
+		/// distance is the whole walk, by the seed's way point.
 		struct SeedStep {
 			float		  distanceSquared = 0.0F;
 			ecs::PlaceKey key;
-			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from the creature
+			glm::vec2	  offset{0.0F, 0.0F}; // a thing's, from its walk's origin
 			uint32_t	  definition = 0;
 			uint32_t	  seed = 0;
 			bool		  ordered = false;
 		};
 
-		/// The remembered things of one definition nearest first from where the deciding creature stands (by distance,
-		/// then key), ordered only as far as some query of the decision has asked: what every query reading the
-		/// definition shares. Which of them a query takes (its rows, gate, claims, horizon, and goal) is its own.
+		/// The remembered things of one definition nearest first from `origin`, where the deciding creature stands or the way
+		/// point he walks to them through (by distance, then key), ordered only as far as some query of the decision has
+		/// asked: what every query reading the definition shares. Which of them a query takes (its rows, gate, claims, horizon, and goal) is its own.
 		struct DefinitionWalk {
 			uint32_t			   definition = 0;
+			world::WorldPoint	   origin;
 			std::vector<CellStep>  cells;	// heap: occupied cells and rings not yet opened
 			std::vector<ThingStep> opened;	// heap: things of opened cells not yet ordered
 			std::vector<ThingStep> ordered; // nearest first
@@ -607,8 +634,8 @@ namespace queries {
 			uint32_t ringFound = 0;
 		};
 
-		/// The walks of one decision: one per remembered definition its queries read, valid while the same creature asks
-		/// from the same place over the same remembered things. The walks are kept and cleared, never freed, so a warm
+		/// The walks of one decision: one per remembered definition its queries read and origin they read it from, valid while
+		/// the same creature asks from the same place over the same remembered things. The walks are kept and cleared, never freed, so a warm
 		/// decision allocates nothing.
 		struct CandidateMemo {
 			ecs::EntityID	   creature = ecs::kInvalidEntity;

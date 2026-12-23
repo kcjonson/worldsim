@@ -575,9 +575,14 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<chain id="c"><go/></chain>)",
 		 "<chain id=\"c\"> step 1 <go> names neither a query nor a target; give exactly one of query and to"},
 		{R"(<chain id="c"><have item="Berry" capability="edible" fetch="c"/></chain>)",
-		 "<chain id=\"c\"> step 1 <have> names both an item and a capability; give exactly one"},
+		 "<chain id=\"c\"> step 1 <have> names more than one thing to have (item, capability); give exactly one of item, capability, tool"},
 		{R"(<chain id="c"><have fetch="c"/></chain>)",
-		 "<chain id=\"c\"> step 1 <have> names neither an item nor a capability; give exactly one"},
+		 "<chain id=\"c\"> step 1 <have> names nothing to have; give exactly one of item, capability, tool"},
+		{R"(<chain id="c"><have tool="source" fetch="c"/></chain>)",
+		 "<chain id=\"c\"> step 1 <have> tool is the one a work option's source takes to cut, which only a chain in work/ has"},
+		{R"(<query id="q"><from pile="tool"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from> pile \"tool\" is the tool a work option's source takes to cut, which only a pile or container of a "
+		 "query in work/ has"},
 		{R"(<chain id="c"/>)", "<chain id=\"c\"> has no step"},
 		{R"(<chain id="c"><walk/></chain>)", "<chain id=\"c\">: unknown element <walk>"},
 		{R"(<chain id="c"><go to="target"><ends on="target_gone"/><ends on="target_gone"/></go></chain>)",
@@ -1354,6 +1359,114 @@ TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 		} else {
 			EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> <chain> withoutHauling \"leave\"" + entry.expected);
 		}
+	}
+}
+
+// A cut and the same cut with its goods left each begin by having the tool their source takes. Its fetch adds the one claim
+// a task still has room for, and getting it is no part of what the work is.
+TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
+	write("config/actions/shared.xml", kSharedActions);
+	struct Parts {
+		std::string have = R"(<have tool="source" fetch="get_tool"/>)";
+		std::string fetch = R"(<go query="tool_to_get"/><do action="take" claims="source_quantity"/>)";
+		std::string rows = R"(<from pile="tool"/><from container="tool"/>)";
+		std::string source = "q";
+		std::optional<std::string> leavingHave;
+		std::string more;
+	};
+	const auto written = [&](const Parts& parts) {
+		write(
+			"config/work/w.xml",
+			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
+			R"(<query id="tool_to_get">)" + parts.rows + R"(<weigh fact="distance" by="-1"/></query><chain id="get_tool">)" + parts.fetch +
+				R"(</chain><chain id="carry">)" + parts.have +
+				R"(<go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>)"
+				R"(<chain id="leave">)" + parts.leavingHave.value_or(parts.have) + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query=")" + parts.source +
+				R"("/><chain id="carry" withoutHauling="leave"/></work>)" + parts.more + "</colonyWork>"
+		);
+	};
+	written({});
+	const EntryLibrary library = clean().library;
+	const EntryHandle<ChainEntry> carry = library.findChain("carry");
+	ASSERT_NE(toolStepOf(library, carry), nullptr);
+	EXPECT_EQ(toolStepOf(library, carry)->fetch.handle, library.findChain("get_tool"));
+	EXPECT_EQ(toolStepOf(library, library.findChain("get_tool")), nullptr);
+	EXPECT_TRUE(library.queries[library.findQuery("tool_to_get").index].from.front().asksForTool());
+
+	// The walk or the harvest may be in a chain it runs.
+	const auto cutRunning = [](const std::string& steps, const std::string& ran) {
+		return R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+			   R"(<chain id="other"><have tool="source" fetch="get_tool"/>)" + steps + R"(</chain><chain id="part">)" + ran + "</chain>";
+	};
+	written({.more = cutRunning(R"(<go to="source"/><run chain="part"/>)", R"(<do action="harvest" claims="use"/>)")});
+	clean();
+	written({.more = cutRunning(R"(<run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="source"/>)")});
+	clean();
+
+	struct Mistake {
+		Parts		parts;
+		std::string expected;
+	};
+	const std::string notAFetch = "<chain id=\"get_tool\"> gets a tool, so it is two steps: a <go> to a query whose every <from> is "
+								  "pile=\"tool\" or container=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else";
+	const std::string onlyTheFetch = " asks for a tool, which only the fetch of a <have tool=\"source\"> looks for";
+	const std::string onlyAFetch = "<chain id=\"get_tool\"> gets a tool, which only the fetch of a <have tool=\"source\"> does; ";
+	const std::string cutsItsSource =
+		" has the tool its source takes to cut, so the work has a <source> and the chain walks to it and harvests it";
+	const std::vector<Mistake> mistakes{
+		{{.have = R"(<have tool="destination" fetch="get_tool"/>)"},
+		 "<chain id=\"carry\"> step 1 <have> tool must be \"source\", the tool the option's source takes to cut, got \"destination\""},
+		{{.rows = R"(<from pile="tool"/><from container="goal"/>)"}, notAFetch},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="take" claims="use"/>)"}, notAFetch},
+		{{.rows = R"(<from pile="tool"/><from yields="tool"/>)"},
+		 "<query id=\"tool_to_get\"> row 2 <from> yields \"tool\" is the tool a work option's source takes to cut, which only a pile "
+		 "or container of a query in work/ has"},
+		{{.source = "tool_to_get"}, "<work id=\"w\"> <source> query \"tool_to_get\"" + onlyTheFetch},
+		{{.leavingHave = ""},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.leavingHave = R"(<have tool="source" fetch="get_another"/>)",
+		  .more = R"(<chain id="get_another"><go query="tool_to_get"/><do action="take" claims="source_quantity"/></chain>)"},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="get_tool"/></work>)"},
+		 onlyAFetch + "a work entry starts it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><run chain="get_tool"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><have capability="edible" fetch="get_tool"/><go to="destination"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="pickup" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"pickup\" takes nothing from storage, which query \"tool_to_get\" can return"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="deposit" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"deposit\" takes nothing from loose_item, which query \"tool_to_get\" can return"},
+		{{.more = R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><chain id="carry"/></work>)"},
+		 "<work id=\"v\"> chain \"carry\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="source"/><do action="pickup" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="destination"/><do action="harvest" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = cutRunning(R"(<go to="source"/><run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="destination"/>)")},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><go query="tool_to_get"/></chain>)"},
+		 "<chain id=\"other\"> step 1 <go> query \"tool_to_get\"" + onlyTheFetch},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><go to="source"/><have tool="source" fetch="get_tool"/></chain>)"},
+		 "<chain id=\"other\"> step 2 <have> tool is chosen with the source, before he sets out, so it is the first step of a chain a work "
+		 "entry names"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><run chain="leave"/></chain>)"},
+		 "<chain id=\"other\"> step 1 runs chain \"leave\", which begins with a <have tool=\"source\">; only a work entry runs one"},
+	};
+	for (const Mistake& mistake : mistakes) {
+		SCOPED_TRACE(mistake.expected);
+		written(mistake.parts);
+		const EntryLoad loaded = load();
+		ASSERT_FALSE(loaded.errors.empty());
+		EXPECT_EQ(loaded.errors.front(), "[work] w.xml: " + mistake.expected);
 	}
 }
 

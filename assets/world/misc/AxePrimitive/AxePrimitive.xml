@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Primitive Axe - first tool in the progression. Required to chop trees for wood.
      Crafted via Recipe_AxePrimitive (2 SmallStone, 1 Stick, 1 PlantFiber).
-     Colonists never craft or equip this on their own; the player provisions it.
+     Colonists never craft one on their own: the player orders it. One who has none and wants to chop goes and gets one.
 -->
 <AssetDefinitions>
   <AssetDef>
