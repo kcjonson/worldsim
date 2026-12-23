@@ -31,8 +31,8 @@ namespace assets {
 	/// own. A name that is no garment def is left off.
 	void wearGarment(FigureLook& look, const AssetRegistry& registry, std::string_view garment, std::span<const cedar::Color> colors);
 
-	/// A figure def's look: its base body in its first outfit. A garment def's: the figure it fits, wearing it and
-	/// nothing else. None for any other def, and for a garment whose figure is not loaded.
+	/// A figure def's look: its base body in its first outfit. A garment def's: the figure it fits, wearing it
+	/// over the figure's `under` outfit. None for any other def, and for a garment whose figure is not loaded.
 	[[nodiscard]] std::optional<FigureLook> figureLook(const AssetDefinition& def, const AssetRegistry& registry);
 
 } // namespace assets

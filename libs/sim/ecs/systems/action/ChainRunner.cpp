@@ -907,6 +907,9 @@ namespace ecs {
 					return;
 				case DoStart::Started:
 					task.boundForSleep = action.values->asleep;
+					if (action.values->asleep) {
+						setDownForSleep(actor);
+					}
 					markEpisodeAct(actor.entity, task);
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;

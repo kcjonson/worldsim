@@ -113,8 +113,8 @@ namespace assets {
 	};
 
 	/// Every bone's layers and visible stretches under `outfit` (innermost garment first), with the pieces a level of
-	/// `pixelsPerMeter` draws. A `resting` figure, lying or seated, wears only the garments that stay on then (GarmentDef::wornResting).
+	/// `pixelsPerMeter` draws, but for the garments put by during `clip` (GarmentDef::wornDuring).
 	[[nodiscard]] std::vector<DressedBone>
-	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, bool resting);
+	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip);
 
 } // namespace assets

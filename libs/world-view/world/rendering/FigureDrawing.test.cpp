@@ -426,15 +426,18 @@ TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsIts
 }
 
 // The sim settles a mood's posture (PostureSystem) and it is part of what a figure's mesh is built for (sections
-// 4.10 and 5.14): a stander whose mood leaves
-// its band builds one mesh, mood hovering at the band's edge builds none, a posture he has held before is the kept
-// mesh, an episode outranks his band, and asleep he has no posture.
+// 4.10 and 5.14): a stander whose mood leaves its band builds one mesh, mood hovering at the edge the sim holds the band
+// at builds none, a posture he has held before is the kept mesh, an episode outranks his band, and asleep he has no posture.
 TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
 	world.registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());
 	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 80.0F, .target = 80.0F});
 	const auto held = [&]() -> const std::string& { return world.getComponent<ecs::Posture>(colonist)->name; };
-	const auto mood = [&](float value) { world.getComponent<ecs::Mood>(colonist)->value = value; };
+	const auto mood = [&](float value) {
+		ecs::Mood& feels = *world.getComponent<ecs::Mood>(colonist);
+		feels.value = value;
+		feels.band = assets::MoodConfig::Get().heldBandIndex(value, feels.band);
+	};
 
 	const assets::PackedFigureMesh* content = frame().figureMesh;
 	EXPECT_EQ(held(), "content");
@@ -527,6 +530,23 @@ TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
 	const float before = animation().phase;
 	(void)frame();
 	EXPECT_NEAR(animation().phase - before, 3.0F * normal, 1e-5F);
+}
+
+// A mood walks its own way (4.10), and his feet go on from where they were when it changes mid stride.
+TEST_F(FigureDrawingTest, AMoodWalksItsOwnWay) {
+	walking({0.0F, 1.0F});
+	world.addComponent<ecs::Posture>(colonist, ecs::Posture{});
+	for (int frames = 0; frames < 5; ++frames) {
+		(void)frame();
+	}
+	EXPECT_EQ(animation().clip, "walk");
+	const float phase = animation().phase;
+	for (const auto& [posture, walk] : {std::pair{"tired", "trudge"}, {"upset", "stomp"}, {"hurt", "limp"}, {"joyful", "bounce"}, {"content", "walk"}}) {
+		world.getComponent<ecs::Posture>(colonist)->name = posture;
+		(void)frame(0.0F);
+		EXPECT_EQ(animation().clip, walk);
+		EXPECT_EQ(animation().phase, phase) << walk;
+	}
 }
 
 // Once a walker has been round his cycle at a heading, every step of it is held: the next cycle builds nothing.
@@ -1261,66 +1281,4 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	facing(0.0F);
 	facing(0.0F);
 	checkCrated(bed, 0);
-}
-
-// Lying down with a thing still his, it stands on the ground beside him as a thing of its own: clear of his body
-// whichever way he lies, on the side away from the viewer, and keyed where it stands and not where he rests.
-TEST_F(FigureDrawingTest, WhatALyingCarrierHasStandsBesideHimAtEveryHeading) {
-	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
-	for (const bool crated : {false, true}) {
-		auto* inventory = world.getComponent<ecs::Inventory>(colonist);
-		*inventory = ecs::Inventory{};
-		if (crated) {
-			inventory->carryingPackagedEntity = lifted("Chair");
-		} else {
-			inventory->leftHand = ecs::ItemStack{"Wood", 1};
-			inventory->rightHand = ecs::ItemStack{"Wood", 1};
-		}
-		for (int heading = 0; heading < 8; ++heading) {
-			SCOPED_TRACE(testing::Message() << (crated ? "crate" : "wood") << " at heading " << heading);
-			const float turn = static_cast<float>(heading) * kPi / 4.0F;
-			if (world.getComponent<ecs::Action>(colonist) != nullptr) {
-				world.removeComponent<ecs::Action>(colonist);
-				world.removeComponent<ecs::Task>(colonist);
-			}
-			world.getComponent<ecs::Rotation>(colonist)->radians = turn + kPi / 2.0F;
-			animation().turnRadians = turn;
-			world.update(kFrameSeconds);
-			ASSERT_GE(render.getRenderData().size(), 3U) << "in his arms";
-			asleepWhereHeStands();
-			world.update(kFrameSeconds);
-			const auto&					records = render.getRenderData();
-			const assets::EntitySprite* lying = nullptr;
-			glm::vec2					low{std::numeric_limits<float>::max()};
-			glm::vec2					high{std::numeric_limits<float>::lowest()};
-			size_t						things = 0;
-			for (const assets::EntitySprite& record : records) {
-				if (record.figureMesh != nullptr) {
-					EXPECT_EQ(record.figureSlice, assets::EntitySprite::kWholeFigure);
-					lying = &record;
-					continue;
-				}
-				++things;
-				low = glm::min(low, record.position);
-				high = glm::max(high, record.position);
-				// A crate's deck is flat on the ground, under everything.
-				if (record.anchorY != assets::computeAnchorY(record.position.y, std::numeric_limits<float>::lowest(), 1.0F)) {
-					EXPECT_NEAR(record.anchorY, record.position.y, 0.6F) << "keyed where it stands";
-				}
-			}
-			ASSERT_NE(lying, nullptr);
-			ASSERT_GE(things, 1U);
-			// His body runs from his head the way he faces: the thing's middle is off that line by more than half
-			// his width and its own least half extent, and not on the viewer's side of it.
-			const glm::vec2 stands = (low + high) / 2.0F;
-			const glm::vec2 ahead{-std::sin(turn), std::cos(turn)};
-			const glm::vec2 fromHead = stands - lying->position;
-			const float		along = glm::dot(fromHead, ahead);
-			const glm::vec2 off = fromHead - ahead * along;
-			EXPECT_GT(along, 0.2F);
-			EXPECT_LT(along, 1.6F);
-			EXPECT_GT(glm::length(off), 0.3F + (crated ? 0.3F : 0.05F) - 0.01F);
-			EXPECT_LE(off.y, 1.0e-3F);
-		}
-	}
 }

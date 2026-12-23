@@ -11,6 +11,7 @@
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <ecs/CreaturePose.h>
+#include <ecs/figure/WornRoll.h>
 
 #include <algorithm>
 #include <cmath>
@@ -100,6 +101,15 @@ namespace worldview {
 
 	} // namespace
 
+	const assets::AssetDefinition* shownFigure(const std::string& defName) {
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* def = registry.getDefinition(defName);
+		if (def != nullptr && def->garment != nullptr) {
+			def = registry.getDefinition(def->garment->fits);
+		}
+		return def != nullptr && def->figure != nullptr ? def : nullptr;
+	}
+
 	std::vector<FigureOption> clipOptions(const assets::FigureDef& figure) {
 		return namesOf(figure.clips);
 	}
@@ -187,6 +197,17 @@ namespace worldview {
 			body.*field.value = bodyLimits(figure, field).most;
 		}
 		return body;
+	}
+
+	assets::FigureLook shownLook(const std::string& defName, const FigurePicks& picks) {
+		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition& def = *registry.getDefinition(defName);
+		if (def.garment != nullptr) {
+			return personLook(def, &picks.body, nullptr);
+		}
+		const assets::OutfitDef* outfit = def.figure->outfit(picks.outfit); // none for a figure with no outfits
+		const ecs::Worn			 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, registry) : ecs::Worn{};
+		return personLook(def, &picks.body, &worn);
 	}
 
 	std::optional<StageItem> stageItem(const assets::ClipDef& clip) {

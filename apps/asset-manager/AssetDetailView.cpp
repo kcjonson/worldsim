@@ -190,14 +190,15 @@ namespace asset_manager {
 			return;
 		}
 
-		if (def->figure != nullptr) {
+		if (worldview::shownFigure(defName) != nullptr) {
+			FigurePreviewState&		   kept = def->garment != nullptr ? garmentState : figureState;
 			sitka::Ref<FigurePreview> figure = content.addChild<FigurePreview>({
 				.minSize = {sitka::kAuto, 0.0F},
 				.layout = {.flexGrow = 1.0F},
 				.defName = defName,
-				.state = figureState,
+				.state = kept,
 				.factsWidth = kInfoWidth,
-				.onChange = [this](const FigurePreviewState& state) { figureState = state; },
+				.onChange = [&kept](const FigurePreviewState& state) { kept = state; },
 			});
 			issues(figure.get()->factsColumn());
 			definitionWell(figure.get()->factsColumn(), false);
