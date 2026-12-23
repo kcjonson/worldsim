@@ -6,6 +6,8 @@
 
 #include <sitka/Context.h>
 
+#include <algorithm>
+#include <cassert>
 #include <format>
 #include <string>
 #include <type_traits>
@@ -58,10 +60,13 @@ namespace world_sim {
 								);
 							}
 						} else if constexpr (std::is_same_v<T, ActionButtonSlot>) {
+							const std::string id = "entity_action_" + slot.role;
+							assert(!slot.role.empty() && "an action button's role says what it does");
+							assert(std::ranges::find(rows, id, &SlotRow::id) == rows.end() && "a role names one button in a panel");
 							// A component's id is fixed, so a button whose role changes in place is another row.
 							rows.push_back(
 								{.key = key + "_button_" + slot.role,
-								 .id = "entity_action_" + slot.role,
+								 .id = id,
 								 .kind = SlotRow::Kind::Button,
 								 .text = slot.label,
 								 .onClick = slot.onClick}

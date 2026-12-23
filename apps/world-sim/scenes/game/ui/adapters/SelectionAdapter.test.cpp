@@ -146,7 +146,7 @@ namespace world_sim {
 		bool offersModify(const PanelContent& content) {
 			return std::any_of(content.slots.begin(), content.slots.end(), [](const InfoSlot& slot) {
 				const auto* button = std::get_if<ActionButtonSlot>(&slot);
-				return button != nullptr && button->label == "Modify";
+				return button != nullptr && button->role == "modify";
 			});
 		}
 
@@ -621,6 +621,16 @@ namespace world_sim {
 		EXPECT_EQ(button.label, "Chop");
 		button.onClick();
 		EXPECT_TRUE(pressed);
+	}
+
+	TEST(SelectionAdapterAnimal, TheOrderButtonIsASlotOnlyWhenOffered) {
+		ecs::World			  world;
+		const AnimalSelection deer{world.createEntity()};
+		EXPECT_TRUE(buttonsOf(adaptAnimal(world, assets::AssetRegistry::Get(), deer, true, {}, {})).empty());
+		EXPECT_EQ(
+			buttonsOf(adaptAnimal(world, assets::AssetRegistry::Get(), deer, true, MarkButton{.label = "Hunt"}, [] {})),
+			std::vector<std::string>{"mark: Hunt"}
+		);
 	}
 
 	// A wild animal out of sight (selected by its held hunt badge) reads "Out of sight" for its activity, never what it is
