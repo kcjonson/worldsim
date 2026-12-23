@@ -20,19 +20,24 @@ namespace world_sim {
 
 	} // namespace
 
-	void WorkSparkline::render() {
+	void WorkSparkline::setTrend(const std::vector<uint32_t>& trend) {
+		points.clear();
 		if (trend.size() < 2) {
 			return;
 		}
-		const float				 most = static_cast<float>(std::ranges::max(trend));
-		const float				 step = (getSize().x - (2.0F * kInset)) / static_cast<float>(std::max(trend.size() - 1, kLeastSteps));
-		const float				 height = getSize().y - (2.0F * kInset);
-		std::vector<cedar::Vec2> points;
+		const auto [least, most] = std::ranges::minmax(trend);
+		const float width = getSizeSpec().width.value;
+		const float height = getSizeSpec().height.value - (2.0F * kInset);
+		const float step = (width - (2.0F * kInset)) / static_cast<float>(std::max(trend.size() - 1, kLeastSteps));
 		for (std::size_t index = 0; index < trend.size(); ++index) {
-			points.push_back(
-				{getSize().x - kInset - (step * static_cast<float>(trend.size() - 1 - index)),
-				 kInset + (height * (1.0F - (static_cast<float>(trend[index]) / most)))}
-			);
+			const float share = least == most ? 0.5F : static_cast<float>(trend[index]) / static_cast<float>(most);
+			points.push_back({width - kInset - (step * static_cast<float>(trend.size() - 1 - index)), kInset + (height * (1.0F - share))});
+		}
+	}
+
+	void WorkSparkline::render() {
+		if (points.empty()) {
+			return;
 		}
 		const auto drawn = [&](sitka::ColorToken token) {
 			cedar::Color color = getContext()->getTheme().get(token);

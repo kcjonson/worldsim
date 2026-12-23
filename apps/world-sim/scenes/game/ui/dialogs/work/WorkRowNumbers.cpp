@@ -58,8 +58,8 @@ namespace world_sim {
 	} // namespace
 
 	WorkRowNumbers::WorkRowNumbers(const Args& args)
-		: onStatusHover(args.onStatusHover),
-		  onIdleHover(args.onIdleHover) {}
+		: statusHover(args.statusHover),
+		  idleHover(args.idleHover) {}
 
 	void WorkRowNumbers::addHeads(sitka::Component& row) {
 		const sitka::Theme& theme = row.getContext()->getTheme();
@@ -95,10 +95,6 @@ namespace world_sim {
 		alarm = statusBox.addChild<sitka::Badge>({.visible = false, .tone = sitka::Tone::Danger});
 	}
 
-	const std::string& WorkRowNumbers::statusShown() const {
-		return shown->tone == WorkPrioritiesModel::Tone::Critical ? shown->status : status.get()->getText();
-	}
-
 	void WorkRowNumbers::describe(nlohmann::json& node) const {
 		Component::describe(node);
 		if (shown.has_value()) {
@@ -107,16 +103,23 @@ namespace world_sim {
 			node["allowed"] = shown->allowed;
 			node["idle"] = shown->idle;
 			node["status"] = shown->status;
+			// As it is written, which may be cut short.
+			node["statusShown"] = alarm.get()->isShown() ? shown->status : status.get()->getText();
 			node["columnsDrawn"] = columnsDrawn;
 		}
 	}
 
 	void WorkRowNumbers::show(const WorkPrioritiesModel::Numbers& value) {
-		const auto differs = [&](auto field) {
-			const bool changed = !shown.has_value() || shown.value().*field != value.*field;
+		const auto differs = [&](auto... fields) {
+			return !shown.has_value() || ((shown.value().*fields != value.*fields) || ...);
+		};
+		const auto draws = [&](bool changed) {
 			columnsDrawn += changed ? 1U : 0U;
 			return changed;
 		};
+		// With nothing open it doesn't matter who may do it.
+		const bool wanted = value.open > 0;
+		const bool wantedAnew = !shown.has_value() || (shown->open > 0) != wanted;
 		using Numbers = WorkPrioritiesModel::Numbers;
 		const sitka::Theme& theme = getContext()->getTheme();
 		// None is dim, so what there is stands out down a column.
@@ -126,23 +129,23 @@ namespace world_sim {
 			text.get()->setStyle(style);
 			text.get()->setText(std::move(words));
 		};
-		if (differs(&Numbers::open)) {
+		if (draws(differs(&Numbers::open))) {
 			put(open, std::to_string(value.open), value.open > 0);
 		}
-		if (differs(&Numbers::doneTenths)) {
+		if (draws(differs(&Numbers::doneTenths))) {
 			put(done, std::format("{}.{} h", value.doneTenths / 10, value.doneTenths % 10), value.doneTenths > 0);
 		}
-		if (differs(&Numbers::trend)) {
+		if (draws(differs(&Numbers::trend))) {
 			trend.get()->setTrend(value.trend);
 		}
-		if (differs(&Numbers::allowed)) {
-			put(allowed, std::to_string(value.allowed), value.allowed > 0);
+		if (draws(wantedAnew || differs(&Numbers::allowed))) {
+			put(allowed, std::to_string(value.allowed), wanted && value.allowed > 0);
 		}
-		if (differs(&Numbers::idle)) {
-			put(idle, std::to_string(value.idle), value.idle > 0);
-			idleBox.get()->setTooltip(value.idle > 0 ? sitka::tooltip(onIdleHover) : sitka::Component::TooltipOpener{});
+		if (draws(wantedAnew || differs(&Numbers::idle))) {
+			put(idle, std::to_string(value.idle), wanted && value.idle > 0);
+			idleBox.get()->setTooltip(value.idle > 0 ? idleHover : TooltipOpener{});
 		}
-		const bool restated = differs(&Numbers::status);
+		const bool restated = draws(differs(&Numbers::held, &Numbers::status, &Numbers::tone));
 		shown = value;
 		if (restated) {
 			showStatus();
@@ -151,16 +154,22 @@ namespace world_sim {
 
 	void WorkRowNumbers::showStatus() {
 		const sitka::Theme& theme = getContext()->getTheme();
-		const bool			loud = shown->tone == WorkPrioritiesModel::Tone::Critical;
+		using Tone = WorkPrioritiesModel::Tone;
+		// The row's own mistake; one in the rows under it names them, which is long for a badge.
+		const bool loud = shown->tone == Tone::Critical;
 		status.get()->setVisible(!loud && !shown->status.empty());
 		alarm.get()->setVisible(loud);
-		statusBox.get()->setTooltip(shown->status.empty() ? sitka::Component::TooltipOpener{} : sitka::tooltip(onStatusHover));
+		statusBox.get()->setTooltip(shown->held ? statusHover : TooltipOpener{});
 		if (loud) {
 			alarm.get()->setLabel(shown->status);
 			return;
 		}
 		sitka::Style style = status.get()->getDeclaredStyle();
-		style.color = theme.get(shown->tone == WorkPrioritiesModel::Tone::Warning ? tokens::color::statusWarn : tokens::color::textDim);
+		style.color = theme.get(
+			shown->tone == Tone::CriticalUnder ? tokens::color::statusCrit
+			: shown->tone == Tone::Warning	   ? tokens::color::statusWarn
+											   : tokens::color::textDim
+		);
 		status.get()->setStyle(style);
 		// One that names more than there is room for ends in an ellipsis; its hover has all of it.
 		status.get()->setText(shown->status);

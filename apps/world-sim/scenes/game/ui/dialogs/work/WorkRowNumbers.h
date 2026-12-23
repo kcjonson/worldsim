@@ -2,16 +2,14 @@
 
 // WorkRowNumbers - the colony's side of a row of the work table, in columns between its label and its cells: how much is
 // open, the hours done in a day, the trend, how many may do it and how many of those are idle, and why it isn't moving. The
-// status's hover and the idle count's are filled by whoever makes it.
+// status's hover and the idle count's are opened by whoever makes it.
 
 #include "scenes/game/ui/dialogs/WorkPrioritiesModel.h"
 
 #include <sitka/Component.h>
 #include <sitka/components/Badge.h>
-#include <sitka/components/Tooltip.h>
 #include <sitka/shapes/Text.h>
 
-#include <functional>
 #include <optional>
 #include <string>
 
@@ -25,8 +23,8 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
-			std::function<void(sitka::Tooltip&)> onStatusHover;
-			std::function<void(sitka::Tooltip&)> onIdleHover;
+			TooltipOpener statusHover;
+			TooltipOpener idleHover;
 		};
 
 		explicit WorkRowNumbers(const Args& args);
@@ -37,9 +35,6 @@ namespace world_sim {
 		// Draws again only the columns that differ from what is shown.
 		void show(const WorkPrioritiesModel::Numbers& value);
 
-		// The status as it is written, which may be cut short.
-		[[nodiscard]] const std::string& statusShown() const;
-
 		[[nodiscard]] const char* typeName() const override { return "WorkRowNumbers"; }
 		void					  describe(nlohmann::json& node) const override;
 
@@ -49,8 +44,8 @@ namespace world_sim {
 	  private:
 		void showStatus();
 
-		std::function<void(sitka::Tooltip&)>		onStatusHover;
-		std::function<void(sitka::Tooltip&)>		onIdleHover;
+		TooltipOpener								statusHover;
+		TooltipOpener								idleHover;
 		std::optional<WorkPrioritiesModel::Numbers> shown;
 		uint32_t									columnsDrawn = 0; // since it was made
 		sitka::Ref<sitka::Text>						open;

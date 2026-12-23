@@ -8,14 +8,18 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/MarkRegistry.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkHistory.h>
@@ -73,6 +77,25 @@ namespace world_sim {
 			(void)model.refresh(world);
 		}
 
+		// `who` decides, with the rows he has forbidden now, and is offered nothing.
+		void findsNothing(ecs::EntityID who) {
+			world.removeComponent<ecs::DecisionTrace>(who);
+			world.addComponent<ecs::DecisionTrace>(who, ecs::DecisionTrace{.rowsOff = ecs::forbiddenWorkRows(world, who)});
+		}
+
+		static void harvestable(const char* name, const char* tool) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = name;
+			definition.capabilities.harvestable = assets::HarvestableCapability{};
+			definition.capabilities.harvestable->requiredToolType = tool;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+		}
+
+		void mark(const char* kind, const char* thing) {
+			marks.mark(entries.findMark(kind), assets::AssetRegistry::Get().getDefNameId(thing), kThere, 0.0);
+		}
+
 		[[nodiscard]] const Model::Numbers& numbers(const char* id) const { return model.numbers(row(id)); }
 
 		ecs::EntityID colonist(const std::string& name) {
@@ -109,7 +132,10 @@ namespace world_sim {
 		}
 
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
-		ecs::World					world;
+		static inline const world::WorldPoint kThere = ecs::test::fromLanding(20.0F, 0.0F);
+
+		ecs::World		  world;
+		ecs::MarkRegistry marks;
 		Model						model{entries};
 		ecs::EntityID				ann = ecs::kInvalidEntity;
 		ecs::EntityID				bob = ecs::kInvalidEntity;
@@ -376,6 +402,22 @@ namespace world_sim {
 		EXPECT_FALSE(showsRow("hunting"));
 	}
 
+	TEST_F(WorkPrioritiesModelTest, ARowWorkedAtBySomebodyWhoHasLeftStaysListedWhileItsHoursDo) {
+		ecs::Task mining;
+		ASSERT_TRUE(ecs::testing::holdChain(mining, entries, "human/sleep"));
+		mining.chain.entryKind = ecs::ChainEntryKind::Work;
+		mining.chain.row = row("mine");
+		world.addComponent<ecs::Task>(bob, std::move(mining));
+		passMinutes(30);
+		world.destroyEntity(bob);
+		reopen();
+		EXPECT_EQ(numbers("mine").doneTenths, 5U);
+		EXPECT_TRUE(showsRow("mine"));
+		passMinutes(26 * 60);
+		reopen();
+		EXPECT_FALSE(showsRow("mine"));
+	}
+
 	TEST_F(WorkPrioritiesModelTest, TheNumbersAreReadOnceAMinuteAndAtMostOnceASecondOfThePlayers) {
 		uint32_t before = model.readings();
 		const auto readIn = [&](int frames, float seconds) {
@@ -404,6 +446,7 @@ namespace world_sim {
 		asleep.chain.entryKind = ecs::ChainEntryKind::Need;
 		world.addComponent<ecs::Task>(cid, std::move(asleep));
 		press(ann, "construction");
+		findsNothing(ann);
 		passMinutes(120);
 		(void)model.refresh(world);
 		EXPECT_EQ(numbers("deconstruct").open, 1U);
@@ -416,12 +459,21 @@ namespace world_sim {
 
 		passMinutes(3);
 		(void)model.refresh(world);
-		EXPECT_EQ(numbers("construction").status, "Everyone's busy") << "Cid could";
+		EXPECT_TRUE(numbers("deconstruct").held);
+		EXPECT_EQ(numbers("deconstruct").status, "") << "Bob may take it up as he decides";
+		EXPECT_EQ(model.heldUp(world, row("deconstruct"))[1], (Model::HeldUp{"Bob Reyes", "Hasn't looked yet"}));
+		findsNothing(bob);
+		model.readNumbers(world);
+		EXPECT_EQ(numbers("construction").status, "Those who could are busy") << "Cid, but Bob is idle";
 		EXPECT_EQ(numbers("construction").tone, Model::Tone::Quiet);
 		EXPECT_EQ(
 			model.heldUp(world, row("construction")),
 			(std::vector<Model::HeldUp>{{"Ann Lee", "Not allowed"}, {"Bob Reyes", "Can't reach it"}, {"Cid Moss", "Tending need"}})
 		);
+		press(bob, "construction");
+		(void)model.refresh(world);
+		EXPECT_EQ(numbers("construction").status, "Everyone's busy");
+		press(bob, "construction");
 
 		press(cid, "construction");
 		(void)model.refresh(world);
@@ -432,6 +484,79 @@ namespace world_sim {
 		EXPECT_EQ(numbers("deconstruct").status, "Nobody allowed");
 		EXPECT_EQ(numbers("deconstruct").tone, Model::Tone::Critical);
 		EXPECT_EQ(numbers("food").status, "") << "nothing open, nothing to say";
+
+		// Let him do it again before he has decided anything more, as a paused game leaves it.
+		findsNothing(bob);
+		press(bob, "construction");
+		(void)model.refresh(world);
+		EXPECT_EQ(numbers("deconstruct").allowed, 1U);
+		EXPECT_EQ(numbers("deconstruct").status, "");
+		EXPECT_EQ(numbers("deconstruct").tone, Model::Tone::Quiet);
+	}
+
+	TEST_F(WorkPrioritiesModelTest, AGroupNamesTheRowsWithWorkOpenThatNobodyMayDo) {
+		harvestable("TableTree", "TableAxe");
+		harvestable("TableRock", "");
+		mark("chop", "TableTree");
+		press(ecs::kEveryone, "fell_trees");
+		press(ecs::kEveryone, "gather_plants");
+		press(ecs::kEveryone, "mine");
+		press(ann, "mine");
+		passMinutes(100);
+		mark("mine", "TableRock");
+		passMinutes(30);
+		model.readNumbers(world);
+		EXPECT_EQ(numbers("gathering").allowed, 1U);
+		EXPECT_EQ(numbers("gathering").status, "Nobody allowed has seen it") << "Ann may mine";
+		press(ann, "mine");
+		press(ann, "gather_plants");
+		(void)model.refresh(world);
+		EXPECT_EQ(numbers("mine").status, "") << "half an hour";
+		EXPECT_EQ(numbers("fell_trees").status, "Nobody allowed");
+		EXPECT_EQ(numbers("fell_trees").tone, Model::Tone::Critical);
+		EXPECT_EQ(numbers("gathering").allowed, 1U) << "the plants, of which none are open";
+		EXPECT_EQ(numbers("gathering").status, "Fell trees, Mine: not allowed");
+		EXPECT_EQ(numbers("gathering").tone, Model::Tone::CriticalUnder);
+		press(ann, "gather_plants");
+		(void)model.refresh(world);
+		EXPECT_EQ(numbers("gathering").status, "Nobody allowed");
+		EXPECT_EQ(numbers("gathering").tone, Model::Tone::Critical);
+	}
+
+	TEST_F(WorkPrioritiesModelTest, EachColonistsReasonIsInPlainWords) {
+		harvestable("TableTree", "TableAxe");
+		assets::AssetDefinition axe;
+		axe.defName = "TableFlintAxe";
+		axe.toolType = "TableAxe";
+		axe.itemProperties = assets::ItemProperties{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		mark("chop", "TableTree");
+		const ecs::EntityID cid = colonist("Cid Moss");
+		const ecs::EntityID dee = colonist("Dee Okafor");
+		const uint32_t		tree = assets::AssetRegistry::Get().getDefNameId("TableTree");
+		for (const ecs::EntityID who : {ann, bob, cid, dee}) {
+			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
+			world.addComponent<ecs::Memory>(who, ecs::Memory{.owner = who});
+			if (who != ann) {
+				world.getComponent<ecs::Inventory>(who)->addItem("TableFlintAxe", 1);
+			}
+			if (who != bob) {
+				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(kThere, tree, assets::AssetRegistry::Get().getCapabilityMask(tree));
+			}
+		}
+		world.addComponent<ecs::PlayerControlled>(cid, ecs::PlayerControlled{});
+		findsNothing(dee);
+		ecs::EvaluatedOption offered;
+		offered.chainGoalId = marks.all().begin()->second.goalId;
+		offered.status = ecs::OptionStatus::Available;
+		world.getComponent<ecs::DecisionTrace>(dee)->options = {offered};
+		(void)model.refresh(world);
+		EXPECT_EQ(
+			model.heldUp(world, row("fell_trees")),
+			(std::vector<Model::HeldUp>{
+				{"Ann Lee", "Has no TableAxe"}, {"Bob Reyes", "Hasn't seen it"}, {"Cid Moss", "Drafted"}, {"Dee Okafor", "Idle"}
+			})
+		);
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheStatusNamesWhatIsMissing) {

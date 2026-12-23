@@ -56,8 +56,9 @@ namespace world_sim {
 			friend bool operator==(const Cell&, const Cell&) = default;
 		};
 
-		// How much a row's status asks of the player: Quiet is the table working as set, Critical a mistake in it.
-		enum class Tone : uint8_t { Quiet, Warning, Critical };
+		// How much a row's status asks of the player: Quiet is the table working as set, Critical a mistake in it, and
+		// CriticalUnder one in the rows under it, which the status names.
+		enum class Tone : uint8_t { Quiet, Warning, Critical, CriticalUnder };
 
 		// The colony's side of a row, to the precision it is shown at.
 		struct Numbers {
@@ -67,7 +68,8 @@ namespace world_sim {
 			std::vector<uint32_t> trend;
 			uint32_t			  allowed = 0;
 			uint32_t			  idle = 0;
-			std::string			  status; // why it isn't moving; empty while it is
+			bool				  held = false; // it isn't moving
+			std::string			  status;		// why, where that is known; empty while it moves
 			Tone				  tone = Tone::Quiet;
 
 			friend bool operator==(const Numbers&, const Numbers&) = default;
@@ -96,13 +98,16 @@ namespace world_sim {
 		[[nodiscard]] const std::vector<Column>& columns() const { return shownColumns; }
 		// In the tree's order, without those under a folded row. Unless everything is shown, only: the top rows; one with work
 		// open, or done in the last five game days; one somebody has set to something else than it began with; and the rows
-		// above any of these. A row once listed stays until the table is opened again, so none goes from under the pointer.
+		// above any of these. A row once listed stays until the table is opened again or Show all work is unticked, so none goes
+		// from under the pointer.
 		[[nodiscard]] const std::vector<Row>& rows() const { return shownRows; }
 		[[nodiscard]] Cell					  cell(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
 
 		// How often the numbers have been read. They are when the table opens, when a setting or who is in the colony changes,
 		// and otherwise once a game minute, as often as the sim samples them, but at most once a second of the player's.
 		[[nodiscard]] uint32_t		 readings() const { return readingCount; }
+		// Reads them again now, for what is asked of the world beside them to be of the same moment.
+		void						 readNumbers(ecs::World& world);
 		[[nodiscard]] const Numbers& numbers(RowHandle row) const { return shownNumbers[row.index]; }
 		// How many are out of work, and who: in the colony, or of those allowed `row`.
 		[[nodiscard]] uint32_t				   idle() const { return table.idle; }
@@ -140,8 +145,11 @@ namespace world_sim {
 		// colonists agree on.
 		void			   settle(ecs::World& world, ecs::EntityID column) const;
 		void			   readColumns(ecs::World& world);
-		void			   readNumbers(ecs::World& world);
 		[[nodiscard]] bool numbersDue(ecs::World& world) const;
+		// Why `row` isn't moving, in the player's words, for a table just read.
+		[[nodiscard]] std::string statusOf(RowHandle row) const;
+		// The lowest rows under `row` with work open that nobody may do.
+		[[nodiscard]] std::vector<RowHandle> forbiddenUnder(RowHandle row) const;
 		// Lists what is worth it besides what is listed already.
 		void listRows();
 		void showRows();

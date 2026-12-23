@@ -90,29 +90,15 @@ namespace world_sim {
 			return names;
 		}
 
-		// Of the whole colony.
-		std::string statusOf(const ecs::WorkStallReason& reason) {
-			switch (reason.stall) {
-				case ecs::WorkStall::None: break;
-				case ecs::WorkStall::NobodyAllowed: return "Nobody allowed";
-				case ecs::WorkStall::Missing: return "Missing " + missingNames(reason.missing);
-				case ecs::WorkStall::NotReady: return "Not ready yet";
-				case ecs::WorkStall::NoRoom: return "No room";
-				case ecs::WorkStall::Unseen: return "Nobody allowed has seen it";
-				case ecs::WorkStall::Unreachable: return "Nobody can reach it";
-				case ecs::WorkStall::EveryoneBusy: return "Everyone's busy";
-			}
-			return {};
-		}
-
 		// What isn't ready yet waits on another row, or on time, and that row is the one to look at.
-		WorkPrioritiesModel::Tone toneOf(ecs::WorkStall stall) {
+		WorkPrioritiesModel::Tone toneOf(const ecs::WorkTable::Row& row) {
 			using Tone = WorkPrioritiesModel::Tone;
-			switch (stall) {
+			switch (row.stalled.stall) {
 				case ecs::WorkStall::None:
+				case ecs::WorkStall::YetToLook:
 				case ecs::WorkStall::NotReady:
 				case ecs::WorkStall::EveryoneBusy: break;
-				case ecs::WorkStall::NobodyAllowed: return Tone::Critical;
+				case ecs::WorkStall::NobodyAllowed: return row.allowed > 0 ? Tone::CriticalUnder : Tone::Critical;
 				case ecs::WorkStall::Missing:
 				case ecs::WorkStall::NoRoom:
 				case ecs::WorkStall::Unseen:
@@ -125,6 +111,7 @@ namespace world_sim {
 		std::string reasonOf(ecs::World& world, const ecs::ColonistStall& his) {
 			switch (his.reason.stall) {
 				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
+				case ecs::WorkStall::YetToLook: return "Hasn't looked yet";
 				case ecs::WorkStall::Missing:
 					return (his.reason.missing.front().item == 0 ? "Has no " : "Missing ") + missingNames(his.reason.missing);
 				case ecs::WorkStall::NotReady: return "Not ready yet";
@@ -238,14 +225,56 @@ namespace world_sim {
 				.trend = trendOf(row),
 				.allowed = row.allowed,
 				.idle = row.idle,
-				.status = statusOf(row.stalled),
-				.tone = toneOf(row.stalled.stall),
+				.held = row.stalled.stall != ecs::WorkStall::None,
+				.status = statusOf({static_cast<uint32_t>(index)}),
+				.tone = toneOf(row),
 			};
 			doneLately[index] = row.hoursDone > 0.0F || std::ranges::any_of(table.colonists, [&](const ecs::WorkTable::Colonist& each) {
 				return each.lastDoneAt[index].has_value() && now - *each.lastDoneAt[index] < kLately;
 			});
 		}
 		listRows();
+	}
+
+	std::string WorkPrioritiesModel::statusOf(RowHandle row) const {
+		const ecs::WorkTable::Row& read = table.rows[row.index];
+		switch (read.stalled.stall) {
+			case ecs::WorkStall::None:
+			case ecs::WorkStall::YetToLook: break;
+			case ecs::WorkStall::NobodyAllowed: {
+				if (read.allowed == 0) {
+					return "Nobody allowed";
+				}
+				std::string names;
+				for (const RowHandle under : forbiddenUnder(row)) {
+					names += (names.empty() ? "" : ", ") + library.workRows[under.index].label;
+				}
+				// With none, it is work of the row's own, which no row under it takes.
+				return (names.empty() ? "Other work" : names) + ": not allowed";
+			}
+			case ecs::WorkStall::Missing: return "Missing " + missingNames(read.stalled.missing);
+			case ecs::WorkStall::NotReady: return "Not ready yet";
+			case ecs::WorkStall::NoRoom: return "No room";
+			case ecs::WorkStall::Unseen: return "Nobody allowed has seen it";
+			case ecs::WorkStall::Unreachable: return "Nobody can reach it";
+			case ecs::WorkStall::EveryoneBusy: return read.idle > 0 ? "Those who could are busy" : "Everyone's busy";
+		}
+		return {};
+	}
+
+	std::vector<RowHandle> WorkPrioritiesModel::forbiddenUnder(RowHandle row) const {
+		const auto forbidden = [this](std::size_t index) { return table.rows[index].open > 0 && table.rows[index].allowed == 0; };
+		std::vector<RowHandle> lowest;
+		for (uint32_t index = row.index + 1; index < library.workRows[row.index].branchEnd; ++index) {
+			bool under = false;
+			for (uint32_t below = index + 1; below < library.workRows[index].branchEnd; ++below) {
+				under = under || forbidden(below);
+			}
+			if (forbidden(index) && !under) {
+				lowest.push_back({index});
+			}
+		}
+		return lowest;
 	}
 
 	void WorkPrioritiesModel::readColumns(ecs::World& world) {

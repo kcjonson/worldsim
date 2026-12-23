@@ -746,7 +746,9 @@ namespace ecs {
 					who.inventory = world.getComponent<Inventory>(colonist);
 					who.reach = world.getComponent<SourceReachMemo>(colonist);
 					who.foundNoWork = foundNoWork(world, colonist);
+					who.yetToLook = who.foundNoWork;
 					if (const auto* trace = world.getComponent<DecisionTrace>(colonist)) {
+						who.yetToLook = who.foundNoWork && trace->rowsOff != forbiddenWorkRows(world, colonist);
 						for (const EvaluatedOption& option : trace->options) {
 							++readCount.options;
 							if (option.chainGoalId != 0) {
@@ -783,13 +785,14 @@ namespace ecs {
 		}
 		Sighting nearest;
 		for (Colonist* colonist : who) {
+			// One who could settles it, but for somebody out of work who has yet to look.
+			if (nearest.standing == Standing::Able && !colonist->yetToLook) {
+				continue;
+			}
 			Sighting sighting = sightingOf(*colonist, work, *goal);
 			// Of two who would need different tools, the same one is named every time.
 			if (sighting.standing > nearest.standing || (sighting.standing == nearest.standing && sighting.tool < nearest.tool)) {
 				nearest = std::move(sighting);
-			}
-			if (nearest.standing == Standing::Able) {
-				break;
 			}
 		}
 		if (nearest.standing == Standing::Unseen) {
@@ -810,6 +813,7 @@ namespace ecs {
 			case Standing::NoWay: return {.stall = WorkStall::Unreachable};
 			case Standing::NotReady: return {.stall = WorkStall::NotReady};
 			case Standing::NoRoom: return {.stall = WorkStall::NoRoom};
+			case Standing::YetToLook: return {.stall = WorkStall::YetToLook};
 			case Standing::Able: break;
 		}
 		return {.stall = WorkStall::EveryoneBusy};
@@ -901,8 +905,10 @@ namespace ecs {
 					 case OptionStatus::Available:
 					 case OptionStatus::Reserved: break;
 					 case OptionStatus::Regrowing: standing = Standing::NotReady; break;
-					 // Hands full of what he is at work on are busy, not full.
-					 case OptionStatus::NoRoom: standing = who.foundNoWork ? Standing::NoRoom : Standing::Able; break;
+					 // Hands full of what he is at work on are busy, not full. What he may carry in decides what room he needs.
+					 case OptionStatus::NoRoom:
+						 standing = who.yetToLook ? Standing::YetToLook : who.foundNoWork ? Standing::NoRoom : Standing::Able;
+						 break;
 					 // With no place named it only says that nothing was found, which is no word on the way there.
 					 case OptionStatus::NoSource:
 						 if (!option->targetPosition.has_value()) {
@@ -922,7 +928,7 @@ namespace ecs {
 			hear(work.rootGoalId);
 		}
 		// With work to do he was offered only what could outrank it. With none he was offered all he could get to.
-		return said.value_or(who.foundNoWork ? Standing::NoWay : Standing::Able);
+		return said.value_or(who.yetToLook ? Standing::YetToLook : who.foundNoWork ? Standing::NoWay : Standing::Able);
 	}
 
 } // namespace ecs

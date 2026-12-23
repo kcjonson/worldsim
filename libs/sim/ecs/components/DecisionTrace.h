@@ -211,11 +211,18 @@ namespace ecs {
 		/// All evaluated options, sorted by the (tier, score) key (highest priority first)
 		std::vector<EvaluatedOption> options;
 
+		/// The rows of the work table that were off for him as he decided, by index: he was offered no work of theirs, so
+		/// having no option for some says nothing of it. None while this holds no decision.
+		std::optional<std::vector<uint32_t>> rowsOff;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
-		/// Clear the trace for re-evaluation (lastEvaluationTime is set by the system after building)
-		void clear() { options.clear(); }
+		/// Clear the trace for re-evaluation (rowsOff and lastEvaluationTime are set by the system after building)
+		void clear() {
+			options.clear();
+			rowsOff.reset();
+		}
 
 		/// Get the currently selected option (first with Selected status)
 		[[nodiscard]] const EvaluatedOption* getSelected() const {

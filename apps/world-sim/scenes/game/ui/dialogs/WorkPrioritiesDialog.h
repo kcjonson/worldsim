@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace world_sim {
@@ -63,11 +64,27 @@ namespace world_sim {
 		void showNumbers();
 		void showIdle();
 		void showCells();
-		// A hover's names, and beside each what keeps him from the row where there is one.
-		void fillIdleHover(sitka::Tooltip& tip, std::optional<WorkPrioritiesModel::RowHandle> row) const;
-		void fillStatusHover(sitka::Tooltip& tip, WorkPrioritiesModel::RowHandle row) const;
+
+		// What a hover is of: a row's status, or who is idle, of those allowed a row or in the colony.
+		struct HoverOf {
+			std::optional<WorkPrioritiesModel::RowHandle> row;
+			bool										  status = false;
+		};
+		struct HoverText {
+			std::string								 title;
+			std::vector<WorkPrioritiesModel::HeldUp> lines; // with no reason, a name alone
+
+			friend bool operator==(const HoverText&, const HoverText&) = default;
+		};
+		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
+		[[nodiscard]] HoverText						  hoverText(HoverOf what) const;
+		static void									  fillHover(sitka::Tooltip& tip, const HoverText& text);
+		// The one open says what the numbers beside it now do.
+		void refillHover();
+
 		void sizeToContent();
 		void scrollToColonist();
+		void showWhatIsFocused();
 		void keepHeadsOverCells();
 		void pressCell(WorkCell& cell, ecs::EntityID column, WorkPrioritiesModel::RowHandle row, int player);
 		void closeStrip();
@@ -89,8 +106,12 @@ namespace world_sim {
 		std::optional<ecs::EntityID> scrollTo;		  // the column to bring into view at the next update
 		std::optional<ecs::EntityID> openedFor;		  // the colonist whose column is marked
 		float						 headsAcross = 0.0F; // how far the heads were last put, sideways
+		sitka::Ref<sitka::Component> focusShown;		  // what showWhatIsFocused last looked at
 
 		uint32_t					 readingShown = 0;	  // which of the model's readings the numbers are of
+		sitka::Ref<sitka::Tooltip>	 hover;				  // the last opened, and what it is of and says
+		HoverOf						 hoverIsOf;
+		HoverText					 hoverSays;
 
 		sitka::Ref<sitka::Dialog>	 dialog;
 		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header

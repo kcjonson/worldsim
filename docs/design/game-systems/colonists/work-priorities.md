@@ -167,11 +167,13 @@ Work silently not getting done is the commonest complaint about priorities in ev
 - **no room**: a colonist with nothing else to do could get to it, and can't take on any of what it gives: their hands or pack are full, or the place it's for is.
 - **nobody allowed has seen it**: only colonists who may not do it know where it is. What a storage container holds everybody knows.
 - **nobody can reach it**: no allowed colonist who has seen it has a route, or there is nowhere to stand to work at it.
-- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead.
+- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead. With somebody allowed the row idle, it reads "those who could are busy": he isn't, and he can't do it.
 
-A row with several tasks says everyone's busy as soon as one of them could be done, and nobody allowed only when that is so of every one: with felling forbidden and the mining out of reach, Gathering says nobody can reach it.
+A row with several tasks says everyone's busy as soon as one of them could be done, and nobody allowed only when that is so of every one: with felling forbidden and the mining out of reach, Gathering says nobody can reach it. A group whose open work nobody may do, with other work under it that somebody may, names the lowest rows it is in, "Fell trees, Mine: not allowed", so it never says nobody beside an Allowed of ten.
 
-Nobody allowed is red. What the player can act on (a missing tool or input, no room, unseen, unreachable) is orange. Not ready yet is quiet with everyone's busy: the row it waits on carries the trouble.
+What a colonist wasn't offered says he can't get to it only from a decision made with the rows he is allowed now. Until he has made one, after the player lets him do something or as he joins, nobody knows, so the row he could take up has no status, and his line in the hover says he hasn't looked yet.
+
+Nobody allowed is red, a group's names of the rows with it. What the player can act on (a missing tool or input, no room, unseen, unreachable) is orange. Not ready yet is quiet with everyone's busy: the row it waits on carries the trouble.
 
 The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
 
@@ -185,7 +187,7 @@ Rows with no open work and none done in the last few game days are hidden by def
 - a row anyone has set to something else than the default, Everyone included, so no setting is out of sight
 - the rows above one that is listed
 
-Work that turns up while the table is open adds its row. None goes until the table is opened again, so a row doesn't vanish under the pointer.
+Work that turns up while the table is open adds its row. None goes until the table is opened again, or Show all work is unticked, so a row doesn't vanish under the pointer.
 
 Filters:
 
