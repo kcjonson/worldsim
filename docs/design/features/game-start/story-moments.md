@@ -68,9 +68,9 @@ The first story moment does two jobs: it says how the crew got here, and it tell
 
 **Private pleasurecraft: The {ship}**
 
-> You have a few trillion to your name, and you'd been everywhere. Then somebody told you that nobody is allowed into the forbidden zone, so you took the *{ship}* in to have a look.
+> You have a few trillion to your name, and you'd been everywhere. Then somebody told you nobody is allowed into the forbidden zone, so you took the *{ship}* in to have a look.
 >
-> Dinner was excellent. The lights went out somewhere after dessert, with everyone aboard asleep. You woke up. The staff didn't. The ship did not survive the landing, and neither did the bar. There's luggage in the trees, and all of it is yours.
+> Dinner was excellent. The lights went out somewhere after dessert, with everyone asleep. You woke up. The staff didn't. The ship did not survive the landing, and neither did the bar. There's luggage in the trees, and all of it is yours.
 >
 > You've never had to do anything for yourself. Today you'll be doing all of it.
 
