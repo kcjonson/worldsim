@@ -350,6 +350,9 @@ namespace construction {
 		// far a wall point moves out of a foundation edge's band. Unused by snap().
 		float minCornerAngleDegrees = assets::ConstraintConfig{}.minCornerAngleDegrees;
 		float minWallJunctionAngleDegrees = assets::ConstraintConfig{}.minWallJunctionAngleDegrees;
+		// The constraints' clearance between walls that don't join: a wall end goes onto a wall's end from no
+		// farther than this. Unused by snap().
+		std::int64_t minParallelClearanceMm = assets::ConstraintConfig{}.minParallelClearanceMm;
 	};
 
 	class SnapEngine {
@@ -358,6 +361,8 @@ namespace construction {
 			: snapping_(&snapping),
 			  world_(&world),
 			  frame_(frame) {}
+		// The engine points at its config, so one built on the spot would be gone before the first snap.
+		SnapEngine(const assets::SnappingConfig&& snapping, const ConstructionWorld& world, const world::Frame& frame) = delete;
 
 		[[nodiscard]] const world::Frame& frame() const { return frame_; }
 
@@ -390,9 +395,12 @@ namespace construction {
 		// corner or junction needs, and ahead of the previous point by a whole segment;
 		// otherwise the point stays and the validator judges it. Then an edge hit or a helper
 		// result within the flush safety of an inset corner becomes that corner, and one of
-		// these or a corner catch within the new wall's half thickness of an existing wall
-		// vertex (a free end, a room corner, a T's junction) on the same foundation, other than
-		// the previous point, becomes that vertex, as a wall endpoint. Never moved: wall
+		// these or a corner catch beside an existing wall vertex (a free end, a room corner, a
+		// T's junction) on the same foundation, other than the previous point, becomes that
+		// vertex, as a wall endpoint: from within both walls' half thicknesses and the edge
+		// catch, but no farther than the clearance, or from within the new wall's half
+		// thickness alone when the end already rests on a wall or the wall to the vertex would
+		// cross one or lie along one. Never moved: wall
 		// endpoints, points on walls, the close onto the first point, and a raw pointer
 		// nothing snapped. With input.wallFoundation set, every foundation and wall hit is
 		// that foundation's and every move keeps to it.
