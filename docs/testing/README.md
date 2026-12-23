@@ -66,14 +66,14 @@ A test's key is a hash of:
 
 - the git tree of the source dir of every in-repo target in its exe's dependency closure, from
   CMake's file API, custom targets included (the base shader, shader staging, the font atlases'
-  `tools/generate_sdf_atlas`), and the tree of the dir of any source a target lists from outside
-  its own dir. A submodule counts by its commit;
+  `tools/font-atlas` and `tools/generate_sdf_atlas`), and the tree of the dir of any source a
+  target lists from outside its own dir. A submodule counts by its commit;
 - every keyed top-level entry, claimed ones included, when the closure has a target defined in the
-  root `CMakeLists.txt` (`font-atlas`, so `theme-tests`), since such a target's inputs can be
-  anywhere;
-- any in-repo include dir those targets compile with that isn't inside one of their own dirs, whole:
-  planet-view exports `libs/`, so `planet-view-tests` reruns on any change under `libs/`. A
-  library whose include root is its own dir adds nothing;
+  root `CMakeLists.txt`, since such a target's inputs can be anywhere. No test has one, so give a
+  target a test depends on its own folder, as `font-atlas` has;
+- any in-repo include dir those targets compile with that isn't inside one of their own dirs, whole.
+  No library has one: each one's include root is its own dir, which adds nothing, and one that
+  exported `libs/` would rerun its tests on any change there;
 - every `CMakeLists.txt` in a dir above one of those targets' dirs (a target's own is in its tree);
 - its command line and the properties that change what runs (`ENVIRONMENT`, `WORKING_DIRECTORY`;
   not `TIMEOUT`, `PROCESSORS` or `LABELS`);
@@ -121,7 +121,8 @@ worldsim_test_data(theme-tests fonts)
 
 `cmake/test-data.cmake` stores the dirs as the test's `REQUIRED_FILES`, which ctest's JSON reports
 and the script reads back; ctest also reports the test Not Run if one is missing. Today
-`assets-tests` declares `assets`, each `sim-tests-<n>` shard `assets/config`, and `theme-tests` `fonts`.
+`assets-tests` declares `assets`, each `sim-tests-<n>` shard `assets/config`, `theme-tests` `fonts`, and
+`world-sim-tests` `assets` and `fonts`.
 
 **Forcing a full run.** Run the workflow by hand (Actions, Tests, Run workflow) with "Ignore
 recorded passes and run every test" ticked. The nightly run at 09:00 UTC does the same and records

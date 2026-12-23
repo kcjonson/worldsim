@@ -1,14 +1,13 @@
 add_library(planet-view
-    PlanetMesh.cpp
-    PlanetColorizer.cpp
-    PlanetTileColor.cpp
-    OrbitCamera.cpp
-    PlanetRenderer.cpp
+    planet-view/PlanetMesh.cpp
+    planet-view/PlanetColorizer.cpp
+    planet-view/PlanetTileColor.cpp
+    planet-view/OrbitCamera.cpp
+    planet-view/PlanetRenderer.cpp
 )
 
 target_include_directories(planet-view
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
 )

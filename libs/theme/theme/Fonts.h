@@ -1,7 +1,7 @@
 #pragma once
 
 // The game's font families and the atlas each one loads, kept together so a new
-// family is one edit here (plus its TTF in the root CMakeLists.txt, whose
+// family is one edit here (plus its TTF in tools/font-atlas/CMakeLists.txt, whose
 // font-atlas target makes the atlas). Each app's CMakeLists.txt copies fonts/
 // beside its exe, and its main hands kFontAtlases and fontDefault to salal's
 // App::create through AppConfig.
