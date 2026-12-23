@@ -1773,7 +1773,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, the rect at most 25 million 0.1 m cells, and every coordinate within 16777216 m of the origin");
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the origin");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
