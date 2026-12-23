@@ -1205,13 +1205,21 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(dropped).left, 5U);
 	}
 
+	/// QueriesTest with the shipped Shirt, loaded before SetUp takes any id: a folder load gives every definition a new one.
+	class ShirtQueriesTest : public QueriesTest {
+	  protected:
+		void SetUp() override {
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+			);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
+			QueriesTest::SetUp();
+		}
+	};
+
 	// A thing somebody owns is only a candidate for them, taken as the one item it is; for anybody else, and for the
 	// colony's work, there is nothing there to take. A pile of his own beside a shared one is his first.
-	TEST_F(QueriesTest, AnOwnedPileIsItsOwnersAloneAndNoWorkTakesIt) {
-		assets::AssetRegistry::Get().loadDefinitionsFromFolder(
-			(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
-		);
-		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
+	TEST_F(ShirtQueriesTest, AnOwnedPileIsItsOwnersAloneAndNoWorkTakesIt) {
 		load(R"(<query id="shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="10"/></query>
 			<query id="any_shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="has_owner" by="-1"/></query>
 			<query id="own_shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="60"/></query>)");

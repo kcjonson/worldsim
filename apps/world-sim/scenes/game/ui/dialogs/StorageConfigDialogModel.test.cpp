@@ -412,10 +412,21 @@ namespace world_sim {
 			EXPECT_TRUE(ecs::ownersOfEveryKnown(world, registry, registry.getDefNameId(kAxe)).empty());
 		}
 
+		/// StorageConfigDialogModelTest with the shipped Shirt, loaded before SetUp remembers any id: a folder load gives every
+		/// definition a new one.
+		class StorageConfigDialogShirtTest : public StorageConfigDialogModelTest {
+		  protected:
+			void SetUp() override {
+				auto& registry = assets::AssetRegistry::Get();
+				registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
+				ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
+				StorageConfigDialogModelTest::SetUp();
+			}
+		};
+
 		// The only shirt anybody knows of is the one on Ana's back.
-		TEST_F(StorageConfigDialogModelTest, AGarmentSomebodyWearsIsKnownAndTheirs) {
-			auto& registry = assets::AssetRegistry::Get();
-			registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
+		TEST_F(StorageConfigDialogShirtTest, AGarmentSomebodyWearsIsKnownAndTheirs) {
+			auto&				registry = assets::AssetRegistry::Get();
 			const ecs::EntityID ana = world.createEntity();
 			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
 			world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());

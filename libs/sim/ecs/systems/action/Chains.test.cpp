@@ -5970,16 +5970,17 @@ namespace ecs::test {
 	class ChainOwnerTest : public ChainPullTest {
 	  protected:
 		void SetUp() override {
+			// Before the queries are compiled: a folder load gives every definition a new id.
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+			);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
 			ChainPullTest::SetUp();
 			followDestroyedHoldersAndOwners(*world);
 			assets::AssetDefinition hatchet = *assets::AssetRegistry::Get().getDefinition("Hatchet");
 			hatchet.category = assets::ItemCategory::Tool;
 			hatchet.toolType = "Hatchet";
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(hatchet));
-			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
-				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
-			);
-			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
 			ana = createWanderer({0.0F, 0.0F}, "Ana");
 			bo = createWanderer({0.0F, 1.0F}, "Bo");
 		}
