@@ -597,7 +597,6 @@ namespace ecs {
 			}
 			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
 				task.timeSinceEvaluation = 0.0F;
-				task.cutLast = 0;
 				continue;
 			}
 
@@ -631,7 +630,6 @@ namespace ecs {
 			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeedsOf(needs), &Need::isCritical);
 			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeedsOf(needs), &Need::isUrgent);
 			task.decideAtInterval = false;
-			task.cutLast = 0;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
 			// Store current task state for the (tier, score) interruption comparison
@@ -815,9 +813,6 @@ namespace ecs {
 					// the larger meal, and the source share it claims follows.
 					if (task.chain.active()) {
 						resizeMeal(entity, task, chainOffers[selected->chainOffer]);
-					}
-					if (isColonyWork(task)) {
-						task.chain.goal.cutsAgain = cutsAgainFor(entity, task.chain.goal);
 					}
 				}
 

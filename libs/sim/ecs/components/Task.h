@@ -327,10 +327,6 @@ struct Task {
 	/// coming at once, so a refusal never repeats every frame. Survives clear(), like the timer; the decision resets it.
 	bool decideAtInterval = false;
 
-	/// The harvestable his last task was cutting with a tool, or would have cut more of, from its end until he decides what
-	/// comes next; 0 for none. The tool stays his meanwhile (ecs::toolsToSpare). Survives clear(); the decision resets it.
-	uint32_t cutLast = 0;
-
 	/// Arbitration tier of this task when selected: its rung's position in the ladder (lower = higher
 	/// priority), kUnrankedTier until the decision ranks it. Paired with `priority` (the within-tier score)
 	/// to form the (tier, score) key. The action-interruption gate is tier-only: a strictly higher-tier

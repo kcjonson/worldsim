@@ -1947,11 +1947,6 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   - never from one who is asleep;
   - one stays with a colonist whose task cuts with a tool of that type, from his setting out until its goods are in, so an
     axe goes from tree to tree with one feller and not back and forth between two; any beyond it is spare;
-  - one stays with a colonist bringing in goods he would go back to cut more of: a tree gives more than an armful, and he
-    has the next one to fell once the rest is in. That is so while he may cut them himself and knows of one to cut, which
-    each decision of his reads (`ChainGoal::cutsAgain`); one who only hauls lets the tool go;
-  - it stays with him from the end of either until he decides what comes next (`Task::cutLast`), or whoever decides before
-    him in that update takes the next tree and the tool;
   - never one a task of the holder's carries for a goal, nor a two-hand tool.
 
   He walks after the holder wherever he goes. When the holder falls asleep or sets to work with it on the way, the tool is

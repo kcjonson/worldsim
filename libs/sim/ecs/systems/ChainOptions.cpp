@@ -1531,34 +1531,6 @@ namespace ecs {
 		return goalWorkRow({.world = *world, .library = *library, .definitions = m_registry, .recipes = m_recipeRegistry}, work);
 	}
 
-	uint32_t AIDecisionSystem::cutsAgainFor(EntityID colonist, const ChainGoal& goal) const {
-		const GoalTask* root = GoalTaskRegistry::Get().getGoal(goal.rootGoalId);
-		const auto*		inventory = world->getComponent<Inventory>(colonist);
-		const auto*		memory = world->getComponent<Memory>(colonist);
-		if (goal.item == 0 || root == nullptr || inventory == nullptr || memory == nullptr) {
-			return 0;
-		}
-		const auto mayCut = [&](uint32_t source) {
-			for (uint32_t index = 0; index < library->work.size(); ++index) {
-				if (library->work[index].goal == assets::WorkGoal::Harvest) {
-					const auto row = workRowOf({.work = {index}, .goal = *root, .root = *root, .item = goal.item, .source = source});
-					if (!workPriorityOf(*world, colonist, row).setting.forbidden) {
-						return true;
-					}
-				}
-			}
-			return false;
-		};
-		for (const uint32_t source : m_registry.harvestablesYielding(goal.item)) {
-			const auto* definition = m_registry.getDefinitionById(source);
-			if (!toolToCut(definition).empty() && holdsToolToCut(*inventory, m_registry, definition) &&
-				!memory->worldEntitiesOfDef(source).empty() && mayCut(source)) {
-				return source;
-			}
-		}
-		return 0;
-	}
-
 	void AIDecisionSystem::readMarkGroups(const ChainDecision& decision, std::size_t workIndex) {
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		markGroups.clear();
@@ -3241,7 +3213,6 @@ namespace ecs {
 		} else if (offer.gatheringLeg != GatheringLeg::Cut) {
 			goal.cargo = 0;
 		}
-		goal.cutsAgain = offer.kind == ChainEntryKind::Work ? cutsAgainFor(entity, goal) : 0U;
 		const ChainStart start{
 			.chain = offer.chain,
 			.target = offer.target,

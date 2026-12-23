@@ -443,7 +443,6 @@ namespace ecs {
 		actor.task.abandonCargo();
 		actor.task.claims.clear();
 		fileClaims(actor);
-		actor.task.cutLast = toolCutOf(actor.task, assets::AssetRegistry::Get());
 		actor.task.clear();
 		actor.task.timeSinceEvaluation = 0.0F;
 	}

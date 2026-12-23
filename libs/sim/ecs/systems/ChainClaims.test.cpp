@@ -9066,9 +9066,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runLanding([&] { return carried(holder, "Wood") > 0; }));
 		EXPECT_EQ(spares(), 2U) << "bringing the wood in";
 		ASSERT_TRUE(runLanding([&] { return !running(holder, "cut_and_carry_in"); }));
-		EXPECT_EQ(spares(), 2U) << "the wood is in, and he has yet to decide what comes next";
-		decide(holder);
-		EXPECT_EQ(spares(), 3U) << "nothing more to cut";
+		EXPECT_EQ(spares(), 3U) << "the wood is in";
 
 		Task& task = *getTask(holder);
 		task.clear();
@@ -9220,65 +9218,6 @@ namespace ecs::test {
 		}
 		EXPECT_GE(stored(container, "Wood"), 150U);
 		EXPECT_EQ(changes, 0);
-	}
-
-	// A tree gives more than an armful, so whoever felled it goes back for the rest. His axe stays with him over those trips,
-	// and nobody sets out for one they would turn back from as he starts on the next tree. Held to hauling, he lets it go.
-	TEST_F(ToolHandoverTest, HeKeepsHisAxeWhileHeCarriesInWhatHeFelled) {
-		registerTree("BigOak", "Wood", 25, "chop", "Axe");
-		const EntityID		  container = wantWood(150);
-		std::vector<EntityID> fellers;
-		for (const float side : {-1.0F, 1.0F}) {
-			fellers.push_back(createFeller({side * 3.0F, 0.0F}, {}));
-			for (int tree = 0; tree < 4; ++tree) {
-				remember(fellers.back(), {side * (12.0F + (4.0F * static_cast<float>(tree))), 4.0F}, "BigOak", assets::CapabilityType::Harvestable);
-			}
-		}
-		world->getComponent<Inventory>(fellers[0])->rightHand = ItemStack{"Axe", 1};
-		int	 inVain = 0;
-		bool wasFetching = false;
-		for (int frame = 0; frame < 200000 && stored(container, "Wood") < 75U; ++frame) {
-			update(0.05F);
-			const bool isFetching = fetching(fellers[1]);
-			inVain += wasFetching && !isFetching && axesOn(fellers[1]) == 0U ? 1 : 0;
-			wasFetching = isFetching;
-		}
-		EXPECT_GE(stored(container, "Wood"), 75U);
-		EXPECT_EQ(inVain, 0);
-		EXPECT_EQ(axesOn(fellers[0]), 1U);
-
-		set(fellers[0], "fell_trees", kWorkForbidden);
-		EXPECT_TRUE(runLanding([&] { return axesOn(fellers[1]) == 1U; }));
-	}
-
-	// Between one cut and the next the feller has no task until he decides, and whoever decides before him in that update is
-	// not offered his axe: a colonist off to fetch something, who would sooner fell, isn't turned from it.
-	TEST_F(ToolHandoverTest, HisAxeStaysHisBetweenTwoCuts) {
-		const EntityID container = wantWood(3 * kTreeYield);
-		const EntityID hauler = createFeller({3.0F, 0.0F}, {});
-		const EntityID feller = createFeller({-3.0F, 0.0F}, {});
-		const auto	   showTrees = [&](EntityID to) {
-			for (int tree = 0; tree < 6; ++tree) {
-				remember(to, {-8.0F - (3.0F * static_cast<float>(tree)), 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
-			}
-		};
-		world->getComponent<Inventory>(feller)->rightHand = ItemStack{"Axe", 1};
-		showTrees(feller);
-		ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
-		showTrees(hauler);
-		set(hauler, "fell_trees", WorkPrioritySetting{.value = 900});
-		setMinimum(container, "Stone", 200);
-		makePile({90.0F, 0.0F}, stoneId, 40);
-		remember(hauler, {90.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
-		const auto cut = ecs::testing::shippedEntries().findChain("cut_and_carry_in");
-		int		   offered = 0;
-		for (int frame = 0; frame < 40000 && stored(container, "Wood") < 3 * kTreeYield; ++frame) {
-			requestDecision(*getTask(hauler));
-			update(0.05F);
-			offered += std::ranges::count(world->getComponent<DecisionTrace>(hauler)->options, cut, &EvaluatedOption::chain) > 0 ? 1 : 0;
-		}
-		EXPECT_EQ(stored(container, "Wood"), 3 * kTreeYield);
-		EXPECT_EQ(offered, 0);
 	}
 
 	// Two colonists and one axe: the first to choose it goes, and the other is offered no tree.
