@@ -32,7 +32,7 @@ namespace outfits {
 	enum class OutfitId : uint32_t {};
 	enum class ConditionId : uint32_t {};
 
-	/// A named set of clothing. A slot with nothing ticked is one it says nothing about.
+	/// A named set of clothing. A slot with no box ticked is one it says nothing about.
 	struct Outfit {
 		OutfitId		  id{};
 		std::string		  name;
@@ -52,11 +52,21 @@ namespace outfits {
 	/// Whether `condition` holds in `moment`. One whose definition is gone never does.
 	[[nodiscard]] bool holdsIn(const TriggeringCondition& condition, const ClothingConditions& definitions, const Moment& moment);
 
+	/// One actual garment somebody was told to wear.
+	struct ToldToWear {
+		ecs::EntityID					  item = ecs::kInvalidEntity;
+		std::vector<assets::ClothingSlot> slots; ///< all it is worn in
+	};
+
 	struct ColonistClothing {
-		BySlot<std::optional<TypeTicks>>			 slots; ///< none is Auto
+		BySlot<std::optional<TypeTicks>>			 slots; ///< none is Auto, or a garment in `told`
+		std::vector<ToldToWear>						 told;	///< no two in one slot
 		std::optional<OutfitId>						 assigned;
 		std::vector<TriggeringCondition>			 conditions; ///< only they have
 		std::map<ConditionId, std::vector<OutfitId>> changes;	 ///< what one of the colony's conditions triggers for them instead
+
+		/// Drops the garment they were told to wear in `slot`, from all its slots.
+		void endTold(assets::ClothingSlot slot);
 	};
 
 	enum class ConditionFrom : uint8_t { Colony, ColonyChanged, Colonist };
@@ -84,16 +94,15 @@ namespace outfits {
 		/// A new one with the same types ticked; none when there is no `id`.
 		std::optional<OutfitId> copyOutfit(OutfitId id, std::string name);
 		void					renameOutfit(OutfitId id, std::string name);
-		void					tick(OutfitId id, assets::ClothingSlot slot, const TypePath& at, bool ticked);
+		void					setSlot(OutfitId id, assets::ClothingSlot slot, TypeTicks ticks);
 		/// Conditions stop triggering it and stay, and whoever is assigned it is back on Auto. A colonist whose change to a
-		/// condition was this outfit alone, or is now what the colony has, does as the colony does there. One who opted out
-		/// still does.
+		/// condition named it, and is now empty or what the colony has, does as the colony does there.
 		void deleteOutfit(OutfitId id);
 
 		// --- The colony's conditions, the one that counts most first ---
 
 		[[nodiscard]] std::span<const TriggeringCondition> conditions() const { return conditionList; }
-		/// Adds one at the end, before those that always hold, and gives it an id.
+		/// Adds one at the end, but before the ones there that always hold, and gives it an id.
 		ConditionId addCondition(TriggeringCondition condition);
 		void		setOutfits(ConditionId id, std::vector<OutfitId> outfits);
 		void		setWork(ConditionId id, std::string work);
@@ -108,14 +117,25 @@ namespace outfits {
 		/// Theirs alone first, then the colony's, then theirs alone that always hold.
 		[[nodiscard]] std::vector<ColonistCondition> conditionsOf(ecs::EntityID colonist) const;
 
-		/// Limits the slot to `ticks`, or puts it on Auto with none.
+		/// Limits the slot to `ticks`, or puts it on Auto with none, or with no box ticked. A garment they were told to wear
+		/// there is one no longer.
 		void setSlot(ecs::EntityID colonist, assets::ClothingSlot slot, std::optional<TypeTicks> ticks);
 		/// Assigns an outfit, or none. The slots it names go back to Auto for it to fill; one set by hand later comes first.
 		void assign(ecs::EntityID colonist, std::optional<OutfitId> outfit);
 
+		/// Tells them to wear one garment, in every slot it is worn in, whoever's it is and in place of whoever was told to
+		/// before. It holds until one of those slots is set to something else, or until garmentIsGone or ownerChanged.
+		void tellToWear(ecs::EntityID colonist, ToldToWear garment);
+		/// Who was told to wear `item`; kInvalidEntity when nobody was.
+		[[nodiscard]] ecs::EntityID toldToWear(ecs::EntityID item) const;
+		void						garmentIsGone(ecs::EntityID item);
+		/// For a garment that is now `owner`'s, or nobody's.
+		void ownerChanged(ecs::EntityID item, ecs::EntityID owner);
+
 		/// None when they are gone.
 		std::optional<ConditionId> addCondition(ecs::EntityID colonist, TriggeringCondition condition);
-		/// What a condition triggers for them: one of theirs, or one of the colony's. The same as the colony's is no change.
+		/// What a condition triggers for them: one of theirs, or one of the colony's. The same as the colony's is no change, but
+		/// none is always one: they opt out, whatever the colony has now or later.
 		void setOutfits(ecs::EntityID colonist, ConditionId id, std::vector<OutfitId> outfits);
 		void setWork(ecs::EntityID colonist, ConditionId id, std::string work);
 		void setHours(ecs::EntityID colonist, ConditionId id, double from, double to);
@@ -123,7 +143,8 @@ namespace outfits {
 		void sameAsColony(ecs::EntityID colonist, ConditionId id);
 		/// All of their conditions. Their slots and assigned outfit stay.
 		void sameAsColony(ecs::EntityID colonist);
-		/// Makes `to`'s slots, assigned outfit, and conditions those of `from`.
+		/// Makes `to`'s slots, assigned outfit, and conditions those of `from`. A garment `from` was told to wear is left out,
+		/// since two can't wear it.
 		void copyClothing(ecs::EntityID from, ecs::EntityID to);
 		/// For one who is gone: drops their setup, and nothing gives them one again or copies from them.
 		void forget(ecs::EntityID colonist);

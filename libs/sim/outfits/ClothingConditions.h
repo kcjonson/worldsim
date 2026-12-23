@@ -45,6 +45,7 @@ namespace outfits {
 		std::optional<ConditionAmount>		 amount;
 
 		[[nodiscard]] bool always() const { return !when.has_value() && asks == ConditionAsks::Nothing; }
+		[[nodiscard]] bool staysOn() const { return amount.has_value() && amount->staysOn; }
 	};
 
 	struct ClothingConditions {
@@ -56,11 +57,16 @@ namespace outfits {
 	struct ClothingConditionsLoad {
 		ClothingConditions		 conditions;
 		std::vector<std::string> errors;
+		std::vector<std::string> warnings;
 	};
 
-	/// Reads every file under `folder`. `vocabulary` must be frozen, and is the one readMoment is given.
-	[[nodiscard]] ClothingConditionsLoad
-	loadClothingConditions(const std::filesystem::path& folder, const conditions::ConditionVocabulary& vocabulary);
+	/// Reads every file under `folder`. `vocabulary` must be frozen, and is the one readMoment is given. `garmentEffects` is
+	/// every effect some garment has: an amount of anything else gets a warning, since no clothes help with it.
+	[[nodiscard]] ClothingConditionsLoad loadClothingConditions(
+		const std::filesystem::path&		   folder,
+		const conditions::ConditionVocabulary& vocabulary,
+		std::span<const std::string>		   garmentEffects
+	);
 
 	/// An amount that holds now.
 	struct AmountNow {
@@ -76,13 +82,13 @@ namespace outfits {
 		std::vector<AmountNow>	 amounts;
 	};
 
-	/// `rows` is EntryLibrary::workRows.
-	[[nodiscard]] Moment readMoment(
-		const ClothingConditions&			   definitions,
-		const conditions::ConditionVocabulary& vocabulary,
-		const ecs::World&					   world,
-		ecs::EntityID						   colonist,
-		std::span<const assets::WorkRow>	   rows
-	);
+	struct ReadMomentArgs {
+		const ClothingConditions&			   definitions;
+		const conditions::ConditionVocabulary& vocabulary;
+		const ecs::World&					   world;
+		ecs::EntityID						   colonist = ecs::kInvalidEntity;
+		std::span<const assets::WorkRow>	   rows; ///< EntryLibrary::workRows
+	};
+	[[nodiscard]] Moment readMoment(const ReadMomentArgs& args);
 
 } // namespace outfits

@@ -31,8 +31,10 @@ namespace {
 
 		ClothingConditionsLoad loadText(const std::string& body, const conditions::ConditionVocabulary& vocabulary) const {
 			std::ofstream(folder.path() / "mod.xml") << "<ClothingConditions>" << body << "</ClothingConditions>";
-			return loadClothingConditions(folder.path(), vocabulary);
+			return loadClothingConditions(folder.path(), vocabulary, kEffects);
 		}
+
+		const std::vector<std::string> kEffects{"warmth", "radiation"}; // That garments have.
 
 		test_support::TempFolder folder{"clothing-conditions"};
 		ecs::World				 world;
@@ -41,8 +43,9 @@ namespace {
 
 	TEST_F(ClothingConditionsTest, TheShippedOnesReadTheWorkTheClockAndSleep) {
 		const auto&					 vocabulary = ecs::testing::shippedVocabulary();
-		const ClothingConditionsLoad load = loadClothingConditions(ecs::testing::repoConfig() / "outfits" / "conditions", vocabulary);
+		const ClothingConditionsLoad load = loadClothingConditions(ecs::testing::repoConfig() / "outfits" / "conditions", vocabulary, kEffects);
 		EXPECT_EQ(load.errors, std::vector<std::string>{});
+		EXPECT_EQ(load.warnings, std::vector<std::string>{});
 		ASSERT_EQ(load.conditions.all.size(), 4U);
 		const ClothingCondition* always = load.conditions.find("always");
 		const ClothingCondition* sleep = load.conditions.find("sleep");
@@ -57,7 +60,7 @@ namespace {
 		ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
 
 		const size_t sleepIndex = static_cast<size_t>(sleep - load.conditions.all.data());
-		Moment		 moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
+		Moment		 moment = readMoment({.definitions = load.conditions, .vocabulary = vocabulary, .world = world, .colonist = colonist, .rows = rows});
 		EXPECT_FALSE(moment.holds[sleepIndex]);
 		EXPECT_TRUE(moment.work.empty());
 		EXPECT_NEAR(moment.hour.value_or(0.0), 6.0, 1.0e-6);
@@ -66,7 +69,7 @@ namespace {
 		task.chain.depth = 1;
 		task.chain.row = {static_cast<uint32_t>(felling - rows.begin())};
 		task.boundForSleep = true;
-		moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
+		moment = readMoment({.definitions = load.conditions, .vocabulary = vocabulary, .world = world, .colonist = colonist, .rows = rows});
 		EXPECT_TRUE(moment.holds[sleepIndex]);
 		EXPECT_EQ(moment.work, (std::vector<std::string>{"fell_trees", "gathering"}));
 	}
@@ -88,7 +91,7 @@ namespace {
 			vocabulary
 		);
 		ASSERT_EQ(load.errors, std::vector<std::string>{});
-		const Moment moment = readMoment(load.conditions, vocabulary, world, colonist, {});
+		const Moment moment = readMoment({.definitions = load.conditions, .vocabulary = vocabulary, .world = world, .colonist = colonist, .rows = {}});
 		ASSERT_EQ(moment.amounts.size(), 1U);
 		EXPECT_EQ(moment.amounts[0].definition, 0U);
 		EXPECT_FALSE(load.conditions.all[0].amount->staysOn);
@@ -105,10 +108,11 @@ namespace {
 		const OutfitWeightsLoad weights = loadOutfitWeights(ecs::testing::repoConfig() / "outfits" / "weights.xml");
 		ASSERT_EQ(weights.errors, std::vector<std::string>{});
 		const ColonyOutfits colony(load.conditions);
-		const ClothesChoice choice = chooseClothes(colony, colonist, moment, around, weights.weights);
+		const ClothesChoice choice =
+			chooseClothes({.colony = colony, .colonist = colonist, .moment = moment, .candidates = around, .weights = weights.weights});
 		ASSERT_EQ(choice.wear.size(), 1U);
 		EXPECT_EQ(choice.wear[0].candidate, 1U);
-		EXPECT_EQ(choice.wear[0].putOnFor, "radiation");
+		EXPECT_EQ(choice.wear[0].putOnFor.definition, "radiation");
 	}
 
 	TEST_F(ClothingConditionsTest, AMistakeIsNamedAndLeftOut) {
@@ -119,7 +123,10 @@ namespace {
 				 {R"(<condition id="a" label="A" group="G" when="distance(self) > 1"/>)", "which nobody asks about clothes with"},
 				 {R"(<condition id="a" label="A" group="G" asks="weather"/>)", "'asks' is work or hours"},
 				 {R"(<condition id="a" label="A" group="G" rank="1"/>)", "unknown attribute 'rank'"},
-				 {R"(<condition id="a" label="A" group="G"><atLeast effect="warmth" amount="mood"/></condition>)", "one amount at most"},
+				 {R"(<condition id="a" label="A" group="G"><atLeast effect="warmth" amount="mood"/></condition>)", "so it needs a 'when'"},
+				 {R"(<condition id="a" label="A" group="G" when="asleep" asks="work"><atLeast effect="warmth" amount="mood"/></condition>)", "so it can't have an 'asks'"},
+				 {R"(<condition id="a" label="A" group="G" when="asleep"><atLeast effect="warmth" amount="mood"/><atMost effect="warmth" amount="mood"/></condition>)", "has two amounts"},
+				 {R"(<condition id="a" label="A" group="G" when="asleep"><atLeast effect="warmth" amount="mood" staysOn="flase"/></condition>)", "true or false, not \"flase\""},
 				 {R"(<condition id="a" label="A" group="G" when="asleep"><atLeast amount="mood"/></condition>)", "needs an 'effect'"},
 				 {R"(<condition id="a" label="A" group="G" when="asleep"><atMost effect="warmth" amount="asleep"/></condition>)", "'amount'"},
 			 }) {
@@ -128,8 +135,21 @@ namespace {
 			ASSERT_EQ(load.errors.size(), 1U) << text;
 			EXPECT_NE(load.errors[0].find(message), std::string::npos) << load.errors[0];
 		}
-		const std::string twice = R"(<condition id="a" label="A" group="G"/>)";
-		EXPECT_EQ(loadText(twice + twice, vocabulary).errors.size(), 1U);
+		std::ofstream(folder.path() / "another.xml") << R"(<ClothingConditions><condition id="a" label="A" group="G"/></ClothingConditions>)";
+		const ClothingConditionsLoad twice = loadText(R"(<condition id="a" label="A" group="G"/>)", vocabulary);
+		ASSERT_EQ(twice.errors.size(), 1U);
+		EXPECT_NE(twice.errors[0].find("another.xml"), std::string::npos) << twice.errors[0];
+		EXPECT_NE(twice.errors[0].find("mod.xml"), std::string::npos) << twice.errors[0];
+	}
+
+	TEST_F(ClothingConditionsTest, AnAmountNoGarmentHelpsWithIsAWarning) {
+		const ClothingConditionsLoad load = loadText(
+			R"(<condition id="a" label="A" group="G" when="asleep"><atLeast effect="warmht" amount="mood"/></condition>)", ecs::testing::shippedVocabulary()
+		);
+		EXPECT_EQ(load.errors, std::vector<std::string>{});
+		EXPECT_EQ(load.conditions.all.size(), 1U);
+		ASSERT_EQ(load.warnings.size(), 1U);
+		EXPECT_NE(load.warnings[0].find("\"warmht\""), std::string::npos) << load.warnings[0];
 	}
 
 	TEST_F(ClothingConditionsTest, EveryWeightIsInTheFile) {
@@ -148,6 +168,11 @@ namespace {
 				 {"<askedOfThem>11000<", "<askedOfThem>4000<", "<askedOfThem> must be more"},
 				 {"<eachExtreme>1500<", "<eachExtreme>90<", "<eachExtreme> must be more"},
 				 {"<bare slot=\"Tops\">1000<", "<bare slot=\"Tops\">400<", "a <bare> must be more"},
+				 {"<bare slot=\"Tops\">1000</bare>", "", "<bare slot=\"Tops\"> must be there"},
+				 {"<bare slot=\"Tops\">", "<bare slot=\"Top\">", "no clothing slot \"Top\""},
+				 {"<eachPast>4<", "<eachPast>91<", "<eachPast> must be no more"},
+				 {"<eachShort>90<", "<eachShort>0<", "<eachShort> must be more"},
+				 {"<askedOfThem>11000<", "<askedOfThem>1e12<", "from 0 to 100000"},
 				 {"<margin>", "<margin>0.1</margin><margin>", "<margin> is there twice"},
 				 {"<bare slot=\"Tops\">", "<bare slot=\"Bottoms\">", "<bare> is there twice"},
 			 }) {

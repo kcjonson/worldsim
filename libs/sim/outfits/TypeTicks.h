@@ -1,7 +1,10 @@
 #pragma once
 
 // What is ticked in one clothing slot's tree of types (assets/figure/GarmentTypes.h). Ticking a branch ticks everything
-// under it, now and later, and what is under it can be unticked again.
+// under it, now and later, and what is under it can be unticked again. Nothing is one more box at the top of every slot's
+// tree: with it ticked, the slot may be bare. The boxes are an "or".
+
+#include <assets/figure/FigureDef.h>
 
 #include <cstdint>
 #include <span>
@@ -23,8 +26,13 @@ namespace outfits {
 
 	class TypeTicks {
 	  public:
-		/// Ticks or unticks `at` and everything under it.
+		/// How a slot starts when the player takes it off Auto: everything is ticked, and Nothing too, except in Underwear,
+		/// Tops, Bottoms, and Footwear, which don't just come off.
+		[[nodiscard]] static TypeTicks startOf(assets::ClothingSlot slot);
+
+		/// Ticks or unticks `at` and everything under it, which isn't Nothing.
 		void set(const TypePath& at, bool ticked);
+		void setNothing(bool ticked) { isNothingTicked = ticked; }
 
 		/// Whether the garment `garment`, under `branches`, is ticked.
 		[[nodiscard]] bool includes(std::span<const std::string> branches, std::string_view garment) const;
@@ -32,10 +40,11 @@ namespace outfits {
 		/// How the checkbox at `at` reads: mixed when something under it was set otherwise.
 		[[nodiscard]] TickState stateOf(const TypePath& at) const;
 
-		[[nodiscard]] bool nothingTicked() const;
+		/// Whether Nothing is ticked.
+		[[nodiscard]] bool nothing() const { return isNothingTicked; }
 
-		/// Whether the slot itself is ticked, so what is said is only what was unticked under it: anything but the straw hat.
-		[[nodiscard]] bool wholeSlotTicked() const { return includes({}, {}); }
+		/// Whether no box is ticked, Nothing included, which says nothing about the slot.
+		[[nodiscard]] bool noneTicked() const;
 
 	  private:
 		struct Mark {
@@ -44,6 +53,7 @@ namespace outfits {
 		};
 		/// The places the player set. The nearest one at or above a place decides it; with none it is unticked.
 		std::vector<Mark> marks;
+		bool			  isNothingTicked = false;
 	};
 
 } // namespace outfits

@@ -8,9 +8,10 @@ The rules that say what a colonist would wear. This is WOR-1644, "Rework the out
 
 - `libs/sim/outfits` holds the colony's outfits, its ordered conditions, and each colonist's own setup, with what the clothing screens need to change them.
 - A clothing condition is a definition in `assets/config/outfits/conditions`, and what sets it off is written in the same words behaviors and thoughts use. The game ships four: always, doing work, asleep, and time of day.
-- What was asked for is settled from the top down: types ticked by hand, the assigned outfit, then the conditions in order. The rest is one sum in metres of walking. The numbers are in `assets/config/outfits/weights.xml`.
-- The order gives way only in extreme cold: about 42 degrees short for a condition, about 47 for what was ticked by hand or assigned.
-- A garment remembers which condition with an amount put it on. A radiation suit comes off when that ends; what went on for cold or heat stays.
+- What was asked for is settled from the top down: a garment they were told to wear, types ticked by hand, the assigned outfit, then the conditions in order. The rest is one sum in metres of walking. The numbers are in `assets/config/outfits/weights.xml`.
+- Nothing is a box in every slot's list. A slot's ticks are an "or", so "the heavy coat or nothing" lets it come off in the heat, and the heavy coat alone doesn't.
+- The order gives way only in extreme cold: about 42 degrees short for a condition, about 47 for what was set by hand or assigned. Heat never takes off what was asked for.
+- A garment remembers which condition put it on, and comes off when that ends. What went on for cold or heat stays, and so does what they had on already.
 - What somebody would have on is judged as a whole, so a sweater under a coat can be enough, and a dress makes way for a shirt only with trousers to go with it.
 - A garment has `<effect>` numbers and a material's item `<effect>` factors. Warmth is on the shipped clothes, wool, and linen. No condition reads it until the game has air temperature.
 

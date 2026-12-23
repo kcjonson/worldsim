@@ -1,6 +1,7 @@
 #include "TypeTicks.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 
 namespace outfits {
@@ -15,6 +16,15 @@ namespace outfits {
 		}
 
 	} // namespace
+
+	TypeTicks TypeTicks::startOf(assets::ClothingSlot slot) {
+		using enum assets::ClothingSlot;
+		constexpr std::array kDontJustComeOff{Underwear, Tops, Bottoms, Footwear};
+		TypeTicks			 ticks;
+		ticks.set({}, true);
+		ticks.setNothing(std::ranges::find(kDontJustComeOff, slot) == kDontJustComeOff.end());
+		return ticks;
+	}
 
 	void TypeTicks::set(const TypePath& at, bool ticked) {
 		std::erase_if(marks, [&](const Mark& mark) { return isAtOrAbove(at, mark.at.branches, mark.at.garment); });
@@ -47,8 +57,8 @@ namespace outfits {
 		return mixed ? TickState::Mixed : ticked ? TickState::Ticked : TickState::Unticked;
 	}
 
-	bool TypeTicks::nothingTicked() const {
-		return std::ranges::none_of(marks, &Mark::ticked);
+	bool TypeTicks::noneTicked() const {
+		return !isNothingTicked && std::ranges::none_of(marks, &Mark::ticked);
 	}
 
 } // namespace outfits

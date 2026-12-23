@@ -21,7 +21,7 @@ namespace {
 
 	TEST(TypeTicks, ABranchTicksEverythingUnderItNowAndLater) {
 		TypeTicks ticks;
-		EXPECT_TRUE(ticks.nothingTicked());
+		EXPECT_TRUE(ticks.noneTicked());
 		ticks.set(kCoats, true);
 		EXPECT_TRUE(ticked(ticks, kLongCoat));
 		EXPECT_TRUE(ticked(ticks, kRed));
@@ -46,7 +46,28 @@ namespace {
 		EXPECT_FALSE(ticked(ticks, kRed)) << "setting a branch again sets everything under it";
 		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Unticked);
 		ticks.set(kAll, false);
-		EXPECT_TRUE(ticks.nothingTicked());
+		EXPECT_TRUE(ticks.noneTicked());
+	}
+
+	TEST(TypeTicks, NothingIsABoxOfItsOwn) {
+		TypeTicks ticks;
+		ticks.setNothing(true);
+		EXPECT_FALSE(ticks.noneTicked());
+		EXPECT_FALSE(ticked(ticks, kLongCoat));
+		ticks.set(kAll, false);
+		EXPECT_TRUE(ticks.nothing()) << "it isn't one of the types";
+	}
+
+	TEST(TypeTicks, ASlotTakenOffAutoStartsWithAllTickedAndNothingTooUnlessItIsKeptCovered) {
+		using assets::ClothingSlot;
+		for (const ClothingSlot slot : {ClothingSlot::Outerwear, ClothingSlot::Midlayer, ClothingSlot::Head, ClothingSlot::Belt}) {
+			EXPECT_TRUE(TypeTicks::startOf(slot).nothing());
+			EXPECT_EQ(TypeTicks::startOf(slot).stateOf(kAll), TickState::Ticked);
+		}
+		for (const ClothingSlot slot : {ClothingSlot::Underwear, ClothingSlot::Tops, ClothingSlot::Bottoms, ClothingSlot::Footwear}) {
+			EXPECT_FALSE(TypeTicks::startOf(slot).nothing());
+			EXPECT_EQ(TypeTicks::startOf(slot).stateOf(kAll), TickState::Ticked);
+		}
 	}
 
 } // namespace

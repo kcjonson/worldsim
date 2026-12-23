@@ -69,8 +69,18 @@ namespace outfits {
 					continue;
 				}
 				assets::onlyAttributes(amount, {"effect", "amount", "staysOn"}, what + " <" + amount.name() + ">", source, errors);
-				if (condition.amount.has_value() || !condition.when.has_value() || condition.asks != ConditionAsks::Nothing) {
-					errors.push_back(where + ": one amount at most, on a condition with a 'when' and no 'asks'");
+				if (condition.amount.has_value()) {
+					errors.push_back(where + " has two amounts, and can have one");
+				}
+				if (node.attribute("when").empty()) {
+					errors.push_back(where + " has an amount, so it needs a 'when'");
+				}
+				if (condition.asks != ConditionAsks::Nothing) {
+					errors.push_back(where + " has an amount, so it can't have an 'asks'");
+				}
+				const std::string_view staysOn = amount.attribute("staysOn").as_string("false");
+				if (staysOn != "true" && staysOn != "false") {
+					errors.push_back(where + ": 'staysOn' is true or false, not \"" + std::string(staysOn) + "\"");
 				}
 				std::optional<conditions::Condition> number =
 					parsed(vocabulary.parseNumberTerm(amount.attribute("amount").as_string()), vocabulary, where + " 'amount'", errors);
@@ -78,7 +88,7 @@ namespace outfits {
 					.effect = amount.attribute("effect").as_string(),
 					.amount = {},
 					.atMost = element == "atMost",
-					.staysOn = amount.attribute("staysOn").as_bool()
+					.staysOn = staysOn == "true"
 				};
 				if (read.effect.empty()) {
 					errors.push_back(where + " <" + amount.name() + "> needs an 'effect'");
@@ -98,8 +108,11 @@ namespace outfits {
 		return found == all.end() ? nullptr : &*found;
 	}
 
-	ClothingConditionsLoad loadClothingConditions(const std::filesystem::path& folder, const conditions::ConditionVocabulary& vocabulary) {
+	ClothingConditionsLoad loadClothingConditions(
+		const std::filesystem::path& folder, const conditions::ConditionVocabulary& vocabulary, std::span<const std::string> garmentEffects
+	) {
 		ClothingConditionsLoad	  load;
+		std::vector<std::string>  sources; // Of each condition in it.
 		const assets::ConfigFiles found = assets::configFilesIn(folder);
 		if (found.error.has_value()) {
 			load.errors.push_back(*found.error);
@@ -114,42 +127,41 @@ namespace outfits {
 				if (!condition.has_value()) {
 					continue;
 				}
-				if (load.conditions.find(condition->id) != nullptr) {
-					load.errors.push_back(source + ": <condition id=\"" + condition->id + "\"> is defined twice");
+				const std::string where = source + ": <condition id=\"" + condition->id + "\">";
+				if (const ClothingCondition* first = load.conditions.find(condition->id)) {
+					load.errors.push_back(where + " is defined already, in " + sources[static_cast<size_t>(first - load.conditions.all.data())]);
 					continue;
 				}
+				if (condition->amount.has_value() && std::ranges::find(garmentEffects, condition->amount->effect) == garmentEffects.end()) {
+					load.warnings.push_back(where + ": no garment has the effect \"" + condition->amount->effect + "\"");
+				}
 				load.conditions.all.push_back(std::move(*condition));
+				sources.push_back(source);
 			}
 		}
 		return load;
 	}
 
-	Moment readMoment(
-		const ClothingConditions&			   definitions,
-		const conditions::ConditionVocabulary& vocabulary,
-		const ecs::World&					   world,
-		ecs::EntityID						   colonist,
-		std::span<const assets::WorkRow>	   rows
-	) {
+	Moment readMoment(const ReadMomentArgs& args) {
 		Moment							   moment;
-		const conditions::ConditionContext context{.world = world, .colonist = colonist};
-		for (const ClothingCondition& definition : definitions.all) {
-			const bool holds = !definition.when.has_value() || vocabulary.evaluate(*definition.when, context) == conditions::Truth::True;
+		const conditions::ConditionContext context{.world = args.world, .colonist = args.colonist};
+		for (const ClothingCondition& definition : args.definitions.all) {
+			const bool holds = !definition.when.has_value() || args.vocabulary.evaluate(*definition.when, context) == conditions::Truth::True;
 			moment.holds.push_back(holds);
 			if (!holds || !definition.amount.has_value()) {
 				continue;
 			}
-			const conditions::TermValue amount = vocabulary.evaluateNumber(definition.amount->amount, context);
+			const conditions::TermValue amount = args.vocabulary.evaluateNumber(definition.amount->amount, context);
 			if (amount.known()) {
 				moment.amounts.push_back({.definition = moment.holds.size() - 1, .amount = static_cast<float>(amount.number())});
 			}
 		}
-		if (const auto* task = world.getComponent<ecs::Task>(colonist); task != nullptr && task->chain.active()) {
-			for (assets::EntryHandle<assets::WorkRow> row = task->chain.row; row.valid(); row = rows[row.index].parent) {
-				moment.work.push_back(rows[row.index].id);
+		if (const auto* task = args.world.getComponent<ecs::Task>(args.colonist); task != nullptr && task->chain.active()) {
+			for (assets::EntryHandle<assets::WorkRow> row = task->chain.row; row.valid(); row = args.rows[row.index].parent) {
+				moment.work.push_back(args.rows[row.index].id);
 			}
 		}
-		if (const auto* time = world.tryGetSystem<ecs::TimeSystem>()) {
+		if (const auto* time = args.world.tryGetSystem<ecs::TimeSystem>()) {
 			moment.hour = time->secondsSinceMidnight() / ecs::kSimulationSecondsPerGameHour;
 		}
 		return moment;

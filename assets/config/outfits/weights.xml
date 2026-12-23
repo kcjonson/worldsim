@@ -11,24 +11,25 @@
   <!-- For a garment they have on, so nobody swaps for something only a little better. -->
   <alreadyOn>75</alreadyOn>
 
-  <!-- Against going without what was asked for in a slot: by the types ticked by hand or the assigned outfit, and by a
+  <!-- Against going without what was asked for in a slot: by hand or by the assigned outfit, and by a
        condition. Which of several comes first isn't decided here; that is their order. These say how cold it has to get
-       before warmth wins over what was asked for. -->
+       before warmth wins over what was asked for. Heat never does. -->
   <askedOfThem>11000</askedOfThem>
   <askedByCondition>4000</askedByCondition>
   <!-- Against a garment that is only for another time, such as nightclothes by day, for each slot it goes in. More than
        `farthest`, `notTheirs`, and `alreadyOn` together, so it comes off for anything in reach. -->
   <forAnotherTime>400</forAnotherTime>
 
-  <!-- Against having nothing in a slot. A slot not listed can be bare. More than `forAnotherTime`, so nobody goes barefoot
-       because their boots are for work. -->
+  <!-- Against having nothing in a slot, unless Nothing is ticked there. These four must be listed; any other slot can be
+       bare. More than `forAnotherTime`, so nobody goes barefoot because their boots are for work. -->
   <bare slot="Underwear">1000</bare>
   <bare slot="Tops">1000</bare>
   <bare slot="Bottoms">1000</bare>
   <bare slot="Footwear">1000</bare>
 
   <!-- When a condition carries an amount: they aim for that much and `margin` times it more. Each unit (a degree, for
-       warmth) short of that counts `eachShort` against what they'd have on together, and each one past it `eachPast`. A
+       warmth) short of that counts `eachShort` against what they'd have on together, and each one past it `eachPast`. Where
+       the amount is the most they should have, each unit over it counts `eachShort`, and there is no margin. A
        unit short beyond `extreme` counts `eachExtreme`: that is where warmth starts to win over what a condition asks for,
        so `extreme` times `eachShort`, and the walk, is less than `askedByCondition`. -->
   <margin>0.1</margin>

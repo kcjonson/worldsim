@@ -32,6 +32,12 @@ namespace {
 			return made;
 		}
 
+		static TypeTicks ticksOf(const TypePath& at) {
+			TypeTicks ticks;
+			ticks.set(at, true);
+			return ticks;
+		}
+
 		std::vector<ConditionId> order() const {
 			std::vector<ConditionId> ids;
 			for (const TriggeringCondition& each : colony.conditions()) {
@@ -67,15 +73,15 @@ namespace {
 	TEST_F(ColonyOutfitsTest, OutfitsAreMadeNamedAndCopied) {
 		const OutfitId logging = colony.createOutfit("Loging");
 		colony.renameOutfit(logging, "Logging");
-		colony.tick(logging, ClothingSlot::Tops, shirts, true);
+		colony.setSlot(logging, ClothingSlot::Tops, ticksOf(shirts));
 		const std::optional<OutfitId> copy = colony.copyOutfit(logging, "Logging 2");
 		ASSERT_TRUE(copy.has_value());
-		colony.tick(logging, ClothingSlot::Tops, shirts, false);
+		colony.setSlot(logging, ClothingSlot::Tops, {});
 
 		EXPECT_EQ(colony.outfit(logging)->name, "Logging");
-		EXPECT_TRUE(colony.outfit(logging)->slots[static_cast<size_t>(ClothingSlot::Tops)].nothingTicked());
+		EXPECT_TRUE(colony.outfit(logging)->slots[static_cast<size_t>(ClothingSlot::Tops)].noneTicked());
 		EXPECT_EQ(colony.outfit(*copy)->name, "Logging 2");
-		EXPECT_FALSE(colony.outfit(*copy)->slots[static_cast<size_t>(ClothingSlot::Tops)].nothingTicked()) << "a copy is its own";
+		EXPECT_FALSE(colony.outfit(*copy)->slots[static_cast<size_t>(ClothingSlot::Tops)].noneTicked()) << "a copy is its own";
 	}
 
 	TEST_F(ColonyOutfitsTest, AlwaysGoesToTheBottomAndTheRestAboveIt) {
@@ -128,16 +134,19 @@ namespace {
 
 	TEST_F(ColonyOutfitsTest, ASetupIsCopiedWhole) {
 		const OutfitId guard = colony.createOutfit("Guard");
-		TypeTicks	   ticks;
-		ticks.set(shirts, true);
 		colony.assign(kAna, guard);
-		colony.setSlot(kAna, ClothingSlot::Tops, ticks);
+		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf(shirts));
+		colony.tellToWear(kAna, {.item = 7, .slots = {ClothingSlot::Head}});
+		colony.tellToWear(kBo, {.item = 8, .slots = {ClothingSlot::Hands}});
 		const ConditionId evening = colony.addCondition(kAna, condition("time", {guard})).value();
 		colony.addCondition(kBo, condition("activity"));
 		colony.copyClothing(kAna, kBo);
 		EXPECT_EQ(colony.clothingOf(kBo).assigned, guard);
 		EXPECT_TRUE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Tops)].has_value());
 		ASSERT_EQ(colony.conditionsOf(kBo).size(), 1U);
+		EXPECT_TRUE(colony.clothingOf(kBo).told.empty()) << "one hat can't be worn by two, and what he was told is replaced";
+		colony.copyClothing(kAna, kAna);
+		EXPECT_EQ(colony.toldToWear(7), kAna);
 
 		colony.setHours(kBo, evening, 18.0, 22.0);
 		EXPECT_EQ(colony.conditionsOf(kBo)[0].condition->fromHour, 18.0);
@@ -156,7 +165,10 @@ namespace {
 		EXPECT_EQ(colony.clothingOf(kBo).assigned, guard) << "nothing to copy, so nothing is wiped";
 		colony.copyClothing(kBo, kAna);
 		colony.assign(kAna, guard);
-		colony.setSlot(kAna, ClothingSlot::Tops, TypeTicks{});
+		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf(shirts));
+		colony.tellToWear(kBo, {.item = 7, .slots = {ClothingSlot::Head}});
+		colony.tellToWear(kAna, {.item = 7, .slots = {ClothingSlot::Head}});
+		EXPECT_EQ(colony.toldToWear(7), kBo);
 		colony.setOutfits(kAna, work, {guard});
 		EXPECT_FALSE(colony.addCondition(kAna, condition("time")).has_value());
 		EXPECT_FALSE(colony.clothingOf(kAna).assigned.has_value());
@@ -176,12 +188,61 @@ namespace {
 
 	TEST_F(ColonyOutfitsTest, AssigningAnOutfitPutsTheSlotsItNamesBackOnAuto) {
 		const OutfitId guard = colony.createOutfit("Guard");
-		colony.tick(guard, ClothingSlot::Tops, shirts, true);
-		colony.setSlot(kBo, ClothingSlot::Tops, TypeTicks{});
-		colony.setSlot(kBo, ClothingSlot::Hands, TypeTicks{});
+		colony.setSlot(guard, ClothingSlot::Tops, ticksOf(shirts));
+		colony.setSlot(kBo, ClothingSlot::Tops, ticksOf(shirts));
+		colony.setSlot(kBo, ClothingSlot::Hands, ticksOf({.branches = {"Gloves"}, .garment = {}}));
 		colony.assign(kBo, guard);
 		EXPECT_FALSE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Tops)].has_value());
 		EXPECT_TRUE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Hands)].has_value());
+		colony.setSlot(kBo, ClothingSlot::Hands, TypeTicks{});
+		EXPECT_FALSE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Hands)].has_value()) << "no box ticked is Auto";
+	}
+
+	TEST_F(ColonyOutfitsTest, AGarmentTheyWereToldToWearEndsWhenItsSlotsAreSetOrItIsNoLongerTheirs) {
+		constexpr ecs::EntityID kDress = 7;
+		constexpr ecs::EntityID kHat = 8;
+		const ToldToWear		dress{.item = kDress, .slots = {ClothingSlot::Tops, ClothingSlot::Bottoms}};
+		const ToldToWear		hat{.item = kHat, .slots = {ClothingSlot::Head}};
+		const auto				tell = [&] {
+			colony.tellToWear(kAna, dress);
+			colony.tellToWear(kAna, hat);
+			EXPECT_EQ(colony.toldToWear(kDress), kAna);
+		};
+
+		colony.setSlot(kAna, ClothingSlot::Bottoms, ticksOf(shirts));
+		tell();
+		EXPECT_FALSE(colony.clothingOf(kAna).slots[static_cast<size_t>(ClothingSlot::Bottoms)].has_value()) << "it takes the place of the ticks";
+		colony.setSlot(kAna, ClothingSlot::Bottoms, std::nullopt);
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity) << "from both its slots";
+		tell();
+		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf(shirts));
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity);
+
+		tell();
+		const OutfitId guard = colony.createOutfit("Guard");
+		colony.setSlot(guard, ClothingSlot::Tops, ticksOf(shirts));
+		colony.assign(kAna, guard);
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity) << "the outfit names one of its slots";
+
+		tell();
+		colony.tellToWear(kAna, {.item = 9, .slots = {ClothingSlot::Bottoms}});
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity) << "something else for a slot of it";
+		tell();
+		colony.tellToWear(kBo, dress);
+		EXPECT_EQ(colony.toldToWear(kDress), kBo);
+		EXPECT_EQ(colony.clothingOf(kAna).told.size(), 1U);
+
+		tell();
+		colony.garmentIsGone(kDress);
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity);
+		tell();
+		colony.ownerChanged(kDress, kAna);
+		EXPECT_EQ(colony.toldToWear(kDress), kAna) << "putting it on makes it hers";
+		colony.ownerChanged(kDress, kBo);
+		EXPECT_EQ(colony.toldToWear(kDress), ecs::kInvalidEntity);
+		EXPECT_EQ(colony.toldToWear(kHat), kAna) << "none of that is about the hat";
+		colony.forget(kAna);
+		EXPECT_EQ(colony.toldToWear(kHat), ecs::kInvalidEntity);
 	}
 
 	TEST_F(ColonyOutfitsTest, DeletingAnOutfitLeavesNothingPointingAtIt) {
@@ -199,7 +260,7 @@ namespace {
 		EXPECT_EQ(colony.outfit(heavy), nullptr);
 		EXPECT_EQ(colony.conditions().size(), 2U) << "a condition stays, whatever it triggered";
 		EXPECT_EQ(triggeredFor(kBo, evening), std::vector{light});
-		EXPECT_TRUE(colony.clothingOf(kAna).changes.empty()) << "what is left is the same as the colony's";
+		EXPECT_EQ(colony.clothingOf(kAna).changes.size(), 1U) << "a difference it wasn't in is left alone";
 		colony.setOutfits(kBo, evening, {heavy});
 		EXPECT_EQ(triggeredFor(kBo, evening), std::vector{light}) << "a deleted outfit is no opting out";
 		EXPECT_EQ(triggeredFor(kAna, hers), std::vector<OutfitId>{});
@@ -209,7 +270,7 @@ namespace {
 
 		colony.setOutfits(kAna, work, {});
 		colony.removeCondition(work);
-		EXPECT_TRUE(colony.clothingOf(kAna).changes.empty());
+		EXPECT_FALSE(colony.clothingOf(kAna).changes.contains(work));
 	}
 
 	TEST_F(ColonyOutfitsTest, AnOptOutOutlivesTheConditionsLastOutfit) {
@@ -221,6 +282,28 @@ namespace {
 		colony.setOutfits(work, {light});
 		EXPECT_EQ(triggeredFor(kBo, work), std::vector<OutfitId>{});
 		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light});
+	}
+
+	TEST_F(ColonyOutfitsTest, AnOptOutMadeBeforeTheConditionHasAnyOutfitIsKept) {
+		const ConditionId work = colony.addCondition(condition("activity"));
+		colony.setOutfits(kBo, work, {});
+		const OutfitId light = colony.createOutfit("Light");
+		colony.setOutfits(work, {light});
+		EXPECT_EQ(triggeredFor(kBo, work), std::vector<OutfitId>{});
+		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light});
+	}
+
+	TEST_F(ColonyOutfitsTest, DeletingAnOutfitDropsOnlyTheDifferencesItWasIn) {
+		const OutfitId	  heavy = colony.createOutfit("Heavy");
+		const OutfitId	  light = colony.createOutfit("Light");
+		const OutfitId	  sunday = colony.createOutfit("Sunday best");
+		const ConditionId work = colony.addCondition(condition("activity", {light}));
+		colony.setOutfits(kAna, work, {heavy});
+		colony.setOutfits(kBo, work, {heavy, sunday});
+		colony.setOutfits(work, {heavy});
+		colony.deleteOutfit(sunday);
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
+		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony) << "what is left is what the colony has";
 	}
 
 	TEST_F(ColonyOutfitsTest, HoursRunPastMidnightAndWorkIsAnyRowAboveTheOneTheyAreAt) {

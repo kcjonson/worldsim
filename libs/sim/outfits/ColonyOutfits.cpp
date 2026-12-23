@@ -39,6 +39,10 @@ namespace outfits {
 		return false;
 	}
 
+	void ColonistClothing::endTold(assets::ClothingSlot slot) {
+		std::erase_if(told, [&](const ToldToWear& each) { return std::ranges::find(each.slots, slot) != each.slots.end(); });
+	}
+
 	const Outfit* ColonyOutfits::outfit(OutfitId id) const {
 		return entryOf(outfitList, id);
 	}
@@ -64,9 +68,9 @@ namespace outfits {
 		}
 	}
 
-	void ColonyOutfits::tick(OutfitId id, assets::ClothingSlot slot, const TypePath& at, bool ticked) {
+	void ColonyOutfits::setSlot(OutfitId id, assets::ClothingSlot slot, TypeTicks ticks) {
 		if (Outfit* found = entryOf(outfitList, id)) {
-			found->slots[static_cast<size_t>(slot)].set(at, ticked);
+			found->slots[static_cast<size_t>(slot)] = std::move(ticks);
 		}
 	}
 
@@ -83,11 +87,10 @@ namespace outfits {
 				std::erase(condition.outfits, id);
 			}
 			for (auto change = clothing.changes.begin(); change != clothing.changes.end();) {
-				const bool optedOut = change->second.empty();
-				std::erase(change->second, id);
+				const bool				   namedIt = std::erase(change->second, id) > 0;
 				const TriggeringCondition* shared = entryOf(conditionList, change->first);
 				const bool isNoChange = change->second.empty() || (shared != nullptr && shared->outfits == change->second);
-				change = isNoChange && !optedOut ? clothing.changes.erase(change) : std::next(change);
+				change = namedIt && isNoChange ? clothing.changes.erase(change) : std::next(change);
 			}
 		}
 	}
@@ -197,7 +200,41 @@ namespace outfits {
 
 	void ColonyOutfits::setSlot(ecs::EntityID colonist, assets::ClothingSlot slot, std::optional<TypeTicks> ticks) {
 		if (ColonistClothing* clothing = clothingToChange(colonist)) {
-			clothing->slots[static_cast<size_t>(slot)] = std::move(ticks);
+			clothing->endTold(slot);
+			clothing->slots[static_cast<size_t>(slot)] = ticks.has_value() && ticks->noneTicked() ? std::nullopt : std::move(ticks);
+		}
+	}
+
+	void ColonyOutfits::tellToWear(ecs::EntityID colonist, ToldToWear garment) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (clothing == nullptr || garment.item == ecs::kInvalidEntity) {
+			return;
+		}
+		garmentIsGone(garment.item); // From whoever was told before.
+		for (const assets::ClothingSlot slot : garment.slots) {
+			setSlot(colonist, slot, std::nullopt);
+		}
+		clothing->told.push_back(std::move(garment));
+	}
+
+	ecs::EntityID ColonyOutfits::toldToWear(ecs::EntityID item) const {
+		for (const auto& [colonist, clothing] : colonists) {
+			if (std::ranges::find(clothing.told, item, &ToldToWear::item) != clothing.told.end()) {
+				return colonist;
+			}
+		}
+		return ecs::kInvalidEntity;
+	}
+
+	void ColonyOutfits::garmentIsGone(ecs::EntityID item) {
+		for (auto& [colonist, clothing] : colonists) {
+			std::erase_if(clothing.told, [&](const ToldToWear& each) { return each.item == item; });
+		}
+	}
+
+	void ColonyOutfits::ownerChanged(ecs::EntityID item, ecs::EntityID owner) {
+		if (owner != ecs::kInvalidEntity && toldToWear(item) != owner) {
+			garmentIsGone(item);
 		}
 	}
 
@@ -209,8 +246,8 @@ namespace outfits {
 		}
 		clothing->assigned = id;
 		for (size_t slot = 0; assigned != nullptr && slot < clothing->slots.size(); ++slot) {
-			if (!assigned->slots[slot].nothingTicked()) {
-				clothing->slots[slot].reset();
+			if (!assigned->slots[slot].noneTicked()) {
+				setSlot(colonist, static_cast<assets::ClothingSlot>(slot), std::nullopt);
 			}
 		}
 	}
@@ -229,7 +266,7 @@ namespace outfits {
 		if (TriggeringCondition* own = entryOf(clothing->conditions, id)) {
 			own->outfits = std::move(*known);
 		} else if (const TriggeringCondition* shared = entryOf(conditionList, id)) {
-			if (shared->outfits == *known) {
+			if (!known->empty() && shared->outfits == *known) {
 				clothing->changes.erase(id);
 			} else {
 				clothing->changes[id] = std::move(*known);
@@ -267,7 +304,11 @@ namespace outfits {
 	}
 
 	void ColonyOutfits::copyClothing(ecs::EntityID from, ecs::EntityID to) {
+		if (from == to) {
+			return;
+		}
 		ColonistClothing copy = clothingOf(from);
+		copy.told.clear();
 		if (ColonistClothing* clothing = clothingToChange(to); clothing != nullptr && !forgotten.contains(from)) {
 			*clothing = std::move(copy);
 		}

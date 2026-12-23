@@ -18,6 +18,9 @@ namespace outfits {
 
 		constexpr const char* kRoot = "OutfitWeights";
 
+		/// Above this a float no longer holds the hundredths that settle a close choice.
+		constexpr float kMost = 100000.0F;
+
 		constexpr std::array<std::pair<const char*, float OutfitWeights::*>, 11> kNumbers = {{
 			{"farthest", &OutfitWeights::farthest},
 			{"notTheirs", &OutfitWeights::notTheirs},
@@ -35,7 +38,7 @@ namespace outfits {
 		/// What has to be more than what, for the rules in docs/technical/outfits.md to come out.
 		void refuseOutOfOrder(const OutfitWeights& weights, const std::string& source, std::vector<std::string>& errors) {
 			const float fetching = weights.farthest + weights.notTheirs + weights.alreadyOn;
-			const auto	refuseUnless = [&](bool isSo, const char* what) {
+			const auto	refuseUnless = [&](bool isSo, const std::string& what) {
 				if (!isSo) {
 					errors.push_back(source + ": " + what);
 				}
@@ -48,6 +51,13 @@ namespace outfits {
 			);
 			refuseUnless(weights.askedOfThem > weights.askedByCondition, "<askedOfThem> must be more than <askedByCondition>");
 			refuseUnless(weights.eachExtreme > weights.eachShort, "<eachExtreme> must be more than <eachShort>");
+			refuseUnless(weights.eachShort > 0.0F, "<eachShort> must be more than 0");
+			refuseUnless(weights.eachShort == 0.0F || weights.eachPast <= weights.eachShort, "<eachPast> must be no more than <eachShort>");
+			for (const assets::ClothingSlot slot :
+				 {assets::ClothingSlot::Underwear, assets::ClothingSlot::Tops, assets::ClothingSlot::Bottoms, assets::ClothingSlot::Footwear}) {
+				const std::string name(assets::kClothingSlotNames[static_cast<size_t>(slot)]);
+				refuseUnless(weights.bare[static_cast<size_t>(slot)] > 0.0F, "<bare slot=\"" + name + "\"> must be there, and more than 0");
+			}
 			refuseUnless(
 				std::ranges::all_of(weights.bare, [&](float bare) { return bare == 0.0F || bare > weights.forAnotherTime; }),
 				"a <bare> must be more than <forAnotherTime>"
@@ -67,8 +77,8 @@ namespace outfits {
 		assets::ConfigReader reader(source);
 		for (const auto& [name, number] : kNumbers) {
 			load.weights.*number = reader.childNumber(root, kRoot, name);
-			if (load.weights.*number < 0.0F) {
-				reader.refuseChild(root, kRoot, name, "0 or more");
+			if (load.weights.*number < 0.0F || load.weights.*number > kMost) {
+				reader.refuseChild(root, kRoot, name, "from 0 to 100000");
 			}
 		}
 		for (const pugi::xml_node node : root.children()) {
@@ -83,8 +93,12 @@ namespace outfits {
 				const std::string_view	   slot = node.attribute("slot").as_string();
 				const auto				   found = std::ranges::find(assets::kClothingSlotNames, slot);
 				const std::optional<float> number = assets::parseConfigNumber(assets::ConfigReader::textOf(node));
-				if (found == assets::kClothingSlotNames.end() || !number.has_value() || *number < 0.0F) {
-					load.errors.push_back(source + ": <bare> needs a clothing slot as its 'slot' and a number, 0 or more");
+				if (found == assets::kClothingSlotNames.end()) {
+					load.errors.push_back(source + ": <bare>: there is no clothing slot \"" + std::string(slot) + "\"");
+					continue;
+				}
+				if (!number.has_value() || *number < 0.0F || *number > kMost) {
+					load.errors.push_back(source + ": <bare slot=\"" + std::string(slot) + "\"> must be a number from 0 to 100000");
 					continue;
 				}
 				load.weights.bare[static_cast<size_t>(found - assets::kClothingSlotNames.begin())] = *number;

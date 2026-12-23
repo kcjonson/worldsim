@@ -126,13 +126,32 @@ namespace {
 		}
 		/// An outfit with each garment ticked in every slot it goes in.
 		OutfitId outfit(std::initializer_list<const char*> names) {
-			const OutfitId id = colony.createOutfit(*names.begin());
+			const OutfitId	  id = colony.createOutfit(*names.begin());
+			BySlot<TypeTicks> slots;
 			for (const char* name : names) {
 				for (const ClothingSlot slot : garments.at(name).wornIn) {
-					colony.tick(id, slot, {.branches = garments.at(name).type, .garment = name}, true);
+					slots[static_cast<size_t>(slot)].set({.branches = garments.at(name).type, .garment = name}, true);
 				}
 			}
+			for (size_t slot = 0; slot < slots.size(); ++slot) {
+				colony.setSlot(id, static_cast<ClothingSlot>(slot), slots[slot]);
+			}
 			return id;
+		}
+		/// An outfit that names one slot.
+		OutfitId outfitOf(ClothingSlot slot, const TypeTicks& ticks) {
+			const OutfitId id = colony.createOutfit("Outfit");
+			colony.setSlot(id, slot, ticks);
+			return id;
+		}
+		/// `ticks` with Nothing ticked too.
+		static TypeTicks orNothing(TypeTicks ticks) {
+			ticks.setNothing(true);
+			return ticks;
+		}
+		/// Tells `who` to wear the garment last put in `candidates`.
+		void tellToWearLast(ecs::EntityID who = kAna) {
+			colony.tellToWear(who, {.item = candidates.back().item, .slots = candidates.back().garment->wornIn});
 		}
 		static TriggeringCondition triggers(const char* definition, std::vector<OutfitId> outfits, const char* work = "") {
 			TriggeringCondition made;
@@ -144,11 +163,14 @@ namespace {
 
 		// --- What comes of it ---
 
+		ClothesChoice chosenFrom(const std::vector<Candidate>& from, ecs::EntityID who) const {
+			return chooseClothes({.colony = colony, .colonist = who, .moment = moment, .candidates = from, .weights = weights});
+		}
 		/// What they'd have on. Whatever that is, once it is on they'd choose it again.
 		Names wears(ecs::EntityID who = kAna) {
-			choice = chooseClothes(colony, who, moment, candidates, weights);
+			choice = chosenFrom(candidates, who);
 			const std::vector<Candidate> changed = afterChanging(who);
-			EXPECT_EQ(namesOf(chooseClothes(colony, who, moment, changed, weights)), namesOf(choice)) << "and again, with those on";
+			EXPECT_EQ(namesOf(chosenFrom(changed, who)), namesOf(choice)) << "and again, with those on";
 			return namesOf(choice);
 		}
 		/// They change into what wears() last said.
@@ -242,7 +264,7 @@ namespace {
 		shared("Shirt", 99.0F);
 		inPack("Nightshirt");
 		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers"}));
-		EXPECT_EQ(answer(ClothingSlot::Tops).wornFor->from, AskedFrom::Assigned);
+		EXPECT_EQ(answer(ClothingSlot::Tops).metFor->from, AskedFrom::Assigned);
 		EXPECT_EQ(answer(ClothingSlot::Bottoms).notWorn->askedBy.condition, sleep);
 		EXPECT_EQ(whyNot(ClothingSlot::Bottoms, "nightshirt"), "would rather wear something else");
 		candidates.erase(candidates.begin() + 1);
@@ -256,7 +278,7 @@ namespace {
 		shared("Mittens", 99.0F);
 		inPack("Suit");
 		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "Mittens"}));
-		EXPECT_EQ(whyNot(ClothingSlot::Outerwear, "suit"), "would rather go without");
+		EXPECT_EQ(whyNot(ClothingSlot::Outerwear, "suit"), "ruled out by their own slots");
 		colony.setSlot(kAna, ClothingSlot::Hands, std::nullopt);
 		EXPECT_EQ(wears(), Names{"Suit"});
 	}
@@ -381,7 +403,7 @@ namespace {
 		moment.work = {"fell_trees"};
 		shared("StrawHat", 99.0F);
 		EXPECT_EQ(wears(), Names{"StrawHat"});
-		EXPECT_EQ(answer(ClothingSlot::Head).wornFor->condition, last);
+		EXPECT_EQ(answer(ClothingSlot::Head).metFor->condition, last);
 		EXPECT_EQ(answer(ClothingSlot::Head).notWorn->askedBy.condition, combat);
 		EXPECT_EQ(whyNot(ClothingSlot::Head, "helmet"), "no helmet in the colony");
 		shared("WoolHat", 99.0F);
@@ -437,12 +459,47 @@ namespace {
 	TEST_F(ChooseClothesTest, WhenAConditionEndsWhatWasOnlyForItComesOff) {
 		colony.addCondition(triggers("sleep", {outfit({"Nightshirt"})}));
 		colony.addCondition(triggers("activity", {outfit({"WorkGloves"})}, "fell_trees"));
-		inPack("Shirt");
-		inPack("Trousers");
-		wearing({"Nightshirt", "WorkGloves"});
+		wearing({"Shirt", "Trousers"});
+		inPack("Nightshirt");
+		inPack("WorkGloves");
+		holds("sleep");
+		moment.work = {"fell_trees"};
+		EXPECT_EQ(wears(), (Names{"Nightshirt", "WorkGloves"}));
+		change();
+		calm();
 		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers"}));
 		candidates.erase(candidates.begin(), candidates.begin() + 2);
 		EXPECT_EQ(wears(), Names{"Nightshirt"}) << "with nothing else to put on, they stay in it";
+	}
+
+	TEST_F(ChooseClothesTest, WhatTheyHadOnAlreadyStaysThoughAConditionThatIsntSoNamesIt) {
+		wearing({"Shirt", "Trousers", "Coat"});
+		shared("DressShirt");
+		const ConditionId logging = colony.addCondition(triggers("activity", {outfit({"Shirt", "Coat"})}, "fell_trees"));
+		const Names		  asLanded{"Shirt", "Trousers", "Coat"};
+		EXPECT_EQ(wears(), asLanded);
+		moment.work = {"fell_trees"};
+		EXPECT_EQ(wears(), asLanded);
+		change();
+		calm();
+		EXPECT_EQ(wears(), asLanded) << "it was on before the work, so it isn't only for that";
+		colony.removeCondition(logging);
+		EXPECT_EQ(wears(), asLanded);
+	}
+
+	TEST_F(ChooseClothesTest, WhatWentOnForWorkComesOffWhenThatWorkEndsOrItsConditionGoes) {
+		colony.addCondition(triggers("activity", {outfit({"Helmet"})}, "mine"));
+		const ConditionId logging = colony.addCondition(triggers("activity", {outfit({"WorkGloves"})}, "fell_trees"));
+		inPack("WorkGloves");
+		moment.work = {"fell_trees"};
+		EXPECT_EQ(wears(), Names{"WorkGloves"});
+		change();
+		EXPECT_EQ(candidates[0].putOnFor.condition, logging);
+		moment.work = {"mine"};
+		EXPECT_EQ(wears(), Names{}) << "other work is over too, for these";
+		moment.work = {"fell_trees"};
+		colony.removeCondition(logging);
+		EXPECT_EQ(wears(), Names{});
 	}
 
 	TEST_F(ChooseClothesTest, WhatWentOnAgainstTheColdStaysOnOnceTheyreWarm) {
@@ -478,11 +535,15 @@ namespace {
 	TEST_F(ChooseClothesTest, ANightshirtComesOffInTheMorningHoweverItWasTicked) {
 		const TypePath nightshirt{.branches = {"Nightclothes"}, .garment = "Nightshirt"};
 		for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Bottoms}) {
-			const OutfitId night = colony.createOutfit("Night");
-			colony.tick(night, slot, nightshirt, true);
-			const ConditionId sleep = colony.addCondition(triggers("sleep", {night}));
+			TypeTicks ticks;
+			ticks.set(nightshirt, true);
+			const ConditionId sleep = colony.addCondition(triggers("sleep", {outfitOf(slot, ticks)}));
 			candidates.clear();
-			wearing({"Nightshirt"});
+			inPack("Nightshirt");
+			holds("sleep");
+			EXPECT_EQ(wears(), Names{"Nightshirt"});
+			change();
+			calm();
 			shared("Shirt", 99.0F);
 			EXPECT_EQ(wears(), Names{"Nightshirt"}) << "nothing for the legs";
 			shared("Trousers", 99.0F);
@@ -493,7 +554,9 @@ namespace {
 
 	TEST_F(ChooseClothesTest, BootsForWorkStayOnWithNoOtherShoes) {
 		colony.addCondition(triggers("activity", {outfit({"Boots"})}, "fell_trees"));
-		wearing({"Boots"});
+		inPack("Boots");
+		EXPECT_EQ(wears(), Names{"Boots"});
+		change();
 		EXPECT_EQ(wears(), Names{"Boots"});
 		shared("Shoes", 99.0F);
 		EXPECT_EQ(wears(), Names{"Shoes"});
@@ -530,18 +593,22 @@ namespace {
 	}
 
 	TEST_F(ChooseClothesTest, AnythingButTheStrawHat) {
-		TypeTicks ticks;
-		ticks.set({}, true);
+		TypeTicks ticks = TypeTicks::startOf(ClothingSlot::Head);
 		ticks.set({.branches = {"Hats"}, .garment = "StrawHat"}, false);
 		colony.setSlot(kAna, ClothingSlot::Head, ticks);
 		wearing({"StrawHat"});
 		shared("WoolHat");
-		EXPECT_EQ(wears(), Names{}) << "ruling one hat out asks for no other";
+		EXPECT_EQ(wears(), Names{}) << "any other hat will do, and so will none";
 		EXPECT_EQ(whyNot(ClothingSlot::Head, "hats"), "");
 		const ConditionId always = colony.addCondition(triggers("always", {outfit({"StrawHat"})}));
 		EXPECT_EQ(wears(), Names{}) << "nor does an outfit get round it";
+		EXPECT_EQ(whyNot(ClothingSlot::Head, "straw hat"), "ruled out by their own slots");
 		colony.setOutfits(always, {outfit({"StrawHat"}), outfit({"WoolHat"})});
 		EXPECT_EQ(wears(), Names{"WoolHat"});
+		colony.setOutfits(always, {});
+		ticks.setNothing(false);
+		colony.setSlot(kAna, ClothingSlot::Head, ticks);
+		EXPECT_EQ(wears(), Names{"WoolHat"}) << "without Nothing they go and get one";
 	}
 
 	TEST_F(ChooseClothesTest, NobodyGoesBarefootBecauseTheBootsTheyAreLimitedToDontExist) {
@@ -549,24 +616,185 @@ namespace {
 		shared("Shoes");
 		EXPECT_EQ(wears(), Names{"Shoes"});
 		EXPECT_EQ(whyNot(ClothingSlot::Footwear, "boots"), "no boots in the colony");
-		colony.setSlot(kAna, ClothingSlot::Footwear, TypeTicks{});
-		EXPECT_EQ(wears(), Names{}) << "with nothing ticked they are meant to";
-		EXPECT_EQ(whyNot(ClothingSlot::Footwear, "boots"), "");
+		colony.setSlot(kAna, ClothingSlot::Footwear, orNothing(ticksOf({"Boots"})));
+		EXPECT_EQ(wears(), Names{}) << "with Nothing ticked they may";
+	}
+
+	TEST_F(ChooseClothesTest, TicksForTheLegsThatCantBeMetDontBareThem) {
+		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf({"Shirt"}));
+		colony.setSlot(kAna, ClothingSlot::Bottoms, ticksOf({"Dress"}));
+		inPack("Shirt");
+		inPack("Trousers");
+		inPack("Dress");
+		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers"})) << "a dress is there, but not with the shirt";
+	}
+
+	// ─── Nothing ─────────────────────────────────────────────────────────────────────────────────────────
+
+	// The rows of the table in slots.md, for a slot set by hand and for an outfit a condition triggers.
+	class NothingTest : public ChooseClothesTest, public ::testing::WithParamInterface<bool> {
+	  protected:
+		void ask(ClothingSlot slot, const TypeTicks& ticks) {
+			if (GetParam()) {
+				colony.setSlot(kAna, slot, ticks);
+			} else {
+				colony.addCondition(triggers("always", {outfitOf(slot, ticks)}));
+			}
+		}
+		const Names kClothes{"Shirt", "Trousers"};
+		const Names kInHeavy{"Shirt", "Trousers", "HeavyJacket"};
+	};
+	INSTANTIATE_TEST_SUITE_P(ByHandAndByOutfit, NothingTest, ::testing::Bool());
+
+	TEST_P(NothingTest, TheHeavyOneAloneStaysOnHoweverHotItGets) {
+		ask(ClothingSlot::Outerwear, ticksOf({"HeavyJacket"}));
+		wearing({"Shirt", "Trousers", "HeavyJacket"});
+		for (const float degrees : {20.0F, 0.0F, -60.0F}) {
+			hot(degrees);
+			EXPECT_EQ(wears(), kInHeavy) << degrees;
+		}
+		candidates.back().worn = false;
+		EXPECT_EQ(wears(), kInHeavy) << "and goes on";
+	}
+
+	TEST_P(NothingTest, WithALighterOneTickedTooTheyChangeIntoThatAndDontGoWithout) {
+		ask(ClothingSlot::Outerwear, ticksOf({"HeavyJacket", "RainJacket"}));
+		wearing({"Shirt", "Trousers", "HeavyJacket"});
+		shared("RainJacket", 20.0F);
+		hot(-60.0F);
+		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "RainJacket"}));
+	}
+
+	TEST_P(NothingTest, TheHeavyOneOrNothing) {
+		ask(ClothingSlot::Outerwear, orNothing(ticksOf({"HeavyJacket"})));
+		wearing({"Shirt", "Trousers"});
+		shared("HeavyJacket");
+		EXPECT_EQ(wears(), kClothes) << "they don't go looking for one";
+		cold(25.0F);
+		EXPECT_EQ(wears(), kInHeavy);
+		change();
+		calm();
+		EXPECT_EQ(wears(), kInHeavy) << "nor take it off for nothing";
+		hot(9.0F);
+		EXPECT_EQ(wears(), kClothes);
+	}
+
+	TEST_P(NothingTest, OnlyNothingBaresTheSlotTopsIncluded) {
+		TypeTicks nothing;
+		nothing.setNothing(true);
+		ask(ClothingSlot::Tops, nothing);
+		ask(ClothingSlot::Footwear, nothing);
+		wearing({"Shirt", "Trousers", "Boots"});
+		EXPECT_EQ(wears(), Names{"Trousers"});
+		change();
+		EXPECT_EQ(wears(), Names{"Trousers"});
+	}
+
+	TEST_P(NothingTest, NoBoxAtAllSaysNothingAboutTheSlot) {
+		ask(ClothingSlot::Footwear, TypeTicks{});
+		ask(ClothingSlot::Outerwear, TypeTicks{});
+		shared("Shoes");
+		wearing({"Coat"});
+		EXPECT_EQ(wears(), (Names{"Shoes", "Coat"}));
+	}
+
+	TEST_P(NothingTest, ASlotJustTakenOffAutoChangesNothing) {
+		for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Midlayer, ClothingSlot::Outerwear, ClothingSlot::Head}) {
+			ask(slot, TypeTicks::startOf(slot));
+		}
+		wearing({"Shirt", "Trousers", "Coat"});
+		inPack("WoolHat");
+		shared("Sweater");
+		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "Coat"}));
+		hot(0.0F);
+		EXPECT_EQ(wears(), kClothes);
+	}
+
+	TEST_F(ChooseClothesTest, NothingInOneOfTwoOutfitsCountsForBoth) {
+		TypeTicks nothing;
+		nothing.setNothing(true);
+		const OutfitId	  gloves = outfit({"WorkGloves"});
+		const ConditionId always = colony.addCondition(triggers("always", {gloves}));
+		inPack("WorkGloves");
+		EXPECT_EQ(wears(), Names{"WorkGloves"});
+		colony.setOutfits(always, {gloves, outfitOf(ClothingSlot::Hands, nothing)});
+		EXPECT_EQ(wears(), Names{});
+	}
+
+	TEST_F(ChooseClothesTest, BareFeetAreAskedForInTheOrderLikeAnythingElse) {
+		TypeTicks nothing;
+		nothing.setNothing(true);
+		const ConditionId bare = colony.addCondition(triggers("sleep", {outfitOf(ClothingSlot::Footwear, nothing)}));
+		colony.addCondition(triggers("combat", {outfit({"Boots"})}));
+		holds("sleep");
+		holds("combat");
+		wearing({"Shoes"});
+		inPack("Boots");
+		EXPECT_EQ(wears(), Names{});
+		EXPECT_EQ(answer(ClothingSlot::Footwear).metFor->condition, bare);
+		colony.moveCondition(bare, 1);
+		EXPECT_EQ(wears(), Names{"Boots"});
+	}
+
+	// ─── Told to wear one garment ────────────────────────────────────────────────────────────────────────
+
+	TEST_F(ChooseClothesTest, ToldToWearOneCoatTheyWearThatOneWhereverAndWhoseverItIs) {
+		wearing({"Shirt", "Trousers", "PolarParka"});
+		inPack("Coat");
+		around("Coat", kBo, 20000.0F, true);
+		tellToWearLast();
+		colony.assign(kAna, outfit({"Shirt"}));
+		colony.addCondition(triggers("always", {outfit({"PolarParka"})}));
+		wearing({"TShirt"}, kBo);
+		const auto isOn = [&](size_t candidate) { return std::ranges::find(choice.wear, candidate, &Worn::candidate) != choice.wear.end(); };
+		for (const float degrees : {60.0F, 0.0F, -60.0F}) {
+			hot(degrees);
+			EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "Coat"})) << degrees;
+			EXPECT_TRUE(isOn(4)) << "only that very coat will do";
+			EXPECT_EQ(answer(ClothingSlot::Outerwear).metFor->from, AskedFrom::Hand);
+		}
+		EXPECT_EQ(wears(kBo), Names{"TShirt"}) << "it is no longer Bo's to wear";
+
+		colony.garmentIsGone(candidates[4].item);
+		calm();
+		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "PolarParka"}));
+	}
+
+	TEST_F(ChooseClothesTest, ToldToWearADressTheyDoWhateverIsTickedElsewhere) {
+		wearing({"Shirt", "Trousers"});
+		shared("Dress", 5000.0F);
+		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf({"Shirt"}));
+		colony.setSlot(kAna, ClothingSlot::Hands, ticksOf({"Suit"}));
+		tellToWearLast();
+		inPack("Suit");
+		EXPECT_EQ(wears(), Names{"Dress"}) << "a suit in four slots doesn't get in its way";
+		colony.setSlot(kAna, ClothingSlot::Bottoms, std::nullopt);
+		EXPECT_EQ(wears(), Names{"Suit"});
 	}
 
 	// ─── Any wardrobe ────────────────────────────────────────────────────────────────────────────────────
 
 	// Random asks over random wardrobes, against the rule read straight off every combination of garments: going down the
-	// asks, one that some combination meets along with all those before it is met. wears() checks that they'd choose the
-	// same again.
+	// asks, one that some combination meets along with all those granted before it is met. wears() checks that they'd choose
+	// the same again.
+	//
+	// Heat never breaks the order. Cold may once nothing that keeps it is within 40 degrees of enough, or 44 for what was
+	// asked by hand or assigned: `extreme`, and where the cost of going further short passes what the ask is worth.
 	TEST_F(ChooseClothesTest, InAnyWardrobeTheOrderHoldsAndNothingIsBared) {
-		using AskedBySlot = std::map<ClothingSlot, Names>;
+		constexpr const char* kNothing = "";
+		struct Rule {
+			ClothingSlot slot{};
+			Names		 any; // kNothing for a bare slot
+			bool		 isConditions = false;
+			std::string	 what;
+		};
 		std::mt19937 random(1644);
 		const auto	 below = [&](size_t count) { return static_cast<size_t>(random()) % count; };
 		std::vector<std::string> names;
 		for (const auto& [name, garment] : garments) {
 			names.push_back(name);
 		}
+		const auto isIn = [&](const std::string& name, ClothingSlot slot) { return std::ranges::count(garments.at(name).wornIn, slot) > 0; };
 		const auto slotsOf = [&](const Names& worn) {
 			std::set<ClothingSlot> slots;
 			for (const std::string& name : worn) {
@@ -574,76 +802,102 @@ namespace {
 			}
 			return slots;
 		};
+		const auto keeps = [&](const Rule& rule, const Names& worn) {
+			const auto there = std::ranges::find_if(worn, [&](const std::string& name) { return isIn(name, rule.slot); });
+			return rule.any.contains(there == worn.end() ? kNothing : *there);
+		};
 
-		for (int run = 0; run < 300; ++run) {
+		for (int run = 0; run < 600; ++run) {
 			SCOPED_TRACE(run);
 			colony = ColonyOutfits(definitions);
 			candidates.clear();
 			calm();
 			holds("combat");
 			const size_t weather = below(3);
-			const float	 degrees = static_cast<float>(below(30));
+			const float	 degrees = static_cast<float>(below(90));
 			if (weather == 1) {
 				cold(degrees);
 			} else if (weather == 2) {
-				hot(degrees);
+				hot(degrees - 60.0F);
 			}
 
-			// What is asked for, the first first.
-			std::vector<AskedBySlot> asks(1);
-			const auto				 makeOutfit = [&]() {
-				const OutfitId id = colony.createOutfit("Outfit");
-				AskedBySlot&   asked = asks.emplace_back();
+			// What is asked for, the first first, and in the order of the slots.
+			std::vector<Rule> asks;
+			const auto		  addAsk = [&](const BySlot<Names>& bySlot, bool isConditions, const std::string& what) {
+				for (size_t slot = 0; slot < bySlot.size(); ++slot) {
+					if (!bySlot[slot].empty()) {
+						asks.push_back({.slot = static_cast<ClothingSlot>(slot), .any = bySlot[slot], .isConditions = isConditions, .what = what});
+					}
+				}
+			};
+			BySlot<Names> byHand;
+			for (size_t left = below(3); left > 0; --left) {
+				const std::string& name = names[below(names.size())];
+				byHand[static_cast<size_t>(garments.at(name).wornIn.front())] = below(4) == 0 ? Names{name, kNothing} : Names{name};
+			}
+			for (size_t slot = 0; slot < byHand.size(); ++slot) {
+				TypeTicks ticks;
+				for (const std::string& name : byHand[slot]) {
+					name == kNothing ? ticks.setNothing(true) : ticks.set({.branches = garments.at(name).type, .garment = name}, true);
+				}
+				colony.setSlot(kAna, static_cast<ClothingSlot>(slot), ticks);
+			}
+			addAsk(byHand, false, "by hand");
+			const size_t handAsks = asks.size();
+			const auto	 makeOutfit = [&](bool isConditions) {
+				BySlot<Names>	  asked;
+				BySlot<TypeTicks> slots;
 				for (size_t left = 1 + below(3); left > 0; --left) {
 					const std::string& name = names[below(names.size())];
 					for (const ClothingSlot slot : garments.at(name).wornIn) {
-						colony.tick(id, slot, {.branches = garments.at(name).type, .garment = name}, true);
-						asked[slot].insert(name);
+						asked[static_cast<size_t>(slot)].insert(name);
+						slots[static_cast<size_t>(slot)].set({.branches = garments.at(name).type, .garment = name}, true);
 					}
 				}
+				if (below(4) == 0) {
+					const size_t slot = below(asked.size());
+					asked[slot].insert(kNothing);
+					slots[slot].setNothing(true);
+				}
+				const OutfitId id = colony.createOutfit("Outfit");
+				for (size_t slot = 0; slot < slots.size(); ++slot) {
+					colony.setSlot(id, static_cast<ClothingSlot>(slot), slots[slot]);
+				}
+				addAsk(asked, isConditions, isConditions ? "by a condition" : "assigned");
 				return id;
 			};
-			if (below(2) == 0) {
-				colony.assign(kAna, makeOutfit());
+			if (below(3) == 0) {
+				const OutfitId assigned = makeOutfit(false);
+				// Assigning it puts the slots it names back on Auto.
+				const std::set<ClothingSlot> named = [&] {
+					std::set<ClothingSlot> slots;
+					for (size_t each = handAsks; each < asks.size(); ++each) {
+						slots.insert(asks[each].slot);
+					}
+					return slots;
+				}();
+				colony.assign(kAna, assigned);
+				std::erase_if(asks, [&](const Rule& rule) { return rule.what == "by hand" && named.contains(rule.slot); });
 			}
 			for (size_t left = below(4); left > 0; --left) {
-				colony.addCondition(triggers("combat", {makeOutfit()}));
-			}
-			for (size_t left = below(3); left > 0; --left) {
-				const std::string& name = names[below(names.size())];
-				const ClothingSlot slot = garments.at(name).wornIn.front();
-				colony.setSlot(kAna, slot, ticksOf({name.c_str()}));
-				asks[0][slot] = {name};
+				colony.addCondition(triggers("combat", {makeOutfit(true)}));
 			}
 
-			// A shirt and trousers are always to hand, so nothing asked for has to be left for the want of them.
 			std::set<ClothingSlot> covered;
 			for (size_t place = names.size() - 1; place > 0; --place) {
 				std::swap(names[place], names[below(place + 1)]);
 			}
-			const size_t count = 4 + below(6);
-			for (const std::string& name : names) {
-				const bool isPlain = name == "Shirt" || name == "Trousers";
-				if (!isPlain && candidates.size() >= count) {
-					continue;
-				}
+			const size_t count = 3 + below(7);
+			for (size_t each = 0; each < count; ++each) {
+				const std::string&	name = names[each];
 				const auto&			wornIn = garments.at(name).wornIn;
 				const bool			fits = std::ranges::none_of(wornIn, [&](ClothingSlot slot) { return covered.contains(slot); });
-				const bool			worn = fits && below(3) == 0;
-				const ecs::EntityID owner = worn || isPlain ? kAna : std::array{kAna, ecs::kInvalidEntity, kBo}[below(3)];
-				const float			distance = worn || isPlain ? 0.0F : static_cast<float>(below(120));
-				around(name, owner, distance, worn);
+				const bool			worn = fits && below(2) == 0;
+				const ecs::EntityID owner = worn ? kAna : std::array{kAna, ecs::kInvalidEntity, kBo}[below(3)];
+				around(name, owner, worn ? 0.0F : static_cast<float>(below(120)), worn);
 				if (worn) {
 					covered.insert(wornIn.begin(), wornIn.end());
 				}
-			}
-
-			const Names chosen = wears();
-			for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Bottoms}) {
-				EXPECT_TRUE(!covered.contains(slot) || slotsOf(chosen).contains(slot));
-			}
-			if (weather == 2) {
-				continue; // Heat takes off what was asked for too, once it is far too warm.
 			}
 
 			std::vector<Names> combinations(1);
@@ -651,35 +905,60 @@ namespace {
 				if (candidate.owner == kBo || candidate.distance > weights.farthest) {
 					continue;
 				}
-				const std::string name(candidate.defName);
 				for (size_t each = combinations.size(); each > 0; --each) {
 					const std::set<ClothingSlot> taken = slotsOf(combinations[each - 1]);
 					if (std::ranges::none_of(candidate.garment->wornIn, [&](ClothingSlot slot) { return taken.contains(slot); })) {
 						Names with = combinations[each - 1];
-						with.insert(name);
+						with.emplace(candidate.defName);
 						combinations.push_back(std::move(with));
 					}
 				}
 			}
-			const auto keepIfAny = [&](const auto& isSo) {
-				if (std::ranges::none_of(combinations, isSo)) {
-					return false;
-				}
-				std::erase_if(combinations, [&](const Names& worn) { return !isSo(worn); });
-				return true;
+
+			std::vector<Rule> granted;
+			const auto		  baresWhatWasCovered = [&](const Names& worn) {
+				return std::ranges::any_of(std::array{ClothingSlot::Tops, ClothingSlot::Bottoms}, [&](ClothingSlot slot) {
+					const auto isHere = [&](const Rule& rule) { return rule.slot == slot; };
+					const bool isAskedBare = std::ranges::any_of(granted, isHere) &&
+											 std::ranges::all_of(granted, [&](const Rule& rule) { return !isHere(rule) || rule.any.contains(kNothing); });
+					return covered.contains(slot) && !slotsOf(worn).contains(slot) && !isAskedBare;
+				});
 			};
-			for (size_t ask = 0; ask < asks.size(); ++ask) {
-				for (const auto& [slot, asked] : asks[ask]) {
-					const auto meets = [&](const Names& worn) {
-						return std::ranges::any_of(worn, [&](const std::string& name) {
-							return asked.contains(name) && std::ranges::count(garments.at(name).wornIn, slot) > 0;
-						});
-					};
-					if (keepIfAny(meets)) {
-						EXPECT_TRUE(meets(chosen)) << "ask " << ask << ", " << assets::kClothingSlotNames[static_cast<size_t>(slot)];
-					} else if (ask == 0 && weights.bare[static_cast<size_t>(slot)] == 0.0F) {
-						keepIfAny([&](const Names& worn) { return !slotsOf(worn).contains(slot); }); // By hand is a limit too.
+			const auto isAllowed = [&](const Names& worn) {
+				return !baresWhatWasCovered(worn) && std::ranges::all_of(granted, [&](const Rule& rule) { return keeps(rule, worn); });
+			};
+			const auto grant = [&](const Rule& rule) {
+				granted.push_back(rule);
+				if (std::ranges::any_of(combinations, isAllowed)) {
+					return true;
+				}
+				granted.pop_back();
+				return false;
+			};
+			for (Rule& rule : asks) {
+				if (!grant(rule) && rule.what == "by hand" && weights.bare[static_cast<size_t>(rule.slot)] == 0.0F) {
+					rule.any.insert(kNothing); // What isn't ticked still isn't worn.
+					rule.what = "by hand, as a limit";
+					grant(rule);
+				}
+			}
+
+			float leastShort = 1000.0F;
+			for (const Names& worn : combinations) {
+				if (weather == 1 && isAllowed(worn)) {
+					float warmth = 0.0F;
+					for (const std::string& name : worn) {
+						warmth += garments.at(name).effects[0].value;
 					}
+					leastShort = std::min(leastShort, degrees * (1.0F + weights.margin) - warmth);
+				}
+			}
+			const Names chosen = wears();
+			EXPECT_FALSE(baresWhatWasCovered(chosen)) << ::testing::PrintToString(chosen);
+			for (const Rule& rule : granted) {
+				if (weather != 1 || leastShort <= (rule.isConditions ? 40.0F : 44.0F)) {
+					EXPECT_TRUE(keeps(rule, chosen)) << rule.what << ", " << assets::kClothingSlotNames[static_cast<size_t>(rule.slot)] << " "
+													 << ::testing::PrintToString(rule.any) << ", they chose " << ::testing::PrintToString(chosen);
 				}
 			}
 		}
@@ -743,12 +1022,17 @@ namespace {
 		EXPECT_EQ(wears(), (Names{"TShirt", "Trousers"}));
 	}
 
-	TEST_F(ChooseClothesTest, NoHeatAndNoLimitTakesOffAShirtOrTrousersWithNothingInTheirPlace) {
+	TEST_F(ChooseClothesTest, NoHeatAndNoLimitTakesOffWhatCoversThemWithNothingInItsPlace) {
 		colony.setSlot(kAna, ClothingSlot::Tops, ticksOf({"DressShirt"}));
-		colony.setSlot(kAna, ClothingSlot::Bottoms, TypeTicks{});
-		wearing({"WoolShirt", "Trousers"});
+		wearing({"Underclothes", "WoolShirt", "Trousers", "Boots"});
 		hot(-60.0F);
-		EXPECT_EQ(wears(), (Names{"WoolShirt", "Trousers"}));
+		const Names dressed{"Underclothes", "WoolShirt", "Trousers", "Boots"};
+		EXPECT_EQ(wears(), dressed);
+		inPack("Shoes");
+		EXPECT_EQ(wears(), (Names{"Underclothes", "WoolShirt", "Trousers", "Shoes"})) << "but they change into lighter ones";
+		garments.at("Boots").effects[0].value = 30.0F;
+		candidates.pop_back();
+		EXPECT_EQ(wears(), dressed) << "however warm they are";
 	}
 
 	TEST_F(ChooseClothesTest, AWoolCoatIsWarmerThanALinenOne) {
@@ -769,6 +1053,52 @@ namespace {
 		cold(23.0F);
 		wears();
 		EXPECT_TRUE(std::ranges::find(choice.wear, size_t{3}, &Worn::candidate) != choice.wear.end());
+	}
+
+	// Combat asks for either jacket and sleep for the light one, and the parka is warmer than both.
+	TEST_F(ChooseClothesTest, ALowerAskNeverCostsAHigherOne) {
+		colony.addCondition(triggers("combat", {outfit({"RainJacket", "HeavyJacket"})}));
+		holds("combat");
+		holds("sleep");
+		wearing({"Shirt", "Trousers"});
+		inPack("RainJacket");
+		inPack("HeavyJacket");
+		inPack("PolarParka");
+		for (const bool withTheLower : {false, true}) {
+			if (withTheLower) {
+				colony.addCondition(triggers("sleep", {outfit({"RainJacket"})}));
+			}
+			for (const float degrees : {50.0F, 55.0F, 60.0F}) {
+				cold(degrees);
+				EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "HeavyJacket"})) << degrees << (withTheLower ? " with the lower ask" : "");
+			}
+		}
+	}
+	TEST_F(ChooseClothesTest, MeetingOnlyTheLowerAskBeatsMeetingNeither) {
+		colony.addCondition(triggers("combat", {outfit({"RainJacket"})}));
+		colony.addCondition(triggers("sleep", {outfit({"RainJacket", "HeavyJacket"})}));
+		holds("combat");
+		holds("sleep");
+		wearing({"Shirt", "Trousers"});
+		inPack("RainJacket");
+		inPack("HeavyJacket");
+		inPack("PolarParka");
+		cold(60.0F);
+		EXPECT_EQ(wears(), (Names{"Shirt", "Trousers", "HeavyJacket"}));
+	}
+
+	TEST_F(ChooseClothesTest, WhatIsGivenToSomebodyElseComesOffWithNothingInItsPlace) {
+		wearing({"Shirt", "Trousers"});
+		candidates[0].owner = kBo;
+		EXPECT_EQ(wears(), Names{"Trousers"});
+	}
+
+	// Only taking the suit off would let the parka on.
+	TEST_F(ChooseClothesTest, NobodyBaresTheirLegsForAParka) {
+		wearing({"Suit"});
+		inPack("PolarParka");
+		cold(50.0F);
+		EXPECT_EQ(wears(), Names{"Suit"});
 	}
 
 } // namespace

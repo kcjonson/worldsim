@@ -22,6 +22,13 @@
 
 namespace outfits {
 
+	/// What put a garment on, when it comes off again once that is over: one of the player's conditions, or, for clothes that
+	/// went on for an amount no outfit asked for, a definition. Neither when it stays.
+	struct PutOnFor {
+		std::string_view definition; ///< ClothingCondition::id
+		ConditionId		 condition{};
+	};
+
 	/// A garment a colonist could wear, or has on.
 	struct Candidate {
 		ecs::EntityID				  item = ecs::kInvalidEntity;
@@ -30,8 +37,8 @@ namespace outfits {
 		const assets::ItemProperties* material = nullptr;			 ///< of what it is made of; null leaves its effects as they are
 		ecs::EntityID				  owner = ecs::kInvalidEntity; ///< kInvalidEntity for a shared one
 		float						  distance = 0.0F;			 ///< metres to walk; 0 for what is on them or in their pack
-		bool						  worn = false;
-		std::string_view			  putOnFor = {}; ///< for what is worn: what chooseClothes said of it (Worn) when it went on
+		bool						  worn = false;				 ///< by its owner; what they have on of somebody else's comes off
+		PutOnFor					  putOnFor = {}; ///< for what is worn: what chooseClothes said of it (Worn) when it went on
 	};
 
 	enum class AskedFrom : uint8_t { Hand, Assigned, Condition };
@@ -47,6 +54,7 @@ namespace outfits {
 		NoneInColony,
 		SomebodyElses, ///< every one of them is
 		TooFar,		   ///< every one they may take is
+		RuledOut,	   ///< by what was set by hand for a slot it goes in
 		RatherAnother, ///< what they have on there counted for more
 		RatherWithout  ///< with nothing on there: it goes in other slots too, where something counted for more
 	};
@@ -54,21 +62,20 @@ namespace outfits {
 	struct NotWorn {
 		AskedBy		  askedBy;
 		WhyNot		  why = WhyNot::NoneInColony;
-		ecs::EntityID owner = ecs::kInvalidEntity; ///< SomebodyElses: of the nearest
+		ecs::EntityID owner = ecs::kInvalidEntity; ///< SomebodyElses: of the nearest, or who was told to wear it
 	};
 
 	/// How a slot came out against what was asked for there: by hand, then by the assigned outfit, then by each condition
 	/// that holds, from the top.
 	struct SlotAnswer {
-		std::optional<AskedBy> wornFor; ///< the first that asks for what they'd have on
-		std::optional<NotWorn> notWorn; ///< the first of all, when it isn't that
+		std::optional<AskedBy> metFor;	///< the first that is met by what they'd have there, or by having nothing there
+		std::optional<NotWorn> notWorn; ///< the first that isn't, unless what they'd have on is for one before it
 	};
 
 	struct Worn {
 		size_t candidate = 0; ///< an index
-		/// The condition with an amount that put it on (ClothingCondition::id), or empty. The caller keeps it with the garment
-		/// for as long as it is on, and gives it back as Candidate::putOnFor.
-		std::string_view putOnFor;
+		/// The caller keeps it with the garment for as long as it is on, and gives it back as Candidate::putOnFor.
+		PutOnFor putOnFor;
 	};
 
 	struct ClothesChoice {
@@ -76,8 +83,18 @@ namespace outfits {
 		BySlot<SlotAnswer> slots;
 	};
 
-	/// `candidates` holds what `colonist` has on and what they know of nearby. For notWorn to tell its reasons apart it also
-	/// needs one garment, if there is any, of each kind asked for: the nearest, however far off or whoever's.
+	struct ChooseClothesArgs {
+		const ColonyOutfits& colony;
+		ecs::EntityID		 colonist = ecs::kInvalidEntity;
+		const Moment&		 moment;
+		/// What `colonist` has on, the garment they were told to wear, wherever and whoever's it is, and what they know of
+		/// nearby. For notWorn to tell its reasons apart it also needs one garment, if there is any, of each kind asked for:
+		/// the nearest, however far off or whoever's.
+		std::span<const Candidate> candidates;
+		const OutfitWeights&	   weights;
+	};
+
+	/// What `colonist` would wear.
 	///
 	/// A garment worn in no clothing slot, a pack, is gear and is left out of it.
 	///
@@ -85,15 +102,8 @@ namespace outfits {
 	/// rest of the choice may be over the limit on the walk, and they'd turn back.
 	///
 	/// Cost: a round for each garment that changes and two more, each trying every candidate within reach against what is
-	/// on; all of that once, and once more for each condition with an amount that holds. It looks at nothing but the
-	/// candidates.
-	[[nodiscard]] ClothesChoice chooseClothes(
-		const ColonyOutfits&	   colony,
-		ecs::EntityID			   colonist,
-		const Moment&			   moment,
-		std::span<const Candidate> candidates,
-		const OutfitWeights&	   weights
-	);
+	/// on; all of that once, and twice more when something new goes on. It looks at nothing but the candidates.
+	[[nodiscard]] ClothesChoice chooseClothes(const ChooseClothesArgs& args);
 
 	/// How much of `effect` a garment has, made of `material`.
 	[[nodiscard]] float effectOf(const assets::GarmentDef& garment, const assets::ItemProperties* material, std::string_view effect);
