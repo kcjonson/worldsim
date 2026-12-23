@@ -613,7 +613,6 @@ Interior and functional items:
 
 Every gameplay bar action should have a hotkey:
 - `A` — Open Actions menu
-- `B` — Open Build menu
 - `Q` — Quick-access last used item
 - `R` — Rotate placement
 - `Escape` — Cancel current action
@@ -1138,7 +1137,6 @@ are off. The world's hotkeys read only the keys the ui didn't use.
 | Key | Action |
 |-----|--------|
 | A | Actions menu |
-| B | Build menu |
 | Q | Last used item |
 | R | Rotate placement |
 

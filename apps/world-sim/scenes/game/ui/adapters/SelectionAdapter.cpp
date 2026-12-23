@@ -195,7 +195,7 @@ namespace world_sim {
 			describeWorldEntity(registry, selection, *def, args.queryResources, content);
 		}
 		if (args.markButton.has_value()) {
-			content.slots.push_back(ActionButtonSlot{.label = args.markButton->label, .onClick = args.onMarkButton});
+			content.slots.push_back(ActionButtonSlot{.role = "mark", .label = args.markButton->label, .onClick = args.onMarkButton});
 		}
 		return content;
 	}
@@ -235,6 +235,7 @@ namespace world_sim {
 		if (isStorage && !selection.isPackaged && onConfigure) {
 			content.slots.push_back(
 				ActionButtonSlot{
+					.role = "configure",
 					.label = "Configure",
 					.onClick = onConfigure,
 				}
@@ -246,6 +247,7 @@ namespace world_sim {
 		if (selection.isPackaged) {
 			content.slots.push_back(
 				ActionButtonSlot{
+					.role = "place",
 					.label = "Place",
 					.onClick = onPlace,
 				}
@@ -253,6 +255,7 @@ namespace world_sim {
 		} else {
 			content.slots.push_back(
 				ActionButtonSlot{
+					.role = "move",
 					.label = "Move",
 					.onClick = onMoveFurniture,
 				}
@@ -307,7 +310,7 @@ namespace world_sim {
 		}
 		content.slots.push_back(TextSlot{"Activity", activity});
 		if (markButton.has_value()) {
-			content.slots.push_back(ActionButtonSlot{.label = markButton->label, .onClick = onMarkButton});
+			content.slots.push_back(ActionButtonSlot{.role = "mark", .label = markButton->label, .onClick = onMarkButton});
 		}
 		return content;
 	}
@@ -556,7 +559,7 @@ namespace world_sim {
 		// materials, a pending extension) it says itself.
 		const bool demolishing = blueprint != nullptr && blueprint->demolishing;
 		if (foundation != nullptr && !isExtension && !demolishing && !removalPending && actions.onModify) {
-			content.slots.push_back(ActionButtonSlot{.label = "Modify", .onClick = actions.onModify});
+			content.slots.push_back(ActionButtonSlot{.role = "modify", .label = "Modify", .onClick = actions.onModify});
 		}
 
 		// A foundation that still hosts walls (its own or its pending extension's) can't
@@ -569,6 +572,7 @@ namespace world_sim {
 		if (hasWalls && actions.onDemolishBuilding) {
 			content.slots.push_back(
 				ActionButtonSlot{
+					.role = "demolish_building",
 					.label = cancels ? "Cancel" : "Demolish building",
 					.onClick = actions.onDemolishBuilding,
 				}
@@ -576,6 +580,7 @@ namespace world_sim {
 		} else {
 			content.slots.push_back(
 				ActionButtonSlot{
+					.role = "demolish_foundation",
 					.label = cancels ? "Cancel" : "Demolish foundation",
 					.onClick = actions.onDemolish,
 				}
@@ -649,6 +654,7 @@ namespace world_sim {
 		const bool cancels = segment != nullptr && orderDownCancels(world, segment->entity);
 		content.slots.push_back(
 			ActionButtonSlot{
+				.role = "demolish_segment",
 				.label = cancels ? "Cancel" : "Demolish segment",
 				.onClick = onDemolish,
 			}
@@ -709,6 +715,7 @@ namespace world_sim {
 		const bool cancels = opening != nullptr && orderDownCancels(world, opening->entity);
 		content.slots.push_back(
 			ActionButtonSlot{
+				.role = "demolish_opening",
 				.label = cancels ? "Cancel" : "Demolish",
 				.onClick = onDemolish,
 			}
@@ -756,7 +763,7 @@ namespace world_sim {
 		content.slots.push_back(TextSlot{"Returns", returns.empty() ? std::string{"nothing"} : returns});
 
 		if (onCancel && removalMayBeCancelled(world, constructionWorld, removal->id)) {
-			content.slots.push_back(ActionButtonSlot{.label = "Cancel", .onClick = onCancel});
+			content.slots.push_back(ActionButtonSlot{.role = "cancel_removal", .label = "Cancel", .onClick = onCancel});
 		}
 		return content;
 	}

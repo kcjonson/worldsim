@@ -3,7 +3,6 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
-#include <assets/RecipeRegistry.h>
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -243,41 +242,9 @@ namespace world_sim {
 		}}};
 	}
 
-	void PlacementSystem::toggleBuildMenu() {
-		switch (placementMode.state()) {
-			case PlacementState::None: {
-				// Open build menu
-				placementMode.enterMenu();
-				if (callbacks.onBuildMenuVisibility) {
-					callbacks.onBuildMenuVisibility(true);
-				}
-
-				// Get innate recipes for the build menu
-				auto& recipeRegistry = assets::RecipeRegistry::Get();
-				auto  innateRecipes = recipeRegistry.getInnateRecipes();
-
-				std::vector<BuildMenuItem> items;
-				for (const auto* recipe : innateRecipes) {
-					if (!recipe->outputs.empty()) {
-						items.push_back({recipe->outputs[0].defName, recipe->label});
-					}
-				}
-
-				if (callbacks.onShowBuildMenu) {
-					callbacks.onShowBuildMenu(items);
-				}
-				break;
-			}
-
-			case PlacementState::MenuOpen:
-			case PlacementState::Placing:
-				// Cancel placement
-				cancel();
-				break;
-		}
-	}
-
 	void PlacementSystem::selectBuildItem(const std::string& defName) {
+		// A refused pick ends what was being placed too, or the next click would put down the item the player left.
+		cancel();
 		if (!isPartsDef(defName)) {
 			LOG_WARNING(Game, "'%s' is not a parts def, so it can't be placed", defName.c_str());
 			return;
@@ -285,9 +252,6 @@ namespace world_sim {
 		const auto last = lastTurns.find(defName);
 		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0);
 		dropPress();
-		if (callbacks.onHideBuildMenu) {
-			callbacks.onHideBuildMenu();
-		}
 		LOG_INFO(Game, "Selected '%s' for placement", defName.c_str());
 	}
 
@@ -849,17 +813,7 @@ namespace world_sim {
 			// The drag only turned the item; the turn stays and the ghost goes back to following the pointer.
 			return false;
 		}
-		if (placementMode.tryPlace()) {
-			// Successfully placed - update UI state
-			if (callbacks.onBuildMenuVisibility) {
-				callbacks.onBuildMenuVisibility(false);
-			}
-			if (callbacks.onHideBuildMenu) {
-				callbacks.onHideBuildMenu();
-			}
-			return true;
-		}
-		return false;
+		return placementMode.tryPlace();
 	}
 
 	void PlacementSystem::dropPress() {
@@ -888,13 +842,6 @@ namespace world_sim {
 		refusal.reset();
 		cancelledPress = press.has_value();
 		dropPress();
-
-		if (callbacks.onBuildMenuVisibility) {
-			callbacks.onBuildMenuVisibility(false);
-		}
-		if (callbacks.onHideBuildMenu) {
-			callbacks.onHideBuildMenu();
-		}
 	}
 
 	void PlacementSystem::render(worldview::InstancedEntityRenderer& itemViews, int viewportW, int viewportH, float uiScale) {

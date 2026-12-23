@@ -36,6 +36,7 @@ namespace world_sim {
 
 	/// Action button for entity actions: [Place], [Demolish], [Open Crafting Menu]
 	struct ActionButtonSlot {
+		std::string			  role; // what pressing it does ("demolish_building"), the button's id in the tree; unique in a panel
 		std::string			  label;
 		std::function<void()> onClick;
 	};
