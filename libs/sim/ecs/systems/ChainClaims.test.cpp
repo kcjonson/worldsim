@@ -3422,6 +3422,52 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);
 	}
 
+	// A Low storage container short of three, beside a High one that takes Stone by its category's rule, as a Storage Box does
+	// until the player changes it: the rest of the Stone goes to the High one, lying loose or in his hands.
+	TEST_F(CraftFromStorageTest, WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory) {
+		for (const bool inHand : {false, true}) {
+			SCOPED_TRACE(inHand ? "in his hands" : "lying loose");
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const auto	   box = [&](glm::vec2 at, const char* item, StoragePriority priority, uint32_t minimum) {
+				  const EntityID made = ruledStorageContainer(
+					  at, {StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}}
+				  );
+				  remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
+				  return made;
+			};
+			const EntityID low = box({4.0F, 0.0F}, "Stone", StoragePriority::Low, 3);
+			const EntityID high = box({0.0F, 10.0F}, "*", StoragePriority::High, 0);
+			if (inHand) {
+				world->getComponent<Inventory>(colonist)->addItem("Stone", 40);
+			} else {
+				makePile({2.0F, 2.0F}, stoneId, 40);
+				remember(colonist, {2.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
+			}
+			for (int frame = 0; frame < 2000 && stored(low, "Stone") + stored(high, "Stone") < 40U; ++frame) {
+				world->update(0.016F);
+				arriveEveryone();
+			}
+			EXPECT_EQ(stored(low, "Stone"), 3U);
+			EXPECT_EQ(stored(high, "Stone"), 37U);
+			world->destroyEntity(colonist);
+			destroyWorldEntity(*world, low);
+			destroyWorldEntity(*world, high);
+		}
+	}
+
+	// A category rule pulls nothing out of storage, so beside a higher container that has only that, a refill out of storage
+	// is a full load: two drawn at a time costs no trip each.
+	TEST_F(CraftFromStorageTest, ARefillOutOfStorageIsAFullLoadBesideAHigherContainerThatTakesTheCategory) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID bench = storageHolding({4.0F, 0.0F}, "Stone", 10, {colonist}, StoragePriority::Low);
+		setMinimum(bench, "Stone", 12);
+		storageHolding({24.0F, 0.0F}, "Stone", 80, {colonist}, StoragePriority::Low);
+		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
+		remember(colonist, {10.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
+	}
+
 	// Another's haul covers the whole shortage while he walks to the near box of five. Weighed for all the room there is, the
 	// far box of sixty would turn him, and the other's trip would be weighed afresh in its turn.
 	TEST_F(CraftFromStorageTest, APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage) {

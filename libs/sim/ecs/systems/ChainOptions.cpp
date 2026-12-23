@@ -1749,14 +1749,14 @@ namespace ecs {
 		}
 	}
 
-	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self) {
+	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self) {
 		const auto level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
 		return std::ranges::any_of(storageRoots, [&](uint64_t goalId) {
 #ifdef DEVELOPMENT_BUILD
 			++higherStorageReads;
 #endif
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
-			return goal != nullptr && std::ranges::find(goal->acceptedDefNameIds, item) != goal->acceptedDefNameIds.end() &&
+			return goal != nullptr && (!stored || std::ranges::find(goal->acceptedDefNameIds, item) != goal->acceptedDefNameIds.end()) &&
 				   m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item) > level &&
 				   rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0;
 		});
@@ -1825,6 +1825,7 @@ namespace ecs {
 		// A storage container short of its minimum ranks above every one that is not (destinationRank). Work begun for that keeps
 		// its rank, and its size, though others fill the storage container meanwhile, so nobody turns back halfway.
 		uint32_t			 refill = 0;
+		uint32_t			 mostCarriedIn = std::numeric_limits<uint32_t>::max();
 		const ChainProgress& running = decision.currentTask.chain;
 		const bool			 refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
 		if (toContainer) {
@@ -1832,18 +1833,22 @@ namespace ecs {
 			const bool	   atIt = refilling && (work.sourceCarried || running.work == offer.work);
 			offer.goal.refills = atIt || left > 0;
 			refill = std::max(netOfOwnCargo(left, cargo), atIt && !running.goodsTaken ? running.goal.quantity : 0U);
-			// What a load brings past the minimum a higher storage container would only haul out again.
-			if (offer.goal.refills && !work.sourceCarried && higherStorageTakes(root, item, self)) {
-				if (refill == 0) {
+			// What a load brings past the minimum belongs to a higher storage container that takes it. Goods fetched for this one
+			// are put down here all the same.
+			if (offer.goal.refills && !(work.sourceCarried && atIt) && higherStorageTakes(root, item, resolved.withdraws, self)) {
+				if (work.sourceCarried) {
+					mostCarriedIn = left;
+				} else if (refill == 0) {
 					return;
+				} else {
+					offer.goal.quantity = std::min(offer.goal.quantity, refill);
 				}
-				offer.goal.quantity = std::min(offer.goal.quantity, refill);
 			}
 		}
 		// A carry-in delivers the `carried` amount: his goods toward the root, no more than it still wants, and no more than a
 		// storage container has room for.
 		if (work.sourceCarried) {
-			const uint32_t carried = carriedAmount(cargo, rootLeft, toContainer, containerRoom);
+			const uint32_t carried = std::min(carriedAmount(cargo, rootLeft, toContainer, containerRoom), mostCarriedIn);
 			if (carried == 0) {
 				return;
 			}

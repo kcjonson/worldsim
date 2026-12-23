@@ -1075,13 +1075,14 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 
 - `wanted` is what the goal still needs, no more than he can carry or the storage container has room for. While a
   storage container's minimum is short, every source for it is weighed for the shortfall, though what he picks of
-  loose or stored goods is still a full load, or the shortfall alone while a storage container of a higher level would pull
-  the rest out again: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
+  loose or stored goods is still a full load, or the shortfall alone while a storage container of a higher level would take
+  the rest from where it lies: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
   for the cheaper trip.
 - The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
   source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
   work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
-  trips and turn back at every decision. While he is on a haul, a cut is still weighed for the shortfall alone, all it
+  trips and turn back at every decision. On a refill that holds even when another has promised all that was lacking.
+  While he is on a haul, a cut is still weighed for the shortfall alone, all it
   would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
@@ -1974,8 +1975,10 @@ work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage c
 puts the work down ends it, and the goods he still holds are ranked afresh.
 
 A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
-while a storage container of a higher priority whose rules name the item still has room for it is it the shortage alone
-(`higherStorageTakes`): that one would haul the rest out again. So is a load out of a storage container of a higher priority. A category rule pulls nothing out of storage, so it caps nothing. Work
+while a storage container of a higher priority would take the goods from where they lie is it the shortage alone
+(`higherStorageTakes`): loose goods, a cut's, and those in his hands go to one that names the item or takes its category, goods
+in storage only to one that names it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
+out of a storage container of a higher priority. Work
 begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
 
 A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
@@ -2460,6 +2463,9 @@ whatever code they drive.
     `HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes`, `ACategoryRulesMinimumIsFilledForEachItem`,
     `ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest`,
     `ARefillKeepsItsSizeOnTheWayAndIsNotAddedToOnceTaken`, `AStorageContainerIsNeverItsOwnSource`,
+    `WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory`,
+    `ARefillOutOfStorageIsAFullLoadBesideAHigherContainerThatTakesTheCategory`,
+    `APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage`, `WhatARefillMayBringIsAskedOfNoMark`,
     `FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft`).
 30. A goal visits only the remembered entries of the definitions that give its item, answering the
     per-definition gates first (`WorkGatesComeBeforeTheSources`, `HaulGoalsOfferEachPileOnce`,

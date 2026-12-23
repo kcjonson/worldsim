@@ -1006,10 +1006,11 @@ private:
 	/// for `goal`, or with `goal` null, for any mark of the work's kind.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
 
-	/// Whether a storage container among storageRoots, of a higher level for `item` than `root`'s, would pull more of it out of
-	/// other storage, net of what the tasks `self` leaves out are bringing: one whose rules name the item, as a category
-	/// rule pulls nothing (collectWorkItems).
-	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self);
+	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
+	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
+	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
+	/// loose, cut, or in his hands go to either.
+	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

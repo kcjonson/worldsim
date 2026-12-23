@@ -5669,9 +5669,9 @@ namespace ecs::test {
 		EXPECT_FALSE(offeredOf(first, "pull_up", bench.goal).has_value()) << "offered a pull nothing is short for";
 	}
 
-	// A refilling load past the minimum would only be hauled out again by a higher storage container, so while one would do
-	// that it is the shortage alone. One that takes the item by its category's rule pulls nothing, nor does one with nowhere to
-	// stand, nor a full one: beside those it is a full load.
+	// What a refilling load brings past the minimum belongs to a higher storage container that takes it, by name or by its
+	// category's rule, so while there is one the load is the shortage alone. One with nowhere to stand takes nothing, nor does
+	// a full one: beside those it is a full load.
 	TEST_F(ChainPullTest, ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest) {
 		const EntityID	  colonist = createTester();
 		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
@@ -5703,7 +5703,7 @@ namespace ecs::test {
 			goal.acceptedDefNameIds.clear();
 			goal.acceptedCategories = {assets::ItemCategory::None};
 		});
-		EXPECT_EQ(loadBeside("a category rule"), 12U) << "the higher one takes no Stick out of storage";
+		EXPECT_EQ(loadBeside("a category rule"), 3U) << "the higher one takes loose goods by its category's rule";
 	}
 
 	// Others meet the shortage as he walks: he goes on for the three he set out for, beside a storage container that takes the
