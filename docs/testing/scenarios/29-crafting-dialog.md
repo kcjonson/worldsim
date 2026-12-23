@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, 12 to 19, 21, and 22; 20 earlier the same day; the rest 2026-12-03)
+**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, 12 to 19, and 21 to 24; 20 earlier the same day; the rest 2026-12-03)
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
