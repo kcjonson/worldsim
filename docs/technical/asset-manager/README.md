@@ -224,8 +224,10 @@ A separate, dependency-light binary. It links `assets renderer foundation`, GLFW
 - `list [--type simple|procedural] [--group G] [--json]`
 - `search <query> [--json]`
 - `inspect <defName> [--json]` — parsed fields, resolved paths, groups, placement, and warnings.
-- `validate [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error.
+- `validate [folder ...] [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error. Each folder given (the sandbox's `assets/sandbox/items`, a mod's folder, one asset's own folder) is loaded and checked on its own, so defs in one can't be found from another; with none, the source tree's `assets/world`. The output names each folder read and how many definitions it held (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions.
 - `render <defName> --out <file.png> --size WxH [--bg <color>] [--seed N] [--samples N]` — render to PNG; `--samples` writes a batch of forms for a procedural asset; a fixed `--seed` is reproducible.
+
+Every command reads the source tree the executable is in (`assets::findSourceAssetsRoot`, which the GUI reads too), not the copy of `assets/` staged beside it, so an edit counts without a rebuild. Shared scripts and config come from that tree whichever folder is validated. Outside a source tree the CLI reads the copy beside the executable and says so on stderr.
 
 Everything the GUI can show, the CLI returns as JSON (list, search, inspect, validate); render returns a PNG. Argument parsing follows the repo's hand-rolled convention (no shared arg library exists); JSON uses `nlohmann_json`, which is available repo-wide even though the older `worldgen-cli` hand-writes its JSON. Exit codes follow the `worldgen-cli` precedent (0 success, non-zero per failure class).
 

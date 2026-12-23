@@ -26,3 +26,16 @@ target_link_libraries(asset-cli
 )
 
 # assets/ is staged beside the exe by stage_assets(asset-cli) in the root CMakeLists.txt.
+
+# validate's folder arguments, run on the exe itself: the folders given are the ones read, and one that isn't there fails.
+if(BUILD_TESTING)
+    worldsim_add_test(asset-cli-validate-folders asset-cli validate
+        ${CMAKE_SOURCE_DIR}/assets/sandbox/items ${CMAKE_SOURCE_DIR}/assets/world/misc/TestPartsBox)
+    set_tests_properties(asset-cli-validate-folders PROPERTIES
+        PASS_REGULAR_EXPRESSION "read [^\n]*/assets/sandbox/items \\(1 definition\\).*read [^\n]*/TestPartsBox \\(1 definition\\).*\n0 error\\(s\\)")
+    worldsim_test_data(asset-cli-validate-folders assets)
+
+    worldsim_add_test(asset-cli-validate-missing-folder asset-cli validate ${CMAKE_SOURCE_DIR}/assets/no-such-folder)
+    set_tests_properties(asset-cli-validate-missing-folder PROPERTIES PASS_REGULAR_EXPRESSION "error: no such folder: ")
+    worldsim_test_data(asset-cli-validate-missing-folder assets)
+endif()

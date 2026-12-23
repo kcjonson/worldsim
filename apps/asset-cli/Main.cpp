@@ -10,6 +10,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRenderer.h"
 #include "assets/AssetValidator.h"
+#include "assets/SourceAssets.h"
 
 #include "BaseShader.h"
 #include <cedar/backend/gl/GLBackend.h>
@@ -32,6 +33,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -60,7 +62,7 @@ namespace {
 		"  list [--type simple|procedural] [--group <name>] [--json]\n"
 		"  search <query> [--json]\n"
 		"  inspect <defName> [--level <px/m>] [--param name=value ...] [--json]\n"
-		"  validate [--json] [--render-smoke]\n"
+		"  validate [folder ...] [--json] [--render-smoke]\n"
 		"  render <defName> --out <file.png> [--size WxH] [--bg r,g,b,a] [--seed N] [--samples N] [--param name=value ...]\n"
 		"  render <defName> --out <file.png> (--grid | --age a,b,... [--seed s,t,...] [--pairs N]) [--level <px/m>] [--silhouette]\n"
 		"         [--ppm N] [--bg r,g,b,a] [--param name=value ...]\n"
@@ -77,7 +79,11 @@ namespace {
 		"draws the reference level, the default view's (24). A single --seed render is the reference level.\n"
 		"\n"
 		"--param name=value (repeatable) sets one of the def's generator params for this run of inspect or\n"
-		"render, as if its XML said so.\n";
+		"render, as if its XML said so.\n"
+		"\n"
+		"Assets are read from the source tree the executable is in, not the copy staged beside it. validate\n"
+		"checks each folder given on its own, the source tree's assets/world when none is; shared scripts and\n"
+		"config still come from the source tree.\n";
 
 	// --- argument helpers ---
 
@@ -105,9 +111,10 @@ namespace {
 		return false;
 	}
 
-	// First positional argument, skipping flags and the values of value-taking
+	// Every positional argument, skipping flags and the values of value-taking
 	// flags. Boolean flags (--json, --render-smoke) consume no value.
-	std::optional<std::string> positional(const std::vector<std::string>& args) {
+	std::vector<std::string> positionals(const std::vector<std::string>& args) {
+		std::vector<std::string> found;
 		for (size_t i = 0; i < args.size(); ++i) {
 			if (args[i].rfind("--", 0) == 0) {
 				if (flagTakesValue(args[i])) {
@@ -115,9 +122,14 @@ namespace {
 				}
 				continue;
 			}
-			return args[i];
+			found.push_back(args[i]);
 		}
-		return std::nullopt;
+		return found;
+	}
+
+	std::optional<std::string> positional(const std::vector<std::string>& args) {
+		const std::vector<std::string> found = positionals(args);
+		return found.empty() ? std::nullopt : std::optional<std::string>(found.front());
 	}
 
 	std::string toLower(std::string s) {
@@ -135,19 +147,40 @@ namespace {
 
 	// --- library loading (no GL) ---
 
-	bool loadLibrary() {
-		const std::string assetsRoot = cedar::findResourceString("assets/world");
-		if (assetsRoot.empty()) {
-			std::cerr << "error: could not locate assets/world (run from a directory with assets/, or next to the staged exe)\n";
-			return false;
+	// The assets/ folder everything is read from: the source tree's, so an edit is seen without a rebuild. Outside a
+	// source tree it is the copy beside the executable, and stderr says so. Empty (reported) when there is neither.
+	std::filesystem::path assetsRoot() {
+		if (std::filesystem::path source = assets::findSourceAssetsRoot(); !source.empty()) {
+			return source;
 		}
-		// The game's own load, so the view config parts defs are read with loads too and its problems are reported, with
-		// the authoring checks a game load leaves out.
+		std::filesystem::path shipped = cedar::findResourceString("assets");
+		if (shipped.empty()) {
+			std::cerr << "error: could not locate assets/ (run from a source tree, or next to the staged exe)\n";
+		} else {
+			std::cerr << "warning: no source tree here, reading the assets beside the executable: " << shipped.generic_string() << "\n";
+		}
+		return shipped;
+	}
+
+	// The game's own load, so the view config parts defs are read with loads too and its problems are reported, with the
+	// authoring checks a game load leaves out. `definitions` is the folder of defs, `root` supplies the rest.
+	void loadFolder(const std::filesystem::path& root, const std::filesystem::path& definitions) {
 		assets::loadAssetSystem(
-			{.definitions = assetsRoot, .sharedScripts = cedar::findResourceString("assets/shared/scripts"), .recipes = {}},
+			{.definitions = definitions.string(),
+			 .sharedScripts = (root / "shared" / "scripts").string(),
+			 .recipes = {},
+			 .config = (root / "config").string()},
 			false,
 			assets::AssetChecks::Authoring
 		);
+	}
+
+	bool loadLibrary() {
+		const std::filesystem::path root = assetsRoot();
+		if (root.empty()) {
+			return false;
+		}
+		loadFolder(root, root / "world");
 		return true;
 	}
 
@@ -593,46 +626,86 @@ namespace {
 	}
 
 	int cmdValidate(const std::vector<std::string>& args) {
-		if (!loadLibrary()) {
-			return kFailure;
-		}
 		const bool asJson = hasFlag(args, "--json");
 		const bool renderSmoke = hasFlag(args, "--render-smoke");
 
-		ValidationReport report = AssetRegistry::Get().getValidationReport();
-
-		// Optional smoke pass: confirm every asset produces geometry (CPU; covers
-		// missing SVGs, generator failures, and empty output). No GL required.
-		if (renderSmoke) {
-			for (const auto& name : sortedDefNames()) {
-				std::vector<cedar::TessellatedMesh> meshes;
-				if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
-					report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
-				}
+		const std::filesystem::path root = assetsRoot();
+		if (root.empty()) {
+			return kFailure;
+		}
+		std::vector<std::string> given = positionals(args);
+		if (given.empty()) {
+			given.push_back((root / "world").string());
+		}
+		// Canonical, since the loader takes a def's file by its parent folder's name, which "." doesn't have.
+		std::vector<std::filesystem::path> folders;
+		for (const std::string& folder : given) {
+			std::error_code error;
+			if (!std::filesystem::is_directory(folder, error)) {
+				std::cerr << "error: no such folder: " << folder << "\n";
+				return kNotFound;
 			}
-			AssetRegistry::Get().checkCollisionVariantIndependence(report);
-			AssetRegistry::Get().checkDetailLevels(report);
+			folders.push_back(std::filesystem::canonical(folder));
 		}
 
-		if (asJson) {
-			json issues = json::array();
-			for (const auto& i : report.issues) {
-				issues.push_back(
-					{{"severity", severityName(i.severity)}, {"defName", i.defName}, {"field", i.field}, {"message", i.message}, {"context", i.context}}
-				);
+		int	 errors = 0;
+		int	 warnings = 0;
+		json folderList = json::array();
+		json issues = json::array();
+		for (const std::filesystem::path& folder : folders) {
+			loadFolder(root, folder);
+			ValidationReport report = AssetRegistry::Get().getValidationReport();
+			const size_t	 definitions = AssetRegistry::Get().getDefinitionNames().size();
+			if (definitions == 0 && report.errorCount() == 0) {
+				report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
 			}
-			std::cout << json{{"errors", report.errorCount()}, {"warnings", report.warningCount()}, {"issues", issues}}.dump(2) << "\n";
-		} else {
+
+			// Optional smoke pass: confirm every asset produces geometry (CPU; covers
+			// missing SVGs, generator failures, and empty output). No GL required.
+			if (renderSmoke) {
+				for (const auto& name : sortedDefNames()) {
+					std::vector<cedar::TessellatedMesh> meshes;
+					if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
+						report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
+					}
+				}
+				AssetRegistry::Get().checkCollisionVariantIndependence(report);
+				AssetRegistry::Get().checkDetailLevels(report);
+			}
+
+			errors += report.errorCount();
+			warnings += report.warningCount();
+			folderList.push_back({{"path", folder.generic_string()}, {"definitions", definitions}});
+			if (!asJson) {
+				std::cout << "read " << folder.generic_string() << " (" << definitions << (definitions == 1 ? " definition" : " definitions")
+						  << ")\n";
+			}
 			for (const auto& i : report.issues) {
+				if (asJson) {
+					issues.push_back(
+						{{"severity", severityName(i.severity)},
+						 {"folder", folder.generic_string()},
+						 {"defName", i.defName},
+						 {"field", i.field},
+						 {"message", i.message},
+						 {"context", i.context}}
+					);
+					continue;
+				}
 				std::cout << "[" << severityName(i.severity) << "] " << (i.defName.empty() ? "-" : i.defName) << " " << i.field << ": " << i.message;
 				if (!i.context.empty()) {
 					std::cout << "  (" << i.context << ")";
 				}
 				std::cout << "\n";
 			}
-			std::cout << report.errorCount() << " error(s), " << report.warningCount() << " warning(s)\n";
 		}
-		return report.errorCount() > 0 ? kFailure : kOk;
+
+		if (asJson) {
+			std::cout << json{{"errors", errors}, {"warnings", warnings}, {"folders", folderList}, {"issues", issues}}.dump(2) << "\n";
+		} else {
+			std::cout << errors << " error(s), " << warnings << " warning(s)\n";
+		}
+		return errors > 0 ? kFailure : kOk;
 	}
 
 	// A sheet at one scale: every template the game draws for the def (--grid: age classes as rows,

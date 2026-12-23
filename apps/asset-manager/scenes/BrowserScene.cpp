@@ -10,6 +10,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/SourceAssets.h>
 #include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
 #include <theme/Theme.h>
@@ -45,39 +46,6 @@ namespace {
 		return s;
 	}
 
-	// The asset-manager is always run from a build tree, but authors edit the SOURCE
-	// assets/. Walk up from the executable (then cwd) to the repo root -- the first
-	// ancestor carrying assets/world plus a repo marker -- and return its assets/ dir,
-	// so Reload re-reads the files being edited, not the build-time copy beside the
-	// exe (which lacks a repo marker and is therefore skipped). Empty when run outside
-	// a source tree (a shipped build), where the caller falls back to findResource.
-	std::filesystem::path findSourceAssetsRoot() {
-		namespace fs = std::filesystem;
-		std::vector<fs::path> starts;
-		if (auto exeDir = cedar::getExecutableDir(); !exeDir.empty()) {
-			starts.push_back(std::move(exeDir));
-		}
-		try {
-			starts.push_back(fs::current_path());
-		} catch (const fs::filesystem_error&) {
-			// cwd was deleted (common in IDE terminals); the exe-dir start still covers us.
-		}
-		for (const auto& start : starts) {
-			std::error_code ec;
-			for (fs::path dir = start; !dir.empty(); dir = dir.parent_path()) {
-				const bool hasAssets = fs::exists(dir / "assets" / "world", ec);
-				const bool isRepo = fs::exists(dir / ".git", ec) || fs::exists(dir / "CMakeLists.txt", ec);
-				if (hasAssets && isRepo) {
-					return dir / "assets";
-				}
-				if (dir == dir.root_path()) {
-					break;
-				}
-			}
-		}
-		return {};
-	}
-
 	// A hairline along one edge of its parent.
 	sitka::Layout edge(sitka::Inset inset) {
 		return {.position = sitka::Position::Absolute, .inset = inset};
@@ -91,7 +59,7 @@ namespace {
 
 			// Prefer the SOURCE assets/ -- this is a live authoring tool, so Reload should
 			// re-read the files being edited, not the build-time copy beside the exe.
-			if (const std::filesystem::path src = findSourceAssetsRoot(); !src.empty()) {
+			if (const std::filesystem::path src = assets::findSourceAssetsRoot(); !src.empty()) {
 				worldRoot = (src / "world").string();
 				sandboxRoot = (src / "sandbox" / "items").string();
 				sharedScripts = (src / "shared" / "scripts").string();
