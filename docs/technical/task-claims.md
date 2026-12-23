@@ -385,22 +385,26 @@ A colonist gathering for a root delivers when one of these holds:
 - its trip is full for the item: the room left is too little for another cut (below), or none (the
   cut shows NoRoom);
 - what it carries covers the root's remaining need net of others' in-flight;
-- it knows no other source of the item that is ready, reachable, and not reserved.
+- it knows no source of the item that is ready, reachable, and not reserved. The plant it has just cut is one while
+  its pool lasts: a further cut of it is the trip's next leg (`chainMatches`).
 
-Until then the next leg for the same root and item outranks the carry-in. Within a tier the order
-(`EvaluatedOption::gatheringRank`, compared after tier and before score) is: the carry-in the colonist
-has already chosen, then a known loose pile of the item toward the root it gathers for, then a further
-cut toward it, then every other option, the carry-in it has not chosen yet included, then last a fresh
-cut for a root and item that a pile he knows he can reach also serves. A pile counts as a source here
-too: he picks up what he or anyone dropped before cutting again. A pile is offered for every root that
-wants the item, construction sites included. A fresh cut for the same root and item ranks below
-everything else in its tier only while a pile offered for them is known reachable: it carries no
-"no known way" verdict (`SourceReachMemo`) and stands on ground connected to him
-(`NavigationSystem::connected`, a label compare), so no route is asked for to find out. A pile is tested when selection reaches it, as any option is; until then it ranks by
-distance like a cut, and one found unreachable (across water,
-inside a known wall) holds nothing back. A pile leg of a gathering is offered unless the pile is known
-unreachable, and selection tests its reach. A pickup that continues a gathering is decided again at
-once, like a landed cut.
+Until then the next leg for the same root and item outranks the carry-in, as long as it is worth the walk (below).
+Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least goes
+first ([What a source costs](./queries-and-chains.md#what-a-source-costs)): the walk and the work, a little less
+for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
+before score) is: the carry-in the colonist has already chosen (2), then the cheapest source for the root he
+gathers for (1), then every other option, the carry-in it has not chosen yet and the cheapest source of a fresh
+trip included (0), then last a source that another known one for the same root and item beats (-1). A pile is
+offered for every root that wants the item, construction sites included. A pile known unreachable (a "no known
+way" verdict in `SourceReachMemo`, or ground not connected to him) is no source and holds nothing back. A pickup
+that continues a gathering is decided again at once, like a landed cut.
+
+With goods in hand he adds a source only when a unit from it costs him no more now, as a detour on the way in,
+than it would if he walked his goods in first and came back for as much as he could then carry, from the best
+source he knows. Otherwise it ranks last (-1) and he walks his goods in.
+
+The source he is on his way to counts as 10 m nearer (the in-progress bonus read as distance), so he does not
+turn round for one hardly cheaper.
 
 A top-up cut (one toward a root the colonist already carries goods for) is offered only when the room
 left takes at least the smaller of the source's largest yield (`amountMax`) and what the root still

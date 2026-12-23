@@ -259,7 +259,8 @@ struct ChainOffer {
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
 /// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
 /// target too; the step is not compared. A need's chain walking to a remembered thing or storage container is not the
-/// option once its query picks another. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
+/// option once its query picks another, nor is a gathering's cut whose yield has landed another cut of the same plant.
+/// A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).

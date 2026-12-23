@@ -486,7 +486,9 @@ namespace ecs {
 		}
 		const bool needTargetMoved = offer.kind == ChainEntryKind::Need && !offer.onLaterLeg && keyed(offer.first) &&
 									 keyed(progress.stepTarget) && !sameChainTarget(offer.first, progress.stepTarget);
-		if (sameEntry && !needTargetMoved && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
+		// A bush gives over several cuts, so once one has landed another from it is the trip's next leg, not the walk in.
+		const bool furtherCut = offer.gatheringLeg == GatheringLeg::Cut && progress.goodsTaken;
+		if (sameEntry && !needTargetMoved && !furtherCut && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
 			sameChainTarget(progress.source, offer.source) && sameChainTarget(progress.destination, offer.destination)) {
 			return true;
 		}

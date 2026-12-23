@@ -4019,6 +4019,21 @@ namespace ecs::test {
 		EXPECT_EQ(indexedClaims(instance).size(), task(colonist).claims.size());
 	}
 
+	// A plant that gives over several cuts is cut until his trip is full, not once a walk.
+	TEST_F(ChainGatheringTest, APlantWithSeveralCutsInItIsCutAgainBeforeHeWalksIn) {
+		assets::AssetDefinition bush;
+		bush.defName = "PoolBush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{
+			.yieldDefName = "Stick", .durability = 10.0F, .destructive = false, .totalResourceMin = 3, .totalResourceMax = 5
+		};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bush));
+		const EntityID colonist = createTester();
+		const Root	   site = gatheringSite("Stick", 3, {20.0F, 0.0F});
+		remember(colonist, {2.0F, 0.0F}, "PoolBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }));
+		EXPECT_EQ(deliveredTo(site, "Stick"), 3U) << "walked in with part of what the bush holds";
+	}
+
 	// Of the known sources of one item for one root the dearer trip ranks last: the pile's costs 330 game seconds, leaned to
 	// 264, the nearer tree's 360.
 	TEST_F(ChainGatheringTest, TheDearerSourceOfTheSameRootAndItemRanksLast) {
@@ -6036,6 +6051,11 @@ namespace ecs::test {
 		const StorageRoot berries = ruledRoot(colonist, {0.0F, 10.0F}, "Berry", 0, StoragePriority::Medium, 6);
 		const StorageRoot tools = ruledRoot(colonist, {0.0F, -10.0F}, "Axe", 0, StoragePriority::Medium, 1);
 		remember(colonist, {3.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+		// Cut once, the bush regrows for the rest of the test.
+		ai->setSourceRegrowthCallback([this, colonist, cut = false](uint32_t, world::WorldPoint, double) mutable {
+			cut = cut || inventory(colonist).getQuantity("Berry") > 2U;
+			return cut ? std::optional<double>{1.0e9} : std::nullopt;
+		});
 		const EntityID	  carrier = createTester({0.0F, 40.0F});
 		inventory(carrier).addItem("Stick", 2);
 		const StorageRoot sticks = ruledRoot(carrier, {0.0F, 50.0F}, "Stick", 0, StoragePriority::Medium, 6);
