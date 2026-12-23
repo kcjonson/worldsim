@@ -1,11 +1,13 @@
 #include "ColonistDetailsDialog.h"
 
+#include "DialogSize.h"
+
 #include <sitka/Context.h>
 #include <sitka/components/Button.h>
 #include <cedar/utils/Log.h>
 
-#include <algorithm>
 #include <array>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,11 +44,7 @@ namespace world_sim {
 			{.id = kTabLog, .label = "Log", .setsHeight = false},
 		}};
 
-		// The prototype dossier's width; its height is what its tallest tab needs. Held like the prototype's modal to
-		// 92% x 86% of the window, the tab scrolling in what's left.
-		constexpr float kDialogWidth = 760.0F;
-		constexpr float kDialogMaxWidthPercent = 92.0F;
-		constexpr float kDialogMaxHeightPercent = 86.0F;
+		constexpr float kDialogWidth = 760.0F; // the prototype dossier's; its height is what its tallest tab needs
 		constexpr float kAvatarSize = 72.0F;
 		constexpr float kBandGap = 20.0F;
 		constexpr float kStatRowGap = 8.0F;
@@ -88,7 +86,6 @@ namespace world_sim {
 				player
 			);
 			if (sitka::Dialog* shown = dialog.get()) {
-				shown->panel().get()->setMaxSize({sitka::percent(kDialogMaxWidthPercent), sitka::percent(kDialogMaxHeightPercent)});
 				build(*shown);
 			}
 		}
@@ -235,32 +232,23 @@ namespace world_sim {
 		}
 	}
 
-	// The panel's height for this opening: what it needs around the tab area, and the tallest tab that sets the height
-	// as the model has it now, each mounted, fed and laid out once. The shown tab goes last, so it stays mounted. Held
-	// until it closes: a tab switch, new data or another colonist doesn't move it, and a tab that outgrows it scrolls.
+	// This opening's size: the tallest of the tabs that set the height, as the model has them now, each mounted, fed and
+	// laid out once. The Bio tab, which a dossier opens on, goes last.
 	void ColonistDetailsDialog::sizeToContent() {
-		sitka::Rectangle&	  panel = *dialog.get()->panel().get();
-		sitka::Context&	  context = *panel.getContext();
 		const std::string shownTab = currentTab;
-		float			  around = 0.0F;
-		float			  tallest = 0.0F;
-		const auto		  measure = [&](const DossierTab& tab) {
-			   mountTab(tab.id);
-			   feedTab();
-			   context.layout();
-			   around = panel.getSize().y - tabArea.get()->getSize().y;
-			   if (const sitka::Component* view = tabView.get(); view != nullptr && tab.setsHeight) {
-				   tallest = std::max(tallest, view->getBounds().height);
-			   }
-		};
-		panel.setSize({kDialogWidth, sitka::kAuto});
-		for (const DossierTab& tab : kTabs) {
-			if (tab.id != shownTab && tab.setsHeight) {
-				measure(tab);
+		DialogSize		  size(*dialog.get());
+		for (const DossierTab& tab : kTabs | std::views::reverse) {
+			if (tab.setsHeight) {
+				mountTab(tab.id);
+				feedTab();
+				size.measure({tabArea.get()});
 			}
 		}
-		measure(*std::ranges::find_if(kTabs, [&shownTab](const DossierTab& tab) { return tab.id == shownTab; }));
-		panel.setSize({kDialogWidth, around + kTabTopPad + tallest});
+		if (currentTab != shownTab) {
+			mountTab(shownTab);
+			feedTab();
+		}
+		size.hold();
 		sized = true;
 	}
 
