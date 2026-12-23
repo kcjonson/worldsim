@@ -131,6 +131,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
     scenes/game/dev/WallViewCommand.cpp
+    scenes/game/dev/WorkPriorityCommand.cpp
     scenes/game/GameScene.cpp
     scenes/settings/SettingsScene.cpp
 )
@@ -210,6 +211,7 @@ if(BUILD_TESTING)
         scenes/game/dev/TestBase.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
+        scenes/game/dev/WorkPriorityCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp

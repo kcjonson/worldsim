@@ -94,6 +94,10 @@ namespace ecs {
 		return {.value = assets::PriorityConfig::Get().workValueOn()};
 	}
 
+	float workPriorityPoints(const WorkPrioritySetting& setting) {
+		return setting.forbidden ? 0.0F : assets::PriorityConfig::Get().calculateWorkPriorityBonus(setting.value);
+	}
+
 	std::optional<int> workLevelOf(const WorkPrioritySetting& setting) {
 		return setting.forbidden ? std::nullopt : std::optional(assets::PriorityConfig::Get().workLevelOf(setting.value));
 	}

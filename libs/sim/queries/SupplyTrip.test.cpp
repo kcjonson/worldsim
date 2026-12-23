@@ -78,7 +78,7 @@ namespace queries::test {
 		SupplyTrip behindHim = onTheWay;
 		behindHim.straightInSeconds = 0.5F * onTheWay.walkInSeconds;
 		EXPECT_FLOAT_EQ(tripCostSeconds(behindHim), (600.0F + 30.0F + 600.0F - 300.0F) * 0.8F);
-		EXPECT_FLOAT_EQ(returnCostPerUnit(onTheWay, 4.0F), (600.0F + 30.0F + 600.0F) * 0.8F / 4.0F);
+		EXPECT_FLOAT_EQ(tripCostPerUnit(returnTrip(onTheWay, 4.0F)), (600.0F + 30.0F + 600.0F) * 0.8F / 4.0F);
 	}
 
 	// The margin is worth its walk to the source, so it counts as often as that walk does.

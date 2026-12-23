@@ -29,6 +29,7 @@
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
+#include "../components/WorkPriorities.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
 
@@ -869,6 +870,8 @@ private:
 		double		  now = 0.0;
 		/// Game seconds he takes to walk a metre, for weighing trips; found with the runner.
 		float secondsPerMeter = 0.0F;
+		/// His column of the player's work table, found with the runner; null while nothing is set in it.
+		const struct WorkPriorities* priorities = nullptr;
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
@@ -998,12 +1001,32 @@ private:
 	/// somewhere to stand, and a mark of the kind the work names.
 	void offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, struct DecisionTrace& trace);
 
+	/// The row of the player's work table `work` falls under (goalWorkRow).
+	[[nodiscard]] assets::EntryHandle<assets::WorkRow> workRowOf(const struct GoalWork& work) const;
+
+	/// The player switched work `workIndex` for `goal` and `item` off for the colonist, by the row it falls under. Goods
+	/// already on their way toward the root, and a packaged thing in his arms, are still delivered. A cut whose kind waits
+	/// on the source it finds is off here only when every row it could fall under is; its source query passes over the
+	/// kinds that are off (askChainQuery).
+	[[nodiscard]] bool switchedOff(
+		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item
+	) const;
+
+	/// The most the player's priority adds to an option of work `workIndex`, over every row it could fall under; none when
+	/// all of them are off.
+	[[nodiscard]] std::optional<float> mostPriorityBonus(const ChainDecision& decision, std::size_t workIndex) const;
+
+	/// The player switched the work `task` runs off since he took it, and he carries nothing for it: no hold keeps it and no
+	/// interruptable action.
+	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
+
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
-	/// for `goal`, or with `goal` null, for any mark of the work's kind.
-	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
+	/// for `goal`, or with `goal` null, for any mark of the work's kind. `priority` is the player's for its row, or the most
+	/// of any row it could fall under.
+	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1094,19 +1117,28 @@ private:
 
 	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
-	/// one root and item, the one whose trip costs him least a unit (queries::tripCostPerUnit) goes before the others. While
-	/// he gathers it tops his trip up, unless coming back for more once his goods are in would cost less; then he walks in.
+	/// one root and item, the one whose trip costs him least a unit, less what the player's priority for the work is worth
+	/// (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless coming back for
+	/// more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
-	/// The least a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed,
-	/// of the sources this decision has seen, those his hands are too full for now included.
+	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
+	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.
 	[[nodiscard]] float returnTripPerUnit(
 		const ChainDecision& decision, uint64_t root, uint32_t item, std::size_t firstOffer, const struct DecisionTrace& trace
 	);
 
 	/// Count `source`, which `offer`'s source query ranked, among those he could come back for; nothing while he does not
 	/// gather for the offer's root.
-	void noteReturnTrip(const ChainOffer& offer, const queries::QueryCandidate& source);
+	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
+
+	/// The trip for `source`, which `offer`'s source query ranked, favored by what the player's priority for the work is
+	/// worth in walking; none for a source no trip was worked out for.
+	[[nodiscard]] std::optional<queries::SupplyTrip>
+	tripFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const;
+
+	/// The metres of the distance factor `points` of score are worth: what a priority or a margin is worth in walking.
+	[[nodiscard]] static float metersWorth(float points);
 
 	/// How many metres nearer another source must be to take him off the one he is on.
 	[[nodiscard]] static float keepMarginMeters();
@@ -1185,6 +1217,14 @@ private:
 	std::vector<uint32_t> workItems;
 	/// Whether he holds the tool to cut each kind of thing marked, as offerMarkedWork learns it; reused across work entries.
 	std::vector<std::pair<uint32_t, bool>> cuttableDefinitions;
+	/// The player's setting for a mark on each definition, for each kind of root, as offerMarkedWork learns it; reused
+	/// across work entries.
+	struct MarkSetting {
+		uint32_t						definition = 0;
+		std::optional<assets::WorkRoot> root;
+		WorkPrioritySetting				setting;
+	};
+	std::vector<MarkSetting> markSettings;
 	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
 	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
 	/// remembers (a pickup).
@@ -1291,11 +1331,13 @@ private:
 	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
 	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
-	/// The cheapest return trip the deciding colonist has seen for each root and item he gathers for (noteReturnTrip),
-	/// reused across colonists.
+	/// The return trip that ranks first of those the deciding colonist has seen for each root and item he gathers for
+	/// (noteReturnTrip), reused across colonists. Trips are ranked by `weighedPerUnit` (queries::weighedCostPerUnit);
+	/// `secondsPerUnit` is what one takes him (queries::tripCostPerUnit), as in SupplyLeg.
 	struct ReturnTrip {
 		uint64_t root = 0;
 		uint32_t item = 0;
+		float	 weighedPerUnit = 0.0F;
 		float	 secondsPerUnit = 0.0F;
 	};
 	std::vector<ReturnTrip> returnTrips;
@@ -1305,6 +1347,7 @@ private:
 	struct SupplyLeg {
 		uint64_t	root = 0;
 		uint32_t	item = 0;
+		float		weighedPerUnit = 0.0F;
 		float		secondsPerUnit = 0.0F;
 		bool		cuts = false;
 		std::size_t option = 0;
