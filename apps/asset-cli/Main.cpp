@@ -90,9 +90,11 @@ namespace {
 		"\n"
 		"Assets are read from the source tree the executable is in, else the one the working directory is in,\n"
 		"not the copy staged beside the executable. validate checks each folder given on its own, the source\n"
-		"tree's assets/world when none is; shared scripts and config still come from the source tree. A def\n"
-		"the folder's defs name that isn't in the folder too is an error, so a folder has to hold everything\n"
-		"its defs name, and a folder with a ground def needs one for every land surface.\n"
+		"tree's assets/world when none is; shared scripts and config still come from the source tree. Some\n"
+		"references to other defs are checked, and are errors when the folder doesn't hold them: the figure a\n"
+		"garment fits, the garments a figure's outfits and dyes name, and, once there is a ground def, one for\n"
+		"every land surface. The rest aren't, what a harvest or a hunt yields among them, so a pass doesn't\n"
+		"mean every reference resolves.\n"
 		"\n"
 		"Results go to stdout, log lines and errors to stderr.\n";
 
@@ -358,6 +360,23 @@ namespace {
 		auto names = AssetRegistry::Get().getDefinitionNames();
 		std::sort(names.begin(), names.end());
 		return names;
+	}
+
+	// The first loaded def that names a file std::filesystem can't take, empty when none does. On Windows a path in
+	// bytes that aren't UTF-8 throws, which stops the load it is met in.
+	std::string defWithUnusablePath() {
+		for (const std::string& name : sortedDefNames()) {
+			const AssetDefinition*	 def = AssetRegistry::Get().getDefinition(name);
+			std::vector<std::string> files = def->svgPaths;
+			files.push_back(def->scriptPath);
+			files.push_back(def->motionPath);
+			try {
+				const std::vector<std::filesystem::path> paths(files.begin(), files.end());
+			} catch (const std::exception&) {
+				return name;
+			}
+		}
+		return {};
 	}
 
 	// --- GL context for `render` (hidden window, no debug server) ---
@@ -731,25 +750,40 @@ namespace {
 		json folderList = json::array();
 		json issues = json::array();
 		for (const std::filesystem::path& folder : folders) {
-			loadFolder(root, folder);
-			ValidationReport report = AssetRegistry::Get().getValidationReport();
-			const size_t	 definitions = AssetRegistry::Get().getDefinitionNames().size();
-			if (definitions == 0 && report.errorCount() == 0) {
-				report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
-			}
-
-			// Optional smoke pass: confirm every asset produces geometry (CPU; covers
-			// missing SVGs, generator failures, and empty output). No GL required.
-			if (renderSmoke) {
-				for (const auto& name : sortedDefNames()) {
-					std::vector<cedar::TessellatedMesh> meshes;
-					if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
-						report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
-					}
+			ValidationReport report;
+			try {
+				loadFolder(root, folder);
+				report = AssetRegistry::Get().getValidationReport();
+				if (AssetRegistry::Get().getDefinitionNames().empty() && report.errorCount() == 0) {
+					report.add(Severity::Error, "", "", "No asset definitions (<Name>/<Name>.xml) in the folder", folder.generic_string());
 				}
-				AssetRegistry::Get().checkCollisionVariantIndependence(report);
-				AssetRegistry::Get().checkDetailLevels(report);
+
+				// Optional smoke pass: confirm every asset produces geometry (CPU; covers
+				// missing SVGs, generator failures, and empty output). No GL required.
+				if (renderSmoke) {
+					for (const auto& name : sortedDefNames()) {
+						std::vector<cedar::TessellatedMesh> meshes;
+						if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
+							report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
+						}
+					}
+					AssetRegistry::Get().checkCollisionVariantIndependence(report);
+					AssetRegistry::Get().checkDetailLevels(report);
+				}
+			} catch (const std::exception& error) {
+				// A load that stopped leaves what it had found in the registry.
+				if (report.issues.empty()) {
+					report = AssetRegistry::Get().getValidationReport();
+				}
+				const std::string defName = defWithUnusablePath();
+				report.add(
+					Severity::Error, defName, "",
+					std::string(defName.empty() ? "" : "It names a file in text that isn't UTF-8. ") +
+						"The check of this folder stopped here, so the rest of it wasn't checked: " + error.what(),
+					folder.generic_string()
+				);
 			}
+			const size_t definitions = AssetRegistry::Get().getDefinitionNames().size();
 
 			errors += report.errorCount();
 			warnings += report.warningCount();
@@ -1071,7 +1105,8 @@ int main(int argc, char** argv) {
 		return all.empty() ? kUsage : kOk;
 	}
 
-	// A def naming a file in bytes that aren't UTF-8 throws from std::filesystem on Windows.
+	// A def naming a file in bytes that aren't UTF-8 throws from std::filesystem on Windows. validate reports it as an
+	// issue of its folder; any other command ends here.
 	try {
 		return runCommand(all[0], {all.begin() + 1, all.end()});
 	} catch (const std::exception& error) {
