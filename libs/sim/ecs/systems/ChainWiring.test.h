@@ -6,6 +6,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "MarkSystem.h"
+#include "WorkHistorySystem.h"
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
@@ -87,6 +88,9 @@ namespace ecs::testing {
 		}
 		if (auto* marks = world.tryGetSystem<MarkSystem>()) {
 			marks->setEntries(&library);
+		}
+		if (auto* workHistory = world.tryGetSystem<WorkHistorySystem>()) {
+			workHistory->setEntries(&library);
 		}
 	}
 

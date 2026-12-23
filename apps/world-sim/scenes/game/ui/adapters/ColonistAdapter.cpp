@@ -2,6 +2,7 @@
 
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/WorkRowStats.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
@@ -58,11 +59,14 @@ namespace world_sim::adapters {
 	} // namespace
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
+		// The card reads "Idle" for an empty label (ColonistListItem).
+		if (ecs::standsIdle(world, colonist)) {
+			return {"", -1.0F};
+		}
 		const auto* task = world.getComponent<ecs::Task>(colonist);
-		// With no task he stands: holding with a reason (no ground to walk yet) reads "Waiting"; with none the card
-		// reads "Idle" (ColonistListItem).
-		if (task == nullptr || !task->isActive()) {
-			return {task != nullptr && !task->reason.empty() ? "Waiting" : "", -1.0F};
+		// With no chain he stands, held for a reason (no ground to walk yet).
+		if (!task->isActive()) {
+			return {"Waiting", -1.0F};
 		}
 
 		// Progress comes from the running action, if it has started. Before that (still
