@@ -363,7 +363,7 @@ namespace world_sim {
 		/// version-keyed CommittedGeometryCache and is culled to the viewport, so
 		/// per-frame cost scales with what is VISIBLE, not with the whole world.
 		/// `drawnFlat` (ascending) is every segment of a wall graph whose view could not be built: those graphs draw
-		/// as rejected ones.
+		/// as bare lines.
 		void renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat);
 
 		/// In-progress drawing feedback (preview polygon/chain, snap guides,
@@ -605,18 +605,18 @@ namespace world_sim {
 		/// seen, and each of these is true when player visibility is off. A point; a closed shape's whole
 		/// area; an open chain's points and the strip along each segment; the snapped opening's span.
 		[[nodiscard]] bool pointSeen(cedar::Vec2 p) const;
-		[[nodiscard]] bool areaSeen(const std::vector<cedar::Vec2>& pts) const;
+		[[nodiscard]] bool areaSeen(const world::PointRing& ring) const;
 		[[nodiscard]] bool chainSeen(const std::vector<cedar::Vec2>& pts) const;
 		[[nodiscard]] bool openingSeen(float widthMeters) const;
 		[[nodiscard]] const ecs::PlayerVisibilitySystem* visibilityGate() const;
 		/// "not on buildable ground", or "the area is unexplored" when the cursor is over ground nobody has seen.
 		[[nodiscard]] std::string cursorGroundReason() const;
 
-		/// NavigationSystem::isAreaBuildableOnceCleared over the polygon `pts`: a terrain-only mesh, so water and
+		/// NavigationSystem::isAreaBuildableOnceCleared over the polygon `ring`: a terrain-only mesh, so water and
 		/// off-mesh gaps block but clearable entities (trees/rocks) do NOT (placing over them spawns
 		/// clear tasks and the build waits for the footprint to clear). Wall conflicts are the
 		/// validator's job. True when no nav system is wired (headless/test).
-		[[nodiscard]] bool footprintBuildable(const std::vector<cedar::Vec2>& pts) const;
+		[[nodiscard]] bool footprintBuildable(const world::PointRing& ring) const;
 
 		// --- Foundation tool ---
 
@@ -859,9 +859,9 @@ namespace world_sim {
 			const construction::FoundationModifyResult& result
 		);
 
-		/// Why the commit `result` (validateModify's) would be refused, or empty: its
+		/// Why the commit `result` (validateModify's, in `frame`) would be refused, or empty: its
 		/// validation, then for an addition the ground the piece adds.
-		[[nodiscard]] std::string modifyRefusal(const construction::FoundationModifyResult& result) const;
+		[[nodiscard]] std::string modifyRefusal(const construction::FoundationModifyResult& result, const world::Frame& frame) const;
 
 		/// Commit the chain the click finishes (the placed points and the snapped point on the
 		/// outline), toast the outcome, and clear the points (the tool stays on).

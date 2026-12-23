@@ -449,7 +449,69 @@ namespace geometry {
 			return region;
 		}
 
+		// Whether the segment a-b passes through the half-open square a millimetre across round `cell`.
+		bool passesThrough(const Vec2i64& a, const Vec2i64& b, const Vec2i64& cell) {
+			if (cell.x < std::min(a.x, b.x) || cell.x > std::max(a.x, b.x) || cell.y < std::min(a.y, b.y) || cell.y > std::max(a.y, b.y)) {
+				return false;
+			}
+			const Vec2i64 along	 = b - a;
+			const Vec2i64 centre = (cell - a) * 2;
+			const int	  corner = cross(along, centre + Vec2i64{-1, -1}).sign();
+			bool		  left	 = corner > 0;
+			bool		  right	 = corner < 0;
+			for (const Vec2i64& other : {Vec2i64{1, -1}, Vec2i64{1, 1}, Vec2i64{-1, 1}}) {
+				const int side = cross(along, centre + other).sign();
+				left		   = left || side > 0;
+				right		   = right || side < 0;
+			}
+			return corner == 0 || (left && right);
+		}
+
 	} // namespace
+
+	std::vector<std::vector<Ring>> snapRounded(std::vector<std::vector<Ring>> groups) {
+		std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+		std::vector<Vec2i64>					  cells;
+		for (const std::vector<Ring>& rings : groups) {
+			for (const Ring& ring : rings) {
+				for (std::size_t i = 0; i < ring.size(); ++i) {
+					edges.push_back({ring[i], ring[(i + 1) % ring.size()]});
+					cells.push_back(ring[i]);
+				}
+			}
+		}
+		for (std::size_t i = 0; i < edges.size(); ++i) {
+			for (std::size_t j = 0; j < i; ++j) {
+				const SegmentIntersection hit = intersectSegments(edges[i].first, edges[i].second, edges[j].first, edges[j].second);
+				if (hit.relation == SegmentRelation::ProperCrossing) {
+					cells.push_back(hit.point);
+				}
+			}
+		}
+		std::sort(cells.begin(), cells.end());
+		cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+		std::size_t edge = 0;
+		for (std::vector<Ring>& rings : groups) {
+			for (Ring& ring : rings) {
+				Ring snapped;
+				for (std::size_t i = 0; i < ring.size(); ++i, ++edge) {
+					const auto& [from, to] = edges[edge];
+					snapped.push_back(from);
+					const std::size_t first = snapped.size();
+					for (const Vec2i64& cell : cells) {
+						if (cell != from && cell != to && passesThrough(from, to, cell)) {
+							snapped.push_back(cell);
+						}
+					}
+					std::sort(snapped.begin() + static_cast<std::ptrdiff_t>(first), snapped.end(), [&](const Vec2i64& left, const Vec2i64& right) {
+						return dot(left - from, to - from) < dot(right - from, to - from);
+					});
+				}
+				ring = std::move(snapped);
+			}
+		}
+		return groups;
+	}
 
 	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups, OutlineDetail detail) {
 		return regionWhere(groups, kUnionOfAll, FillRule::NonZero, detail);

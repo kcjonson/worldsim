@@ -123,7 +123,7 @@ namespace worldview {
 		std::vector<WallViewStrip> strips;
 		std::uint32_t			   vertexCount = 0;
 		WallBuildWork			   work;
-		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;
+		/// Why the graph has no view and is drawn as bare lines, every region's problem named in the one log line;
 		/// empty when built.
 		std::string error;
 		/// The openings whose notch did not fit its wall's outline and are drawn flush on it instead, in one log line;

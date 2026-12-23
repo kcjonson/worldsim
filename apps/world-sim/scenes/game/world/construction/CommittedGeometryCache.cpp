@@ -5,8 +5,6 @@
 #include <boolean/RingBoolean.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/StructureFrame.h>
-#include <construction/WallShape.h>
-#include <offset/WallOffset.h>
 #include <world/rendering/FloorView.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
@@ -15,10 +13,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <set>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -275,46 +271,24 @@ namespace world_sim {
 			removals_.push_back(std::move(part));
 		}
 
-		// --- Walls: the centerlines of the graphs that have no wall view -----------
-		// A graph the offsetter rejects is drawn as bare centerlines (reject-don't-repair), alone, its blueprint walls
-		// and its built ones alike. Every other graph is the wall views', its blueprint walls as wireframes.
-		std::unordered_set<ec::SegmentId>	 withoutView;
-		std::set<std::vector<std::int64_t>> rejectedGraphs;
-		for (const ec::StructureGroup& structure : world.structures()) {
-			for (const ec::WallGraph& shape : ec::wallGraphs(world, structure)) {
-				// A graph whose wall view could not be built is drawn as a rejected one; the wall views log why.
-				const bool unviewable = std::binary_search(undrawable.begin(), undrawable.end(), shape.segments.front());
-				if (shape.accepted() && !unviewable) {
-					continue;
-				}
-				std::vector<std::int64_t> signature;
-				signature.reserve(shape.segments.size() * 6);
-				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
-					const geometry::WallSegment& segment = shape.geometrySegments[member];
-					signature.insert(signature.end(),
-									 {static_cast<std::int64_t>(shape.segments[member]), segment.a.x, segment.a.y, segment.b.x, segment.b.y,
-									  segment.halfThicknessMm});
-				}
-				if (!unviewable && !loggedRejectedGraphs_.contains(signature)) {
-					LOG_WARNING(
-						Game,
-						"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",
-						shape.segments.size(),
-						static_cast<int>(shape.bands.status)
-					);
-				}
-				rejectedGraphs.insert(std::move(signature));
-				for (const geometry::WallSegment& segment : shape.geometrySegments) {
-					fallbackCenterlines_.push_back({.frame = structure.frame, .start = toMeters(segment.a), .end = toMeters(segment.b)});
-				}
-				withoutView.insert(shape.segments.begin(), shape.segments.end());
+		// --- Walls: the centerlines of the graphs whose wall view could not be built (the wall views log why) ---
+		for (const ec::SegmentId id : undrawable) {
+			const ec::WallSegment*	  wall = world.getSegment(id);
+			const ec::StructureGroup* structure = world.structureOfWall(id);
+			const ec::Vertex*		  start = wall != nullptr ? world.getVertex(wall->v0) : nullptr;
+			const ec::Vertex*		  end = wall != nullptr ? world.getVertex(wall->v1) : nullptr;
+			if (structure == nullptr || start == nullptr || end == nullptr) {
+				continue;
 			}
+			const world::Frame& frame = structure->frame;
+			fallbackCenterlines_.push_back({
+				.frame = frame, .start = toMeters(frame.millimeters(start->point)), .end = toMeters(frame.millimeters(end->point))
+			});
 		}
-		loggedRejectedGraphs_ = std::move(rejectedGraphs);
 
-		// --- Openings on those graphs' walls ----------------------------------------
+		// --- Openings on those walls ------------------------------------------------
 		for (const auto& op : world.openings()) {
-			if (!withoutView.contains(op.segment)) {
+			if (!std::binary_search(undrawable.begin(), undrawable.end(), op.segment)) {
 				continue;
 			}
 			const ec::StructureGroup* structure = world.structureOfWall(op.segment);

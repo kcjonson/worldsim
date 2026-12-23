@@ -82,8 +82,7 @@ namespace {
 				return;
 			}
 
-			const geometry::WallBands bands	  = geometry::resolveWallBands(geoSegments, geometry::kDefaultMiterLimit);
-			const bool				  bandsOk = bands.status == geometry::OffsetStatus::Ok && bands.bands.size() == geoSegments.size();
+			const geometry::WallBands bands = geometry::resolveWallBands(geoSegments, geometry::kDefaultMiterLimit);
 
 			std::unordered_map<construction::SegmentId, std::size_t> segIndexById;
 			for (std::size_t i = 0; i < segmentIds.size(); ++i) {
@@ -153,8 +152,8 @@ namespace {
 				const std::int64_t			 prov = static_cast<std::int64_t>(segmentIds[i]);
 
 				auto cutIt = cutsBySeg.find(i);
-				if (!bandsOk || cutIt == cutsBySeg.end()) {
-					Ring ring = bandsOk ? bands.bands[i] : geometry::band(gs.a, gs.b, gs.halfThicknessMm);
+				if (cutIt == cutsBySeg.end()) {
+					Ring ring = bands.bands[i];
 					if (ring.size() >= 3) {
 						outPolys.push_back({std::move(ring), true, prov});
 					}
@@ -192,35 +191,30 @@ namespace {
 				emitSpan(cursor, 1.0F, gnav::kNoOpening);
 			}
 
-			if (bandsOk) {
-				for (std::size_t ji = 0; ji < bands.junctions.size(); ++ji) {
-					const Ring& j = bands.junctions[ji];
-					if (j.size() < 3) {
-						continue;
-					}
-					std::map<construction::VertexId, std::size_t> endsAt;
-					gnav::NavInputPolygon						  polygon{.ring = j, .blocked = true};
-					std::vector<construction::SegmentId>		  incident;
-					if (ji < bands.junctionSegments.size()) {
-						for (std::size_t segIdx : bands.junctionSegments[ji]) {
-							if (segIdx < segmentIds.size()) {
-								incident.push_back(segmentIds[segIdx]);
-								polygon.blockerGroup.push_back(static_cast<std::int64_t>(segmentIds[segIdx]));
-								++endsAt[segmentStarts[segIdx]];
-								++endsAt[segmentEnds[segIdx]];
+			for (std::size_t ji = 0; ji < bands.junctions.size(); ++ji) {
+				const Ring& j = bands.junctions[ji];
+				if (j.size() < 3) {
+					continue;
+				}
+				gnav::NavInputPolygon				 polygon{.ring = j, .blocked = true};
+				std::vector<construction::SegmentId> incident;
+				if (ji < bands.junctionSegments.size()) {
+					for (std::size_t segIdx : bands.junctionSegments[ji]) {
+						if (segIdx < segmentIds.size()) {
+							incident.push_back(segmentIds[segIdx]);
+							polygon.blockerGroup.push_back(static_cast<std::int64_t>(segmentIds[segIdx]));
+							for (const construction::VertexId end : {segmentStarts[segIdx], segmentEnds[segIdx]}) {
+								if (construction::test::millimeters(world.getVertex(end)->point) == bands.junctionVertices[ji].front()) {
+									polygon.provenanceId = nav::junctionTag(end);
+								}
 							}
 						}
 					}
-					for (const auto& [vertex, count] : endsAt) {
-						if (count == incident.size()) {
-							polygon.provenanceId = nav::junctionTag(vertex);
-						}
-					}
-					if (outJunctions != nullptr) {
-						outJunctions->push_back({outPolys.size(), std::move(incident)});
-					}
-					outPolys.push_back(std::move(polygon));
 				}
+				if (outJunctions != nullptr) {
+					outJunctions->push_back({outPolys.size(), std::move(incident)});
+				}
+				outPolys.push_back(std::move(polygon));
 			}
 		}
 
@@ -252,7 +246,12 @@ namespace {
 	using JunctionKey = std::pair<Ring, std::vector<SegmentId>>;
 	using PortalKey	 = std::tuple<std::int64_t, Vec2i64, Vec2i64, std::int64_t>;
 
-	// What extractWalls gives nav, independent of the order it lists things in. A junction is
+	Ring fromLowest(Ring ring) {
+		std::rotate(ring.begin(), std::min_element(ring.begin(), ring.end()), ring.end());
+		return ring;
+	}
+
+	// What extractWalls gives nav, independent of the order it lists things in and of where a ring starts. A junction is
 	// named by its ring rather than its index in the polygon list.
 	struct WallOutput {
 		std::vector<PolygonKey>	 polygons;
@@ -300,12 +299,12 @@ namespace {
 			std::vector<std::int64_t> group = polygon.blockerGroup;
 			std::sort(group.begin(), group.end());
 			output.polygons.emplace_back(polygon.provenanceId, polygon.openingId, polygon.blocked, polygon.holeCapable, polygon.coverOnly,
-										 polygon.ring, std::move(group));
+										 fromLowest(polygon.ring), std::move(group));
 		}
 		for (const nav::WallJunction& junction : junctions) {
 			EXPECT_LT(junction.polygon, polygons.size());
 			if (junction.polygon < polygons.size()) {
-				output.junctions.emplace_back(polygons[junction.polygon].ring, junction.walls);
+				output.junctions.emplace_back(fromLowest(polygons[junction.polygon].ring), junction.walls);
 			}
 		}
 		for (const gnav::DoorPortal& portal : portals) {
@@ -594,21 +593,17 @@ namespace {
 		}
 	}
 
-	// A door on a graph the offsetter rejects is cut from its wall's raw band, which the reference keeps whole: one span
-	// of the door's, and solid wall either side that makes up the rest of that band. All else is the reference's.
-	void expectDoorCutFromRawBand(const Layout& layout) {
+	// A door on a wall joined to one too short for its corners is cut from its wall's band as the join is drawn: one
+	// span of the door's, and solid wall either side that makes up the rest of that band (WOR-1544).
+	void expectDoorCutFromPlainBand(const Layout& layout) {
 		ConstructionWorld world;
 		layout.build(world);
-		const WallOutput		  expected		= outputOf(world, reference::extractWalls);
-		const WallOutput		  actual		= outputOf(world, navExtractWalls);
-		const std::set<SegmentId> doors			= doorSegments(world);
-		const SplitOutput		  actualSplit	= splitDoorSegmentRings(actual, doors);
-		const SplitOutput		  expectedSplit = splitDoorSegmentRings(expected, doors);
-		EXPECT_EQ(actualSplit.rest, expectedSplit.rest);
-		EXPECT_EQ(actual.junctions, expected.junctions);
-		EXPECT_EQ(actual.portals, expected.portals);
+		const WallOutput		  actual	  = outputOf(world, navExtractWalls);
+		const SplitOutput		  actualSplit = splitDoorSegmentRings(actual, doorSegments(world));
+		const geometry::WallBands bands		  = geometry::resolveWallBands(wallSegments(world), geometry::kDefaultMiterLimit);
+		EXPECT_EQ(actual.junctions.size(), bands.junctions.size());
+		EXPECT_EQ(actual.portals, outputOf(world, reference::extractWalls).portals);
 
-		ASSERT_EQ(expectedSplit.doorSegmentRings.size(), 1u);
 		ASSERT_EQ(actualSplit.doorSegmentRings.size(), 3u);
 		geometry::Int128 areaDoubled(0);
 		int				 doorSpans = 0;
@@ -617,11 +612,12 @@ namespace {
 			doorSpans += openingOf(ring) == static_cast<std::int64_t>(world.openings().front().id) ? 1 : 0;
 		}
 		EXPECT_EQ(doorSpans, 1);
-		EXPECT_TRUE(areaDoubled == geometry::signedAreaDoubled(ringOf(expectedSplit.doorSegmentRings.front())));
+		ASSERT_EQ(world.openings().front().segment, world.segments().front().id);
+		EXPECT_TRUE(areaDoubled == geometry::signedAreaDoubled(bands.bands.front()));
 	}
 
-	// Each wall graph comes out as the reference draws that graph with no other wall built, so the
-	// graph the offsetter rejects takes nothing from the healthy one.
+	// Each wall graph comes out as the reference draws it with no other wall built, so the
+	// graph with a wall too short for its corners takes nothing from it.
 	void expectEachGraphAsDrawnAlone(const Layout& layout) {
 		ConstructionWorld world;
 		layout.build(world);
@@ -631,7 +627,7 @@ namespace {
 		const std::vector<std::vector<std::size_t>> graphs	 = geometry::connectedWallGraphs(segments);
 		ASSERT_GE(graphs.size(), 2u);
 		WallOutput expected;
-		int		   rejected = 0;
+		int		   noRoom = 0;
 		for (const std::vector<std::size_t>& graph : graphs) {
 			ConstructionWorld alone;
 			layout.build(alone);
@@ -643,25 +639,24 @@ namespace {
 					members.push_back(segments[index]);
 				}
 			}
-			if (geometry::resolveWallBands(members, geometry::kDefaultMiterLimit).status != geometry::OffsetStatus::Ok) {
-				++rejected;
-			}
+			const bool fits = geometry::everyCornerFits(geometry::resolveWallBands(members, geometry::kDefaultMiterLimit));
+			noRoom += fits ? 0 : 1;
 			const WallOutput part = outputOf(alone, reference::extractWalls);
 			expected.polygons.insert(expected.polygons.end(), part.polygons.begin(), part.polygons.end());
 			expected.junctions.insert(expected.junctions.end(), part.junctions.begin(), part.junctions.end());
 		}
 		std::sort(expected.polygons.begin(), expected.polygons.end());
 		std::sort(expected.junctions.begin(), expected.junctions.end());
-		EXPECT_EQ(rejected, 1);
+		EXPECT_EQ(noRoom, 1);
 		EXPECT_FALSE(expected.junctions.empty());
 		EXPECT_EQ(actual.polygons, expected.polygons);
 		EXPECT_EQ(actual.junctions, expected.junctions);
 		EXPECT_EQ(actual.portals, outputOf(world, reference::extractWalls).portals);
 	}
 
-	// Junction.ShortMiddleSegmentBetweenSharpCornersRejectsOverrun at half its size, so Heavy's
+	// Junction.ShortMiddleSegmentBetweenSharpCornersHasNoBand at half its size, so Heavy's
 	// 150 mm half thickness stands in for the fixture's 300. Returns the first wall.
-	SegmentId buildRejectedGraph(ConstructionWorld& world) {
+	SegmentId buildWallsWithNoRoom(ConstructionWorld& world) {
 		const SegmentId first = buildWall(world, {19000, 500}, {20000, 0}, "Heavy");
 		buildWall(world, {20000, 0}, {20050, 0}, "Heavy");
 		buildWall(world, {20050, 0}, {21050, 500}, "Heavy");
@@ -752,16 +747,16 @@ namespace {
 				 buildOpening(world, walls[0], 0.13825F, "Door");
 			 },
 			 Expectation::Changed, expectDoorSegmentsFromTrimmedBands},
-			{"RejectedGraphBesideHealthyGraph",
+			{"NoRoomBesideHealthyGraph",
 			 [](ConstructionWorld& world) {
 				 buildWall(world, {0, 0}, {4000, 0});
 				 buildWall(world, {4000, 0}, {4000, 3000});
-				 buildRejectedGraph(world);
+				 buildWallsWithNoRoom(world);
 			 },
 			 Expectation::Changed, expectEachGraphAsDrawnAlone},
-			{"DoorOnRejectedGraph",
-			 [](ConstructionWorld& world) { buildOpening(world, buildRejectedGraph(world), 0.5F, "Door"); },
-			 Expectation::Changed, expectDoorCutFromRawBand},
+			{"DoorBesideNoRoom",
+			 [](ConstructionWorld& world) { buildOpening(world, buildWallsWithNoRoom(world), 0.5F, "Door"); },
+			 Expectation::Changed, expectDoorCutFromPlainBand},
 		};
 	}
 
@@ -800,14 +795,14 @@ namespace {
 	}
 
 	// The layouts are what their names say: the openings land, and only the layouts built to hold a
-	// graph the offsetter rejects do.
+	// wall too short for its corners do.
 	TEST_F(ExtractWallsReferenceTest, LayoutsHoldWhatTheirNamesSay) {
 		for (const Layout& layout : layouts()) {
 			SCOPED_TRACE(layout.name);
 			ConstructionWorld world;
 			layout.build(world);
 			const geometry::WallBands bands = geometry::resolveWallBands(wallSegments(world), geometry::kDefaultMiterLimit);
-			EXPECT_EQ(bands.status == geometry::OffsetStatus::Ok, layout.name.find("Rejected") == std::string::npos);
+			EXPECT_EQ(bands.status == geometry::OffsetStatus::Ok, layout.name.find("NoRoom") == std::string::npos);
 			const WallOutput output	 = outputOf(world, reference::extractWalls);
 			const bool		 opening = layout.name.find("Door") != std::string::npos || layout.name.find("Window") != std::string::npos;
 			EXPECT_EQ(opening, !world.openings().empty());
@@ -824,7 +819,7 @@ namespace {
 				EXPECT_GT(sliver, 0) << "the door's jamb lies past the corner trim";
 				EXPECT_LT(static_cast<double>(sliver), kMinPieceFeatureMm) << "by less than the shortest run of wall kept";
 			}
-			// A door comes out as a polygon carrying its opening, on a rejected graph as on an accepted one.
+			// A door comes out as a polygon carrying its opening, beside a wall too short for its corners as anywhere.
 			if (layout.name.find("Door") != std::string::npos) {
 				const WallOutput extracted = outputOf(world, navExtractWalls);
 				for (const construction::Opening& opening : world.openings()) {

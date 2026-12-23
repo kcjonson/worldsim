@@ -5,7 +5,6 @@
 
 #include <gtest/gtest.h>
 
-
 namespace queries::test {
 
 	namespace {
@@ -78,7 +77,7 @@ namespace queries::test {
 		SupplyTrip behindHim = onTheWay;
 		behindHim.straightInSeconds = 0.5F * onTheWay.walkInSeconds;
 		EXPECT_FLOAT_EQ(tripCostSeconds(behindHim), (600.0F + 30.0F + 600.0F - 300.0F) * 0.8F);
-		EXPECT_FLOAT_EQ(returnCostPerUnit(onTheWay, 4.0F), (600.0F + 30.0F + 600.0F) * 0.8F / 4.0F);
+		EXPECT_FLOAT_EQ(tripCostPerUnit(returnTrip(onTheWay, 4.0F)), (600.0F + 30.0F + 600.0F) * 0.8F / 4.0F);
 	}
 
 	// The margin is worth its walk to the source, so it counts as often as that walk does.
@@ -86,6 +85,25 @@ namespace queries::test {
 		SupplyTrip nearer = outAndBack(pileOf(1.0F), 20.0F, 4.0F);
 		nearer.walkToSourceSeconds -= 300.0F;
 		EXPECT_FLOAT_EQ(tripCostSeconds(outAndBack(pileOf(1.0F), 20.0F, 4.0F), 300.0F), tripCostSeconds(nearer));
+	}
+
+	// With the source at the destination, going now and coming back for it cost the same a unit, whatever he stands to walk:
+	// the detour is nothing, and rounding does not decide.
+	TEST(SupplyTripTest, ASourceAtTheDestinationCostsNoMoreNowThanLater) {
+		for (int step = 1; step <= 400; ++step) {
+			const float walk = static_cast<float>(step) * 7.3F;
+			const float work = static_cast<float>(step % 37) * 11.7F + 0.1F;
+			for (const float wanted : {1.0F, 3.0F, 7.0F}) {
+				const SupplyTrip now{
+					.source = {.perTake = 1.0F, .takeSeconds = work, .harvested = false},
+					.walkToSourceSeconds = walk,
+					.straightInSeconds = walk,
+					.wanted = wanted
+				};
+				EXPECT_TRUE(costsNoMore(tripCostPerUnit(now), tripCostPerUnit(returnTrip(now, wanted)))) << walk << ", " << work;
+			}
+		}
+		EXPECT_FALSE(costsNoMore(101.0F, 100.0F)) << "the slack hides no real difference";
 	}
 
 } // namespace queries::test
