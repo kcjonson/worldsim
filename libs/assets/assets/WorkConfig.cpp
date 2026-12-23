@@ -84,10 +84,18 @@ namespace assets {
 			return problems;
 		}
 
-		if (!ConstructionRegistry::Get().load((configRoot / "construction").string())) {
-			std::vector<std::string> problems = ConstructionRegistry::Get().problems();
+		ConstructionRegistry& construction = ConstructionRegistry::Get();
+		if (!construction.load((configRoot / "construction").string())) {
+			std::vector<std::string> problems = construction.problems();
 			for (std::string& problem : problems) {
 				problem.insert(0, "[construction] ");
+			}
+			// The look's problems as validateConstruction gives them, which a refused file keeps from running.
+			for (const ConfigParseError& problem : construction.patternProblems()) {
+				problems.push_back("[ConstructionMaterials] " + problem.message);
+			}
+			for (const ConfigParseError& problem : construction.renderingProblems()) {
+				problems.push_back("[ConstructionRendering] " + problem.message);
 			}
 			return problems;
 		}

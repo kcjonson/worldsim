@@ -556,6 +556,8 @@ namespace assets {
 			materialProblems.push_back(source + ": <ConstructionMaterials> has no <Material>");
 		}
 		if (!accepted(xmlPath, reader, materialProblems)) {
+			// The patterns load nothing either, but what is wrong with them is known now, not at the next launch.
+			patternErrors = checkedPatterns(xmlPath).problems;
 			return false;
 		}
 

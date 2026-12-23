@@ -641,11 +641,13 @@ namespace assets {
 		/// and rendering.xml. Every value must be stated, and nothing unread may stand beside them
 		/// (docs/technical/config-loading.md); a file with any problem loads nothing.
 		/// @return true if the first three loaded; problems() says why not. What is wrong with rendering.xml, or
-		/// with the materials' patterns, is validateConstruction's to report.
+		/// with the materials' patterns, is in renderingProblems() and patternProblems() either way, and is
+		/// validateConstruction's to report when the load is true.
 		bool load(const std::string& folderPath);
 
 		/// Load materials.xml from path: every material's rates, presets, the opening types and their thickness
-		/// presets, then its pattern blocks through loadPatterns. Replaces what an earlier load held.
+		/// presets, then its pattern blocks through loadPatterns. Replaces what an earlier load held. A refused file
+		/// loads no pattern, and patternProblems() still says what is wrong with them.
 		bool loadMaterials(const std::string& xmlPath);
 
 		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing or malformed
@@ -728,7 +730,7 @@ namespace assets {
 		/// What kept the last loadRendering's candidate out; empty when it ran.
 		[[nodiscard]] const std::vector<ConfigParseError>& renderingProblems() const;
 
-		/// What kept the last loadPatterns' candidates out; empty when they ran.
+		/// What is wrong with the pattern blocks last read, by loadPatterns or loadMaterials; empty when nothing is.
 		[[nodiscard]] const std::vector<ConfigParseError>& patternProblems() const;
 
 		/// Moves each time the running rendering config or a material's pattern changes, clear() included.
