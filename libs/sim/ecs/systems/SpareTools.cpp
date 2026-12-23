@@ -35,6 +35,15 @@ namespace ecs {
 			   (cutWith(registry, task.chain.source.defNameId, toolType) || cutWith(registry, task.chain.target.defNameId, toolType));
 	}
 
+	uint32_t toolCutOf(const Task& task, const assets::AssetRegistry& registry) {
+		for (const uint32_t cut : {task.chain.source.defNameId, task.chain.target.defNameId, task.chain.goal.cutsAgain, task.cutLast}) {
+			if (!toolToCut(registry.getDefinitionById(cut)).empty()) {
+				return cut;
+			}
+		}
+		return 0;
+	}
+
 	uint32_t toolsToSpare(const World& world, const assets::AssetRegistry& registry, EntityID holder, uint32_t tool) {
 		const Inventory*   inventory = world.isAlive(holder) ? world.getComponent<Inventory>(holder) : nullptr;
 		const std::string& toolType = registry.getToolType(tool);
@@ -51,7 +60,7 @@ namespace ecs {
 			for (const AbandonedCargo& cargo : task->abandoned) {
 				kept += cargo.itemDefNameId == tool ? cargo.quantity : 0U;
 			}
-			if (cutsWith(*task, registry, toolType) || (task->chain.active() && cutWith(registry, task->chain.goal.cutsAgain, toolType))) {
+			if (cutWith(registry, toolCutOf(*task, registry), toolType)) {
 				// Of several kinds he keeps the one nearest his hand.
 				forEachHeldItem(*inventory, [&](const std::string& each) {
 					if (registry.getToolType(registry.getDefNameId(each)) != toolType) {

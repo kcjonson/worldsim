@@ -9066,7 +9066,9 @@ namespace ecs::test {
 		ASSERT_TRUE(runLanding([&] { return carried(holder, "Wood") > 0; }));
 		EXPECT_EQ(spares(), 2U) << "bringing the wood in";
 		ASSERT_TRUE(runLanding([&] { return !running(holder, "cut_and_carry_in"); }));
-		EXPECT_EQ(spares(), 3U) << "the wood is in";
+		EXPECT_EQ(spares(), 2U) << "the wood is in, and he has yet to decide what comes next";
+		decide(holder);
+		EXPECT_EQ(spares(), 3U) << "nothing more to cut";
 
 		Task& task = *getTask(holder);
 		task.clear();
@@ -9247,6 +9249,36 @@ namespace ecs::test {
 
 		set(fellers[0], "fell_trees", kWorkForbidden);
 		EXPECT_TRUE(runLanding([&] { return axesOn(fellers[1]) == 1U; }));
+	}
+
+	// Between one cut and the next the feller has no task until he decides, and whoever decides before him in that update is
+	// not offered his axe: a colonist off to fetch something, who would sooner fell, isn't turned from it.
+	TEST_F(ToolHandoverTest, HisAxeStaysHisBetweenTwoCuts) {
+		const EntityID container = wantWood(3 * kTreeYield);
+		const EntityID hauler = createFeller({3.0F, 0.0F}, {});
+		const EntityID feller = createFeller({-3.0F, 0.0F}, {});
+		const auto	   showTrees = [&](EntityID to) {
+			for (int tree = 0; tree < 6; ++tree) {
+				remember(to, {-8.0F - (3.0F * static_cast<float>(tree)), 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+			}
+		};
+		world->getComponent<Inventory>(feller)->rightHand = ItemStack{"Axe", 1};
+		showTrees(feller);
+		ASSERT_TRUE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		showTrees(hauler);
+		set(hauler, "fell_trees", WorkPrioritySetting{.value = 900});
+		setMinimum(container, "Stone", 200);
+		makePile({90.0F, 0.0F}, stoneId, 40);
+		remember(hauler, {90.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		const auto cut = ecs::testing::shippedEntries().findChain("cut_and_carry_in");
+		int		   offered = 0;
+		for (int frame = 0; frame < 40000 && stored(container, "Wood") < 3 * kTreeYield; ++frame) {
+			requestDecision(*getTask(hauler));
+			update(0.05F);
+			offered += std::ranges::count(world->getComponent<DecisionTrace>(hauler)->options, cut, &EvaluatedOption::chain) > 0 ? 1 : 0;
+		}
+		EXPECT_EQ(stored(container, "Wood"), 3 * kTreeYield);
+		EXPECT_EQ(offered, 0);
 	}
 
 	// Two colonists and one axe: the first to choose it goes, and the other is offered no tree.
