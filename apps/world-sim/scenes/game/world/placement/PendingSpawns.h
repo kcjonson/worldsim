@@ -4,6 +4,7 @@
 // uncarried, furniture off a station), kept until the tick's deferred edits. Making their entities at once would grow the
 // component pools under the live view.
 
+#include <ecs/EntityID.h>
 #include <ecs/Goods.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -39,6 +40,15 @@ namespace world_sim {
 					drop(std::move(spawn.goods), spawn.at, spawn.fallback);
 				}
 			}
+		}
+
+		/// The unique items queued, which are in no place yet.
+		[[nodiscard]] std::vector<ecs::EntityID> uniqueItems() const {
+			std::vector<ecs::EntityID> queued;
+			for (const Spawn& spawn : spawns) {
+				queued.insert(queued.end(), spawn.goods.uniqueItems().begin(), spawn.goods.uniqueItems().end());
+			}
+			return queued;
 		}
 
 		/// The scene is ending, so what is queued never lands: its goods are spent.

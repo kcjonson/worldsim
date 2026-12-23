@@ -704,6 +704,9 @@ namespace assets {
 		/// Check if this entity can exist in inventory
 		[[nodiscard]] bool isCarryable() const { return itemProperties.has_value(); }
 
+		/// An item that never shares a stack: each one is its own thing with its own data (ecs::UniqueItem).
+		[[nodiscard]] bool isUniqueItem() const { return itemProperties.has_value() && itemProperties->stackSize == 1; }
+
 		/// Check if this entity is edible when in inventory
 		[[nodiscard]] bool isEdible() const {
 			return itemProperties.has_value() && itemProperties->isEdible();

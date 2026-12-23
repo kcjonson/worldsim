@@ -149,7 +149,7 @@ namespace world_sim {
 				ecs::setPosition(world, container, ecs::test::pointFromLanding(kStorageAt));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory stored = ecs::Inventory::createForStorage();
-				addItem(stored, defName, quantity);
+				addItem(world, stored, defName, quantity);
 				world.addComponent<ecs::Inventory>(container, std::move(stored));
 				world.addComponent<ecs::StorageConfiguration>(container);
 				return container;
@@ -178,7 +178,7 @@ namespace world_sim {
 				ASSERT_TRUE(claims.push(ecs::Claim::inFlight(goals.getGoalByDestination(crafter)->id, item, quantity)));
 			}
 
-			void giveAxe(ecs::EntityID who) { addItem(*world.getComponent<ecs::Inventory>(who), kAxe, 1); }
+			void giveAxe(ecs::EntityID who) { addItem(world, *world.getComponent<ecs::Inventory>(who), kAxe, 1); }
 
 			/// Whether the work system offers `who` a tree to cut for Wood: he remembers a harvestable yielding it and holds the
 			/// tool its cut needs, the gate a cut's source query puts on each definition.

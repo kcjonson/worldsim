@@ -16,6 +16,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/CreaturePose.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AgentRadius.h>
@@ -1305,6 +1306,27 @@ TEST_F(DropBySleeperTest, InASmallRoomItStaysInsideAndOffTheWalls) {
 	EXPECT_GE(glm::distance(piles.back(), piles[1]), ecs::kStackedPileSpacing - 0.001F);
 	const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromSheetZero(placement->crateSetDownSpot(pointFromLanding(at))));
 	EXPECT_TRUE(inside(crate) && offHim(crate)) << "crate at (" << crate.x << ", " << crate.y << ")";
+}
+
+// Two axes dropped at once lie apart, each its own pile and still itself.
+TEST_F(DropBySleeperTest, UniqueItemsDroppedTogetherLieInAPileEach) {
+	assets::AssetDefinition axe = *assets::AssetRegistry::Get().getDefinition("Wood");
+	axe.defName = "DropTestAxe";
+	axe.itemProperties->stackSize = 1;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+	ecs::Goods						 axes = ecs::makeGoods(seen.world, "DropTestAxe", 2);
+	const std::vector<ecs::EntityID> items(axes.uniqueItems().begin(), axes.uniqueItems().end());
+	const world::WorldPoint			 at = pointFromLanding({10.0F, kCreekY + 8.0F});
+	placement->dropPiles(std::move(axes), at, at);
+
+	std::vector<ecs::EntityID> lying;
+	for (auto [entity, stack] : seen.world.view<ecs::ResourceStack>()) {
+		EXPECT_EQ(stack.quantity, 1U);
+		lying.push_back(stack.uniqueItem);
+	}
+	std::ranges::sort(lying);
+	EXPECT_EQ(lying, items) << "made in id order";
+	EXPECT_TRUE(ecs::uniqueItemFaults(seen.world).empty());
 }
 
 // A room 4 m long and 2.2 m deep, its crate set down by its east wall with crates already down at the two inside spots

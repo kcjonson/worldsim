@@ -9,6 +9,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../StoreOrDrop.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "TimeSystem.h"
@@ -31,6 +32,7 @@
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 
 #include "assets/AssetRegistry.h"
@@ -2259,7 +2261,7 @@ TEST_F(FellingTest, HeldAxeStowedToBeltFreeingHandsForWoodArmful) {
 	auto  colonist = createColonist({1.0F, 1.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	// Simulate the crafted axe seated in a hand (giveItemToColonist's hand-first cascade).
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	ASSERT_TRUE(inventory->isHolding("Axe"));
 	ASSERT_FALSE(inventory->hasHandsFree(2)) << "Axe in hand: only one hand free, an armful would otherwise drop";
 
@@ -2301,7 +2303,7 @@ TEST_F(FellingTest, HeldAxeFallsBackToPackWhenBeltFull) {
 
 	auto  colonist = createColonist({1.0F, 1.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	// Fill both belt slots with junk one-hand items so the axe has nowhere to belt.
 	inventory->belt[0] = ItemStack{"Filler", 1};
 	inventory->belt[1] = ItemStack{"Filler", 1};
@@ -2427,7 +2429,7 @@ TEST_F(FellingTest, StowedAxeGoesIntoStorageContainerNearColonistNotNearTree) {
 
 	auto  colonist = createColonist({5.0F, 5.0F}); // fell() puts the tree at (1, 1)
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->rightHand = ItemStack{"Axe", 1};
+	inventory->rightHand = stackOf(*world, "Axe");
 	inventory->belt[0] = ItemStack{"Filler", 1};
 	inventory->belt[1] = ItemStack{"Filler", 1};
 	inventory->maxCapacity = 0; // no pack room: the axe has to be put away or dropped
@@ -3383,6 +3385,185 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	EXPECT_EQ(craftedCrated, std::optional<bool>{false}) << "a tool is not crated";
 	EXPECT_EQ(ecs::availableQuantity(*inventory, "AxePrimitive"), 1U) << "the tool landed in the colonist's inventory";
 	EXPECT_TRUE(inventory->isHolding("AxePrimitive")) << "a one-hand tool seats in an empty hand";
+}
+
+// =============================================================================
+// An item that is its own thing, by the real actions
+// =============================================================================
+
+class UniqueItemActionTest : public HandMaterialActionTest {
+  protected:
+	void SetUp() override {
+		HandMaterialActionTest::SetUp();
+		registerItem("Coat", 1);
+		registerItem("Rag", 40);
+		endItemsWithTheirHolder(*world);
+		auto& actions = world->getSystem<ActionSystem>();
+		actions.setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+			dropped.push_back({std::move(goods), at});
+		});
+		actions.setRemoveEntityByIdCallback([this](EntityID entity) { drained.push_back(entity); });
+	}
+
+	static void registerItem(const char* name, uint32_t stackSize) {
+		assets::AssetDefinition definition;
+		definition.defName = name;
+		definition.label = name;
+		definition.handsRequired = 1;
+		definition.itemProperties = assets::ItemProperties{};
+		definition.itemProperties->stackSize = stackSize;
+		definition.itemProperties->massKg = 1.0F;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+	}
+
+	/// The action under way, to its end, and then what the game's deferred edits do: drained piles go, drops land.
+	void finish() {
+		world->update(0.1F);
+		world->update(1.0F);
+		for (const EntityID pile : std::exchange(drained, {})) {
+			destroyWorldEntity(*world, pile);
+		}
+		for (auto& [goods, at] : std::exchange(dropped, {})) {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, at);
+			world->addComponent<Appearance>(pile, Appearance{goods.defName(), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			makeLoosePile(*world, pile, at, std::move(goods));
+		}
+	}
+
+	EntityID container(uint32_t slots) {
+		const EntityID made = world->createEntity();
+		ecs::setPosition(*world, made, kLanding);
+		Inventory store = Inventory::createForStorage();
+		store.maxCapacity = slots;
+		world->addComponent<Inventory>(made, std::move(store));
+		return made;
+	}
+
+	EntityID station(const char* input, uint32_t count, const char* output) {
+		assets::RecipeDef recipe;
+		recipe.defName = std::string("Recipe_") + output;
+		recipe.label = output;
+		recipe.stationDefName = "CraftingArea";
+		recipe.workAmount = 50.0F;
+		recipe.inputs.push_back({input, 0, count});
+		recipe.outputs.push_back({output, 0, 1});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const EntityID made = container(10);
+		world->addComponent<WorkQueue>(made).addJob(recipe.defName, 1);
+		return made;
+	}
+
+	Inventory& held(EntityID holder) { return *world->getComponent<Inventory>(holder); }
+
+	void craftAt(EntityID colonist, EntityID at) {
+		startCraft(*world, chains, colonist, at);
+		finish();
+	}
+	void withdraw(EntityID colonist, const char* item, uint32_t quantity, EntityID from) {
+		runAsDo(*world, chains, colonist, "withdraw_for_goal", 1, shippedWithdraw(item, quantity, from, {0.0F, 0.0F}));
+		finish();
+	}
+	void put(EntityID colonist, const char* item, uint32_t quantity, EntityID into) {
+		runAsDo(*world, chains, colonist, "carry_in", 1, shippedDeposit(item, quantity, static_cast<uint64_t>(into), {0.0F, 0.0F}));
+		finish();
+	}
+	void pickUpFromGround(EntityID colonist, const char* item) {
+		runAsDo(
+			*world, chains, colonist, "pick_up_for_goal", 1,
+			shippedTake("pickup", item, UINT32_MAX, {0.0F, 0.0F}, item, /*destroySource=*/true)
+		);
+		finish();
+	}
+
+	/// Where `item` is, with every rule holding and what it is made of and whose it is as they were.
+	std::string placeOf(EntityID item, EntityID owner) {
+		EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
+		const auto* data = world->getComponent<UniqueItem>(item);
+		EXPECT_TRUE(data != nullptr && data->material == "Wool");
+		EXPECT_EQ(ownerOf(*world, item), owner);
+		std::string place = "nowhere";
+		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				place = itemPlaceName(stack.place);
+			}
+		});
+		return place;
+	}
+
+	struct Dropped {
+		Goods			  goods;
+		world::WorldPoint at;
+	};
+	std::vector<Dropped>  dropped;
+	std::vector<EntityID> drained;
+};
+
+// One coat from the craft that makes it to the craft that uses it up, the same coat all the way.
+TEST_F(UniqueItemActionTest, OneCoatIsTheSameCoatWhereverItGoes) {
+	const EntityID tailor = station("Wood", 4, "Coat");
+	addItem(held(tailor), "Wood", 4);
+	const EntityID ragPicker = station("Coat", 1, "Rag");
+	const EntityID box = container(1);
+	const EntityID woodpile = container(4);
+	addItem(held(woodpile), "Wood", 80);
+	const EntityID colonist = createColonist();
+	const EntityID owner = createColonist({9.0F, 9.0F});
+
+	craftAt(colonist, tailor);
+	ASSERT_TRUE(held(colonist).rightHand.has_value());
+	const EntityID coat = held(colonist).rightHand->uniqueItem;
+	ASSERT_TRUE(world->isAlive(coat));
+	world->getComponent<UniqueItem>(coat)->material = "Wool";
+	setOwner(*world, coat, owner);
+	EXPECT_EQ(placeOf(coat, owner), "right hand");
+
+	// Wood needs both hands, so the coat goes to the belt, and with the belt full, to the pack.
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, owner), "belt");
+	put(colonist, "Wood", 4, woodpile);
+	ASSERT_TRUE(held(colonist).pickUp(liftFrom(held(colonist).belt[0], 1)).empty()) << "no action takes from the belt";
+	ASSERT_TRUE(stowToBelt(held(colonist), "Rag"));
+	ASSERT_TRUE(stowToBelt(held(colonist), "Rag"));
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, owner), "pack");
+
+	put(colonist, "Coat", 1, box);
+	EXPECT_EQ(placeOf(coat, owner), "pack");
+	EXPECT_EQ(held(box).getQuantity("Coat"), 1U);
+
+	// A put into a full container gives it back, and a withdraw with no room leaves it.
+	const EntityID other = createColonist();
+	ASSERT_EQ(addItem(*world, held(other), "Coat", 1), 1U);
+	const EntityID spare = held(other).items[0].uniqueItem;
+	put(other, "Coat", 1, box);
+	ASSERT_EQ(held(other).getQuantity("Coat"), 1U);
+	EXPECT_EQ(held(other).items[0].uniqueItem, spare);
+	held(other).maxCapacity = 1;
+	withdraw(other, "Coat", 1, box);
+	EXPECT_EQ(held(other).items[0].uniqueItem, spare);
+	EXPECT_EQ(held(box).items[0].uniqueItem, coat);
+	EXPECT_EQ(placeOf(coat, owner), "pack");
+
+	// Out of the box, onto the ground because the pack has no room and the belt is full, and up again.
+	withdraw(colonist, "Coat", 1, box);
+	EXPECT_EQ(held(colonist).items[0].uniqueItem, coat);
+	put(colonist, "Wood", 4, woodpile);
+	held(colonist).pickUp(held(colonist).removeItem("Coat", 1));
+	held(colonist).maxCapacity = 0;
+	withdraw(colonist, "Wood", 4, woodpile);
+	EXPECT_EQ(placeOf(coat, owner), "pile");
+	put(colonist, "Wood", 4, woodpile);
+	held(colonist).maxCapacity = 10;
+	pickUpFromGround(colonist, "Coat");
+	EXPECT_EQ(placeOf(coat, owner), "pack");
+
+	// Into the station, and used up by its craft.
+	put(colonist, "Coat", 1, ragPicker);
+	EXPECT_EQ(held(ragPicker).items[0].uniqueItem, coat);
+	craftAt(colonist, ragPicker);
+	EXPECT_FALSE(world->isAlive(coat));
+	EXPECT_EQ(uniqueItemFaults(*world), std::vector<std::string>{});
 }
 
 // =============================================================================

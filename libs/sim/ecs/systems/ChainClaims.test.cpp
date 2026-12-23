@@ -11,6 +11,7 @@
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -1902,18 +1903,18 @@ namespace ecs::test {
 			drops.clear();
 		}
 
-		static void giveOwnAxe(Inventory& inventory, OwnTool where) {
+		void giveOwnAxe(Inventory& inventory, OwnTool where) {
 			switch (where) {
 				case OwnTool::None:
 					break;
 				case OwnTool::Belt:
-					ASSERT_TRUE(stowToBelt(inventory, "Axe"));
+					ASSERT_TRUE(stowToBelt(*world, inventory, "Axe"));
 					break;
 				case OwnTool::Hand:
-					ASSERT_TRUE(pickUp(inventory, "Axe"));
+					ASSERT_TRUE(pickUp(*world, inventory, "Axe"));
 					break;
 				case OwnTool::Pack:
-					ASSERT_EQ(addItem(inventory, "Axe", 1), 1U);
+					ASSERT_EQ(addItem(*world, inventory, "Axe", 1), 1U);
 					break;
 			}
 		}
@@ -2127,7 +2128,7 @@ namespace ecs::test {
 		Task&	   task = *getTask(colonist);
 		Inventory& inventory = *world->getComponent<Inventory>(colonist);
 		ASSERT_EQ(removeItem(inventory, "Axe", 1), 1U);
-		ASSERT_TRUE(pickUp(inventory, "Axe"));
+		ASSERT_TRUE(pickUp(*world, inventory, "Axe"));
 		addItem(inventory, "Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
@@ -2160,8 +2161,10 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Stick"), 0U);
 	}
 
-	// The storage container takes one of the two axes he brings: the other is set down beside it, and his own stays.
+	// The storage container takes one of the two axes he brings: the other is set down beside it, and his own stays. The axes
+	// stack here, so one pile holds both.
 	TEST_F(EquipmentTest, AToolTheContainerDoesNotTakeIsSetDown) {
+		registerTool("Axe", 10);
 		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand, 2));
 		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
 		act(colonist, kContainerPos);
@@ -2180,7 +2183,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed());
 		const uint32_t hammerId = registerTool("Hammer", 1);
-		ASSERT_EQ(addItem(*world->getComponent<Inventory>(colonist), "Hammer", 1), 1U);
+		ASSERT_EQ(addItem(*world, *world->getComponent<Inventory>(colonist), "Hammer", 1), 1U);
 		ASSERT_NO_FATAL_FAILURE(carriesForTheContainer(hammerId, 1));
 
 		ai->enterControl(colonist);
@@ -2235,8 +2238,10 @@ namespace ecs::test {
 	}
 
 	// By the time his need is over the storage container wants one of the two axes his record carries: the carry-in
-	// that takes the record on brings one in, and the other is set down, not left among his own.
+	// that takes the record on brings one in, and the other is set down, not left among his own. The axes stack here, so one
+	// pile holds both.
 	TEST_F(EquipmentTest, AResumedToolDeliveryTheContainerWantsLessOfSetsTheRestDown) {
+		registerTool("Axe", 10);
 		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand, 2));
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed(2));
 		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
@@ -2261,10 +2266,10 @@ namespace ecs::test {
 		Task&	   task = *getTask(colonist);
 		Inventory& inventory = *world->getComponent<Inventory>(colonist);
 		ASSERT_EQ(removeItem(inventory, "Axe", 1), 1U);
-		ASSERT_TRUE(pickUp(inventory, "Axe"));
+		ASSERT_TRUE(pickUp(*world, inventory, "Axe"));
 		registerTool("Hammer", 1);
-		ASSERT_TRUE(stowToBelt(inventory, "Hammer"));
-		ASSERT_TRUE(stowToBelt(inventory, "Hammer"));
+		ASSERT_TRUE(stowToBelt(*world, inventory, "Hammer"));
+		ASSERT_TRUE(stowToBelt(*world, inventory, "Hammer"));
 		addItem(inventory, "Berry", 1);
 		inventory.maxCapacity = inventory.usedSlots();
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
@@ -2287,11 +2292,11 @@ namespace ecs::test {
 		colonist = createColonist({0.0F, 0.0F});
 		Task&	   task = *getTask(colonist);
 		Inventory& inventory = *world->getComponent<Inventory>(colonist);
-		ASSERT_EQ(addItem(inventory, "Axe", 1), 1U);
-		ASSERT_TRUE(pickUp(inventory, "Axe"));
+		ASSERT_EQ(addItem(*world, inventory, "Axe", 1), 1U);
+		ASSERT_TRUE(pickUp(*world, inventory, "Axe"));
 		registerTool("Hammer", 1);
-		ASSERT_TRUE(stowToBelt(inventory, "Hammer"));
-		ASSERT_TRUE(stowToBelt(inventory, "Hammer"));
+		ASSERT_TRUE(stowToBelt(*world, inventory, "Hammer"));
+		ASSERT_TRUE(stowToBelt(*world, inventory, "Hammer"));
 		addItem(inventory, "Berry", 1);
 		inventory.maxCapacity = inventory.usedSlots();
 
@@ -2364,7 +2369,7 @@ namespace ecs::test {
 		Task&		   task = *getTask(colonist);
 		const uint32_t hammerId = registerTool("Hammer", 1);
 		world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{.defName = "Hammer", .category = assets::ItemCategory::Tool});
-		ASSERT_EQ(addItem(*world->getComponent<Inventory>(colonist), "Hammer", 1), 1U);
+		ASSERT_EQ(addItem(*world, *world->getComponent<Inventory>(colonist), "Hammer", 1), 1U);
 		ASSERT_NO_FATAL_FAILURE(carriesForTheContainer(hammerId, 1));
 		task.state = TaskState::Moving;
 		task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
@@ -5962,7 +5967,7 @@ namespace ecs::test {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		pack(colonist).maxCapacity = 2;
 		addItem(pack(colonist), "Stone", 3);
-		addItem(pack(colonist), "Axe", 1);
+		addItem(*world, pack(colonist), "Axe", 1);
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
@@ -5974,7 +5979,7 @@ namespace ecs::test {
 	TEST_F(MakeRoomToEatTest, APackOfToolsMovesOneToTheBelt) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		pack(colonist).maxCapacity = 1;
-		addItem(pack(colonist), "Axe", 1);
+		addItem(*world, pack(colonist), "Axe", 1);
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
@@ -5987,7 +5992,7 @@ namespace ecs::test {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		pack(colonist).carryCapacityKg = 5.0F;
 		addItem(pack(colonist), "Stone", 10);
-		addItem(pack(colonist), "Axe", 1);
+		addItem(*world, pack(colonist), "Axe", 1);
 		const auto& registry = assets::AssetRegistry::Get();
 		ASSERT_EQ(ecs::pickupUnitsThatFit(pack(colonist), registry, "Berry", ecs::carriedCargoMassKg(pack(colonist), registry)), 0U);
 		const EntityID pile = berryPile({4.0F, 0.0F}, 4, {colonist});
@@ -6036,8 +6041,8 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(hammer));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		pack(colonist).maxCapacity = 2;
-		addItem(pack(colonist), "Hammer", 1);
-		addItem(pack(colonist), "Axe", 1);
+		addItem(*world, pack(colonist), "Hammer", 1);
+		addItem(*world, pack(colonist), "Axe", 1);
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
@@ -6053,7 +6058,7 @@ namespace ecs::test {
 	TEST_F(MakeRoomToEatTest, AToolARecordCarriesMovesToAHandNotTheBelt) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		pack(colonist).maxCapacity = 1;
-		addItem(pack(colonist), "Axe", 1);
+		addItem(*world, pack(colonist), "Axe", 1);
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
@@ -6079,10 +6084,10 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(hammer));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		pack(colonist).maxCapacity = 1;
-		addItem(pack(colonist), "Axe", 1);
-		pack(colonist).leftHand = ItemStack{"Hammer", 1};
-		pack(colonist).rightHand = ItemStack{"Hammer", 1};
-		ASSERT_TRUE(stowToBelt(pack(colonist), "Hammer"));
+		addItem(*world, pack(colonist), "Axe", 1);
+		pack(colonist).leftHand = stackOf(*world, "Hammer");
+		pack(colonist).rightHand = stackOf(*world, "Hammer");
+		ASSERT_TRUE(stowToBelt(*world, pack(colonist), "Hammer"));
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
@@ -6478,6 +6483,32 @@ namespace ecs::test {
 		EXPECT_EQ(dropped, 4U);
 		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
 		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+	}
+
+	// A carcass he set down to sleep is the same carcass where it lies.
+	TEST_F(SleepReleaseTest, AUniqueItemPutDownToSleepIsStillItself) {
+		assets::AssetDefinition carcass;
+		carcass.defName = "Carcass";
+		carcass.handsRequired = 2;
+		carcass.itemProperties = assets::ItemProperties{};
+		carcass.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(carcass));
+		std::vector<EntityID> down;
+		actions->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			down.insert(down.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+			EXPECT_TRUE(uniqueItemFaults(*world, goods.uniqueItems()).empty());
+			spend(*world, std::move(goods));
+		});
+		auto& inventory = *world->getComponent<Inventory>(sleeper);
+		ASSERT_TRUE(pickUp(*world, inventory, "Carcass", 2));
+		const EntityID held = inventory.leftHand->uniqueItem;
+		world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
+		act(sleeper, {0.0F, 0.0F});
+		ASSERT_TRUE(world->getComponent<Action>(sleeper)->asleep());
+		EXPECT_EQ(down, std::vector<EntityID>{held});
+		EXPECT_FALSE(inventory.leftHand.has_value() || inventory.rightHand.has_value());
 	}
 
 	TEST_F(SleepReleaseTest, WhatOneHandHoldsStaysWithTheSleeper) {

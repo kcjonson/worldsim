@@ -530,6 +530,14 @@ namespace assets {
 
 				if (const pugi::xml_node item = assetDef.child("item")) {
 					const uint32_t stackSize = item.child("stackSize").text().as_uint(1);
+					const bool	   isTool = std::string(assetDef.child("category").text().as_string()) == "Tool" ||
+										*assetDef.child("toolType").text().as_string() != '\0';
+					if (stackSize != 1 && (isTool || assetType == "garment")) {
+						report.add(
+							Severity::Error, defName, "stackSize", "A tool or a garment stacks to 1, so that each has its own owner",
+							fileCtx + ": " + std::to_string(stackSize)
+						);
+					}
 					// A crate is the furniture's own entity, so a unique item of the same furniture would be a second one.
 					if (stackSize == 1 && std::string(assetDef.child("category").text().as_string()) == "Furniture") {
 						report.add(

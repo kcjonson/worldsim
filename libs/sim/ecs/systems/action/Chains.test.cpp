@@ -693,7 +693,7 @@ namespace ecs::test {
 				const EntityID entity = world->createEntity();
 				ecs::setPosition(*world, entity, kLanding + at);
 				world->addComponent<Appearance>(entity, Appearance{defName});
-				world->addComponent<ResourceStack>(entity, ResourceStack{.quantity = quantity});
+				layOnPile(world->addComponent<ResourceStack>(entity), makeGoods(*world, defName, quantity));
 				actionSystem->loosePiles().add(entity, id(defName), kLanding + at);
 				if (pile != nullptr) {
 					*pile = entity;
@@ -3668,7 +3668,7 @@ namespace ecs::test {
 		}));
 
 		const EntityID colonist = createColonist();
-		addItem(inventory(colonist), "Axe", 1); // his own
+		addItem(*world, inventory(colonist), "Axe", 1); // his own
 		const Root		  root = buildRoot("Axe", 2, {8.0F, 0.0F});
 		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Axe", 1, 1);
 		ASSERT_TRUE(startChainAt(
@@ -3709,7 +3709,7 @@ namespace ecs::test {
 		}));
 
 		const EntityID colonist = createColonist();
-		addItem(inventory(colonist), "Axe", 2); // his own, and the one he carries in
+		addItem(*world, inventory(colonist), "Axe", 2); // his own, and the one he carries in
 		const Root root = buildRoot("Axe", 2, {8.0F, 0.0F});
 		ASSERT_TRUE(startChainAt(
 			colonist,
@@ -5960,7 +5960,7 @@ namespace ecs::test {
 
 		const EntityID colonist = createTester();
 		addItem(inventory(colonist), "Berry", 2);
-		addItem(inventory(colonist), "Axe", 1);
+		addItem(*world, inventory(colonist), "Axe", 1);
 		const StorageRoot berries = ruledRoot(colonist, {0.0F, 10.0F}, "Berry", 0, StoragePriority::Medium, 6);
 		const StorageRoot tools = ruledRoot(colonist, {0.0F, -10.0F}, "Axe", 0, StoragePriority::Medium, 1);
 		remember(colonist, {3.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);

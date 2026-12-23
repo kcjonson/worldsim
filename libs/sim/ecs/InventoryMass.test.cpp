@@ -4,6 +4,7 @@
 #include "assets/AssetRegistry.h"
 
 #include "ItemCounts.test.h"
+#include "World.h"
 
 #include <gtest/gtest.h>
 
@@ -92,6 +93,7 @@ class HandsTest : public ::testing::Test {
 		def.defName = name;
 		def.handsRequired = hands;
 		def.itemProperties = assets::ItemProperties{};
+		def.itemProperties->stackSize = 40;
 		def.itemProperties->massKg = massKg;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 	}
@@ -244,6 +246,8 @@ class GiveItemCascadeTest : public ::testing::Test {
 	}
 	void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
+	World world;
+
 	// Collect everything the cascade drops, so a test can assert on overflow.
 	struct DropLog {
 		uint32_t total = 0;
@@ -255,7 +259,7 @@ TEST_F(GiveItemCascadeTest, EmptyColonist_GoesToHandFirst) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	DropLog	  drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, makeGoods(world, "Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.isHolding("Axe")); // landed in a hand, not the backpack
 	EXPECT_FALSE(inv.hasItem("Axe"));  // backpack untouched
 	EXPECT_EQ(drops.total, 0U);
@@ -264,10 +268,10 @@ TEST_F(GiveItemCascadeTest, EmptyColonist_GoesToHandFirst) {
 TEST_F(GiveItemCascadeTest, FullHands_SpillsToBelt) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
-	inv.leftHand = ItemStack{"Axe", 1};
-	inv.rightHand = ItemStack{"Axe", 1}; // both hands occupied (distinct one-hand items)
+	inv.leftHand = stackOf(world, "Axe");
+	inv.rightHand = stackOf(world, "Axe"); // both hands occupied (distinct one-hand items)
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, makeGoods(world, "Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.belt[0].has_value()); // spilled to the first belt slot
 	EXPECT_EQ(inv.belt[0]->defName, "Axe");
 	EXPECT_FALSE(inv.hasItem("Axe")); // not yet in the backpack
@@ -277,12 +281,12 @@ TEST_F(GiveItemCascadeTest, FullHands_SpillsToBelt) {
 TEST_F(GiveItemCascadeTest, FullHandsAndBelt_SpillsToBackpack) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
-	inv.leftHand = ItemStack{"Axe", 1};
-	inv.rightHand = ItemStack{"Axe", 1};
-	inv.belt[0] = ItemStack{"Axe", 1};
-	inv.belt[1] = ItemStack{"Axe", 1}; // hands + both belt slots full
+	inv.leftHand = stackOf(world, "Axe");
+	inv.rightHand = stackOf(world, "Axe");
+	inv.belt[0] = stackOf(world, "Axe");
+	inv.belt[1] = stackOf(world, "Axe"); // hands + both belt slots full
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 1U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, makeGoods(world, "Axe", 1), std::ref(drops)), 1U);
 	EXPECT_TRUE(inv.hasItem("Axe")); // backpack catches it
 	EXPECT_EQ(inv.getQuantity("Axe"), 1U);
 	EXPECT_EQ(drops.total, 0U);
@@ -292,12 +296,12 @@ TEST_F(GiveItemCascadeTest, NoSlotAnywhere_Drops) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	inv.maxCapacity = 0; // no backpack slots at all
-	inv.leftHand = ItemStack{"Axe", 1};
-	inv.rightHand = ItemStack{"Axe", 1};
-	inv.belt[0] = ItemStack{"Axe", 1};
-	inv.belt[1] = ItemStack{"Axe", 1}; // hands + belt full, backpack has zero slots
+	inv.leftHand = stackOf(world, "Axe");
+	inv.rightHand = stackOf(world, "Axe");
+	inv.belt[0] = stackOf(world, "Axe");
+	inv.belt[1] = stackOf(world, "Axe"); // hands + belt full, backpack has zero slots
 	DropLog drops;
-	EXPECT_EQ(giveItemToColonist(inv, reg, GoodsForTest::of("Axe", 1), std::ref(drops)), 0U);
+	EXPECT_EQ(giveItemToColonist(inv, reg, makeGoods(world, "Axe", 1), std::ref(drops)), 0U);
 	EXPECT_EQ(drops.total, 1U); // nowhere to put it -> dropped
 }
 
@@ -330,7 +334,7 @@ TEST_F(GiveItemCascadeTest, OverweightColonist_OutputDropsEntirely) {
 TEST_F(GiveItemCascadeTest, StowHeldTool_GoesToBeltFirst) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
-	inv.rightHand = ItemStack{"Axe", 1};
+	inv.rightHand = stackOf(world, "Axe");
 	DropLog drops;
 	stowHeldOneHandItemsToFreeHands(inv, reg, std::ref(drops));
 	EXPECT_TRUE(inv.hasHandsFree(2)) << "Both hands freed for an armful";
@@ -341,9 +345,9 @@ TEST_F(GiveItemCascadeTest, StowHeldTool_GoesToBeltFirst) {
 TEST_F(GiveItemCascadeTest, StowHeldTool_BeltFull_FallsBackToPack) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
-	inv.leftHand = ItemStack{"Axe", 1};
-	inv.belt[0] = ItemStack{"Axe", 1};
-	inv.belt[1] = ItemStack{"Axe", 1}; // belt full
+	inv.leftHand = stackOf(world, "Axe");
+	inv.belt[0] = stackOf(world, "Axe");
+	inv.belt[1] = stackOf(world, "Axe"); // belt full
 	DropLog drops;
 	stowHeldOneHandItemsToFreeHands(inv, reg, std::ref(drops));
 	EXPECT_TRUE(inv.hasHandsFree(2));
@@ -355,9 +359,9 @@ TEST_F(GiveItemCascadeTest, StowHeldTool_NoRoomAnywhere_Drops) {
 	Inventory inv = Inventory::createForColonist();
 	auto&	  reg = assets::AssetRegistry::Get();
 	inv.maxCapacity = 0;			   // no pack slots
-	inv.rightHand = ItemStack{"Axe", 1};
-	inv.belt[0] = ItemStack{"Axe", 1};
-	inv.belt[1] = ItemStack{"Axe", 1}; // belt full
+	inv.rightHand = stackOf(world, "Axe");
+	inv.belt[0] = stackOf(world, "Axe");
+	inv.belt[1] = stackOf(world, "Axe"); // belt full
 	DropLog drops;
 	stowHeldOneHandItemsToFreeHands(inv, reg, std::ref(drops));
 	EXPECT_TRUE(inv.hasHandsFree(2)) << "Hand freed even when the tool had to be dropped";

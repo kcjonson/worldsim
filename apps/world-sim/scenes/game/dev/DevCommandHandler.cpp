@@ -113,6 +113,7 @@
 #include <worldgen/sampling/LandingSite.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -567,7 +568,8 @@ namespace world_sim {
 			// where=colonist takes slot=pack|hands|belt (default pack) so every gear
 			// surface can be filled for testing. hands respects the two-hand mirror.
 			const std::string slot = where == "colonist" ? param(cmd, "slot", "pack") : "pack";
-			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, n);
+			const uint32_t	  added = std::min(n, giveRoom(*inventory, material, slot));
+			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, added);
 			if (slot == "hands") {
 				const auto& registry = assets::AssetRegistry::Get();
 				goods = ecs::itemIsTwoHand(registry, material) ? ecs::addArmful(*inventory, registry, std::move(goods))
@@ -577,7 +579,7 @@ namespace world_sim {
 			} else {
 				goods = inventory->addItem(std::move(goods));
 			}
-			const uint32_t added = n - ecs::spend(*m_ctx.world, std::move(goods));
+			assert(goods.empty() && "a give made more than its slot takes");
 			if (where == "storage" && added > 0) {
 				ecs::storageChanged(*m_ctx.world);
 			}

@@ -21,6 +21,9 @@ namespace world_sim {
 	/// armful his carry weight leaves no room for, a full belt, or no room.
 	std::string giveShortfallReason(const ecs::Inventory& inventory, const std::string& material, const std::string& slot);
 
+	/// How many of `material` `inventory` takes through `slot` right now: the give verb makes no more than that.
+	std::uint32_t giveRoom(const ecs::Inventory& inventory, const std::string& material, const std::string& slot);
+
 	/// Why `material` is given nowhere: empty for an item, else that its registry `definition` is
 	/// missing (an unknown name, which an inventory would take as it takes any string) or is not an
 	/// item (furniture, a station).

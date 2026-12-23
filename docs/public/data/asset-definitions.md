@@ -144,7 +144,7 @@ Properties of the asset when it is carried or stored.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. |
+| stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. 1 makes each unit its own thing: it never shares a stack, and it keeps its own material and owner wherever it goes. A tool or a garment must be 1. A construction material and furniture must not. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
@@ -601,6 +601,7 @@ The asset validator adds these checks, and reports the tree messages above as er
 | `speedModifier must be positive (1.0 = no change)` | speedModifier is zero, negative, infinite, or not a number. |
 | `Unknown rotate; the loader treats it as free` | A warning for an unknown rotate. |
 | `Ground defs are never placed in the world; remove the <biome> rules` | A ground def has biome rules. |
+| `A tool or a garment stacks to 1, so that each has its own owner` | An asset of category Tool, one with a `<toolType>`, or a garment has an `<item>` whose `<stackSize>` is over 1. |
 | `Furniture is never an item that stacks to 1; leave out its <item>` | An asset of category Furniture has an `<item>` whose stackSize is 1 or left out. |
 | `Unknown assetType; the loader treats it as Procedural` | A warning. |
 | `Unknown role; the loader treats it as WorldObject` | A warning. |

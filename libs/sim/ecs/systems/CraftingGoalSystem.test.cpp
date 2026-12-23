@@ -1049,7 +1049,7 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	const auto	   holdsAxe = member();
 	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
 	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
-	addItem(*world->getComponent<Inventory>(holdsAxe), "TestAxe", 1);
+	addItem(*world, *world->getComponent<Inventory>(holdsAxe), "TestAxe", 1);
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
@@ -1064,10 +1064,10 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	};
 	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
 
-	addItem(*world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
+	addItem(*world, *world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
 	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
 
-	removeItem(*world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
+	spend(*world, world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1));
 	expectBothCutsWaitOn("Axe", "he put it down");
 }
 
