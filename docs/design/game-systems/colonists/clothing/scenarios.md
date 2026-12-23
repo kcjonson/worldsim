@@ -1,6 +1,6 @@
 # Clothing scenarios
 
-Part of [Clothing](./README.md). What a player sets out to do, from basic to advanced. The [screens](./screens.md) are to be worked out from these.
+Part of [Clothing](./README.md). What a player sets out to do, from basic to advanced. Which screen each one needs is in [Screens](./screens.md#which-scenario-needs-which-screen).
 
 ## Basic: never opens anything to do with clothes
 
@@ -34,10 +34,3 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 19. **One person opts out.** Bo doesn't wear nightclothes.
 20. **A group differs.** Five guards share a setup nobody else has.
 21. **Clears exceptions.** Ana goes back to what the colony does.
-
-## Open
-
-- **16:** no condition is always true.
-- **17:** nothing explains it to the player.
-- **20:** the player would have to set up five people one at a time.
-- **6 against 10:** Bo's hands are limited to mittens and "Logging" asks for work gloves. Nothing says which wins.

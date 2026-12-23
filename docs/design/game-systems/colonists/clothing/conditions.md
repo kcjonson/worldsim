@@ -12,6 +12,7 @@ The first ones:
 
 | Condition | Example | Needs |
 |---|---|---|
+| Always | a uniform, worn all the time; it goes to the bottom of the list when it's added | |
 | Activity | a row of the [work priorities](../work-priorities.md) tree, at any depth: Fell trees, or all of Gathering | the work tree |
 | Sleep | nightclothes | |
 | Time | between two hours of the day | |
@@ -25,11 +26,15 @@ While a condition holds, everything in its outfits weighs more in the colonist's
 
 **The player's conditions are an ordered list.** Several can hold at once, and where two ask for different things in the same slot, the higher one counts for more. With "I'm cold" above Combat, someone cold in a fight goes for a sweater over a breastplate. Where they don't meet, both count: felling trees in the cold brings gloves from one and a coat from the other.
 
+**A colonist's own slot comes first.** If Bo's hands are limited to mittens and Logging asks for work gloves, Bo wears mittens. What was set on the person is more specific than what was set for everyone.
+
 A colonist changes for a real stretch of an activity, not for one tree.
 
 ## For one colonist
 
 The player can also say which outfits a condition triggers for one colonist alone, from that colonist's details or from the conditions screen. The outfits are the same shared ones.
+
+One colonist's setup, their slots and their conditions, can be copied to others, so five guards are set up once.
 
 ## Decisions
 

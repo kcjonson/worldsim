@@ -9,8 +9,9 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 - Set the slot back to Auto.
 - See what else they own and what they're carrying to swap into.
 - Open this colonist's own conditions.
+- Copy this colonist's slots and conditions to others.
 
-The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses.
+The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 
 ## Outfits
 
@@ -27,7 +28,7 @@ A different screen from Outfits.
 - See the [conditions](./conditions.md) the player has set up, not every one there is. Each says plainly what sets it off and which outfits it triggers.
 - Add one from the full list, grouped and searchable, since that list can be huge.
 - Set its details where it has any: between two hours, which work.
-- Choose the outfits it triggers, one or several.
+- Choose the outfits it triggers, one or several, or make a new one right there.
 - Put them in order. The higher one counts for more when two want the same slot.
 - Remove one.
 
@@ -39,6 +40,27 @@ The Conditions screen opened for one person, from their details or from Conditio
 - Change which outfits a condition triggers for them.
 - Add a condition only they have.
 - Put any of it back to what the colony uses.
+
+## Which scenario needs which screen
+
+From [Scenarios](./scenarios.md):
+
+| Scenario | Colonist details | Outfits | Conditions | One colonist's conditions | Elsewhere |
+|---|---|---|---|---|---|
+| 1 ignores clothing, 2 gets cold | | | | | |
+| 3 nothing warm to change into | | | | | a notice that someone is cold with nothing to wear, and the work order for coats |
+| 4 checks on someone | yes | | | | |
+| 5 settles whose it is | | | | | the selected garment |
+| 6 limits a slot, 7 rules one out, 8 undoes it | yes | | | | |
+| 9 warmth first, 10 logging, 11 nightclothes, 13 two at once, 16 a uniform | | yes | yes | | |
+| 12 offers a choice | | yes | yes | | |
+| 14 changes an outfit | | yes | | | |
+| 15 a new danger | | yes | yes | | the work order for suits |
+| 17 finds out why not | yes | | | | |
+| 18 one differs, 19 one opts out, 21 clears it | yes, to get there | | | yes | |
+| 20 a group differs | yes | | | yes, for the first one | |
+
+All the scenarios for the whole colony but one need Outfits and Conditions together: make the outfit, then say what triggers it. So a condition can make a new outfit on the spot, without leaving the screen.
 
 ## Elsewhere
 
