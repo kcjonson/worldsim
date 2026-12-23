@@ -95,6 +95,7 @@ namespace assets {
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
 		markBonusConfig = MarkBonusConfig{};
+		harvestedLeanConfig = HarvestedLeanConfig{};
 		taskAgeConfig = TaskAgeBonusConfig{};
 		problemList.clear();
 	}
@@ -138,6 +139,12 @@ namespace assets {
 
 		markBonusConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("MarkBonus"), "MarkBonus", "bonus", kInt16Min, kInt16Max));
+
+		const pugi::xml_node leanNode = node.child("HarvestedLean");
+		harvestedLeanConfig.share = reader.childNumber(leanNode, "HarvestedLean", "share");
+		if (harvestedLeanConfig.share < 0.0F || harvestedLeanConfig.share >= 1.0F) {
+			reader.refuseChild(leanNode, "HarvestedLean", "share", "from 0 to below 1");
+		}
 
 		const pugi::xml_node ageNode = node.child("TaskAge");
 		taskAgeConfig.bonusPerMinute =
