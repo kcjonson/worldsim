@@ -34,19 +34,28 @@ This is the one place the game explains itself in sentences. Tools and panels ca
 |---|---|---|---|---|
 | 1 | `inspect-colonist` | Find one of your crew and look at who they are | moving the view, selecting, needs, skills, traits | a colonist's details have been opened |
 | 2 | `take-control` | Take control of someone and walk past the edge of what you know | direct control, what a colonist can see, unexplored ground, and that colonists remember only what they've seen | new ground has been explored under direct control, and control released |
-| 3 | `crafting-area` | Set up a Crafting Area | the build menus, placing things | one is placed |
-| 4 | `craft-axe` | Order an axe | orders at a station, and that colonists fetch what a recipe needs themselves | an axe is ordered |
-| 5 | `game-speed` | Speed things up while they work | the faster speeds, pausing | the game has been sped up and paused |
-| 6 | `chop-tree` | Mark one tree to be cut down | orders on a single thing, and equipment: whoever takes the axe owns it, and carries it from then on | a marked tree is felled |
-| 7 | `chop-area` | Mark a whole stand of trees | the order tools, drawing over an area | five trees are marked at once |
-| 8 | `storage-box` | Make a Storage Box and set it down | crafted furniture comes in a crate, and the player places it | one is set up |
-| 9 | `store-wood` | Keep 10 Wood in it | minimums and maximums: below the minimum, colonists go and get more | the box holds its minimum of Wood |
-| 10 | `store-food` | Keep some food there too | how colonists find food and water by memory, marking plants to harvest | the box holds some food |
-| 11 | `foundation` | Draw a floor for a hut | the drawing tools, materials, how building goes from blueprint to built | a foundation of at least 4 m by 4 m is built |
-| 12 | `walls-and-door` | Close it in | walls, doors, rooms | the foundation has a closed room with a door |
-| 13 | `sleeping-spots` | Give everyone somewhere to sleep | furnishing a room | the room has a sleeping spot for each colonist |
-| 14 | `work-priorities` | Decide who does what | the work table: priorities, and forbidding a job | a priority has been changed |
-| 15 | `first-night` | Get everyone to bed indoors | that a colony runs itself when it has what it needs | every colonist has slept a night in the room |
+| 3 | `on-their-own` | Leave everyone alone and watch | that colonists look after themselves, and what the player is for | a colonist has eaten, drunk, or gathered food without being told |
+| 4 | `crafting-area` | Set up a Crafting Area | the build menus, placing things | one is placed |
+| 5 | `craft-axe` | Order an axe | orders at a station, and that colonists fetch what a recipe needs themselves | an axe is ordered |
+| 6 | `game-speed` | Speed things up while they work | the faster speeds, pausing | the game has been sped up and paused |
+| 7 | `chop-tree` | Mark one tree to be cut down | orders on a single thing, and equipment: whoever takes the axe owns it, and carries it from then on | a marked tree is felled |
+| 8 | `chop-area` | Mark a whole stand of trees | the order tools, drawing over an area | five trees are marked at once |
+| 9 | `storage-box` | Make a Storage Box and set it down | crafted furniture comes in a crate, and the player places it | one is set up |
+| 10 | `store-wood` | Keep 10 Wood in it | minimums and maximums: below the minimum, colonists go and get more | the box holds its minimum of Wood |
+| 11 | `store-food` | Keep some food there too | that colonists carry a little food for themselves, and a stocked box feeds everyone; how they find food and water by memory; marking plants to harvest | the box holds some food |
+| 12 | `foundation` | Draw a floor for a hut | the drawing tools, materials, how building goes from blueprint to built | a foundation of at least 4 m by 4 m is built |
+| 13 | `walls-and-door` | Close it in | walls, doors, rooms | the foundation has a closed room with a door |
+| 14 | `sleeping-spots` | Give everyone somewhere to sleep | furnishing a room | the room has a sleeping spot for each colonist |
+| 15 | `work-priorities` | Decide who does what | the work table: priorities, and forbidding a job | a priority has been changed |
+| 16 | `first-night` | Get everyone to bed indoors | that a colony runs itself when it has what it needs | every colonist has slept a night in the room |
+
+`on-their-own` comes straight after the player has walked somebody about by hand, before they conclude that's how the game is played. It says what the player's job is:
+
+> **They can look after themselves**
+>
+> Your people find their own food and water, keep some for later, and sleep when they're tired. You're here to help them succeed: give them a roof, good tools, and plenty in store.
+
+No lesson after it asks the player to feed anyone or send them to bed. The challenges are all things that make looking after themselves easier.
 
 `game-speed` comes where the first long wait does. A game day is 24 minutes at normal speed, and the early game is paced for a player who uses the faster ones ([Game clock](../game-clock.md)).
 
@@ -89,5 +98,6 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23, unles
 - The lessons on inspecting, direct control, the axe, cutting, storage, the hut, and sleeping spots are his list. Game speed, food and water, work priorities, and the first night were offered for the open end of it, and he took all four.
 - "each step in the tutorial is recorded as a unique prompt. the data structure lists them in order. we mark each as done then never show it again. in settings the player may reset the tutorial. this allows us to add new tutorial later as we add features to the game."
 - "perhaps we have a temporary "learning my surroundings" effect that significantly dampens the effect. it should re-up the time each tutorial step. I don't want players staying in the tutorial forever for free bonuses, so it only lasts so long per step."
+- "the tutorial should note that the colonists generally try and take care of themselves, they'll collect food and keep it. you're here to help them succeed"
 - No character presents it. The ship's computer, and one of the crew, were offered and turned down.
 - 2026-12-14: "when we do a tutorial (start a stub) we should instruct the player to speed the game clock."
