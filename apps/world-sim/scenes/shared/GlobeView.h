@@ -49,6 +49,10 @@ class GlobeView {
 	// whole disc fits inside the render rect with a margin.
 	void setViewDistance(float dist) { camera.setDistance(dist); }
 
+	// Orbit so the whole disc is `fill` of the shorter side of `rect`, until the wheel first zooms: from then on
+	// the distance is the player's. Called each frame, it follows a resized window.
+	void fitDisc(const cedar::Rect& rect, float fill);
+
 	// True from a left press inside the rect until its release: the scene holds the pointer for the globe.
 	bool isPressed() const { return pressed; }
 
@@ -109,6 +113,7 @@ class GlobeView {
 	planetview::ColorMode       mode{planetview::ColorMode::Terrain};
 	cedar::Vec2            pressPoint{};
 	bool                        pressed{false};
+	bool                        zoomed{false}; // the wheel has set the distance
 	bool                        turned{false}; // the press passed the threshold: the camera drags
 
 	void chooseMinDistance(uint32_t n);

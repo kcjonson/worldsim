@@ -35,6 +35,10 @@ class OrbitCamera {
     // Sets the zoom target too, so update() doesn't ease back.
     void setDistance(float dist);
 
+    // The orbit distance (planet radii) at which the globe's disc is `fill` of the shorter side of a view of
+    // this aspect.
+    static float distanceToFill(float fill, float aspect);
+
     // A press on the globe: stops a drag's inertia where it is and latches the idle spin off, turning
     // nothing. A drag, once the press becomes one, starts with beginDrag.
     void hold();
