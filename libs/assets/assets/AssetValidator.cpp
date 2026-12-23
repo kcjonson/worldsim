@@ -1,10 +1,12 @@
 #include "assets/AssetValidator.h"
 
 #include "assets/AssetDefinition.h"
+#include "assets/CheckedSvg.h"
 #include "assets/CreatureConfigFiles.h"
 #include "assets/GroundLayer.h"
 #include "assets/GroundSvg.h"
 #include "assets/GroundTint.h"
+#include "assets/NamedFiles.h"
 #include "assets/TreeDefSchema.h"
 
 #include <world/chunk/Chunk.h>
@@ -14,9 +16,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -53,14 +54,16 @@ namespace assets {
 
 		// Every file a parts def's drawings name (its parts' tops and sides, and its area drawings), so they
 		// count as referenced. Whether each exists and reads is checked where the def loads (PartsAsset.h).
-		void collectPartsDrawings(const pugi::xml_node& node, const fs::path& assetFolder, std::set<std::string>& referenced) {
+		void collectPartsDrawings(const pugi::xml_node& node, const fs::path& assetFolder, NamedFiles& files, std::set<std::string>& referenced) {
 			for (const char* attribute : {"drawing", "file"}) {
 				if (const pugi::xml_attribute named = node.attribute(attribute); named && named.value()[0] != '\0') {
-					referenced.insert((assetFolder / named.value()).lexically_normal().string());
+					if (const NamedFiles::Resolved file = files.resolve({.written = named.value(), .folder = assetFolder, .shared = {}}); file.problem.empty()) {
+						referenced.insert(file.path.lexically_normal().string());
+					}
 				}
 			}
 			for (const pugi::xml_node child : node.children()) {
-				collectPartsDrawings(child, assetFolder, referenced);
+				collectPartsDrawings(child, assetFolder, files, referenced);
 			}
 		}
 
@@ -91,20 +94,26 @@ namespace assets {
 			uint32_t		   pixelsPerMeter = 0;
 		};
 
-		// An SVG ground def's SVGs, each read the way the bake reads it (GroundSvg.h). An empty path or a
-		// file that can't be read is left to the svgPath check, which reports it.
-		void validateGroundSvgs(const GroundSvgsArgs& args, ValidationReport& report) {
+		// An SVG ground def's SVGs, each read the way the bake reads it (GroundSvg.h). A name the game may not open or a
+		// file that can't be read is left to the svgPath check.
+		void validateGroundSvgs(const GroundSvgsArgs& args, NamedFiles& files, ValidationReport& report) {
 			for (const pugi::xml_node svgNode : args.assetDef.children("svgPath")) {
 				const std::string svgPath = svgNode.text().as_string();
-				const fs::path	  file = (args.assetFolder / svgPath).lexically_normal();
-				std::ifstream	  in(file, std::ios::binary);
-				if (svgPath.empty() || !in) {
+				if (svgPath.empty()) {
 					continue;
 				}
-				const std::string		 bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+				const NamedFiles::Resolved named = files.resolve({.written = svgPath, .folder = args.assetFolder, .shared = {}});
+				if (!named.problem.empty()) {
+					continue;
+				}
+				const fs::path&					 file = named.path;
+				const std::optional<std::string> bytes = readSvgFile(file);
+				if (!bytes.has_value()) {
+					continue;
+				}
 				std::vector<std::string> issues;
 				static_cast<void>(readGroundSvg(
-					{.svg = std::as_bytes(std::span(bytes)),
+					{.svg = std::as_bytes(std::span(*bytes)),
 					 .periodMeters = args.periodMeters,
 					 .pixelsPerMeter = args.pixelsPerMeter,
 					 .name = file.string()},
@@ -125,6 +134,7 @@ namespace assets {
 			const fs::path&								  assetFolder,
 			std::unordered_map<std::string, std::string>& surfaceToDef,
 			std::map<int, std::string>&					  layerSizes,
+			NamedFiles&									  files,
 			ValidationReport&							  report
 		) {
 			const std::string surfaceName = assetDef.child("surface").text().as_string();
@@ -227,6 +237,7 @@ namespace assets {
 						 .assetFolder = assetFolder,
 						 .periodMeters = static_cast<float>(period),
 						 .pixelsPerMeter = pixelsValid ? static_cast<uint32_t>(pixelsPerMeter) : defaults.pixelsPerMeter},
+						files,
 						report
 					);
 				}
@@ -264,22 +275,9 @@ namespace assets {
 			}
 		}
 
-		// Resolve a generator script path the way AssetRegistry::generateAsset does.
-		// Returns an empty path if @shared/ is used without a configured shared path.
-		fs::path resolveScriptPath(const std::string& scriptPath, const fs::path& assetFolder, const fs::path& sharedScriptsPath) {
-			static const std::string kSharedPrefix = "@shared/";
-			if (scriptPath.compare(0, kSharedPrefix.size(), kSharedPrefix) == 0) {
-				if (sharedScriptsPath.empty()) {
-					return {};
-				}
-				return sharedScriptsPath / scriptPath.substr(kSharedPrefix.size());
-			}
-			return assetFolder / scriptPath;
-		}
-
 		// True when the folder's own def XML (<folder>/<folder>.xml) names xmlFile in a <motion>
 		// element, which is how the loader finds a motion clips file; it is not an orphan.
-		bool isReferencedMotionFile(const fs::path& xmlFile) {
+		bool isReferencedMotionFile(const fs::path& xmlFile, NamedFiles& files) {
 			const fs::path	   folder = xmlFile.parent_path();
 			pugi::xml_document doc;
 			if (!doc.load_file((folder / (folder.filename().string() + ".xml")).string().c_str())) {
@@ -287,7 +285,7 @@ namespace assets {
 			}
 			for (const pugi::xml_node assetDef : doc.child("AssetDefinitions").children("AssetDef")) {
 				const std::string motion = assetDef.child_value("motion");
-				if (!motion.empty() && (folder / motion).lexically_normal() == xmlFile.lexically_normal()) {
+				if (!motion.empty() && files.resolve({.written = motion, .folder = folder, .shared = {}}).path.lexically_normal() == xmlFile.lexically_normal()) {
 					return true;
 				}
 			}
@@ -344,7 +342,7 @@ namespace assets {
 
 		std::string shownFromRoots(std::string text, const IssueRoots& roots) {
 			const bool fromDefinitions = replaceRoot(text, roots.definitions, "");
-			const bool fromShared = replaceRoot(text, roots.sharedScripts, "@shared/");
+			const bool fromShared = replaceRoot(text, roots.sharedScripts, kSharedFilePrefix);
 			if (fromDefinitions || fromShared) {
 				std::ranges::replace(text, '\\', '/');
 			}
@@ -403,6 +401,22 @@ namespace assets {
 			return report;
 		}
 
+		// What each def names is checked here only if the game may open it: AssetRegistry, which drops a name it may not,
+		// reports those as it reads the def.
+		NamedFiles files;
+
+		// A file whose name can't be opened or shown is one error of the nearest folder whose name can.
+		std::set<fs::path> foldersWithUnencodable;
+		const auto		   reportUnencodable = [&](const fs::path& file) {
+			fs::path folder = file.parent_path();
+			while (!systemEncodes(folder)) {
+				folder = folder.parent_path();
+			}
+			if (foldersWithUnencodable.insert(folder).second) {
+				report.add(Severity::Error, "", "", std::string("A file or folder in this folder ") + kUnencodableName, folder.string());
+			}
+		};
+
 		// defName -> file it was first declared in, for cross-library duplicate detection.
 		std::unordered_map<std::string, std::string> defNameToFile;
 
@@ -422,7 +436,10 @@ namespace assets {
 		if (fs::is_directory(creaturesRoot, creaturesEc)) {
 			fs::directory_iterator creatures(creaturesRoot, creaturesEc);
 			for (const fs::directory_iterator creaturesEnd; !creaturesEc && creatures != creaturesEnd; creatures.increment(creaturesEc)) {
-				const fs::path	folder = creatures->path().lexically_normal();
+				const fs::path folder = creatures->path().lexically_normal();
+				if (!systemEncodes(folder)) {
+					continue; // the walk below reports its definition
+				}
 				std::error_code folderEc;
 				const bool		isFolder = creatures->is_directory(folderEc);
 				if (folderEc) {
@@ -471,11 +488,19 @@ namespace assets {
 				continue;
 			}
 
+			if (!systemEncodes(entry.path())) {
+				// A creature folder's own were reported above, by the config loading's finder.
+				if (!isUnderCreatureFolder(entry.path())) {
+					reportUnencodable(entry.path());
+				}
+				continue;
+			}
+
 			const std::string stem = entry.path().stem().string();
 			const std::string parentFolder = entry.path().parent_path().filename().string();
 			if (stem != parentFolder) {
 				// A creature folder's other files were checked above, by the config loading's own finder.
-				if (isReferencedMotionFile(entry.path()) || isUnderCreatureFolder(entry.path())) {
+				if (isReferencedMotionFile(entry.path(), files) || isUnderCreatureFolder(entry.path())) {
 					continue;
 				}
 				report.add(Severity::Warning, "", "", "XML filename does not match its folder; the loader skips it", entry.path().string());
@@ -550,7 +575,7 @@ namespace assets {
 				}
 
 				if (isGroundRole(role)) {
-					validateGroundDef(assetDef, defName, assetFolder, groundSurfaceToDef, groundLayerSizes, report);
+					validateGroundDef(assetDef, defName, assetFolder, groundSurfaceToDef, groundLayerSizes, files, report);
 				} else {
 					for (const char* field : {"surface", "period", "pixelsPerMeter", "rotate", "macro", "seedGroup", "transition", "speedModifier"}) {
 						if (assetDef.child(field)) {
@@ -576,28 +601,28 @@ namespace assets {
 						report.add(Severity::Error, defName, "svgPath", "An empty <svgPath> names no file", assetFolder.string());
 						continue;
 					}
-					const fs::path resolved = (assetFolder / svgPath).lexically_normal();
-					referencedSvgs.insert(resolved.string());
-					if (!pathExists(resolved)) {
-						report.add(Severity::Error, defName, "svgPath", "Referenced SVG does not exist", resolved.string());
+					const NamedFiles::Resolved named = files.resolve({.written = svgPath, .folder = assetFolder, .shared = {}});
+					if (!named.problem.empty()) {
+						continue;
+					}
+					referencedSvgs.insert(named.path.lexically_normal().string());
+					if (!pathExists(named.path)) {
+						report.add(Severity::Error, defName, "svgPath", "Referenced SVG does not exist", named.path.string());
 					}
 				}
 
 				for (const char* section : {"parts", "useAreas", "clearance"}) {
-					collectPartsDrawings(assetDef.child(section), assetFolder, referencedSvgs);
+					collectPartsDrawings(assetDef.child(section), assetFolder, files, referencedSvgs);
 				}
 
 				// Generator script must resolve to a real file.
 				const std::string scriptPath = assetDef.child("generator").child("scriptPath").text().as_string();
 				if (!scriptPath.empty()) {
-					const fs::path resolved = resolveScriptPath(scriptPath, assetFolder, sharedScriptsPath);
-					if (resolved.empty()) {
-						report.add(Severity::Error, defName, "scriptPath", "@shared/ used but no shared scripts path is configured", scriptPath);
-					} else if (!pathExists(resolved)) {
-						report.add(Severity::Error, defName, "scriptPath", "Generator script does not exist", resolved.string());
+					const NamedFiles::Resolved named = files.resolve({.written = scriptPath, .folder = assetFolder, .shared = sharedScriptsPath});
+					if (named.problem.empty() && !pathExists(named.path)) {
+						report.add(Severity::Error, defName, "scriptPath", "Generator script does not exist", named.path.string());
 					}
 				}
-
 
 				// Documented-but-ignored fields (the parser never reads these).
 				if (assetDef.child("variation")) {
@@ -638,6 +663,10 @@ namespace assets {
 				const fs::directory_entry& f = *dit;
 				std::error_code			   fEc;
 				if (garmentFolder || !f.is_regular_file(fEc) || f.path().extension() != ".svg") {
+					continue;
+				}
+				if (!systemEncodes(f.path())) {
+					reportUnencodable(f.path());
 					continue;
 				}
 				const std::string canon = f.path().lexically_normal().string();

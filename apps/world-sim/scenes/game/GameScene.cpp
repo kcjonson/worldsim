@@ -147,6 +147,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/WallCollisionSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <cstdlib>
@@ -230,6 +231,7 @@ namespace {
 			gameUI = std::make_unique<world_sim::GameUI>(world_sim::GameUI::Args{
 				.root = root(),
 				.traits = *colonistRules.traits,
+				.entries = entries,
 				.onZoomIn = [this]() { m_camera->zoomIn(); },
 				.onZoomOut = [this]() { m_camera->zoomOut(); },
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
@@ -260,14 +262,6 @@ namespace {
 							}
 							m_controlledColonist = entityId;
 						}
-					},
-				.onBuildItemSelected =
-					[this](const std::string& defName) {
-						if (m_drawingSystem) {
-							m_drawingSystem->deactivate();
-						}
-						orderTool.leave();
-						m_placementSystem->selectBuildItem(defName);
 					},
 				.onOrderSelected = [this](const std::string& kind) { pickOrderTool(kind); },
 				.onProductionSelected =
@@ -421,11 +415,7 @@ namespace {
 				.placementExecutor = m_placementExecutor.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.worldSeed = m_chunkManager->worldSeed(),
-				.callbacks = {
-					.onShowBuildMenu = [this](const std::vector<world_sim::BuildMenuItem>& items) { gameUI->showBuildMenu(items); },
-					.onHideBuildMenu = [this]() { gameUI->hideBuildMenu(); },
-					.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }
-				},
+				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
 				.constructionSites = [this] { return constructionSites(); }
 			});
 
@@ -1585,15 +1575,11 @@ namespace {
 					wallDoubleClick.forget();
 					m_drawingSystem->finishChain();
 					return true;
-				case sitka::Key::B: // build mode, never while the drawing tool owns world input
-					if (m_drawingSystem->isActive()) {
-						return false;
-					}
-					orderTool.leave();
-					m_placementSystem->toggleBuildMenu();
-					return true;
 				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
 					setRoomOverlayActive(!m_roomOverlay->isActive());
+					return true;
+				case sitka::Key::P: // the work table, which closes itself on the same key
+					gameUI->showWorkPriorities();
 					return true;
 				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());
@@ -1761,6 +1747,7 @@ namespace {
 			ecsWorld->registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());		// Priority 360 - the stance a mood gives
 			ecsWorld->registerSystem<ecs::ThoughtSourceSystem>(*colonistRules.thoughtTypes, systemSeeds.thoughtSource)
 				.listenTo(ecsWorld->getSystem<ecs::ActionSystem>(), ecsWorld->getSystem<ecs::VisionSystem>()); // Priority 360
+			ecsWorld->registerSystem<ecs::WorkHistorySystem>();								// Priority 370 - the work table's hours and open work
 			ecsWorld->registerSystem<world_sim::DeferredEditsSystem>([this] { drainDeferredEdits(); }); // Priority 800
 			ecsWorld->registerSystem<worldview::DynamicEntityRenderSystem>(); // Priority 900
 
@@ -1879,6 +1866,7 @@ namespace {
 			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
 			// A foundation clearing its ground marks each thing with the kind its harvestable names.
 			ecsWorld->getSystem<ecs::MarkSystem>().setEntries(&entries);
+			ecsWorld->getSystem<ecs::WorkHistorySystem>().setEntries(&entries);
 			actionSystem.setChains({
 				.library = &entries,
 				.chains = &chainEntries,

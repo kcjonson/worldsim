@@ -153,8 +153,8 @@ bool ConfigValidator::validateConstruction() {
         // Numeric rates must be positive: a zero workRate yields workTotal 0 (a
         // free instant building) and a zero costRate yields no material
         // requirement at all. beauty is intentionally unchecked (may be 0 or
-        // negative). See ConstructionRegistry.test.cpp Materials_SaneValues for
-        // the contract this enforces.
+        // negative). See ConstructionRegistry.test.cpp
+        // Validation_RejectsMaterialsAndOpeningsOutOfRange for the contract this enforces.
         if (mat.costRatePerSquareMeter <= 0.0F) {
             addError("ConstructionMaterials",
                      "Material '" + name + "' costRatePerSquareMeter must be positive, got " +
@@ -411,24 +411,14 @@ bool ConfigValidator::validateConstruction() {
                      "Set <workUnits> to a positive value");
             valid = false;
         }
-        if (!type.statesSill) {
-            addError("ConstructionOpenings",
-                     "Opening type '" + type.name + "' has no sillMeters",
-                     "Add <sillMeters>, the height the opening starts at (a door's is 0)");
-            valid = false;
-        } else if (type.sillMeters < 0.0F) {
+        if (type.sillMeters < 0.0F) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' sillMeters must be 0 or more, got " +
                          std::to_string(type.sillMeters) + " m",
                      "Set <sillMeters> to the height the opening starts at (a door's is 0)");
             valid = false;
         }
-        if (!type.statesHead) {
-            addError("ConstructionOpenings",
-                     "Opening type '" + type.name + "' has no headMeters",
-                     "Add <headMeters>, the height the opening ends at (suggested: 2.0)");
-            valid = false;
-        } else if (!(type.headMeters > type.sillMeters)) {
+        if (!(type.headMeters > type.sillMeters)) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' headMeters must be above its sillMeters (" +
                          std::to_string(type.sillMeters) + " m), got " + std::to_string(type.headMeters) + " m",
@@ -539,7 +529,6 @@ bool ConfigValidator::validateConstruction() {
     const auto& s = reg.snapping();
 
     const char* const snappingSource = "ConstructionSnapping";
-    const char* const renderingSource = "ConstructionRendering";
 
     const auto require = [&](const char* source, bool ok, const char* name, float value, const char* bound) {
         if (!ok) {
@@ -547,14 +536,10 @@ bool ConfigValidator::validateConstruction() {
             valid = false;
         }
     };
-    const auto rejectParseErrors = [&](const char* source, const std::vector<ConfigParseError>& parseErrors) {
-        for (const auto& parseError : parseErrors) {
-            addError(source, parseError.message, parseError.context);
-            valid = false;
-        }
-    };
-    rejectParseErrors(snappingSource, reg.snappingParseErrors());
-    rejectParseErrors(renderingSource, reg.renderingProblems());
+    for (const ConfigParseError& problem : reg.renderingProblems()) {
+        addError("ConstructionRendering", problem.message, problem.context);
+        valid = false;
+    }
 
     const float angleWindow = s.effectiveGuideAngleWindowDegrees();
     const float crossingMinimum = s.effectiveGuideCrossingMinAngleDegrees();
@@ -629,9 +614,6 @@ std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRea
         }
     };
     const auto checkPattern = [&](const std::string& label, const PatternDef& pattern) {
-        if (!pattern.emitter.empty() && pattern.emitter != kFloorboardsEmitter) {
-            refuse(label + " emitter must be empty or " + kFloorboardsEmitter + ", got '" + pattern.emitter + "'");
-        }
         if (!pattern.floorboards.has_value()) {
             return;
         }
@@ -639,7 +621,6 @@ std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRea
         const float width = boards.boardWidthMeters;
         const float stagger = boards.rowStaggerFraction;
         const float jitter = boards.rowJitterFraction;
-        // A value that did not parse is the reader's problem already, and reads here as 0.
         require(width >= 0.05F && width <= 1.0F, label, "boardWidthMeters", width, "from 0.05 to 1");
         require(boards.boardLengthMeters >= 2.0F * width && boards.boardLengthMeters <= 10.0F, label, "boardLengthMeters",
                 boards.boardLengthMeters, "at least twice boardWidthMeters and at most 10");

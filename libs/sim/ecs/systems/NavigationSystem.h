@@ -392,6 +392,12 @@ class NavigationSystem : public ISystem {
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] WorldStandPoints standPointsBeside(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters) const;
 
+	// Whether a colonist on the ground labelled `label` (componentAt) has a spot to work `target` from, wherever on that
+	// ground he is: a spot standPointsBeside finds that is on it. False for kNoComponent, and for a target on other ground.
+	// Read from the mesh, the placed obstacles in it, and the built walls alone, so an answer is kept until one of them
+	// changes (KeptStands).
+	[[nodiscard]] bool hasStandPointOn(geometry::nav::ComponentLabel label, world::WorldPoint target, float agentRadiusMeters) const;
+
 	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in the mesh's
 	// millimetres as the copies nearest the box's low corner:
 	// those a mover may stand on (walkable in truth), those he may not, and the edges where standable ground ends,
@@ -692,8 +698,10 @@ class NavigationSystem : public ISystem {
 	// of its origin; each answers in metres from the anchor.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked) const;
 	[[nodiscard]] std::optional<glm::vec2> nearestPathableNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const;
+	// With `on`, the spot beside a placed obstacle is the nearest on ground labelled so.
 	[[nodiscard]] BasicStandPoints<glm::vec2> standPointsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, world::WorldPoint key, glm::vec2 from,
-															  float agentRadiusMeters) const;
+															  float										   agentRadiusMeters,
+															  std::optional<geometry::nav::ComponentLabel> on = std::nullopt) const;
 	[[nodiscard]] bool discFitsNear(const geometry::Vec2i64& anchor, glm::vec2 asked, float agentRadiusMeters) const;
 	// Marks stale the routes whose movers stand more than kOffRouteMm off the leg they are on.
 	void markStrayedRoutes();
@@ -752,8 +760,36 @@ class NavigationSystem : public ISystem {
 	std::vector<WallRing> walls;
 	std::vector<WallDoor> doors;
 
+	// hasStandPointOn's answers, and what they were read from: all are dropped when any of it has moved.
+	struct StandAsked {
+		world::WorldPoint			  target;
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radiusMeters = 0.0F;
+
+		bool operator==(const StandAsked&) const = default;
+	};
+	struct StandAskedHash {
+		std::size_t operator()(const StandAsked& asked) const noexcept;
+	};
+	struct StandsReadFrom {
+		std::uint64_t						   meshEpoch = 0;
+		std::uint64_t						   obstacleKeys = 0;
+		const construction::ConstructionWorld* walls = nullptr;
+		std::uint64_t						   wallsVersion = 0;
+
+		bool operator==(const StandsReadFrom&) const = default;
+	};
+	struct KeptStands {
+		StandsReadFrom									   readFrom;
+		std::unordered_map<StandAsked, bool, StandAskedHash> answers;
+	};
+	mutable KeptStands keptStands;
+
 	// Every placed obstacle gathered, by key: its ring, kGatheredRing until its patch is joined.
 	std::map<ObstacleKey, RingId> obstacleInMesh;
+	// Moves with every change to obstacleInMesh, which a patch's epoch does not cover: a key leaves before its patch is
+	// run, and takes its ring id only once that patch is collected.
+	std::uint64_t				  obstacleKeysVersion = 0;
 	std::vector<RingId>			  detailRemovals;
 	ColliderEntityIndex			  colliderEntityIndex;
 	// The rings of collider entities that left or changed, taken whole by the next removal patch.

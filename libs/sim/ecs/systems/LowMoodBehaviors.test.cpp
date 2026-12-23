@@ -198,12 +198,11 @@ namespace ecs::test {
 			);
 			entries->write("actions/test.xml", kActions);
 			entries->write("orders/orders.xml", kOrders);
-			for (const char* work : {"categories.xml", "gathering.xml"}) {
-				std::ifstream	  shipped(testing::repoConfig() / "work" / work);
-				const std::string text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-				ASSERT_FALSE(text.empty()) << work;
-				entries->write(std::string("work/") + work, text);
-			}
+			std::ifstream	  shipped(testing::repoConfig() / "work" / "gathering.xml");
+			const std::string gathering((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+			ASSERT_FALSE(gathering.empty());
+			entries->write("work/gathering.xml", gathering);
+			entries->write("work/rows.xml", R"(<colonyWork><row id="gathering" label="Gathering"/><row id="hauling" label="Hauling"/></colonyWork>)");
 			entries->write(
 				"creatures/Moody/Moody.xml",
 				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"

@@ -35,7 +35,7 @@ A material is an item in a garment's group with a `<color>`. A group with none, 
 - `docs/public/data/garments.md` ("What it is made of")
 - `docs/public/data/figures.md` ("wardrobe")
 - `docs/technical/physical-stack-inventory.md` ("Worn")
-- `docs/testing/scenarios/47-what-a-garment-is-made-of.md`
+- `docs/testing/scenarios/49-what-a-garment-is-made-of.md`
 
 ## Next Steps
 

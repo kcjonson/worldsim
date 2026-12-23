@@ -6,7 +6,7 @@
   AI ARBITRATION uses a lexicographic (tier, score) key (see colonist-task-arbitration.md):
     - tier: the position of the option's rung in the ladder below, compared first. A higher rung
       outranks a lower one.
-    - score = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus, compared only WITHIN
+    - score = distanceFactor + workPriorityBonus + skillBonus + taskAgeBonus + hysteresisBonus, compared only WITHIN
       a rung. It can never lift an option across a rung.
 
   The ladder is the rungs in order, highest first; an entry names a rung, never a tier number
@@ -61,7 +61,8 @@
     </TaskAge>
 
     <!-- Storage priority: ordering of storage-stocking hauls within opportunistic_work by the
-         destination storage container's per-item priority (Low..Critical, ranked 0..3). The within-tier
+         destination storage container's per-item priority (Low..Critical, ranked 0..3, and above
+         all of those, 4..7, while it holds less of the item than its minimum, counting what others are bringing). The within-tier
          score gains rank * weight, so a higher-priority storage container wins even when farther. Set to the distance
          factor's max (300) so storage priority DOMINATES distance within that rung. The rung is
          compared first, so this can never preempt an ordinary need or committed work. -->
@@ -75,5 +76,23 @@
     <MarkBonus>
       <bonus>60</bonus>
     </MarkBonus>
+
+    <!-- Where to get goods: a colonist weighs each source by the time of the whole trip, and one for goods already
+         harvested (a loose pile, or stored) costs this share less than its time, so he takes up what lies about before
+         he cuts more, even where cutting would be a little quicker. From 0 to below 1. -->
+    <HarvestedLean>
+      <share>0.2</share>
+    </HarvestedLean>
+
+    <!-- Work priorities (work-priorities.md): what the player's 1 to 9 for a row of the work table is worth. pointsPerStep
+         is within-rung score for one step, 60 being 12 m of the distance factor, and it is worth that same walk where a
+         colonist weighs a cut against a pile or stored goods. Behind the number the sim keeps a value from 0 to 1000,
+         valuePerStep to a step (at most 111, so 9 has one). onLevel is what a row nobody has set has, and what "on" sets
+         where the table shows only on and off; it adds nothing to any score. -->
+    <WorkPriority>
+      <pointsPerStep>60</pointsPerStep>
+      <valuePerStep>100</valuePerStep>
+      <onLevel>5</onLevel>
+    </WorkPriority>
   </Bonuses>
 </arbitration>

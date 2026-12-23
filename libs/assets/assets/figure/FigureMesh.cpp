@@ -86,7 +86,11 @@ namespace assets {
 		constexpr float kEyeLevelSeam = 1.2F;
 		// At eye level a thigh pointing down by more than this share of its length is under the trunk from every side,
 		// or its round top stands over a jacket's hem from behind. From above it is over the trunk or under it by turn.
+		// A shin that hangs from such a thigh is over it, or a greave's top is behind the trousers' knee.
 		constexpr float kEyeLevelHanging = 0.8F;
+		// At eye level a limb's bone nearer than this to square on to the viewer has its outer clothes over its inner
+		// ones: which end of it is nearer is then a matter of a slight lean, which put a trouser leg over a greave's top.
+		constexpr float kEyeLevelSquareOn = 0.2F;
 		// Something carried (section 4.11): held at this share of the torso, its middle this share of its half-depth
 		// out from the chest, and this far over the arms it rests on.
 		constexpr float kCarriedAtChest = 0.62F;
@@ -637,8 +641,12 @@ namespace assets {
 				chunk.segments = segmentsOf(loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail));
 			}
 			// Nearer stretches cover farther ones: along the bone when it points toward the viewer, else against it.
-			if (glm::dot(part.spec.along, ray) < 0.0F) {
+			const float toward = glm::dot(part.spec.along, ray);
+			if (toward < 0.0F) {
 				std::ranges::reverse(part.chunks);
+			}
+			if (part.bone > SkeletonDef::kNeckBone && std::abs(toward) < kEyeLevelSquareOn * (1.0F - projection.steepCheats)) {
+				std::ranges::stable_sort(part.chunks, {}, [](const Chunk& chunk) { return chunk.layer->rank; });
 			}
 		}
 
@@ -1562,6 +1570,9 @@ namespace assets {
 			const float		spineLength = glm::distance(neck, hips);
 			const int		trunkGroup = 0;
 			const std::vector<FigurePartSpan> spans = figurePartSpans(skeleton, pose);
+			const auto hangs = [&](const FigurePartSpan& span) {
+				return glm::normalize(span.start - span.end).z > std::lerp(kEyeLevelHanging, 2.0F, projection.steepCheats);
+			};
 			for (size_t index = 0; index < spans.size(); ++index) {
 				const FigurePartSpan& span = spans[index];
 				OrderPart&			  proxies = addPart(span.bone, span.start, span.end, span.trunk);
@@ -1593,8 +1604,11 @@ namespace assets {
 				proxies.group = 1 + static_cast<int>(limb * 2 + span.side);
 				proxies.arm = arm;
 				proxies.trunk = !arm && span.limbBone == 0;
-				if (proxies.trunk && glm::normalize(span.start - span.end).z > std::lerp(kEyeLevelHanging, 2.0F, projection.steepCheats)) {
+				if (proxies.trunk && hangs(span)) {
 					order[kTorsoPart].after.push_back(index);
+				}
+				if (!arm && span.limbBone == 1 && hangs(span) && hangs(spans[index - 1])) {
+					proxies.after.push_back(index - 1);
 				}
 				if (draws(skeleton.limbs[limb].bones[span.limbBone].seamLod)) {
 					seams.push_back({

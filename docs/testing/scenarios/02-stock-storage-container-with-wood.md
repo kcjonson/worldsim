@@ -144,7 +144,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 24. Teleport Bob beside it again (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): his task reads the haul again, and once he has picked the axe up `what=colonists` shows two on him (`inventory.AxePrimitive` 2 with his own in a hand, 1 with it on his belt).
 
-25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): within a second he stops hauling and sets that axe down where he stands; the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies at that spot.
+25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he walks on to the Shelf with it, the Shelf refuses it (the log reads "Storage took 0 of 1 x AxePrimitive"), and he puts it down there: the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies beside the Shelf.
 
 26. Read `what=colonists`: Bob carries only the axe he had, in `hands` or on `belt`.
 

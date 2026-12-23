@@ -7974,6 +7974,53 @@ TEST_F(NavigationSystemTest, StandPointBesideARingedTargetIsNone) {
 	EXPECT_TRUE(rig.nav.isValidPosition(kLanding + *beside));
 }
 
+// Whether there is a spot to work a target from is kept between asks. It follows the obstacles round the target and the
+// target itself as they are felled, before the patch that takes each out and after it, the walls beside it as they go up
+// and come down, and the ground as it is meshed.
+TEST_F(NavigationSystemTest, WhetherATargetHasAStandPointFollowsTheObstaclesAndTheWalls) {
+	registerObstacle("Test_NavKeptStand", 0.3F);
+	const glm::vec2				 ringed{20.0F, 20.0F};
+	const glm::vec2				 floorAt{28.0F, 20.0F};
+	const glm::vec2				 from{10.0F, 20.0F};
+	WalkRig						 rig(ringed);
+	std::vector<glm::vec2>		 obstacles = obstacleRing(ringed, 0.6F); // no ground left between them and the target
+	obstacles.insert(obstacles.begin(), ringed);
+	placeObstacles(rig.executor, "Test_NavKeptStand", obstacles);
+	settle(rig.nav);
+	const auto stands = [&](glm::vec2 target) {
+		const bool kept = rig.nav.hasStandPointOn(rig.nav.componentAt(kLanding + from), kLanding + target, kAgentRadius);
+		EXPECT_EQ(kept, !rig.nav.standPointsBeside(kLanding + target, kLanding + from, kAgentRadius).empty());
+		return kept;
+	};
+	EXPECT_FALSE(stands(ringed));
+	for (const glm::vec2 felled : obstacles) {
+		stands(ringed);
+		const world::WorldPoint at = kLanding + felled;
+		ASSERT_TRUE(rig.executor.removeEntity(at.chunk(), at, "Test_NavKeptStand"));
+		rig.nav.update(0.016F);
+		stands(ringed);
+		settle(rig.nav);
+	}
+	EXPECT_TRUE(stands(ringed));
+	EXPECT_FALSE(rig.nav.hasStandPointOn(geometry::nav::kNoComponent, kLanding + ringed, kAgentRadius));
+
+	EXPECT_TRUE(stands(floorAt));
+	buildWall(rig.cw, {26000, 19650}, {30000, 19650});
+	const SegmentId north = buildWall(rig.cw, {26000, 20350}, {30000, 20350});
+	stands(floorAt);
+	settle(rig.nav);
+	EXPECT_FALSE(stands(floorAt)) << "his disc doesn't fit between them";
+	ASSERT_TRUE(rig.cw.removeSegment(north));
+	settle(rig.nav);
+	EXPECT_TRUE(stands(floorAt));
+
+	const glm::vec2 meshedLater{100.0F, 20.0F};
+	EXPECT_FALSE(stands(meshedLater));
+	meshDisc(rig.world, {75.0F, 20.0F}, 50.0F);
+	settle(rig.nav);
+	EXPECT_TRUE(stands(meshedLater));
+}
+
 namespace {
 	// Whether the straight line from `a` to `b` passes through the solid body of a wall of half thickness `half` along
 	// the x axis at `wallY` from `fromX` to `toX`, flat at both (free) ends, open over each of `doors` (x ranges). Sampled

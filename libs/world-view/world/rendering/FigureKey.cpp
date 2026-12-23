@@ -152,8 +152,8 @@ namespace worldview {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		assets::FigureLook			 look = *assets::figureLook(def, registry);
 		if (body != nullptr) {
-			look.body = assets::resolveBody(*def.figure, ecs::bodyParameters(*body, *def.figure));
-			if (def.figure->hair.style(body->hairStyle) == nullptr) {
+			look.body = assets::resolveBody(*look.figure, ecs::bodyParameters(*body, *look.figure));
+			if (look.figure->hair.style(body->hairStyle) == nullptr) {
 				LOG_WARNING(Engine, "The hair style '%s' is not in %s's hair file: drawn with no hair", body->hairStyle.c_str(), def.defName.c_str());
 			}
 		}

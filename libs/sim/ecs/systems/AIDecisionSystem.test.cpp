@@ -39,6 +39,7 @@
 #include "../StorageChanges.h"
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -287,6 +288,9 @@ namespace ecs::test {
 
 		/// Times the storage container list has been built so far.
 		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
+
+		/// Goals read so far to learn whether a higher storage container would pull a refill out again.
+		uint64_t higherStorageReads() { return world->getSystem<AIDecisionSystem>().higherStorageReads; }
 #endif
 
 		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
@@ -356,7 +360,7 @@ namespace ecs::test {
 		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
 		std::vector<PlaceKey> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
 			const GoalTask*			 goal = GoalTaskRegistry::Get().getGoal(goalId);
-			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item);
+			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item, false);
 			const queries::QueryResult result = shippedChains.evaluator->evaluate(
 				{.query = ecs::testing::shippedEntries().findQuery(std::string(query)),
 				 .creature = colonist,
@@ -1459,6 +1463,9 @@ namespace ecs::test {
 			setNeedValue(colonist, "energy", 100.0F);
 			setNeedValue(colonist, "bladder", 100.0F);
 		}
+		for (int i = 0; i < kPiles; ++i) {
+			makeLoosePile(*world, world->createEntity(), woodId, fromLanding(3.0F + static_cast<float>(i), 0.0F), 40);
+		}
 		for (int i = 0; i < kWaters; ++i) {
 			addKnownEntity(
 				full, {static_cast<float>(i), static_cast<float>(i)}, kWaterDefId + static_cast<uint32_t>(i), assets::CapabilityType::Drinkable
@@ -2424,7 +2431,8 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_GT(harvestOption->storagePriorityBias, 0) << "the harvest is not ranked as stocking a storage container";
+		EXPECT_EQ(harvestOption->storagePriorityBias, 5 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a Medium storage container short of its minimum, above every level";
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2475,7 +2483,8 @@ namespace ecs::test {
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
 		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		const EntityID highStorageContainer =
+			makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*minAmount=*/5);
 
 		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
@@ -2492,8 +2501,41 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
-		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
+		EXPECT_EQ(pull->storagePriorityBias, 6 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a High storage container short of its minimum, above every level";
 	}
+
+#ifdef DEVELOPMENT_BUILD
+	// How much a refill may bring is asked of the storage containers alone, however many marks stand about, and of each once
+	// for the Wood lying loose and once for the stored, however many are short of it.
+	TEST_F(AIDecisionSystemTest, WhatARefillMayBringIsAskedOfNoMark) {
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t woodId = registerPullItem(registry, "Wood");
+		registerStorageDef(registry, "StorageContainer");
+		for (int index = 0; index < 5; ++index) {
+			const glm::vec2 at{static_cast<float>(index) * 4.0F, 10.0F};
+			makeUmbrellaGoal(makeStorageContainer(at, "StorageContainer", "Wood", ecs::StoragePriority::Medium, /*qty=*/0, /*minAmount=*/5), at, woodId);
+		}
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {-5.0F, 0.0F}, woodId, assets::CapabilityType::Carryable);
+		const auto readsInADecision = [&] {
+			const uint64_t before = higherStorageReads();
+			getTask(colonist)->clear();
+			requestDecision(*getTask(colonist));
+			world->update(0.016F);
+			return higherStorageReads() - before;
+		};
+		const uint64_t reads = readsInADecision();
+		EXPECT_GT(reads, 0U);
+		EXPECT_LE(reads, 10U);
+		for (int index = 0; index < 50; ++index) {
+			const glm::vec2 at{static_cast<float>(index), 20.0F};
+			regionMark(woodId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
+		}
+		EXPECT_EQ(readsInADecision(), reads);
+	}
+#endif
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
 	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {
@@ -4056,7 +4098,8 @@ namespace ecs::test {
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
 
-		// A loose ground pile of Pellet the colonist knows about (the haul source).
+		// A loose ground pile of Pellet the colonist knows about (the haul source), holding more than the storage has room for.
+		makeLoosePile(*world, world->createEntity(), pelletId, fromLanding(2.0F, 0.0F), 300);
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 
 		// A 5-slot storage with an empty Inventory, plus the StorageGoalSystem-style Haul goal
@@ -6300,6 +6343,23 @@ namespace ecs::test {
 		EXPECT_EQ(*label, "Relieve self");
 	}
 
+	// The player's order is no row of the work table: he follows it with every row switched off, the craft he would have
+	// supplied not offered to him.
+	TEST_F(PlayerOrderTest, AnOrderRunsWithEveryRowOfTheWorkTableOff) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		joinColony(*world, colonist);
+		const auto& rows = ecs::testing::shippedEntries().workRows;
+		for (std::uint32_t row = 0; row < rows.size(); row = rows[row].branchEnd) {
+			setWorkPriority(*world, rows, colonist, {row}, kWorkForbidden);
+		}
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "carry_in"));
+		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
+	}
+
 	// Carrying pebbles a craft station's job needs, he hauls them on the committed_work rung; an order outranks the haul.
 	TEST_F(PlayerOrderTest, AnOrderOutranksCommittedWork) {
 		const auto colonist = createActingColonist(kStart);
@@ -8195,9 +8255,9 @@ namespace ecs::test {
 	}
 
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
-	// way to it, it holds back no cut for the site that wants the wood: the tree beside the colonist is cut
+	// way to it, it is not weighed against a cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.
-	TEST_F(AIDecisionWallTest, AnUnreachablePileHoldsNoCutBack) {
+	TEST_F(AIDecisionWallTest, AnUnreachablePileIsNotWeighedAgainstACut) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint8_t hands) {
 			assets::AssetDefinition def;
@@ -10122,6 +10182,11 @@ namespace ecs::test {
 
 		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
 			written.write("creatures/Tester/Tester.xml", kNatureLover);
+			written.write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="recreation" label="Recreation"><match need="recreation"/>)"
+				R"(<row id="enjoy_nature" label="Enjoy nature"><match chain="human/enjoy_nature"/></row></row></colonyWork>)"
+			);
 		}
 
 		/// The decision's option for his Recreation, from the last decision's trace.
@@ -10165,6 +10230,7 @@ namespace ecs::test {
 		const std::optional<glm::vec2> spot = walkOutToEnjoyNature(colonist);
 		ASSERT_TRUE(spot.has_value()) << "never went out to enjoy nature";
 		EXPECT_LE(glm::distance(*spot, kStart), 30.0F) << "went further than the query's 30 m";
+		EXPECT_EQ(getTask(colonist)->chain.row, library.findWorkRow("enjoy_nature")) << "a need the work table lists falls under its row";
 		const float atStart = recreation(colonist);
 
 		for (int i = 0; i < kHalfGameHourTicks; ++i) {
@@ -11524,7 +11590,7 @@ namespace ecs::test {
 			EXPECT_EQ(row.quantity, row.owner == knower ? 1U : 2U);
 			EXPECT_EQ(row.uniqueItem, row.owner == knower ? hers : kInvalidEntity);
 		}
-		const auto fetchable = collectFetchableStores(*world, assets::AssetRegistry::Get());
+		const auto fetchable = collectReachableStores(*world, assets::AssetRegistry::Get());
 		ASSERT_EQ(fetchable.size(), 1U) << "hers is no source for work";
 		EXPECT_EQ(fetchable[0].quantity, 2U);
 

@@ -41,11 +41,18 @@ namespace asset_manager {
 		}
 
 		sitka::Text::Args keyText(const std::string& key) {
-			return {.size = {kPaneKeyWidth - kRowInset, sitka::kAuto}, .layout = {.flexShrink = 0.0F}, .style = sitka::styles::text::secondary, .text = key};
+			return {
+				.size = {kPaneKeyWidth - kRowInset, sitka::kAuto},
+				.layout = {.flexShrink = 0.0F},
+				.style = sitka::styles::text::secondary,
+				.text = key,
+				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
+			};
 		}
 
 		sitka::Text::Args valueText(const std::string& value, const sitka::Style& style = sitka::styles::text::body) {
-			return {.layout = {.flexShrink = 1.0F}, .style = style, .text = value, .wrap = true};
+			return {.layout = {.flexShrink = 1.0F}, .style = style, .text = value, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere};
 		}
 
 		std::string footprintText(const assets::PartRow& part) {

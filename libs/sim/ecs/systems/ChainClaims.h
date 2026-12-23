@@ -41,6 +41,9 @@ namespace ecs {
 	/// The goods a colonist's task, current or suspended, carries toward `rootGoalId`.
 	[[nodiscard]] uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
+	/// What `task` has promised `rootGoalId` and has yet to fetch: its InFlight beyond the goods it already carries there.
+	[[nodiscard]] uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
+
 	/// Is the item its carrier's own until a task carries it toward a root: food is its provisions and a
 	/// tool its equipment (task-claims.md, Provisions and equipment)? False for an unknown item.
 	[[nodiscard]] bool carriedAsOwn(const assets::AssetDefinition* definition);
@@ -111,10 +114,11 @@ namespace ecs {
 	[[nodiscard]] bool claimsTarget(const Claim& claim, const ChainTarget& target);
 
 	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's shared count, or
-	/// what the storage container holds that is shared, less for work the minimum its own rules keep; 1 for a target that
-	/// names one item, while it is there. What is in `claimed` is no part of it. None when the world has no such source.
+	/// what the storage container holds that is shared, less the minimum its own rules set when the taker keeps it
+	/// (`keepsMinimum`, ecs::leavesMinimum); for a target that names one item, 1 while it is there to take. What is in `claimed` is
+	/// no part of it. None when the world has no such source.
 	[[nodiscard]] std::optional<uint32_t> takeableUnits(
-		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work,
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum,
 		const ItemsClaimed& claimed = {}
 	);
 

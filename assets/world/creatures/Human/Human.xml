@@ -13,16 +13,16 @@
     </figure>
     <detailLevels>4, 8, 24, 48, 96</detailLevels>
     <!-- The starting outfits, each its garments in any order: their layers and places decide what lies over what, and
-         no two may clash. The first is what a figure nothing dressed wears. material is what a garment is made of
-         when the outfit says so itself. A colonist is given one of the <wardrobe>'s outfits at landing, by its
-         weight, each garment made of one of the materials its <materials> lists, and what it is made of is its
-         colour. -->
+         no two may clash. The first is what a figure nothing dressed wears, and the one written under="true" is what
+         a garment shown by itself goes over. material is what a garment is made of when the outfit says so itself. A
+         colonist is given one of the <wardrobe>'s outfits at landing, by its weight, each garment made of one of the
+         materials its <materials> lists, and what it is made of is its colour. -->
     <outfit name="Settler">
       <wear garment="Shirt"/>
       <wear garment="Trousers"/>
       <wear garment="Shoes"/>
     </outfit>
-    <outfit name="Underclothes">
+    <outfit name="Underclothes" under="true">
       <wear garment="Underclothes"/>
     </outfit>
     <outfit name="Coat">

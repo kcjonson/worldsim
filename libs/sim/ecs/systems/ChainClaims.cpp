@@ -43,6 +43,17 @@ namespace ecs {
 		return cargo;
 	}
 
+	uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
+		uint32_t promised = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId && claim.target().goalId() == rootGoalId) {
+				promised += claim.quantity();
+			}
+		}
+		const uint32_t cargo = cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
+		return promised > cargo ? promised - cargo : 0U;
+	}
+
 	bool carriedAsOwn(const assets::AssetDefinition* definition) {
 		return definition != nullptr && (definition->isEdible() || definition->category == assets::ItemCategory::Tool);
 	}
@@ -63,6 +74,7 @@ namespace ecs {
 			// Only work on this root may follow its goal; claims handed for another root have no goal of their own here.
 			.goalId = task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId == rootGoalId ? task.chain.goal.goalId : 0U,
 			.itemDefNameId = itemDefNameId,
+			.row = task.chain.row,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
@@ -272,7 +284,7 @@ namespace ecs {
 	}
 
 	std::optional<uint32_t> takeableUnits(
-		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work,
+		const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum,
 		const ItemsClaimed& claimed
 	) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
@@ -281,10 +293,12 @@ namespace ecs {
 				return std::nullopt;
 			}
 			if (target.uniqueItem != kInvalidEntity) {
-				return holdsItem(*store, target.uniqueItem) ? 1U : 0U;
+				const bool may = holdsItem(*store, target.uniqueItem) &&
+								 (!keepsMinimum || isBeyondMinimum(world, registry, target.entity(), target.uniqueItem));
+				return may ? 1U : 0U;
 			}
 			const uint32_t held = sharedQuantity(world, *store, registry.getDefName(target.item), claimed);
-			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
+			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
 		const bool	   byId = target.uniqueItem != kInvalidEntity;
 		const EntityID pile = byId ? piles.holding(world, target.item, target.position, target.uniqueItem)

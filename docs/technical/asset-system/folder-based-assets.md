@@ -362,20 +362,6 @@ Shared scripts are referenced using the **`@shared/` prefix** in XML definitions
 </AssetDef>
 ```
 
-**Path resolution in C++:**
-```cpp
-// In AssetRegistry::generateAsset()
-const std::string kSharedPrefix = "@shared/";
-if (def->scriptPath.compare(0, kSharedPrefix.size(), kSharedPrefix) == 0) {
-    // Strip prefix, resolve from shared scripts path
-    std::string relativePath = def->scriptPath.substr(kSharedPrefix.size());
-    resolvedScriptPath = (m_sharedScriptsPath / relativePath).string();
-} else {
-    // Local path - resolve from asset's baseFolder
-    resolvedScriptPath = def->resolvePath(def->scriptPath).string();
-}
-```
-
 **Resolution rules:**
 - **`@shared/foo.lua`**: Resolves to `assets/shared/scripts/foo.lua`
 - **`foo.lua`** (no prefix): Resolves relative to the asset folder
@@ -411,6 +397,15 @@ For shared SVG components, the `@components/` prefix is planned but not yet impl
 
 **XML `<svgPath>`:**
 1. Relative path → `<asset_folder>/<path>`
+
+**XML `<motion>`:** as `<scriptPath>`, with `@shared/` meaning `assets/shared/`.
+
+**What a name may be.** Every file a def names (its drawings, scripts, motion, and a figure's five files) goes through `assets/NamedFiles.h` as the def loads. A name that fails is an error of the load naming the def and the name, and the def is kept without it, so nothing opens it:
+
+- It names no Windows device in any of its folders or its file: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, `CONIN$`, `CONOUT$`, in any case and with any extension or trailing dots and spaces. Opening one can wait forever. The rule is the same on every platform, so a mod that loads on one loads on all.
+- It stays inside the asset's folder, or for `@shared/` the shared one: no absolute path, no `..` anywhere in the name, even one that comes back inside (after a link, where it leads differs by platform), and no junction or symlink that leads out. Both ends are compared with their links followed, so an assets folder that is itself reached through a link works, as does a link from one place in an asset's folder to another.
+
+On Windows, an `.xml` or `.svg` beside a def whose own name the system's encoding can't hold (a Japanese name where the code page is 1252) is an error of the load naming its folder, whether or not a def names it. The rest of the folder loads.
 
 ### In XML Definitions
 

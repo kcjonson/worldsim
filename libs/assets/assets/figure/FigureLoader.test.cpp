@@ -445,6 +445,12 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 	for (int depth = 0; depth < 130; ++depth) {
 		nested = "<g>" + nested + "</g>";
 	}
+	std::string busy = "<path d=\"M0,0";
+	for (int corner = 0; corner < 2100; ++corner) {
+		const std::string down = std::to_string(static_cast<float>(corner) * 0.1F);
+		busy += " H100 V" + down + " H20";
+	}
+	busy += " Z\"/>";
 	const std::vector<Fault> faults = {
 		{main + mirrored, with({{"coat-front.svg", kBodySize, cloth}}), "coat-front.svg is no slot's drawing", "coat-front.svg"},
 		{main + mirrored, with({{"body-front.svg", "100 100", cloth}}), "body-front.svg: the viewBox is '0 0 100 100', and body's is '0 0 200 260'", "body-front.svg"},
@@ -463,7 +469,7 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main + mirrored, body("<path fill-rule=\"evenodd\" d=\"M0,0 H100 V200 H0 Z\"/>"), "fill-rule evenodd", "body-front.svg"},
 		{main + mirrored, body("<path style=\"fill: navy\" d=\"M0,0 H100 V200 H0 Z\"/>"), "the fill 'navy' can't be read; write it as #RRGGBB", "body-front.svg"},
 		{main + mirrored, body("<path fill=\"#11223380\" d=\"M0,0 H100 V200 H0 Z\"/>"), "the fill '#11223380' can't be read", "body-front.svg"},
-		{main + mirrored, body(nested), "elements nest more than 128 deep", "body-front.svg"},
+		{main + mirrored, body(nested), "nests elements more than 128 deep", "body-front.svg"},
 		{main + mirrored, body("<g data-color=\"lapell\">" + cloth + "</g>"), "body-front.svg: <g> on line 1: the garment has no colour 'lapell'; it has main", "body-front.svg"},
 		{main + mirrored, body("<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#FFFFFF\"/></linearGradient><path fill=\"url(#g)\" d=\"M0,0 H100 V200 H0 Z\"/>"),
 		 "a gradient", "body-front.svg"},
@@ -471,6 +477,7 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main + mirrored, body("<path data-lod=\"close\" d=\"M0,0 H100 V200 H0 Z\"/>"), "data-lod=\"close\"", "body-front.svg"},
 		{main + mirrored, body("<path d=\"M0,0 H100 V200 H0 Z\""), "not well-formed XML", "body-front.svg"},
 		{main + mirrored, body("<path d=\"M0,0 H230 V200 H0 Z\"/>"), "outside", "body-front.svg"},
+		{main + mirrored, body(busy), "points, more than 4000", "body-front.svg"},
 		{main + mirrored, body("<path stroke=\"#000000\" stroke-width=\"50\" d=\"M0,0 H100 V200 H0 Z\"/>"), "a stroke 50", "body-front.svg"},
 		{main + "<color name=\"trim\" value=\"#112233\" shade=\"0.5\"/>" + mirrored, good.drawings, "has a 'shade' of main or a 'value' of its own, one of the two"},
 		{main + "<color name=\"trim\"/>" + mirrored, good.drawings, "has a 'shade' of main or a 'value' of its own, one of the two"},
@@ -623,6 +630,11 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	edit("Human.xml", "<wear garment=\"PaddedJacket\"/><wear garment=\"PaddedJacket\"/>", "<wear garment=\"PaddedJacket\" material=\"\"/>");
 	report = {};
 	expectProblem("has an empty 'material'; leave it out for the usual one");
+	edit("Human.xml", "<wear garment=\"PaddedJacket\" material=\"\"/>", "<wear garment=\"PaddedJacket\"/>");
+	edit("Human.xml", "<outfit name=\"Settler\">", "<outfit name=\"Settler\" under=\"true\">");
+	report = {};
+	expectProblem("one outfit has 'under' at most");
+	edit("Human.xml", "<outfit name=\"Settler\" under=\"true\">", "<outfit name=\"Settler\">");
 }
 
 // What a garment is made of: its group has a material in it, an item with a colour, and what an outfit or the wardrobe

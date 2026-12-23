@@ -9,9 +9,11 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../MarkRegistry.h"
+#include "../Ownership.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../UniqueItems.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -42,6 +44,7 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -68,11 +71,14 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -159,7 +165,9 @@ namespace ecs::test {
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
 
-		void registerHarvestable(const std::string& name, const std::string& yield, uint32_t amountMin, uint32_t amountMax) {
+		void registerHarvestable(
+			const std::string& name, const std::string& yield, uint32_t amountMin, uint32_t amountMax, float durability = 1.0F
+		) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -167,7 +175,7 @@ namespace ecs::test {
 			def.capabilities.harvestable->yieldDefName = yield;
 			def.capabilities.harvestable->amountMin = amountMin;
 			def.capabilities.harvestable->amountMax = amountMax;
-			def.capabilities.harvestable->durability = 1.0F;
+			def.capabilities.harvestable->durability = durability;
 			def.capabilities.harvestable->destructive = false;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}
@@ -922,7 +930,13 @@ namespace ecs::test {
 		const auto			  isGround = [](glm::vec2 p) { return p.x < 9.0F; };
 		ai->setSetDownSpotCallback([&](world::WorldPoint at) {
 			const auto inMeters = [](const auto& test) { return [test](world::WorldPoint point) { return test(world::offset(kLanding, point)); }; };
-			return resourcePileDrops(1, 1, at, 0.6F, {}, inMeters(isGround), inMeters(onSite)).spawns.front().first;
+			const GroundBox crate{.half = {0.5F, 0.375F}};
+			return resourcePileDrops(
+					   1, 1, at, {.drawn = [crate](uint32_t) { return crate; }, .fullest = crate}, {},
+					   {.isGround = inMeters(isGround), .kept = inMeters(onSite), .offWalls = {}, .offThings = {}}
+			)
+				.spawns.front()
+				.first;
 		});
 		const glm::vec2 itemPos{3.0F, 0.0F};
 		const EntityID	shelf = world->createEntity();
@@ -2960,6 +2974,12 @@ namespace ecs::test {
 			ecs::storageChanged(*world);
 		}
 
+		/// Someone else takes `quantity` of `item` out of `container`.
+		void takeOut(EntityID container, const char* item, uint32_t quantity) {
+			removeItem(*world->getComponent<Inventory>(container), item, quantity);
+			ecs::storageChanged(*world);
+		}
+
 		[[nodiscard]] bool withdrawing(EntityID colonist, EntityID container) {
 			const auto& action = *world->getComponent<Action>(colonist);
 			return action.isActive() && action.hasTakeSource() && action.takeSource().sourceStorageId == static_cast<uint64_t>(container);
@@ -2979,6 +2999,20 @@ namespace ecs::test {
 				world->update(0.016F);
 			}
 			return running(colonist, "haul_from_container") && getTask(colonist)->state == TaskState::Moving;
+		}
+
+		/// The chain `colonist` first sets out on for goods, everybody standing still until then so that his walks are the
+		/// ones the test laid out; empty when he sets out on none.
+		[[nodiscard]] std::string setsOutOn(EntityID colonist) {
+			for (int frame = 0; frame < 200; ++frame) {
+				world->update(0.016F);
+				for (const char* chain : {"cut_and_carry_in", "haul_from_pile", "haul_from_container"}) {
+					if (running(colonist, chain)) {
+						return chain;
+					}
+				}
+			}
+			return {};
 		}
 
 		/// Runs until `colonist` has lifted `units` of `item` and the goal systems have polled since, he still on his way.
@@ -3038,14 +3072,15 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone") + carried(colonist, "Stick"), 0U);
 	}
 
-	// Loose or stored, the nearer goes first, and either is taken before a fresh cut nearer than both.
+	// Loose or stored, the nearer goes first, and either is taken before a slow cut nearer than both.
 	TEST_F(CraftFromStorageTest, LooseAndStoredMaterialBothServeNearestFirst) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/200.0F);
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist});
 		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
 		remember(colonist, {-20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
-		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
 		bool pileFirst = false;
 		bool cut = false;
 		ASSERT_TRUE(runUntil([&] {
@@ -3093,15 +3128,13 @@ namespace ecs::test {
 		EXPECT_EQ(stored(west, "Stone") + stored(east, "Stone") + stored(container, "Stone") + carried(first, "Stone") + carried(second, "Stone"), 1U);
 	}
 
-	// What nobody has seen, and what a storage container's own minimum keeps, is nobody's to fetch.
-	TEST_F(CraftFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumServeNothing) {
+	// What nobody has seen is nobody's to fetch.
+	TEST_F(CraftFromStorageTest, AnUnknownStorageContainerServesNothing) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
-		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(kept, "Stone", 5);
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
-		EXPECT_EQ(stored(unseen, "Stone") + stored(kept, "Stone"), 10U);
+		EXPECT_EQ(stored(unseen, "Stone"), 5U);
 		const auto fetches = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul);
 		EXPECT_TRUE(std::ranges::any_of(fetches, [&](const GoalTask* goal) {
 			return goal->destinationEntity == station && goal->status == GoalStatus::NoSource;
@@ -3110,7 +3143,124 @@ namespace ecs::test {
 		remember(colonist, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
 		EXPECT_EQ(stored(unseen, "Stone"), 3U);
-		EXPECT_EQ(stored(kept, "Stone"), 5U);
+	}
+
+	// A minimum is what the colony refills to, not what it keeps: the craft empties a storage container standing at its
+	// minimum, and that alone opens the cuts that bring it back up.
+	TEST_F(CraftFromStorageTest, AStorageContainerAtItsMinimumFeedsTheCraftAndIsFilledAgain) {
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});
+		setMinimum(container, "Stick", 4);
+		remember(colonist, {40.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		const uint64_t root = [&] {
+			EXPECT_TRUE(setsOutToStorage(colonist));
+			return GoalTaskRegistry::Get().getGoalByDestination(container)->id;
+		}();
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts opened for a storage container at its minimum";
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
+		EXPECT_EQ(stored(container, "Stick"), 0U) << "taken down to nothing";
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") >= 4; })) << "never filled up again";
+		runUntil([] { return false; }, 60);
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts still open at the minimum";
+	}
+
+	// A category rule's minimum counts for each item it takes: what a storage container holds of one fills it of no other.
+	TEST_F(CraftFromStorageTest, ACategoryRulesMinimumIsFilledForEachItem) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID near = storageHolding({4.0F, 0.0F}, "Stone", 5, {colonist});
+		const EntityID far = storageHolding({20.0F, 0.0F}, "Stone", 5, {colonist});
+		for (StorageRule& rule : world->getComponent<StorageConfiguration>(far)->rules) {
+			rule.minAmount = 5;
+		}
+		makePile({2.0F, 0.0F}, stickId, 5);
+		remember(colonist, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 5; }));
+		EXPECT_EQ(stored(far, "Stick"), 5U) << "stocked the nearer one, which has no minimum, first";
+	}
+
+	// Goods for another storage container leave the minimum. So do goods whose goal is gone: nothing wants them now.
+	TEST_F(CraftFromStorageTest, OnlyGoodsForStorageOrForNothingLeaveTheMinimum) {
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID	container = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
+		const auto&		goals = GoalTaskRegistry::Get();
+		ASSERT_TRUE(runUntil([&] {
+			return goals.getGoalByDestination(station) != nullptr && goals.getGoalByDestination(container) != nullptr;
+		}, 200));
+		const uint64_t craft = goals.getGoalByDestination(station)->id;
+		EXPECT_FALSE(leavesMinimum(craft));
+		EXPECT_TRUE(leavesMinimum(goals.getGoalByDestination(container)->id));
+		EXPECT_FALSE(leavesMinimum(0)) << "a colonist fetching for himself";
+		GoalTaskRegistry::Get().removeGoalWithChildren(craft);
+		EXPECT_TRUE(leavesMinimum(craft));
+	}
+
+	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
+	// share, though its minimum of 5 leaves nothing beyond that share.
+	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
+		const test_support::TempFolder folder{"bumping-craft"};
+		std::ifstream				   shipped(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(shipped), {}};
+		const std::string			   rung = R"(<rung name="committed_work"/>)";
+		ASSERT_NE(tuning.find(rung), std::string::npos);
+		tuning.replace(tuning.find(rung), rung.size(), R"(<rung name="committed_work" bumps="true"/>)");
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		ASSERT_TRUE(assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml"));
+
+		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
+		setMinimum(source, "Stick", 5);
+		const EntityID higher = ruledStorageContainer(
+			{30.0F, 0.0F},
+			{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}}
+		);
+		ASSERT_TRUE(runUntil([&] { return GoalTaskRegistry::Get().getGoalByDestination(higher) != nullptr; }, 200));
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ASSERT_TRUE(setsOutToStorage(hauler));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
+
+		getTask(hauler)->timeSinceEvaluation = -1000.0F; // he keeps the pull rather than take the craft himself
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 8}}, 1);
+		const auto& goals = GoalTaskRegistry::Get();
+		const auto	craftOpen = [&] {
+			const GoalTask* craft = goals.getGoalByDestination(station);
+			return craft != nullptr && !goals.getChildGoals(craft->id).empty();
+		};
+		for (int frame = 0; frame < 200 && !craftOpen(); ++frame) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(craftOpen());
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
+		const EntityID crafter = createColonist({0.0F, 1.0F});
+		ai->update(0.016F); // the decision alone: his own next check of the walk ends the bumped pull
+		ASSERT_TRUE(running(crafter, "haul_from_container"));
+		EXPECT_EQ(claimedUnits(crafter, ClaimKind::SourceQuantity), 8U);
+		EXPECT_EQ(getTask(hauler)->bumpedBy, crafter);
+	}
+
+	// A storage container short of its minimum, of the highest priority and beside him, waits for a craft far off.
+	TEST_F(CraftFromStorageTest, FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft) {
+		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID container = storageHolding({2.0F, 0.0F}, "Stick", 0, {}, StoragePriority::Critical);
+		world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{
+			.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 5
+		});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({0.0F, 30.0F}, stoneId, 2);
+		remember(colonist, {0.0F, 30.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+		// Everything the stocking takes turns up as he sets out for the stones.
+		makePile({1.0F, 0.0F}, stickId, 5);
+		remember(colonist, {1.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		remember(colonist, {2.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		decide(colonist);
+		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
+			return option.storagePriorityBias == 7 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+		}));
+		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
+		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Stick") == 5; })) << "and he fills it after";
 	}
 
 	TEST_F(CraftFromStorageTest, AStorageContainerRemovedOnTheWayReleasesTheFetch) {
@@ -3134,40 +3284,29 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID near = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		const EntityID far = storageHolding({-9.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(near, "Stone", 2);
 		ASSERT_TRUE(setsOutToStorage(colonist));
 		ASSERT_EQ(getTask(colonist)->chain.source.entity(), near);
-		removeItem(*world->getComponent<Inventory>(near), "Stone", 2);
-		ecs::storageChanged(*world);
+		takeOut(near, "Stone", 4);
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") > 0; }));
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 1U) << "his claims follow what he lifted";
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 1U);
 		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
-		EXPECT_EQ(stored(near, "Stone"), 2U) << "the three left, less the one above its minimum";
+		EXPECT_EQ(stored(near, "Stone"), 0U);
 		EXPECT_EQ(stored(far, "Stone"), 3U) << "the two that were gone";
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
-	// The minimum read is the one that stands as he takes the goods, not the one his fetch was planned on.
-	TEST_F(CraftFromStorageTest, AMinimumRaisedOnTheWayOrDuringTheWithdrawIsKept) {
+	TEST_F(CraftFromStorageTest, AMinimumRaisedOnTheWayOrDuringTheWithdrawHoldsNothingBack) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const EntityID first = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
-		const EntityID second = storageHolding({-9.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(first, "Stone", 1);
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(setsOutToStorage(colonist));
-		ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 4U);
-		setMinimum(first, "Stone", 4);
-		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") > 0; }));
-		EXPECT_EQ(stored(first, "Stone"), 4U);
-		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 1U) << "his claims follow what he lifted";
-		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 1U);
-
-		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, second); }));
-		setMinimum(second, "Stone", 3);
-		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, second); }));
-		EXPECT_EQ(stored(second, "Stone"), 3U);
-
-		setMinimum(first, "Stone", 0);
-		ASSERT_TRUE(runUntil([&] { return crafted(station); })) << "and the craft gets the rest once it may be taken";
-		EXPECT_EQ(stored(first, "Stone") + stored(second, "Stone"), 6U);
+		setMinimum(container, "Stone", 4);
+		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, container); }));
+		setMinimum(container, "Stone", 5);
+		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, container); }));
+		EXPECT_EQ(carried(colonist, "Stone"), 4U) << "the whole of what the craft needs";
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
 	}
 
 	TEST_F(CraftFromStorageTest, AFetchWithNothingLeftToTakeEndsOnceAndClaimsNothing) {
@@ -3178,9 +3317,8 @@ namespace ecs::test {
 		const uint64_t root = getTask(colonist)->chain.goal.rootGoalId;
 		// He has arrived, and has not yet begun to take.
 		getTask(colonist)->state = TaskState::Arrived;
-		setMinimum(container, "Stone", 5);
+		takeOut(container, "Stone", 5);
 		EXPECT_FALSE(runUntil([&] { return withdrawing(colonist, container) || hauling(colonist); }, 300));
-		EXPECT_EQ(stored(container, "Stone"), 5U);
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 0U);
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
 		EXPECT_FALSE(crafted(station));
@@ -3194,33 +3332,300 @@ namespace ecs::test {
 		const EntityID second = storageHolding({-9.0F, 0.0F}, "Stone", 2, {colonist});
 		ASSERT_TRUE(runUntil([&] { return withdrawing(colonist, second); }));
 		ASSERT_EQ(carried(colonist, "Stone"), 2U);
-		setMinimum(second, "Stone", 2);
+		takeOut(second, "Stone", 2);
 		ASSERT_TRUE(runUntil([&] { return !withdrawing(colonist, second); }));
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::Inbound), 2U);
 		EXPECT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 2U);
 		ASSERT_TRUE(runUntil([&] { return stored(station, "Stone") == 2; }));
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
-		EXPECT_EQ(stored(second, "Stone"), 2U);
 	}
 
-	// Today's fixed order, which weighing the walk against the work (WOR-1570) will replace.
-	TEST_F(CraftFromStorageTest, ForNowSticksStoredFarOffAreFetchedBeforeABushBesideHimIsCut) {
+	TEST_F(CraftFromStorageTest, ABushBesideHimIsCutBeforeSticksStoredFarOffAreFetched) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({25.0F, 0.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		bool cut = false;
-		ASSERT_TRUE(runUntil([&] {
-			cut = cut || running(colonist, "cut_and_carry_in");
-			return crafted(station);
-		}));
-		EXPECT_FALSE(cut);
-		EXPECT_EQ(stored(container, "Stick"), 0U);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
+		EXPECT_EQ(stored(container, "Stick"), 2U);
 	}
 
-	// A pull toward another storage container is no leg of a gathering, so it holds no cut back as a craft's fetch does: the
-	// nearer bush stocks the container's minimum first.
-	TEST_F(CraftFromStorageTest, APullBetweenStorageContainersHoldsNoCutBack) {
+	// The bush costs 186 game seconds; the box 197, of which the withdraw's 30 are 24.
+	TEST_F(CraftFromStorageTest, TheWithdrawsTimeCountsBesideTheWalk) {
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({2.0F, 3.0F}, "Stick", 2, {colonist});
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in") << "the withdraw was priced as if it took no time";
+	}
+
+	// What a storage container lacks of its minimum is one need, cut or fetched: the bush costs 290 game seconds a stick, and
+	// the far pile 489, not the 123 it would were its walk spread over all the container has room for. Goods past the
+	// minimum are still hauled in: from the near pile, at 136, he takes all ten.
+	TEST_F(CraftFromStorageTest, AMinimumIsWeighedAsOneNeedWhicheverWayItIsMet) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/100.0F);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		ruledStorageContainer({0.0F, 6.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4}});
+		remember(colonist, {0.0F, 6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
+		const auto pileOfTen = [&](glm::vec2 at) {
+			makePile(at, stickId, 10);
+			remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+		};
+		pileOfTen({-40.0F, 0.0F});
+		ASSERT_EQ(setsOutOn(colonist), "cut_and_carry_in") << "walked past the bush for a pile bigger than the need";
+		pileOfTen({-10.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 10U);
+	}
+
+	// Each one's promise lowers the shortfall the other's trip is weighed for. Weighed for less than he has promised, the
+	// first turns to the lone Stick, the second then to the pile of five, and so on at every decision. The second's own pick
+	// is weighed for all the room, the first having covered the minimum: for five units the pile at (30, 30) would win.
+	TEST_F(CraftFromStorageTest, TwoColonistsFillingOneMinimumKeepTheTripsTheySetOutOn) {
+		const EntityID first = createColonist({-18.0F, 9.0F});
+		const EntityID second = createColonist({-3.0F, -13.0F});
+		ruledStorageContainer(
+			{-19.0F, 11.0F},
+			{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 5, .maxAmount = 16}}
+		);
+		const auto rememberStick = [&](glm::vec2 at) {
+			for (const EntityID colonist : {first, second}) {
+				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+			}
+		};
+		const auto pileOf = [&](uint32_t units, glm::vec2 at) {
+			makePile(at, stickId, units);
+			rememberStick(at);
+		};
+		remember(first, {-19.0F, 11.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(second, {-19.0F, 11.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		pileOf(5, {-57.0F, -15.0F});
+		pileOf(4, {30.0F, -42.0F});
+		pileOf(4, {30.0F, 30.0F});
+		rememberStick({-47.0F, 12.0F});
+		ASSERT_EQ(setsOutOn(first), "haul_from_pile");
+		ASSERT_EQ(setsOutOn(second), "haul_from_pile");
+		for (int decision = 0; decision < 6; ++decision) {
+			EXPECT_EQ(getTask(first)->chain.source.position, fromLanding(-57.0F, -15.0F)) << "decision " << decision;
+			EXPECT_EQ(getTask(second)->chain.source.position, fromLanding(30.0F, -42.0F)) << "decision " << decision;
+			decide(decision % 2 == 0 ? first : second);
+		}
+		// What he has promised holds him to no source: a pile close by still turns him.
+		pileOf(5, {-24.0F, 11.0F});
+		decide(first);
+		EXPECT_EQ(getTask(first)->chain.source.position, fromLanding(-24.0F, 11.0F));
+	}
+
+	// A cut goes for the minimum alone, so with another bringing most of it the cut he is on is asked for one unit. It is
+	// weighed for the three it promised, as the pile beside it is.
+	TEST_F(CraftFromStorageTest, ACutHeIsOnIsWeighedForWhatItPromised) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		const EntityID cutter = createColonist({0.0F, 0.0F});
+		ruledStorageContainer(
+			{0.0F, 0.0F}, {StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5, .maxAmount = 30}}
+		);
+		remember(cutter, {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(cutter, {10.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		makePile({-14.0F, 0.0F}, stoneId, 3);
+		remember(cutter, {-14.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(cutter), "cut_and_carry_in");
+		ASSERT_EQ(claimedUnits(cutter, ClaimKind::InFlight), 3U);
+		const EntityID hauler = createColonist({0.0F, 60.0F});
+		remember(hauler, {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		makePile({0.0F, 61.0F}, stoneId, 4);
+		remember(hauler, {0.0F, 61.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 4U);
+		decide(cutter);
+		EXPECT_TRUE(running(cutter, "cut_and_carry_in"));
+	}
+
+	// A pull from another storage container promises as a pile's haul does: with another colonist bringing four of the five,
+	// he keeps on for the box of five and does not turn to the nearer box of one.
+	TEST_F(CraftFromStorageTest, APullHeIsOnIsWeighedForWhatItPromised) {
+		const EntityID puller = createColonist({0.0F, 0.0F});
+		const EntityID stocked = storageHolding({0.0F, 0.0F}, "Stick", 0, {puller}, StoragePriority::High);
+		setMinimum(stocked, "Stick", 5);
+		const EntityID five = storageHolding({30.0F, 0.0F}, "Stick", 5, {puller}, StoragePriority::Low);
+		storageHolding({-20.0F, 0.0F}, "Stick", 1, {puller}, StoragePriority::Low);
+		ASSERT_EQ(setsOutOn(puller), "haul_from_container");
+		ASSERT_EQ(getTask(puller)->chain.source.entity(), five);
+		const EntityID hauler = createColonist({0.0F, 8.0F});
+		makePile({0.0F, 8.0F}, stickId, 4);
+		remember(hauler, {0.0F, 8.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 4U);
+		decide(puller);
+		ASSERT_TRUE(running(puller, "haul_from_container"));
+		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);
+	}
+
+	// A Low storage container short of three, beside a High one that takes Stone by its category's rule, as a Storage Box does
+	// until the player changes it: the rest of the Stone goes to the High one, lying loose or in his hands.
+	TEST_F(CraftFromStorageTest, WhatLiesPastAMinimumGoesToAHigherContainerThatTakesTheCategory) {
+		for (const bool inHand : {false, true}) {
+			SCOPED_TRACE(inHand ? "in his hands" : "lying loose");
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const auto	   box = [&](glm::vec2 at, const char* item, StoragePriority priority, uint32_t minimum) {
+				  const EntityID made = ruledStorageContainer(
+					  at, {StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}}
+				  );
+				  remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
+				  return made;
+			};
+			const EntityID low = box({4.0F, 0.0F}, "Stone", StoragePriority::Low, 3);
+			const EntityID high = box({0.0F, 10.0F}, "*", StoragePriority::High, 0);
+			if (inHand) {
+				addItem(*world->getComponent<Inventory>(colonist), "Stone", 40);
+			} else {
+				makePile({2.0F, 2.0F}, stoneId, 40);
+				remember(colonist, {2.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
+			}
+			for (int frame = 0; frame < 2000 && stored(low, "Stone") + stored(high, "Stone") < 40U; ++frame) {
+				world->update(0.016F);
+				arriveEveryone();
+			}
+			EXPECT_EQ(stored(low, "Stone"), 3U);
+			EXPECT_EQ(stored(high, "Stone"), 37U);
+			world->destroyEntity(colonist);
+			destroyWorldEntity(*world, low);
+			destroyWorldEntity(*world, high);
+		}
+	}
+
+	// A category rule pulls nothing out of storage, so beside a higher container that has only that, a refill out of storage
+	// is a full load: two drawn at a time costs no trip each.
+	TEST_F(CraftFromStorageTest, ARefillOutOfStorageIsAFullLoadBesideAHigherContainerThatTakesTheCategory) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID bench = storageHolding({4.0F, 0.0F}, "Stone", 10, {colonist}, StoragePriority::Low);
+		setMinimum(bench, "Stone", 12);
+		storageHolding({24.0F, 0.0F}, "Stone", 80, {colonist}, StoragePriority::Low);
+		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules(StoragePriority::High));
+		remember(colonist, {10.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
+	}
+
+	// He sets out for a full load from a storage container of the short one's own level, and others fill a higher one beside
+	// him. He turns to it, and takes the shortage alone; that much he goes on for, past other work, though others then cover it.
+	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAHigherContainerTakesTheShortageAlone) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+		setMinimum(low, "Stick", 3);
+		const EntityID equal = storageHolding({40.0F, 0.0F}, "Stick", 40, {colonist}, StoragePriority::Low);
+		const EntityID high = storageHolding({5.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::High);
+		makePile({0.0F, 1.0F}, stoneId, 5);
+		remember(colonist, {0.0F, 1.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+		ASSERT_EQ(getTask(colonist)->chain.source.entity(), equal);
+		ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+		addItem(*world->getComponent<Inventory>(high), "Stick", 40);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), high);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+		addItem(*world->getComponent<Inventory>(low), "Stick", 3);
+		ecs::storageChanged(*world);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity(), high);
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+	}
+
+	// A higher storage container gets room for the Sticks while he is on his way to a full load of them, lying loose or in
+	// storage. The load he set out for keeps its size; one nearer that he turns to is the shortage alone.
+	TEST_F(CraftFromStorageTest, ARefillThatTurnsToAnotherSourceTakesTheShortageAloneOnceAHigherContainerHasRoom) {
+		for (const bool isStored : {false, true}) {
+			SCOPED_TRACE(isStored ? "in storage" : "lying loose");
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID low = storageHolding({0.0F, 4.0F}, "Stick", 0, {colonist}, StoragePriority::Low);
+			setMinimum(low, "Stick", 3);
+			const EntityID high = ruledStorageContainer(
+				{0.0F, -20.0F},
+				{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}},
+				/*slots=*/1
+			);
+			addItem(*world->getComponent<Inventory>(high), "Stone", 1);
+			remember(colonist, {0.0F, -20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			const auto fortySticks = [&](glm::vec2 at) {
+				if (isStored) {
+					return storageHolding(at, "Stick", 40, {colonist}, StoragePriority::Low);
+				}
+				remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+				return makePile(at, stickId, 40);
+			};
+			const char*	   chain = isStored ? "haul_from_container" : "haul_from_pile";
+			const EntityID farther = fortySticks({40.0F, 0.0F});
+			ASSERT_EQ(setsOutOn(colonist), chain);
+			ASSERT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+			takeOut(high, "Stone", 1);
+			for (int frame = 0; frame < 200; ++frame) {
+				world->update(0.016F);
+			}
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, chain));
+			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 40U);
+			const EntityID nearer = fortySticks({-10.0F, 0.0F});
+			for (int frame = 0; frame < 200 && metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)) > 1.0F; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_TRUE(running(colonist, chain));
+			EXPECT_LT(metersApart(getTask(colonist)->chain.source.position, fromLanding(-10.0F, 0.0F)), 1.0F);
+			EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 3U);
+			world->destroyEntity(colonist);
+			for (const EntityID each : {low, high, farther, nearer}) {
+				destroyWorldEntity(*world, each);
+			}
+		}
+	}
+
+	// Another's haul covers the whole shortage while he walks to the near box of five. Weighed for all the room there is, the
+	// far box of sixty would turn him, and the other's trip would be weighed afresh in its turn.
+	TEST_F(CraftFromStorageTest, APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage) {
+		const EntityID puller = createColonist({0.0F, 0.0F});
+		const EntityID stocked = storageHolding({0.0F, 0.0F}, "Stick", 0, {puller}, StoragePriority::High);
+		setMinimum(stocked, "Stick", 5);
+		const EntityID five = storageHolding({20.0F, 0.0F}, "Stick", 5, {puller}, StoragePriority::Low);
+		storageHolding({-30.0F, 0.0F}, "Stick", 60, {puller}, StoragePriority::Low);
+		ASSERT_EQ(setsOutOn(puller), "haul_from_container");
+		ASSERT_EQ(getTask(puller)->chain.source.entity(), five);
+		const EntityID hauler = createColonist({0.0F, 8.0F});
+		makePile({0.0F, 8.0F}, stickId, 5);
+		remember(hauler, {0.0F, 8.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 5U);
+		decide(puller);
+		ASSERT_TRUE(running(puller, "haul_from_container"));
+		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);
+	}
+
+	// With the minimum covered he goes for the pile, for all the room there is. A minimum one unit short again wants one from
+	// the rock beside him, which is no reason to give up eight: the cut is weighed for the one, not for the pile's eight.
+	TEST_F(CraftFromStorageTest, ACutForOneUnitDoesNotTurnHimFromAPileThatPromisedEight) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
+		remember(colonist, {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(colonist, {1.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		makePile({-14.0F, 0.0F}, stoneId, 8);
+		remember(colonist, {-14.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+		ASSERT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 8U);
+		setMinimum(container, "Stone", 1);
+		const auto cutOffered = [&] { return chainOptionOf(colonist, "cut_and_carry_in", OptionStatus::Available) != nullptr; };
+		for (int frame = 0; frame < 200 && !cutOffered() && running(colonist, "haul_from_pile"); ++frame) {
+			world->update(0.016F);
+		}
+		EXPECT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_TRUE(cutOffered());
+	}
+
+	// A pull toward another storage container is no leg of a gathering, so it is not weighed against a cut as a craft's fetch
+	// is: the nearer bush stocks the container's minimum first.
+	TEST_F(CraftFromStorageTest, APullBetweenStorageContainersIsNotWeighedAgainstACut) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID stocked = storageHolding({0.0F, 6.0F}, "Stick", 0, {colonist}, StoragePriority::High);
 		setMinimum(stocked, "Stick", 2);
@@ -3305,15 +3710,16 @@ namespace ecs::test {
 		}
 	};
 
-	// Stored whatever its container's priority, then loose, nearest first, and neither left for a nearer cut. Storage takes
-	// nothing back from the site.
-	TEST_F(SiteFromStorageTest, StoredAndLooseMaterialBothServeBeforeACut) {
+	// Stored whatever its container's priority, then loose, nearest first, and neither left for a nearer cut that is slow.
+	// Storage takes nothing back from the site.
+	TEST_F(SiteFromStorageTest, StoredAndLooseMaterialBothServeBeforeASlowCut) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/200.0F);
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist}, StoragePriority::Critical);
 		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
 		remember(colonist, {-20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
-		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
 		bool	   cut = false;
 		bool	   rose = false;
 		uint32_t   last = 2;
@@ -3330,19 +3736,14 @@ namespace ecs::test {
 			<< "exactly the four the site wanted were taken";
 	}
 
-	// Today's fixed order, which weighing the walk against the work (WOR-1570) will replace.
-	TEST_F(SiteFromStorageTest, ForNowSticksStoredFarOffAreFetchedForASiteBeforeABushBesideHimIsCut) {
+	TEST_F(SiteFromStorageTest, ABushBesideHimIsCutForASiteBeforeSticksStoredFarOffAreFetched) {
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({20.0F, 0.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		bool cut = false;
-		ASSERT_TRUE(runUntil([&] {
-			cut = cut || running(colonist, "cut_and_carry_in");
-			return supplied(site);
-		}));
-		EXPECT_FALSE(cut);
-		EXPECT_EQ(stored(container, "Stick"), 0U);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
+		EXPECT_EQ(stored(container, "Stick"), 2U);
 	}
 
 	// The pile is gone from what the colony knows the moment he lifts it: his goods still have their Haul, and both it and
@@ -3373,12 +3774,13 @@ namespace ecs::test {
 		expectHaulServedBy(colonist, "Stick", 4, site, GoalStatus::Available, 2);
 	}
 
-	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumLeaveTheSiteWaitingOnASource) {
+	// The site waits while nobody has seen the stones there are, and then takes them all, the storage container's minimum
+	// or no.
+	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerLeavesTheSiteWaitingAndAKnownOneGivesItsMinimumToo) {
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
-		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
-		setMinimum(kept, "Stone", 5);
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 2, {});
+		setMinimum(container, "Stone", 2);
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
 		const uint64_t umbrella = GoalTaskRegistry::Get().getGoalByDestination(site)->id;
 		const auto	   ways = GoalTaskRegistry::Get().getChildGoals(umbrella);
@@ -3388,8 +3790,7 @@ namespace ecs::test {
 
 		remember(colonist, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
-		EXPECT_EQ(stored(unseen, "Stone"), 3U);
-		EXPECT_EQ(stored(kept, "Stone"), 5U);
+		EXPECT_EQ(stored(container, "Stone"), 0U);
 		runUntil([] { return false; }, 60);
 		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(umbrella).empty()) << "a supplied site asks for nothing";
 	}
@@ -3754,7 +4155,8 @@ namespace ecs::test {
 	}
 
 	// A fell gives seven logs; an armful holds five. The two that fall are carried in before another tree
-	// is felled, and the second tree falls only once the room left takes all the site still wants.
+	// is felled (a fell takes far longer than the walk back to them), and the second tree falls only once the room left takes
+	// all the site still wants.
 	TEST_F(ChainWalkTest, AFellsOverflowIsFetchedBeforeAnotherTreeFalls) {
 		registerItem("Log", 2, 7.0F);
 		assets::AssetDefinition pine;
@@ -3764,7 +4166,7 @@ namespace ecs::test {
 		pine.capabilities.harvestable->yieldDefName = "Log";
 		pine.capabilities.harvestable->amountMin = 7;
 		pine.capabilities.harvestable->amountMax = 7;
-		pine.capabilities.harvestable->durability = 1.0F;
+		pine.capabilities.harvestable->durability = 200.0F;
 		pine.capabilities.harvestable->destructive = true;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(pine));
 		const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
@@ -7043,6 +7445,118 @@ namespace ecs::test {
 		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
 	}
 
+	struct WoodToFetch {
+		const char* name;
+		bool		walledIn = false;
+		bool		inStorage = false;
+		bool		nowhereToStand = false;
+		bool		packaged = false;
+		float		woodEast = 14.0F;
+		float		haulersEast = 1.0F; // 400 m is ground nobody has joined to the chopper's
+		const char* carries = "hauling"; // the one row for carrying the haulers have on, if any
+		bool		cuts = false;
+	};
+	class WoodToFetchTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodToFetch> {};
+
+	// A chopper who may not haul leaves the bench's wood to the pile that is there, but not one its hauler can't get to: he
+	// has found no way in, there is nowhere to stand beside it, or it is on other ground than his. Wood on the hauler's own
+	// ground counts, though the chopper has no way there. With nobody to carry it the chopper answers for himself.
+	TEST_P(WoodToFetchTest, OnlyWoodSomeoneCanGetToStopsTheCutting) {
+		const WoodToFetch& wood = GetParam();
+		world->registerSystem<StorageGoalSystem>();
+		world->registerSystem<CraftingGoalSystem>();
+		registerHarvestable("Oak", "Wood", 6, 6, 100.0F);
+		const auto forbid = [&](EntityID colonist, std::string_view row) {
+			const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+			setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow(row), kWorkForbidden);
+		};
+		const EntityID chopper = createColonist({0.0F, 0.0F});
+		forbid(chopper, "hauling");
+		forbid(chopper, "crafting");
+		remember(chopper, {-10.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		const EntityID hauler = createColonist({wood.haulersEast, 0.0F});
+		const EntityID unaware = createColonist({wood.haulersEast + 1.0F, 0.0F}); // may haul too, and has never heard of the wood
+		for (const EntityID each : {hauler, unaware}) {
+			forbid(each, "gathering");
+			forbid(each, "hauling");
+			if (wood.carries != nullptr) {
+				const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+				setWorkPriority(*world, entries.workRows, each, entries.findWorkRow(wood.carries), workPriorityOn());
+			}
+		}
+		if (wood.nowhereToStand) {
+			for (const std::int64_t y : {-350, 350}) {
+				const auto commit = construction.commitSegment(
+					construction::test::at({11000, y}), construction::test::at({17000, y}), "Wood", "Standard", construction::kInvalidFoundation,
+					construction.version()
+				);
+				ASSERT_TRUE(commit.ok());
+				for (const auto id : commit.createdSegments) {
+					construction.setSegmentState(id, construction::FoundationState::Built);
+				}
+			}
+		} else if (wood.walledIn) {
+			wallIn({10000, -4000}, {18000, 4000}, hauler);
+			for (const auto& wall : construction.segments()) {
+				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+			}
+		}
+		const glm::vec2 at{wood.woodEast, 0.0F};
+		if (wood.inStorage) {
+			const EntityID container = makeStorageContainer(at, StoragePriority::Medium);
+			ecs::addItem(*world->getComponent<Inventory>(container), "Wood", 20);
+			if (wood.packaged) {
+				world->addComponent<Packaged>(container, Packaged{});
+			}
+		} else {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, kLanding + at);
+			makeLoosePile(*world, pile, woodId, kLanding + at, 20);
+		}
+		for (const EntityID colonist : {chopper, hauler}) {
+			remember(
+				colonist, at, wood.inStorage ? "StorageContainer" : "Wood",
+				wood.inStorage ? assets::CapabilityType::Storage : assets::CapabilityType::Carryable
+			);
+		}
+		assets::RecipeDef recipe;
+		recipe.defName = recipe.label = "Recipe_Bench";
+		recipe.workAmount = 10.0F;
+		recipe.inputs = {{"Wood", 0, 4}};
+		recipe.outputs.push_back({"Berry", 0, 1});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const EntityID station = world->createEntity();
+		ecs::setPosition(*world, station, kLanding + glm::vec2{0.0F, 6.0F});
+		world->addComponent<WorkQueue>(station).addJob(recipe.defName);
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+
+		bool cut = false;
+		for (int tick = 0; tick < 200 && !cut; ++tick) {
+			world->update(kTick);
+			cut = running(chopper, "cut_and_leave");
+		}
+		EXPECT_EQ(cut, wood.cuts);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		WoodToFetchTest,
+		::testing::Values(
+			WoodToFetch{.name = "InTheOpen"},
+			WoodToFetch{.name = "InAStorageContainer", .inStorage = true},
+			WoodToFetch{.name = "InAPackagedStorageContainer", .inStorage = true, .packaged = true, .cuts = true},
+			WoodToFetch{.name = "WalledIn", .walledIn = true, .cuts = true},
+			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true, .cuts = true},
+			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true, .cuts = true},
+			WoodToFetch{.name = "NobodyCarries", .carries = nullptr},
+			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F, .cuts = true},
+			WoodToFetch{.name = "OnTheGroundOfOneWhoSuppliesOnlyWorkbenches", .woodEast = 395.0F, .haulersEast = 400.0F, .carries = "supply_workbench"}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.
 	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {
@@ -7169,5 +7683,1301 @@ namespace ecs::test {
 		});
 		EXPECT_TRUE(otherKept) << "an InFlight toward another root stays where it was";
 	}
+
+	// =============================================================================
+	// The player's work table in the decision (ecs/WorkPriorities.h): a row switched off is not offered, and a row's
+	// priority weighs its work against the rest of its rung and one source of goods against another.
+	// =============================================================================
+
+	class WorkTableDecisionTest : public CraftFromStorageTest {
+	  protected:
+		static assets::EntryHandle<assets::WorkRow> rowNamed(std::string_view id) {
+			const auto row = ecs::testing::shippedEntries().findWorkRow(id);
+			EXPECT_TRUE(row.valid()) << id;
+			return row;
+		}
+
+		void set(EntityID colonist, std::string_view row, WorkPrioritySetting setting) {
+			setWorkPriority(*world, ecs::testing::shippedEntries().workRows, colonist, rowNamed(row), setting);
+		}
+
+		[[nodiscard]] std::size_t optionsOn(EntityID colonist, std::string_view chain) const {
+			return static_cast<std::size_t>(std::ranges::count(
+				world->getComponent<DecisionTrace>(colonist)->options, ecs::testing::shippedEntries().findChain(chain), &EvaluatedOption::chain
+			));
+		}
+
+		void registerTree(const std::string& name, const std::string& yield, uint32_t amount = 2, const char* cut = "chop") {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.label = name;
+			def.capabilities.harvestable = assets::HarvestableCapability{};
+			def.capabilities.harvestable->yieldDefName = yield;
+			def.capabilities.harvestable->amountMin = amount;
+			def.capabilities.harvestable->amountMax = amount;
+			def.capabilities.harvestable->durability = 100.0F;
+			def.capabilities.harvestable->orderKind = cut;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+		}
+
+		/// The world as the test began.
+		void startOver() {
+			TearDown();
+			shippedChains = {};
+			SetUp();
+		}
+
+		/// Run frames, nobody arriving, until `done` holds.
+		template <typename Done> bool runStill(Done done, int maxFrames = 200) {
+			for (int frame = 0; frame < maxFrames && !done(); ++frame) {
+				world->update(0.016F);
+			}
+			return done();
+		}
+	};
+
+	struct SwitchedOffWork {
+		const char* name;
+		const char* row;
+		const char* chain;
+		bool		begun = false; // he is there and at it, not on his way
+	};
+
+	class SwitchedOffWorkTest : public WorkTableDecisionTest, public ::testing::WithParamInterface<SwitchedOffWork> {};
+
+	// Work under way stops within a decision of its row being switched off, the row itself or one above it, and is not
+	// offered again until the player switches it back on.
+	TEST_P(SwitchedOffWorkTest, SwitchedOffWorkStopsAndIsNotOffered) {
+		const SwitchedOffWork& work = GetParam();
+		const std::string	   name = work.name;
+		registerTree("StickTree", "Stick");
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		if (name == "build") {
+			buildSite({10.0F, 0.0F}, {{8.0F, 0.0F}});
+		} else if (name == "craft") {
+			const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+			addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+		} else if (name == "haul") {
+			ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
+			makePile({5.0F, 0.0F}, stoneId, 3);
+			remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		} else {
+			makeStation({10.0F, 0.0F}, {{"Stick", 0, 2}}, 1);
+			remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		}
+		ASSERT_TRUE(runStill([&] { return running(colonist, work.chain); }));
+		if (work.begun) {
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return world->getComponent<Action>(colonist)->isActive(); }));
+		}
+
+		set(colonist, work.row, kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return !running(colonist, work.chain); })) << "he went on with work switched off";
+		EXPECT_EQ(optionsOn(colonist, work.chain), 0U);
+		clearWorkPriority(*world, ecs::testing::shippedEntries().workRows, colonist, rowNamed(work.row));
+		EXPECT_TRUE(runStill([&] { return running(colonist, work.chain); }));
+
+		const auto& rows = ecs::testing::shippedEntries().workRows;
+		auto		top = rowNamed(work.row);
+		while (rows[top.index].parent.valid()) {
+			top = rows[top.index].parent;
+		}
+		set(colonist, rows[top.index].id, kWorkForbidden);
+		EXPECT_TRUE(runStill([&] { return !running(colonist, work.chain); })) << "switched off by the group above";
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachWork,
+		SwitchedOffWorkTest,
+		::testing::Values(
+			SwitchedOffWork{"cut", "fell_trees", "cut_and_carry_in"},
+			SwitchedOffWork{"cut_begun", "fell_trees", "cut_and_carry_in", true},
+			SwitchedOffWork{"haul", "stock_materials", "haul_from_pile"},
+			SwitchedOffWork{"craft", "crafting", "craft_at_station", true},
+			SwitchedOffWork{"build", "raise_structures", "build"}
+		),
+		[](const ::testing::TestParamInfo<SwitchedOffWork>& info) { return std::string(info.param.name); }
+	);
+
+	// A cut's row is by the plant, which the source query picks: it passes over the kinds switched off, whether the kind's
+	// own row is or all but it.
+	TEST_F(WorkTableDecisionTest, ACutPassesOverOnlyThePlantsSwitchedOff) {
+		registerTree("StickTree", "Stick");
+		registerHarvestable("StickReed", "Stick", 2, 2, 100.0F);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(colonist, {20.0F, 0.0F}, "StickReed", assets::CapabilityType::Harvestable);
+		const auto cutsAt = [&](float east) {
+			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+		};
+		ASSERT_TRUE(cutsAt(5.0F));
+		set(colonist, "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(20.0F)) << "the reed, with trees off";
+		set(colonist, "gathering", kWorkForbidden);
+		set(colonist, "fell_trees", workPriorityOn());
+		EXPECT_TRUE(cutsAt(5.0F)) << "the tree, with all other gathering off";
+	}
+
+	// A cut's row isn't known until a plant is picked: with Gathering off he still forages, which is under Food, and with
+	// Food off he still gathers.
+	TEST_F(WorkTableDecisionTest, ForagingIsItsOwnWhileGatheringIsOff) {
+		registerItem("Root", 1, 0.1F, 1, /*edible=*/true, assets::ItemCategory::Food);
+		registerTree("RootPlant", "Root", 2, "harvest");
+		registerTree("StickPlant", "Stick", 2, "harvest");
+		makeStation({0.0F, 6.0F}, {{"Root", 0, 2}, {"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {20.0F, 0.0F}, "RootPlant", assets::CapabilityType::Harvestable);
+		remember(colonist, {5.0F, 0.0F}, "StickPlant", assets::CapabilityType::Harvestable);
+		const auto cutsAt = [&](float east) {
+			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+		};
+		ASSERT_TRUE(cutsAt(5.0F));
+		set(colonist, "gathering", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(20.0F)) << "the roots";
+		set(colonist, "gathering", workPriorityOn());
+		set(colonist, "food", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(5.0F)) << "the sticks";
+	}
+
+	// A cut is stopped in mid-swing though he carries goods from an earlier one of the same trip, and those goods still go
+	// where they were bound.
+	TEST_F(WorkTableDecisionTest, ASecondCutStopsAndTheFirstOnesGoodsAreDelivered) {
+		registerTree("StickTree", "Stick");
+		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stick", 0, 6}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		for (const float east : {3.0F, 4.0F, 5.0F, 6.0F}) {
+			remember(colonist, {east, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		}
+		ASSERT_TRUE(runUntil([&] {
+			return carried(colonist, "Stick") == 2 && cutting(colonist) && world->getComponent<Action>(colonist)->isActive();
+		}));
+		set(colonist, "gathering", kWorkForbidden);
+		world->update(0.016F);
+		world->update(0.016F);
+		EXPECT_FALSE(cutting(colonist)) << "he swung on";
+		ASSERT_TRUE(runUntil([&] { return stored(station, "Stick") > 0; }));
+		EXPECT_EQ(stored(station, "Stick"), 2U);
+		EXPECT_FALSE(runUntil([&] { return cutting(colonist); }, 600));
+	}
+
+	// Furniture he is on his way to is left where it lies; furniture in his arms is still set up.
+	TEST_F(WorkTableDecisionTest, FurnitureInHandIsSetUpAndFurnitureOnlyWalkedToIsLeft) {
+		registerItem("Shelf", 2, 12.0F);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	shelf = world->createEntity();
+		ecs::setPosition(*world, shelf, kLanding + itemPos);
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = fromLanding(12.0F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		set(colonist, "construction", kWorkForbidden);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+
+		set(colonist, "construction", workPriorityOn());
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		act(colonist, itemPos);
+		ASSERT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
+		set(colonist, "construction", kWorkForbidden);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(shelf); }, 3000));
+		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), (glm::vec2{12.0F, 0.0F}));
+	}
+
+	// Recreation is a row of the table, but a need's chain is no work: switched off, what he is at is finished as ever.
+	TEST_F(WorkTableDecisionTest, ANeedsChainIsNotStoppedAsSwitchedOffWork) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Need&		   recreation = world->getComponent<NeedsComponent>(colonist)->get("recreation");
+		recreation.value = 25.0F;
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "human/enjoy_nature") && world->getComponent<Action>(colonist)->isActive(); }));
+		ASSERT_EQ(getTask(colonist)->chain.row, rowNamed("enjoy_nature"));
+		set(colonist, "recreation", kWorkForbidden);
+		recreation.value = 90.0F; // met, so his task is all that keeps him at it
+		EXPECT_FALSE(runStill([&] { return !running(colonist, "human/enjoy_nature"); }, 100));
+	}
+
+	// The table is the colony's work. With every row off he still picks himself something to eat, one bush's worth, and
+	// none for the bench that wants it.
+	TEST_F(WorkTableDecisionTest, WithEveryRowOffHeStillGathersHisOwnFoodAndNoneForTheColony) {
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Berry", 0, 20}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {5.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {8.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return cutting(colonist); })) << "for the bench";
+		const auto& rows = ecs::testing::shippedEntries().workRows;
+		for (uint32_t row = 0; row < rows.size(); row = rows[row].branchEnd) {
+			setWorkPriority(*world, rows, colonist, {row}, kWorkForbidden);
+		}
+		ASSERT_TRUE(runStill([&] { return running(colonist, "human/gather_food"); }));
+		EXPECT_EQ(getTask(colonist)->chain.entryKind, ChainEntryKind::Idle);
+		EXPECT_FALSE(getTask(colonist)->chain.row.valid());
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Berry") > 0; }));
+		const uint32_t picked = carried(colonist, "Berry");
+		EXPECT_FALSE(runUntil([&] { return cutting(colonist) || carried(colonist, "Berry") > picked; }, 600));
+		EXPECT_EQ(stored(station, "Berry"), 0U);
+	}
+
+	// Goods on their way are delivered though their row is switched off, ahead of other work of their rung, and then no more
+	// are fetched.
+	TEST_F(WorkTableDecisionTest, ADeliveryUnderWayIsFinished) {
+		const EntityID container = ruledStorageContainer({30.0F, 0.0F}, storageBoxRules());
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		for (const float north : {0.0F, 2.0F}) {
+			makePile({5.0F, north}, stoneId, 3);
+			remember(colonist, {5.0F, north}, "Stone", assets::CapabilityType::Carryable);
+		}
+		remember(colonist, {4.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		for (int frame = 0; frame < 500 && carried(colonist, "Stone") < 3; ++frame) {
+			arriveEveryone();
+			world->update(0.016F);
+		}
+		const uint32_t inHand = carried(colonist, "Stone");
+		ASSERT_GT(inHand, 0U);
+		uint32_t setDown = 0;
+		ai->setDropResourceCallback(ecs::countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; }));
+		set(colonist, "hauling", kWorkForbidden);
+		setMinimum(container, "Stick", 5); // a cut on the same rung, right beside him
+		EXPECT_FALSE(runStill([&] { return cutting(colonist); }, 100)) << "he left his goods for a cut";
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") > 0; }));
+		EXPECT_EQ(stored(container, "Stone"), inHand);
+		EXPECT_EQ(setDown, 0U);
+		EXPECT_FALSE(runUntil([&] { return carried(colonist, "Stone") > 0; }, 600)) << "the second pile";
+	}
+
+	// Within a rung a step is worth 12 m of walking: Crafting at 1 takes him past a haul 25 m nearer. A rung is never
+	// crossed: with Stock at 1 and Crafting at 9 he still crafts before he stocks.
+	TEST_F(WorkTableDecisionTest, APriorityOutweighsDistanceWithinItsRungAndNeverCrossesIt) {
+		const EntityID station = makeStation({30.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+		constructionSite({-5.0F, 0.0F}, "Stone", 3);
+		ruledStorageContainer({-4.0F, 0.0F}, storageBoxRules(StoragePriority::Critical));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({-3.0F, 0.0F}, stoneId, 3);
+		remember(colonist, {-3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		ASSERT_EQ(getTask(colonist)->priorityTier, rungNamed("committed_work"));
+
+		set(colonist, "crafting", workPriorityAt(1));
+		EXPECT_TRUE(runStill([&] { return running(colonist, "craft_at_station"); }));
+
+		set(colonist, "supply", kWorkForbidden);
+		set(colonist, "stock", workPriorityAt(1));
+		set(colonist, "crafting", workPriorityAt(9));
+		EXPECT_FALSE(runStill([&] { return !running(colonist, "craft_at_station"); }));
+	}
+
+	// Where his goods come from is weighed by the same steps: with felling last and supplying first he fetches the stored
+	// Sticks 40 m off, a tree standing beside him. Numbers changed once he is on his way turn him to no other source of them.
+	TEST_F(WorkTableDecisionTest, AStoredSourceIsTakenOverANearerTreeByPriority) {
+		const auto colonistBesideTheTree = [&] {
+			registerTree("StickTree", "Stick");
+			makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			storageHolding({40.0F, 0.0F}, "Stick", 4, {colonist});
+			remember(colonist, {0.0F, 1.0F}, "StickTree", assets::CapabilityType::Harvestable);
+			return colonist;
+		};
+		const auto fellLastAndSupplyFirst = [&](EntityID colonist) {
+			set(colonist, "fell_trees", workPriorityAt(9));
+			set(colonist, "supply", workPriorityAt(1));
+		};
+		const EntityID onHisWay = colonistBesideTheTree();
+		ASSERT_EQ(setsOutOn(onHisWay), "cut_and_carry_in");
+		fellLastAndSupplyFirst(onHisWay);
+		EXPECT_FALSE(runStill([&] { return !running(onHisWay, "cut_and_carry_in"); }));
+
+		startOver();
+		const EntityID colonist = colonistBesideTheTree();
+		fellLastAndSupplyFirst(colonist);
+		EXPECT_EQ(setsOutOn(colonist), "haul_from_container");
+		EXPECT_FALSE(runStill([&] { return !running(colonist, "haul_from_container"); })) << "the tree is the cheaper trip";
+	}
+
+	// One box is short of two and the other has room. Whoever is on the pile covers the two, so the other's cut is let go of;
+	// were the first then turned to a cut by its better number, the pile would be the other's to take, and so on for good.
+	TEST_F(WorkTableDecisionTest, TwoColonistsWhoWouldSoonerCutDoNotKeepTradingTheirTrips) {
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		const std::array colonists{createColonist({-14.0F, 19.0F}), createColonist({24.0F, -8.0F})};
+		const auto		 knownToBoth = [&](glm::vec2 at, const char* name, assets::CapabilityType capability) {
+			  for (const EntityID colonist : colonists) {
+				  remember(colonist, at, name, capability);
+			  }
+		};
+		const auto box = [&](glm::vec2 at, uint32_t minimum, uint32_t most, uint32_t holds) {
+			const EntityID container = ruledStorageContainer(
+				at, {StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum, .maxAmount = most}}
+			);
+			addItem(*world->getComponent<Inventory>(container), "Stone", holds);
+			knownToBoth(at, "StorageContainer", assets::CapabilityType::Storage);
+		};
+		box({-16.0F, 29.0F}, 8, 13, 9);
+		box({25.0F, -6.0F}, 9, 12, 7);
+		makePile({10.0F, 16.0F}, stoneId, 2);
+		makePile({50.0F, 22.0F}, stoneId, 4);
+		knownToBoth({10.0F, 16.0F}, "Stone", assets::CapabilityType::Carryable);
+		knownToBoth({50.0F, 22.0F}, "Stone", assets::CapabilityType::Carryable);
+		knownToBoth({9.0F, -3.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		for (const EntityID colonist : colonists) {
+			set(colonist, "hauling", workPriorityAt(9));
+			set(colonist, "gathering", workPriorityAt(1));
+		}
+		std::array<std::optional<world::WorldPoint>, 2> source{};
+		int turns = 0;
+		runStill([&] {
+			for (std::size_t each = 0; each < colonists.size(); ++each) {
+				const auto& chain = getTask(colonists[each])->chain;
+				if (chain.source.resolved() && source[each] != chain.source.position) {
+					source[each] = chain.source.position;
+					++turns;
+				}
+			}
+			return false;
+		}, 1500);
+		EXPECT_GE(turns, 2) << "both set out";
+		EXPECT_LE(turns, 6);
+	}
+
+	// The fetch he is on forbidden, its number holds nothing back: he goes straight to the stone beside him, and not for a
+	// decision to the pebbles farther off that Gathering's better number alone would send him to.
+	TEST_F(WorkTableDecisionTest, AForbiddenFetchHoldsNoNumberBack) {
+		registerItem("Pebble", 1, 1.0F);
+		registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+		registerHarvestable("PebbleRock", "Pebble", 3, 3, /*durability=*/10.0F);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 3);
+		setMinimum(ruledStorageContainer({4.0F, 5.0F}, storageBoxRules()), "Pebble", 3);
+		makePile({5.0F, 0.0F}, stoneId, 1);
+		remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		remember(colonist, {-5.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+		remember(colonist, {-20.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		set(colonist, "gathering", workPriorityAt(9));
+		set(colonist, "hauling", workPriorityAt(1));
+		ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+		set(colonist, "gathering", workPriorityAt(1));
+		set(colonist, "hauling", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "cut_and_leave"); }));
+		EXPECT_EQ(getTask(colonist)->chain.goal.item, stoneId);
+	}
+
+	// A pull is weighed against a cut by score, not by trip, and holds the same way. The box is short of its minimum and he is
+	// on his way to one of its level when he learns of a rock beside it. Where both wait for him he cuts.
+	TEST_F(WorkTableDecisionTest, ABetterNumberTurnsNobodyFromAPullToACut) {
+		for (const bool onHisWay : {true, false}) {
+			SCOPED_TRACE(onHisWay ? "on the pull" : "both wait");
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 3);
+			storageHolding({20.0F, 0.0F}, "Stone", 8, {colonist});
+			set(colonist, "hauling", workPriorityAt(9));
+			set(colonist, "gathering", workPriorityAt(1));
+			if (onHisWay) {
+				ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+			}
+			remember(colonist, {20.0F, 1.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			EXPECT_EQ(runStill([&] { return cutting(colonist); }), !onHisWay);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the rock was a choice";
+		}
+	}
+
+	// Of two boxes short of their minimums at one level, his numbers pick: Hauling at 1 and Gathering at 9, he brings the
+	// pile. Short of nothing, the pile's box waits behind the rock's, though it stands a level higher.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeOneALevelHigherWhateverHisNumbers) {
+		for (const bool pilesBoxShort : {true, false}) {
+			SCOPED_TRACE(pilesBoxShort ? "both short" : "the rock's alone short");
+			startOver();
+			registerItem("Pebble", 1, 1.0F);
+			registerHarvestable("PebbleRock", "Pebble", 3, 3, /*durability=*/10.0F);
+			const auto boxFor = [&](glm::vec2 at, const char* item, StoragePriority level, uint32_t minimum) {
+				const StorageRule rule{
+					.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = level, .minAmount = minimum
+				};
+				ruledStorageContainer(at, {rule});
+			};
+			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::High, pilesBoxShort ? 3 : 0);
+			boxFor({5.0F, 5.0F}, "Pebble", StoragePriority::Medium, 3);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			set(colonist, "hauling", workPriorityAt(1));
+			set(colonist, "gathering", workPriorityAt(9));
+			makePile({-10.0F, 0.0F}, stoneId, 6);
+			remember(colonist, {-10.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {10.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+			EXPECT_EQ(setsOutOn(colonist), pilesBoxShort ? "haul_from_pile" : "cut_and_carry_in");
+			EXPECT_GT(optionsOn(colonist, "haul_from_pile"), 0U);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U);
+		}
+	}
+
+	// Who may only haul fills a box short of its minimum from the pile, and leaves the rock. Who may only cut brings nothing
+	// in, from the pile or the other box, and the pile being enough for the box he cuts nothing either.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerIsFilledByTheWorkLeftOnForHim) {
+		for (const char* off : {"hauling", "gathering"}) {
+			SCOPED_TRACE(off);
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID box = ruledStorageContainer({0.0F, 5.0F}, storageBoxRules());
+			setMinimum(box, "Stone", 6);
+			const EntityID other = storageHolding({10.0F, 0.0F}, "Stone", 4, {colonist});
+			set(colonist, off, kWorkForbidden);
+			makePile({-3.0F, 0.0F}, stoneId, 9);
+			remember(colonist, {-3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {4.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			const bool onlyCuts = std::string_view(off) == "hauling";
+			const auto doesWhatIsOff = [&] {
+				return onlyCuts ? running(colonist, "haul_from_pile") || running(colonist, "haul_from_container")
+								: running(colonist, "cut_and_carry_in");
+			};
+			EXPECT_EQ(runUntil([&] { return doesWhatIsOff() || stored(box, "Stone") >= 6; }), !onlyCuts);
+			EXPECT_FALSE(runUntil([&] { return doesWhatIsOff() || cutting(colonist); }, 600)) << "or cuts past the minimum";
+			EXPECT_EQ(stored(box, "Stone"), onlyCuts ? 0U : 9U);
+			EXPECT_EQ(stored(other, "Stone"), 4U);
+			EXPECT_EQ(carried(colonist, "Stone"), 0U);
+		}
+	}
+
+	// Every row on one number is no preference: he goes for what he goes for with nothing set. The box is two Sticks short, so
+	// the tree and the pile of twelve are both weighed for two, and three steps the other way are enough to turn him.
+	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberPicksWhatNothingSetPicks) {
+		struct Setting {
+			int			hauling = 0; // 0 for nothing set
+			int			gathering = 0;
+			const char* goesFor = "haul_from_pile";
+		};
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{3, 3}, Setting{9, 9}, Setting{1, 2}, Setting{4, 1, "cut_and_carry_in"}}) {
+			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
+			startOver();
+			registerTree("StickTree", "Stick");
+			setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stick", 2);
+			makePile({-8.0F, 0.0F}, stickId, 12);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			remember(colonist, {-8.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			remember(colonist, {8.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+			if (setting.hauling != 0) {
+				set(colonist, "hauling", workPriorityAt(setting.hauling));
+				set(colonist, "gathering", workPriorityAt(setting.gathering));
+			}
+			EXPECT_EQ(setsOutOn(colonist), setting.goesFor);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the tree was a choice";
+		}
+	}
+
+	// He is on his way to a pile of eight when a minimum comes up one short. The rock would bring the one, and a number its
+	// row shares with the pile's counts for no more over the one than over the eight he has promised.
+	TEST_F(WorkTableDecisionTest, ATripForFewerUnitsGainsNoMoreFromAPriority) {
+		for (const int level : {0, 1, 9}) {
+			SCOPED_TRACE(::testing::Message() << "level " << level);
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID container = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
+			remember(colonist, {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(colonist, {1.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			makePile({-14.0F, 0.0F}, stoneId, 8);
+			remember(colonist, {-14.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			if (level != 0) {
+				set(colonist, "hauling", workPriorityAt(level));
+				set(colonist, "gathering", workPriorityAt(level));
+			}
+			ASSERT_EQ(setsOutOn(colonist), "haul_from_pile");
+			ASSERT_EQ(claimedUnits(colonist, ClaimKind::InFlight), 8U);
+			setMinimum(container, "Stone", 1);
+			const auto cutOffered = [&] { return chainOptionOf(colonist, "cut_and_carry_in", OptionStatus::Available) != nullptr; };
+			runStill([&] { return cutOffered() || !running(colonist, "haul_from_pile"); });
+			EXPECT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_TRUE(cutOffered());
+		}
+	}
+
+	// What he would come back for is weighed the same way. With eight Bales in his arms he is on his way to two more when the minimum drops to
+	// nine, he passes reeds on his way in, and he sees a pile by the box, too big for the room he has left. Cutting the one
+	// still short costs more now than coming back to the pile, and less than coming back to the reeds. He would come back to
+	// the pile, a trip for two, the reeds' being for one, so he walks in.
+	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberComesBackForWhatNothingSetComesBackFor) {
+		struct Setting {
+			int hauling = 0; // 0 for nothing set
+			int gathering = 0;
+		};
+		for (const Setting setting : {Setting{}, Setting{1, 1}, Setting{9, 9}}) {
+			SCOPED_TRACE(::testing::Message() << "Hauling " << setting.hauling << ", Gathering " << setting.gathering);
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			registerHarvestable("BaleReed", "Bale", 1, 1, 10.0F);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			const EntityID box = ruledStorageContainer({0.0F, 0.0F}, storageBoxRules());
+			setMinimum(box, "Bale", 10);
+			const EntityID colonist = createColonist({30.0F, 30.0F});
+			makePile({30.0F, 30.0F}, baleId, 8);
+			makePile({30.0F, 0.0F}, baleId, 2);
+			remember(colonist, {30.0F, 30.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {30.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			if (setting.hauling != 0) {
+				set(colonist, "hauling", workPriorityAt(setting.hauling));
+				set(colonist, "gathering", workPriorityAt(setting.gathering));
+			}
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			arriveEveryone();
+			const auto onToTheTwo = [&] {
+				return carried(colonist, "Bale") == 8 && running(colonist, "haul_from_pile") && !getTask(colonist)->chain.goodsTaken;
+			};
+			ASSERT_TRUE(runStill(onToTheTwo));
+			makePile({-1.0F, 0.0F}, baleId, 10);
+			remember(colonist, {-1.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {5.0F, 5.0F}, "BaleReed", assets::CapabilityType::Harvestable);
+			setMinimum(box, "Bale", 9);
+			ASSERT_TRUE(runStill([&] { return optionsOn(colonist, "cut_and_carry_in") > 0; })) << "the reeds were a choice";
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "carry_in"));
+		}
+	}
+
+	// With nine Bales in his arms, reeds on his way in, and a pile by the box, he walks in, to come back to the pile. Where he
+	// would sooner cut he would come back to the reeds instead, and cutting them now costs less than that.
+	TEST_F(WorkTableDecisionTest, APriorityPicksWhatHeWouldComeBackForToo) {
+		for (const bool soonerCuts : {false, true}) {
+			SCOPED_TRACE(soonerCuts ? "Gathering first" : "nothing set");
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			registerHarvestable("BaleReed", "Bale", 1, 1, 30.0F);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			setMinimum(ruledStorageContainer({0.0F, 0.0F}, storageBoxRules()), "Bale", 11);
+			const EntityID colonist = createColonist({40.0F, 0.0F});
+			makePile({40.0F, 1.0F}, baleId, 9);
+			makePile({-2.0F, 0.0F}, baleId, 10);
+			remember(colonist, {40.0F, 1.0F}, "Bale", assets::CapabilityType::Carryable);
+			remember(colonist, {5.0F, 0.0F}, "BaleReed", assets::CapabilityType::Harvestable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile") || cutting(colonist); }));
+			ASSERT_TRUE(running(colonist, "haul_from_pile"));
+			if (soonerCuts) {
+				set(colonist, "hauling", workPriorityAt(9));
+				set(colonist, "gathering", workPriorityAt(1));
+			}
+			remember(colonist, {-2.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return carried(colonist, "Bale") == 9; }));
+			decide(colonist);
+			EXPECT_EQ(cutting(colonist), soonerCuts);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the reeds were a choice";
+		}
+	}
+
+	// A pile beside the box costs as much now as coming back for it would, so with one Bale in his arms he goes on to it,
+	// wherever rounding puts the two costs.
+	TEST_F(WorkTableDecisionTest, MoreFromAPileBesideTheBoxIsTakenOnTheWayInFromAnyDistance) {
+		for (int step = 0; step < 20; ++step) {
+			const float distance = 11.0F + (static_cast<float>(step) * 1.37F);
+			SCOPED_TRACE(::testing::Message() << distance << " m");
+			startOver();
+			registerItem("Bale", 1, 3.5F, 10);
+			const uint32_t baleId = assets::AssetRegistry::Get().getDefNameId("Bale");
+			setMinimum(ruledStorageContainer({0.0F, 0.0F}, storageBoxRules()), "Bale", 6);
+			const EntityID colonist = createColonist({distance, 0.0F});
+			makePile({distance, 0.0F}, baleId, 1);
+			makePile({0.0F, 0.0F}, baleId, 5);
+			remember(colonist, {distance, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+			remember(colonist, {0.0F, 0.0F}, "Bale", assets::CapabilityType::Carryable);
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return carried(colonist, "Bale") == 1; }));
+			decide(colonist);
+			EXPECT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_FALSE(getTask(colonist)->chain.goodsTaken);
+		}
+	}
+
+	// The rows a colonist's settings name are of the config they were made with: wired with another, he has none.
+	TEST_F(WorkTableDecisionTest, AnotherConfigForgetsThePlayersTable) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		set(kEveryone, "hauling", kWorkForbidden);
+		ASSERT_TRUE(world->hasComponent<WorkPriorities>(colonist));
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
+		EXPECT_FALSE(world->hasComponent<WorkPriorities>(colonist));
+		EXPECT_EQ(workPriorityOf(*world, kEveryone, rowNamed("hauling")).setting, workPriorityOn());
+	}
+
+	// A table with every row set to the middle is a table nobody has touched: the same options, in the same order, at the
+	// same scores.
+	TEST_F(WorkTableDecisionTest, EveryRowAtTheMiddleChangesNothing) {
+		registerTree("StickTree", "Stick");
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}, {"Stone", 0, 2}}, 1);
+		buildSite({12.0F, 0.0F}, {{10.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({20.0F, 0.0F}, "Stick", 4, {colonist});
+		makePile({-7.0F, 0.0F}, stoneId, 3);
+		remember(colonist, {-7.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		remember(colonist, {0.0F, 9.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 12.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return getTask(colonist)->chain.entryKind == ChainEntryKind::Work && getTask(colonist)->chain.active(); }));
+		decide(colonist);
+		const std::vector<EvaluatedOption> untouched = world->getComponent<DecisionTrace>(colonist)->options;
+		for (const assets::WorkRow& row : ecs::testing::shippedEntries().workRows) {
+			if (!row.parent.valid()) {
+				set(colonist, row.id, workPriorityOn());
+			}
+		}
+		ASSERT_FALSE(world->getComponent<WorkPriorities>(colonist)->settings.empty());
+		decide(colonist);
+		const std::vector<EvaluatedOption>& set = world->getComponent<DecisionTrace>(colonist)->options;
+		ASSERT_EQ(set.size(), untouched.size());
+		ASSERT_GT(set.size(), 4U);
+		for (std::size_t at = 0; at < set.size(); ++at) {
+			SCOPED_TRACE(set[at].reason);
+			EXPECT_EQ(set[at].chain, untouched[at].chain);
+			EXPECT_EQ(set[at].row, untouched[at].row);
+			EXPECT_EQ(set[at].status, untouched[at].status);
+			EXPECT_EQ(set[at].tier, untouched[at].tier);
+			EXPECT_EQ(set[at].gatheringRank, untouched[at].gatheringRank);
+			EXPECT_EQ(set[at].score, untouched[at].score);
+		}
+	}
+
+	/// Colonists the player forbids to carry goods in, who leave what they cut where they cut it. Goods let go of land at the
+	/// end of the update they were let go in, in a pile at that spot, as the game lays them; nobody sees anything here, so a
+	/// pile is known only to whoever is told of it.
+	class CutAndLeaveTest : public WorkTableDecisionTest {
+	  protected:
+		static constexpr uint32_t kTreeYield = 6;
+
+		void SetUp() override {
+			WorkTableDecisionTest::SetUp();
+			registerTree("Oak", "Wood", kTreeYield);
+			const auto letGo = ecs::countedDrops([this](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint from) {
+				falling.push_back({item, at, quantity, from});
+			});
+			actions->setDropResourceCallback(letGo);
+			ai->setDropResourceCallback(letGo);
+		}
+
+		EntityID createChopper(glm::vec2 position, std::initializer_list<glm::vec2> trees) {
+			const EntityID chopper = createColonist(position);
+			set(chopper, "hauling", kWorkForbidden);
+			for (const glm::vec2 tree : trees) {
+				remember(chopper, tree, "Oak", assets::CapabilityType::Harvestable);
+			}
+			return chopper;
+		}
+
+		void update() {
+			world->update(0.016F);
+			for (const Falling& goods : std::exchange(falling, {})) {
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(goods.item);
+				const EntityID there = actions->loosePiles().find(*world, item, goods.at);
+				if (there != kInvalidEntity) {
+					world->getComponent<ResourceStack>(there)->quantity += goods.quantity;
+				} else {
+					const EntityID pile = world->createEntity();
+					world->addComponent<Appearance>(pile, Appearance{goods.item, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+					makeLoosePile(*world, pile, item, goods.at, goods.quantity);
+				}
+				rememberLandedPile(*world, item, goods.at, goods.from);
+				if (watcher != kInvalidEntity) {
+					world->getComponent<Memory>(watcher)->rememberWorldEntity(
+						goods.at, item, assets::AssetRegistry::Get().getCapabilityMask(item)
+					);
+				}
+			}
+		}
+
+		/// Update, arriving each colonist at his target at once, until `done` holds.
+		template <typename Done> bool runLanding(Done done, int maxFrames = 3000) {
+			for (int frame = 0; frame < maxFrames && !done(); ++frame) {
+				update();
+				arriveEveryone();
+			}
+			return done();
+		}
+
+		uint32_t lying(uint32_t item) {
+			uint32_t units = 0;
+			for (auto [pile, stack, look] : world->view<ResourceStack, Appearance>()) {
+				units += assets::AssetRegistry::Get().getDefNameId(look.defName) == item ? stack.quantity : 0U;
+			}
+			return units;
+		}
+
+		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+
+		/// Sees every pile land.
+		EntityID watcher = kInvalidEntity;
+
+	  private:
+		struct Falling {
+			std::string		  item;
+			world::WorldPoint at;
+			uint32_t		  quantity;
+			world::WorldPoint from;
+		};
+		std::vector<Falling> falling;
+	};
+
+	// Wood wanted, two choppers who may not haul: what they have cut, let lie, and are cutting never passes the need by more
+	// than one tree. They stop there, with nothing in hand.
+	TEST_F(CutAndLeaveTest, TwoChoppersNeverCutMoreThanOneTreePastTheNeed) {
+		constexpr uint32_t kNeed = 14; // two trees and a bit: the third is one chopper's, however they keep in step
+		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", kNeed);
+		const std::vector<EntityID> choppers{
+			createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}, {-30.0F, 18.0F}}),
+			createChopper({1.0F, 0.0F}, {{30.0F, 0.0F}, {30.0F, 9.0F}, {30.0F, 18.0F}})
+		};
+		uint32_t most = 0;
+		int		 atOnce = 0;
+		runLanding([&] {
+			const auto cutting = static_cast<int>(std::ranges::count_if(choppers, [&](EntityID each) { return running(each, "cut_and_leave"); }));
+			most = std::max(most, lying(woodId) + static_cast<uint32_t>(cutting) * kTreeYield);
+			atOnce = std::max(atOnce, cutting);
+			for (const EntityID chopper : choppers) {
+				EXPECT_EQ(carried(chopper, "Wood"), 0U);
+			}
+			return false;
+		}, 6000);
+		EXPECT_EQ(atOnce, 2);
+		EXPECT_EQ(lying(woodId), 18U) << "three trees cover 14";
+		EXPECT_LE(most, kNeed + kTreeYield);
+	}
+
+	// What there is comes before a tree. A bench beside a box that holds its wood is not a chopper's to cut for. The box
+	// emptied, he cuts, and claims nothing toward the bench: wood stored while he is at it is the crafter's to fetch.
+	TEST_F(CutAndLeaveTest, ACrafterIsNeverKeptFromStoredWoodByATreeBeingCut) {
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Wood", 2, {chopper});
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		EXPECT_FALSE(runStill([&] { return running(chopper, "cut_and_leave"); })) << "the box holds what the bench wants";
+
+		ecs::removeItem(*world->getComponent<Inventory>(container), "Wood", 2);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const EntityID crafter = createColonist({1.0F, 0.0F});
+		remember(crafter, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ecs::addItem(*world->getComponent<Inventory>(container), "Wood", 2);
+		ecs::storageChanged(*world);
+		EXPECT_EQ(setsOutOn(crafter), "haul_from_container");
+	}
+
+	// The tree a chopper is felling to leave covers the bench for a colonist who would carry his own cut in, and wood on its
+	// way to storage covers it for the chopper: nobody cuts a second time for goods already coming.
+	TEST_F(CutAndLeaveTest, GoodsComingAreNotCutForAgain) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		ruledStorageContainer({0.0F, -40.0F}, storageBoxRules());
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const EntityID other = createColonist({1.0F, 0.0F});
+		set(other, "supply", kWorkForbidden);
+		set(other, "supply_workbenches", workPriorityOn());
+		remember(other, {30.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		EXPECT_FALSE(runStill([&] { return running(other, "cut_and_carry_in"); }));
+
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
+		set(other, "supply_workbenches", kWorkForbidden);
+		remember(other, {-30.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		for (int frame = 0; frame < 2000 && carried(other, "Wood") < kTreeYield; ++frame) {
+			arriveEveryone();
+			update();
+		}
+		ASSERT_EQ(carried(other, "Wood"), kTreeYield);
+		ASSERT_EQ(lying(woodId), 0U);
+		EXPECT_FALSE(runStill([&] { return running(chopper, "cut_and_leave"); })) << "a hauler has lifted the wood for the box";
+		EXPECT_EQ(carried(other, "Wood"), kTreeYield);
+	}
+
+	// A pile someone has set out for is counted once, off what the bench wants: the rest is still to cut.
+	TEST_F(CutAndLeaveTest, APileOnItsWayIsNotCountedTwice) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		makePile({20.0F, 0.0F}, woodId, 6);
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		remember(hauler, {20.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(hauler, "haul_from_pile"); }));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 6U);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+	}
+
+	// Of wood someone has claimed part of, to bring to the bench, only the rest is there for the storage container.
+	TEST_F(CutAndLeaveTest, WoodPartlyClaimedCountsForTheRest) {
+		for (const bool inStorage : {false, true}) {
+			for (const uint32_t minimum : {6U, 7U}) {
+				SCOPED_TRACE(::testing::Message() << (inStorage ? "stored" : "lying") << ", minimum " << minimum);
+				startOver();
+				const EntityID hauler = createColonist({1.0F, 0.0F});
+				set(hauler, "gathering", kWorkForbidden);
+				set(hauler, "stock", kWorkForbidden);
+				if (inStorage) {
+					storageHolding({20.0F, 0.0F}, "Wood", 8, {hauler});
+				} else {
+					makePile({20.0F, 0.0F}, woodId, 8);
+					remember(hauler, {20.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+				}
+				makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+				ASSERT_TRUE(runStill([&] { return claimedUnits(hauler, ClaimKind::SourceQuantity) == 2; }));
+				setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", minimum);
+				const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+				EXPECT_EQ(runStill([&] { return running(chopper, "cut_and_leave"); }), minimum > 6);
+			}
+		}
+	}
+
+	// A hauler brings the bench two of the fourteen in his arms. The twelve over are as good as lying there, counted once.
+	TEST_F(CutAndLeaveTest, WoodInAHaulersArmsPastWhatHeIsBringingCounts) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		runStill([] { return false; }); // the bench asks before he has the wood, or he would set it down as unwanted
+		ASSERT_EQ(ecs::liftArmful(*world->getComponent<Inventory>(hauler), assets::AssetRegistry::Get(), "Wood", 14), 14U);
+		ASSERT_TRUE(runStill([&] { return running(hauler, "carry_in"); }));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 2U);
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		setMinimum(container, "Wood", 12);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		EXPECT_FALSE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		setMinimum(container, "Wood", 13);
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		EXPECT_EQ(carried(hauler, "Wood"), 14U);
+	}
+
+	// With no room in his pack he cuts a one-hand plant once like any other: the whole yield lies beside it, he knows of it,
+	// and his pack is as it was. So for a plant that gives over several cuts.
+	TEST_F(CutAndLeaveTest, AFullPackKeepsNothingFromBeingLeft) {
+		for (const bool pooled : {false, true}) {
+			SCOPED_TRACE(pooled ? "a pool" : "one yield");
+			startOver();
+			registerItem("Pebble", 1, 1.5F);
+			registerItem("Junk", 1, 1.0F);
+			assets::AssetDefinition rock;
+			rock.defName = rock.label = "PebbleRock";
+			rock.capabilities.harvestable = assets::HarvestableCapability{};
+			rock.capabilities.harvestable->yieldDefName = "Pebble";
+			rock.capabilities.harvestable->amountMin = rock.capabilities.harvestable->amountMax = 3;
+			rock.capabilities.harvestable->durability = 100.0F;
+			rock.capabilities.harvestable->orderKind = "mine";
+			rock.capabilities.harvestable->totalResourceMin = rock.capabilities.harvestable->totalResourceMax = pooled ? 9 : 0;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+			uint32_t pool = 9;
+			actions->setDecrementResourceCallback([&pool](const std::string&, world::WorldPoint, uint32_t asked) {
+				const uint32_t drawn = std::min(asked, pool);
+				pool -= drawn;
+				return ActionSystem::ResourceDraw{drawn, pool == 0};
+			});
+			setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Pebble", 3);
+			const EntityID chopper = createChopper({0.0F, 0.0F}, {});
+			set(chopper, "supply", workPriorityOn()); // so he keeps what is in his pack
+			remember(chopper, {-10.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+			auto& inventory = *world->getComponent<Inventory>(chopper);
+			ecs::addItem(inventory, "Junk", 35);
+			const uint32_t pebble = assets::AssetRegistry::Get().getDefNameId("Pebble");
+			ASSERT_EQ(ecs::pickupUnitsThatFit(inventory, assets::AssetRegistry::Get(), "Pebble", ecs::carriedCargoMassKg(inventory, assets::AssetRegistry::Get())), 0U);
+			int	 cuts = 0;
+			bool atIt = false;
+			runLanding([&] {
+				const bool now = running(chopper, "cut_and_leave") && world->getComponent<Action>(chopper)->isActive();
+				cuts += now && !atIt ? 1 : 0;
+				atIt = now;
+				return false;
+			});
+			EXPECT_EQ(cuts, 1);
+			EXPECT_EQ(lying(pebble), 3U);
+			EXPECT_EQ(pool, pooled ? 6U : 9U);
+			EXPECT_EQ(world->getComponent<Memory>(chopper)->worldEntitiesOfDef(pebble).size(), 1U);
+			EXPECT_EQ(carried(chopper, "Pebble"), 0U);
+			EXPECT_EQ(carried(chopper, "Junk"), 35U);
+		}
+	}
+
+	class CutAndLeaveOnRealGroundTest : public CutAndLeaveTest {
+	  protected:
+		EmptyPlacement emptyPlacement;
+	};
+
+	// On real ground the one hauler has never seen the pile, and nobody has failed to get to it: it is there to fetch, so of
+	// ten trees the one that covers the need falls.
+	TEST_F(CutAndLeaveOnRealGroundTest, APileTheHaulerHasNotSeenYetStopsTheCutting) {
+		NavigationSystem& nav = world->registerSystem<NavigationSystem>();
+		nav.setChunkManager(ecs::testing::openLandChunks());
+		nav.setPlacementData(&emptyPlacement.executor);
+		ai->setNavigationSystem(&nav);
+		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", 5);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
+		for (int tree = 0; tree < 10; ++tree) {
+			remember(chopper, {-4.0F, -18.0F + 4.0F * static_cast<float>(tree)}, "Oak", assets::CapabilityType::Harvestable);
+		}
+		const EntityID hauler = createColonist({10.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		nav.finishPendingBuilds();
+		ASSERT_TRUE(nav.connected(world->getComponent<Location>(chopper)->point, world->getComponent<Location>(hauler)->point));
+		runLanding([] { return false; }, 2000);
+		EXPECT_EQ(lying(woodId), kTreeYield);
+		EXPECT_TRUE(world->getComponent<Memory>(hauler)->worldEntitiesOfDef(woodId).empty());
+	}
+
+	// The bench has first call on what lies there, and the storage container what is over.
+	TEST_F(CutAndLeaveTest, WoodForTheBenchIsNotCountedForTheStorageContainerToo) {
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, kTreeYield}}, 1);
+		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", kTreeYield);
+		createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}, {-30.0F, 18.0F}});
+		runLanding([] { return false; });
+		EXPECT_EQ(lying(woodId), 2 * kTreeYield);
+	}
+
+	struct WoodInStorage {
+		const char*								   name;
+		uint32_t								   bench; // what a bench wants; 0 for no bench
+		std::vector<std::pair<uint32_t, uint32_t>> containers; // each one's wood and minimum
+		bool									   cuts;
+	};
+	class WoodInStorageTest : public CutAndLeaveTest, public ::testing::WithParamInterface<WoodInStorage> {};
+
+	// Stored wood saves a tree for whoever may take it: a bench all there is, a storage container short of its minimum what
+	// another of its own level holds past its own, the bench's share off that first.
+	TEST_P(WoodInStorageTest, SavesATreeForWhoeverMayTakeIt) {
+		const WoodInStorage& wood = GetParam();
+		const EntityID		 chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		if (wood.bench > 0) {
+			makeStation({0.0F, 6.0F}, {{"Wood", 0, wood.bench}}, 1);
+		}
+		float east = 0.0F;
+		for (const auto& [held, minimum] : wood.containers) {
+			setMinimum(storageHolding({east += 4.0F, 8.0F}, "Wood", held, {chopper}), "Wood", minimum);
+		}
+		EXPECT_EQ(runStill([&] { return running(chopper, "cut_and_leave"); }), wood.cuts);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		WoodInStorageTest,
+		::testing::Values(
+			WoodInStorage{"ABenchTakesAMinimum", 2, {{2, 2}}, false}, WoodInStorage{"AnotherHasItToSpare", 0, {{16, 10}, {0, 6}}, false},
+			WoodInStorage{"AnotherIsAtItsMinimum", 0, {{10, 10}, {0, 6}}, true},
+			WoodInStorage{"TheBenchHasTheSpareWood", 6, {{16, 10}, {0, 6}}, true},
+			WoodInStorage{"SpareWoodIsNotSharedTwice", 0, {{16, 10}, {0, 6}, {0, 6}}, true}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
+	// A load brought for one storage container's minimum is more than that one lacks, and the rest is there for the next.
+	TEST_F(CutAndLeaveTest, WhatALoadBringsPastAMinimumIsThereForTheNextStorageContainer) {
+		const EntityID near = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		setMinimum(near, "Wood", 2);
+		makePile({20.0F, 0.0F}, woodId, 6);
+		const EntityID hauler = createColonist({1.0F, 0.0F});
+		set(hauler, "gathering", kWorkForbidden);
+		remember(hauler, {20.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(hauler, "haul_from_pile"); }));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 6U);
+		const EntityID next = ruledStorageContainer({4.0F, 8.0F}, storageBoxRules());
+		setMinimum(next, "Wood", 4);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		EXPECT_FALSE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		setMinimum(next, "Wood", 5);
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(getTask(hauler)->chain.goal.rootGoalId)->destinationEntity, near) << "he is still bringing it there";
+	}
+
+	struct ContainerWithNoMinimum {
+		const char*		name;
+		StoragePriority priority;
+		glm::vec2		position;
+	};
+	class ContainerWithNoMinimumTest : public CutAndLeaveTest, public ::testing::WithParamInterface<ContainerWithNoMinimum> {};
+
+	// Beside a storage container that takes any wood and asks for none, the one that asks for ten gets them, and the
+	// cutting stops there: the hauler does not take each load to the other while the chopper fells the forest.
+	TEST_P(ContainerWithNoMinimumTest, TheOneWithAMinimumIsFilledAndTheCuttingStops) {
+		const ContainerWithNoMinimum& other = GetParam();
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-20.0F, 0.0F}, {-20.0F, 9.0F}, {-20.0F, 18.0F}, {-20.0F, 27.0F}, {-20.0F, 36.0F}});
+		watcher = createColonist({2.0F, 0.0F});
+		set(watcher, "gathering", kWorkForbidden);
+		const EntityID asking = ruledStorageContainer({8.0F, 5.0F}, storageBoxRules());
+		setMinimum(asking, "Wood", 10);
+		const EntityID taking = storageHolding(other.position, "Wood", 0, {chopper, watcher}, other.priority);
+		runLanding([] { return false; }, 6000);
+		EXPECT_GE(stored(asking, "Wood"), 10U);
+		EXPECT_EQ(stored(asking, "Wood") + stored(taking, "Wood") + lying(woodId), 2 * kTreeYield);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		ContainerWithNoMinimumTest,
+		::testing::Values(
+			ContainerWithNoMinimum{"OfItsLevelAndNearer", StoragePriority::Medium, {-5.0F, 5.0F}},
+			ContainerWithNoMinimum{"OfAHigherLevel", StoragePriority::High, {25.0F, 5.0F}},
+			ContainerWithNoMinimum{"OfAHigherLevelAndNearer", StoragePriority::High, {-5.0F, 5.0F}}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
+	// Goods farther off than anyone goes for work are nobody's to fetch.
+	TEST_F(CutAndLeaveTest, WoodTooFarOffToFetchDoesNotStopTheCutting) {
+		constexpr float kFar = kWorkDistanceLimitMeters + 100.0F;
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		storageHolding({kFar, 0.0F}, "Wood", 20, {chopper});
+		makePile({0.0F, kFar}, woodId, 20);
+		remember(chopper, {0.0F, kFar}, "Wood", assets::CapabilityType::Carryable);
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+	}
+
+	// A cut to be left serves whoever wants the goods. The bench he set out for supplied by someone else, he goes on to the
+	// same plant for the other one, though he has heard of one a little nearer.
+	TEST_F(CutAndLeaveTest, TheGoalHeCutForMetHeGoesOnToTheSamePlant) {
+		const std::vector<EntityID> stations{
+			makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1), makeStation({3.0F, 6.0F}, {{"Wood", 0, 2}}, 1)
+		};
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
+		set(chopper, "crafting", kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const uint64_t setOutOn = getTask(chopper)->instanceId;
+		const EntityID cutFor = GoalTaskRegistry::Get().getGoal(getTask(chopper)->chain.goal.rootGoalId)->destinationEntity;
+		ASSERT_EQ(std::ranges::count(stations, cutFor), 1);
+		remember(chopper, {-27.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		ecs::addItem(*world->getComponent<Inventory>(cutFor), "Wood", 2);
+		ecs::storageChanged(*world);
+		runStill([] { return false; });
+		EXPECT_EQ(optionsOn(chopper, "cut_and_leave"), 1U) << "only the other bench still wants wood";
+		EXPECT_TRUE(running(chopper, "cut_and_leave"));
+		EXPECT_EQ(getTask(chopper)->instanceId, setOutOn);
+	}
+
+	// Each kind of carrying decides for its own goods: one who may stock but not supply carries his cut to the box, and
+	// leaves the one he makes for the bench.
+	TEST_F(CutAndLeaveTest, WhatHeMayNotCarryIsDecidedByWhoWantsIt) {
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		setMinimum(container, "Wood", 2);
+		const EntityID colonist = createChopper({0.0F, 0.0F}, {{-10.0F, 0.0F}, {-10.0F, 9.0F}});
+		set(colonist, "hauling", workPriorityOn());
+		set(colonist, "supply", kWorkForbidden);
+		ASSERT_TRUE(runLanding([&] { return stored(container, "Wood") == kTreeYield; }));
+		EXPECT_EQ(lying(woodId), 0U);
+
+		ecs::removeItem(*world->getComponent<Inventory>(container), "Wood", stored(container, "Wood"));
+		setMinimum(container, "Wood", 0);
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		ASSERT_TRUE(runLanding([&] { return running(colonist, "cut_and_leave"); }));
+		EXPECT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
+	}
+
+	// How short the colony is of an item is worked out once a decision, however many goals want it.
+	TEST_F(CutAndLeaveTest, AnItemsShortfallIsCountedOnceADecision) {
+		for (const float east : {0.0F, 4.0F, 8.0F}) {
+			setMinimum(ruledStorageContainer({east, 8.0F}, storageBoxRules()), "Wood", 10);
+		}
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		const uint64_t before = shortfallsCounted();
+		decide(chopper);
+		EXPECT_GE(optionsOn(chopper, "cut_and_leave"), 4U);
+		EXPECT_EQ(shortfallsCounted() - before, 1U);
+	}
+
+	// Switching hauling off, he sets down what he has of the colony's goods, and keeps his food and his tool. What he set
+	// down is there for the bench he might not supply, so he cuts no more of it.
+	TEST_F(CutAndLeaveTest, GoodsHeMayNoLongerCarryAreSetDownAndHisOwnThingsKept) {
+		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
+		registerTree("StickTree", "Stick", 2);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 5}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		set(colonist, "supply", kWorkForbidden);
+		set(colonist, "gathering", kWorkForbidden);
+		auto&		   inventory = *world->getComponent<Inventory>(colonist);
+		ecs::addItem(inventory, "Stick", 5);
+		ecs::addItem(inventory, "Berry", 2);
+		ecs::addItem(inventory, "Axe", 1);
+		inventory.leftHand = ItemStack{"Stone", 3};
+		runLanding([] { return false; }, 60);
+		EXPECT_EQ(lying(stickId), 0U);
+
+		set(colonist, "gathering", workPriorityOn());
+		set(colonist, "hauling", kWorkForbidden);
+		EXPECT_FALSE(runLanding([&] { return running(colonist, "cut_and_leave"); }, 60));
+		EXPECT_EQ(lying(stickId), 5U);
+		EXPECT_EQ(lying(stoneId), 3U);
+		EXPECT_EQ(carried(colonist, "Stick") + carried(colonist, "Stone"), 0U);
+		EXPECT_EQ(carried(colonist, "Berry"), 2U);
+		EXPECT_EQ(carried(colonist, "Axe"), 1U);
+	}
+
+	// A spare he holds from before hauling was forbidden meets no need he can't bring it to. He sets it down for the one who
+	// supplies the bench, and goes on cutting for the jobs after.
+	TEST_F(CutAndLeaveTest, ASpareInHisPackHoldsUpNoWork) {
+		registerTree("StickTree", "Stick", 2);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}}, 4);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
+		ecs::addItem(*world->getComponent<Inventory>(chopper), "Stick", 1);
+		for (const float north : {0.0F, 9.0F, 18.0F}) {
+			remember(chopper, {-10.0F, north}, "StickTree", assets::CapabilityType::Harvestable);
+		}
+		set(chopper, "crafting", kWorkForbidden);
+		watcher = createColonist({2.0F, 0.0F});
+		set(watcher, "gathering", kWorkForbidden);
+		EXPECT_TRUE(runLanding([&] { return crafted(station); }));
+		EXPECT_EQ(carried(chopper, "Stick"), 0U);
+	}
+
+	// Free to stock and not to supply, he keeps a spare stick for a storage container, and it holds up no cut for the bench. An
+	// armful he would set down before the cut is there for the bench already, so he never sets out for a tree.
+	TEST_F(CutAndLeaveTest, OnlyAnArmfulHeWouldSetDownCountsForTheBenchHeMayNotSupply) {
+		registerTree("StickTree", "Stick", 2);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{5.0F, 0.0F}}); // the oak nearer, so it would be cut first
+		set(chopper, "hauling", workPriorityOn());
+		set(chopper, "supply", kWorkForbidden);
+		remember(chopper, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}, {"Wood", 0, 2}}, 1);
+		// The bench asks before he has the wood in hand: with nobody asking he would set it down as unwanted.
+		set(chopper, "gathering", kWorkForbidden);
+		runLanding([] { return false; }, 120);
+		set(chopper, "gathering", workPriorityOn());
+		auto& inventory = *world->getComponent<Inventory>(chopper);
+		ecs::addItem(inventory, "Stick", 1);
+		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 2), 2U);
+		bool wentForWood = false;
+		runLanding([&] {
+			wentForWood |= running(chopper, "cut_and_leave") && world->getComponent<Task>(chopper)->chain.goal.item == woodId;
+			return false;
+		});
+		EXPECT_EQ(lying(stickId), 2U);
+		EXPECT_EQ(carried(chopper, "Stick"), 1U);
+		EXPECT_EQ(lying(woodId), 2U);
+		EXPECT_FALSE(wentForWood) << "he set out for a tree with its wood in hand";
+	}
+
+	// The wood in his hands covers part of what the bench wants. He sets it down before he goes to cut the rest, not at the
+	// tree, where it would be the farther to carry.
+	TEST_F(CutAndLeaveTest, AnArmfulOfTheSameWoodIsSetDownBeforeTheCut) {
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{30.0F, 0.0F}});
+		set(chopper, "hauling", workPriorityOn());
+		set(chopper, "supply", kWorkForbidden);
+		set(chopper, "gathering", kWorkForbidden);
+		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		runLanding([] { return false; }, 120);
+		set(chopper, "gathering", workPriorityOn());
+		ASSERT_EQ(ecs::liftArmful(*world->getComponent<Inventory>(chopper), assets::AssetRegistry::Get(), "Wood", 2), 2U);
+		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+		EXPECT_EQ(carried(chopper, "Wood"), 0U);
+	}
+
+	/// One Smock, which is its own thing and grows on a bush, where the test puts it.
+	class CutAndLeaveOwnThingsTest : public CutAndLeaveTest {
+	  protected:
+		void SetUp() override {
+			CutAndLeaveTest::SetUp();
+			assets::AssetDefinition smock;
+			smock.defName = smock.label = "Smock";
+			smock.category = assets::ItemCategory::RawMaterial;
+			smock.capabilities.carryable = assets::CarryableCapability{1};
+			smock.itemProperties = assets::ItemProperties{.stackSize = 1};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(smock));
+			registerTree("SmockBush", "Smock", 1);
+		}
+	};
+
+	// Forbidden to haul, he sets down the shared one in his pack and keeps his own.
+	TEST_F(CutAndLeaveOwnThingsTest, WhatIsHisIsNoGoodsToSetDown) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		auto&		   inventory = *world->getComponent<Inventory>(colonist);
+		std::array<EntityID, 2> smocks{};
+		for (EntityID& smock : smocks) {
+			Goods one = makeGoods(*world, "Smock", 1);
+			smock = one.uniqueItems().front();
+			ASSERT_TRUE(inventory.addItem(std::move(one)).empty());
+		}
+		setOwner(*world, smocks[0], colonist);
+		set(colonist, "hauling", kWorkForbidden);
+		runLanding([] { return false; }, 60);
+		EXPECT_TRUE(holdsItem(inventory, smocks[0]));
+		EXPECT_FALSE(holdsItem(inventory, smocks[1]));
+	}
+
+	// The bench can have only what is shared and nobody is on their way for by its id: any other smock, lying or stored,
+	// leaves it to be cut.
+	TEST_F(CutAndLeaveOwnThingsTest, OnlyWhatTheBenchMayHaveStopsTheCutting) {
+		for (const bool inStorage : {false, true}) {
+			for (const std::string_view whose : {"nobody's", "somebody's", "claimed"}) {
+				SCOPED_TRACE(::testing::Message() << (inStorage ? "stored, " : "lying, ") << whose);
+				startOver();
+				const EntityID		chopper = createChopper({0.0F, 0.0F}, {});
+				constexpr glm::vec2 kAt{20.0F, 0.0F};
+				EntityID			smock = kInvalidEntity;
+				if (inStorage) {
+					const EntityID container = storageHolding(kAt, "Wood", 0, {chopper});
+					Goods one = makeGoods(*world, "Smock", 1);
+					smock = one.uniqueItems().front();
+					ASSERT_TRUE(world->getComponent<Inventory>(container)->addItem(std::move(one)).empty());
+				} else {
+					smock = world->getComponent<ResourceStack>(makePile(kAt, assets::AssetRegistry::Get().getDefNameId("Smock"), 1))->uniqueItem;
+					remember(chopper, kAt, "Smock", assets::CapabilityType::Carryable);
+				}
+				const EntityID other = world->createEntity();
+				if (whose == "somebody's") {
+					setOwner(*world, smock, other);
+				} else if (whose == "claimed") {
+					Task onHisWay;
+					onHisWay.chain.depth = 1;
+					onHisWay.instanceId = onHisWay.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+					ASSERT_TRUE(onHisWay.claims.push(Claim::use(smock)));
+					world->addComponent<Task>(other, onHisWay);
+				}
+				ecs::storageChanged(*world);
+				remember(chopper, {-10.0F, 0.0F}, "SmockBush", assets::CapabilityType::Harvestable);
+				makeStation({0.0F, 6.0F}, {{"Smock", 0, 1}}, 1);
+				EXPECT_EQ(runStill([&] { return running(chopper, "cut_and_leave"); }), whose != "nobody's");
+			}
+		}
+	}
+
+	// Beside one that is somebody's in the same storage container, the shared one is still one.
+	TEST_F(CutAndLeaveOwnThingsTest, ASharedOneStoredWithSomebodysIsCountedOnce) {
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
+		const EntityID container = storageHolding({20.0F, 0.0F}, "Wood", 0, {chopper});
+		Goods		   two = makeGoods(*world, "Smock", 2);
+		setOwner(*world, two.uniqueItems().front(), world->createEntity());
+		ASSERT_TRUE(world->getComponent<Inventory>(container)->addItem(std::move(two)).empty());
+		ecs::storageChanged(*world);
+		remember(chopper, {-10.0F, 0.0F}, "SmockBush", assets::CapabilityType::Harvestable);
+		makeStation({0.0F, 6.0F}, {{"Smock", 0, 2}}, 1);
+		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
+	}
+
+	struct HaulingChangedMidCut {
+		const char* name;
+		const char* chain; // the chain he runs before the change, and goes on running
+		bool		forbiddenFirst;
+	};
+	class HaulingChangedMidCutTest : public CutAndLeaveTest, public ::testing::WithParamInterface<HaulingChangedMidCut> {};
+
+	// Hauling switched on or off in mid-cut leaves him at the plant he is cutting. The wood lands beside it either way: he is
+	// free to carry it in after, or may no longer.
+	TEST_P(HaulingChangedMidCutTest, TheCutGoesOn) {
+		const HaulingChangedMidCut& change = GetParam();
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		setMinimum(container, "Wood", 2);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-10.0F, 0.0F}, {-10.0F, 9.0F}});
+		set(chopper, "hauling", change.forbiddenFirst ? kWorkForbidden : workPriorityOn());
+		const auto midCut = [&] { return running(chopper, change.chain) && world->getComponent<Action>(chopper)->isActive(); };
+		ASSERT_TRUE(runLanding(midCut));
+		set(chopper, "hauling", change.forbiddenFirst ? workPriorityOn() : kWorkForbidden);
+		const float begun = world->getComponent<Action>(chopper)->elapsed;
+		runLanding([] { return false; }, 60);
+		ASSERT_TRUE(midCut()) << "he let go of the cut";
+		EXPECT_GT(world->getComponent<Action>(chopper)->elapsed, begun) << "he began it again";
+
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
+		runLanding([] { return false; }, 1500);
+		EXPECT_EQ(stored(container, "Wood"), change.forbiddenFirst ? kTreeYield : 0U);
+		EXPECT_EQ(lying(woodId), change.forbiddenFirst ? 0U : kTreeYield);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		HaulingChangedMidCutTest,
+		::testing::Values(
+			HaulingChangedMidCut{"SwitchedOn", "cut_and_leave", true}, HaulingChangedMidCut{"SwitchedOff", "cut_and_carry_in", false}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
 
 } // namespace ecs::test

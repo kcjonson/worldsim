@@ -36,7 +36,7 @@ Use areas and clearance follow the item when it moves. Placement checks them, an
 
 Placing works the way the drawing tools do: it snaps by default, and holding **Alt** drops the snaps that are about style and keeps the ones that are about fitting against what is there.
 
-1. Pick the item (from the Build menu, or **Place** on a crafted item waiting in its crate). A ghost of the item follows the pointer, at the turn last used for that item this game, or front-down the first time. The ghost shows the item's use areas and clearance on the ground beneath it.
+1. Pick the item (from the Production menu, or **Place** on a crafted item waiting in its crate). A ghost of the item follows the pointer, at the turn last used for that item this game, or front-down the first time. The ghost shows the item's use areas and clearance on the ground beneath it.
 2. Turn it with the keyboard or the mouse.
    - **Q** turns it one step counter-clockwise, **E** one step clockwise.
    - Or press where the item goes and drag: the item stays where the press was and turns so its front faces the pointer. Once the drag has turned it, releasing keeps the new turn and goes back to ordinary placement, the item following the pointer again; nothing is placed, and a later click places it at that turn. A press that never moved past 4 logical pixels (`doubleClickDistancePx`, the drawing tools' click distance) is a click, which places it at the turn it shows.

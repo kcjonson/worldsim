@@ -16,6 +16,13 @@ namespace assets::entry_loading {
 		});
 	}
 
+	bool weighsTrips(const QueryEntry& entry) {
+		const uint16_t trip = *factIndex("trip_seconds");
+		return std::ranges::any_of(entry.rows, [&](const FactRow& row) {
+			return row.kind == FactRowKind::Weigh && row.fact.fact == trip && row.when.empty() && row.by < 0.0F;
+		});
+	}
+
 	std::optional<FromRow> FileReader::fromRow(pugi::xml_node node, const std::string& label) {
 		static constexpr std::array<std::string_view, 8> kSources = {
 			"capability", "kind", "item", "yields", "pile", "container", "place", "goal"

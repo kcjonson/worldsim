@@ -181,6 +181,18 @@ open question (see below).
 Score factors apply only within one tier. An `opportunistic_work` option with a large skill bonus
 cannot surpass any `ordinary_need` option.
 
+The player's [work priorities](../design/game-systems/colonists/work-priorities.md) act at two places
+(`libs/sim/ecs/WorkPriorities.h`):
+
+- **Forbid** is a filter, not a score: work whose row is forbidden to the colonist is never offered, on any
+  rung, and the check comes before its source query. A cut's row is by the plant, so its source query passes
+  over the kinds that are off. Work he is doing when its row is forbidden stops at his next decision, a
+  cut under way included, the craft or the build keeping its progress. Goods already on their way toward a root, and a packaged thing in
+  his arms, are still delivered. An order the player gave him, and his needs, are no row and are untouched.
+- **A priority** is the score term `workPriorityBonus`, 60 points a step from the middle, on whichever rung
+  the work is on. The walk over marks stops at a ceiling on what a farther mark could score
+  (`markScoreCeiling`), so every score term, this one too, is in both.
+
 ### 5. Floor constants deleted; chain becomes a tier lock
 
 `kWorkOrderProvisionFloor`, `kStorageStockingFloor` — deleted. Their job was to prevent
@@ -250,6 +262,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 
 ```
 score = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus
+        + storagePriorityBias + markBonus + workPriorityBonus
 ```
 
 `distanceFactor` is a strong nearest-reachable-source term (exact formula: open question;
@@ -325,14 +338,15 @@ preempting `committed_work`.
 
 ### [Work Priorities](../design/game-systems/colonists/work-priorities.md)
 
-Records per-colonist 1-9 work-type preference and the 7 fixed work categories
-(Emergency > Medical > Farming > Crafting > Construction > Hauling > Cleaning).
+Records the work table: a tree of work rows as data, with Recreation among them, and a setting per
+colonist per row, forbid or a priority of 1 to 9 (on or off in simple mode).
 
-**Honor:** the 1-9 UI preference becomes a within-tier score factor for `opportunistic_work`
-(a colonist set to prefer Crafting ranks opportunistic crafting tasks higher within that rung).
-The simple-mode category order (Emergency > Medical > ...) becomes the default within-tier
-ordering for `opportunistic_work`. Emergency and Medical as *categories* may deserve higher rungs when their
-tasks land — that mapping is deferred (see open questions).
+**Honor:** forbid removes the row's options at every work rung. A priority is a score term inside the
+rung an option is already on and never moves it to another; with nothing set every row is on at the
+middle value, so no order of categories ranks work. Each work option carries its row
+([Queries and chains](./queries-and-chains.md#the-work-tables-rows)), and [Within-tier score](#4-within-tier-score) says
+where each acts. Emergency and Medical rows may deserve higher rungs when their tasks land; that mapping is
+deferred (see open questions).
 
 ### [Task Registry System](../design/game-systems/colonists/task-registry.md)
 
@@ -546,7 +560,7 @@ is visible.
   `opportunistic_work` otherwise. The "already carrying" in-transit case may warrant explicit classification to
   prevent a carrying colonist from being rerouted mid-carry.
 - **Emergency / Medical category tier mapping.** [Work Priorities](../design/game-systems/colonists/work-priorities.md)
-  lists Emergency and Medical as the top work categories. When these land as concrete task
+  lists Emergency and Medical as the first rows of its table. When these land as concrete task
   types they likely deserve a rung above `opportunistic_work`; mapping is deferred until those task types
   are implemented.
 - **Inspector layout.** How much horizontal space does tier + score + breakdown need? Does

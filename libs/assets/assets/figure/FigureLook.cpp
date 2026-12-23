@@ -12,6 +12,8 @@
 #include <set>
 #include <utility>
 
+#include <algorithm>
+
 namespace assets {
 
 	namespace {
@@ -100,6 +102,14 @@ namespace assets {
 				return std::nullopt;
 			}
 			look.figure = fits->figure;
+			const auto under = std::ranges::find_if(look.figure->outfits, &OutfitDef::under);
+			if (under != look.figure->outfits.end()) {
+				for (const OutfitWearDef& worn : under->wears) {
+					if (worn.garment != def.defName) {
+						wear(worn.garment, worn.material);
+					}
+				}
+			}
 			wear(def.defName, {});
 		} else {
 			return std::nullopt;

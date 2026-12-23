@@ -2,21 +2,28 @@
 
 #include "assets/AssetValidator.h"
 
+#include "assets/AssetRegistry.h"
+#include "assets/NamedFiles.h"
+#include "assets/SvgPaths.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 using namespace assets;
+using svg_paths::repeated;
 
 namespace {
 
@@ -336,6 +343,10 @@ TEST(AssetValidatorTest, SvgGroundDefIsClean) {
 	EXPECT_EQ(validateSvgGround(tileSvg(), 2, "<variantCount>2</variantCount>").errorCount(), 0) << "a variantCount that matches";
 }
 
+TEST(AssetValidatorTest, AnSvgGroundTileMayHoldMoreVerticesThanOneMesh) {
+	EXPECT_EQ(validateSvgGround(tileSvg(repeated("<path d=\"M0 0H1V1Z\"/>\n", 22000)), 1).errorCount(), 0);
+}
+
 TEST(AssetValidatorTest, SvgGroundDefsVariantsAreItsSvgs) {
 	EXPECT_TRUE(hasMessageContaining(validateSvgGround(tileSvg(), 0), Severity::Error, "needs one or more <svgPath>s"));
 	EXPECT_TRUE(hasIssue(validateSvgGround(tileSvg(), 2, "<variantCount>3</variantCount>"), Severity::Error, "variantCount"));
@@ -371,6 +382,13 @@ TEST(AssetValidatorTest, SvgGroundDefRejectsWhatTheBakeCantDraw) {
 		{tileSvg("<style>.a{fill:#000}</style>\n<rect class=\"a\" width=\"1\" height=\"1\"/>\n"), "is a style sheet"},
 		{tileSvg("<rect width=\"1\" height=\"1\" fill=\"url(#none)\"/>\n"), "draws nothing"},
 		{tileSvg("<rect width=\"1\" height=\"1\" filter=\"url(#blur)\"/>\n"), "has a filter"},
+		{tileSvg("<path d=\"M 0 0 H 1e39 V 1 Z\" fill=\"#000\"/>\n"), "has a point at (inf"},
+		{tileSvg("<path d=\"M 0 0 H 500 V 1 Z\" fill=\"#000\"/>\n"), "outside (-100, -100) to (104, 104)"},
+		{tileSvg(repeated("<g>", 20000) + repeated("</g>", 20000)), "nests elements more than 128 deep"},
+		{tileSvg("<path d=\"" + svg_paths::star(1001, 4.0) + "\" fill=\"#000\"/>\n"), "crosses or touches itself more than"},
+		{tileSvg("<path d=\"" + svg_paths::comb(8194, 4.0) + "\" fill=\"#000\"/>\n"), "a shape that flattens into more than 8192 points"},
+		{tileSvg("<path d=\"" + svg_paths::comb(4000, 4.0) + "\" fill=\"#000\"/>\n"), "filled shapes whose points, squared and added up, pass 14913080"},
+		{tileSvg(std::string(1'000'000, ' ')), "is over 1000000 bytes"},
 		{"<svg viewBox=\"0 0 4 4\"><rect></svg>", "not well-formed XML"},
 		{"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"/>", "draws no shapes"},
 	};
@@ -380,6 +398,264 @@ TEST(AssetValidatorTest, SvgGroundDefRejectsWhatTheBakeCantDraw) {
 		EXPECT_TRUE(hasMessageContaining(r, Severity::Error, message)) << message;
 		EXPECT_EQ(r.errorCount(), 1) << message;
 	}
+}
+
+TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
+	const auto drawing = [](const std::string& inner) { return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\">" + inner + "</svg>"; };
+	const auto path = [&drawing](const std::string& data) { return drawing("<path d=\"" + data + "\" fill=\"#000\"/>"); };
+	const std::string square = "<rect width=\"4\" height=\"4\" fill=\"#000\"/>";
+
+	const std::vector<std::pair<std::string, std::string>> cases{
+		{path("M0 0 L1e39 0 L0 4 Z"), "has a point at (inf"},
+		// Finite, and what the tessellator reads out of bounds on.
+		{path("M0 0 H3e30 V3e30 H1e30 V-1e30 H2e30 V1e29 H0 Z"), "has a point at (1e+30, 0) units"},
+		{drawing("<g transform=\"scale(1e39)\">" + square + "</g>"), "units from its corner, outside (-100000, -100000) to (100000, 100000)"},
+		{drawing("<rect width=\"4\" height=\"4\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e30\"/>"), "has a stroke 1e+30 units wide"},
+		{path("M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 1000)), "has a shape that flattens into more than 8192 points"},
+		{drawing(repeated("<circle cx=\"2\" cy=\"2\" r=\"90000\" fill=\"#000\" stroke=\"#fff\"/>", 100)), "tessellate into more than 65535 vertices"},
+		{path(svg_paths::star(1001, 4.0)), "has an outline of 1001 points that crosses or touches itself more than 64534 times"},
+		// Few enough crossings for the mesh, and too many for the time each takes on an outline this long.
+		{path(svg_paths::comb(6000, 4.0) + "M1.5 -1h.01v6h-.01Z M2 -1h.01v6h-.01Z M2.5 -1h.01v6h-.01Z"),
+		 "has an outline of 6012 points that crosses or touches itself more than 16312 times"},
+		{path(svg_paths::overItself(1000, 4.0)), "has an outline of 1000 points that crosses or touches itself more than"},
+		{path(svg_paths::comb(8194, 4.0)), "has a shape that flattens into more than 8192 points"},
+		{drawing(repeated("<path d=\"" + svg_paths::comb(6000, 4.0) + "\" fill=\"#000\"/>", 4)), "has filled shapes whose points, squared and added up, pass 134217728"},
+		{drawing(repeated("<g>", 100000) + square + repeated("</g>", 100000)), "nests elements more than 128 deep"},
+		{drawing(square + std::string(1'000'000, ' ')), "is over 1000000 bytes"},
+		{drawing("<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "has 1025 gradients and stops, past the 1024"},
+		// NanoSVG reads elements out of a comment past its first '>'.
+		{drawing("<!-- > <linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient> -->" + square), "has 1025 gradients and stops"},
+		{drawing("<linearGradient id=\"g\">" + repeated("<stop/>", 999) + "</linearGradient>" + repeated("<rect width=\"4\" height=\"4\" fill=\"url(#g)\"/>", 1001)),
+		 "has 1001 shapes and 1000 gradients and stops, which multiplied pass 1000000"},
+		{drawing(
+			 "<defs><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"1e39\" y2=\"0\"><stop offset=\"0\" "
+			 "stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/></linearGradient></defs><rect width=\"4\" height=\"4\" fill=\"url(#g)\"/>"
+		 ),
+		 "has a gradient on a shape with no id whose transform isn't finite"},
+		{path("M0 0 H90000 V0.01 H0 Z"), "m from its pivot at a worldHeight of 1.0"},
+		{drawing(""), "draws no shapes"},
+		{"<svg><rect></svg>", "not well-formed XML"},
+	};
+	AssetRegistry& registry = AssetRegistry::Get();
+	for (const auto& [svg, message] : cases) {
+		SCOPED_TRACE(message);
+		TempAssets t;
+		t.writeXml("Stone", oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>stone.svg</svgPath>"));
+		t.writeFile("Stone/stone.svg", svg);
+		registry.clearDefinitions();
+		registry.loadDefinitionsFromFolder(t.root.string(), AssetChecks::Game);
+		const ValidationReport& r = registry.getValidationReport();
+		EXPECT_EQ(r.errorCount(), 1);
+		ASSERT_FALSE(r.issues.empty());
+		EXPECT_EQ(r.issues.front().defName, "Stone");
+		EXPECT_EQ(r.issues.front().field, "svgPath");
+		EXPECT_TRUE(r.issues.front().message.starts_with("stone.svg ")) << r.issues.front().message;
+		EXPECT_NE(r.issues.front().message.find(message), std::string::npos) << r.issues.front().message;
+		EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
+	}
+	registry.clearDefinitions();
+}
+
+TEST(AssetValidatorTest, AShapeOfTheMostPointsIsRead) {
+	TempAssets t;
+	t.writeXml("Comb", oneDef("<defName>Comb</defName><assetType>simple</assetType><svgPath>comb.svg</svgPath>"));
+	t.writeFile("Comb/comb.svg", tileSvg("<path d=\"" + svg_paths::comb(8192, 4.0) + "\" fill=\"#000\"/>\n"));
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder(t.root.string(), AssetChecks::Game);
+	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
+	registry.clearDefinitions();
+}
+
+#ifdef _WIN32
+// Half a surrogate pair, which no code page holds, stands for a name this machine's doesn't: each folder with one is one
+// error of the load, and the other defs load. A file no def names of a kind the load never reads is left alone.
+TEST(AssetValidatorTest, ANameTheSystemsEncodingCantHoldIsAnErrorOfTheLoadNamingItsFolder) {
+	const std::wstring half = L"\xD83C";
+	TempAssets		   t;
+	const auto		   simple = [](const std::string& name) {
+		return oneDef("<defName>" + name + "</defName><assetType>simple</assetType><svgPath>a.svg</svgPath>");
+	};
+	for (const std::string name : {"Bark", "Moss", "Reed", "Stone"}) {
+		t.writeXml(name, simple(name));
+		t.writeFile(name + "/a.svg", tileSvg());
+	}
+	std::ofstream(t.root / "Bark" / (half + L".svg")) << tileSvg();
+	std::ofstream(t.root / "Moss" / (half + L".xml")) << simple("Extra");
+	std::ofstream(t.root / "Reed" / (half + L".txt")) << "notes";
+	fs::create_directories(t.root / half / half);
+	std::ofstream(t.root / half / half / (half + L".xml")) << simple("Extra");
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	EXPECT_EQ(registry.loadDefinitionsFromFolder(t.root.string(), AssetChecks::Game), 4U);
+	std::set<std::string> folders;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		EXPECT_EQ(issue.severity, Severity::Error);
+		EXPECT_NE(issue.message.find("has a name the system's encoding can't hold"), std::string::npos) << issue.message;
+		folders.insert(issue.context);
+	}
+	EXPECT_EQ(registry.getValidationReport().issues.size(), 3U);
+	EXPECT_EQ(folders, (std::set<std::string>{t.root.string(), (t.root / "Bark").string(), (t.root / "Moss").string()}));
+	registry.clearDefinitions();
+}
+#endif
+
+namespace {
+
+	// A link at `link` to the folder `target`: on Windows a junction, which needs no privilege. The link alone is removed
+	// with this, so nothing that clears the folder it is in follows it.
+	class FolderLink {
+	  public:
+		FolderLink(const fs::path& target, fs::path newLink)
+			: link(std::move(newLink)) {
+#ifdef _WIN32
+			made = std::system(("mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul").c_str()) == 0;
+#else
+			std::error_code failed;
+			fs::create_directory_symlink(target, link, failed);
+			made = !failed;
+#endif
+		}
+		~FolderLink() {
+			std::error_code ignored;
+			fs::remove(link, ignored);
+		}
+		FolderLink(const FolderLink&) = delete;
+		FolderLink& operator=(const FolderLink&) = delete;
+		FolderLink(FolderLink&&) = delete;
+		FolderLink& operator=(FolderLink&&) = delete;
+
+		bool made = false;
+
+	  private:
+		fs::path link;
+	};
+
+	std::string simpleDef(const std::string& svgPath) {
+		return oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>" + svgPath + "</svgPath>");
+	}
+
+	const std::string kTriangleScript = "local p = Path()\np:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, 1)\nasset:addPath(p)\n";
+
+} // namespace
+
+TEST(AssetValidatorTest, ADeviceIsKnownByItsNameWhateverIsWrittenRoundIt) {
+	for (const char* device : {"CON", "con.svg", "Aux.tar.svg", "nul .svg", "prn...", "sub/COM1.svg", "lpt9\\x.svg", "NUL:", "LPT\xC2\xB2.lua", "conin$"}) {
+		EXPECT_TRUE(namesWindowsDevice(device)) << device;
+	}
+	for (const char* file : {"", "cone.svg", "icon.svg", "com.svg", "com0.svg", "com10.svg", "null.svg", "x.con", "sub/aux-1.svg", "@shared/lpt.lua"}) {
+		EXPECT_FALSE(namesWindowsDevice(file)) << file;
+	}
+}
+
+TEST(AssetValidatorTest, ANameTheGameMayNotOpenIsAnErrorOfTheLoad) {
+	const auto simple = [](const std::string& svgPath) { return "<assetType>simple</assetType><svgPath>" + svgPath + "</svgPath>"; };
+	const auto script = [](const std::string& path) {
+		return "<assetType>procedural</assetType><generator><scriptPath>" + path + "</scriptPath></generator>";
+	};
+	const std::string aged = "<ageClasses><ageClass name=\"only\" weight=\"1\" variants=\"2\"/></ageClasses>";
+	const std::string device = "names a Windows device";
+	const std::string outside = "is outside the item's folder";
+	const std::string climbs = "goes up a folder with '..'";
+	struct Row {
+		std::string def;
+		std::string field;
+		std::string written;
+		std::string problem;
+	};
+	const std::vector<Row> rows{
+		{simple("CON"), "svgPath", "CON", device},
+		{simple("art/aux.svg"), "svgPath", "art/aux.svg", device},
+		{simple("../Other/other.svg"), "svgPath", "../Other/other.svg", climbs},
+		{simple("art/../stone.svg"), "svgPath", "art/../stone.svg", climbs},
+		{simple("/elsewhere/stone.svg"), "svgPath", "/elsewhere/stone.svg", outside},
+		{simple("@shared/stone.svg"), "svgPath", "@shared/stone.svg", outside},
+		{simple("stone.svg") + "<motion>PRN.xml</motion>", "motion", "PRN.xml", device},
+		{simple("stone.svg") + "<motion>@shared/../motion.xml</motion>", "motion", "@shared/../motion.xml", climbs},
+		{script("NUL.lua"), "scriptPath", "NUL.lua", device},
+		{script("NUL.lua") + aged, "scriptPath", "NUL.lua", device},
+		{script("@shared/com3.lua"), "scriptPath", "@shared/com3.lua", device},
+		{script("@shared/../secret.lua"), "scriptPath", "@shared/../secret.lua", climbs},
+		{script("../Other/other.lua"), "scriptPath", "../Other/other.lua", climbs},
+		{"<assetType>figure</assetType><figure skeleton=\"CON\"/>", "skeleton", "CON", device},
+	};
+	AssetRegistry& registry = AssetRegistry::Get();
+	for (const Row& row : rows) {
+		SCOPED_TRACE(row.field + " " + row.written);
+		TempAssets t;
+		t.writeFile("world/Stone/Stone.xml", oneDef("<defName>Stone</defName>" + row.def));
+		t.writeFile("world/Stone/stone.svg", tileSvg());
+		t.writeFile("world/Other/other.svg", tileSvg());
+		t.writeFile("world/Other/other.lua", kTriangleScript);
+		t.writeFile("shared/secret.lua", kTriangleScript);
+		t.writeFile("shared/scripts/drawn.lua", kTriangleScript);
+		registry.clearDefinitions();
+		registry.setSharedScriptsPath(t.root / "shared/scripts");
+		registry.loadDefinitionsFromFolder((t.root / "world").string(), AssetChecks::Game);
+
+		const ValidationReport& r = registry.getValidationReport();
+		EXPECT_EQ(r.errorCount(), 1);
+		EXPECT_TRUE(hasIssue(r, Severity::Error, row.field));
+		EXPECT_TRUE(hasMessageContaining(r, Severity::Error, "'" + row.written + "' " + row.problem));
+		const AssetDefinition* def = registry.getDefinition("Stone");
+		ASSERT_NE(def, nullptr);
+		EXPECT_TRUE(row.field != "svgPath" || def->svgPaths.empty());
+		EXPECT_TRUE(row.field != "scriptPath" || def->scriptPath.empty());
+		EXPECT_TRUE(row.field != "motion" || def->motionPath.empty());
+	}
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath({});
+}
+
+TEST(AssetValidatorTest, ALinkOutOfTheItemsFolderIsFollowedAndRefusedAndOneWithinItRead) {
+	TempAssets t;
+	t.writeFile("elsewhere/stone.svg", tileSvg());
+	t.writeFile("world/Stone/real/stone.svg", tileSvg());
+	const FolderLink out(t.root / "elsewhere", t.root / "world/Stone/out");
+	const FolderLink in(t.root / "world/Stone/real", t.root / "world/Stone/in");
+	ASSERT_TRUE(out.made && in.made);
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	const auto	   load = [&](const std::string& svgPath) -> const ValidationReport& {
+		std::ofstream(t.root / "world/Stone/Stone.xml") << simpleDef(svgPath);
+		registry.clearDefinitions();
+		registry.loadDefinitionsFromFolder((t.root / "world").string(), AssetChecks::Game);
+		return registry.getValidationReport();
+	};
+	EXPECT_EQ(load("out/stone.svg").errorCount(), 1);
+	EXPECT_TRUE(hasMessageContaining(registry.getValidationReport(), Severity::Error, "'out/stone.svg' is outside the item's folder"));
+	EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
+
+	EXPECT_EQ(load("in/stone.svg").errorCount(), 0);
+	EXPECT_NE(registry.getTemplate("Stone", TreeTraits{}), nullptr);
+	registry.clearDefinitions();
+}
+
+TEST(AssetValidatorTest, AnAssetsRootBehindALinkLoads) {
+	TempAssets t;
+	t.writeFile("real/world/Stone/Stone.xml", simpleDef("art/stone.svg"));
+	t.writeFile("real/world/Stone/art/stone.svg", tileSvg());
+	const auto generated = [](const std::string& name, const std::string& script) {
+		return oneDef("<defName>" + name + "</defName><assetType>procedural</assetType><generator><scriptPath>" + script + "</scriptPath></generator>");
+	};
+	t.writeFile("real/world/Reed/Reed.xml", generated("Reed", "@shared/drawn.lua"));
+	t.writeFile("real/world/Fern/Fern.xml", generated("Fern", "drawn.lua"));
+	t.writeFile("real/world/Fern/drawn.lua", kTriangleScript);
+	t.writeFile("real/shared/scripts/drawn.lua", kTriangleScript);
+	const FolderLink link(t.root / "real", t.root / "linked");
+	ASSERT_TRUE(link.made);
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath(t.root / "linked/shared/scripts");
+	registry.loadDefinitionsFromFolder((t.root / "linked/world").string(), AssetChecks::Game);
+	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
+	for (const char* name : {"Stone", "Reed", "Fern"}) {
+		EXPECT_NE(registry.getTemplate(name, TreeTraits{}), nullptr) << name;
+	}
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath({});
 }
 
 TEST(AssetValidatorTest, GroundPeriodMustDivideTheChunk) {

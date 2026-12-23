@@ -101,21 +101,16 @@ TEST(WorkServicesAmountsTest, CarriedAmountAsksTheRoomOnlyWhileWanted) {
 	EXPECT_EQ(asked, 2) << "the room was asked with nothing wanted";
 }
 
-// The legs rank: the chosen carry-in, a pile toward the root he gathers for, a further cut, anything else, and last a
-// fresh cut a known pile also serves.
+// The legs rank: the chosen carry-in, the source that tops his trip up, anything else, and last a source another beats. A
+// cut and a pile rank alike: what they cost tells them apart.
 TEST(WorkServicesAmountsTest, GatheringRankOrdersTheLegs) {
-	const int8_t chosen = gatheringRank(GatheringLeg::CarryIn, {.deliveryChosen = true});
-	const int8_t pile = gatheringRank(GatheringLeg::Pile, {.gathering = true});
-	const int8_t furtherCut = gatheringRank(GatheringLeg::Cut, {.gathering = true, .pileServes = true});
-	const int8_t demotedCut = gatheringRank(GatheringLeg::Cut, {.pileServes = true});
-	EXPECT_GT(chosen, pile);
-	EXPECT_GT(pile, furtherCut);
-	EXPECT_GT(furtherCut, 0);
-	EXPECT_LT(demotedCut, 0);
-	EXPECT_EQ(gatheringRank(GatheringLeg::Cut, {}), 0);
-	EXPECT_EQ(gatheringRank(GatheringLeg::Pile, {.pileServes = true}), 0) << "a pile no trip continues";
-	EXPECT_EQ(gatheringRank(GatheringLeg::CarryIn, {.gathering = true}), 0) << "a carry-in not yet chosen";
-	EXPECT_EQ(pile, kGatheringRankLoosePile);
+	EXPECT_GT(gatheringRank(GatheringLeg::CarryIn, {.deliveryChosen = true}), gatheringRank(GatheringLeg::Pile, {.topsUp = true}));
+	EXPECT_EQ(gatheringRank(GatheringLeg::CarryIn, {}), 0) << "a carry-in not yet chosen";
+	for (const GatheringLeg source : {GatheringLeg::Cut, GatheringLeg::Pile}) {
+		EXPECT_GT(gatheringRank(source, {.topsUp = true}), 0);
+		EXPECT_EQ(gatheringRank(source, {}), 0) << "the cheapest source of a fresh trip";
+		EXPECT_LT(gatheringRank(source, {.dearer = true}), 0);
+	}
 }
 
 // A destination at the source is not tested again; one elsewhere is, and an unconnected one fails.

@@ -35,6 +35,7 @@ add_library(sim
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
+    ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
@@ -54,6 +55,7 @@ add_library(sim
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
+    ecs/GoalWorkRow.cpp
     ecs/Goods.cpp
     ecs/Ownership.cpp
     ecs/UniqueItems.cpp
@@ -67,6 +69,8 @@ add_library(sim
     ecs/ThoughtTypes.cpp
     ecs/Wearing.cpp
     ecs/WildAnimals.cpp
+    ecs/WorkPriorities.cpp
+    ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp
     ecs/WorldSource.cpp

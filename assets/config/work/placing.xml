@@ -5,7 +5,7 @@
   other work).
 -->
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
         label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="place_packaged"/>
   </work>

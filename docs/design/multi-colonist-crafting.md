@@ -13,7 +13,7 @@ When two or more colonists are available and there is a single work order:
 
 Answered in [Task Claims](../technical/task-claims.md): requirements divide across colonists, each cut or fetch records in-flight and inbound claims against the craft goal so no need is picked twice, and the capacity model alone was not enough.
 
-Materials come from loose piles and from storage containers alike, whichever makes the shorter trip. A storage container of any priority serves, as long as somebody in the colony has seen it, and it keeps the minimum its rules name. Colonists claim the units they are going for, so two of them, or two stations, never count on the same ones. Once delivered, materials are that station's: no other station uses them and nobody hauls them back to storage.
+Materials come from loose piles, storage containers, and fresh cuts, whichever costs the colonist least time in walk and work, with a small lean toward goods already harvested. A storage container of any priority serves, as long as somebody in the colony has seen it, and its minimum keeps nothing back: that is the level it is filled up to again afterward. Colonists claim the units they are going for, so two of them, or two stations, never count on the same ones. Once delivered, materials are that station's: no other station uses them and nobody hauls them back to storage.
 
 ## 2. Workstation ownership during crafting (DECIDED)
 Only one colonist performs the craft of a given work order. The model for an in-progress craft:

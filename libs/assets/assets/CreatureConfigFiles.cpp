@@ -1,5 +1,6 @@
 #include "assets/CreatureConfigFiles.h"
 
+#include "assets/NamedFiles.h"
 #include "assets/figure/FigureLoader.h"
 
 #include <pugixml.hpp>
@@ -68,10 +69,14 @@ namespace assets {
 	CreatureConfigFiles creatureConfigFiles(const std::filesystem::path& folder) {
 		CreatureConfigFiles			found{.folder = folder};
 		const std::filesystem::path base = withoutTrailingSeparator(folder);
-		const std::string			shortName = shortNameOf(folder);
 		const auto					fail = [&found](const std::string& message) {
 			 found.errors.push_back(kPrefix + message);
 		};
+		if (!systemEncodes(base)) {
+			fail(shortNameOf(base.parent_path()) + ": a creature's folder here " + kUnencodableName);
+			return found;
+		}
+		const std::string shortName = shortNameOf(folder);
 
 		std::error_code error;
 		if (!std::filesystem::is_directory(base, error)) {
@@ -85,6 +90,7 @@ namespace assets {
 		PrimaryState						primaryState = PrimaryState::Absent;
 		std::vector<std::filesystem::path>	files;
 		std::vector<std::filesystem::path>	subfolders;
+		bool								unencodable = false;
 		std::filesystem::directory_iterator entries(base, error);
 		for (const std::filesystem::directory_iterator end; !error && entries != end; entries.increment(error)) {
 			const std::filesystem::directory_entry& entry = *entries;
@@ -92,7 +98,9 @@ namespace assets {
 			std::error_code							entryError;
 			const bool								isFolder = entry.is_directory(entryError);
 			const bool								isFile = !entryError && !isFolder && entry.is_regular_file(entryError);
-			if (entryError) {
+			if (!systemEncodes(file)) {
+				unencodable = unencodable || entryError || isFolder || file.extension() == ".xml";
+			} else if (entryError) {
 				fail(nameIn(file, base) + ": " + entryError.message());
 				if (file == primary) {
 					primaryState = PrimaryState::Unreadable;
@@ -108,6 +116,9 @@ namespace assets {
 		if (error) {
 			fail(shortName + ": " + error.message());
 			return found;
+		}
+		if (unencodable) {
+			fail(shortName + ": a file or folder in it " + kUnencodableName);
 		}
 
 		// The primary names its helper files; when it cannot be read, nothing about the rest can be told.

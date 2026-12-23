@@ -101,7 +101,7 @@ It names no armour, and nothing for the head or face on the clothes layer.
 | Condition | Example | Needs |
 |---|---|---|
 | Always | the everyday set | |
-| Activity | a row of the [work priorities](./work-priorities.md) tree, at any depth: Fell trees, or all of Gathering | the work tree; until that's built, the work categories the game has today |
+| Activity | a row of the [work priorities](./work-priorities.md) tree, at any depth: Fell trees, or all of Gathering | the work tree |
 | Sleep | nightclothes | |
 | Air temperature | below 5 °C, above 28 °C | air temperature in the game ([Weather](../world/weather.md)) |
 | Combat | armour on | combat, which has no design yet |

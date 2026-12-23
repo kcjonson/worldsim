@@ -116,6 +116,14 @@ namespace queries {
 		{.name = "latest_target", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "gave_up_on", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "marked", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kThing},
+		{.name = "trip_seconds",
+		 .scope = FactScope::Item,
+		 .low = 0.0F,
+		 .high = kUnbounded,
+		 .answered = true,
+		 .describes = describes::kItems,
+		 .readsGoal = true,
+		 .measuresDistance = true},
 	}};
 
 	/// The index of the fact named `name` in kFactSpecs (and assets::kFacts); kFactSpecs.size() for none.
@@ -150,6 +158,7 @@ namespace queries {
 		inline constexpr uint16_t kLatestTarget = factIndex("latest_target");
 		inline constexpr uint16_t kGaveUpOn = factIndex("gave_up_on");
 		inline constexpr uint16_t kMarked = factIndex("marked");
+		inline constexpr uint16_t kTripSeconds = factIndex("trip_seconds");
 	} // namespace fact
 
 	/// `on_shore` at a measured distance to water: a place exactly the tuned distance away is on the shore, as

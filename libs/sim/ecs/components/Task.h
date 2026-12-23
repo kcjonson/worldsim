@@ -167,7 +167,9 @@ struct SuspendedWork {
 	/// The goal the work served, so the record follows it if it moves under another root.
 	uint64_t		  goalId = 0;
 	uint32_t		  itemDefNameId = 0;
-	BasicClaimList<2> claims;
+	/// The row of the work table the work was done under (ChainProgress::row).
+	assets::EntryHandle<assets::WorkRow> row;
+	BasicClaimList<2>					 claims;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims

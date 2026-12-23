@@ -18,6 +18,7 @@
         <output thing="ReedCloth" count="1"/>
     </outputs>
 
+    <skill>Tailoring</skill>
     <!-- 1 game hour at 100 work a game minute -->
     <workAmount>6000</workAmount>
 

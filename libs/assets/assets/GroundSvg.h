@@ -29,7 +29,7 @@ namespace assets {
 	/// `issues`, one message each naming the element and its line: a viewBox other than "0 0 period
 	/// period", a data-lod or data-height out of range, a shape with a stroke, a gradient fill or more
 	/// than one outline, a <use>, <text> or <image> (NanoSVG draws none of them), a clip-path or mask
-	/// (it ignores both), and an SVG that draws nothing. Any issue means the paths aren't the SVG's art.
+	/// (it ignores both), a drawing past its limits (CheckedSvg.h), and an SVG that draws nothing. Any issue means the paths aren't the SVG's art.
 	[[nodiscard]] GeneratedAsset readGroundSvg(const GroundSvgArgs& args, std::vector<std::string>& issues);
 
 } // namespace assets

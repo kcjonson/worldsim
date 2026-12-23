@@ -127,6 +127,9 @@ namespace assets {
 	/// that draws both.
 	[[nodiscard]] std::vector<uint32_t> rule12Turns(const PartsAsset& parts, const ViewConfig& config);
 
+	/// How many of rule 12's `turns` a placement's face draws its art in, once it has a drawing.
+	[[nodiscard]] size_t turnsShowingArt(const PartsAsset& parts, size_t placement, size_t face, const std::vector<uint32_t>& turns, const ViewConfig& config);
+
 	/// One depth strip of a built view: its triangles are indices [firstIndex, firstIndex + indexCount).
 	struct ViewStrip {
 		uint32_t firstIndex = 0;

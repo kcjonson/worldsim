@@ -334,6 +334,7 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 
 	// Add "Open Crafting Menu" button
 	content.slots.push_back(ActionButtonSlot{
+		.role = "open_crafting",
 		.label = "Open Crafting Menu",
 		.onClick = [onOpenCraftingDialog, entityId, stationDefName]() {
 			if (onOpenCraftingDialog) {

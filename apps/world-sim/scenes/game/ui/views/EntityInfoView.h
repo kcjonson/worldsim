@@ -3,7 +3,7 @@
 // EntityInfoView - the selected entity, in a Panel at the bottom left; hidden while nothing is selected.
 // - A colonist: a header (mood-ringed Avatar, name, mood and task meters, the dossier and close
 //   buttons), a TabBar (Needs, Bio, Gear, and Log, the colonist's thoughts) over the chosen tab's body, and an action row (Draft or
-//   Release, Go to, and Priorities, disabled until a priorities system exists).
+//   Release, Go to, and Priorities, which opens the work table at his column).
 // - Anything else: the title and a dim subtitle with the close button, then the model's InfoSlot rows,
 //   built again when the selection's structure changes and updated in place when only values do.
 // kWidth wide unless its size says otherwise; its height follows the content.
@@ -47,6 +47,7 @@ namespace world_sim {
 			std::function<void()>				   onDetails;		// the eye button, which opens the dossier
 			std::function<void(ecs::EntityID)>	   onToggleControl; // Draft or Release
 			std::function<void(ecs::EntityID)>	   onGoTo;			// centres the camera on the colonist
+			std::function<void(ecs::EntityID)>	   onPriorities;	// opens the work table at the colonist's column
 			OpenCraftingDialogCallback			   onOpenCraftingDialog;
 			std::function<void()>				   onPlace;
 			std::function<void()>				   onMoveFurniture;
@@ -94,6 +95,7 @@ namespace world_sim {
 		std::function<void()>			   onDetails;
 		std::function<void(ecs::EntityID)> onToggleControl;
 		std::function<void(ecs::EntityID)> onGoTo;
+		std::function<void(ecs::EntityID)> onPriorities;
 		ecs::EntityID					   selectedColonistId{0};
 		std::string						   avatarSeed;
 		// Bumped by each structural change, so the slot rows are built again rather than reused.
