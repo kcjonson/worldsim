@@ -8,7 +8,6 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr float kMaxWidthPercent = 92.0F;
 		constexpr float kMaxHeightPercent = 86.0F;
 
 	} // namespace
@@ -25,8 +24,8 @@ namespace world_sim {
 		}
 	}
 
-	void DialogSize::hold() {
-		panel.setMaxSize({sitka::percent(kMaxWidthPercent), sitka::percent(kMaxHeightPercent)});
+	void DialogSize::hold(float maxWidthPercent) {
+		panel.setMaxSize({sitka::percent(maxWidthPercent), sitka::percent(kMaxHeightPercent)});
 		panel.setSize({width, around + tallest});
 	}
 

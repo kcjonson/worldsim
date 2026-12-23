@@ -1375,9 +1375,15 @@ namespace world_sim::testing {
 		EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
 	}
 
-	// Newcomers past the size it opened at, with the last column shown whole.
-	TEST_F(SceneLayout, TheWorkTableFadesWhereColonistsRunOnPastIt) {
+	// Newcomers past the size it opened at, which was all its rows and columns needed.
+	TEST_F(SceneLayout, TheWorkTableHoldsItsSizeAndFadesWhereColonistsRunOnPastIt) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("work_priorities");
+		ASSERT_NE(panel.get(), nullptr);
+		const cedar::Vec2 opened = panel.get()->getSize();
+		EXPECT_NEAR(emptyUnder("work_table"), 0.0F, 0.5F) << "as tall as its rows";
+		EXPECT_EQ(shown("work_across")->getScrollMax().x, 0.0F);
+		EXPECT_NEAR(shown("work_across")->getSize().x, shown("work_cells")->getSize().x, 0.5F) << "as wide as its columns";
 		EXPECT_EQ(shown("work_more_right"), nullptr);
 		press("menu");
 		ASSERT_NE(shown("work_column_menu"), nullptr);
@@ -1391,6 +1397,7 @@ namespace world_sim::testing {
 		frame();
 		frame();
 		frame();
+		EXPECT_EQ(panel.get()->getSize(), opened);
 		EXPECT_EQ(shown("work_column_menu"), nullptr) << "it offers who there was as it opened";
 		EXPECT_NE(shown("work_more_right"), nullptr);
 		EXPECT_EQ(shown("work_more_left"), nullptr);

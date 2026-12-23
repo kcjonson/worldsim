@@ -1,5 +1,7 @@
 #include "WorkPrioritiesDialog.h"
 
+#include "DialogSize.h"
+
 #include "scenes/game/ui/dialogs/work/WorkCell.h"
 #include "scenes/game/ui/dialogs/work/WorkEdgeFade.h"
 #include "scenes/game/ui/dialogs/work/WorkHeader.h"
@@ -33,9 +35,8 @@ namespace world_sim {
 		constexpr float kHeadGap = 4.0F;
 		constexpr float kScrollbarRoom = 10.0F;
 		constexpr float kContentPad = 16.0F; // sitka::Dialog's, round its content
-		constexpr std::size_t kLeastRows = 12;
-		constexpr float		  kMostWidthPercent = 96.0F;
-		constexpr float		  kMostHeightPercent = 86.0F;
+		constexpr float kLeastRows = 12.0F;		  // room for as many, however much is folded as it opens
+		constexpr float kMaxWidthPercent = 96.0F; // past other dialogs' 92, for a colonist more before it scrolls
 
 		float widthOf(const Column& column) {
 			return column.id == ecs::kEveryone ? kEveryoneWidth : kColonistWidth;
@@ -107,7 +108,6 @@ namespace world_sim {
 			player
 		);
 		if (sitka::Dialog* shown = dialog.get()) {
-			shown->panel().get()->setMaxSize({sitka::percent(kMostWidthPercent), sitka::percent(kMostHeightPercent)});
 			build(*shown);
 		}
 	}
@@ -159,7 +159,8 @@ namespace world_sim {
 		});
 		sitka::Layout table = rowOf(sitka::AlignItems::Start);
 		table.padding = {0.0F, kScrollbarRoom, 0.0F, 0.0F};
-		const sitka::Ref<sitka::Component> body = down.addChild<sitka::Component>({.layout = table});
+		const sitka::Ref<sitka::Component> body =
+			down.addChild<sitka::Component>({.minSize = {sitka::kAuto, kLeastRows * kRowHeight}, .layout = table});
 		labels = body.addChild<sitka::Component>({
 			.id = "work_labels",
 			.size = {kLabelWidth, sitka::kAuto},
@@ -170,7 +171,6 @@ namespace world_sim {
 		});
 		across = body.addChild<sitka::Component>({
 			.id = "work_across",
-			.size = {0.0F, sitka::kAuto},
 			.layout = {.flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
 			.pointerEvents = sitka::PointerEvents::Auto,
@@ -311,19 +311,12 @@ namespace world_sim {
 		);
 	}
 
-	// As wide as its columns need and as tall as the rows it opens on, at least kLeastRows; the panel's own most, a share
-	// of the window, cuts it short. Held until it closes.
+	// Measured in the mode it opens in: a cell is the same size in both.
 	void WorkPrioritiesDialog::sizeToContent() {
-		sitka::Rectangle& panel = *dialog.get()->panel().get();
-		float			  width = (2.0F * kContentPad) + kLabelWidth + kScrollbarRoom;
-		for (const Column& column : model.columns()) {
-			width += widthOf(column);
-		}
-		panel.setSize({width, sitka::kAuto});
-		panel.getContext()->layout();
-		const float around = panel.getSize().y - down.get()->getSize().y;
-		panel.setSize({width, around + (kRowHeight * static_cast<float>(std::max(model.rows().size(), kLeastRows)))});
-		panel.getContext()->layout();
+		DialogSize size(*dialog.get());
+		size.measure({down.get()});
+		size.hold(kMaxWidthPercent);
+		dialog.get()->getContext()->layout(); // scrollToColonist reads the size `across` has now
 		sized = true;
 	}
 

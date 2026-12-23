@@ -14,13 +14,16 @@ namespace world_sim {
 
 	class DialogSize {
 	  public:
+		static constexpr float kMaxWidthPercent = 92.0F;
+
 		explicit DialogSize(const sitka::Dialog& dialog);
 
 		// Lays the dialog out as it is now and keeps the tallest content of `scrollers`, which lie side by side.
 		void measure(std::initializer_list<const sitka::Component*> scrollers);
 
-		// Gives the panel the size measured, capped at 92% x 86% of the window; past the cap the scrollers scroll.
-		void hold();
+		// Gives the panel the size measured, capped at `maxWidthPercent` x 86% of the window; past the cap the scrollers
+		// scroll.
+		void hold(float maxWidthPercent = kMaxWidthPercent);
 
 	  private:
 		sitka::Rectangle& panel;
