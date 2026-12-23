@@ -344,6 +344,8 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 300. Click (41.25, 6), 0.75 m from the corner, and move to (42.311, 4.939): `verdict.valid` is true. Press Esc until `tool` is `none`.
 301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is true. All the walls stand solid, none a bare line. Press Esc until `tool` is `none`.
 302. Plan a wall at that corner, `/api/dev/walls?pts=42,6;43.5,6&material=Wood&thickness=Standard&host=<CORNER_ID>&built=0&close=0`, click it at (43, 6) and pick Cancel: it goes, and the walls left stand solid, none a bare line.
+303. Make a second foundation, `/api/dev/foundation?pts=46,3;52,3;52,9;46,9&material=Wood&built=1`, note its id, SHORT_ID, and plan two walls on it: `/api/dev/walls?pts=47.751,6.471;49.743,6.703&material=Wood&thickness=Standard&host=<SHORT_ID>&built=0&close=0`, then the same with `pts=48,6.5;47.768,8.492` and `thickness=Light`. Click the first at (49, 6.616) and pick Cancel, then the second at (47.86, 7.7) and pick Cancel: one planned wall 0.25 m long is left.
+304. Add walls at both its ends with the same verb: `pts=47.621,7.694;47.751,6.471` Standard and `pts=48,6.5;50.5,7.2` Light, both `built=1`, then `pts=47.751,6.471;49.9,3.9` Heavy, `built=0`. The two built walls stand solid and the planned ones are wireframes, none a bare line.
 
 ---
 
