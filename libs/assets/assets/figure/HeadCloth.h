@@ -9,8 +9,6 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -42,31 +40,12 @@ namespace assets {
 	/// on into the other's. The whole drawing is tipped up the head by `tip` radians, as the face is.
 	[[nodiscard]] glm::vec3 headDirectionAt(const HeadPlace& place, float tip);
 
-	/// The place on the template a direction is at.
-	[[nodiscard]] HeadPlace headPlaceAt(glm::vec3 direction, float tip);
+	/// The place on the template, as it is drawn, that a direction is at.
+	[[nodiscard]] HeadPlace headPlaceAt(glm::vec3 direction);
 
-	/// Which directions from the head's middle have cloth over them.
-	class HeadCover {
-	  public:
-		HeadCover() = default;
-		/// The cuts have to outlive it.
-		HeadCover(std::span<const HeadClothLayer> layers, float newTip);
-
-		/// Whether cloth, as it is tipped, is over a place on the head's surface.
-		[[nodiscard]] bool covers(glm::vec3 direction) const;
-		/// Whether an ear, or a mass of hair that grows there, is under the cloth. That is the drawing's to say and not the
-		/// tip's, which goes as the head turns from the viewer: a bob would come and go with it.
-		[[nodiscard]] bool coversGrowth(glm::vec3 direction) const;
-
-	  private:
-		[[nodiscard]] bool coversPlace(const HeadPlace& place) const;
-
-		struct Layer {
-			const ClothCut* cut = nullptr;
-			std::array<std::vector<std::vector<size_t>>, 2> pieces; ///< by side and cell, those in a cell no shape fills
-		};
-		std::vector<Layer> cloth;
-		float			   tip = 0.0F;
-	};
+	/// Whether an ear, or a mass of hair, that grows in a direction is under the cloth. That is the drawing's to say and
+	/// not the tip's, which goes as the head turns from the viewer: a bob would come and go with it. On the seam, where the
+	/// two sides meet, it takes both of a garment's drawings.
+	[[nodiscard]] bool underHeadCloth(std::span<const HeadClothLayer> layers, glm::vec3 direction);
 
 } // namespace assets

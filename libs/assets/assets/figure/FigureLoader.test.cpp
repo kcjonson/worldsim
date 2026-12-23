@@ -393,6 +393,7 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main + mirrored, body(""), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
 		{main + mirrored, body("<path fill=\"none\" d=\"M0,0 H100 V200 H0 Z\"/>"), "body-front.svg: draws nothing: draw the cloth in it, or delete the file", "body-front.svg"},
 		{main + mirrored, body("<path d=\"M0,-9 H100 V-2 H0 Z\"/>"), "draws only outside its template, 0 0 200 260", "body-front.svg"},
+		{main + mirrored, with({{"head-front.svg", "200 200", "<path d=\"M0,0 H20 V20 H0 Z\"/>"}}), "head-front.svg: draws only outside its template, the circle of radius 100", "head-front.svg"},
 		{main + mirrored, body("<style>.a { fill: #112233 }</style>" + cloth), "<style> is not drawn", "body-front.svg"},
 		{main + mirrored, body("<g clip-path=\"url(#a)\">" + cloth + "</g>"), "clip-path", "body-front.svg"},
 		{main + mirrored, body("<text>shirt</text>" + cloth), "<text> is not drawn", "body-front.svg"},

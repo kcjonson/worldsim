@@ -55,6 +55,17 @@ namespace assets {
 		return area / 2.0F;
 	}
 
+	/// Whether `point` is in a convex ring or on its edge. `turn` is 1 for a ring of area above 0, and -1 for one below.
+	[[nodiscard]] inline bool insideConvex(std::span<const glm::vec2> ring, float turn, glm::vec2 point) {
+		for (size_t i = 0; i < ring.size(); ++i) {
+			const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
+			if (turn * (edge.x * (point.y - ring[i].y) - edge.y * (point.x - ring[i].x)) < 0.0F) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/// The part of a convex ring where `inside` is not negative, into `out`. `inside` is linear between the ring's
 	/// corners, and `at` is where a corner is. Two rings that share an edge share the point it is cut at.
 	template <typename Corner, typename At, typename Inside>

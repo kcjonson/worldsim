@@ -225,13 +225,6 @@ namespace assets {
 					}
 				}
 			}
-			const auto cellAt = [](const std::vector<float>& lines, float at) {
-				size_t cell = 0;
-				while (cell + 2 < lines.size() && at > lines[cell + 1]) {
-					++cell;
-				}
-				return static_cast<uint16_t>(cell);
-			};
 			std::vector<ClothLine> out;
 			while (!single.empty()) {
 				ClothLine line;
@@ -255,6 +248,19 @@ namespace assets {
 					};
 					stopAt(grid.columns, from.x, to.x);
 					stopAt(grid.rows, from.y, to.y);
+					if (slot == GarmentSlot::Head) {
+						// Where it crosses the circle, so the two sides' lines meet there.
+						const float		radius = slotSize(slot).x / 2.0F;
+						const glm::vec2 along = (to - from) / length;
+						const float		nearest = glm::dot(glm::vec2{radius} - from, along);
+						const float		past = glm::distance(from + along * nearest, glm::vec2{radius});
+						const float		half = std::sqrt(std::max(radius * radius - past * past, 0.0F));
+						for (const float at : {nearest - half, nearest + half}) {
+							if (at > 0.0F && at < length) {
+								stops.push_back(at / length);
+							}
+						}
+					}
 					std::ranges::sort(stops);
 					bool begun = false; ///< the line's last point is on this edge
 					for (size_t stop = 0; stop + 1 < stops.size(); ++stop) {
@@ -491,9 +497,21 @@ namespace assets {
 				add(true);
 			}
 		}
-		if (issues.size() == before && std::ranges::all_of(shapes, [&](const DrawnShape& shape) { return insideTemplate(shape.triangles, size).empty(); })) {
+		const bool onHead = args.slot == GarmentSlot::Head;
+		const auto offTemplate = [&](const DrawnShape& shape) {
+			const std::vector<glm::vec2> inside = insideTemplate(shape.triangles, size);
+			for (size_t corner = 0; onHead && corner < inside.size(); corner += 3) {
+				if (keptOnHead({inside[corner], inside[corner + 1], inside[corner + 2]}).size() >= 3) {
+					return false;
+				}
+			}
+			return onHead || inside.empty();
+		};
+		if (issues.size() == before && std::ranges::all_of(shapes, offTemplate)) {
 			issues.push_back(
-				prefix + "draws only outside its template, 0 0 " + numberText(size.x) + " " + numberText(size.y) + ", where there is no body: move it inside, or delete the file"
+				prefix + "draws only outside its template, " +
+				(onHead ? "the circle of radius 100 about 100 100, where there is no head" : "0 0 " + numberText(size.x) + " " + numberText(size.y) + ", where there is no body") +
+				": move it inside, or delete the file"
 			);
 		}
 		return shapes;

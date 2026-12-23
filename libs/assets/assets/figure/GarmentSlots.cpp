@@ -146,6 +146,14 @@ namespace assets {
 		return grid;
 	}
 
+	uint16_t cellAt(std::span<const float> lines, float at) {
+		uint16_t cell = 0;
+		while (cell + 2U < lines.size() && at > lines[cell + 1U]) {
+			++cell;
+		}
+		return cell;
+	}
+
 	size_t spineKeyCount(const FigureDef& figure) {
 		const auto spine = std::ranges::find(figure.body.parts, figure.skeleton.spineBone, &BodyPartDef::bone);
 		return spine == figure.body.parts.end() ? 0 : spine->keys.size();

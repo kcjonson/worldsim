@@ -93,15 +93,16 @@ A drawing is an SVG file named for its slot, the part of the body it covers, and
 
 Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs.
 
-A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. A point's distance from the middle is its angle from straight ahead (or straight behind), 100 to the quarter turn, so the crown is at the top edge and an ear at each side. On the line down the middle the brow is at 72, the eyes at 98, the mouth at 127, and the chin at 171; the ears are at (0, 104) and (200, 104).
+A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. A point's distance from the middle is its angle from straight ahead (or straight behind), 100 to the quarter turn, so the crown is at the top edge and an ear at each side. On the line down the middle the brow is at 72, the eyes at 98, the mouth at 127, and the chin at 171, and on the back the nape is at about 133; the ears are at (0, 104) and (200, 104). What is outside that circle isn't drawn.
 
-- What the drawing covers isn't drawn under it: the hair there, an ear, and a bun or a crest that grows there. Long hair still comes out below, and a bun stays over a headband.
-- The face is always drawn, so leave it open in the front drawing. A nose guard is a strip in the opening.
-- An edge that is level round the head is a curve on the drawing, lower at the sides than in the middle. A straight line across bends at the seam.
+- The cloth is painted over the hair and the face. Leave the face open in the front drawing unless it is a mask; a nose guard is a strip in the opening.
+- Hair that stands off the head goes when the place it grows from is covered: a bun at (100, 31) and a bob at (100, 133) on the back, a full beard's bulk at (100, 142) on the front. An ear goes when the front and the back both cover it. Long hair still comes out below.
+- An edge that is level round the head is a curve on the drawing. Above y 100 it is higher on the page at the sides than in the middle, and below y 100 lower. A straight line across bends at the seam.
+- A stroke along the edge of an opening is painted over the edge's outline, and one wider than about 3.5 units hides it.
 - A cap on the Clothes layer goes under a helmet on Armour and shows only in the helmet's opening. A garment on Armour is off while its wearer sleeps.
 - A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
 
-Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are.
+Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are: a drawn cap under today's Helmet comes out on top of it.
 
 A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
 
@@ -380,6 +381,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: the viewBox is '%s', and %s's is '%s'` | A drawing of another size than its slot's. |
 | `%s: draws nothing: draw the cloth in it, or delete the file` | A drawing with no shape in it, or none with a fill or a stroke. |
 | `%s: draws only outside its template, 0 0 %d %d, where there is no body: move it inside, or delete the file` | Every shape is in the 10 units past the viewBox. |
+| `%s: draws only outside its template, the circle of radius 100 about 100 100, where there is no head: move it inside, or delete the file` | Every shape of a `head` drawing is in its corners. |
 | `%s:%d: <%s> is not drawn by loadSVG: %s` | Text, an image, `<use>`, `<style>`, or another element a drawing can't have. |
 | `%s:%d: <%s> has a %s, which loadSVG doesn't draw` | A clip path, a mask, a filter, a marker, or dashes. |
 | `%s: <%s> on line %d: fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths` | A shape whose holes would be filled in. |

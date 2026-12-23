@@ -7,6 +7,7 @@
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/HeadCloth.h"
 
 #include <cedar/graphics/Color.h>
 
@@ -15,11 +16,10 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace assets {
-
-	class HeadCover;
 
 	/// An ellipsoid in the world: its centre, its radii along its axes, and the axes (unit, square to each other).
 	struct Ellipsoid {
@@ -102,7 +102,7 @@ namespace assets {
 		int					 coverColumns = 60;
 		int					 coverRows = 3;
 		const HeadHelmet*	 helmet = nullptr; ///< null for a bare head
-		const HeadCover*	 cover = nullptr;  ///< the drawn cloth over it, under which its hair and ears are left out
+		std::span<const HeadClothLayer> cloth; ///< the drawn cloth on it: an ear or a mass of hair under it is left out
 	};
 
 	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);

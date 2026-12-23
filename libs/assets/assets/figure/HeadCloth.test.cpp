@@ -19,6 +19,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -78,7 +79,6 @@ namespace {
 		/// The head of somebody looking at the viewer, in what of `outfit` is on it.
 		[[nodiscard]] static FigureHead headIn(const std::vector<FigureWorn>& outfit, const FigureBody& body) {
 			const std::vector<HeadClothLayer> cloth = dressHead(outfit, levelOf(96.0F), *human->figure->clip("stand"));
-			const HeadCover					  cover(cloth, headTip(human->figure->face, 1.0F));
 			return describeHead({
 				.figure = *human->figure,
 				.body = body,
@@ -87,8 +87,20 @@ namespace {
 				.headAxes = {glm::vec3{1.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, 0.0F, 1.0F}},
 				.outlineColor = human->view.outlineColor,
 				.pixelsPerMeter = 96.0F,
-				.cover = &cover,
+				.cloth = cloth,
 			});
+		}
+
+		/// One more garment on the head, from its drawings.
+		[[nodiscard]] static FigureWorn hat(const char* name, const char* layer, const std::string& slot, const std::vector<TestDrawing>& drawings) {
+			test_support::TempFolder folder{"head-cloth-hat"};
+			ValidationReport		 report;
+			const std::string		 element = std::string("<garment fits=\"Human\" kind=\"") + name + "\" places=\"head\" layer=\"" + layer +
+										   "\"><color name=\"main\" value=\"#2255CC\"/><slot name=\"head\" " + slot + "/></garment>";
+			const auto loaded = loadTestGarment(folder.path(), {.name = name, .garment = element, .drawings = drawings}, report);
+			EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
+			human->garments[name] = cutForHim(*human, *loaded);
+			return wornGarment(*human->garments[name], {.garment = name, .colors = {}});
 		}
 
 		static HumanFigure* human;
@@ -114,6 +126,19 @@ namespace {
 			   same(seen, {0.8F * color.r + 0.2F * 0.102F, 0.8F * color.g + 0.2F * 0.059F, 0.8F * color.b + 0.2F * 0.031F, 1.0F});
 	}
 
+	/// The points of a level edge on either side's drawing, from past one seam to past the other.
+	std::string levelEdge(float elevation, bool backward) {
+		std::string points;
+		for (int step = 0; step <= 20; ++step) {
+			const float		bearing = glm::radians(static_cast<float>(backward ? 100 - 10 * step : 10 * step - 100));
+			const float		up = glm::radians(elevation);
+			const float		reach = glm::degrees(std::acos(std::cos(bearing) * std::cos(up))) / 0.9F;
+			const glm::vec2 out = glm::normalize(glm::vec2{std::sin(bearing) * std::cos(up), -std::sin(up)});
+			points += std::to_string(100.0F + reach * out.x) + "," + std::to_string(100.0F + reach * out.y) + " ";
+		}
+		return points;
+	}
+
 	void expectNear(glm::vec3 found, glm::vec3 wanted, const char* what) {
 		EXPECT_LT(glm::distance(found, wanted), 1.0e-3F) << what << ": " << found.x << ", " << found.y << ", " << found.z;
 	}
@@ -136,7 +161,7 @@ TEST_F(HeadClothTest, EachMarkIsInItsDirection) {
 		for (int turn = 0; turn < 12; ++turn) {
 			const float		angle = static_cast<float>(turn) * std::numbers::pi_v<float> / 6.0F;
 			const glm::vec2 at = 100.0F + 70.0F * glm::vec2{std::cos(angle), std::sin(angle)};
-			const HeadPlace back = headPlaceAt(headDirectionAt({.side = side, .at = at}, 0.4F), 0.4F);
+			const HeadPlace back = headPlaceAt(headDirectionAt({.side = side, .at = at}, 0.0F));
 			EXPECT_EQ(back.side, side);
 			EXPECT_LT(glm::distance(back.at, at), 0.01F);
 		}
@@ -146,26 +171,58 @@ TEST_F(HeadClothTest, EachMarkIsInItsDirection) {
 TEST_F(HeadClothTest, AHatCoversWhatItsDrawingDoes) {
 	struct Case {
 		const char* garment;
-		bool		brow, eye, ear, crown, nape;
+		bool		forehead, eye, besideEar, ear, crown, nape;
 	};
 	const ClipDef& stand = *human->figure->clip("stand");
-	for (const Case& each : {Case{"SlotHelmet", true, false, true, true, true}, Case{"SlotCap", true, false, true, true, true}, Case{"Headband", true, false, false, false, false}}) {
+	for (const Case& each : {Case{"SlotHelmet", true, false, true, true, true, true}, Case{"SlotCap", true, false, true, true, true, false}, Case{"Headband", true, false, false, false, false, false}}) {
 		for (size_t level = 0; level < human->figure->detailLevels.size(); ++level) {
 			const std::vector<FigureWorn>	  outfit = wearing({each.garment});
 			const std::vector<HeadClothLayer> cloth = dressHead(outfit, static_cast<uint8_t>(level), stand);
 			ASSERT_EQ(cloth.size(), 1U);
 			EXPECT_FALSE(cloth.front().cut->sides[0].lines.empty()) << each.garment << " has an edge to outline, a headband too";
-			const HeadCover cover(cloth, 0.4F);
-			const auto		covered = [&](SlotSide side, glm::vec2 at) { return cover.covers(headDirectionAt({.side = side, .at = at}, 0.4F)); };
-			EXPECT_EQ(covered(SlotSide::Front, {100.0F, 57.0F}), each.brow) << each.garment << " " << level;
+			const auto covered = [&](SlotSide side, glm::vec2 at) { return underHeadCloth(cloth, headDirectionAt({.side = side, .at = at}, 0.0F)); };
+			EXPECT_EQ(covered(SlotSide::Front, {100.0F, 48.0F}), each.forehead) << each.garment << " " << level;
 			EXPECT_EQ(covered(SlotSide::Front, {75.0F, 98.0F}), each.eye) << each.garment << " " << level;
-			EXPECT_EQ(covered(SlotSide::Front, {0.0F, 104.0F}), each.ear) << each.garment << " " << level;
-			EXPECT_EQ(covered(SlotSide::Back, {0.0F, 104.0F}), each.ear) << each.garment << " " << level;
+			EXPECT_EQ(covered(SlotSide::Front, {4.0F, 104.0F}), each.besideEar) << each.garment << " " << level;
+			EXPECT_EQ(covered(SlotSide::Back, {4.0F, 104.0F}), each.besideEar) << each.garment << " " << level;
+			EXPECT_EQ(underHeadCloth(cloth, headDirection(90.0F, -4.0F)), each.ear) << each.garment << " " << level;
+			EXPECT_EQ(underHeadCloth(cloth, headDirection(-90.0F, -4.0F)), each.ear) << each.garment << " " << level;
 			EXPECT_EQ(covered(SlotSide::Back, {100.0F, 30.0F}), each.crown) << each.garment << " " << level;
-			EXPECT_EQ(covered(SlotSide::Back, {100.0F, 110.0F}), each.nape) << each.garment << " " << level;
+			EXPECT_EQ(covered(SlotSide::Back, {100.0F, 133.0F}), each.nape) << each.garment << " " << level;
 		}
 	}
-	EXPECT_FALSE(HeadCover().covers({0.0F, 0.0F, 1.0F}));
+	EXPECT_FALSE(underHeadCloth({}, {0.0F, 0.0F, 1.0F}));
+}
+
+// An ear is on the seam, and one drawing alone covers half of it.
+TEST_F(HeadClothTest, AnEarGoesWhenBothDrawingsCoverIt) {
+	const std::string all = "<path data-color=\"main\" d=\"M0,0 H200 V200 H0 Z\"/>";
+	const TestDrawing front{"head-front.svg", kHeadSize, all};
+	const TestDrawing back{"head-back.svg", kHeadSize, all};
+	const FigureBody  crop = person("Crop");
+	EXPECT_EQ(ears(headIn({hat("veil", "Clothes", "sides=\"back\"", {back})}, crop)), 2U);
+	EXPECT_EQ(ears(headIn({hat("mask", "Clothes", "sides=\"front\"", {front})}, crop)), 2U);
+	EXPECT_EQ(ears(headIn({hat("sack", "Clothes", "", {front, back})}, crop)), 0U);
+}
+
+// The outline of an edge that goes on round the head has no gap where one drawing ends and the other begins.
+TEST_F(HeadClothTest, TheTwoSidesLinesMeetAtTheSeam) {
+	for (const std::shared_ptr<const ClothCut>& cut : human->garments.at("Headband")->slots.front().cuts) {
+		std::array<std::vector<glm::vec2>, 2> ends;
+		for (size_t side = 0; side < 2; ++side) {
+			for (const ClothLine& line : cut->sides[side].lines) {
+				for (glm::vec2 end : {line.points.front().at, line.points.back().at}) {
+					EXPECT_NEAR(glm::distance(end, glm::vec2{100.0F}), 100.0F, 0.01F);
+					ends[side].push_back(side == 0 ? end : glm::vec2{200.0F - end.x, end.y});
+				}
+			}
+		}
+		ASSERT_EQ(ends[0].size(), 4U);
+		ASSERT_EQ(ends[1].size(), 4U);
+		for (const glm::vec2 end : ends[0]) {
+			EXPECT_TRUE(std::ranges::any_of(ends[1], [&](glm::vec2 other) { return glm::distance(end, other) < 0.5F; })) << end.x << ", " << end.y;
+		}
+	}
 }
 
 TEST_F(HeadClothTest, WhatIsCoveredIsNotOnTheHeadAndTheRestIs) {
@@ -176,25 +233,17 @@ TEST_F(HeadClothTest, WhatIsCoveredIsNotOnTheHeadAndTheRestIs) {
 	const FigureHead			  bare = headIn({}, bun);
 	ASSERT_EQ(hairMasses(bare), 1U);
 	ASSERT_EQ(ears(bare), 2U);
-	const auto quads = [](const FigureHead& head) {
-		size_t count = 0;
-		for (const HeadPaint& paint : head.paint) {
-			count += paint.kind == HeadPaintKind::Quads ? paint.directions.size() / 4 : 0;
-		}
-		return count;
-	};
 	const auto beards = [](const FigureHead& head) { return std::ranges::count_if(head.lumps, [](const HeadLump& lump) { return lump.behind; }); };
-	for (const std::vector<FigureWorn>& hat : {helmet, cap}) {
-		const FigureHead under = headIn(hat, bun);
+	for (const std::vector<FigureWorn>& worn : {helmet, cap}) {
+		const FigureHead under = headIn(worn, bun);
 		EXPECT_EQ(hairMasses(under), 0U) << "a bun goes under it";
 		EXPECT_EQ(ears(under), 0U);
-		EXPECT_LT(quads(under), quads(bare));
 		EXPECT_EQ(beards(under), beards(bare)) << "a beard stays clear";
 	}
 	const FigureHead banded = headIn(band, bun);
 	EXPECT_EQ(hairMasses(banded), 1U) << "a bun stays over a headband";
 	EXPECT_EQ(ears(banded), 2U);
-	// The cap ends over the nape. Tipped with the face it reaches past where a bob grows, which is no reason to lose it.
+	// The cap ends above where a bob grows.
 	EXPECT_EQ(hairMasses(headIn(cap, person("Bob"))), 1U);
 	EXPECT_EQ(hairMasses(headIn(helmet, person("Bob"))), 0U);
 
@@ -212,8 +261,8 @@ TEST_F(HeadClothTest, WhatIsCoveredIsNotOnTheHeadAndTheRestIs) {
 		}
 		return found;
 	};
-	for (const std::vector<FigureWorn>& hat : {helmet, cap, band}) {
-		EXPECT_NEAR(lowest(fall(hat)), lowest(fall({})), 0.03F) << "long hair comes out below";
+	for (const std::vector<FigureWorn>& worn : {helmet, cap, band}) {
+		EXPECT_NEAR(lowest(fall(worn)), lowest(fall({})), 0.03F) << "long hair comes out below";
 	}
 }
 
@@ -259,20 +308,18 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 	const ViewProjection view = gameProjection(human->view);
 	const glm::vec3		 ray = glm::normalize(viewRay(view));
 	for (const Wear& wear : wears) {
-		// 24 and 48 are cut on different grids, and 96 on 48's.
-		for (const float density : {24.0F, 48.0F}) {
+		// Each is cut on a grid of its own, and 96 on 48's.
+		for (const float density : {8.0F, 24.0F, 48.0F}) {
 			const std::vector<HeadClothLayer> cloth = dressHead(wear.outfit, levelOf(density), *human->figure->clip(wear.clip));
 			ASSERT_FALSE(cloth.empty());
-			const auto clothRound = [&](const HeadCover& cover, const HeadPlace& place) {
+			const auto clothRound = [&](const HeadClothLayer& layer, const HeadPlace& place) {
 				size_t covered = 0;
 				for (int look = 0; look < 9; ++look) {
 					const glm::vec2 by{kInside * static_cast<float>(look % 3 - 1), kInside * static_cast<float>(look / 3 - 1)};
-					covered += cover.covers(headDirectionAt({.side = place.side, .at = place.at + by}, 0.0F)) ? 1U : 0U;
+					covered += underHeadCloth(std::span(&layer, 1), headDirectionAt({.side = place.side, .at = place.at + by}, 0.0F)) ? 1U : 0U;
 				}
 				return covered;
 			};
-			const HeadCover	  outer(std::span(&cloth.back(), 1), 0.0F);
-			const HeadCover	  inner(std::span(&cloth.front(), 1), 0.0F);
 			std::vector<Spot> spots;
 			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
 				for (int spot = 0; spot < 256; ++spot) {
@@ -281,10 +328,10 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 					if (glm::distance(place.at, glm::vec2{100.0F}) > 97.0F) {
 						continue;
 					}
-					const size_t	round = clothRound(outer, place);
+					const size_t	round = clothRound(cloth.back(), place);
 					if (round == 9) {
 						spots.push_back({.place = place, .seen = &cloth.back()});
-					} else if (round == 0 && clothRound(inner, place) == 9) {
+					} else if (round == 0 && clothRound(cloth.front(), place) == 9) {
 						spots.push_back({.place = place, .seen = &cloth.front()});
 					}
 				}
@@ -318,6 +365,71 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 				}
 			}
 			EXPECT_GT(looked, 1000U) << wear.clip << " at " << density;
+		}
+	}
+}
+
+// Where a hat isn't what is seen, the head is as it is without one: its hair is in a narrow gap between two pieces of
+// cloth, and under the edge of one that stands well off it.
+TEST_F(HeadClothTest, WhatShowsInAnOpeningIsTheHeadAsItWas) {
+	const std::string band = "<path data-color=\"main\" d=\"M" + levelEdge(35.0F, false) + "L" + levelEdge(15.0F, true) + "Z\"/>";
+	const std::string cap = "<path data-color=\"main\" d=\"M-9,-9 H209 L" + levelEdge(45.0F, true) + "Z\"/>";
+	const FigureWorn  gapped = hat("band", "Clothes", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}});
+	const FigureWorn  over = hat("cap", "Over", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, cap}, {"head-back.svg", kHeadSize, cap}});
+	const FigureWorn  hood = hat("hood", "Over", "loose=\"0.04\"",
+								 {{"head-front.svg", kHeadSize, "<path data-color=\"main\" d=\"M0,0 H200 V200 H150 V40 H50 V200 H0 Z\"/>"},
+								  {"head-back.svg", kHeadSize, "<path data-color=\"main\" d=\"M0,0 H200 V200 H0 Z\"/>"}});
+	const ViewProjection view = gameProjection(human->view);
+	const glm::vec3		 ray = glm::normalize(viewRay(view));
+	const auto			 lookedAt = [&](const HeadPlace& place, bool isHood) {
+		if (isHood) {
+			const bool open = place.at.x > 50.0F && place.at.x < 150.0F && place.at.y > 40.0F;
+			return place.side == SlotSide::Front && place.at.x > 35.0F && place.at.x < 165.0F && place.at.y > 20.0F && !open;
+		}
+		const float elevation = glm::degrees(std::asin(headDirectionAt(place, 0.0F).z));
+		return elevation > 35.0F && elevation < 45.0F;
+	};
+	for (const bool isHood : {false, true}) {
+		const std::vector<FigureWorn> outfit = isHood ? std::vector<FigureWorn>{hood} : std::vector<FigureWorn>{gapped, over};
+		for (const char* style : {"Crop", "Bob"}) {
+			const FigureBody body = person(style);
+			// At 48 the two edges' lines fill the gap.
+			for (const float density : {24.0F, 96.0F}) {
+				size_t hair = 0;
+				for (int turn = density > 24.0F ? 1 : 0; turn < 8; turn += 2) {
+					const float			 degrees = static_cast<float>(turn) * 45.0F + 3.0F;
+					const FigureMeshArgs args = argsOf(body, outfit, "stand", degrees, density);
+					const FigurePose	 pose = poseOf(args);
+					const FigureMesh	 dressed = buildFigureMesh(args);
+					const FigureMesh	 bare = buildFigureMesh(argsOf(body, {}, "stand", degrees, density));
+					const Ellipsoid		 skull{.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes};
+					for (int spot = 0; spot < 2 * 50 * 50; ++spot) {
+						const HeadPlace place{
+							.side = spot % 2 == 0 ? SlotSide::Front : SlotSide::Back,
+							.at = {4.0F * static_cast<float>(spot / 2 % 50) + 2.3F, 4.0F * static_cast<float>(spot / 100) + 1.9F}
+						};
+						if (glm::distance(place.at, glm::vec2{100.0F}) > 99.0F || !lookedAt(place, isHood)) {
+							continue;
+						}
+						const glm::vec3 direction = headDirectionAt(place, headTip(human->figure->face, pose.strength));
+						const glm::vec3 out = pose.headAxes[0] * direction.x + pose.headAxes[1] * direction.y + pose.headAxes[2] * direction.z;
+						if (glm::dot(out, ray) < 0.3F) {
+							continue;
+						}
+						const glm::vec2					  point = projectToView(surfacePoint(skull, direction), view);
+						const std::optional<cedar::Color> top = topColorAt(dressed, point);
+						ASSERT_TRUE(top.has_value());
+						if (same(*top, human->view.outlineColor) || isTone(*top, outfit.front().colors.front())) {
+							continue;
+						}
+						const std::optional<cedar::Color> was = topColorAt(bare, point);
+						EXPECT_TRUE(was.has_value() && same(*top, *was)) << (isHood ? "hood over " : "gap over ") << style << " at " << degrees << ", " << density << " at " << place.at.x << ", "
+													  << place.at.y << ": " << top->r << ", " << top->g << ", " << top->b;
+						hair += isTone(*top, body.parameters.skin) ? 0U : 1U;
+					}
+				}
+				EXPECT_GT(hair, 0U) << (isHood ? "hood over " : "gap over ") << style << " at " << density;
+			}
 		}
 	}
 }

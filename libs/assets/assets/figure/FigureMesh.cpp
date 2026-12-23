@@ -257,17 +257,6 @@ namespace assets {
 			return out;
 		}
 
-		/// Whether `point` is inside the convex `ring`, which turns the way `sign` says.
-		bool insideConvex(const Ring& ring, float sign, glm::vec2 point) {
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
-				if (sign * (edge.x * (point.y - ring[i].y) - edge.y * (point.x - ring[i].x)) < 0.0F) {
-					return false;
-				}
-			}
-			return true;
-		}
-
 		/// An opaque colour under the head's shadow crescent.
 		cedar::Color inCrescent(cedar::Color color) {
 			const float share = kCrescentColor.a;
@@ -420,7 +409,6 @@ namespace assets {
 			std::deque<PartLayer> garmentLayers; ///< a hang's and a pack's one layer each
 			std::optional<HeadHelmet> helmet;
 			std::vector<HeadClothLayer> headCloth; ///< innermost first
-			HeadCover			  headCover;
 			std::optional<HairFall> fall;
 			/// The rim and tone tags a hair fall is drawn by: the head's, whose hair it is.
 			BodyPartDef			  hairPart;
@@ -1243,7 +1231,7 @@ namespace assets {
 					static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats)
 				)),
 				.helmet = helmet.has_value() ? &*helmet : nullptr,
-				.cover = headCloth.empty() ? nullptr : &headCover,
+				.cloth = headCloth,
 			});
 			const int		lumpPoints = figure.tessellation.lumpPoints[level];
 			const Ellipsoid volume{.centre = pose.joints[kHeadJoint], .radii = head.radii, .axes = pose.headAxes};
@@ -1426,7 +1414,6 @@ namespace assets {
 			dressed = dressFigure(figure, body, args.outfit, pixelsPerMeter, args.clip);
 			helmet = helmetOf(figure, args.outfit, pixelsPerMeter, args.clip);
 			headCloth = dressHead(args.outfit, level, args.clip);
-			headCover = HeadCover(headCloth, headTip(figure.face, pose.strength));
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
 			}
@@ -1601,7 +1588,7 @@ namespace assets {
 				.body = body,
 				.pose = pose,
 				.wornOnBack = dressed[SkeletonDef::kSpineBone].wornBetween(kFallRestsFrom, 1.0F),
-				.covered = helmet.has_value() || headCover.coversGrowth(headDirection(180.0F, kNapeElevation)),
+				.covered = helmet.has_value() || underHeadCloth(headCloth, headDirection(180.0F, kNapeElevation)),
 				.pixelsPerMeter = pixelsPerMeter,
 			});
 			if (fall.has_value()) {

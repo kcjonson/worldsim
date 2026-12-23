@@ -121,7 +121,13 @@ The loft's top ring holds the balls of both thighs, so it stands out from the tr
 
 The drawing is the head seen straight on, spread so its edge is the seam: over the crown, past the ears, and under the chin. A point at distance `r` from (100, 100) is `r / 100 * 90` degrees away from straight ahead, or from straight behind on the back, in the direction it lies on the drawing. Anything outside the circle of radius 100 is cut off at load.
 
-The surface is the head's ellipsoid with `loose` added to its radii; a helmet's is about 0.011. The whole drawing is tipped by the face's lift, `face.lift * strength` degrees, which is the most `describeHead` moves a feature, so the opening stays over the face. An edge that is level round the head is curved on the drawing, lower at the sides than in the middle; drawn straight, it kinks at the seam. Every head is one ellipsoid today, at one of a range of sizes. Varied heads (WOR-1574 "Colonist heads: varied shapes with a jaw and a chin") change the surface under the marks and nothing here.
+The surface is the head's ellipsoid with `loose` added to its radii; a helmet's is about 0.011. The whole drawing is tipped by the face's lift, `face.lift * strength` degrees, which is the most `describeHead` moves a feature, so the opening stays over the face. An edge that is level round the head is curved on the drawing: above `y` 100 it is higher on the page at the sides than in the middle, below it lower. Drawn straight, it kinks at the seam.
+
+Every head is one ellipsoid today, at one of a range of sizes. Varied heads (WOR-1574 "Colonist heads: varied shapes with a jaw and a chin") keep the map and the drawings, and have to change three things in how the cloth is wrapped:
+
+- `wrapHead` takes an `Ellipsoid` and places cloth with `surfacePoint`. It needs the new head's surface in a direction, moved out by `loose`, and its outline for the shaded crescent.
+- `ClothWrapArgs::ball` says the surface has no fold. That holds for any convex head. Under a chin that overhangs, cloth that faces the viewer can be behind other cloth, so a drawing that reaches there needs a rule for which is in front.
+- A layer's outline is one convex hull of what shows, which fills in a hollow between jaw and brow.
 
 ## 3. Cutting and wrapping
 
@@ -241,7 +247,7 @@ The selection outline and the click shape use the same row hulls, cut at the ref
 The drawing takes the place of `HeadHelmet`, the hair file's `helmet` edge, and the painted ridge and nose bar. In `drawHead`:
 
 1. The outline of each `head` layer: one hull of all that shows of it, grown by the rim's width, behind the head.
-2. The head, hair, and face as for a bare head, without what is covered.
+2. The head, hair, and face as for a bare head, without the ears and the lumps of hair that are covered.
 3. Each `head` layer, innermost first: from 48 the line along each big shape's drawn edge, then its pieces, front and back, cut at facing 0. What is in the head's shaded crescent is in the crescent's mix of its colour.
 4. Hair that stands off the head and isn't covered (a bun, a crest), over the cloth.
 
@@ -249,9 +255,9 @@ A second layer clears the first by 0.005 as on any part, so a cap under a helmet
 
 **Covered** means that a direction from the head's middle, put on the template, falls inside a shape some worn `head` layer draws at this level.
 
-- A patch of the painted hair (`HeadPaint` of kind `Quads`) goes when all of it is covered, looked at in 16 places. Dropped by its middle, it left skin along a headband's edge.
-- A lump of hair (a bun, a crest, a beard's mass) and an ear go when the direction they grow from is covered with the drawing level, not tipped. The tip goes as the head turns away, and a bob under a cap came and went with it.
-- Hair's lines, its parting and hairline, go point by point, and its shine by its middle.
+- A lump of hair (a bun, a crest, a beard's mass) and an ear go when the direction they grow from is covered with the drawing level, not tipped (`underHeadCloth`). The tip goes as the head turns away, and a bob under a cap came and went with it.
+- An ear is on the seam, so it goes when the front and the back both cover it there.
+- Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a cap or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
 - The fall stays. When the head at bearing 180, elevation -30 is covered, it leaves the skull lower and further back, as it does under today's helmet (`HairFallArgs::helmeted`, renamed `covered`).
 - The face is always drawn. A visor covers it by being painted later.
 
@@ -277,10 +283,10 @@ On the head, over a shirt, trousers, and shoes, the most at eight headings, walk
 |---|---|---|---|---|---|
 | Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
 | Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
-| Drawn headband | 147 | 162 | 1,764 | 10,439 | 13,582 |
-| Drawn cap | 132 | 160 | 1,875 | 10,622 | 13,780 |
-| Drawn helmet | 131 | 180 | 1,838 | 10,570 | 13,519 |
-| Drawn cap under the helmet | 156 | 211 | 2,016 | 10,966 | 13,936 |
+| Drawn headband | 141 | 169 | 1,793 | 10,511 | 13,661 |
+| Drawn cap | 136 | 170 | 1,956 | 10,969 | 14,258 |
+| Drawn helmet | 149 | 194 | 1,907 | 10,851 | 13,956 |
+| Drawn cap under the helmet | 173 | 219 | 2,080 | 11,236 | 14,362 |
 
 Asleep is the most a dress under an open coat takes at 24, 2,395, because both insides show.
 
@@ -329,7 +335,7 @@ Every message names the def and the file, and inside a drawing the element and i
 | `coat-front.svg` is no slot's drawing (any `.svg` in the folder that isn't a slot's file) | error |
 | `body-front.svg`: the viewBox is `0 0 100 100`, and `body`'s is `0 0 200 260` | error |
 | `Body-Front.SVG`, or a drawing in a folder inside the garment's | error |
-| `body-front.svg`: draws nothing, or only in the margin past the template | error |
+| `body-front.svg`: draws nothing, or only past the template (on `head`, outside its circle) | error |
 | `body-front.svg`, an element: text, an image, `<use>`, `<style>`, a clip path, a mask, a filter, dashes, `evenodd`, or a colour the reader doesn't know | error |
 | `body-front.svg`: more than 2,000 corners once cut | error, from `cutGarments`, and the slot is left bare |
 | `<dye>`: its colour is a `shade` of main, which it would not change | error, from `checkFigureReferences` |
@@ -416,9 +422,9 @@ Tests: `GarmentSlots.test` (the cloth is on the trunk at the waist and on each r
 
 ### The head slice
 
-Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `HeadCover`, and the map between the template and directions from the head's middle). Today's `<cover>` works beside it until the redraw.
+Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `underHeadCloth`, and the map between the template and directions from the head's middle). Today's `<cover>` works beside it until the redraw.
 
-Tests: `HeadCloth.test` (each mark's direction; covered and bare at the brow, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear follows its own place; a cap shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
+Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a cap shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
 
 ### The timing, then the redraw
 

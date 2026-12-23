@@ -36,6 +36,8 @@ namespace assets {
 	[[nodiscard]] std::pair<bool, bool> closedEnds(GarmentSlot slot);
 	/// The cells one side of a slot is cut into, at one entry of <tessellation>'s clothColumns and clothSteps.
 	[[nodiscard]] ClothGrid slotGrid(GarmentSlot slot, int columns, int step);
+	/// The cell between a grid's `lines`, its rows or its columns, that a place is in. A place on a line is in the one before it.
+	[[nodiscard]] uint16_t cellAt(std::span<const float> lines, float at);
 
 	/// The torso keys `body`'s marks are laid on.
 	inline constexpr size_t kBodySlotKeys = 6;

@@ -1,5 +1,6 @@
 #include "assets/figure/HeadCloth.h"
 
+#include "assets/ConvexFill.h"
 #include "assets/figure/FigureCloth.h"
 #include "assets/figure/GarmentSlots.h"
 
@@ -17,25 +18,18 @@ namespace assets {
 		// The template's middle is straight ahead, or straight behind, and its circle the seam a quarter turn from there.
 		constexpr float kSeamRadius = 100.0F;
 		constexpr float kRadiansPerUnit = std::numbers::pi_v<float> / 2.0F / kSeamRadius;
-		// The cut cloth ends on a many-sided figure inside the circle, so a direction on the seam is looked up this far in.
-		constexpr float kInsideSeam = 0.5F;
+		// A direction this near the seam is on both drawings. It is looked up this far in, clear of the edge they end on,
+		// where rounding would say which has it.
+		constexpr float kNearSeam = 0.5F;
 
-		size_t cellAt(const std::vector<float>& lines, float at) {
-			const auto past = std::ranges::upper_bound(lines, at);
-			return static_cast<size_t>(std::clamp<std::ptrdiff_t>(past - lines.begin() - 1, 0, static_cast<std::ptrdiff_t>(lines.size()) - 2));
-		}
-
-		bool inRing(const std::vector<glm::vec2>& ring, glm::vec2 point) {
-			bool left = false;
-			bool right = false;
-			for (size_t corner = 0; corner < ring.size(); ++corner) {
-				const glm::vec2 along = ring[(corner + 1) % ring.size()] - ring[corner];
-				const glm::vec2 to = point - ring[corner];
-				const float		turn = along.x * to.y - along.y * to.x;
-				left = left || turn > 0.0F;
-				right = right || turn < 0.0F;
-			}
-			return !left || !right;
+		/// Whether a side's drawing has cloth at a place on it.
+		bool covers(const ClothCut& cut, size_t side, glm::vec2 at) {
+			const uint16_t	 row = cellAt(cut.grid.rows, at.y);
+			const uint16_t	 column = cellAt(cut.grid.columns, at.x);
+			const ClothSide& drawn = cut.sides[side];
+			return drawn.full[cut.grid.cell(row, column)] != 0 || std::ranges::any_of(drawn.pieces, [&](const ClothPiece& piece) {
+				return piece.row == row && piece.column == column && insideConvex(piece.ring, 1.0F, at);
+			});
 		}
 
 	} // namespace
@@ -83,50 +77,23 @@ namespace assets {
 		return {level.x, level.y * std::cos(tip) - level.z * std::sin(tip), level.y * std::sin(tip) + level.z * std::cos(tip)};
 	}
 
-	HeadPlace headPlaceAt(glm::vec3 direction, float tip) {
-		const glm::vec3 unit = glm::normalize(direction);
-		const glm::vec3 level{unit.x, unit.y * std::cos(tip) + unit.z * std::sin(tip), unit.z * std::cos(tip) - unit.y * std::sin(tip)};
-		const SlotSide	side = level.y >= 0.0F ? SlotSide::Front : SlotSide::Back;
-		const glm::vec2 around{side == SlotSide::Front ? level.x : -level.x, -level.z};
+	HeadPlace headPlaceAt(glm::vec3 direction) {
+		const SlotSide	side = direction.y >= 0.0F ? SlotSide::Front : SlotSide::Back;
+		const glm::vec2 around{side == SlotSide::Front ? direction.x : -direction.x, -direction.z};
 		const float		size = glm::length(around);
-		const float		reach = std::atan2(size, std::abs(level.y)) / kRadiansPerUnit;
+		const float		reach = std::atan2(size, std::abs(direction.y)) / kRadiansPerUnit;
 		return {.side = side, .at = glm::vec2{kSeamRadius} + (size > 0.0F ? around * (reach / size) : glm::vec2{0.0F})};
 	}
 
-	HeadCover::HeadCover(std::span<const HeadClothLayer> layers, float newTip)
-		: tip(newTip) {
-		for (const HeadClothLayer& layer : layers) {
-			Layer& added = cloth.emplace_back();
-			added.cut = layer.cut;
-			for (size_t side = 0; side < added.pieces.size(); ++side) {
-				const ClothSide& drawn = layer.cut->sides[side];
-				added.pieces[side].resize(drawn.full.size());
-				for (size_t piece = 0; piece < drawn.pieces.size(); ++piece) {
-					if (const size_t cell = layer.cut->grid.cell(drawn.pieces[piece].row, drawn.pieces[piece].column); drawn.full[cell] == 0) {
-						added.pieces[side][cell].push_back(piece);
-					}
-				}
-			}
-		}
-	}
-
-	bool HeadCover::covers(glm::vec3 direction) const {
-		return coversPlace(headPlaceAt(direction, tip));
-	}
-
-	bool HeadCover::coversGrowth(glm::vec3 direction) const {
-		return coversPlace(headPlaceAt(direction, 0.0F));
-	}
-
-	bool HeadCover::coversPlace(const HeadPlace& place) const {
+	bool underHeadCloth(std::span<const HeadClothLayer> layers, glm::vec3 direction) {
+		const HeadPlace place = headPlaceAt(direction);
 		const glm::vec2 out = place.at - kSeamRadius;
 		const float		reach = glm::length(out);
-		const glm::vec2 at = reach > kSeamRadius - kInsideSeam ? kSeamRadius + out * ((kSeamRadius - kInsideSeam) / reach) : place.at;
-		const auto		side = static_cast<size_t>(place.side);
-		return std::ranges::any_of(cloth, [&](const Layer& layer) {
-			const ClothSide& drawn = layer.cut->sides[side];
-			const size_t	 cell = layer.cut->grid.cell(cellAt(layer.cut->grid.rows, at.y), cellAt(layer.cut->grid.columns, at.x));
-			return !drawn.pieces.empty() && (drawn.full[cell] != 0 || std::ranges::any_of(layer.pieces[side][cell], [&](size_t piece) { return inRing(drawn.pieces[piece].ring, at); }));
+		const bool		onSeam = reach > kSeamRadius - kNearSeam;
+		const glm::vec2 at = onSeam ? kSeamRadius + out * ((kSeamRadius - kNearSeam) / reach) : place.at;
+		return std::ranges::any_of(layers, [&](const HeadClothLayer& layer) {
+			const auto side = static_cast<size_t>(place.side);
+			return covers(*layer.cut, side, at) && (!onSeam || covers(*layer.cut, 1 - side, {2.0F * kSeamRadius - at.x, at.y}));
 		});
 	}
 
