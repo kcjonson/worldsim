@@ -458,7 +458,7 @@ The feature shapes are fixed in code for the first version (a face editor is not
   - grimace: a white fill through (-11, -24), (0, -22.8), (11, -24), (12, -30), (0, -32), (-12, -30), rimmed 0.007 m; a line through (-11.5, -27), (0, -27.6), (11.5, -27), 0.005 m.
 - **Blush**: per side an ellipse at (`40s`, -15), radii 9.5 by 6.5, 14 points, `mix(skin, blushColor, 0.9)` (0.55 on dark skin), at the expression's opacity.
 - **Nose**: a lump at (0, -7), radii (0.013, 0.019, 0.025) x head scale, skin x 0.93, no rim, one flat tone.
-- **Ears**: lumps at bearing 90 and -90, elevation -4, reach 0.97, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone.
+- **Ears**: lumps at bearing 90 and -90, elevation -4, reach 1.09, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone. The approved look had them at 0.97, where only their rims showed past the head's.
 - **Beard**: a band across the jaw whose numbers are `hair.xml`'s `<beards>` (4.5). Its lower edge is `(halfWidth cos t (1 + taper sin t), top + drop sin t)` for `t` from 180 to 360 degrees in 20 steps, its upper edge at the same bearings is `top - dip (1 - (b / halfWidth)^2)`, and the band between is painted in four rows of quads on the head's surface (engine form: the approved look's one 23-point fill, star-shaped about its middle, folded over itself once the jaw turned past the head's edge, which is what was wrong with beards at three-quarter turns; quads are each cut to what is seen, as the hair's cover is). The shipped band is wider and higher than the approved look's (75 either side and from -6, where the look had 60 and -12), so that it reaches the cheek that is toward the viewer at a three-quarter turn. Full: the hair's colour, and its `<mass>` lumps under the chin, drawn behind the head at every turn. Stubble: `mix(skin, hairColor, hairShare)`, no lump.
 
 ### 4.7 Garments
@@ -1328,7 +1328,6 @@ What the steep view hides has to be right at eye level. Each of these applies by
 | Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
 | A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
 | Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
-| Ears | they reach 1.09 of the head and not 0.97, where only their rims showed | `FigureHead.cpp` |
 | The cover's rows | four times as many: they run along the head's seen edge, and their straight sides cut it short | `FigureMesh.cpp` |
 | The lit tone | it reaches the lit side's edge, or a line of shade draws every joint's outline there | `FigureMesh.cpp` |
 | Hip and shoulder seams | 1.2 times the radius | `FigureMesh.cpp` |
