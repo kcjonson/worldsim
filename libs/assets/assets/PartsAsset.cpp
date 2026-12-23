@@ -565,32 +565,6 @@ namespace assets {
 			return {static_cast<float>(total.r / total.a), static_cast<float>(total.g / total.a), static_cast<float>(total.b / total.a), 1.0F};
 		}
 
-		/// Rule 13 on a mapped shape's gradient, whose numbers no other check bounds: its transform (metres to the
-		/// gradient's coordinate) finite, and no point within `reachMeters` of the drawing's corner on either axis mapped
-		/// past kLargestGradientCoordinate. As the error words it, naming `element`, the one that paints with it.
-		std::optional<std::string> gradientProblem(const cedar::LoadedSVGShape& shape, double reachMeters, const std::string& element) {
-			if (shape.gradient.type == cedar::GradientFill::Type::None) {
-				return std::nullopt;
-			}
-			const float(&xform)[6] = shape.gradient.xform;
-			if (!std::all_of(std::begin(xform), std::end(xform), [](float value) { return std::isfinite(value); })) {
-				return "a gradient on " + element + " whose transform isn't finite: its start and end coincide, or one is past a float's range";
-			}
-			const auto reach = [&](float along, float across, float offset) {
-				return (std::abs(static_cast<double>(along)) + std::abs(static_cast<double>(across))) * reachMeters + std::abs(static_cast<double>(offset));
-			};
-			const double largest = std::max(reach(xform[0], xform[2], xform[4]), reach(xform[1], xform[3], xform[5]));
-			if (largest > static_cast<double>(kLargestGradientCoordinate)) {
-				return formatted(
-					"a gradient on %s whose coordinate (0 at its start, 1 at its end) reaches %g within the drawing's reach, past %g; its start and end are too close for its colours to show",
-					element.c_str(),
-					largest,
-					static_cast<double>(kLargestGradientCoordinate)
-				);
-			}
-			return std::nullopt;
-		}
-
 		float aspectDifference(glm::vec2 drawing, glm::vec2 covered) {
 			return std::abs((drawing.x / drawing.y) / (covered.x / covered.y) - 1.0F);
 		}
@@ -709,12 +683,10 @@ namespace assets {
 					// What every use allows, in viewBox units from its corner: points no further than the limit past what it
 					// covers, and strokes no wider than the limit.
 					float		 finestScale = 0.0F;
-					LodSvgLimits limits{
+					SvgLimits	 limits{
 						.low = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()},
 						.high = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
 						.widestStroke = std::numeric_limits<float>::max(),
-						.mostPoints = kMostDrawingPoints,
-						.mostShapeVertices = kMostShapeVertices,
 					};
 					for (const DrawingUse* use : fileUses) {
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;

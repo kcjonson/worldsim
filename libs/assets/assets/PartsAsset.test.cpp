@@ -1264,6 +1264,15 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		}
 		return out;
 	};
+	// A star of `points` (odd) whose every edge crosses nearly every other.
+	const auto tangle = [](int points) {
+		std::string path;
+		for (int i = 0; i < points; ++i) {
+			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i * (points / 2) % points) / static_cast<float>(points);
+			path += (i == 0 ? "M" : " L") + std::to_string(50.0F + 50.0F * std::cos(angle)) + " " + std::to_string(50.0F + 50.0F * std::sin(angle));
+		}
+		return "<path fill=\"#000\" d=\"" + path + " Z\"/>";
+	};
 	const auto gradient = [&](const std::string& end) {
 		return drawing(
 			"0 0 1000000 1000000",
@@ -1284,11 +1293,12 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		 "drawing 'area.svg' has a viewBox of 1e-37 x 1e-37 units on the drawing rectangle of the use area, 2 x 2 m"},
 		// What NanoSVG reads, before anything is flattened: points and strokes no further than 100 m past what it covers.
 		{"InfiniteSegments", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" L1e39 0 L0 0", 5000) + "\"/>"), "", "has a point at (inf, "},
-		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "viewBox units from its corner, outside (-10000, -10000) to (10100, 10100)"},
-		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) viewBox units"},
-		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) viewBox units"},
-		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 viewBox units wide"},
+		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "units from its corner, outside (-10000, -10000) to (10100, 10100)"},
+		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) units"},
+		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) units"},
+		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 units wide"},
 		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has curves that flatten into more than 65535 points"},
+		{"Tangle", "", drawing("0 0 100 100", tangle(1001)), "", "has an outline of 1001 points that crosses itself more than 64534 times"},
 		{"NestedViewport", "", drawing("0 0 100 100", "<svg viewBox=\"0 0 100 100\" width=\"1e-20\" height=\"1e-20\">" + square + "</svg>"), "", "has an <svg> inside its root"},
 		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},
 		// A gradient's mapped transform: finite (an end NanoSVG reads as infinite makes it NaN) and no coordinate past a

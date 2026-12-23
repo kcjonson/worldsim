@@ -126,6 +126,8 @@ A ground shape is one closed outline in one solid color; `fill-opacity` and `opa
 - a shape that draws nothing, which is how NanoSVG leaves one whose fill it can't resolve (a pattern, a dangling `url()`);
 - a `viewBox` other than `0 0 P P`, a `data-lod` that isn't a number of 0 or more, a `data-height` outside 0 to 1, and an SVG that draws nothing.
 
+It also refuses a drawing past the limits every def's SVG has ([asset-definitions.md](./asset-system/asset-definitions.md#what-a-drawing-may-hold)): a point over 100 m outside the tile, over 1,000,000 points, a shape over 65,535 vertices, or elements nested over 128 deep.
+
 A def that validates bakes: the loader reads an SVG the same way and fails a variant whose SVG breaks a rule, with the reason in the log. Two gaps: an outline fills by the nonzero rule, so one that crosses itself under `fill-rule="evenodd"` fills its crossings; and a group's `opacity` is multiplied into each child rather than composited over them as one, so overlapping children under a translucent group come out darker than a browser draws them. The validator catches neither.
 
 ## Baker

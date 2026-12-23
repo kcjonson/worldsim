@@ -371,22 +371,6 @@ namespace assets {
 		/// Empty when no shared scripts folder is set.
 		[[nodiscard]] std::filesystem::path preludeDir() const;
 
-		/// Parse a collision shape from an SVG file's <metadata><collision> block.
-		/// Simple (SVG-backed) assets can author a collider directly in the SVG; the
-		/// authored points are in SVG user units and are converted to the def's pivot
-		/// frame by the same SvgMeterFrame (pivot at the drawing's bbox centre, scaled by
-		/// worldHeight / svgHeight) that buildTemplate moves the mesh by, so the collider
-		/// lands on the rendered art.
-		///
-		/// Returns nullopt (without loading the SVG) when the file carries no
-		/// collision metadata, and nullopt + a warning when the authored shape is
-		/// degenerate.
-		/// @param absoluteSvgPath Absolute path to the .svg file
-		/// @param worldHeight     The asset's worldHeight in meters (for normalization)
-		[[nodiscard]] static std::optional<CollisionShape> loadCollisionFromSvgMetadata(
-			const std::string& absoluteSvgPath, float worldHeight
-		);
-
 		/// Clear all loaded definitions and cached templates
 		void clear();
 

@@ -554,23 +554,27 @@ TEST(CollisionShapeTest, SvgMetadataWinsOverXml) {
 	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.y, 0.5F);
 }
 
-// A degenerate SVG aabb (zero extent) yields no collider.
+// An SVG aabb of zero height, or a shape that reaches past what a drawing may, yields no collider.
 TEST(CollisionShapeTest, SvgMetadataDegenerateIsNone) {
-	auto&	   reg = AssetRegistry::Get();
-	TempAssets t;
+	auto& reg = AssetRegistry::Get();
+	for (const std::string shape : {
+			 "type=\"aabb\" min=\"20,50\" max=\"80,50\"",
+			 "type=\"aabb\" min=\"-1e38,20\" max=\"1e38,80\"",
+			 "type=\"polygon\" vertices=\"0,0 1e30,0 1e30,1e30\"",
+		 }) {
+		SCOPED_TRACE(shape);
+		TempAssets t;
+		t.writeFile("DegAabb", "shape.svg", svgRect(0, 0, 100, 100, "<metadata><collision><shape " + shape + "/></collision></metadata>"));
+		t.writeXml("DegAabb", wrapSimpleDef("shape.svg", 1.0F));
 
-	// min == max on Y -> zero height -> rejected.
-	const std::string meta = "<metadata><collision><shape type=\"aabb\" min=\"20,50\" max=\"80,50\"/></collision></metadata>";
-	t.writeFile("DegAabb", "shape.svg", svgRect(0, 0, 100, 100, meta));
-	t.writeXml("DegAabb", wrapSimpleDef("shape.svg", 1.0F));
+		reg.clearDefinitions();
+		reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
+		const AssetDefinition* def = reg.getDefinition("TestAsset");
+		ASSERT_NE(def, nullptr);
 
-	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
-	const AssetDefinition* def = reg.getDefinition("TestAsset");
-	ASSERT_NE(def, nullptr);
-
-	EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
-	EXPECT_FALSE(def->collisionFor(0).blocks());
+		EXPECT_EQ(def->collisionFor(0).type, CollisionShapeType::None);
+		EXPECT_FALSE(def->collisionFor(0).blocks());
+	}
 }
 
 // SVG polygon metadata -> Polygon collider with each vertex in local meters.

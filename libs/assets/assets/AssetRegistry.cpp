@@ -9,6 +9,7 @@
 #include "assets/ItemView.h"
 #include "assets/ViewConfig.h"
 #include "assets/PartsAsset.h"
+#include "assets/SimpleSvg.h"
 #include "assets/SvgPathNodes.h"
 #include "assets/TreeDefSchema.h"
 #include "assets/VariantSeed.h"
@@ -521,48 +522,6 @@ namespace assets {
 			return issues.empty();
 		}
 
-		/// SVG curve-flattening tolerance. Shared by every loadSVG call so the render
-		/// path and the collision path flatten identically.
-		constexpr float kSvgCurveTolerance = 0.5F;
-
-		/// A simple (SVG) def's pivot frame: SVG user units to meters about the def's pivot, the
-		/// centre of the drawing's path-vertex bbox, scaled so the bbox is worldHeight tall.
-		/// The template mesh, the metadata collider and the motion pivots all go through
-		/// toPivotMeters, so they share the one origin an entity's position stands for.
-		struct SvgMeterFrame {
-			bool	  valid		  = false;
-			float	  scaleFactor = 1.0F;
-			glm::vec2 center{0.0F, 0.0F};
-
-			[[nodiscard]] glm::vec2 toPivotMeters(glm::vec2 svgPoint) const { return (svgPoint - center) * scaleFactor; }
-		};
-
-		SvgMeterFrame computeSvgMeterFrame(const std::vector<cedar::LoadedSVGShape>& shapes, float worldHeight) {
-			float minX = std::numeric_limits<float>::max();
-			float maxX = std::numeric_limits<float>::lowest();
-			float minY = std::numeric_limits<float>::max();
-			float maxY = std::numeric_limits<float>::lowest();
-			for (const auto& shape : shapes) {
-				for (const auto& svgPath : shape.paths) {
-					for (const auto& v : svgPath.vertices) {
-						minX = std::min(minX, v.x);
-						maxX = std::max(maxX, v.x);
-						minY = std::min(minY, v.y);
-						maxY = std::max(maxY, v.y);
-					}
-				}
-			}
-			const float svgHeight = maxY - minY;
-			if (svgHeight <= 0.001F) {
-				return {};
-			}
-			SvgMeterFrame frame;
-			frame.valid		  = true;
-			frame.scaleFactor = worldHeight / svgHeight;
-			frame.center	  = {(minX + maxX) * 0.5F, (minY + maxY) * 0.5F};
-			return frame;
-		}
-
 		// --- Motion (animation) parsing helpers -------------------------------------------------
 
 		// An unknown channel or fn is warned of and read as the default (rotation, sine).
@@ -674,94 +633,88 @@ namespace assets {
 			return {};
 		}
 
-	} // namespace
-
-	std::optional<CollisionShape> AssetRegistry::loadCollisionFromSvgMetadata(const std::string& absoluteSvgPath, float worldHeight) {
-		// Cheap first pass: NanoSVG ignores <metadata>, so read it ourselves with
-		// pugixml. Bail before the (relatively costly) loadSVG when there's nothing
-		// to convert.
-		pugi::xml_document	   svgDoc;
-		pugi::xml_parse_result svgResult = svgDoc.load_file(absoluteSvgPath.c_str());
-		if (!svgResult) {
-			return std::nullopt;
-		}
-
-		pugi::xml_node collisionNode = svgDoc.child("svg").child("metadata").child("collision");
-		if (!collisionNode) {
-			return std::nullopt;
-		}
-
-		pugi::xml_node shapeNode = collisionNode.child("shape");
-		if (!shapeNode) {
-			LOG_WARNING(Engine, "SVG collision metadata in '%s' has no <shape>; ignoring", absoluteSvgPath.c_str());
-			return std::nullopt;
-		}
-
-		// Metadata is present: now load the SVG to derive the same vertex bbox the
-		// render path uses, so SVG user units convert to meters identically.
-		std::vector<cedar::LoadedSVGShape> shapes;
-		if (!cedar::loadSVG(absoluteSvgPath, kSvgCurveTolerance, shapes)) {
-			LOG_WARNING(Engine, "SVG collision metadata present but loadSVG failed for '%s'; ignoring", absoluteSvgPath.c_str());
-			return std::nullopt;
-		}
-
-		const SvgMeterFrame frame = computeSvgMeterFrame(shapes, worldHeight);
-		if (!frame.valid) {
-			LOG_WARNING(Engine, "SVG '%s' has zero-height vertex bbox; ignoring collision metadata", absoluteSvgPath.c_str());
-			return std::nullopt;
-		}
-
-		auto toLocalMeters = [&](const glm::vec2& p) -> glm::vec2 { return frame.toPivotMeters(p); };
-
-		const std::string type = shapeNode.attribute("type").as_string();
-
-		if (type == "aabb") {
-			glm::vec2 svgMin;
-			glm::vec2 svgMax;
-			if (!parseVec2(shapeNode.attribute("min").as_string(), svgMin) ||
-				!parseVec2(shapeNode.attribute("max").as_string(), svgMax)) {
-				LOG_WARNING(Engine, "SVG collision <shape type=\"aabb\"> in '%s' has malformed min/max; ignoring", absoluteSvgPath.c_str());
+		/// The collider a simple def's drawing authors in its <metadata><collision>, in SVG user units, moved into the def's
+		/// pivot frame as its mesh is, so it lands on the art. None when there is no such metadata, or, with a warning, when
+		/// what it says is no shape.
+		std::optional<CollisionShape> collisionFromSvgMetadata(const SimpleSvg& svg, const std::string& absoluteSvgPath) {
+			const pugi::xml_node collisionNode = svg.document.child("svg").child("metadata").child("collision");
+			if (!collisionNode) {
 				return std::nullopt;
 			}
 
-			const glm::vec2 localMin = toLocalMeters(svgMin);
-			const glm::vec2 localMax = toLocalMeters(svgMax);
-
-			CollisionShape shape;
-			shape.type			   = CollisionShapeType::Rect;
-			shape.offsetMeters	   = (localMin + localMax) * 0.5F;
-			shape.halfExtentsMeters = {std::abs(localMax.x - localMin.x) * 0.5F, std::abs(localMax.y - localMin.y) * 0.5F};
-
-			if (shape.halfExtentsMeters.x <= 0.0F || shape.halfExtentsMeters.y <= 0.0F) {
-				LOG_WARNING(Engine, "SVG collision aabb in '%s' is degenerate (zero extent); ignoring", absoluteSvgPath.c_str());
+			pugi::xml_node shapeNode = collisionNode.child("shape");
+			if (!shapeNode) {
+				LOG_WARNING(Engine, "SVG collision metadata in '%s' has no <shape>; ignoring", absoluteSvgPath.c_str());
 				return std::nullopt;
 			}
-			return shape;
-		}
 
-		if (type == "polygon") {
-			CollisionShape	  shape;
-			std::stringstream ss(shapeNode.attribute("vertices").as_string());
-			std::string		  token;
-			while (ss >> token) {
-				glm::vec2 pt;
-				if (!parseVec2(token, pt)) {
-					LOG_WARNING(Engine, "SVG collision polygon in '%s' has malformed vertex '%s'; ignoring", absoluteSvgPath.c_str(), token.c_str());
+			const SvgMeterFrame& frame = svg.frame;
+			if (!frame.valid) {
+				LOG_WARNING(Engine, "SVG '%s' has zero-height vertex bbox; ignoring collision metadata", absoluteSvgPath.c_str());
+				return std::nullopt;
+			}
+
+			auto toLocalMeters = [&](const glm::vec2& p) -> glm::vec2 { return frame.toPivotMeters(p); };
+
+			const std::string type = shapeNode.attribute("type").as_string();
+
+			if (type == "aabb") {
+				glm::vec2 svgMin;
+				glm::vec2 svgMax;
+				if (!parseVec2(shapeNode.attribute("min").as_string(), svgMin) ||
+					!parseVec2(shapeNode.attribute("max").as_string(), svgMax)) {
+					LOG_WARNING(Engine, "SVG collision <shape type=\"aabb\"> in '%s' has malformed min/max; ignoring", absoluteSvgPath.c_str());
 					return std::nullopt;
 				}
-				shape.pointsMeters.push_back(toLocalMeters(pt));
+
+				const glm::vec2 localMin = toLocalMeters(svgMin);
+				const glm::vec2 localMax = toLocalMeters(svgMax);
+				if (!withinSimpleSvgReach(localMin) || !withinSimpleSvgReach(localMax)) {
+					LOG_WARNING(Engine, "SVG collision aabb in '%s' reaches past %.0f m; ignoring", absoluteSvgPath.c_str(), kFarthestSimpleSvgMeters);
+					return std::nullopt;
+				}
+
+				CollisionShape shape;
+				shape.type			   = CollisionShapeType::Rect;
+				shape.offsetMeters	   = (localMin + localMax) * 0.5F;
+				shape.halfExtentsMeters = {std::abs(localMax.x - localMin.x) * 0.5F, std::abs(localMax.y - localMin.y) * 0.5F};
+
+				if (shape.halfExtentsMeters.x <= 0.0F || shape.halfExtentsMeters.y <= 0.0F) {
+					LOG_WARNING(Engine, "SVG collision aabb in '%s' is degenerate (zero extent); ignoring", absoluteSvgPath.c_str());
+					return std::nullopt;
+				}
+				return shape;
 			}
-			if (shape.pointsMeters.size() < 3) {
-				LOG_WARNING(Engine, "SVG collision polygon in '%s' has fewer than 3 points; ignoring", absoluteSvgPath.c_str());
-				return std::nullopt;
+
+			if (type == "polygon") {
+				CollisionShape	  shape;
+				std::stringstream ss(shapeNode.attribute("vertices").as_string());
+				std::string		  token;
+				while (ss >> token) {
+					glm::vec2 pt;
+					if (!parseVec2(token, pt)) {
+						LOG_WARNING(Engine, "SVG collision polygon in '%s' has malformed vertex '%s'; ignoring", absoluteSvgPath.c_str(), token.c_str());
+						return std::nullopt;
+					}
+					shape.pointsMeters.push_back(toLocalMeters(pt));
+					if (!withinSimpleSvgReach(shape.pointsMeters.back())) {
+						LOG_WARNING(Engine, "SVG collision polygon in '%s' reaches past %.0f m; ignoring", absoluteSvgPath.c_str(), kFarthestSimpleSvgMeters);
+						return std::nullopt;
+					}
+				}
+				if (shape.pointsMeters.size() < 3) {
+					LOG_WARNING(Engine, "SVG collision polygon in '%s' has fewer than 3 points; ignoring", absoluteSvgPath.c_str());
+					return std::nullopt;
+				}
+				shape.type = CollisionShapeType::Polygon;
+				return shape;
 			}
-			shape.type = CollisionShapeType::Polygon;
-			return shape;
+
+			LOG_WARNING(Engine, "SVG collision <shape> in '%s' has unknown type '%s'; ignoring", absoluteSvgPath.c_str(), type.c_str());
+			return std::nullopt;
 		}
 
-		LOG_WARNING(Engine, "SVG collision <shape> in '%s' has unknown type '%s'; ignoring", absoluteSvgPath.c_str(), type.c_str());
-		return std::nullopt;
-	}
+	} // namespace
 
 	void AssetRegistry::checkMarks(AssetDefinition& def) {
 		// Only a placed simple or procedural thing swaps its template for a mark. A ground tile, groundcover, an animated
@@ -1641,13 +1594,10 @@ namespace assets {
 			}
 		}
 
-		// SVG-metadata collision capture (simple assets). An SVG-backed asset may
-		// author its collider in <metadata>; this wins over any XML <collision> for
-		// simple assets (documented precedence: SVG metadata is the authoritative
-		// home for SVG assets). Runs eagerly at load so nav, which reads collision
-		// without forcing a render, sees the collider before the first lazy
-		// getTemplate. loadCollisionFromSvgMetadata bails cheaply when there's no
-		// metadata, so assets without a collider pay only a file open + parse. Ground tiles never collide.
+		// Each simple asset's drawing is read here as its template will be, so one the game can't draw is an error of the
+		// load. It may author its collider in <metadata>, which wins over any XML <collision> (documented precedence: SVG
+		// metadata is the authoritative home for SVG assets), and nav reads collision without forcing a render. Ground
+		// tiles never collide, and AssetValidator reads their drawings.
 		for (size_t n = firstNew; n < loadedNames.size(); ++n) {
 			auto it = definitions.find(loadedNames[n]);
 			if (it == definitions.end()) {
@@ -1658,8 +1608,16 @@ namespace assets {
 			if (def.assetType != AssetType::Simple || def.svgPaths.empty() || def.role == AssetRole::Ground) {
 				continue;
 			}
-			std::string resolvedSvgPath = def.resolvePath(def.svgPaths.front()).string();
-			if (auto shape = loadCollisionFromSvgMetadata(resolvedSvgPath, def.worldHeight)) {
+			const std::filesystem::path file = def.resolvePath(def.svgPaths.front());
+			if (std::error_code ignored; def.svgPaths.front().empty() || !std::filesystem::exists(file, ignored)) {
+				continue; // AssetValidator reports it
+			}
+			const SimpleSvg svg = readSimpleSvg(file, def.worldHeight);
+			if (!svg.problem.empty()) {
+				m_validationReport.add(Severity::Error, def.defName, "svgPath", def.svgPaths.front() + " " + svg.problem, file.string());
+				continue;
+			}
+			if (auto shape = collisionFromSvgMetadata(svg, file.string())) {
 				def.setCollisionAllClasses(*shape);
 			}
 		}
@@ -2028,30 +1986,24 @@ namespace assets {
 				return out;
 			}
 
-			// Resolve SVG path relative to asset folder
-			const std::string& svgPath = def.svgPaths.front();
-			std::string		   resolvedSvgPath = def.resolvePath(svgPath).string();
-			LOG_DEBUG(Engine, "Resolved SVG path: %s -> %s", svgPath.c_str(), resolvedSvgPath.c_str());
-
-			std::vector<cedar::LoadedSVGShape> shapes;
-			if (!cedar::loadSVG(resolvedSvgPath, kSvgCurveTolerance, shapes)) {
-				LOG_ERROR(Engine, "Failed to load SVG: %s (resolved from %s)", resolvedSvgPath.c_str(), svgPath.c_str());
+			const SimpleSvg svg = readSimpleSvg(def.resolvePath(def.svgPaths.front()), def.worldHeight);
+			if (!svg.problem.empty()) {
+				out.error = def.defName + "'s " + def.svgPaths.front() + " " + svg.problem;
+				LOG_ERROR(Engine, "%s", out.error.c_str());
 				return out;
 			}
-
-			const SvgMeterFrame frame = computeSvgMeterFrame(shapes, def.worldHeight);
-			LOG_INFO(Engine, "SVG '%s': worldHeight=%.2f, scaleFactor=%.4f", def.defName.c_str(), def.worldHeight, frame.scaleFactor);
+			LOG_INFO(Engine, "SVG '%s': worldHeight=%.2f, scaleFactor=%.4f", def.defName.c_str(), def.worldHeight, svg.frame.scaleFactor);
 
 			// Tessellate each shape (baking solid/gradient per-vertex colors) in SVG space, then
 			// move the whole mesh into the def's pivot frame. A mark group is drawn only in the template of its mark.
-			for (const auto& shape : shapes) {
+			for (const auto& shape : svg.shapes) {
 				const std::string_view shapeMark = markKindOfId(shape.id);
 				if (shapeMark.empty() || shapeMark == mark) {
 					cedar::appendShapeMesh(shape, mesh);
 				}
 			}
 			for (auto& v : mesh.vertices) {
-				const glm::vec2 local = frame.toPivotMeters({v.x, v.y});
+				const glm::vec2 local = svg.frame.toPivotMeters({v.x, v.y});
 				v.x					  = local.x;
 				v.y					  = local.y;
 			}
@@ -3027,29 +2979,31 @@ namespace assets {
 				LOG_WARNING(Engine, "[Motion] %s: failed to parse %s", defName.c_str(), motionFile.string().c_str());
 			} else {
 				// Load the SVG for the meter frame (scaleFactor) and the authored node coordinates.
-				const std::string					  svgFile = def->resolvePath(def->svgPaths.front()).string();
-				std::vector<cedar::LoadedSVGShape> shapes;
-				pugi::xml_document					  svgDoc;
-				const bool							  svgOk =
-					cedar::loadSVG(svgFile, kSvgCurveTolerance, shapes) && svgDoc.load_file(svgFile.c_str());
-				const SvgMeterFrame frame = svgOk ? computeSvgMeterFrame(shapes, def->worldHeight) : SvgMeterFrame{};
-				if (!svgOk || !frame.valid) {
+				const SimpleSvg		 svg = readSimpleSvg(def->resolvePath(def->svgPaths.front()), def->worldHeight);
+				const SvgMeterFrame& frame = svg.frame;
+				if (!svg.problem.empty() || !frame.valid) {
 					LOG_WARNING(Engine, "[Motion] %s: SVG load/frame failed; motion unresolved", defName.c_str());
 				} else {
 					const float							 scaleFactor = frame.scaleFactor;
-					const pugi::xml_node				 svgRoot = svgDoc.child("svg");
+					const pugi::xml_node				 svgRoot = svg.document.child("svg");
 					std::unordered_map<std::string, std::vector<glm::vec2>> partNodes;
 					auto nodesFor = [&](const std::string& part) -> const std::vector<glm::vec2>& {
 						auto found = partNodes.find(part);
 						if (found == partNodes.end()) {
-							found = partNodes.emplace(part, parseSvgPathNodes(findPartFirstPathD(svgRoot, part))).first;
+							// A path's own numbers, before the transforms the drawing's limits are checked after.
+							std::vector<glm::vec2> nodes = parseSvgPathNodes(findPartFirstPathD(svgRoot, part));
+							if (!std::ranges::all_of(nodes, [&frame](glm::vec2 node) { return withinSimpleSvgReach(frame.toPivotMeters(node)); })) {
+								LOG_WARNING(Engine, "[Motion] %s: part '%s' has a node past %.0f m; none is a pivot", defName.c_str(), part.c_str(), kFarthestSimpleSvgMeters);
+								nodes.clear();
+							}
+							found = partNodes.emplace(part, std::move(nodes)).first;
 						}
 						return found->second;
 					};
 
 					// A drive of part="*" is one drive of every part of the drawing, in the drawing's order.
 					std::vector<std::string> everyPart;
-					for (const cedar::LoadedSVGShape& shape : shapes) {
+					for (const cedar::LoadedSVGShape& shape : svg.shapes) {
 						if (!shape.id.empty() && std::ranges::find(everyPart, shape.id) == everyPart.end()) {
 							everyPart.push_back(shape.id);
 						}
