@@ -861,6 +861,11 @@ namespace ecs {
 					}
 				}
 
+				// Held to what he was doing, he is not off roaming.
+				if (!shouldSwitch && !isSameTask) {
+					trace->roamingFor = 0;
+				}
+
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
@@ -1140,8 +1145,9 @@ namespace ecs {
 		// target a route already found sealed for him). Probing in priority order means we only test down
 		// to the best option, not the whole list. A higher-priority option with no known way drops to
 		// NoSource so the colonist won't commit to it and freeze at the bank; a wander's drawn point is joined
-		// to him already, so it is the fallback that keeps him moving and exploring for new sources. No mesh yet
-		// -> the test passes, so startup / outdoor beelining is unaffected.
+		// to him already, so it is the fallback that keeps him moving, exploring for new sources while he is urgently
+		// hungry or thirsty and about a place of his own otherwise (human/idling). No mesh yet -> the test passes, so
+		// startup / outdoor beelining is unaffected.
 		std::size_t at = 0;
 		while (at < trace.options.size()) {
 			if (trace.options[at].status != OptionStatus::Available) {
@@ -1159,6 +1165,7 @@ namespace ecs {
 			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
+		settleRoaming(trace);
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.

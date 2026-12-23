@@ -579,6 +579,13 @@ namespace assets::entry_loading {
 				}
 			}
 		}
+		for (const BehaviorEntry& behavior : library.behaviors) {
+			for (std::size_t index = 0; index < behavior.idle.size(); ++index) {
+				for (const NeedId need : behavior.idle[index].searchesFor) {
+					checkNeedDefined(need, behavior.file + ": " + entryLabel("behavior", behavior.id) + " " + rowLabel(index, "idle"), "searchesFor");
+				}
+			}
+		}
 		for (const WorkEntry& work : library.work) {
 			if (work.need) {
 				checkNeedDefined(*work.need, work.file + ": " + entryLabel("work", work.id), "need");

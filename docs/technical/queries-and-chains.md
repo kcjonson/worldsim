@@ -707,7 +707,10 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- human/idling.xml: human/idling -->
 <behavior id="idling" label="Wandering">
-  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <idle chain="common/wander" when="need(hunger) &lt; 25 or need(thirst) &lt; 25" searchesFor="hunger thirst"
+        label="Looking for food or water" card="Wandering"/>
+  <idle chain="stroll" when="need(hunger) &gt;= 25 and need(thirst) &gt;= 25" about="idle_place" keepHours="4"
+        label="All needs satisfied" card="Wandering"/>
   <chain id="stroll">
     <go query="stroll_point"/>
   </chain>
@@ -2461,6 +2464,24 @@ at every stroll, and the spot is forgotten once anything else, a chain or the pl
 goes before any further off, and of the points the nearer to it the likelier. So he is mostly within 5 m of the place,
 rarely beyond 15, and from far off he drifts back a stroll at a time rather than in one march.
 
+That distance is a straight line, not the way he'd walk. With a river or a wall between him and the place, and the only
+way to it a long way round, he paces the near side: he can get there, so it is in every draw, and the hours running out
+don't end it. A need, a job, or a sleep that takes him elsewhere does.
+
+A walk with no end to it is also how a colonist finds what he has never seen, so one who comes to harm for want of a
+source is not held to a place. While his hunger or thirst is urgent (below 25) the human's other idle row runs in place
+of the stroll: `common/wander`, which asks for no place. A source he knows a way to is on offer on a rung above idling, so
+he only gets as far as this row with none. The two rows' conditions are each other's opposites, so one is offered and
+never both: a second row on offer would draw its own points whenever the first drew none. Hygiene and recreation are left out on
+purpose, since nobody is harmed by going without. No need says so in its own data, so the row names the two; a mod
+whose need is as pressing names it in both conditions, and in `searchesFor`.
+
+`searchesFor` lists the needs a row's walk looks for a source of. The decision that sends him on such a row settles which of
+them he roams for, those urgent with no source he knows and can get to, on his trace (`DecisionTrace::roamingFor`, a bit
+per slot of his need list), for whatever tells the player so; one that only waits for a source, held by another or
+regrowing, is not among them. It holds from stroll to stroll and through a decision that found no point to walk to, and
+goes at the decision that turns him to anything else, and when the player takes him.
+
 The row, the weights, the hours, and the distances are all data. A mod can idle its people about a
 bed they have seen (`<from kind="bed"/>` in `idle_place`, with a distance bound of its own), change what he leans to, or
 leave `about` out: `common/wandering`, which a creature with no place of its own includes, is the plain walk.
@@ -3922,7 +3943,7 @@ Choices made in writing this document, not put to the owner:
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
 - 2026-12-23: An idle human strolls about a place drawn by weight, where he last slept (20), ate (3), or worked (2), and
   keeps to it for four hours; where he landed is not in the list, and with none of the three he idles about where he
-  fell idle. An idle row's `about` and `keepHours`, the places `slept`, `ate`, and `worked`, a `<from>` row's `weight`
+  fell idle. While hunger or thirst is urgent he wanders with no place instead. An idle row's `about` and `keepHours`, the places `slept`, `ate`, and `worked`, a `<from>` row's `weight`
   and `within`, and the fact `idle_place_distance` are what it takes ([The place he idles about](#the-place-he-idles-about)).
 - 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 

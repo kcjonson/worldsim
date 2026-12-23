@@ -662,6 +662,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<behavior id=\"sample\"> row 1 <idle> gives one of about and keepHours; give both or neither"},
 		{R"(<idle chain="go_there" about="spott" keepHours="4"/><chain id="go_there"><go query="spot"/></chain>)" + spot,
 		 "<behavior id=\"sample\"> row 1 <idle> about \"spott\" names no query"},
+		{R"(<idle chain="go_there" searchesFor="thrist"/><chain id="go_there"><go query="spot"/></chain>)" + spot,
+		 "<behavior id=\"sample\"> row 1 <idle> searchesFor \"thrist\" names no need of any behavior or creature"},
 		{R"(<query id="q"><from place="here"/><exclude fact="distance" above="1" below="2"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 2 <exclude> gives both above and below; a row draws one line"},
 		// Actions.

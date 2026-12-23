@@ -1242,6 +1242,29 @@ namespace ecs {
 				{.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .drawsPlace = idle.drawsPlace, .idleRow = idle.row},
 				option, idle.chain.index, trace
 			);
+			for (const assets::NeedId need : idle.row->searchesFor) {
+				const uint8_t slot = chainNeedSlots.slotOf(decision.needs, need);
+				if (slot != kNoNeedSlot && decision.needs.at(slot).isUrgent()) {
+					trace.roamingFor = static_cast<NeedMask>(trace.roamingFor | slotBit(slot));
+				}
+			}
+		}
+	}
+
+	void AIDecisionSystem::settleRoaming(DecisionTrace& trace) const {
+		// With nothing selected no point he drew would do this time, and he waits where he is to draw others: still roaming.
+		if (const EvaluatedOption* selected = trace.getSelected()) {
+			const assets::IdleRow* row = chainOffers[selected->chainOffer].idleRow;
+			if (row == nullptr || row->searchesFor.empty()) {
+				trace.roamingFor = 0;
+				return;
+			}
+		}
+		// A source he knows of but can't use now, held by another or regrowing, is not one he is looking for.
+		for (const EvaluatedOption& option : trace.options) {
+			if (option.needSlot != kNoNeedSlot && option.status != OptionStatus::NoSource && option.status != OptionStatus::NoRowApplies) {
+				trace.roamingFor = static_cast<NeedMask>(trace.roamingFor & ~slotBit(option.needSlot));
+			}
 		}
 	}
 

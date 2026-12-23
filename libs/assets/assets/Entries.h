@@ -471,6 +471,8 @@ namespace assets {
 		/// keeps to the one it drew.
 		std::optional<EntryReference<QueryEntry>> about;
 		float									  keepHours = 0.0F;
+		/// The needs the row's chain goes looking for a source of; empty for a row that looks for nothing.
+		std::vector<NeedId> searchesFor;
 	};
 
 	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the

@@ -2546,6 +2546,20 @@ namespace world_sim {
 					out << "null";
 				}
 			}
+			// The needs he is out roaming for, with no source known.
+			const auto* trace = m_ctx.world->getComponent<ecs::DecisionTrace>(entity);
+			const auto* needs = m_ctx.world->getComponent<ecs::NeedsComponent>(entity);
+			if (trace != nullptr && needs != nullptr) {
+				out << ",\"roamingFor\":[";
+				const char* separator = "";
+				for (std::size_t slot = 0; slot < needs->all().size(); ++slot) {
+					if ((trace->roamingFor & ecs::slotBit(slot)) != 0) {
+						out << separator << "\"" << jsonEscape(needs->nameOf(slot)) << "\"";
+						separator = ",";
+					}
+				}
+				out << "]";
+			}
 			// Where his task sends him and what it works on there (a stand point beside its target, or the target itself),
 			// and a running chain by its chain id and the step it is on, the outermost chain's.
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {

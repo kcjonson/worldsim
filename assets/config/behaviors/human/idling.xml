@@ -2,7 +2,12 @@
 <!-- human/idling. See /docs/technical/queries-and-chains.md (The place he idles about). A human with nothing to do strolls
      about a place of his own: where he last slept above all, now and then where he last ate or worked. -->
 <behavior id="idling" label="Wandering">
-  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <!-- Urgently hungry or thirsty and idle all the same, he knows no food or water he can get to: he wanders with no place
+       to keep to, and so comes on new ground. The two rows never both hold. 25 is where hunger and thirst turn urgent. -->
+  <idle chain="common/wander" when="need(hunger) &lt; 25 or need(thirst) &lt; 25" searchesFor="hunger thirst"
+        label="Looking for food or water" card="Wandering"/>
+  <idle chain="stroll" when="need(hunger) &gt;= 25 and need(thirst) &gt;= 25" about="idle_place" keepHours="4"
+        label="All needs satisfied" card="Wandering"/>
 
   <chain id="stroll">
     <go query="stroll_point"/>

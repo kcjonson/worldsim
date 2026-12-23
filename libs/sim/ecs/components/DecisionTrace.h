@@ -225,6 +225,12 @@ namespace ecs {
 		};
 		ForbiddenNeeds needsOff;
 
+		/// The needs he is out roaming for, a bit per slot of his need list: each urgent, with no source of it that he knows
+		/// and can get to. Settled by the decision that sends him roaming (an idle row's `searchesFor`), and gone at the one
+		/// that ends it, as when a source is known, the need is met, or he turns to anything else, and when the player takes
+		/// him. 0 for everyone else.
+		NeedMask roamingFor = 0;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
@@ -233,6 +239,7 @@ namespace ecs {
 		void clear() {
 			options.clear();
 			rowsOff.reset();
+			roamingFor = 0;
 		}
 
 		/// Get the currently selected option (first with Selected status)

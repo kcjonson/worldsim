@@ -769,15 +769,16 @@ namespace queries::test {
 		EXPECT_GT(picks[1], 5 * picks[16]);
 	}
 
-	// Where he last slept, ate, and worked, by weight: each draw is the one the seed's next number names over the weights'
-	// shares, the candidates in rank order (alike, so nearest first). A place he has none of, or further off than its row
-	// allows, is not in the draw.
+	// The human's idle_place: where he last slept, ate, and worked, 20 to 3 to 2. Each draw is the one the seed's next number
+	// names over the weights' shares, the candidates in rank order (alike, so nearest first). A place he has none of is not
+	// in the draw, nor is where he ate or worked over 40 m off.
 	TEST_F(QueriesTest, LastPlacesAreDrawnByTheirWeights) {
-		load(
-			R"(<chain id="stay"><go query="home"/></chain>
-			<query id="home" pick="weighted"><from place="slept" weight="20"/><from place="ate" weight="3" within="40"/><from place="worked" weight="2" within="40"/></query>)"
-		);
-		EXPECT_EQ(run("home").outcome, QueryOutcome::NothingKnown);
+		library = ecs::testing::shippedEntries();
+		rowConditions = ecs::testing::rowConditionsOf(library);
+		evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions);
+		behaviorQuery = false;
+		constexpr std::string_view kIdlePlace = "human/idle_place";
+		EXPECT_EQ(run(kIdlePlace).outcome, QueryOutcome::NothingKnown);
 
 		using assets::CandidateSource;
 		const world::WorldPoint slept = fromLanding(6.0F, 0.0F);
@@ -792,19 +793,26 @@ namespace queries::test {
 		int elsewhere = 0;
 		for (int draw = 0; draw < 64; ++draw) {
 			const float at = static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F) * 25.0F;
-			EXPECT_EQ(pickOf(run("home")).position, at < 20.0F ? slept : at < 23.0F ? ate : worked) << "draw " << draw;
+			EXPECT_EQ(pickOf(run(kIdlePlace)).position, at < 20.0F ? slept : at < 23.0F ? ate : worked) << "draw " << draw;
 			elsewhere += at < 20.0F ? 0 : 1;
 		}
 		EXPECT_GT(elsewhere, 0) << "the seed names all three";
 
+		const auto drawnFrom = [&] {
+			QueryRequest all = request(kIdlePlace);
+			all.alternates = 4;
+			return run(all).ranked.size();
+		};
+		EXPECT_EQ(drawnFrom(), 3U);
 		memory.lastPlaces.note(CandidateSource::PlaceAte, fromLanding(0.0F, 41.0F));
-		memory.lastPlaces.slept.reset();
-		EXPECT_EQ(run("home").ranked.size(), 1U);
-		EXPECT_EQ(pickOf(run("home")).position, worked) << "never slept, and ate too far off";
+		EXPECT_EQ(drawnFrom(), 2U);
+		memory.lastPlaces.note(CandidateSource::PlaceWorked, fromLanding(-41.0F, 0.0F));
+		EXPECT_EQ(drawnFrom(), 1U);
 		memory.lastPlaces.note(CandidateSource::PlaceSlept, fromLanding(300.0F, 0.0F));
-		QueryRequest both = request("home");
-		both.alternates = 4;
-		EXPECT_EQ(run(both).ranked.size(), 2U) << "where he slept is a place however far off";
+		EXPECT_EQ(pickOf(run(kIdlePlace)).position, fromLanding(300.0F, 0.0F)) << "where he slept is a place however far off";
+		memory.lastPlaces.note(CandidateSource::PlaceWorked, fromLanding(-39.0F, 0.0F));
+		memory.lastPlaces.slept.reset();
+		EXPECT_EQ(pickOf(run(kIdlePlace)).position, fromLanding(-39.0F, 0.0F)) << "never slept, and ate too far off";
 	}
 
 	TEST_F(QueriesTest, IdlePlaceDistanceMeasuresFromThePlaceHeIdlesAbout) {

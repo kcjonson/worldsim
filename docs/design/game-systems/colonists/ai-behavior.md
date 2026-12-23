@@ -90,12 +90,15 @@ Needs comfortable; no active work order. Colonist does available work: haul loos
 
 ### `idle`
 
-Nothing else to do. Colonist gathers food into its own pack (only while the pack holds none) or wanders known areas, which:
+Nothing else to do. Colonist gathers food into its own pack (only while the pack holds none) or strolls about near home, which:
 - Looks natural (no frozen standing)
-- Discovers new entities
 - Creates social interaction opportunities
 
-He wanders about a place, not off across the map. The place is drawn from where he last slept, ate, and worked, where he slept by far the likeliest, and he keeps to it for some hours before he draws again. When he is somewhere else, he drifts back toward it a stroll at a time. A colonist who has done none of the three yet stays about where he fell idle. The places and their weights are data ([Queries and chains](../../../technical/queries-and-chains.md#the-place-he-idles-about)).
+He strolls about a place, not off across the map. The place is drawn from where he last slept, ate, and worked, where he slept by far the likeliest, and he keeps to it for some hours before he draws again. When he is somewhere else, he drifts back toward it a stroll at a time. A colonist who has done none of the three yet stays about where he fell idle.
+
+Urgently hungry or thirsty with no food or water he knows a way to, he wanders with no place to keep to, however far that takes him, until he comes on some ([Memory System](./memory.md#search--discovery-behaviors)). That is how an idle colonist finds new ground; a grubby or bored one stays near home. Once he has eaten or drunk he drifts back.
+
+The places and their weights are data ([Queries and chains](../../../technical/queries-and-chains.md#the-place-he-idles-about)).
 
 
 ---

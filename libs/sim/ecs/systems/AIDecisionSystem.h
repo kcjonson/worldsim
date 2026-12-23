@@ -1007,6 +1007,8 @@ private:
 		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// Settle DecisionTrace::roamingFor, which addIdleOptions filled from the searching row on offer, once the pick is made.
+	void settleRoaming(struct DecisionTrace& trace) const;
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
