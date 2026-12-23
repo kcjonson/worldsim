@@ -212,6 +212,17 @@ namespace {
 		EXPECT_TRUE(colony.clothingOf(kAna).changes.empty());
 	}
 
+	TEST_F(ColonyOutfitsTest, AnOptOutOutlivesTheConditionsLastOutfit) {
+		const OutfitId	  heavy = colony.createOutfit("Heavy");
+		const ConditionId work = colony.addCondition(condition("activity", {heavy}));
+		colony.setOutfits(kBo, work, {});
+		colony.deleteOutfit(heavy);
+		const OutfitId light = colony.createOutfit("Light");
+		colony.setOutfits(work, {light});
+		EXPECT_EQ(triggeredFor(kBo, work), std::vector<OutfitId>{});
+		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light});
+	}
+
 	TEST_F(ColonyOutfitsTest, HoursRunPastMidnightAndWorkIsAnyRowAboveTheOneTheyAreAt) {
 		TriggeringCondition night = condition("time");
 		night.fromHour = 22.0;

@@ -177,7 +177,6 @@ namespace outfits {
 				size_t			   index = 0;
 				const Candidate*   candidate = nullptr;
 				SlotMask		   slots = 0;
-				SlotMask		   meets = 0; ///< the slots where it is what was granted
 				float			   worth = 0.0F;
 				std::vector<float> effects; ///< by `amounts`
 			};
@@ -186,8 +185,8 @@ namespace outfits {
 				float		  worth = 0.0F;
 			};
 			struct SlotRules {
-				std::optional<Rule> granted; ///< they go and get one of these
-				std::vector<Rule>	limits;	 ///< and what they have there is one of these, if anything
+				std::vector<Rule> granted; ///< they go and get what is one of each of these
+				std::vector<Rule> limits;  ///< and what they have there is one of each of these, if anything
 			};
 			struct Wanted {
 				std::string_view effect;
@@ -212,17 +211,17 @@ namespace outfits {
 				for (const Ask& ask : asks.now) {
 					for (size_t slot = 0; slot < ask.slots.size(); ++slot) {
 						const Ticked& ticked = ask.slots[slot];
-						if (ticked.empty() || rules[slot].granted.has_value()) {
+						if (ticked.empty()) {
 							continue;
 						}
 						const Rule rule{.ticked = &ticked, .worth = ask.worth};
 						const bool pulls = asksFor(ticked);
 						if (pulls) {
-							rules[slot].granted = rule;
+							rules[slot].granted.push_back(rule);
 							if (canAllBeMet(0)) {
 								continue;
 							}
-							rules[slot].granted.reset();
+							rules[slot].granted.pop_back();
 						}
 						// Nobody goes barefoot because the boots they were limited to don't exist.
 						const bool isCovered = weights.bare[slot] > 0.0F;
@@ -243,11 +242,15 @@ namespace outfits {
 						if ((option.slots >> slot & 1U) == 0) {
 							continue;
 						}
-						const SlotRules& there = rules[slot];
-						if (there.granted.has_value() && includes(*there.granted->ticked, *option.candidate)) {
-							option.meets |= SlotMask{1} << slot;
+						// A slot counts once, by the highest ask not met there, so two asks for one thing hold no longer than one.
+						float highest = 0.0F;
+						float missed = 0.0F;
+						for (const Rule& granted : rules[slot].granted) {
+							highest = std::max(highest, granted.worth);
+							missed = std::max(missed, includes(*granted.ticked, *option.candidate) ? 0.0F : granted.worth);
 						}
-						for (const Rule& limit : there.limits) {
+						option.worth += highest - missed;
+						for (const Rule& limit : rules[slot].limits) {
 							option.worth -= includes(*limit.ticked, *option.candidate) ? 0.0F : limit.worth;
 						}
 					}
@@ -257,7 +260,7 @@ namespace outfits {
 			/// Whether some garments in reach, no two of them in one slot, are what every rule says, with `filled` taken.
 			[[nodiscard]] bool canAllBeMet(SlotMask filled) const {
 				size_t slot = 0;
-				while (slot < rules.size() && (!rules[slot].granted.has_value() || (filled >> slot & 1U) != 0)) {
+				while (slot < rules.size() && (rules[slot].granted.empty() || (filled >> slot & 1U) != 0)) {
 					++slot;
 				}
 				if (slot == rules.size()) {
@@ -281,7 +284,7 @@ namespace outfits {
 				for (size_t slot = 0; slot < rules.size(); ++slot) {
 					const auto keeps = [&](const Rule& rule) { return includes(*rule.ticked, *option.candidate); };
 					if ((option.slots >> slot & 1U) != 0 &&
-						((rules[slot].granted.has_value() && !keeps(*rules[slot].granted)) || !std::ranges::all_of(rules[slot].limits, keeps))) {
+						(!std::ranges::all_of(rules[slot].granted, keeps) || !std::ranges::all_of(rules[slot].limits, keeps))) {
 						return false;
 					}
 				}
@@ -325,16 +328,13 @@ namespace outfits {
 			}
 
 			[[nodiscard]] float scoreOf(const std::vector<size_t>& worn) const {
-				float	 score = 0.0F;
-				SlotMask met = 0;
+				float score = 0.0F;
 				for (const size_t option : worn) {
 					score += options[option].worth;
-					met |= options[option].meets;
 				}
 				const SlotMask slots = slotsOf(worn);
 				for (size_t slot = 0; slot < rules.size(); ++slot) {
 					score -= (slots >> slot & 1U) == 0 ? weights.bare[slot] : 0.0F;
-					score -= rules[slot].granted.has_value() && (met >> slot & 1U) == 0 ? rules[slot].granted->worth : 0.0F;
 				}
 				for (size_t index = 0; index < amounts.size(); ++index) {
 					float together = 0.0F;

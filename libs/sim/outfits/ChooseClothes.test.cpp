@@ -7,8 +7,10 @@
 #include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <array>
 #include <initializer_list>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <utility>
@@ -386,6 +388,16 @@ namespace {
 		EXPECT_EQ(wears(), Names{"WoolHat"});
 	}
 
+	TEST_F(ChooseClothesTest, WhatMeetsTwoAsksForASlotBeatsWhatMeetsOnlyTheHigher) {
+		colony.addCondition(triggers("combat", {outfit({"Shirt", "WoolShirt"})}));
+		colony.addCondition(triggers("sleep", {outfit({"WoolShirt"})}));
+		holds("combat");
+		holds("sleep");
+		wearing({"Shirt", "Trousers"});
+		shared("WoolShirt", 99.0F);
+		EXPECT_EQ(wears(), (Names{"WoolShirt", "Trousers"}));
+	}
+
 	TEST_F(ChooseClothesTest, TheirOwnConditionCountsBeforeTheColonysUnlessItAlwaysHolds) {
 		colony.addCondition(triggers("sleep", {outfit({"WoolHat"})}));
 		colony.addCondition(kAna, triggers("always", {outfit({"StrawHat"})}));
@@ -540,6 +552,137 @@ namespace {
 		colony.setSlot(kAna, ClothingSlot::Footwear, TypeTicks{});
 		EXPECT_EQ(wears(), Names{}) << "with nothing ticked they are meant to";
 		EXPECT_EQ(whyNot(ClothingSlot::Footwear, "boots"), "");
+	}
+
+	// ─── Any wardrobe ────────────────────────────────────────────────────────────────────────────────────
+
+	// Random asks over random wardrobes, against the rule read straight off every combination of garments: going down the
+	// asks, one that some combination meets along with all those before it is met. wears() checks that they'd choose the
+	// same again.
+	TEST_F(ChooseClothesTest, InAnyWardrobeTheOrderHoldsAndNothingIsBared) {
+		using AskedBySlot = std::map<ClothingSlot, Names>;
+		std::mt19937 random(1644);
+		const auto	 below = [&](size_t count) { return static_cast<size_t>(random()) % count; };
+		std::vector<std::string> names;
+		for (const auto& [name, garment] : garments) {
+			names.push_back(name);
+		}
+		const auto slotsOf = [&](const Names& worn) {
+			std::set<ClothingSlot> slots;
+			for (const std::string& name : worn) {
+				slots.insert(garments.at(name).wornIn.begin(), garments.at(name).wornIn.end());
+			}
+			return slots;
+		};
+
+		for (int run = 0; run < 300; ++run) {
+			SCOPED_TRACE(run);
+			colony = ColonyOutfits(definitions);
+			candidates.clear();
+			calm();
+			holds("combat");
+			const size_t weather = below(3);
+			const float	 degrees = static_cast<float>(below(30));
+			if (weather == 1) {
+				cold(degrees);
+			} else if (weather == 2) {
+				hot(degrees);
+			}
+
+			// What is asked for, the first first.
+			std::vector<AskedBySlot> asks(1);
+			const auto				 makeOutfit = [&]() {
+				const OutfitId id = colony.createOutfit("Outfit");
+				AskedBySlot&   asked = asks.emplace_back();
+				for (size_t left = 1 + below(3); left > 0; --left) {
+					const std::string& name = names[below(names.size())];
+					for (const ClothingSlot slot : garments.at(name).wornIn) {
+						colony.tick(id, slot, {.branches = garments.at(name).type, .garment = name}, true);
+						asked[slot].insert(name);
+					}
+				}
+				return id;
+			};
+			if (below(2) == 0) {
+				colony.assign(kAna, makeOutfit());
+			}
+			for (size_t left = below(4); left > 0; --left) {
+				colony.addCondition(triggers("combat", {makeOutfit()}));
+			}
+			for (size_t left = below(3); left > 0; --left) {
+				const std::string& name = names[below(names.size())];
+				const ClothingSlot slot = garments.at(name).wornIn.front();
+				colony.setSlot(kAna, slot, ticksOf({name.c_str()}));
+				asks[0][slot] = {name};
+			}
+
+			// A shirt and trousers are always to hand, so nothing asked for has to be left for the want of them.
+			std::set<ClothingSlot> covered;
+			for (size_t place = names.size() - 1; place > 0; --place) {
+				std::swap(names[place], names[below(place + 1)]);
+			}
+			const size_t count = 4 + below(6);
+			for (const std::string& name : names) {
+				const bool isPlain = name == "Shirt" || name == "Trousers";
+				if (!isPlain && candidates.size() >= count) {
+					continue;
+				}
+				const auto&			wornIn = garments.at(name).wornIn;
+				const bool			fits = std::ranges::none_of(wornIn, [&](ClothingSlot slot) { return covered.contains(slot); });
+				const bool			worn = fits && below(3) == 0;
+				const ecs::EntityID owner = worn || isPlain ? kAna : std::array{kAna, ecs::kInvalidEntity, kBo}[below(3)];
+				const float			distance = worn || isPlain ? 0.0F : static_cast<float>(below(120));
+				around(name, owner, distance, worn);
+				if (worn) {
+					covered.insert(wornIn.begin(), wornIn.end());
+				}
+			}
+
+			const Names chosen = wears();
+			for (const ClothingSlot slot : {ClothingSlot::Tops, ClothingSlot::Bottoms}) {
+				EXPECT_TRUE(!covered.contains(slot) || slotsOf(chosen).contains(slot));
+			}
+			if (weather == 2) {
+				continue; // Heat takes off what was asked for too, once it is far too warm.
+			}
+
+			std::vector<Names> combinations(1);
+			for (const Candidate& candidate : candidates) {
+				if (candidate.owner == kBo || candidate.distance > weights.farthest) {
+					continue;
+				}
+				const std::string name(candidate.defName);
+				for (size_t each = combinations.size(); each > 0; --each) {
+					const std::set<ClothingSlot> taken = slotsOf(combinations[each - 1]);
+					if (std::ranges::none_of(candidate.garment->wornIn, [&](ClothingSlot slot) { return taken.contains(slot); })) {
+						Names with = combinations[each - 1];
+						with.insert(name);
+						combinations.push_back(std::move(with));
+					}
+				}
+			}
+			const auto keepIfAny = [&](const auto& isSo) {
+				if (std::ranges::none_of(combinations, isSo)) {
+					return false;
+				}
+				std::erase_if(combinations, [&](const Names& worn) { return !isSo(worn); });
+				return true;
+			};
+			for (size_t ask = 0; ask < asks.size(); ++ask) {
+				for (const auto& [slot, asked] : asks[ask]) {
+					const auto meets = [&](const Names& worn) {
+						return std::ranges::any_of(worn, [&](const std::string& name) {
+							return asked.contains(name) && std::ranges::count(garments.at(name).wornIn, slot) > 0;
+						});
+					};
+					if (keepIfAny(meets)) {
+						EXPECT_TRUE(meets(chosen)) << "ask " << ask << ", " << assets::kClothingSlotNames[static_cast<size_t>(slot)];
+					} else if (ask == 0 && weights.bare[static_cast<size_t>(slot)] == 0.0F) {
+						keepIfAny([&](const Names& worn) { return !slotsOf(worn).contains(slot); }); // By hand is a limit too.
+					}
+				}
+			}
+		}
 	}
 
 	// ─── Enough, and not much more ───────────────────────────────────────────────────────────────────────

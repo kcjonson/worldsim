@@ -83,10 +83,11 @@ namespace outfits {
 				std::erase(condition.outfits, id);
 			}
 			for (auto change = clothing.changes.begin(); change != clothing.changes.end();) {
-				const bool				   wasItAlone = std::erase(change->second, id) > 0 && change->second.empty();
+				const bool optedOut = change->second.empty();
+				std::erase(change->second, id);
 				const TriggeringCondition* shared = entryOf(conditionList, change->first);
-				const bool				   isNoChange = shared != nullptr && shared->outfits == change->second;
-				change = wasItAlone || isNoChange ? clothing.changes.erase(change) : std::next(change);
+				const bool isNoChange = change->second.empty() || (shared != nullptr && shared->outfits == change->second);
+				change = isNoChange && !optedOut ? clothing.changes.erase(change) : std::next(change);
 			}
 		}
 	}

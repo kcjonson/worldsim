@@ -18,7 +18,7 @@ What was asked for is settled first, by its order. Then everything they'd have o
 
 **Settling what was asked for.** The order is: the types ticked by hand, the assigned outfit, then each condition that holds, from the top of the list. Going down it, each ask for a slot is granted if something in reach meets it along with everything granted above it.
 
-- A slot has one granted ask at most: the highest that can be met. One nobody can meet takes up no place.
+- An ask nobody can meet takes up no place. Two asks for one slot are both granted when one garment is both.
 - A garment in several slots can't outbid anything. A nightshirt isn't granted for sleep while a shirt in reach is granted to the assigned outfit, because both go in Tops.
 - Narrow ticks pull: they go and get one. So does an outfit's slot.
 - The whole slot ticked with something unticked, "anything but the straw hat", pulls nothing. It only counts against what is unticked. This is about the slot's own checkbox; ticking every branch under it one by one pulls.
@@ -56,7 +56,7 @@ Ana has a shirt and trousers on, 4 degrees each, and a breastplate (0) and a swe
 
 She fights in the breastplate at 26 and in the sweater at 48.
 
-**The crossover.** The order holds until they'd be about 42 degrees short in what a condition asks for, and about 47 in what was ticked by hand or assigned. That is for a sweater or a coat. Something with little warmth in it, like gloves, never beats what was ticked by hand or assigned.
+**The crossover.** The order holds until they'd be about 42 degrees short in what a condition asks for, and about 47 in what was ticked by hand or assigned. That is for a sweater or a coat. Two asks for the same thing hold no longer than the stronger one: a slot costs only the highest ask that isn't met there. Something with little warmth in it, like gloves, never beats what was ticked by hand or assigned.
 
 ## When a condition ends
 
@@ -73,7 +73,7 @@ For that a garment has to remember what it went on for. `chooseClothes` works it
 
 `chooseClothes` starts from what they have on and makes the one change that helps most, again and again, until none helps. A change is one garment put on, with what it clashes with off, or one taken off. If that leaves a slot bare that was covered, the slot is filled again as well as it can be before the change is judged. That is how a dress makes way for a shirt and trousers, and why it doesn't make way for a shirt alone.
 
-One change at a time finds a good answer and not always the best. Against every combination of 40,000 random wardrobes it missed the best in 164, by about 500 m on average. In 26 of those an ask went unmet that the best answer met, each time with an amount to cover as well. Choosing again with the clothes on never changed the answer.
+One change at a time finds a good answer and not always the best. Against every combination of 40,000 random wardrobes it missed the best in 164, by about 500 m on average. In 27 of those an ask went unmet that the best answer met, each time with an amount to cover as well. Choosing again with the clothes on never changed the answer.
 
 For each slot the result also says which ask what they'd wear is for, and, when the first ask isn't met, which one that was and why.
 
@@ -122,6 +122,7 @@ Deleting an outfit:
 | a condition | stays, without that outfit, even if it now triggers nothing |
 | a colonist assigned it | on Auto |
 | a colonist's change to a condition | loses that outfit; if it was the only one, or what is left is what the colony has, they do as the colony does |
+| a colonist who opted out of a condition | still opted out, even when it was the condition's last outfit |
 
 Deleting a condition drops every colonist's changes to it. A condition whose definition is gone, with its mod, never holds.
 

@@ -85,8 +85,9 @@ namespace outfits {
 		std::optional<OutfitId> copyOutfit(OutfitId id, std::string name);
 		void					renameOutfit(OutfitId id, std::string name);
 		void					tick(OutfitId id, assets::ClothingSlot slot, const TypePath& at, bool ticked);
-		/// Conditions stop triggering it and stay, whoever is assigned it is back on Auto, and a colonist whose change to a
-		/// condition was this outfit alone does as the colony does there.
+		/// Conditions stop triggering it and stay, and whoever is assigned it is back on Auto. A colonist whose change to a
+		/// condition was this outfit alone, or is now what the colony has, does as the colony does there. One who opted out
+		/// still does.
 		void deleteOutfit(OutfitId id);
 
 		// --- The colony's conditions, the one that counts most first ---
