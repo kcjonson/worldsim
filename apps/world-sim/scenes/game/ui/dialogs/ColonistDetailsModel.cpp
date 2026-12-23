@@ -352,8 +352,7 @@ namespace world_sim {
 
 		for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
 			const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
-			const bool					   onBack = def != nullptr && def->garment != nullptr &&
-								std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();
+			const bool					   onBack = def != nullptr && def->garment != nullptr && def->garment->onBack;
 			if (onBack && !gearData.back.has_value()) {
 				gearData.back = itemName(world, registry, garment);
 			} else {

@@ -204,7 +204,7 @@ There is no pointer from an item back to its place. That would be a second recor
 
 What a colonist has on is `Inventory::worn`: one stack a garment, innermost first, no two clashing. It isn't carried, so no count, slot, mass, or free hand includes it. It is a place like the others to `forEachPlacedStack`, the faults, and the destroy observer (`ItemPlace::Worn`).
 
-`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps to the places and layers with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
+`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps to the clothing slots with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
 
 A garment stores no colour. `assets::garmentColors(registry, garment, material)` works them out from the two definitions wherever a look is made: main is the material's colour, and the others are shades of it or fixed ([Garments](../public/data/garments.md#what-it-is-made-of)). With no material, or one that is gone from the definitions, main is a magenta no cloth has, and the log says so once for each garment and material. A `WornLooks` names each garment and its material. Neither changes once a garment is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names only when they differ.
 

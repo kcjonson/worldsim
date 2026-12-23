@@ -2,7 +2,7 @@
 <!-- Shirt - a loose shirt, open at the collar and buttoned down the front, its sleeves ending below the
      elbow. A piece covers a bone between two fractions along it, standing off the body by metres; a lod is the
      screen density, in pixels a metre, a piece or a mark on it is first drawn at. It can't be worn with another
-     garment that has one of its places on its layer. -->
+     garment for the same slot, and a player finds it under Shirts among all tops. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Shirt</defName>
@@ -16,7 +16,7 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+    <garment fits="Human" wornIn="Tops" type="Shirts" materialGroup="cloth">
       <color name="main"/>
       <color name="trim" shade="0.62"/>
       <piece bone="torso" from="0.36" to="1" standOff="0.012">

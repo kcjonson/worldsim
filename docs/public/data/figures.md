@@ -747,7 +747,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s is made of a material of the group %s, and '%s' is none` | A `<wear>`'s `material` is no material of the garment's `materialGroup`. |
-| `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
+| `<outfit name="%s">: %s and %s clash: both fill %s` | Two of its garments are worn in one clothing slot, or both on the back. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<outfit name="%s">: one outfit has 'under' at most` | Two outfits written `under="true"`. |
 | `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |

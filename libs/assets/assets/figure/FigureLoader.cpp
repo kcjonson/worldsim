@@ -1319,44 +1319,58 @@ namespace assets {
 			return list;
 		}
 
-		/// What a garment is, where it is worn, and on which layer (FigureDef.h).
+		/// Whether `written` can name a branch of the tree of garment types: a capital first, and one space between two words.
+		bool isTypeName(std::string_view written) {
+			return !written.empty() && written.front() >= 'A' && written.front() <= 'Z' && written.back() != ' ' &&
+				   written.find("  ") == std::string_view::npos;
+		}
+
+		/// Where a garment is worn, and its place in the tree of types (FigureDef.h).
 		void readWhereWorn(pugi::xml_node node, GarmentDef& garment, Problems& problems) {
-			garment.kind = text(node, "kind", problems);
-			if (!garment.kind.empty() && !isLowerCaseWords(garment.kind)) {
-				problems.add("<garment>: 'kind' is lower-case words, one space between two ('" + garment.kind + "')");
-			}
-			const std::vector<std::string> places = splitNames(node.attribute("places").as_string());
-			if (places.empty()) {
-				problems.add("<garment> needs a 'places'");
-			}
-			for (const std::string& name : places) {
-				const auto found = std::ranges::find(kGarmentPlaceNames, name);
-				if (found == kGarmentPlaceNames.end()) {
-					problems.add("<garment>: 'places' has '" + name + "', which is none of " + listed(kGarmentPlaceNames));
+			const std::vector<std::string> slots = splitNames(node.attribute("wornIn").as_string());
+			for (const std::string& name : slots) {
+				const auto found = std::ranges::find(kClothingSlotNames, name);
+				if (found == kClothingSlotNames.end()) {
+					problems.add("<garment>: 'wornIn' has '" + name + "', which is none of " + listed(kClothingSlotNames));
 					continue;
 				}
-				const auto place = static_cast<GarmentPlace>(std::distance(kGarmentPlaceNames.begin(), found));
-				if (std::ranges::find(garment.places, place) != garment.places.end()) {
-					problems.add("<garment>: 'places' has '" + name + "' twice");
+				const auto slot = static_cast<ClothingSlot>(std::distance(kClothingSlotNames.begin(), found));
+				if (std::ranges::find(garment.wornIn, slot) != garment.wornIn.end()) {
+					problems.add("<garment>: 'wornIn' has '" + name + "' twice");
 					continue;
 				}
-				garment.places.push_back(place);
+				garment.wornIn.push_back(slot);
 			}
-			if (garment.places.empty()) {
+			garment.onBack = flag(node, "onBack", problems);
+			garment.armour = flag(node, "armour", problems);
+			if (slots.empty() && !garment.onBack) {
+				problems.add("<garment> needs a 'wornIn', or onBack=\"true\"");
 				return;
 			}
-			const std::string layer = node.attribute("layer").as_string();
-			const auto		  found = std::ranges::find(kGarmentLayerNames, layer);
-			if (std::ranges::none_of(garment.places, hasLayers)) {
-				if (!layer.empty()) {
-					problems.add("<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (" + layer + ")");
+
+			const pugi::xml_attribute type = node.attribute("type");
+			if (!type) {
+				return;
+			}
+			if (slots.empty()) {
+				problems.add("<garment>: a garment with no 'wornIn' is in no slot's tree of types, so it has no 'type'");
+				return;
+			}
+			std::string_view left = type.value();
+			for (bool more = true; more;) {
+				const size_t		   slash = left.find('/');
+				const std::string_view name = left.substr(0, slash);
+				if (!isTypeName(name)) {
+					problems.add(
+						"<garment>: 'type' is names with a / between two, each starting with a capital, as in Coats/Bulletproof Coats ('" +
+						std::string(type.value()) + "')"
+					);
+					garment.type.clear();
+					return;
 				}
-			} else if (layer.empty()) {
-				problems.add("<garment> needs a 'layer'");
-			} else if (found == kGarmentLayerNames.end()) {
-				problems.add("<garment>: 'layer' is one of " + listed(kGarmentLayerNames) + " (" + layer + ")");
-			} else {
-				garment.layer = static_cast<GarmentLayer>(std::distance(kGarmentLayerNames.begin(), found));
+				garment.type.emplace_back(name);
+				more = slash != std::string_view::npos;
+				left.remove_prefix(more ? slash + 1 : left.size());
 			}
 		}
 
@@ -1972,7 +1986,7 @@ namespace assets {
 		}
 		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits", "kind", "places", "layer", "materialGroup"}, problems);
+		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "type", "materialGroup"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);
@@ -2326,13 +2340,8 @@ namespace assets {
 					const GarmentDef& garment = *worn->second.garment;
 					packs += garment.packs.size();
 					for (const AssetDefinition* other : garments) {
-						if (const std::optional<GarmentPlace> place = clashingPlace(*other->garment, garment); place.has_value()) {
-							const std::string name(kGarmentPlaceNames[static_cast<size_t>(*place)]);
-							problem(
-								other->defName + " and " + wear.garment + " clash: both " +
-								(hasLayers(*place) ? "cover the " + name + " on the " + std::string(kGarmentLayerNames[static_cast<size_t>(*garment.layer)]) + " layer"
-												   : "are worn on the " + name)
-							);
+						if (const std::optional<std::string_view> place = clashingPlace(*other->garment, garment); place.has_value()) {
+							problem(other->defName + " and " + wear.garment + " clash: both fill " + std::string(*place));
 						}
 					}
 					garments.push_back(&worn->second);

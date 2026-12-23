@@ -122,10 +122,10 @@ namespace {
 		return std::max(section.width, section.depth);
 	}
 
-	GarmentDef garmentOn(std::vector<GarmentPlace> places, std::optional<GarmentLayer> layer) {
+	GarmentDef garmentIn(std::vector<ClothingSlot> wornIn, bool onBack = false) {
 		GarmentDef garment;
-		garment.places = std::move(places);
-		garment.layer = layer;
+		garment.wornIn = std::move(wornIn);
+		garment.onBack = onBack;
 		return garment;
 	}
 
@@ -193,37 +193,39 @@ TEST_F(FigureGarmentsTest, AnOuterHangHoldsTheOneUnderIt) {
 	}
 }
 
-TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhereTheyShareAPlaceOnOneLayer) {
+TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhenTheyShareASlotOrTheBack) {
 	const auto shipped = [](const char* first, const char* second) { return clashingPlace(*human->garments.at(first), *human->garments.at(second)); };
-	EXPECT_EQ(shipped("LongCoat", "PaddedJacket"), GarmentPlace::Body) << "nobody wears two coats";
-	EXPECT_EQ(shipped("Shoes", "Boots"), GarmentPlace::Feet);
-	EXPECT_EQ(shipped("Shirt", "Shirt"), GarmentPlace::Body);
-	EXPECT_EQ(shipped("PaddedJacket", "Breastplate"), std::nullopt) << "a jacket goes under a breastplate";
-	EXPECT_EQ(shipped("Boots", "Trousers"), std::nullopt) << "boots reach up the shin and cover the feet alone";
+	EXPECT_EQ(shipped("LongCoat", "PaddedJacket"), "Outerwear") << "nobody wears two coats";
+	EXPECT_EQ(shipped("Shoes", "Boots"), "Footwear");
+	EXPECT_EQ(shipped("Shirt", "Shirt"), "Tops");
+	EXPECT_EQ(shipped("Backpack", "Backpack"), "the back");
+	EXPECT_EQ(shipped("PaddedJacket", "Breastplate"), std::nullopt) << "a jacket goes over a breastplate";
+	EXPECT_EQ(shipped("Boots", "Trousers"), std::nullopt) << "boots reach up the shin and are footwear alone";
 	EXPECT_EQ(shipped("LongCoat", "Backpack"), std::nullopt);
 
-	const GarmentDef dress = garmentOn({GarmentPlace::Body, GarmentPlace::Legs}, GarmentLayer::Clothes);
-	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Shirt")), GarmentPlace::Body);
-	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Trousers")), GarmentPlace::Legs);
-	EXPECT_EQ(clashingPlace(garmentOn({GarmentPlace::Head}, GarmentLayer::Clothes), *human->garments.at("Helmet")), std::nullopt) << "a cap stays on";
+	const GarmentDef dress = garmentIn({ClothingSlot::Tops, ClothingSlot::Bottoms});
+	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Shirt")), "Tops");
+	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Trousers")), "Bottoms");
 
-	// The back holds one thing, whatever layer the rest of the garment is on.
-	const GarmentDef cape = garmentOn({GarmentPlace::Neck, GarmentPlace::Back}, GarmentLayer::Over);
-	EXPECT_EQ(clashingPlace(cape, *human->garments.at("Backpack")), GarmentPlace::Back);
-	EXPECT_EQ(clashingPlace(garmentOn({GarmentPlace::Belt}, std::nullopt), *human->garments.at("Backpack")), std::nullopt);
+	// The back is taken up beside whatever slot the rest of the garment is in.
+	const GarmentDef cape = garmentIn({ClothingSlot::Neck}, true);
+	EXPECT_EQ(clashingPlace(cape, *human->garments.at("Backpack")), "the back");
+	EXPECT_EQ(clashingPlace(garmentIn({ClothingSlot::Neck}), *human->garments.at("Backpack")), std::nullopt);
 }
 
-TEST_F(FigureGarmentsTest, AnInnerLayerIsInsideThenTheFirstOfAGarmentsPlacesDecides) {
-	const GarmentDef& shirt = *human->garments.at("Shirt");
-	const GarmentDef& trousers = *human->garments.at("Trousers");
-	const GarmentDef& underclothes = *human->garments.at("Underclothes");
-	EXPECT_TRUE(wornInside(underclothes, shirt)) << "though they cover the legs and the shirt doesn't";
-	EXPECT_FALSE(wornInside(shirt, underclothes));
+TEST_F(FigureGarmentsTest, TheFirstSlotAGarmentIsWornInDecidesWhatItLiesOver) {
+	const std::array<const char*, 8> innermostFirst = {"Underclothes", "Shirt", "Trousers", "Boots", "Breastplate", "LongCoat", "Helmet", "Backpack"};
+	for (size_t outer = 0; outer < innermostFirst.size(); ++outer) {
+		for (size_t inner = 0; inner < innermostFirst.size(); ++inner) {
+			EXPECT_EQ(wornInside(*human->garments.at(innermostFirst[inner]), *human->garments.at(innermostFirst[outer])), inner < outer)
+				<< innermostFirst[inner] << " in " << innermostFirst[outer];
+		}
+	}
 
-	// The first from the body outward, however they are written.
-	const GarmentDef bodyAndFeet = garmentOn({GarmentPlace::Feet, GarmentPlace::Body}, GarmentLayer::Clothes);
-	EXPECT_TRUE(wornInside(bodyAndFeet, trousers));
-	EXPECT_FALSE(wornInside(trousers, bodyAndFeet));
+	// A suit with its own boots goes over a sweater, and pyjamas with feet under one.
+	const GarmentDef sweater = garmentIn({ClothingSlot::Midlayer});
+	EXPECT_TRUE(wornInside(sweater, garmentIn({ClothingSlot::Outerwear, ClothingSlot::Footwear})));
+	EXPECT_TRUE(wornInside(garmentIn({ClothingSlot::Tops, ClothingSlot::Bottoms, ClothingSlot::Footwear}), sweater));
 }
 
 TEST_F(FigureGarmentsTest, PuttingAGarmentOnTakesOffWhatItClashesWith) {
@@ -234,9 +236,9 @@ TEST_F(FigureGarmentsTest, PuttingAGarmentOnTakesOffWhatItClashesWith) {
 	std::vector<FigureWorn> worn = human->wearing("Coat");
 	EXPECT_EQ(put(worn, "Breastplate"), Names{});
 	EXPECT_EQ(put(worn, "PaddedJacket"), Names{"LongCoat"});
-	EXPECT_EQ(namesOf(worn), (Names{"Shirt", "Trousers", "Boots", "PaddedJacket", "Breastplate"})) << "the jacket goes under the breastplate";
+	EXPECT_EQ(namesOf(worn), (Names{"Shirt", "Trousers", "Boots", "Breastplate", "PaddedJacket"})) << "the jacket goes over the breastplate";
 
-	const GarmentDef dress = garmentOn({GarmentPlace::Body, GarmentPlace::Legs}, GarmentLayer::Clothes);
+	const GarmentDef dress = garmentIn({ClothingSlot::Tops, ClothingSlot::Bottoms});
 	EXPECT_EQ(namesOf(putOn(worn, {.garment = &dress, .colors = {}})), (Names{"Shirt", "Trousers"}));
 	EXPECT_EQ(worn.front().garment, &dress);
 	EXPECT_EQ(worn.size(), 4U);
@@ -384,8 +386,8 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	const std::vector<FigureWorn> guard = human->wearing("Guard");
 	std::vector<FigureWorn>		  clothes = guard;
-	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->layer == GarmentLayer::Armour; });
-	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate are on the Armour layer";
+	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->armour; });
+	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate are armour";
 	const FigureMesh asleep = mesh(human->body, guard, "sleep", 0.0F, 0.0F, kFinest);
 	const FigureMesh unarmored = mesh(human->body, clothes, "sleep", 0.0F, 0.0F, kFinest);
 	EXPECT_TRUE(std::ranges::equal(asleep.mesh.vertices, unarmored.mesh.vertices, [](const auto& left, const auto& right) { return left.x == right.x && left.y == right.y; }));
@@ -395,6 +397,25 @@ TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	EXPECT_FALSE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sleep")).has_value());
 	EXPECT_TRUE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sit")).has_value());
 	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
+}
+
+// A coat hides the pauldrons of the breastplate under it, its sleeves measured or drawn; they aren't grown to stand out
+// through it. What doesn't reach the shoulder hides nothing.
+TEST_F(FigureGarmentsTest, APauldronIsNotDrawnUnderASleeve) {
+	HumanFigure				 drawn = *human;
+	test_support::TempFolder folder{"figure-garments-pauldrons"};
+	addTestGarments(drawn, folder.path());
+	const auto caps = [&](std::initializer_list<const char*> names) {
+		std::vector<FigureWorn> worn;
+		for (const char* name : names) {
+			putOn(worn, drawn.worn(name));
+		}
+		return dress(human->body, worn, "stand", 0.0F).garments.caps.size();
+	};
+	EXPECT_EQ(caps({"Shirt", "Trousers", "Boots", "Breastplate", "Helmet", "Backpack"}), 2U);
+	EXPECT_EQ(caps({"Shirt", "Breastplate", "LongCoat"}), 0U);
+	EXPECT_EQ(caps({"Shirt", "Breastplate", "PaddedJacket"}), 0U);
+	EXPECT_EQ(caps({"Shirt", "Breastplate", "OpenCoat"}), 0U);
 }
 
 // Whatever is put on and in whatever order, a layer of a garment stands outside every layer of the garments under it

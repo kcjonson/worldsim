@@ -95,16 +95,20 @@ namespace {
 		}
 
 		/// One more garment on the head, from its drawings.
-		[[nodiscard]] static FigureWorn hat(const char* name, const char* layer, const std::string& slot, const std::vector<TestDrawing>& drawings) {
+		[[nodiscard]] static FigureWorn hat(const char* name, const char* wornIn, const std::string& slot, const std::vector<TestDrawing>& drawings) {
 			test_support::TempFolder folder{"head-cloth-hat"};
 			ValidationReport		 report;
-			const std::string		 element = std::string("<garment fits=\"Human\" kind=\"") + name + "\" places=\"head\" layer=\"" + layer +
+			const std::string		 element = std::string("<garment fits=\"Human\" wornIn=\"") + wornIn +
 										   "\" materialGroup=\"cloth\"><color name=\"main\"/><slot name=\"head\" " + slot + "/></garment>";
 			const auto loaded = loadTestGarment(folder.path(), {.name = name, .main = "#2255CC", .garment = element, .drawings = drawings}, report);
 			EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
 			human->garments[name] = cutForHim(*human, *loaded);
 			human->mains[name] = *parseRgbHexColor("#2255CC");
 			return human->worn(name);
+		}
+
+		static std::string nameOf(const FigureWorn& worn) {
+			return std::ranges::find_if(human->garments, [&](const auto& garment) { return garment.second.get() == worn.garment; })->first;
 		}
 
 		static HumanFigure* human;
@@ -235,9 +239,9 @@ TEST_F(HeadClothTest, AnEarGoesWhenBothDrawingsCoverIt) {
 	const TestDrawing front{"head-front.svg", kHeadSize, all};
 	const TestDrawing back{"head-back.svg", kHeadSize, all};
 	const FigureBody  crop = person("Crop");
-	EXPECT_EQ(ears(headIn({hat("veil", "Clothes", "sides=\"back\"", {back})}, crop)), 2U);
-	EXPECT_EQ(ears(headIn({hat("mask", "Clothes", "sides=\"front\"", {front})}, crop)), 2U);
-	EXPECT_EQ(ears(headIn({hat("sack", "Clothes", "", {front, back})}, crop)), 0U);
+	EXPECT_EQ(ears(headIn({hat("veil", "Face", "sides=\"back\"", {back})}, crop)), 2U);
+	EXPECT_EQ(ears(headIn({hat("mask", "Face", "sides=\"front\"", {front})}, crop)), 2U);
+	EXPECT_EQ(ears(headIn({hat("sack", "Face", "", {front, back})}, crop)), 0U);
 }
 
 // The outline of an edge that goes on round the head has no gap where one drawing ends and the other begins.
@@ -306,7 +310,7 @@ TEST_F(HeadClothTest, AHelmetIsOutsideTheCapUnderItAndComesOffASleeper) {
 	const std::vector<FigureWorn> outfit = wearing({"SlotCap", "SlotHelmet"});
 	const auto					  cloth = dressHead(outfit, levelOf(48.0F), *human->figure->clip("stand"));
 	ASSERT_EQ(cloth.size(), 2U);
-	EXPECT_EQ(cloth[0].worn->garment->kind, "cap");
+	EXPECT_EQ(nameOf(*cloth[0].worn), "SlotCap");
 	EXPECT_GE(cloth[1].loose, cloth[0].loose + kLayerClearance);
 	const auto hidden = [](const HeadClothLayer& layer) {
 		return std::ranges::any_of(layer.covered, [](const auto& side) { return std::ranges::any_of(side, [](auto cell) { return cell != 0; }); });
@@ -316,7 +320,7 @@ TEST_F(HeadClothTest, AHelmetIsOutsideTheCapUnderItAndComesOffASleeper) {
 
 	const auto asleep = dressHead(outfit, levelOf(48.0F), *human->figure->clip("sleep"));
 	ASSERT_EQ(asleep.size(), 1U);
-	EXPECT_EQ(asleep.front().worn->garment->kind, "cap");
+	EXPECT_EQ(nameOf(*asleep.front().worn), "SlotCap");
 	EXPECT_FALSE(hidden(asleep.front()));
 }
 
@@ -399,7 +403,7 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 						++looked;
 						EXPECT_TRUE(
 							same(*top, human->view.outlineColor) || std::ranges::any_of(seen->worn->colors, [&](cedar::Color color) { return isTone(*top, color); })
-						) << seen->worn->garment->kind
+						) << nameOf(*seen->worn)
 						  << " over " << kStyles[style] << ", " << wear.clip << " at " << degrees << ", " << density << " at " << place.at.x << ", " << place.at.y << ": "
 						  << top->r << ", " << top->g << ", " << top->b;
 					}
@@ -415,9 +419,9 @@ TEST_F(HeadClothTest, NothingShowsThroughAHat) {
 TEST_F(HeadClothTest, WhatShowsInAnOpeningIsTheHeadAsItWas) {
 	const std::string band = "<path data-color=\"main\" d=\"M" + levelEdge(35.0F, false) + "L" + levelEdge(15.0F, true) + "Z\"/>";
 	const std::string cap = "<path data-color=\"main\" d=\"M-9,-9 H209 L" + levelEdge(45.0F, true) + "Z\"/>";
-	const FigureWorn  gapped = hat("band", "Clothes", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}});
-	const FigureWorn  over = hat("cap", "Over", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, cap}, {"head-back.svg", kHeadSize, cap}});
-	const FigureWorn  hood = hat("hood", "Over", "loose=\"0.04\"",
+	const FigureWorn  gapped = hat("band", "Face", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, band}, {"head-back.svg", kHeadSize, band}});
+	const FigureWorn  over = hat("cap", "Head", "loose=\"0.004\"", {{"head-front.svg", kHeadSize, cap}, {"head-back.svg", kHeadSize, cap}});
+	const FigureWorn  hood = hat("hood", "Head", "loose=\"0.04\"",
 								 {{"head-front.svg", kHeadSize, "<path data-color=\"main\" d=\"M0,0 H200 V200 H150 V40 H50 V200 H0 Z\"/>"},
 								  {"head-back.svg", kHeadSize, "<path data-color=\"main\" d=\"M0,0 H200 V200 H0 Z\"/>"}});
 	const ViewProjection view = gameProjection(human->view);
@@ -652,7 +656,7 @@ TEST_F(HeadClothTest, AHatFarOffIsAFewShapes) {
 					bare = std::max(bare, buildFigureMesh(argsOf(body, {}, "walk", degrees, density)).mesh.indices.size() / 3);
 				}
 				if (density < 24.0F) {
-					EXPECT_LT(most, bare + 100U) << hat.back().garment->kind << " over " << style << " at " << density;
+					EXPECT_LT(most, bare + 100U) << nameOf(hat.back()) << " over " << style << " at " << density;
 				}
 			}
 		}

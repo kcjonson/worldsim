@@ -166,7 +166,7 @@ namespace world_sim::test {
 		std::ofstream(folder.path() / "Cape" / "Cape.xml") <<
 			R"(<AssetDefinitions><AssetDef><defName>Cape</defName><label>Cape</label><assetType>garment</assetType>
 			<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>
-			<garment fits="Human" kind="cape" places="neck back" layer="Over" materialGroup="cloth"><color name="main"/>
+			<garment fits="Human" wornIn="Neck" onBack="true" materialGroup="cloth"><color name="main"/>
 			<piece bone="torso" from="0" to="1" standOff="0.01"/></garment></AssetDef></AssetDefinitions>)";
 		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Cape"), nullptr);

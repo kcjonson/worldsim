@@ -1,7 +1,7 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days
+**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; step 10 the same day, alone
 
 A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). A garment on the ground isn't drawn yet, so no step lays one there.
 
@@ -20,3 +20,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 7. `/api/dev/stow?item=<SHIRT>&in=<a Shelf's id>` (spawn one): a 400 that says a Shelf doesn't hold it, and Bob still has it on.
 8. `/api/dev/time?speed=3` for three days, with needs set to 95 now and then: `faults` stays empty and everyone has on what they had. Bob's own shirt is still in his pack and still his; nobody carries it to the Storage Box.
 9. `/api/dev/kill?colonist=<WHO>`: what they wore is gone from `items`.
+10. `/api/dev/wear?colonist=<Bob>&outfit=Guard`, then the same with `garment=LongCoat`: `worn` has both, the Breastplate just before the LongCoat. He is drawn in the coat and the helmet, with no steel through its shoulders.

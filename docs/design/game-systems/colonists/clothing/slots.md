@@ -33,7 +33,9 @@ A backpack is gear, not clothing. It goes on the back, a place of its own, one a
 
 A slot is something the garment states. It isn't worked out from the shape: boots reach up the shin but go in Footwear, or they'd clash with trousers.
 
-Clothes are drawn from the inside out: underwear, then tops and bottoms, then the midlayer, then outerwear. Shirts are always tucked into the waistband.
+Clothes are drawn from the inside out: underwear, then tops and bottoms, then footwear, the midlayer, the belt, outerwear, hands, neck, face, eyes, and the head last. So shirts are always tucked into the waistband, boots go over trousers, a belt shows on a sweater and not on a coat, gloves cover the ends of sleeves, and a scarf lies on the coat's collar. A backpack goes over all of it.
+
+A garment in several slots says which comes first, and is drawn there. A coat hides a breastplate under it, shoulder plates included.
 
 ## The shipped garments
 
@@ -59,13 +61,11 @@ All outerwear
       Red Bulletproof Coat
 ```
 
-Ticking a branch ticks everything under it, and the player can open it and untick some. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions, so a mod's coat turns up under Coats by itself. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
+Ticking a branch ticks everything under it, and the player can open it and untick some. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions: each garment names the branches it's under, nobody keeps a list of them, and a mod's coat turns up under Coats by itself. A garment that fills two slots is in both trees. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
 
 ## Open
 
 - Where a cape goes. The [proof](./garment-proofs.md) hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
-
-The game's code still has the first design, places (body, legs, feet) crossed with layers (Underwear, Clothes, Over, Armour), which these slots replace.
 
 ## Decisions
 
