@@ -62,4 +62,4 @@ src/
 
 The tokens translate to `libs/ui/theme/Theme.h`, and the primitives line up with the
 existing C++ components (`Button`, `Panel`, `ProgressBar` ≈ `Meter`, `Tabs`, `Icon`, etc.).
-The pre-game screens map to the scenes in `docs/design/features/game-start-experience.md`.
+The pre-game screens map to the scenes in `docs/design/features/game-start/README.md`.

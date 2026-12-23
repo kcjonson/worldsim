@@ -229,6 +229,12 @@ Mock notifications:
 
 ---
 
+## Lesson panel
+
+360px wide, centered under the top bar, 12px below it, `--z-panel`. Shown while a [tutorial](../../features/game-start/tutorial.md) lesson is running: title (Chakra Petch), one or two sentences (`--fs-sm`), the goal and its count (mono), and Skip and Skip all as quiet text buttons. It hugs its content's height and covers nothing else. The control or thing the lesson is about has a pulsing amber outline.
+
+---
+
 ## Command bar
 
 Centered, bottom, 12px from the bottom edge, `--z-panel`. A horizontal pill (`--bg-base`, `--line-edge` border, `--shadow-pop`, `--radius-md`, padding `var(--space-2)`).

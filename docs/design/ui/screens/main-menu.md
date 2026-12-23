@@ -6,7 +6,7 @@ The title screen proper, reachable from the splash and from in-game via the "Men
 
 ## Purpose & flow
 
-The main menu is the navigation hub between sessions. From here the player starts a new game (which opens [Scenario select](./scenario-select.md)), continues the last colony (which goes directly to [In-game](./in-game.md)), or accesses settings, credits, and exit. "Load Game," "Settings," and "Credits" are present but disabled in the prototype.
+The main menu is the navigation hub between sessions. From here the player starts a new game (which opens [Scenario select](./scenario-select.md), the first beat of the [game start](../../features/game-start/README.md)), continues the last colony (which goes directly to [In-game](./in-game.md)), or accesses settings, credits, and exit. "Load Game," "Settings," and "Credits" are present but disabled in the prototype.
 
 ## Layout & regions
 
