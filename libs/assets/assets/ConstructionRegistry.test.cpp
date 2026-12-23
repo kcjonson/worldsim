@@ -804,6 +804,15 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 		Problems{"<Wall> <Material name=\"Wood\">: unknown element <hp>"}
 	) << "a wall of a floor's material has the floor's rates";
 	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Wod\"/></Wall>")),
+		Problems{"<Wall> <Material name=\"Wod\"> has no <Foundation> material of that name and states no rates of its own"}
+	);
+	EXPECT_EQ(materialProblems(floors(wood, "<Wall><Material/></Wall>")), Problems{"<Wall> <Material> name is missing"});
+	EXPECT_EQ(
+		materialProblems(floors("<Material>" + rates + work + "</Material>", "<Wall><Material name=\"Wood\"/></Wall>")),
+		Problems{"<Foundation> <Material> name is missing"}
+	) << "the wall is right, and its floor the one to fix";
+	EXPECT_EQ(
 		materialProblems(floors(wood, "<Wall><Material name=\"Brick\">" + rates + "</Material></Wall>")),
 		Problems{"<Wall> <Material name=\"Brick\"> workRatePerSquareMeter is missing"}
 	) << "a wall material of its own states every rate";

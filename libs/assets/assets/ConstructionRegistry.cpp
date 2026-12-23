@@ -447,6 +447,7 @@ namespace assets {
 		ConfigBlock			 file = blockOf(root, "ConstructionMaterials");
 		const pugi::xml_node foundationNode = file.block("Foundation");
 		ConfigBlock			 foundation = blockOf(foundationNode, "Foundation");
+		bool				 unnamedFloor = false;
 		for (const pugi::xml_node materialNode : foundation.rows("Material")) {
 			ConfigBlock block = foundation.nested(materialNode, "Material");
 			MaterialDef material;
@@ -454,7 +455,9 @@ namespace assets {
 			readRates(block, material);
 			block.rows("pattern"); // readPatterns', which refuses a second one
 			block.refuseTheRest(materialProblems, {"name"});
-			if (!material.name.empty() && !readMaterials.emplace(material.name, material).second) {
+			if (material.name.empty()) {
+				unnamedFloor = true;
+			} else if (!readMaterials.emplace(material.name, material).second) {
 				materialProblems.push_back(source + ": " + block.label() + " is given twice");
 			}
 		}
@@ -473,10 +476,20 @@ namespace assets {
 					continue;
 				}
 				wallNames.push_back(name);
-				MaterialDef& material = readMaterials[name];
+				MaterialDef	 unnamed;
+				MaterialDef& material = name.empty() ? unnamed : readMaterials[name];
 				if (material.name.empty()) {
 					material.name = name;
-					readRates(block, material);
+					// With no rates at all the row was meant for a floor's: its name, or an unnamed floor's, is what is wrong.
+					const bool statesRates =
+						std::ranges::any_of(kMaterialRates, [&](const auto& rate) { return !materialNode.child(rate.first).empty(); });
+					if (statesRates) {
+						readRates(block, material);
+					} else if (!name.empty() && !unnamedFloor) {
+						materialProblems.push_back(
+							source + ": " + block.label() + " has no <Foundation> material of that name and states no rates of its own"
+						);
+					}
 				}
 				for (const pugi::xml_node presetNode : block.rows("Preset")) {
 					ConfigBlock		presetBlock = block.nested(presetNode, "Preset");
@@ -539,7 +552,7 @@ namespace assets {
 			opening.refuseTheRest(materialProblems, {"defaultThickness"});
 		}
 		file.refuseTheRest(materialProblems);
-		if (foundationNode && !foundationNode.child("Material") && readMaterials.empty()) {
+		if (foundationNode && !foundationNode.child("Material") && !root.child("Wall").child("Material")) {
 			materialProblems.push_back(source + ": <ConstructionMaterials> has no <Material>");
 		}
 		if (!accepted(xmlPath, reader, materialProblems)) {
