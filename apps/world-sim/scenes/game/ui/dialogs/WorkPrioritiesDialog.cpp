@@ -7,11 +7,13 @@
 #include "scenes/game/ui/dialogs/work/WorkHeader.h"
 #include "scenes/game/ui/dialogs/work/WorkLevelStrip.h"
 #include "scenes/game/ui/dialogs/work/WorkRowLabel.h"
+#include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/WorkPriorities.h>
 
 #include <sitka/Context.h>
+#include <sitka/components/Checkbox.h>
 #include <sitka/components/SegmentedControl.h>
 
 #include <algorithm>
@@ -27,7 +29,8 @@ namespace world_sim {
 		using Row = WorkPrioritiesModel::Row;
 		using Mode = WorkPrioritiesModel::Mode;
 
-		constexpr float kLabelWidth = 230.0F;
+		constexpr float kLabelWidth = 190.0F;
+		constexpr float kPinnedWidth = kLabelWidth + WorkRowNumbers::kWidth; // what stays as the cells scroll sideways
 		constexpr float kEveryoneWidth = 72.0F;
 		constexpr float kColonistWidth = 64.0F;
 		constexpr float kRowHeight = 24.0F;
@@ -35,7 +38,12 @@ namespace world_sim {
 		constexpr float kHeadGap = 4.0F;
 		constexpr float kScrollbarRoom = 10.0F;
 		constexpr float kContentPad = 16.0F; // sitka::Dialog's, round its content
-		constexpr float kLeastRows = 12.0F;		  // room for as many, however much is folded as it opens
+		constexpr float kLeastRows = 12.0F;		  // room for as many, however few are listed as it opens
+		constexpr float kNumberHeadHeight = 16.0F; // the names' own
+		constexpr float kToolGap = 16.0F;
+		constexpr float kHeaderInset = 16.0F; // sitka::Dialog's title from the panel's edges
+		constexpr float kCloseRoom = 32.0F;	  // and its close button, with a gap
+		constexpr float kHeaderLine = 24.0F;
 
 		float widthOf(const Column& column) {
 			return column.id == ecs::kEveryone ? kEveryoneWidth : kColonistWidth;
@@ -130,14 +138,49 @@ namespace world_sim {
 		const sitka::Ref<sitka::Component> content = shown.content();
 
 		const sitka::Ref<sitka::Component> top = content.addChild<sitka::Component>({.layout = rowOf(sitka::AlignItems::End)});
-		const sitka::Ref<sitka::Component> corner = top.addChild<sitka::Component>({.size = {kLabelWidth, sitka::kAuto}, .layout = rowOf()});
-		corner.addChild<sitka::SegmentedControl>({
+		const sitka::Ref<sitka::Component> corner = top.addChild<sitka::Component>({
+			.size = {kPinnedWidth, WorkHeader::kHeight},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
+				 .justifyContent = sitka::JustifyContent::SpaceBetween,
+				 .flexShrink = 0.0F},
+		});
+		sitka::Layout toolRow = rowOf(sitka::AlignItems::Center);
+		toolRow.gap = kToolGap;
+		const sitka::Ref<sitka::Component> tools = corner.addChild<sitka::Component>({.layout = toolRow});
+		tools.addChild<sitka::SegmentedControl>({
 			.id = "work_mode",
 			.options = {"Simple", "Detailed"},
 			.selected = static_cast<int>(model.mode()),
 			.controlSize = sitka::ControlSize::Sm,
 			.onChange = [this](int chosen) { model.setMode(static_cast<Mode>(chosen)); },
 		});
+		tools.addChild<sitka::Checkbox>({
+			.id = "work_show_all",
+			.label = "Show all work",
+			.checked = model.showsAll(),
+			.onChange = [this](bool checked) { model.setShowsAll(checked); },
+		});
+		sitka::Layout numberHeads = rowOf();
+		numberHeads.padding = {0.0F, 0.0F, 0.0F, kLabelWidth};
+		WorkRowNumbers::addHeads(
+			*corner.addChild<sitka::Component>({.size = {sitka::kAuto, kNumberHeadHeight}, .layout = numberHeads}).get()
+		);
+		// Beside the title: the dialog's header holds only its own.
+		idleBox = shown.panel().addChild<sitka::Component>({
+			.id = "work_idle",
+			.size = {sitka::kAuto, kHeaderLine},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .alignItems = sitka::AlignItems::Center,
+				 .position = sitka::Position::Absolute,
+				 .inset = {.top = kHeaderInset, .right = kHeaderInset + kCloseRoom}},
+			.zIndex = 1,
+		});
+		idleCount = idleBox.addChild<sitka::Text>(
+			{.style = world_sim::text(shown.getContext()->getTheme(), {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim})}
+		);
 		heads = top.addChild<sitka::Component>({
 			.id = "work_heads",
 			.size = {0.0F, WorkHeader::kHeight},
@@ -162,7 +205,7 @@ namespace world_sim {
 			down.addChild<sitka::Component>({.minSize = {sitka::kAuto, kLeastRows * kRowHeight}, .layout = table});
 		labels = body.addChild<sitka::Component>({
 			.id = "work_labels",
-			.size = {kLabelWidth, sitka::kAuto},
+			.size = {kPinnedWidth, sitka::kAuto},
 			.layout = columnOf(),
 			.pointerEvents = sitka::PointerEvents::Auto,
 			// And the labels outside `across`.
@@ -192,7 +235,7 @@ namespace world_sim {
 			});
 		};
 		moreLeft = fade(
-			"work_more_left", WorkEdgeFade::Side::Left, {.top = kContentPad, .bottom = kContentPad, .left = kContentPad + kLabelWidth}
+			"work_more_left", WorkEdgeFade::Side::Left, {.top = kContentPad, .bottom = kContentPad, .left = kContentPad + kPinnedWidth}
 		);
 		moreRight = fade(
 			"work_more_right",
@@ -211,6 +254,9 @@ namespace world_sim {
 			showLabels();
 			showCells();
 			closeColumnMenuIfColumnsChanged();
+		}
+		if (readingShown != model.readings()) {
+			showNumbers();
 		}
 		if (!sized) {
 			sizeToContent();
@@ -248,10 +294,11 @@ namespace world_sim {
 	void WorkPrioritiesDialog::showLabels() {
 		labels.get()->reconcileChildren(
 			model.rows(),
-			[](const Row& row) { return row.id; },
+			// A label is made with its chevron or without.
+			[](const Row& row) { return row.id + (row.hasRowsUnder ? "+" : ""); },
 			[this](const Row& row) {
 				sitka::Ref<sitka::Component> line =
-					labels.addChild<sitka::Component>({.size = {kLabelWidth, kRowHeight}, .layout = {.flexShrink = 0.0F}});
+					labels.addChild<sitka::Component>({.size = {kPinnedWidth, kRowHeight}, .layout = {.flexShrink = 0.0F}});
 				line.addChild<WorkRowLabel>({
 					.id = "label_" + row.id,
 					.position = {0.0F, kCellGap},
@@ -259,6 +306,15 @@ namespace world_sim {
 					.row = row,
 					.onFold = [this, handle = row.handle] { model.toggleFold(handle); },
 				});
+				line.addChild<WorkRowNumbers>({
+						.id = "numbers_" + row.id,
+						.position = {kLabelWidth, 0.0F},
+						.size = {WorkRowNumbers::kWidth, kRowHeight},
+						.onStatusHover = [this, handle = row.handle](sitka::Tooltip& tip) { fillStatusHover(tip, handle); },
+						.onIdleHover = [this, handle = row.handle](sitka::Tooltip& tip) { fillIdleHover(tip, handle); },
+					})
+					.get()
+					->show(model.numbers(row.handle));
 				addRowLine(*line.get(), row);
 				return line;
 			},
@@ -266,6 +322,51 @@ namespace world_sim {
 				static_cast<WorkRowLabel&>(*line.getContext()->find(line.getChildren().front())).setFolded(row.folded);
 			}
 		);
+	}
+
+	void WorkPrioritiesDialog::showNumbers() {
+		readingShown = model.readings();
+		const sitka::Component& lines = *labels.get();
+		for (std::size_t index = 0; index < model.rows().size(); ++index) {
+			const sitka::Component& line = *lines.getContext()->find(lines.getChildren()[index]);
+			static_cast<WorkRowNumbers&>(*line.getContext()->find(line.getChildren()[1])).show(model.numbers(model.rows()[index].handle));
+		}
+		showIdle();
+	}
+
+	void WorkPrioritiesDialog::showIdle() {
+		const uint32_t idle = model.idle();
+		idleCount.get()->setText(std::to_string(idle) + " idle");
+		idleBox.get()->setTooltip(
+			idle > 0 ? sitka::tooltip([this](sitka::Tooltip& tip) { fillIdleHover(tip, std::nullopt); }) : sitka::Component::TooltipOpener{}
+		);
+	}
+
+	void WorkPrioritiesDialog::fillIdleHover(sitka::Tooltip& tip, std::optional<WorkPrioritiesModel::RowHandle> row) const {
+		const sitka::Style style = world_sim::text(tip.getContext()->getTheme(), {.size = tokens::fontSize::fsSm});
+		for (std::string& name : model.idleNames(row)) {
+			tip.addChild<sitka::Text>({.style = style, .text = std::move(name)});
+		}
+	}
+
+	void WorkPrioritiesDialog::fillStatusHover(sitka::Tooltip& tip, WorkPrioritiesModel::RowHandle row) const {
+		const sitka::Theme& theme = tip.getContext()->getTheme();
+		tip.addChild<sitka::Text>({
+			.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright}),
+			.text = model.numbers(row).status,
+			.wrap = true,
+		});
+		sitka::Layout sides = rowOf();
+		sides.gap = kToolGap;
+		const sitka::Ref<sitka::Component> list = tip.addChild<sitka::Component>({.layout = sides});
+		const sitka::Ref<sitka::Component> names = list.addChild<sitka::Component>({.layout = columnOf()});
+		const sitka::Ref<sitka::Component> reasons = list.addChild<sitka::Component>({.layout = columnOf()});
+		for (WorkPrioritiesModel::HeldUp& each : model.heldUp(*world, row)) {
+			names.addChild<sitka::Text>(
+				{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}), .text = std::move(each.name)}
+			);
+			reasons.addChild<sitka::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm}), .text = std::move(each.reason)});
+		}
 	}
 
 	void WorkPrioritiesDialog::showCells() {

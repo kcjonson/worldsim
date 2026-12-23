@@ -6,7 +6,11 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
+#include <ecs/systems/TimeSystem.h>
+
+#include <assets/AssetRegistry.h>
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +80,84 @@ namespace world_sim {
 			return own.forbidden && std::ranges::none_of(all, &ecs::WorkPrioritySetting::forbidden) ? ecs::workPriorityOn() : own;
 		}
 
+		std::string missingNames(const std::vector<ecs::MissingForWork>& missing) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			std::string					 names;
+			for (const ecs::MissingForWork& each : missing) {
+				names += names.empty() ? "" : ", ";
+				names += each.item != 0 ? registry.labelOf(registry.getDefName(each.item)) : each.tool;
+			}
+			return names;
+		}
+
+		// Of the whole colony.
+		std::string statusOf(const ecs::WorkStallReason& reason) {
+			switch (reason.stall) {
+				case ecs::WorkStall::None: break;
+				case ecs::WorkStall::NobodyAllowed: return "Nobody allowed";
+				case ecs::WorkStall::Missing: return "Missing " + missingNames(reason.missing);
+				case ecs::WorkStall::NotReady: return "Not ready yet";
+				case ecs::WorkStall::NoRoom: return "No room";
+				case ecs::WorkStall::Unseen: return "Nobody allowed has seen it";
+				case ecs::WorkStall::Unreachable: return "Nobody can reach it";
+				case ecs::WorkStall::EveryoneBusy: return "Everyone's busy";
+			}
+			return {};
+		}
+
+		// What isn't ready yet waits on another row, or on time, and that row is the one to look at.
+		WorkPrioritiesModel::Tone toneOf(ecs::WorkStall stall) {
+			using Tone = WorkPrioritiesModel::Tone;
+			switch (stall) {
+				case ecs::WorkStall::None:
+				case ecs::WorkStall::NotReady:
+				case ecs::WorkStall::EveryoneBusy: break;
+				case ecs::WorkStall::NobodyAllowed: return Tone::Critical;
+				case ecs::WorkStall::Missing:
+				case ecs::WorkStall::NoRoom:
+				case ecs::WorkStall::Unseen:
+				case ecs::WorkStall::Unreachable: return Tone::Warning;
+			}
+			return Tone::Quiet;
+		}
+
+		// Of one colonist; who could do it is on something else, as his card says.
+		std::string reasonOf(ecs::World& world, const ecs::ColonistStall& his) {
+			switch (his.reason.stall) {
+				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
+				case ecs::WorkStall::Missing:
+					return (his.reason.missing.front().item == 0 ? "Has no " : "Missing ") + missingNames(his.reason.missing);
+				case ecs::WorkStall::NotReady: return "Not ready yet";
+				case ecs::WorkStall::NoRoom: return "No room";
+				case ecs::WorkStall::Unseen: return "Hasn't seen it";
+				case ecs::WorkStall::Unreachable: return "Can't reach it";
+				case ecs::WorkStall::None:
+				case ecs::WorkStall::EveryoneBusy: break;
+			}
+			std::string doing = adapters::getColonistActivity(world, his.colonist).label;
+			if (!doing.empty()) {
+				return doing;
+			}
+			return world.hasComponent<ecs::PlayerControlled>(his.colonist) ? "Drafted" : "Idle";
+		}
+
+		// By the end, so the last is what is open now. None when nothing was open in all that time.
+		std::vector<uint32_t> trendOf(const ecs::WorkTable::Row& row) {
+			std::vector<uint32_t> trend{row.open};
+			for (std::size_t end = row.openByHour.size(); end > 0;) {
+				const std::size_t begin = end - std::min(end, WorkPrioritiesModel::kTrendHours);
+				trend.push_back(*std::max_element(
+					row.openByHour.begin() + static_cast<std::ptrdiff_t>(begin), row.openByHour.begin() + static_cast<std::ptrdiff_t>(end)
+				));
+				end = begin;
+			}
+			if (std::ranges::max(trend) == 0) {
+				return {};
+			}
+			std::ranges::reverse(trend);
+			return trend;
+		}
+
 		std::string_view restOfName(std::string_view name) {
 			const std::size_t space = name.find(' ');
 			return space == std::string_view::npos ? std::string_view{} : name.substr(space + 1);
@@ -110,21 +192,60 @@ namespace world_sim {
 	WorkPrioritiesModel::WorkPrioritiesModel(const assets::EntryLibrary& library)
 		: library(library),
 		  rowSkills(skillsByRow(library)),
-		  folded(library.workRows.size(), false) {
-		showRows();
+		  folded(library.workRows.size(), false),
+		  listed(library.workRows.size(), false),
+		  set(library.workRows.size(), false),
+		  doneLately(library.workRows.size(), false),
+		  shownNumbers(library.workRows.size()) {}
+
+	void WorkPrioritiesModel::invalidate() {
+		readRevision.reset();
+		readAt.reset();
+		listed.assign(listed.size(), false);
 	}
 
 	bool WorkPrioritiesModel::refresh(ecs::World& world) {
 		const uint64_t revision = ecs::workPrioritiesRevision(world);
-		if (readRevision == revision) {
-			return std::exchange(viewChanged, false);
+		if (readRevision != revision) {
+			// Those left may agree where one who has gone did not.
+			settle(world, ecs::kEveryone);
+			readRevision = ecs::workPrioritiesRevision(world);
+			viewChanged = true;
+			readColumns(world);
+			readNumbers(world);
+		} else if (numbersDue(world)) {
+			readNumbers(world);
 		}
-		// Those left may agree where one who has gone did not.
-		settle(world, ecs::kEveryone);
-		readRevision = ecs::workPrioritiesRevision(world);
-		viewChanged = false;
-		readColumns(world);
-		return true;
+		return std::exchange(viewChanged, false);
+	}
+
+	bool WorkPrioritiesModel::numbersDue(ecs::World& world) const {
+		const double speed = world.getSystem<ecs::TimeSystem>().speedScale();
+		return !readAt.has_value() || ecs::simulationSeconds(world) - *readAt >= ecs::kSimulationSecondsPerGameMinute * std::max(1.0, speed);
+	}
+
+	void WorkPrioritiesModel::readNumbers(ecs::World& world) {
+		constexpr double kLately = static_cast<double>(ecs::WorkHistorySystem::kOpenHistoryHours) * ecs::kSimulationSecondsPerGameHour;
+		const double	 now = ecs::simulationSeconds(world);
+		table = world.getSystem<ecs::WorkHistorySystem>().table();
+		readAt = now;
+		++readingCount;
+		for (std::size_t index = 0; index < table.rows.size(); ++index) {
+			const ecs::WorkTable::Row& row = table.rows[index];
+			shownNumbers[index] = {
+				.open = row.open,
+				.doneTenths = static_cast<uint32_t>(std::lround(row.hoursDone * 10.0F)),
+				.trend = trendOf(row),
+				.allowed = row.allowed,
+				.idle = row.idle,
+				.status = statusOf(row.stalled),
+				.tone = toneOf(row.stalled.stall),
+			};
+			doneLately[index] = row.hoursDone > 0.0F || std::ranges::any_of(table.colonists, [&](const ecs::WorkTable::Colonist& each) {
+				return each.lastDoneAt[index].has_value() && now - *each.lastDoneAt[index] < kLately;
+			});
+		}
+		listRows();
 	}
 
 	void WorkPrioritiesModel::readColumns(ecs::World& world) {
@@ -138,21 +259,72 @@ namespace world_sim {
 			return std::ranges::find(before, column.id, &Column::id) - before.begin();
 		});
 		tellApart(shownColumns);
+		for (uint32_t index = 0; index < set.size(); ++index) {
+			set[index] = std::ranges::any_of(shownColumns, [&](const Column& column) {
+				return ecs::workPriorityOf(world, column.id, {index}).setting != ecs::workPriorityOn();
+			});
+		}
+	}
+
+	void WorkPrioritiesModel::listRows() {
+		for (uint32_t index = 0; index < listed.size(); ++index) {
+			if (library.workRows[index].depth == 0 || everyRow || set[index] || doneLately[index] || shownNumbers[index].open > 0) {
+				for (RowHandle row{index}; row.valid() && !listed[row.index]; row = library.workRows[row.index].parent) {
+					listed[row.index] = true;
+				}
+			}
+		}
+		showRows();
 	}
 
 	void WorkPrioritiesModel::showRows() {
-		shownRows.clear();
+		const std::vector<Row> before = std::exchange(shownRows, {});
 		for (uint32_t index = 0; index < library.workRows.size();) {
 			const assets::WorkRow& row = library.workRows[index];
+			if (!listed[index]) { // and so nothing under it
+				index = row.branchEnd;
+				continue;
+			}
 			shownRows.push_back(
 				{.handle = {index},
 				 .id = row.id,
 				 .label = row.label,
 				 .depth = row.depth,
-				 .hasRowsUnder = hasRowsUnder(library, index),
+				 .hasRowsUnder = std::find(listed.begin() + index + 1, listed.begin() + row.branchEnd, true) != listed.begin() + row.branchEnd,
 				 .folded = folded[index]}
 			);
 			index = folded[index] ? row.branchEnd : index + 1;
+		}
+		viewChanged = viewChanged || shownRows != before;
+	}
+
+	std::vector<std::string> WorkPrioritiesModel::idleNames(std::optional<RowHandle> row) const {
+		std::vector<std::string> names;
+		for (const Column& column : shownColumns) {
+			const auto his = std::ranges::find(table.colonists, column.id, &ecs::WorkTable::Colonist::entity);
+			if (his != table.colonists.end() && his->idle && (!row.has_value() || his->allowed[row->index])) {
+				names.push_back(column.name);
+			}
+		}
+		return names;
+	}
+
+	std::vector<WorkPrioritiesModel::HeldUp> WorkPrioritiesModel::heldUp(ecs::World& world, RowHandle row) const {
+		const std::vector<ecs::ColonistStall> stalls = world.getSystem<ecs::WorkHistorySystem>().stallsByColonist(row);
+		std::vector<HeldUp>					  each;
+		for (const Column& column : shownColumns) {
+			if (const auto his = std::ranges::find(stalls, column.id, &ecs::ColonistStall::colonist); his != stalls.end()) {
+				each.push_back({.name = column.name, .reason = reasonOf(world, *his)});
+			}
+		}
+		return each;
+	}
+
+	void WorkPrioritiesModel::setShowsAll(bool all) {
+		if (everyRow != all) {
+			everyRow = all;
+			listed.assign(listed.size(), false);
+			listRows();
 		}
 	}
 
@@ -215,7 +387,6 @@ namespace world_sim {
 
 	void WorkPrioritiesModel::toggleFold(RowHandle row) {
 		folded[row.index] = !folded[row.index];
-		viewChanged = true;
 		showRows();
 	}
 

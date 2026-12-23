@@ -10,6 +10,7 @@
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -48,6 +49,8 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
+#include <nlohmann/json.hpp>
 #include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
@@ -79,6 +82,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -186,6 +190,7 @@ namespace world_sim::testing {
 
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
+				world.registerSystem<ecs::WorkHistorySystem>().setEntries(&ecs::testing::shippedEntries());
 				for (const std::string& error : thoughtTypes.errors) {
 					ADD_FAILURE() << error;
 				}
@@ -1295,7 +1300,33 @@ namespace world_sim::testing {
 			opened.hud().showWorkPriorities();
 		});
 		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_EQ(shown("cell_supply_workbenches_everyone"), nullptr) << "nothing to do there";
+		press("work_show_all");
+		frame();
 		ASSERT_NE(shown("cell_supply_workbenches_everyone"), nullptr);
+		// A big colony's numbers with each reason a row can give, all but the last of them whole.
+		using Tone = WorkPrioritiesModel::Tone;
+		const std::vector<std::tuple<std::string_view, std::string, Tone>> reasons{
+			{"food", "Nobody allowed", Tone::Critical},
+			{"crafting", "Missing Plant Fiber", Tone::Warning},
+			{"construction", "Not ready yet", Tone::Quiet},
+			{"gathering", "Nobody allowed has seen it", Tone::Warning},
+			{"hauling", "Nobody can reach it", Tone::Warning},
+			{"recreation", "Missing Plant Fiber, Small Stone, Stick, Wood", Tone::Warning},
+		};
+		for (const auto& [row, status, tone] : reasons) {
+			auto& numbers = *static_cast<WorkRowNumbers*>(shown("numbers_" + std::string(row)));
+			numbers.show(
+				{.open = 13146, .doneTenths = 4806, .trend = {0, 9000, 13146}, .allowed = 20, .idle = 20, .status = status, .tone = tone}
+			);
+			const std::string written = numbers.statusShown();
+			if (row == "recreation") {
+				EXPECT_TRUE(written.starts_with("Missing Plant Fiber")) << written;
+				EXPECT_TRUE(written.ends_with("...")) << written;
+			} else {
+				EXPECT_EQ(written, status);
+			}
+		}
 		// The table's own: a roster this long runs under the selected colonist's panel behind it.
 		std::string		   found;
 		std::istringstream lines(lintEverywhere());
@@ -1306,6 +1337,41 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(found, "");
 		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// Nothing is drawn again for a reading that says the same, and of one that doesn't only what differs.
+	TEST_F(SceneLayout, TheWorkTableDrawsAgainOnlyTheNumbersThatChanged) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto drawn = [this] {
+			std::map<std::string, uint32_t> columns;
+			for (const sitka::Component* line : childrenOf(*shown("work_labels"))) {
+				nlohmann::json node;
+				childrenOf(*line)[1]->describe(node);
+				columns[childrenOf(*line)[1]->getId()] = node["columnsDrawn"];
+			}
+			return columns;
+		};
+		scene.ecsWorld().getComponent<ecs::Task>(scene.entities().colonist)->chain.row = ecs::testing::shippedEntries().findWorkRow("deconstruct");
+		auto&	   history = scene.ecsWorld().getSystem<ecs::WorkHistorySystem>();
+		const auto aMinuteOn = [&] {
+			scene.ecsWorld().getSystem<ecs::TimeSystem>().skipTime(ecs::kSimulationSecondsPerGameMinute);
+			history.update(0.0F);
+			frame();
+			frame();
+		};
+		aMinuteOn(); // the first sample: the trend begins, and nobody on the structures but her
+		const std::map<std::string, uint32_t> first = drawn();
+		ASSERT_TRUE(first.contains("numbers_deconstruct"));
+		frame();
+		aMinuteOn();
+		EXPECT_EQ(drawn(), first) << "a minute of the hours done doesn't show";
+		for (int minute = 0; minute < 5; ++minute) {
+			aMinuteOn();
+		}
+		std::map<std::string, uint32_t> expected = first;
+		++expected["numbers_construction"]; // six minutes of her work are 0.1 h
+		++expected["numbers_deconstruct"];
+		EXPECT_EQ(drawn(), expected);
 	}
 
 	// The keys are the topmost dialog's alone, whichever of the two was opened first, and Escape closes that one.
@@ -1381,7 +1447,8 @@ namespace world_sim::testing {
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("work_priorities");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
-		EXPECT_NEAR(emptyUnder("work_table"), 0.0F, 0.5F) << "as tall as its rows";
+		constexpr float kLeastRowsHeight = 12.0F * 24.0F;
+		EXPECT_NEAR(shown("work_table")->getSize().y, kLeastRowsHeight, 0.5F) << "room for 12, with fewer listed";
 		EXPECT_EQ(shown("work_across")->getScrollMax().x, 0.0F);
 		EXPECT_NEAR(shown("work_across")->getSize().x, shown("work_cells")->getSize().x, 0.5F) << "as wide as its columns";
 		EXPECT_EQ(shown("work_more_right"), nullptr);
@@ -1423,6 +1490,7 @@ namespace world_sim::testing {
 			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
 		}
+		press("work_show_all");
 		(void)app::lintAt(*app, *platform, 1280, 720);
 		frame();
 		frame();

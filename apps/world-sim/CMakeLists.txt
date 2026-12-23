@@ -58,6 +58,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/work/WorkHeader.cpp
     scenes/game/ui/dialogs/work/WorkLevelStrip.cpp
     scenes/game/ui/dialogs/work/WorkRowLabel.cpp
+    scenes/game/ui/dialogs/work/WorkRowNumbers.cpp
+    scenes/game/ui/dialogs/work/WorkSparkline.cpp
     scenes/game/ui/dialogs/tabs/BioTabView.cpp
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp

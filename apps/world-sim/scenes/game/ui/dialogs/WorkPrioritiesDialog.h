@@ -1,12 +1,14 @@
 #pragma once
 
 // WorkPrioritiesDialog - the work table, a modal sitka::Dialog over the running game: a row for each kind of work, as a
-// tree that folds, and a column for each colonist, Everyone first. The labels and the heads stay in place while the rest
-// scrolls both ways. It takes the room its rows and columns need as it opens, up to most of the window, and keeps that
-// size until it closes: folding, or a colonist joining, scrolls inside it.
+// tree that folds, and a column for each colonist, Everyone first. Between the two are the row's numbers: what is open,
+// what was done, who may do it, and why it isn't moving. The labels, the numbers and the heads stay in place while the
+// cells scroll both ways, so a row's status is always beside the cells that would change it. It takes the room its rows
+// and columns need as it opens, up to most of the window, and keeps that size until it closes: folding, or a colonist
+// joining, scrolls inside it.
 //
 // The rules are WorkPrioritiesModel's; this draws them. The cells are drawn again only when a setting, who is in the
-// colony, the folding or the mode changes.
+// colony, the rows listed or the mode changes, and of the numbers only those that differ from the reading before.
 
 #include "WorkPrioritiesModel.h"
 
@@ -14,7 +16,10 @@
 #include <ecs/World.h>
 #include <sitka/components/ContextMenu.h>
 #include <sitka/components/Dialog.h>
+#include <sitka/components/Tooltip.h>
+#include <sitka/shapes/Text.h>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -55,7 +60,12 @@ namespace world_sim {
 		void build(sitka::Dialog& shown);
 		void showColumns();
 		void showLabels();
+		void showNumbers();
+		void showIdle();
 		void showCells();
+		// A hover's names, and beside each what keeps him from the row where there is one.
+		void fillIdleHover(sitka::Tooltip& tip, std::optional<WorkPrioritiesModel::RowHandle> row) const;
+		void fillStatusHover(sitka::Tooltip& tip, WorkPrioritiesModel::RowHandle row) const;
 		void sizeToContent();
 		void scrollToColonist();
 		void keepHeadsOverCells();
@@ -80,7 +90,11 @@ namespace world_sim {
 		std::optional<ecs::EntityID> openedFor;		  // the colonist whose column is marked
 		float						 headsAcross = 0.0F; // how far the heads were last put, sideways
 
+		uint32_t					 readingShown = 0;	  // which of the model's readings the numbers are of
+
 		sitka::Ref<sitka::Dialog>	 dialog;
+		sitka::Ref<sitka::Component> idleBox; // the colony's idle, in the dialog's own header
+		sitka::Ref<sitka::Text>		 idleCount;
 		sitka::Ref<sitka::Component> heads;	 // scrolls sideways with `across`
 		sitka::Ref<sitka::Component> headRow;
 		sitka::Ref<sitka::Component> down;	 // scrolls the labels and the cells up and down

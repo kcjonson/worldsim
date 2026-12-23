@@ -1,7 +1,8 @@
 #pragma once
 
 // WorkPrioritiesModel - what the work table shows and what a press in it does, with no window. The settings are the
-// sim's (ecs/WorkPriorities.h); this holds how the player looks at them: Simple or Detailed, and the rows folded away.
+// sim's (ecs/WorkPriorities.h), and so is the colony's side of each row (ecs/systems/WorkHistorySystem.h); this holds how
+// the player looks at them: Simple or Detailed, the rows folded away, and the rows not worth listing.
 //
 // See /docs/design/game-systems/colonists/work-priorities.md.
 
@@ -9,7 +10,9 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 #include <ecs/components/WorkPriorities.h>
+#include <ecs/systems/WorkHistorySystem.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -37,8 +40,10 @@ namespace world_sim {
 			std::string id;
 			std::string label;
 			uint32_t	depth = 0;
-			bool		hasRowsUnder = false;
+			bool		hasRowsUnder = false; // that are listed
 			bool		folded = false;
+
+			friend bool operator==(const Row&, const Row&) = default;
 		};
 
 		enum class Mark : uint8_t { On, Off, Mixed, Level };
@@ -51,20 +56,62 @@ namespace world_sim {
 			friend bool operator==(const Cell&, const Cell&) = default;
 		};
 
+		// How much a row's status asks of the player: Quiet is the table working as set, Critical a mistake in it.
+		enum class Tone : uint8_t { Quiet, Warning, Critical };
+
+		// The colony's side of a row, to the precision it is shown at.
+		struct Numbers {
+			uint32_t open = 0;
+			uint32_t doneTenths = 0; // tenths of a colonist-hour, over the last game day
+			// The most that was open in each kTrendHours of the last five game days, oldest first, and then what is open now.
+			std::vector<uint32_t> trend;
+			uint32_t			  allowed = 0;
+			uint32_t			  idle = 0;
+			std::string			  status; // why it isn't moving; empty while it is
+			Tone				  tone = Tone::Quiet;
+
+			friend bool operator==(const Numbers&, const Numbers&) = default;
+		};
+		static constexpr std::size_t kTrendHours = 3;
+
+		// What keeps a colonist from a row's open work.
+		struct HeldUp {
+			std::string name;
+			std::string reason;
+
+			friend bool operator==(const HeldUp&, const HeldUp&) = default;
+		};
+
 		// `library` outlives the model.
 		explicit WorkPrioritiesModel(const assets::EntryLibrary& library);
 
 		// Reads the colonists again when the settings or who is in the colony changed, and settles them. True when anything
-		// shown did, a fold or the mode included, since the last call.
+		// shown in the cells, or which rows are listed, did, a fold or the mode included, since the last call. It reads the
+		// rows' numbers again too, when they are due (readings()).
 		bool refresh(ecs::World& world);
-		// The next refresh reads and reports everything: the table was opened.
-		void invalidate() { readRevision.reset(); }
+		// The next refresh reads and reports everything, and lists only the rows worth it then: the table was opened.
+		void invalidate();
 
 		[[nodiscard]] Mode					   mode() const { return shownMode; }
 		[[nodiscard]] const std::vector<Column>& columns() const { return shownColumns; }
-		// In the tree's order, without those under a folded row.
+		// In the tree's order, without those under a folded row. Unless everything is shown, only: the top rows; one with work
+		// open, or done in the last five game days; one somebody has set to something else than it began with; and the rows
+		// above any of these. A row once listed stays until the table is opened again, so none goes from under the pointer.
 		[[nodiscard]] const std::vector<Row>& rows() const { return shownRows; }
 		[[nodiscard]] Cell					  cell(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
+
+		// How often the numbers have been read. They are when the table opens, when a setting or who is in the colony changes,
+		// and otherwise once a game minute, as often as the sim samples them, but at most once a second of the player's.
+		[[nodiscard]] uint32_t		 readings() const { return readingCount; }
+		[[nodiscard]] const Numbers& numbers(RowHandle row) const { return shownNumbers[row.index]; }
+		// How many are out of work, and who: in the colony, or of those allowed `row`.
+		[[nodiscard]] uint32_t				   idle() const { return table.idle; }
+		[[nodiscard]] std::vector<std::string> idleNames(std::optional<RowHandle> row = std::nullopt) const;
+		// Each colonist and what keeps him from `row`, in the columns' order. It counts the open work, so it is for a hover.
+		[[nodiscard]] std::vector<HeldUp> heldUp(ecs::World& world, RowHandle row) const;
+
+		[[nodiscard]] bool showsAll() const { return everyRow; }
+		void			   setShowsAll(bool all);
 
 		void setMode(Mode mode);
 		void toggleFold(RowHandle row);
@@ -93,12 +140,24 @@ namespace world_sim {
 		// colonists agree on.
 		void			   settle(ecs::World& world, ecs::EntityID column) const;
 		void			   readColumns(ecs::World& world);
-		void			   showRows();
+		void			   readNumbers(ecs::World& world);
+		[[nodiscard]] bool numbersDue(ecs::World& world) const;
+		// Lists what is worth it besides what is listed already.
+		void listRows();
+		void showRows();
 
 		const assets::EntryLibrary& library;
 		// By row index: the skills the work of a row with none under it is scored with.
 		std::vector<std::vector<std::string>> rowSkills;
 		std::vector<bool>					  folded; // by row index, a fold under a folded row kept
+		bool								  everyRow = false;
+		std::vector<bool>					  listed;	  // by row index
+		std::vector<bool>					  set;		  // somebody's setting isn't what it began as
+		std::vector<bool>					  doneLately;
+		ecs::WorkTable						  table;
+		std::vector<Numbers>				  shownNumbers; // by row index
+		uint32_t							  readingCount = 0;
+		std::optional<double>				  readAt; // on the simulation clock
 		Mode								  shownMode = Mode::Simple;
 		bool								  viewChanged = true;
 		std::optional<uint64_t>				  readRevision;
