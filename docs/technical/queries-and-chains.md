@@ -1101,11 +1101,15 @@ whatever it holds.
 
 Between a cut, a pile, and stored goods, the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)
 for each one's row counts too: the points it is worth in the score, as the walk they are worth there, come off the
-finished cost (`queries::weighedCostPerUnit`). One step is 12 m, 360 game seconds at 2 m a second. So a crafter with
-Fell trees at 9 and Supply at 1 fetches stored Wood with a tree up to 96 m nearer. It is taken off once, never inside the
-sum, where it would count again for every source the trip needs, and it is left out of whether to add one more source
-before walking in, which is only about time. Two plants of different rows giving one item inside one query are passed over
-when forbidden but not weighed by priority; no item has two such sources today.
+finished cost (`queries::weighedCostPerUnit`). One step is 12 m, 360 game seconds at 2 m a second. The cost is a unit's,
+so the seconds are spread over units, the same number of them for every source compared: what the largest of the trips is
+for. Two rows on one number then take the same off each and change nothing, where each trip spread over its own units would
+give the smaller one more. So a crafter with Fell trees at 9 and Supply at 1 fetches stored Wood with a tree up to 96 m
+nearer when each trip is for as much, and a trip for fewer units than the largest gains less than that from its row. It is
+taken off once, never inside the sum, where it would count again for every source the trip needs. The source he would come
+back for is picked by the same rule, and whether to add one more source before walking in then compares what the two take
+him, with no priority in it, as that is only about time. Two plants of different rows giving one item inside one query are
+passed over when forbidden but not weighed by priority; no item has two such sources today.
 
 ### Picking: the best, or a weighted draw
 
