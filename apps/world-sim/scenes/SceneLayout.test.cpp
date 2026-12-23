@@ -1381,6 +1381,65 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("work_more_left"), nullptr);
 	}
 
+	// The names stay over the cells and the row labels beside them, so each is outside one of the two scrollers; the wheel
+	// moves the table the same over all of it.
+	TEST_F(SceneLayout, TheWheelGoesDownTheWorkTableAndWithShiftAcrossIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		for (int index = 0; index < 8; ++index) {
+			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
+			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+			ecs::joinColony(scene.ecsWorld(), colonist);
+			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+		}
+		(void)app::lintAt(*app, *platform, 1280, 720);
+		frame();
+		frame();
+		frame();
+		sitka::Component* down = shown("work_table");
+		sitka::Component* across = shown("work_across");
+		sitka::Component* heads = shown("work_heads");
+		ASSERT_GT(down->getScrollMax().y, 0.0F);
+		ASSERT_GT(across->getScrollMax().x, 0.0F);
+
+		// The middle of each, and the gap to the left of a cell, all read before anything scrolls.
+		const auto middleOf = [this](std::string_view id) {
+			const cedar::Rect box = shown(id)->screenBounds();
+			return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		const cedar::Vec2 cell = middleOf("cell_foraging_everyone");
+		const std::vector<std::pair<std::string_view, cedar::Vec2>> places{
+			{"a cell", cell},
+			{"between two cells", {shown("cell_foraging_everyone")->screenBounds().x - 0.5F, cell.y}},
+			{"a name", middleOf("head_everyone")},
+			{"a row that folds", middleOf("label_food")},
+			{"a row that doesn't", middleOf("label_foraging")},
+		};
+		double time = 100.0;
+		const auto wheelAt = [&](cedar::Vec2 uiPoint, std::uint8_t mods) {
+			down->scrollTo({0.0F, 0.0F});
+			across->scrollTo({0.0F, 0.0F});
+			frame();
+			const glm::vec2 point = glm::vec2{uiPoint.x, uiPoint.y} * app->uiLayoutScale();
+			time += 1.0; // past the time a wheel stays with the scroller it began on
+			sitka::Context& top = app->scenes().top()->ui();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			(void)top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .mods = mods, .position = point, .scroll = {0.0F, -1.0F}});
+			frame();
+			EXPECT_EQ(heads->getScroll().x, across->getScroll().x);
+			return cedar::Vec2{across->getScroll().x, down->getScroll().y};
+		};
+		for (const auto& [name, at] : places) {
+			SCOPED_TRACE(name);
+			const cedar::Vec2 plain = wheelAt(at, 0);
+			EXPECT_EQ(plain.x, 0.0F);
+			EXPECT_GT(plain.y, 0.0F);
+			const cedar::Vec2 shifted = wheelAt(at, sitka::ModShift);
+			EXPECT_GT(shifted.x, 0.0F);
+			EXPECT_EQ(shifted.y, 0.0F);
+		}
+	}
+
 	TEST_F(SceneLayout, TheLoadFailureViewShowsTheFirstMessagesWrappedAndCountsTheRest) {
 		app->scenes().add(kFailureScene, [] { return std::make_unique<FailureScene>(); });
 		go(kFailureScene);

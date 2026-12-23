@@ -145,12 +145,8 @@ namespace world_sim {
 			.layout = {.flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
 			.pointerEvents = sitka::PointerEvents::Auto,
-			// The wheel over the heads goes along them: a wheel event carries no Shift to turn it sideways.
-			.onWheel =
-				[this](sitka::PointerEvent& event) {
-					heads.get()->scrollBy({event.wheel.x + event.wheel.y, 0.0F});
-					event.consume();
-				},
+			// The heads are outside `down`, so the wheel over them is handed to it.
+			.onWheel = [this](sitka::PointerEvent& event) { down.get()->scrollBy({0.0F, event.wheel.y}); },
 		});
 		headRow = heads.addChild<sitka::Component>({.layout = rowOf()});
 		top.addChild<sitka::Component>({.size = {kScrollbarRoom, WorkHeader::kHeight}, .layout = {.flexShrink = 0.0F}});
@@ -164,12 +160,20 @@ namespace world_sim {
 		sitka::Layout table = rowOf(sitka::AlignItems::Start);
 		table.padding = {0.0F, kScrollbarRoom, 0.0F, 0.0F};
 		const sitka::Ref<sitka::Component> body = down.addChild<sitka::Component>({.layout = table});
-		labels = body.addChild<sitka::Component>({.id = "work_labels", .size = {kLabelWidth, sitka::kAuto}, .layout = columnOf()});
+		labels = body.addChild<sitka::Component>({
+			.id = "work_labels",
+			.size = {kLabelWidth, sitka::kAuto},
+			.layout = columnOf(),
+			.pointerEvents = sitka::PointerEvents::Auto,
+			// And the labels outside `across`.
+			.onWheel = [this](sitka::PointerEvent& event) { across.get()->scrollBy({event.wheel.x, 0.0F}); },
+		});
 		across = body.addChild<sitka::Component>({
 			.id = "work_across",
 			.size = {0.0F, sitka::kAuto},
 			.layout = {.flexGrow = 1.0F},
 			.overflow = sitka::Overflow::Scroll,
+			.pointerEvents = sitka::PointerEvents::Auto,
 		});
 		cells = across.addChild<sitka::Component>({
 			.id = "work_cells",
