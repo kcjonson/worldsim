@@ -49,8 +49,8 @@ namespace assets {
 	/// The corners of a side's pieces and lines, which is what drawing it costs.
 	[[nodiscard]] size_t cornersOf(const ClothSide& side);
 
-	/// The most corners a drawing is cut into at one level. A mesh holds 65,535 vertices and drawn cloth takes under two
-	/// for each corner, half of it facing away, so a figure in it from neck to foot fits with every drawing this fine.
+	/// The most corners a drawing is cut into at one level. A figure is one mesh of 65,535 vertices: in two layers from neck
+	/// to foot with every drawing this fine it takes about 50,000 of them, and in three about 63,000.
 	inline constexpr size_t kMostClothCorners = 2000;
 
 	/// What is wrong with a drawing once it is cut.
