@@ -6,6 +6,7 @@
 
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
+#include "ChainClaims.h"
 #include "ChainWiring.test.h"
 #include "CraftingGoalSystem.h"
 #include "ShippedPriorityConfig.test.h"
@@ -28,6 +29,7 @@
 #include "../components/ResourceStack.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/WorkQueue.h"
 
@@ -68,9 +70,14 @@ namespace ecs::test {
 				assets::RecipeRegistry::Get().clear();
 				item("Wood", assets::ItemCategory::RawMaterial);
 				item("Berry", assets::ItemCategory::Food);
+				item("Axe", assets::ItemCategory::Tool, "Axe");
 				harvestable("Tree", "chop", "Wood", "Axe");
 				harvestable("Rock", "mine", "Stone", "");
 				harvestable("Bush", "harvest", "Berry", "");
+				assets::AssetDefinition box;
+				box.defName = "Box";
+				box.capabilities.storage = assets::StorageCapability{};
+				definitions.registerTestDefinition(std::move(box));
 				assets::RecipeDef stool;
 				stool.defName = "Stool";
 				stool.skillDefName = "Woodworking";
@@ -93,13 +100,14 @@ namespace ecs::test {
 				definitions.clearDefinitions();
 			}
 
-			void item(const char* name, assets::ItemCategory category) {
+			void item(const char* name, assets::ItemCategory category, const char* tool = "") {
 				assets::AssetDefinition definition;
 				definition.defName = name;
 				definition.label = name;
 				definition.category = category;
 				definition.itemProperties = assets::ItemProperties{};
 				definition.itemProperties->stackSize = 100;
+				definition.toolType = tool;
 				definition.capabilities.carryable = assets::CarryableCapability{};
 				definitions.registerTestDefinition(std::move(definition));
 			}
@@ -160,6 +168,34 @@ namespace ecs::test {
 				return entity;
 			}
 
+			/// One with Wood in it that `who` has seen, which is what makes its stock the colony's.
+			void containerOfWood(EntityID who, uint32_t quantity, StorageRule rule) {
+				const EntityID entity = container({std::move(rule)});
+				setPosition(world, entity, fromLanding(0.0F, 14.0F));
+				world.addComponent<Appearance>(entity, Appearance{"Box"});
+				world.getComponent<Inventory>(entity)->addItem("Wood", quantity);
+				knows(who, "Box", {0.0F, 14.0F});
+			}
+
+			/// A blueprint waiting on four Wood, with its goals as ConstructionSystem raises them, its supply held as it holds it
+			/// while the ground is cleared. The supply goal's id.
+			uint64_t heldSite() {
+				const EntityID entity = world.createEntity();
+				setPosition(world, entity, fromLanding(30.0F, 30.0F));
+				world.addComponent<StructureBlueprint>(entity, StructureBlueprint{.required = {{"Wood", 4U}}});
+				GoalTask build;
+				build.type = GoalType::Build;
+				build.owner = GoalOwner::ConstructionGoalSystem;
+				build.destinationEntity = entity;
+				build.destinationPosition = fromLanding(30.0F, 30.0F);
+				build.acceptedDefNameIds = {wood()};
+				build.status = GoalStatus::Blocked;
+				GoalTask haul = build;
+				haul.type = GoalType::Haul;
+				haul.parentGoalId = GoalTaskRegistry::Get().createGoal(std::move(build));
+				return GoalTaskRegistry::Get().createGoal(std::move(haul));
+			}
+
 			/// Order a crate set up; its goal is raised by the goal system.
 			EntityID crate() {
 				const EntityID entity = world.createEntity();
@@ -180,6 +216,38 @@ namespace ecs::test {
 				task.chain.row = rowId != nullptr ? row(rowId) : assets::EntryHandle<assets::WorkRow>{};
 				task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 				*world.getComponent<Task>(who) = std::move(task);
+			}
+
+			/// Put `who` on `chain` under `rowId`, holding `units` of `thing` for `destination`.
+			void carries(EntityID who, const char* chain, const char* rowId, const char* thing, uint32_t units, EntityID destination) {
+				puts(who, ChainEntryKind::Work, chain, rowId);
+				Task&		   task = *world.getComponent<Task>(who);
+				const uint32_t held = definitions.getDefNameId(thing);
+				task.chain.goal.item = held;
+				ASSERT_TRUE(task.claims.push(Claim::inbound(destination, held, units)));
+				ASSERT_TRUE(task.claims.push(Claim::inFlight(goalOf(destination), held, units)));
+			}
+
+			/// What `who` made of `goalId`, as the only option of his last decision.
+			void lastFound(EntityID who, uint64_t goalId, OptionStatus status, uint32_t brings = 0, std::optional<world::WorldPoint> at = {}) {
+				EvaluatedOption option;
+				option.chainGoalId = goalId;
+				option.chainItem = brings;
+				option.status = status;
+				option.targetPosition = at;
+				world.getComponent<DecisionTrace>(who)->options = {option};
+			}
+
+			[[nodiscard]] static uint64_t goalOf(EntityID destination) { return GoalTaskRegistry::Get().getGoalByDestination(destination)->id; }
+			static void					  setStatus(uint64_t goalId, GoalStatus status) {
+				  GoalTaskRegistry::Get().updateGoal(goalId, [status](GoalTask& goal) { goal.status = status; });
+			}
+			[[nodiscard]] uint32_t wood() const { return definitions.getDefNameId("Wood"); }
+
+			/// Why a row isn't moving, asked now, without the two hours' wait.
+			WorkStallReason why(const char* rowId) {
+				const OpenWorkCount count = countOpenWork(world, library());
+				return WorkStalls(world, library(), count).of(row(rowId));
 			}
 
 			void forbid(EntityID column, const char* rowId) { setWorkPriority(world, library().workRows, column, row(rowId), kWorkForbidden); }
@@ -257,6 +325,13 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "fell_trees").open, 4U);
 			EXPECT_EQ(at(table, "stock").open, 0U);
 
+			// Two of six in a box do instead of the tree. The rest stay there: a rule for the whole category pulls nothing.
+			containerOfWood(ann, 6, {.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low});
+			table = history->table();
+			EXPECT_EQ(at(table, "supply_workbenches").open, 1U);
+			EXPECT_EQ(at(table, "fell_trees").open, 3U);
+			EXPECT_EQ(at(table, "stock").open, 0U);
+
 			// Allowed one row of a group, she is allowed the group.
 			setWorkPriority(world, library().workRows, ann, row("mine"), workPriorityOn());
 			table = history->table();
@@ -266,9 +341,106 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "fell_trees").idle, 0U);
 		}
 
-		// Of six, the first has found nothing to do and the last stands drafted with no order.
-		TEST_F(WorkHistoryTest, OnlyAColonistWithNothingInHandIsIdle) {
-			const EntityID idle = colonist();
+		// A feller carrying in what he cut is still on the one cut, whether it is for a bench or a container's minimum; what a
+		// hauler holds is the haul's. Either way it comes off what is wanted.
+		TEST_F(WorkHistoryTest, GoodsInHandAreTheWorkOfWhoeverHoldsThem) {
+			using Open = std::map<std::string, uint32_t>;
+			const EntityID ann = colonist();
+			knows(ann, "Tree", {20.0F, 0.0F});
+			const EntityID bench = station();
+			raiseGoals();
+			const auto felling = [](uint32_t trees) { return Open{{"crafting", 1}, {"woodworking", 1}, {"gathering", trees}, {"fell_trees", trees}}; };
+			const auto withHaul = [](Open open) {
+				open.insert({{"hauling", 1}, {"supply", 1}, {"supply_workbenches", 1}});
+				return open;
+			};
+			for (const uint32_t units : {3U, 4U}) {
+				carries(ann, "cut_and_carry_in", "fell_trees", "Wood", units, bench);
+				EXPECT_EQ(openIn(history->table()), felling(1)) << units;
+			}
+			carries(ann, "carry_in", "supply_workbenches", "Wood", 3, bench);
+			EXPECT_EQ(openIn(history->table()), withHaul(felling(1)));
+			carries(ann, "carry_in", "supply_workbenches", "Wood", 4, bench);
+			EXPECT_EQ(openIn(history->table()), withHaul({{"crafting", 1}, {"woodworking", 1}}));
+
+			// Set down for a need, the goods stay under the row they were cut under, and wait only on her.
+			carries(ann, "cut_and_carry_in", "fell_trees", "Wood", 4, bench);
+			const std::optional<SuspendedWork> cut = suspendableWork(*world.getComponent<Task>(ann), 4);
+			ASSERT_TRUE(cut.has_value());
+			puts(ann, ChainEntryKind::Need, "human/sleep");
+			world.getComponent<Task>(ann)->suspended = cut;
+			EXPECT_EQ(openIn(history->table()), felling(1));
+			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy) << "no axe is missing for a cut that is done";
+			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady) << "what it wants is on its way";
+
+			world.getComponent<WorkQueue>(bench)->jobs.clear();
+			const EntityID store = container({{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 3}});
+			raiseGoals();
+			carries(ann, "cut_and_carry_in", "fell_trees", "Wood", 3, store);
+			EXPECT_EQ(openIn(history->table()), (Open{{"gathering", 1}, {"fell_trees", 1}}));
+			const Open hauled{{"hauling", 1}, {"stock", 1}, {"stock_materials", 1}};
+			carries(ann, "carry_in", "stock_materials", "Wood", 3, store);
+			EXPECT_EQ(openIn(history->table()), hauled) << "the minimum is on its way";
+			carries(ann, "carry_in", "stock_materials", "Wood", 2, store);
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 1U);
+			// The last of a kind taken up for a rule that takes the whole category.
+			world.getComponent<StorageConfiguration>(store)->rules = {{.defName = "*", .category = assets::ItemCategory::RawMaterial}};
+			raiseGoals();
+			EXPECT_EQ(openIn(history->table()), hauled);
+		}
+
+		// Stock goes only where a colonist would take it: to a container whose rule names the item, from one of lower
+		// priority, and never to where nobody can stand, or to ground still being cleared.
+		TEST_F(WorkHistoryTest, StockIsDealtOnlyWhereItWouldBeBrought) {
+			using enum assets::ItemCategory;
+			using enum StoragePriority;
+			const EntityID ann = colonist();
+			puts(ann, ChainEntryKind::Need, "human/sleep");
+			containerOfWood(ann, 6, {.defName = "Wood", .category = RawMaterial, .priority = Low});
+			container({{.defName = "Wood", .category = RawMaterial, .priority = Low}});
+			container({{.defName = "*", .category = RawMaterial, .priority = High}});
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock").open, 0U);
+
+			const EntityID blocked = container({{.defName = "Wood", .category = RawMaterial, .priority = High}});
+			const EntityID usable = container({{.defName = "Wood", .category = RawMaterial, .priority = Medium}});
+			const uint64_t supply = heldSite();
+			raiseGoals();
+			setStatus(goalOf(blocked), GoalStatus::NowhereToStand);
+			const auto stocked = [&] {
+				std::vector<uint64_t> roots;
+				for (const OpenWork& work : countOpenWork(world, library()).work) {
+					if (work.row == row("stock_materials")) {
+						roots.push_back(work.rootGoalId);
+					}
+				}
+				return roots;
+			};
+			EXPECT_EQ(stocked(), std::vector{goalOf(usable)});
+			EXPECT_EQ(at(history->table(), "supply_build_sites").open, 0U);
+			EXPECT_EQ(why("raise_structures").stall, WorkStall::NotReady);
+			world.getComponent<StorageConfiguration>(usable)->rules.front().maxAmount = 2;
+			setStatus(supply, GoalStatus::Available);
+			EXPECT_EQ(at(history->table(), "supply_build_sites").open, 1U);
+			EXPECT_EQ(stocked(), std::vector{goalOf(usable)}) << "the two the site leaves";
+
+			// The four go to the bench somebody can work at, so it waits on nothing the colony hasn't got.
+			const EntityID shut = station();
+			const EntityID bench = station();
+			raiseGoals();
+			setStatus(supply, GoalStatus::Blocked);
+			setStatus(goalOf(shut), GoalStatus::NowhereToStand);
+			EXPECT_EQ(at(history->table(), "supply_workbenches").open, 1U);
+			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady);
+			setStatus(goalOf(bench), GoalStatus::NowhereToStand);
+			EXPECT_EQ(at(history->table(), "supply_workbenches").open, 0U);
+			EXPECT_EQ(why("woodworking").stall, WorkStall::Unreachable);
+		}
+
+		// Out of work is standing or wandering for want of it: not drafted, not doing anything for a need, not with a need he
+		// can't meet, and not held up.
+		TEST_F(WorkHistoryTest, OnlyAColonistOutOfWorkIsIdle) {
+			const EntityID standing = colonist();
 			const EntityID walking = colonist();
 			puts(walking, ChainEntryKind::Work, "cut_marked", "fell_trees");
 			world.getComponent<Task>(walking)->state = TaskState::Moving;
@@ -279,26 +451,38 @@ namespace ecs::test {
 			world.getComponent<Task>(waiting)->reason = "Waiting for ground";
 			const EntityID wandering = colonist();
 			puts(wandering, ChainEntryKind::Idle, "common/wander");
+			lastFound(wandering, 0, OptionStatus::Selected);
+			const EntityID gathering = colonist();
+			puts(gathering, ChainEntryKind::Idle, "human/gather_food");
+			const EntityID thirsty = colonist();
+			puts(thirsty, ChainEntryKind::Idle, "common/wander");
+			lastFound(thirsty, 0, OptionStatus::NoSource);
+			world.getComponent<DecisionTrace>(thirsty)->options.front().needSlot = 0;
 			const EntityID drafted = colonist();
 			world.addComponent<PlayerControlled>(drafted, PlayerControlled{});
 
 			const WorkTable		  table = history->table();
 			std::vector<EntityID> idlers;
-			std::vector<EntityID> withoutWork;
 			for (const WorkTable::Colonist& each : table.colonists) {
 				if (each.idle) {
 					idlers.push_back(each.entity);
-				}
-				if (each.noWork.has_value()) {
-					EXPECT_EQ(*each.noWork, each.entity == drafted ? NoWorkReason::UnderControl : NoWorkReason::NothingOpen);
-					withoutWork.push_back(each.entity);
+					EXPECT_EQ(each.noWork, NoWorkReason::NothingOpen);
+				} else {
+					EXPECT_EQ(each.noWork, each.entity == drafted ? std::optional(NoWorkReason::UnderControl) : std::nullopt);
 				}
 			}
-			EXPECT_EQ(idlers, (std::vector{idle, drafted}));
-			EXPECT_EQ(withoutWork, (std::vector{idle, wandering, drafted})) << "a wanderer's card says what he does, but he has no work";
+			EXPECT_EQ(idlers, (std::vector{standing, wandering}));
 			EXPECT_EQ(table.idle, 2U);
-			EXPECT_EQ(at(table, "mine").allowed, 6U);
+			EXPECT_EQ(at(table, "mine").allowed, 8U);
 			EXPECT_EQ(at(table, "mine").idle, 2U);
+			EXPECT_TRUE(standsIdle(world, drafted)) << "his card still reads Idle";
+
+			// Every kind of cut has its row, so Gathering's own cell allows nothing; Crafting takes what has no row.
+			for (const char* leaf : {"fell_trees", "mine", "gather_plants", "woodworking"}) {
+				forbid(standing, leaf);
+			}
+			EXPECT_EQ(at(history->table(), "gathering").allowed, 7U);
+			EXPECT_EQ(at(history->table(), "crafting").allowed, 8U);
 		}
 
 		TEST_F(WorkHistoryTest, ARowNobodyHasTouchedForTwoHoursSaysWhy) {
@@ -343,7 +527,7 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "deconstruct").stalled.stall, WorkStall::NotReady);
 			EXPECT_EQ(at(table, "furniture_install").stalled.stall, WorkStall::EveryoneBusy);
 			EXPECT_EQ(at(table, "construction").stalled.stall, WorkStall::EveryoneBusy) << "one of its two could be done";
-			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::NobodyAllowed) << "the first of its two reasons";
+			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
 
 			// Awake with nothing to do, she was offered the crate or she can't get to it.
@@ -373,6 +557,85 @@ namespace ecs::test {
 			puts(ann, ChainEntryKind::Need, "human/sleep");
 			passMinutes(100);
 			EXPECT_EQ(at(history->table(), "furniture_install").stalled.stall, WorkStall::None);
+		}
+
+		// Bob may do everything and has seen nothing; Ann has seen it all and may do none of it.
+		TEST_F(WorkHistoryTest, AReasonIsWhatHoldsUpThoseWhoMayDoIt) {
+			using enum assets::ItemCategory;
+			const EntityID ann = colonist();
+			for (const char* top : {"food", "crafting", "construction", "gathering", "hauling"}) {
+				forbid(ann, top);
+			}
+			const EntityID bob = colonist();
+			puts(bob, ChainEntryKind::Idle, "common/wander");
+			knows(ann, "Rock", {20.0F, 0.0F});
+			mark("mine", "Rock", {20.0F, 0.0F});
+			const glm::vec2 bushSpot{28.0F, 0.0F};
+			const glm::vec2 pileSpot{4.0F, 0.0F};
+			knows(ann, "Bush", bushSpot);
+			knows(ann, "Wood", pileSpot);
+			pile("Wood", pileSpot, 2);
+			const EntityID larder = container({{.defName = "Berry", .category = Food, .minAmount = 5}});
+			const EntityID shed = container({{.defName = "*", .category = RawMaterial}});
+			raiseGoals();
+			for (const char* unseen : {"mine", "foraging", "stock_materials"}) {
+				EXPECT_EQ(why(unseen).stall, WorkStall::Unseen) << unseen;
+			}
+
+			// Seen, and then no way there, or none to where it goes.
+			const PlaceKey bush = knows(bob, "Bush", bushSpot);
+			knows(bob, "Wood", pileSpot);
+			puts(bob, ChainEntryKind::Need, "human/sleep");
+			EXPECT_EQ(why("foraging").stall, WorkStall::EveryoneBusy);
+			EXPECT_EQ(why("stock_materials").stall, WorkStall::EveryoneBusy);
+			auto& verdicts = *world.getComponent<SourceReachMemo>(bob);
+			verdicts.recordVerdict(bush, {}, 0);
+			EXPECT_EQ(why("foraging").stall, WorkStall::Unreachable);
+			EXPECT_EQ(why("stock_materials").stall, WorkStall::EveryoneBusy);
+			verdicts = SourceReachMemo{};
+			verdicts.recordVerdict(verdictKeyOf(EntityKey{shed}, GoalTaskRegistry::Get().getGoalByDestination(shed)->destinationPosition), {}, 0);
+			EXPECT_EQ(why("stock_materials").stall, WorkStall::Unreachable);
+			verdicts = SourceReachMemo{};
+			verdicts.recordVerdict(placeKey(kLanding + pileSpot, wood()), {}, 0);
+			EXPECT_EQ(why("stock_materials").stall, WorkStall::Unreachable);
+			verdicts = SourceReachMemo{};
+
+			// What his last decision made of the cut. A source not found names no place, and says nothing of the way.
+			const uint64_t cut = GoalTaskRegistry::Get().getChildGoals(goalOf(larder)).front()->id;
+			const uint32_t berry = definitions.getDefNameId("Berry");
+			struct Case {
+				OptionStatus status;
+				bool		 placed;
+				WorkStall	 busy;
+				WorkStall	 outOfWork;
+			};
+			for (const Case& each : {
+					 Case{OptionStatus::Regrowing, true, WorkStall::NotReady, WorkStall::NotReady},
+					 Case{OptionStatus::NoRoom, true, WorkStall::EveryoneBusy, WorkStall::NoRoom},
+					 Case{OptionStatus::NoSource, true, WorkStall::Unreachable, WorkStall::Unreachable},
+					 Case{OptionStatus::NoSource, false, WorkStall::EveryoneBusy, WorkStall::Unreachable},
+					 Case{OptionStatus::Reserved, true, WorkStall::EveryoneBusy, WorkStall::EveryoneBusy},
+				 }) {
+				lastFound(bob, cut, each.status, berry, each.placed ? std::optional(kLanding + bushSpot) : std::nullopt);
+				puts(bob, ChainEntryKind::Need, "human/sleep");
+				EXPECT_EQ(why("foraging").stall, each.busy) << static_cast<int>(each.status) << each.placed;
+				puts(bob, ChainEntryKind::Idle, "common/wander");
+				EXPECT_EQ(why("foraging").stall, each.outOfWork) << static_cast<int>(each.status) << each.placed;
+			}
+
+			// The bench wants four Wood: two lie about, and two more are in a container only she may haul from.
+			station();
+			raiseGoals();
+			EXPECT_EQ(why("woodworking").missing, (std::vector<MissingForWork>{{.item = wood()}}));
+			containerOfWood(ann, 2, {.defName = "Wood", .category = RawMaterial});
+			forbid(bob, "hauling");
+			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady) << "the colony has it, and nobody may bring it";
+			EXPECT_EQ(why("supply").stall, WorkStall::NobodyAllowed);
+			// Nobody need see the container himself.
+			*world.getComponent<Memory>(bob) = Memory{};
+			setWorkPriority(world, library().workRows, bob, row("hauling"), workPriorityOn());
+			puts(bob, ChainEntryKind::Need, "human/sleep");
+			EXPECT_EQ(why("supply").stall, WorkStall::EveryoneBusy);
 		}
 
 		TEST_F(WorkHistoryTest, HoursAreSampledFromTheRowEachColonistIsOnAndForgottenWithTheConfig) {
@@ -428,9 +691,11 @@ namespace ecs::test {
 		// room to ask about for an item somebody could bring.
 		TEST_F(WorkHistoryTest, ACountReadsEachGoalOnce) {
 			const EntityID ann = colonist();
+			const EntityID bob = colonist();
 			for (int index = 0; index < 3000; ++index) {
 				const glm::vec2 at(static_cast<float>(index % 60) * 2.0F, static_cast<float>(index / 60) * 2.0F);
 				knows(ann, "Tree", at);
+				knows(bob, "Tree", at);
 				mark("chop", "Tree", at);
 			}
 			for (const float x : {4.0F, 8.0F, 12.0F}) {
@@ -449,6 +714,20 @@ namespace ecs::test {
 			EXPECT_EQ(table.reads.piles, 3U);
 			EXPECT_EQ(at(table, "fell_trees").open, 3000U);
 			EXPECT_EQ(at(table, "stock_materials").open, 30U);
+
+			// Neither was offered any, so each mark is asked about once for each of them, the axe once each, and their last
+			// decisions are read once.
+			world.getComponent<Inventory>(ann)->addItem("Axe", 1);
+			world.getComponent<Inventory>(bob)->addItem("Axe", 1);
+			lastFound(ann, 0, OptionStatus::Selected);
+			lastFound(bob, 0, OptionStatus::Selected);
+			const OpenWorkCount count = countOpenWork(world, library());
+			WorkStalls			stalls(world, library(), count);
+			EXPECT_EQ(stalls.of(row("fell_trees")).stall, WorkStall::Unreachable);
+			EXPECT_EQ(stalls.of(row("gathering")).stall, WorkStall::Unreachable);
+			EXPECT_EQ(stalls.reads().sightings, 6000U);
+			EXPECT_EQ(stalls.reads().tools, 2U);
+			EXPECT_EQ(stalls.reads().options, 2U);
 		}
 
 	} // namespace

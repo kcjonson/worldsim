@@ -39,7 +39,8 @@ namespace ecs {
 			uint32_t open = 0;
 			/// Colonist-hours over the last game day.
 			float hoursDone = 0.0F;
-			/// Colonists not forbidden all of it, and how many of those are idle (isIdle).
+			/// Colonists not forbidden all of it, and how many of those are idle: out of work (isIdle), not those the player has
+			/// drafted.
 			uint32_t allowed = 0;
 			uint32_t idle = 0;
 			/// Set once it has been open with nobody on it for kStalledAfterSeconds.
@@ -49,8 +50,9 @@ namespace ecs {
 		};
 		struct Colonist {
 			EntityID entity = kInvalidEntity;
-			bool	 idle = false;
-			/// Set while his last decision found him nothing to do (foundNoWork), or he is idle and makes none.
+			/// Out of work (isIdle): his roster card nearly always reads "Wandering", and "Idle" is no sign of it.
+			bool idle = false;
+			/// Set while he is idle, and for one the player has drafted and left standing, who isn't.
 			std::optional<NoWorkReason> noWork;
 			/// The row he is on; none for a need outside the table, an order, or nothing.
 			assets::EntryHandle<assets::WorkRow> row;
@@ -59,7 +61,7 @@ namespace ecs {
 		};
 		std::vector<Row>	  rows;
 		std::vector<Colonist> colonists;
-		/// Every piece of open work, whatever its row.
+		/// Every piece of open work, whatever its row, and every idle colonist.
 		uint32_t			 open = 0;
 		uint32_t			 idle = 0;
 		OpenWorkCount::Reads reads;

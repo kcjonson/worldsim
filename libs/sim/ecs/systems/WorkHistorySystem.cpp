@@ -5,6 +5,7 @@
 #include "../ColonyMembership.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
+#include "../components/PlayerControlled.h"
 #include "../components/Task.h"
 
 #include <algorithm>
@@ -163,14 +164,14 @@ namespace ecs {
 		table.rows.resize(rows);
 
 		world->visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
-			WorkTable::Colonist who{.entity = colonist, .idle = isIdle(*world, colonist)};
+			WorkTable::Colonist who{.entity = colonist, .idle = isIdle(*world, *entries, colonist)};
 			if (const auto* task = world->getComponent<Task>(colonist)) {
 				who.row = rowOf(*task);
 				upward(who.row, [&](uint32_t row) { workedNow[row] = true; });
 			}
-			if (foundNoWork(*world, colonist)) {
+			if (who.idle) {
 				who.noWork = count.work.empty() ? NoWorkReason::NothingOpen : NoWorkReason::NothingAllowedWithinReach;
-			} else if (who.idle) {
+			} else if (world->hasComponent<PlayerControlled>(colonist) && standsIdle(*world, colonist)) {
 				who.noWork = NoWorkReason::UnderControl;
 			}
 			const auto* history = world->getComponent<WorkHistory>(colonist);

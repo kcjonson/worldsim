@@ -10,13 +10,14 @@
 // See /docs/design/game-systems/colonists/work-priorities.md (Row headings: demand and supply; Why a row isn't moving).
 
 #include "EntityID.h"
-#include "systems/ColonyHarvest.h"
+#include "PlaceKey.h"
 
 #include <assets/Entries.h>
 
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -24,16 +25,26 @@
 
 namespace ecs {
 
+	struct EvaluatedOption;
+	struct GoalTask;
+	struct Inventory;
+	struct Memory;
+	struct SourceReachMemo;
 	class World;
 
-	/// Whether a colonist is idle: no task, no need he is meeting, and nothing holding him (a task with a reason and no
-	/// chain waits for ground to walk on). Walking to work, waiting on inputs, and sleeping are all a chain he is on. His
-	/// roster card reads "Idle" exactly when this holds.
-	[[nodiscard]] bool isIdle(const World& world, EntityID colonist);
+	/// Whether a colonist stands with nothing to do: no chain, and nothing holding him (a task with a reason and no chain
+	/// waits for ground to walk on). His roster card reads "Idle" exactly when this holds. It isn't the table's idle: a
+	/// drafted colonist stands, and one out of work wanders.
+	[[nodiscard]] bool standsIdle(const World& world, EntityID colonist);
 
-	/// Whether his last decision found him nothing to do: idle, or passing the time on an idle row's chain (a wander).
-	/// Never one under the player's control, who makes none.
+	/// Whether his last decision found him no work: he stands, or an idle row's chain has him, all of which rank under any
+	/// work. Never one under the player's control, who makes none.
 	[[nodiscard]] bool foundNoWork(const World& world, EntityID colonist);
+
+	/// Whether a colonist is idle, as the work table counts it: out of work. His last decision found him none, and he is
+	/// doing nothing for a need (gathering his next meal) and has none he looked to meet and couldn't. One out of work
+	/// nearly always wanders, so his card reads "Wandering".
+	[[nodiscard]] bool isIdle(const World& world, const assets::EntryLibrary& library, EntityID colonist);
 
 	/// A piece of open work.
 	struct OpenWork {
@@ -43,12 +54,21 @@ namespace ecs {
 		uint64_t rootGoalId = 0;
 		/// The item it brings; 0 for work that brings none, and for a mark's.
 		uint32_t item = 0;
+		/// For a cut, a definition it would be of; 0 for other work.
+		uint32_t source = 0;
+		/// The storage containers it would take from.
+		std::vector<PlaceKey> stores;
+		/// Some of it is in a colonist's hands or pack, on its way in.
+		bool inHand = false;
 	};
 
 	struct OpenWorkCount {
 		std::vector<OpenWork> work;
 		/// How many pieces each row holds, by its index: a row above others holds theirs too.
 		std::vector<uint32_t> open;
+		/// The items a craft or a build waits on that the colony hasn't got, by its goal: nothing in stock, or on its way
+		/// in, is left for them.
+		std::map<uint64_t, std::vector<uint32_t>> missing;
 
 		/// What the count read.
 		struct Reads {
@@ -64,19 +84,24 @@ namespace ecs {
 
 	/// The open work the colony knows of:
 	///   - a mark, a structure to raise or take down, a thing to place, and a station with a job: one each
-	///   - an item a build site or a station is short of: one supply while some of it is in stock or on its way in, and one
-	///     cut while it is still short after that and a colonist knows where to cut some
+	///   - an item a build site or a station is short of: one supply while some of it is in stock, and one cut while it is
+	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
 	///     from, and one cut while it is short of its minimum after that
-	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work.
+	/// Goods in stock count toward one destination, so one pile two containers would take is one piece of work. Goods in
+	/// hand come off what is wanted and are the work of whoever holds them, in his row: a feller carrying in what he cut is
+	/// still on the one cut. Nothing is brought to a station or a container nobody can stand at.
 	[[nodiscard]] OpenWorkCount countOpenWork(World& world, const assets::EntryLibrary& library);
 
-	/// Why open work isn't moving. In the order asked: the first that holds is the one given.
+	/// Why open work isn't moving. A row with several pieces gives the first of these that any of them has, with two
+	/// exceptions: NobodyAllowed only when they all have it, and EveryoneBusy as soon as one does.
 	enum class WorkStall : uint8_t {
 		None,
 		NobodyAllowed,
-		Missing,	 // a tool or an input
-		NotReady,	 // waits on other work or on time: ground to clear, a wall to stand on, a plant to ripen
+		Missing,	 // a tool nobody allowed it who knows of it holds, or an input the colony hasn't got
+		NotReady,	 // waits on other work or on time: ground to clear, inputs still to be carried in, a plant to ripen
+		NoRoom,		 // those allowed it who are out of work can't carry any, or its storage container hasn't room for a cut
+		Unseen,		 // no colonist allowed it has seen what it takes
 		Unreachable, // no colonist allowed it can get to it
 		EveryoneBusy // the colonists allowed it are on something else
 	};
@@ -98,33 +123,62 @@ namespace ecs {
 	/// Why the open work of a row isn't moving, worked out from one count. Each piece is judged once, when first asked about.
 	class WorkStalls {
 	  public:
-		WorkStalls(World& world, const assets::EntryLibrary& library, const OpenWorkCount& count);
-
-		/// The reason for `row`, and what is under it, when nobody is on it. A reason stands only while it holds up every
-		/// piece: with one a colonist could take, everyone is busy. None for a row with nothing open.
-		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row);
-
-	  private:
-		struct Allowed {
-			std::vector<EntityID> colonists;
-			/// What cutting they could do between them.
-			ColonyHarvest harvest;
+		/// What the judging read.
+		struct Reads {
+			/// Times a colonist was asked about a piece: whether he has seen it, and has a way to it.
+			uint32_t sightings = 0;
+			/// Times one was asked whether he holds the tool a definition's cut takes.
+			uint32_t tools = 0;
+			/// Options of last decisions, each read once however many pieces are asked about.
+			uint32_t options = 0;
 		};
 
-		[[nodiscard]] const Allowed&		 allowedOn(assets::EntryHandle<assets::WorkRow> row);
-		[[nodiscard]] const WorkStallReason& judge(std::size_t index);
-		[[nodiscard]] WorkStallReason		 reasonFor(const OpenWork& work);
-		[[nodiscard]] bool					 canReach(EntityID colonist, const OpenWork& work) const;
+		WorkStalls(World& world, const assets::EntryLibrary& library, const OpenWorkCount& count);
 
-		World&										world;
-		const assets::EntryLibrary&					library;
-		const OpenWorkCount&						count;
-		std::vector<std::optional<WorkStallReason>> judged;
-		std::unordered_map<uint32_t, Allowed>		allowed;
+		/// The reason for `row`, and what is under it, when nobody is on it (WorkStall); None for a row with nothing open.
+		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row);
+
+		[[nodiscard]] const Reads& reads() const { return readCount; }
+
+	  private:
+		struct Colonist {
+			const Memory*		   memory = nullptr;
+			const Inventory*	   inventory = nullptr;
+			const SourceReachMemo* reach = nullptr;
+			bool				   foundNoWork = false;
+			/// What his last decision made of each goal it offered him.
+			std::unordered_map<uint64_t, std::vector<const EvaluatedOption*>> options;
+			/// Whether he holds the tool a cut of each definition takes.
+			std::unordered_map<uint32_t, bool> holdsToolFor;
+		};
+		/// How near a colonist is to doing a piece of work, the nearest last. What keeps it from moving is what holds up the
+		/// one nearest to it.
+		enum class Standing : uint8_t { Unseen, NoTool, NoWay, NotReady, NoRoom, Able };
+		struct Sighting {
+			Standing standing = Standing::Unseen;
+			/// The tool he would need, while that is what he lacks.
+			std::string tool;
+		};
+
+		[[nodiscard]] const std::vector<Colonist*>& allowedOn(assets::EntryHandle<assets::WorkRow> row);
+		[[nodiscard]] const WorkStallReason&		judge(std::size_t index);
+		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work);
+		[[nodiscard]] Sighting						sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal);
+		[[nodiscard]] Standing						lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal) const;
+		[[nodiscard]] bool							holdsToolFor(Colonist& who, uint32_t definition);
+
+		World&												 world;
+		const assets::EntryLibrary&							 library;
+		const OpenWorkCount&								 count;
+		std::vector<std::optional<WorkStallReason>>			 judged;
+		std::unordered_map<EntityID, Colonist>				 colonists;
+		std::unordered_map<uint32_t, std::vector<Colonist*>> allowed;
+		Reads												 readCount;
 	};
 
-	/// The rows work or a need can fall under, by index: a row that only holds others takes none itself, so its own cell
-	/// says nothing of who may do what is under it.
+	/// The rows work or a need can fall under, by index. A row over others takes some itself only where they leave any over
+	/// (Crafting, a recipe of a skill with no row); with none left over (Gathering, every kind of cut having its row) its
+	/// own cell says nothing of who may do what is under it.
 	[[nodiscard]] std::vector<bool> rowsTakingWork(const assets::EntryLibrary& library);
 
 } // namespace ecs

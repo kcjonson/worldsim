@@ -45,7 +45,7 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 		.stalled = {.stall = ecs::WorkStall::Missing, .missing = {{.tool = "Pick"}, {.item = definitions.getDefNameId("Wood")}}},
 		.openByHour = {2, 3}
 	};
-	ecs::WorkTable::Colonist her{.entity = ann, .noWork = ecs::NoWorkReason::NothingAllowedWithinReach, .row = mine};
+	ecs::WorkTable::Colonist her{.entity = ann, .idle = true, .noWork = ecs::NoWorkReason::NothingAllowedWithinReach, .row = mine};
 	her.lastDoneAt.resize(library.workRows.size());
 	her.lastDoneAt[mine.index] = 3600.0;
 	table.colonists.push_back(her);
@@ -68,7 +68,7 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 	const nlohmann::json& hers = view.at("colonists").at(0);
 	EXPECT_EQ(hers.at("colonist"), ann);
 	EXPECT_EQ(hers.at("name"), "Ann \"Axe\"");
-	EXPECT_EQ(hers.at("idle"), false);
+	EXPECT_EQ(hers.at("idle"), true);
 	EXPECT_EQ(hers.at("noWork"), "nothing_allowed_within_reach");
 	EXPECT_EQ(hers.at("on"), "need");
 	EXPECT_EQ(hers.at("need"), "thirst");

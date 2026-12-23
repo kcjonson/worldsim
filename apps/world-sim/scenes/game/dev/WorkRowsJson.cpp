@@ -25,6 +25,8 @@ namespace world_sim {
 				case ecs::WorkStall::NobodyAllowed: return "nobody_allowed";
 				case ecs::WorkStall::Missing: return "missing";
 				case ecs::WorkStall::NotReady: return "not_ready";
+				case ecs::WorkStall::NoRoom: return "no_room";
+				case ecs::WorkStall::Unseen: return "unseen";
 				case ecs::WorkStall::Unreachable: return "unreachable";
 				case ecs::WorkStall::EveryoneBusy: return "everyone_busy";
 			}
