@@ -115,8 +115,8 @@ open dialog follows it. An input is obtainable when it is
 - in stock: a loose pile a colony member remembers, or goods in a storage container the colony knows,
   above that storage container's minimum. This is the reading the Haul is opened from
   (`collectColonyStock`, `libs/sim/ecs/systems/ColonyStock.h`),
-- carried by a colony member and claimed for this station's craft (`claimedCargo`): not what is bound for
-  another station,
+- carried by a colony member who would bring it (`cargoToward`): not their own food and tools, nor what
+  is claimed for another station, a building site, or a storage container,
 - all in the station's own store already, or
 - the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
   hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are

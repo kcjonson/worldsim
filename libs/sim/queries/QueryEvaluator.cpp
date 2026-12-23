@@ -952,15 +952,14 @@ namespace queries {
 			if (candidate.kind() != CandidateKind::StorageContainer) {
 				return nullptr;
 			}
-			if (consideredStorage != nullptr) {
+			const auto isOf = [&candidate](const KnownStorageContainer& container) {
+				return container.storageContainer == candidate.entity() && container.item == candidate.item;
+			};
+			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
 			}
-			for (const KnownStorageContainer& container : world.storageContainers) {
-				if (container.storageContainer == candidate.entity() && container.item == candidate.item) {
-					return &container;
-				}
-			}
-			return nullptr;
+			const auto row = std::ranges::find_if(world.storageContainers, isOf);
+			return row != world.storageContainers.end() ? &*row : nullptr;
 		}
 
 		// --- Pass-overs ---

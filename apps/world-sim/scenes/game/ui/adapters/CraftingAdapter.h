@@ -43,8 +43,8 @@ struct ObtainableMaterials {
 
 /// Collect every material a colonist could bring to `station` now, and for those none could, the tool
 /// the colony lacks: its stock (ecs::collectColonyStock, what the station's own goals fetch from), what
-/// its members can cut (ecs::collectColonyHarvest), and what they carry claimed for its craft
-/// (ecs::claimedCargo). Goods bound for another station, or in its store, are never one. Build this ONCE per
+/// its members can cut (ecs::collectColonyHarvest), and what they carry and would bring (ecs::cargoToward),
+/// less what is claimed for any other destination. Another station's store is never one. Build this ONCE per
 /// UI refresh and reuse it for every availability check, rather than re-scanning the world per recipe input.
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station);
 
