@@ -1,119 +1,75 @@
 # Party selection
 
-![Party selection](../mocks/party-selection.png)
-
-Region anatomy:
-
-![Party selection regions](../mocks/party-selection-anatomy.svg)
-
-Step 02 of 03 in the new-game setup. The player reads through the survivors who walked away from the wreck — their backgrounds, skills, and traits — before committing to the expedition. The screen is read-only; the crew is fixed by the chosen scenario.
-
-Decided 2026-12-22, not designed here yet: the player chooses each settler's starting clothes in this pane, and they land in them ([Clothing](../../game-systems/colonists/clothing/garments.md#starting-clothes)).
+The crew editor. The player makes the people who will land. What can be changed, and the rules for skills and saved crews, are in [Crew](../../features/game-start/crew.md); this page is the screen.
 
 ## Purpose & flow
 
-Comes after [Scenario select](./scenario-select.md) and leads to [World generation](./world-generation.md). Kicker: `// New Game · Step 02 / 03`. The prototype loads the three colonists from `COLONISTS` in mock.ts, with "Mara Vance" active by default.
+Comes after [Scenario select](./scenario-select.md), through the [departure](../../features/game-start/story-scenes.md#departure). Continue the voyage plays the [awakening](../../features/game-start/story-scenes.md#awakening), which ends on [Landing site](./landing-site.md).
+
+The screen opens with a finished crew, the first person selected, so Continue the voyage can be pressed at once.
 
 ## Layout & regions
 
-Full-bleed [Starfield](../../../ui-prototype/src/scene/Starfield.tsx) (seed 57, `dim`) behind a column layout:
+The ship's cryo bay fills the window: dim, cool light, stars moving past a window at the back. The controls sit over it.
 
 ```
-padding: var(--space-8) var(--space-10)
-gap: var(--space-5)
+[title]                                                  [saved crews]
 
-[header]
-[main: roster column | detail panel]   ← flex: 1
-[footer bar]
+[roster]        [the selected person,          [editor: tabs + controls]
+                 standing, full height]
+
+[Back]             [turn]  [reroll]              [Continue the voyage]
 ```
 
-The main area is a two-column grid: `280px` roster column on the left, `1fr` detail panel on the right, with a `var(--space-5)` gap.
+**Roster** (left, 240px): a card for each person: face, name, backstory title. A card for a locked minimum's holder carries a small lock and the skill's icon.
 
-**Header** — kicker, h1, subtitle.
+**Person** (centre): the figure, about two thirds of the window's height, lit from their open pod. Drag to turn them. Below: turn left and right, reroll, undo.
 
-**Roster column** — scrollable list of colonist cards, plus an actions row at the bottom (Randomize button, slot count).
+**Editor** (right, 440px): a raised `Panel` with tabs. It keeps the size its largest tab needs and scrolls past that, so switching tabs never resizes it.
 
-**Detail panel** — a `Panel` component (variant `raised`, accent `accent`, corners, flush) showing the full dossier for the active colonist. Scrollable internally.
-
-**Footer bar** — hairline top border, Back left, "Generate Planet" primary right.
+**Footer**: Back at the left, Continue the voyage at the right.
 
 ## Components used
 
 See [components.md](../design-system/components.md).
 
-- `Avatar` — 40px on each roster card (seed = colonist name, mood-tinted), 72px in the detail panel hero.
-- `Badge` — trait chips in the detail panel, tone driven by trait tone: `ok` for "good," `crit` for "bad," `default` for "neutral."
-- `Button` — Randomize (variant `data`, icon `dice`); Back (variant `secondary`, icon `chevronLeft`); Generate Planet (variant `primary`, stencil, iconRight `arrowRight`).
-- `Divider` — labeled separators between sections in the detail panel ("Background," "Skills," "Traits").
-- `Icon` — skill icons in the skill rows.
-- `Meter` — mood meter on each roster card (tone `auto`, size `sm`); skill level meters in the detail panel (tone `accent`, size `sm`, `value = skill.level / 20`, `valueText = level as string`).
-- `Panel` — the detail panel (raised, accent, corners, flush).
-- `Stat` — three stats in the detail hero row: Origin, Age (unit "yrs"), Mood (tone `crit/warn/ok` based on value).
+- `Avatar`: the roster faces, drawn from the same figure
+- `Badge`: traits
+- `Button`: Back (secondary, icon `chevronLeft`), Continue the voyage (primary, stencil, iconRight `arrowRight`), reroll (icon `dice`)
+- `Meter`: skill bars, value = level / 20
+- `Panel`, `Tabs`, `Slider`, `Icon`
 
-## Roster cards
+## Editor tabs
 
-Each card is a `<button>` with corner-tick decoration matching the scenario select pattern (6×6px ticks, hidden by default, visible on hover/active). Three-column grid inside: `40px | 1fr | auto`.
+| Tab | Holds |
+|---|---|
+| Looks | Body, head, face, hair, skin. A row of starting heads and hair styles as pictures, with sliders under each for going further |
+| Clothes | The figure's worn slots, each opening the garments that fit there as pictures, with a colour row |
+| Story | Name, age, and the backstory list with its few sentences, and likes and dislikes |
+| Traits | The traits held, and the list to swap from. A trait that can't go with one already held is dimmed, and its hover says which |
+| Skills | Points left for the crew, then a bar for each skill with minus and plus. The part from backstory is one tone, points spent another, and a locked minimum has a lock at its mark. Attributes are listed below, read-only |
 
-- Avatar (40px, mood-tinted, selected ring when active)
-- Name (Chakra Petch, `--fs-md`, `--text-bright`) + role (mono, uppercase, `--text-faint`)
-- Mood meter (size `sm`, tone `auto`) + mood label (one of: Distressed, Uneasy, Stable, Content)
-
-**Default** — `--bg-panel`, hairline border, ticks hidden. **Hover** — `--bg-hover`, `--line-edge` border. **Active** — `--bg-active`, amber border, amber glow + inner amber tint, amber corner ticks.
-
-The roster list is scrollable (`overflow-y: auto`) to accommodate larger party sizes.
-
-The actions row below the list shows the Randomize button and a "3 / 3 slots" label (users icon + mono text). Randomize shuffles the display order and sets the first card active; the crew composition itself doesn't change.
-
-## Detail panel
-
-The panel's inner content scrolls. Sections in order:
-
-**Hero** — Avatar (72px) beside name (Chakra Petch, `--fs-2xl`, bold) and role (mono, uppercase, amber). Hairline bottom border separates this from the stats.
-
-**Stat row** — Origin, Age, Mood in a flex row using `Stat` components.
-
-**Background** — `Divider` labeled "Background," then an italic paragraph (`--text-dim`, loose line height) with the colonist's backstory.
-
-**Skills** — `Divider` labeled "Skills," then a list of skill rows. Each row: icon (14px, `--text-faint`), name (mono, uppercase, 140px fixed), `Meter` (tone `accent`, value = level/20, `valueText` = level number). Skill level is on a 0–20 scale.
-
-**Traits** — `Divider` labeled "Traits," then trait `Badge` components in a wrapping flex row.
+Each tab's name has a lock beside it. A locked tab keeps its values when the person is rerolled.
 
 ## States & variants
 
-The only state change is which colonist is active; everything else is static. Randomize reorders the roster and immediately activates the new first card.
+- **One person** (the pleasurecraft): no roster. The person stands left of centre, and the bay around them has five dark pods.
+- **Eight people**: the roster scrolls.
+- **More people than the scenario takes** (after going back, or loading a saved crew): the roster splits into Aboard and Staying behind, and people are dragged between them. Continue the voyage waits until the number is right, and its hover says how many have to stay behind.
+
+## Saved crews
+
+A Dialog with two lists, people and crews, each as faces and names. Save this person, Save this crew, Bring aboard, Delete.
 
 ## Interactions & transitions
 
-- Click a roster card → set that colonist as active, update detail panel instantly.
-- Randomize → shuffle roster array, set first card active.
-- Back → `go("scenario")`
-- Generate Planet → `go("worldgen")`
-
-No entrance animation on the roster itself; the layout appears immediately.
+- Selecting a card: that person's pod lights, the last one's dims, and the new person steps out as the other steps back.
+- Every change shows on the figure as it's made.
+- Continue the voyage: the controls fade, the figure goes back to their pod, and the awakening starts from the same bay.
+- Back: Scenario select. Nothing is lost.
 
 ## Copy
 
-- Kicker: `// New Game · Step 02 / 03`
-- Title: `Assemble the Crew`
-- Subtitle: "Three survivors walked away from the wreck. Learn who they are."
-- Randomize button: `Randomize`
-- Slot count: `3 / 3 slots`
-- Back: `Back`
-- Forward: `Generate Planet`
-
-### Colonist roster (mock data)
-
-**Mara Vance** — Flight Engineer, Outpost 28-B, age 34, mood 0.72. Skills: Construction 14, Crafting 11, Mining 9, Medicine 4, Cooking 6, Research 8. Traits: Steady Hands (good), Insomniac (bad), Hauler (neutral).
-
-**Idris Okonkwo** — Field Medic, Kessler Station, age 41, mood 0.58. Skills: Medicine 16, Research 12, Cooking 9, Social 11, Construction 3, Mining 2. Traits: Compassionate (good), Squeamish Mining (bad).
-
-**Rin Calloway** — Botanist, Greenhouse Collective, age 28, mood 0.81. Skills: Growing 15, Cooking 12, Research 10, Animals 8, Medicine 6, Construction 5. Traits: Green Thumb (good), Optimist (good), Frail (bad).
-
-### Mood labels
-
-| Range | Label |
-|---|---|
-| < 0.30 | Distressed |
-| 0.30 – 0.54 | Uneasy |
-| 0.55 – 0.74 | Stable |
-| ≥ 0.75 | Content |
+- Title: `Who's aboard`
+- Points: `Skill points: 12`
+- Footer: `Back`, `Continue the voyage`
