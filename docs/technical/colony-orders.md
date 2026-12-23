@@ -19,14 +19,14 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are un
 
 ```xml
 <orders>
-  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/>
-  <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable" row="foraging"/>
-  <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable" row="mine"/>
-  <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable" row="hunting"/>
+  <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/>
+  <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable"/>
+  <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable"/>
+  <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable"/>
 </orders>
 ```
 
-`on` names a capability the loader knows; hunt is the one kind on `huntable`. `label`, `icon`, and `row` are required; `row` is kept as data for the priorities table, which has no rows yet. The game's config load (`GameConfig.cpp`) refuses a harvestable whose `order` names no mark kind that takes harvestables.
+`on` names a capability the loader knows; hunt is the one kind on `huntable`. `label` and `icon` are required. The rows of the work table match a cut by its kind's id ([Queries and chains](./queries-and-chains.md#the-work-tables-rows)). The game's config load (`GameConfig.cpp`) refuses a harvestable whose `order` names no mark kind that takes harvestables.
 
 The `harvestable` capability gains a required `order` attribute (`chop`, `harvest`, `mine`) naming its kind; the game's config load fails a harvestable without one, or one naming a kind marks.xml lacks (`GameConfig.cpp`, its one check), and every shipped harvestable is given its kind in the same change. This is the same fact the priorities table needs (which row a harvest falls under), so it's data the work rows read too, not a separate setting. Icons the UI icon set lacks (axe, hand, pick, bow) are added to it.
 
@@ -70,13 +70,13 @@ Work entries in `assets/config/work/orders.xml`, one per kind (`chop_marked`, `h
 
 The chain grammar has no optional legs, and none is needed: what he carries off goes on as any carried goods do, delivered by `carry_in` (gathering.xml) to a build, craft, or storage root that wants it, and an armful nothing wants is set down before he idles; what he can't carry drops at the source, as the harvest's overflow always has.
 
-The categories are `gathering` (chop, mine) and `food` (harvest), added to categories.xml, since a work entry's category must be one. They are a stopgap until the priorities table lands: the kind's `row` maps onto the table then, and these categories go.
+Each falls under the work table's row for its kind of cut: Fell trees, Mine, and Foraging or Gather plants by whether what is harvested gives food. An animal's is Hunting.
 
 Ranking:
 
 - A `mark` score term (`<MarkBonus><bonus>60</bonus></MarkBonus>` in `priority-tuning.xml`, about 12 m of the distance factor) on every marked work entry (`EvaluatedOption::markBonus`). A rung of its own was rejected, because it would put every mark above every build whatever the distance, and leave the priorities table nothing to trade.
 - `cut_for_goal`'s source query gains `<weigh fact="marked" by="9000"/>`, so a marked source wins over an unmarked one whose trip is up to 9,000 game seconds shorter for the same goal, which is 300 m of walk. Completing that cut completes the mark. `marked` is an item fact the query evaluator answers from the colony's marks; it widens the search horizon (by the row's weight) only for a def with some thing marked.
-- Work-priority forbid and priority apply through the row when the table lands. No code is needed here beyond the row mapping.
+- Work-priority forbid and priority will apply through the row.
 - Claims: `use` on the target, as `cut_and_carry_in` does. A hunted animal's claim also stops its wander (below).
 - Waiting states (no capable colonist, not ripe, unreachable) are reported the way blocked goals already are, and the marker reads them.
 
@@ -93,7 +93,7 @@ The decision's trace lists only the marks offered, so nothing that shows marks r
 A foundation clears its footprint by marking what stands on it. The region is the blueprint entity, and its marks are ordinary `MarkRegistry` marks with an owner.
 
 - **Owner on a mark.** A `Mark` is the player's (`byPlayer`), one or more regions' (`regions`, sorted by entity), or both. `owner()` reads `Region` while any region holds it. One mark per thing, keyed as before: a region marks a thing with the kind its harvestable's `order` names (`MarkSystem::regionKindOf`), and a region that joins a mark the player placed keeps the player's kind. The mark's goal keeps its id whoever owns it: a change of lead region, or a region joining or leaving a player's mark, moves the goal under its new parent in place (`GoalTaskRegistry::reparentGoal`), so a cut under way carries on. A region joining reads the mark's wait again. A harvest that removes the thing (`MarkSystem::harvested`, `MarkRegistry::settle`) takes the mark off for every owner; one that leaves it standing to regrow takes off only the player's, and the region's stays until the thing is cleared.
-- **Row from the root goal.** The goal of a region's mark is a `Marked` goal parented to the first region's umbrella Build goal, so the marked entries pick their texts and their category by the root's kind: a `<text root="build" category="construction" .../>` row on each (orders.xml), read into `WorkChains::categories` and set on `EvaluatedOption::category`. The work reads "Clearing {source} from build site" on Construction's row. Only a mark no region holds takes the `MarkBonus` (`MarkedThing::region` unset); a region's mark, the player's too, stays on `committed_work`. The marked entries name no `skill`, so the skill comes from the cut (`Harvesting`): a site clear scores with Harvesting, where `clear_site` scored with Farming.
+- **Row from the root goal.** The goal of a region's mark is a `Marked` goal parented to the first region's umbrella Build goal, so the marked entries pick their text by the root's kind, a `<text root="build" .../>` on each (orders.xml), and the work table's Clear site row matches them by `root="build"` ahead of their kind of cut. The work reads "Clearing {source} from build site". Only a mark no region holds takes the `MarkBonus` (`MarkedThing::region` unset); a region's mark, the player's too, stays on `committed_work`. The marked entries name no `skill`, so the skill comes from the cut (`Harvesting`): a site clear scores with Harvesting, where `clear_site` scored with Farming.
 - **Remove on a mark.** The cut for a region's mark (`MarkedThing::region` set on the goal) sets `TakeSource::clears`: the thing is removed whatever it gives, ripe or regrowing, its whole pool drawn, and what can't be carried drops just outside the region's footprint (`ChainRunnerActions.cpp`). The query passes over a regrowing thing unless the goal clears it (`QueryGoal::markedClears`). The `clear` action and `<take clears>` are gone.
 - **Keep-clear scan.** While a foundation is `Clearing` or `AwaitingMaterials`, every construction pass (every 30 updates) runs `scanSite`, the chunk `queryBox` plus the spawned harvestables (gathered again only when an entity with an `Appearance` was added or any entity destroyed), reachers over the edge included, and hands what it found to `MarkRegistry::keepRegion`: new things are marked, things gone are let go, and every mark's goal follows the umbrella and the footprint when either moves (a pass with no change touches no goal). MarkSystem never drops a region's mark as gone; the region's own scan does that, which also covers a spawned plant, which is an entity and not in the placement index. An arrival during `AwaitingMaterials` holds the goals that supply the site `Blocked` (`ConstructionDecision::materialsHeld`, `holdSupplyGoals`) without going back to `Clearing`; they reopen once the ground is clear.
 - **The footprint is clear** when the scan finds nothing harvestable on it and no chunk under it is unplaced, which after the scan is the same as the region holding no marks.

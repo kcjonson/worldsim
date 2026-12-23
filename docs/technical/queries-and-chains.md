@@ -163,7 +163,7 @@ asset folder.
 |---|---|---|
 | `assets/config/behaviors/<folder>/` | `<behavior>` | one behavior a file, holding its `<need>`, `<chain>`, `<query>`, `<action>`, `<idle>`, and `<lowMood>` entries |
 | `assets/config/actions/` | `<actions>` | `<action>`, `<actionGroup>`: the actions colony work and many behaviors share (take, put, work, install) |
-| `assets/config/work/` | `<colonyWork>` | `<category>`, `<work>`, and the `<chain>`, `<query>`, and `<action>` entries colony work uses |
+| `assets/config/work/` | `<colonyWork>` | `<row>`, `<work>`, and the `<chain>`, `<query>`, and `<action>` entries colony work uses |
 | `assets/config/orders/` | `<orders>` | `<order>` and the `<chain>` entries orders use |
 | `assets/config/facts/` | `<facts>` | `<fact>` tuning values the engine's facts read |
 | `assets/config/arbitration/` | `<arbitration>` | `<ladder>` and the within-rung bonuses (moved from `work/priority-tuning.xml`) |
@@ -178,7 +178,7 @@ entry silently replaces another.
 The library loads first, then the creatures. Need ids are collected from every behavior and every
 creature folder before the condition vocabulary loads, because they fill its owned `need` set. The
 references between entries (a need naming a chain, a chain naming a query or an action, a creature
-naming a behavior, a work entry naming a category) are resolved once all are read, so no folder order
+naming a behavior, a work entry naming a row) are resolved once all are read, so no folder order
 matters for them.
 
 Any problem in a file (an unknown element or attribute, a name that does not exist, a bad number)
@@ -197,7 +197,7 @@ case as written; anything else is a load error showing the text. The entries of 
 `orders/`, and `facts/` take top-level ids, so a subfolder in one of those folders is a load error.
 
 Ids are unique per entry type: behavior, chain, query, action (actions and action groups together), work,
-order, and category. A need is keyed by its behavior and its id, so two behaviors may each bring a need of
+order, and row. A need is keyed by its behavior and its id, so two behaviors may each bring a need of
 one id, and the creature that includes both settles which one it takes. The attribute that refers to an
 entry names its type (`chain="human/sleep"`, `action="human/sleep"`, `query=`, `work=`), so a chain and an
 action may share an id, and a work entry and its chain often do.
@@ -1539,7 +1539,7 @@ The loader refuses, besides the rules above:
 - A need option's query names a nearest-of round, kept per creature by that query: the query of the first
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
-- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
+- An option's label is its entry's: the need's, the work's own or the row its category names, the idle row's behavior's. A need's
   option reads as its need's level and how far its target is, and names no target; any
   other option names its target by the target definition's label, and names none whose definition has no
   label.
@@ -1598,7 +1598,7 @@ per goal, item, and work entry to every colony member.
 
 ```xml
 <colonyWork>
-  <category id="hauling" label="Hauling" order="6"/>
+  <row id="hauling" label="Hauling"/>
 
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true">
     <source query="pile_for_goal"/>
@@ -1624,7 +1624,7 @@ per goal, item, and work entry to every colony member.
   thing its goal works on (a packaged thing by its label, a craft's station's current job by its recipe's label, or the
   source its query picked for an entry with a source query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
   label; `carrying` is its text while the creature carries the goal's packaged thing; `card` is the colonist card's
-  text while its chain runs. Left out, the option reads as its category's label and its target, and the card as any
+  text while its chain runs. Left out, the option reads as the label of the row its category names and its target, and the card as any
   work chain's.
 - The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
   source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
@@ -1655,7 +1655,7 @@ The gathering and the pull, with their texts:
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
+  <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming"
         label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
         noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
@@ -1695,14 +1695,68 @@ The gathering and the pull, with their texts:
   teardown does.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
-- `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
-  work settings name categories and work entries.
+- `category` names the row its tasks fall under when no row's `<match>` fits them ([The work table's rows](#the-work-tables-rows)).
 
-The work categories are `<category>` entries (`assets/config/work/categories.xml`) because [Work Priorities](../design/game-systems/colonists/work-priorities.md)
-needs them: the player turns a category on or off for a colonist and, in detailed mode, sets a 1 to 9
-priority per work type. A work entry names its category, and a category is the unit those settings
-attach to. The per-colonist priority is a within-rung score factor for the work it covers, as
-[Colonist task arbitration](./colonist-task-arbitration.md#work-priorities) records.
+### The work table's rows
+
+The player's table of [work priorities](../design/game-systems/colonists/work-priorities.md) is a tree of rows, as data:
+`assets/config/work/tree.xml`, and any row another file adds. Every colony work option falls under exactly one row.
+
+```xml
+<colonyWork>
+  <row id="hauling" label="Hauling">
+    <row id="stock" label="Stock">
+      <match work="haul_pile carry_in pull_from_container" root="storage"/>
+      <row id="stock_food" label="Food">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Food"/>
+      </row>
+    </row>
+  </row>
+</colonyWork>
+```
+
+A `<row>` has an `id` and a `label`, and holds rows to any depth, shown in the order written. It says what falls under it
+with any number of `<match>` elements, whether or not it holds rows. What a match names is what a task must be:
+
+| Attribute | What it names |
+|---|---|
+| `work` | one or more work entries, separated by spaces; required, but for a match on a need |
+| `recipe` | the recipe being made at the station the work is for |
+| `station` | the definition of the station the work is for |
+| `item` | the item carried, that a cut gives, or that a placing puts down |
+| `skill` | that recipe's `<skill>` |
+| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), or a storage container (`storage`) |
+| `itemCategory` | the item's category |
+| `cut` | the kind of cut: a mark's id, which the harvestable names with `order` |
+| `chain`, `need` | a need's chain, or any chain of that need. Such a match names no work |
+
+- **Which row.** Of the matches that fit a task the narrowest decides. Two are compared by what they name, down the table
+  from `recipe`: the first thing one names and the other doesn't decides, however much else the other names. So a station's
+  row wins over the row of all crafting, and a site's clear over the kind of cut. A match naming only its work is the
+  widest.
+- **A tie is a load error** naming both rows: two matches that name the same things with the same values for one work entry.
+- **With no match** the task falls under the row its work entry's `category` names, so work a mod adds is always in the
+  table.
+- **A need** falls under a row only when a match names it: recreation does, eating and sleeping don't.
+- `recipe` and `skill` are matched as written. The recipes load apart from the library, so a name no recipe has is no load
+  error; it matches nothing.
+
+A mod adds a row with a top-level `<row>` naming its `parent`, which shows after the ones the parent has:
+
+```xml
+<colonyWork>
+  <row id="supply_kiln" parent="supply_workbenches" label="Kiln">
+    <match work="haul_pile carry_in pull_from_container" station="Kiln"/>
+  </row>
+</colonyWork>
+```
+
+`EntryLibrary::workRows` holds the rows as one list in the order they show, each with its parent, its depth, and
+`branchEnd`, so everything under a row is the range from it to there. `assets::workRowOf` (WorkRows.h) finds a task's row, and
+`goalWorkRow` (libs/sim/ecs/GoalWorkRow.h) reads the task from a goal, its root, the item, and the source. The decision sets
+`EvaluatedOption::row` once a source is picked, as a cut's row is by what is cut, and a task keeps the row it was picked under
+(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. Nothing scores or refuses by
+row yet.
 
 ### Engine services
 
@@ -1914,7 +1968,7 @@ which the carry-in takes on.
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming">
+  <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
     <chain id="cut_and_carry_in"/>
   </work>
@@ -1942,7 +1996,7 @@ a second colonist from cutting what this one's cut covers. The site clear is the
 
 ### The craft and its carry-ins
 
-The craft ships in `assets/config/work/crafting.xml`, in the `crafting` category:
+The craft ships in `assets/config/work/crafting.xml`, category `crafting`:
 
 ```xml
 <colonyWork>
@@ -1975,7 +2029,7 @@ decides again at once.
 
 ### The build
 
-The build ships in `assets/config/work/building.xml`, in the `construction` category:
+The build ships in `assets/config/work/building.xml`, category `construction`:
 
 ```xml
 <colonyWork>
@@ -2017,11 +2071,11 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
 | `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
 
-The placement ships in `assets/config/work/placing.xml`, in the `hauling` category:
+The placement ships in `assets/config/work/placing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
         label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="place_packaged"/>
   </work>
@@ -2037,7 +2091,7 @@ The placement ships in `assets/config/work/placing.xml`, in the `hauling` catego
 </colonyWork>
 ```
 
-The teardown ships in `assets/config/work/deconstructing.xml`, in the `construction` category:
+The teardown ships in `assets/config/work/deconstructing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
@@ -2054,7 +2108,7 @@ The teardown ships in `assets/config/work/deconstructing.xml`, in the `construct
 
 A foundation's site is cleared by marks ([Colony orders](./colony-orders.md#region-marks-clearing-through-marks)): the
 site marks what stands on its footprint, and the marked entries in `assets/config/work/orders.xml` cut each, under the
-build's `construction` row by their `<text root="build" category="construction">`. Their `marked_thing` query weighs
+Clear site row by its `<match root="build">`. Their `marked_thing` query weighs
 `destination_distance`, and a region's mark's goal stands inside its footprint, so the site's things rank by the whole
 trip, to the thing and on to the site; a work option whose source query weighs `destination_distance` and whose chain
 walks first to that source is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the
@@ -2136,7 +2190,7 @@ the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and
 Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
 more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
 margin, a storage container's storage priority for stocking, and the colony member's priority for the work's
-category.
+row.
 
 ---
 
@@ -2979,7 +3033,7 @@ sums are gone, and with them `place="grid"`.
 - [AI behavior](../design/game-systems/colonists/ai-behavior.md): when a colonist decides, and what it can get to
 - [Memory](../design/game-systems/colonists/memory.md): where candidates come from
 - [Task chains](../design/game-systems/colonists/task-chains.md): the hands rules
-- [Work priorities](../design/game-systems/colonists/work-priorities.md): categories and the player's work settings
+- [Work priorities](../design/game-systems/colonists/work-priorities.md): the table's rows and the player's work settings
 - [Player control](../design/features/player-control.md): orders and direct control
 - [Colonist task arbitration](./colonist-task-arbitration.md): the (rung, score) key and the switch gate
 - [Task claims](./task-claims.md): claims, amounts, interruption, and the suspended record, the authority for every service under Work
@@ -3382,7 +3436,7 @@ Made in building the wandering chain, where colonists differ from before:
 Made in building the placing chain, each matching what colonists did before:
 
 - 2026-12-04: A work entry may give its option's text (`label`, with `{}` for the thing its goal works on, and `carrying` while the creature carries that packaged thing) and the card's (`card`); the placing entry reads "Placing {}", "Delivering {}", and "Placing".
-- 2026-12-04: The placing entry is in the `hauling` category.
+- 2026-12-04: The placing entry is in the `hauling` category. Changed 2026-12-22: it is in `construction`.
 - 2026-12-04: A placement goal is kept up at every frame, before the decision, so its work is offered at the decision the player's spot is first seen by and taken back at the one it is cancelled by.
 - 2026-12-04: A placement's option reads the spot and turn from the packaged thing at each decision, and offers nothing for a thing another colonist carries or one with no spot.
 - 2026-12-04: The install puts the thing down at the spot and turn its option took, position and turn together.
@@ -3594,12 +3648,13 @@ Choices made in writing this document, not put to the owner:
 - The step end events `held_gone`, `target_gone`, and `target_left`; an unanswered fact reading 0.
 - Nothing of a chain surviving `Task::clear()`; resuming work being the suspended record's adoption.
 - The retired, kept, and reshaped lines as drawn under Scope.
-- `work-types.xml` deleted, with its categories kept as `<category>` entries in the work folder.
+- `work-types.xml` deleted, its categories now the top rows of the work table.
 - Facts doubling as condition terms on a target; `per` on weight rows and `count_of(query)`.
 - The weighted pick's formula: score less the lowest, plus 1, over the best 16, with a distance bound
   required.
 - The values under Changes to behavior: the food weights, `against_diet` weighed by -20, eating to 95,
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
+- 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 
 ## Historical addendum
 

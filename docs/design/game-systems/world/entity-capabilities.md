@@ -192,7 +192,7 @@ The [Task Registry](../colonists/task-registry.md) uses capabilities to generate
 
 1. Entity with `Harvestable` capability → generates harvest task
 2. Entity with `Carryable` capability + loose on ground → generates haul task
-3. Work types in [Work Types Config](../colonists/work-types-config.md) map `triggerCapability` to work
+3. A work entry's source query ([Work Types Config](../colonists/work-types-config.md)) finds the things with the capability its work needs
 
 ### Capability Queries
 
@@ -213,7 +213,7 @@ float nutrition = edibleProps.nutrition;
 - [AI Behavior](../colonists/ai-behavior.md) — How colonists select entities
 - [Memory System](../colonists/memory.md) — What entities colonists know about
 - [Task Registry](../colonists/task-registry.md) — How capabilities trigger task generation
-- [Work Types Config](../colonists/work-types-config.md) — Mapping capabilities to work types
+- [Work Types Config](../colonists/work-types-config.md) — Work entries and the table's rows
 - [Task Chains](../colonists/task-chains.md) — Multi-step tasks using Carryable entities
 
 ---

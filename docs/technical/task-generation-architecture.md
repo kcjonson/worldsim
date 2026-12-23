@@ -22,29 +22,19 @@ There are **two separate ordering systems**:
 
 | System | Purpose | Includes | Used By |
 |--------|---------|----------|---------|
-| **Global Display Priority** | UI ordering for player | Base priority + distance from reference | GlobalTaskListView |
+| **Global Display Priority** | UI ordering for player | Goal type + distance from the camera | GlobalTaskListView |
 | **Colonist Selection Priority** | Which task a colonist picks | Base + distance + skill + in-progress | AIDecisionSystem |
 
 ### Global Display Priority (UI)
 
 The global task list shows tasks ordered by:
-1. **Work type tier** (Emergency > Medical > Farming > ... > Cleaning)
-2. **Distance from reference point** (camera or selected colonist)
+1. **Goal type** (Cut, Craft, Haul, Build, Place, Deconstruct)
+2. **Distance from the camera**, in whole metres
+3. **Goal id**
 
-**Does NOT include:**
-- Skill bonuses (which colonist's skills?)
-- Work preference filtering (which colonist's preferences?)
-- In-progress bonus (which colonist's current task?)
-
-```cpp
-// UI ordering - simple, colonist-agnostic
-float getDisplayPriority(const GlobalTask& task, glm::vec2 referencePoint) {
-    float basePriority = getWorkTypeTierPriority(task.work);  // 1000-7000, from the work entry's rung
-    float distance = glm::distance(referencePoint, task.position);
-    float distancePenalty = distance * 10.0f;  // Further = lower display priority
-    return basePriority - distancePenalty;
-}
-```
+It is a fixed order for reading, no part of selection: the rows of the
+[work table](../design/game-systems/colonists/work-priorities.md), rungs, and colonists' settings play
+no part in it.
 
 ### Colonist Selection Priority (AI)
 
@@ -162,7 +152,6 @@ Goal systems (Storage, Crafting, Construction, Build)
 │  GoalTaskRegistry                   │
 │  - What goals EXIST                 │
 │  - Accepted items, need, status     │
-│  - Base priority (work type tier)   │
 │  - NO colonist-specific bonuses     │
 │  - NO claims (those live on tasks)  │
 └─────────────────────────────────────┘
@@ -190,42 +179,16 @@ already scan bounded, capability-indexed memories on a throttle, and the cost of
 
 ### What It Shows
 
-All tasks known to ANY colonist, ordered by:
-1. **Work category tier** (Emergency first, Cleaning last)
-2. **Distance from reference point** (selected colonist or camera)
+The colony's goals that have something to do, in the order under
+[Global Display Priority](#global-display-priority-ui). Each row reads what, where and how far, then its
+status and detail. The list is display only and has no sort options.
 
 ### What It Does NOT Show
 
 - Per-colonist priority scoring
 - Skill bonuses (would need to pick a colonist)
 - Whether a specific colonist would choose this task
-
-### Example UI
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Colony Tasks                              Sort: [Distance ▼]│
-├─────────────────────────────────────────────────────────────┤
-│ FARMING (Tier 3)                                            │
-│   🫐 Harvest Berry Bush    (10,15)   5m    Available        │
-│   🫐 Harvest Berry Bush    (12,18)   8m    🔒 Bob           │
-│   🫐 Harvest Berry Bush    (45,32)   40m   Available        │
-│                                                             │
-│ HAULING (Tier 6)                                            │
-│   📦 Haul Stick            (8,12)    3m    🔒 Alice         │
-│   📦 Haul Berry            (11,14)   6m    Available        │
-│                                                             │
-│ CLEANING (Tier 7)                                           │
-│   🧹 Clean Area            (5,5)     2m    Available        │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Sorting Options
-
-Player can choose:
-- **Distance** (default): Closest first within each tier
-- **Priority**: Strict tier ordering, then distance
-- **Category**: Group by work category
+- Goals for marks: a decision offers only the marks that could be its pick
 
 ---
 
@@ -370,7 +333,7 @@ Configs must load in dependency order. Each stage validates references to previo
 │ 3. ConfigValidator: the cross-references                        │
 └─────────────────────────────────────────────────────────────────┘
 
-The work categories and work entries (`work/`) load with the rest of the behavior
+The work table's rows and the work entries (`work/`) load with the rest of the behavior
 entries, not here.
 ```
 
@@ -410,5 +373,5 @@ Base: assets/config/actions/*.xml, assets/config/work/*.xml
 Mods: mods/my-mod/config/actions/*.xml, mods/my-mod/config/work/*.xml (alphabetical order)
 ```
 
-A mod adds entries, work categories among them, and never replaces one: an entry with a shipped entry's full id is
+A mod adds entries, rows of the work table among them, and never replaces one: an entry with a shipped entry's full id is
 the duplicate-id error ([Config Loading](./config-loading.md#mod-paths-future)).

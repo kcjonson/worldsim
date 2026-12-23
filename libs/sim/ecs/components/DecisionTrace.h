@@ -95,9 +95,9 @@ namespace ecs {
 		uint64_t chainGoalId = 0;
 		// The item a chain option of work serves its goal with, which its entry's `{item}` names; 0 for every other option.
 		uint32_t chainItem = 0;
-		// The work category a chain option of work falls under, by what it serves: its root kind's `<text root category>`,
-		// else its entry's (work-priorities.md, Rows); none for every other option.
-		assets::EntryHandle<assets::CategoryEntry> category;
+		// The row of the player's work table the option falls under (work-priorities.md, Rows): always one for work
+		// (goalWorkRow), one for a need the table lists, and none for every other option.
+		assets::EntryHandle<assets::WorkRow> row;
 
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
