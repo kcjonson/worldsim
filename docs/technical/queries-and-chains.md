@@ -2008,6 +2008,8 @@ Whoever may haul carries them from there.
 - **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
   with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
   has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
+- **When the player changes it in mid-cut** the cut under way goes on (`ChainOffer::otherChain`). Switched on, he still sets
+  the goods down there and may then carry them in; switched off, he ends with goods nothing claims, and sets them down.
 - **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need
   while nobody is bringing them, and a crafter with the same goods in a box beside him would wait for the tree.
 - **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
@@ -2024,7 +2026,8 @@ Whoever may haul carries them from there.
 
 Goods he already has when the player forbids him to carry them (one-hand goods in the pack too) are set down at his next
 decision, once every row they could be carried in under is off (`setDownForbiddenGoods`). What a delivery under way claims
-goes on, and his own food and tools stay on him.
+goes on, and his own food and tools stay on him. With some row still on he keeps them for it, and they count toward no root
+he may not bring them to, or a spare stick in his pack would meet the bench's need for good and leave him idle.
 
 ### The craft and its carry-ins
 

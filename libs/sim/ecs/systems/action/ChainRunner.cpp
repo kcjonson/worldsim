@@ -1471,6 +1471,11 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
+		// Forbidden to carry them since he began the cut, he holds goods nothing claims, set down at his next decision.
+		if (goods && decisions != nullptr && decisions->carryingForbiddenSince(actor.entity, task)) {
+			endChain(actor, "he may no longer carry its goods in");
+			return false;
+		}
 		// A work entry's `delivering` text is what the task reads from the take that lifts the goal's goods on.
 		if (goods && progress.entryKind == ChainEntryKind::Work && progress.work.valid()) {
 			const assets::WorkEntry& work = chainWiring.library->work[progress.work.index];

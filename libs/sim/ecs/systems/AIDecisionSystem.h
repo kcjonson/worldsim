@@ -251,6 +251,9 @@ struct ChainOffer {
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
+	/// The chain the same cut would run were his hauling set the other way; none for work whose entry gives one chain only.
+	/// A cut under way on it goes on when the player changes the setting (chainMatches).
+	assets::EntryHandle<assets::ChainEntry> otherChain;
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
@@ -508,6 +511,10 @@ public:
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
 
+	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
+	/// forbidden `colonist` to carry them there.
+	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
+
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
@@ -714,8 +721,9 @@ private:
 	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
-	/// its goods, a need's or an order's chain what it took, and he his own food and tools.
-	void setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position);
+	/// its goods, a need's or an order's chain what it took, and he his own food and tools. True when he set any down: they
+	/// land at the end of the update, so a decision in this one would take them for goods still wanted.
+	bool setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
 	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
@@ -1045,7 +1053,7 @@ private:
 	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
 
 	/// The player forbids him carrying `item` in to `root`: the row its carry-in falls under is off.
-	[[nodiscard]] bool carryingForbidden(const ChainDecision& decision, const GoalTask& root, uint32_t item) const;
+	[[nodiscard]] bool carryingForbidden(const struct WorkPriorities* priorities, const GoalTask& root, uint32_t item) const;
 
 	/// Some row under which `item` could be carried in, to any root, is on in `priorities`.
 	[[nodiscard]] bool mayCarry(const struct WorkPriorities& priorities, uint32_t item) const;
@@ -1058,7 +1066,8 @@ private:
 		/// what the storage containers want toward their minimums that no lower-priority one could give.
 		uint32_t supplying = 0;
 		uint32_t stocking = 0;
-		/// Units lying loose that the colony knows of and nobody has claimed.
+		/// Units lying loose that the colony knows of and nobody has claimed, and the armful he holds, set down before he starts
+		/// a cut to be left.
 		uint32_t lying = 0;
 		/// The most the cuts under way whose goods will be left can give, his own aside.
 		uint32_t coming = 0;

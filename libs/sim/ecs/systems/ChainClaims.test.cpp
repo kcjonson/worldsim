@@ -7330,6 +7330,11 @@ namespace ecs::test {
 					makeLoosePile(*world, pile, item, goods.at, goods.quantity);
 				}
 				rememberLandedPile(*world, item, goods.at, goods.from);
+				if (watcher != kInvalidEntity) {
+					world->getComponent<Memory>(watcher)->rememberWorldEntity(
+						goods.at, item, assets::AssetRegistry::Get().getCapabilityMask(item)
+					);
+				}
 			}
 		}
 
@@ -7351,6 +7356,9 @@ namespace ecs::test {
 		}
 
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+
+		/// Sees every pile land.
+		EntityID watcher = kInvalidEntity;
 
 	  private:
 		struct Falling {
@@ -7483,5 +7491,78 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Berry"), 2U);
 		EXPECT_EQ(carried(colonist, "Axe"), 1U);
 	}
+
+	// A spare he holds from before hauling was forbidden meets no need he can't bring it to. He sets it down for the one who
+	// supplies the bench, and goes on cutting for the jobs after.
+	TEST_F(CutAndLeaveTest, ASpareInHisPackHoldsUpNoWork) {
+		registerTree("StickTree", "Stick", 2);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}}, 4);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
+		world->getComponent<Inventory>(chopper)->addItem("Stick", 1);
+		for (const float north : {0.0F, 9.0F, 18.0F}) {
+			remember(chopper, {-10.0F, north}, "StickTree", assets::CapabilityType::Harvestable);
+		}
+		set(chopper, "crafting", kWorkForbidden);
+		watcher = createColonist({2.0F, 0.0F});
+		set(watcher, "gathering", kWorkForbidden);
+		EXPECT_TRUE(runLanding([&] { return crafted(station); }));
+		EXPECT_EQ(carried(chopper, "Stick"), 0U);
+	}
+
+	// Free to stock and not to supply, he keeps a spare stick for a storage container, and it holds up no cut for the bench. An
+	// armful he would set down before the cut is there for the bench already, so he puts it down and cuts nothing.
+	TEST_F(CutAndLeaveTest, OnlyAnArmfulHeWouldSetDownCountsForTheBenchHeMayNotSupply) {
+		registerTree("StickTree", "Stick", 2);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		set(chopper, "hauling", workPriorityOn());
+		set(chopper, "supply", kWorkForbidden);
+		remember(chopper, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}, {"Wood", 0, 2}}, 1);
+		auto& inventory = *world->getComponent<Inventory>(chopper);
+		inventory.addItem("Stick", 1);
+		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 2), 2U);
+		EXPECT_TRUE(runLanding([&] { return lying(stickId) == 2; }));
+		EXPECT_EQ(carried(chopper, "Stick"), 1U);
+		runLanding([] { return false; }, 1500);
+		EXPECT_EQ(lying(woodId), 2U) << "he felled a tree for wood he had";
+	}
+
+	struct HaulingChangedMidCut {
+		const char* name;
+		const char* chain; // the chain he runs before the change, and goes on running
+		bool		forbiddenFirst;
+	};
+	class HaulingChangedMidCutTest : public CutAndLeaveTest, public ::testing::WithParamInterface<HaulingChangedMidCut> {};
+
+	// Hauling switched on or off in mid-cut leaves him at the plant he is cutting. The wood lands beside it either way: he is
+	// free to carry it in after, or may no longer.
+	TEST_P(HaulingChangedMidCutTest, TheCutGoesOn) {
+		const HaulingChangedMidCut& change = GetParam();
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		setMinimum(container, "Wood", 2);
+		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-10.0F, 0.0F}, {-10.0F, 9.0F}});
+		set(chopper, "hauling", change.forbiddenFirst ? kWorkForbidden : workPriorityOn());
+		const auto midCut = [&] { return running(chopper, change.chain) && world->getComponent<Action>(chopper)->isActive(); };
+		ASSERT_TRUE(runLanding(midCut));
+		set(chopper, "hauling", change.forbiddenFirst ? workPriorityOn() : kWorkForbidden);
+		const float begun = world->getComponent<Action>(chopper)->elapsed;
+		runLanding([] { return false; }, 60);
+		ASSERT_TRUE(midCut()) << "he let go of the cut";
+		EXPECT_GT(world->getComponent<Action>(chopper)->elapsed, begun) << "he began it again";
+
+		ASSERT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
+		runLanding([] { return false; }, 1500);
+		EXPECT_EQ(stored(container, "Wood"), change.forbiddenFirst ? kTreeYield : 0U);
+		EXPECT_EQ(lying(woodId), change.forbiddenFirst ? 0U : kTreeYield);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		CutAndLeave,
+		HaulingChangedMidCutTest,
+		::testing::Values(
+			HaulingChangedMidCut{"SwitchedOn", "cut_and_leave", true}, HaulingChangedMidCut{"SwitchedOff", "cut_and_carry_in", false}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
 
 } // namespace ecs::test

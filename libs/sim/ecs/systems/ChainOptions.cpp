@@ -456,6 +456,13 @@ namespace ecs {
 		return library.queries[go->query->handle.index].drawsOnlyAround();
 	}
 
+	namespace {
+		/// `progress` runs the offer's entry on the chain it runs with his hauling set the other way (ChainOffer::otherChain).
+		bool runsOtherChain(const ChainOffer& offer, const ChainProgress& progress) {
+			return offer.otherChain.valid() && progress.frames[0].chain == offer.otherChain;
+		}
+	} // namespace
+
 	bool chainMatches(const ChainOffer& offer, const Task& task) {
 		const ChainProgress& progress = task.chain;
 		if (!progress.active()) {
@@ -464,8 +471,9 @@ namespace ecs {
 		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
 		// is an episode, by the target its behavior drew.
 		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
-		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
-							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
+		const bool otherChain = runsOtherChain(offer, progress);
+		const bool sameEntry = progress.entryKind == offer.kind && (progress.frames[0].chain == offer.chain || otherChain) &&
+							   progress.work == offer.work && progress.order == offer.order && progress.lowMood == offer.lowMood &&
 							   (!targeted || sameChainTarget(progress.target, offer.target));
 		// A need's chain walking to a remembered thing or storage container is another trip once its query picks another:
 		// the one it walks to no longer survives (regrowing, held, gone), as its query asks it first.
@@ -481,7 +489,7 @@ namespace ecs {
 		// A bush gives over several cuts, so once one has landed another from it is the trip's next leg, not the walk in.
 		const bool furtherCut = offer.gatheringLeg == GatheringLeg::Cut && progress.goodsTaken;
 		// Goods left where they are cut are for whoever wants them, so cutting one plant is one trip whichever goal asks.
-		const bool sameGoal = offer.leavesGoods || (progress.goal.goalId == offer.goal.goalId && sameChainTarget(progress.destination, offer.destination));
+		const bool sameGoal = offer.leavesGoods || otherChain || (progress.goal.goalId == offer.goal.goalId && sameChainTarget(progress.destination, offer.destination));
 		if (sameEntry && !needTargetMoved && !furtherCut && sameGoal && progress.goal.item == offer.goal.item &&
 			sameChainTarget(progress.source, offer.source)) {
 			return true;
@@ -1385,6 +1393,17 @@ namespace ecs {
 			   workChains[work.index].leaving.valid() && task.chain.frames[0].chain == workChains[work.index].leaving;
 	}
 
+	bool AIDecisionSystem::carryingForbiddenSince(EntityID colonist, const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
+			!workChains[work.index].leaving.valid() || leavesItsGoods(task) || task.chain.goal.cargo > 0) {
+			return false;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId);
+		return root != nullptr && workRootOf(*root).has_value() &&
+			   carryingForbidden(world->getComponent<WorkPriorities>(colonist), *root, task.chain.goal.item);
+	}
+
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
 		const WorkChains& resolved = workChains[workIndex];
 		// A pull between storage containers neither tops a trip up nor holds a cut back.
@@ -1535,9 +1554,9 @@ namespace ecs {
 			   !carriesPackage && workPriorityOf(*world, colonist, task.chain.row).setting.forbidden;
 	}
 
-	bool AIDecisionSystem::carryingForbidden(const ChainDecision& decision, const GoalTask& root, uint32_t item) const {
-		return decision.priorities != nullptr && carryIn.valid() &&
-			   decision.priorities->settings[workRowOf({.work = carryIn, .goal = root, .root = root, .item = item}).index].forbidden;
+	bool AIDecisionSystem::carryingForbidden(const WorkPriorities* priorities, const GoalTask& root, uint32_t item) const {
+		return priorities != nullptr && !priorities->settings.empty() && carryIn.valid() &&
+			   priorities->settings[workRowOf({.work = carryIn, .goal = root, .root = root, .item = item}).index].forbidden;
 	}
 
 	bool AIDecisionSystem::mayCarry(const WorkPriorities& priorities, uint32_t item) const {
@@ -1634,6 +1653,9 @@ namespace ecs {
 			}
 		}
 		shortfall.supplying -= std::min(shortfall.supplying, stored);
+		if (holdsArmful(decision.inventory) && m_registry.getDefNameId(decision.inventory.leftHand->defName) == item) {
+			shortfall.lying = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
+		}
 		knownPiles.clear();
 		if (m_loosePiles != nullptr && shortfall.supplying + shortfall.stocking > 0) {
 			for (auto [colonist, memory, member] : colonyMemories(*world)) {
@@ -2018,22 +2040,24 @@ namespace ecs {
 		if (rootLeft == 0 || switchedOff(decision, workIndex, goal, root, item)) {
 			return;
 		}
-		// His goods toward the root (carriedToward), asked only while the root wants some of the item.
-		const uint32_t cargo = item != 0 ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
-		// Work that fetches or cuts goes for what the root still wants beyond his goods on their way; a carry-in delivers
-		// them.
-		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
-			return;
-		}
 		const WorkChains& resolved = workChains[workIndex];
 		// A cut whose goods he may not carry in leaves them where he cuts them. A mark's goods go to whatever root wants them,
 		// so he leaves those only when he may carry them to none.
 		const bool	   marked = goal.type == GoalType::Marked;
 		const uint32_t gives = marked ? m_registry.harvestYieldId(goal.destinationDefNameId) : item;
 		const bool	   leaves = resolved.leaving.valid() && decision.priorities != nullptr && gives != 0 &&
-							(marked ? !mayCarry(*decision.priorities, gives) : carryingForbidden(decision, root, item));
+							(marked ? !mayCarry(*decision.priorities, gives) : carryingForbidden(decision.priorities, root, item));
 		// He finishes a delivery he has begun first.
 		if (leaves && taskCargo(decision.currentTask) > 0) {
+			return;
+		}
+		// His goods toward the root (carriedToward), asked only while the root wants some of the item; none when he may not
+		// bring them there, or a spare in his pack would meet a need it can never reach.
+		const uint32_t cargo =
+			item != 0 && !leaves ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
+		// Work that fetches or cuts goes for what the root still wants beyond his goods on their way; a carry-in delivers
+		// them.
+		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
 			return;
 		}
 		uint32_t wanted = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U;
@@ -2049,7 +2073,8 @@ namespace ecs {
 			.kind = ChainEntryKind::Work,
 			.work = {static_cast<uint32_t>(workIndex)},
 			.carriesIn = work.sourceCarried,
-			.leavesGoods = leaves
+			.leavesGoods = leaves,
+			.otherChain = leaves ? work.chain.handle : resolved.leaving
 		};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = wanted};
 		offer.ages = work.ages;
@@ -2525,9 +2550,11 @@ namespace ecs {
 		}
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
+		const bool			 otherChain = runsOtherChain(offer, running);
 		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
-								 running.frames[0].chain == offer.chain && running.work == offer.work &&
-								 (offer.leavesGoods || running.goal.goalId == offer.goal.goalId) && running.goal.item == offer.goal.item;
+								 (running.frames[0].chain == offer.chain || otherChain) && running.work == offer.work &&
+								 (offer.leavesGoods || otherChain || running.goal.goalId == offer.goal.goalId) &&
+								 running.goal.item == offer.goal.item;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<PlaceKey> {
 			const PlaceKey* key = placeKeyOf(chosen.identity);
 			return sameEntry && key != nullptr ? std::optional(*key) : std::nullopt;

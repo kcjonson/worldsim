@@ -639,7 +639,10 @@ namespace ecs {
 			auto* sourceReach = world->getComponent<SourceReachMemo>(entity);
 			if (trace != nullptr && sourceReach != nullptr) {
 				ensureClaimIndex();
-				setDownForbiddenGoods(entity, task, inventory, location.point);
+				if (setDownForbiddenGoods(entity, task, inventory, location.point)) {
+					requestDecision(task);
+					continue;
+				}
 
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
@@ -1766,10 +1769,11 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position) {
+	bool AIDecisionSystem::setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position) {
 		const auto* priorities = world->getComponent<WorkPriorities>(entity);
-		if (priorities == nullptr || priorities->settings.empty() || inventory.carryingPackagedEntity.has_value() || !isColonyMember(*world, entity)) {
-			return;
+		if (priorities == nullptr || priorities->settings.empty() || inventory.carryingPackagedEntity.has_value() || !onDropResource ||
+			!isColonyMember(*world, entity)) {
+			return false;
 		}
 		std::vector<std::string> forbidden;
 		const auto				 consider = [&](const ItemStack& stack) {
@@ -1787,6 +1791,7 @@ namespace ecs {
 		for (const ItemStack& stack : inventory.items) {
 			consider(stack);
 		}
+		bool any = false;
 		for (const std::string& name : forbidden) {
 			const uint32_t item = m_registry.getDefNameId(name);
 			const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
@@ -1794,12 +1799,14 @@ namespace ecs {
 			const uint32_t held = ecs::availableQuantity(inventory, name);
 			const uint32_t setDown = ecs::removeAvailable(inventory, name, held - std::min(held, kept));
 			if (setDown > 0) {
+				any = true;
 				ecs::storeOrDrop(*world, name, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 				LOG_INFO(
 					Engine, "[AI] Entity %llu: set down %u x %s he may not carry", static_cast<unsigned long long>(entity), setDown, name.c_str()
 				);
 			}
 		}
+		return any;
 	}
 
 	void AIDecisionSystem::storageContainerChanged(EntityID container) {
