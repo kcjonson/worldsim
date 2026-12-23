@@ -34,6 +34,7 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
 			assets::AssetRegistry::Get().setSharedScriptsPath(repo / "shared" / "scripts");
 			load();

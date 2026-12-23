@@ -1,7 +1,11 @@
 #include "scenes/game/dev/GarmentMoves.h"
 
+#include "scenes/game/ui/adapters/ItemLabel.h"
+
 #include <assets/AssetRegistry.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/figure/FigureLook.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/ItemCounts.test.h>
@@ -19,8 +23,13 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,17 +41,20 @@ namespace world_sim::test {
 		void SetUp() override {
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
-			for (const char* folder : {"garments", "storage"}) {
+			for (const char* folder : {"garments", "materials", "storage"}) {
 				registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / folder).string(), assets::AssetChecks::Authoring);
 			}
 			colonist = world.createEntity();
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 			world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-			ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .colors = {{0.2F, 0.4F, 0.6F, 1.0F}, {0.1F, 0.2F, 0.3F, 1.0F}}}}});
+			ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .material = "BlueDenim"}}});
 			shirt = carried().worn.front().uniqueItem;
 		}
 
-		void TearDown() override { assets::AssetRegistry::Get().clear(); }
+		void TearDown() override {
+			assets::AssetRegistry::Get().clear();
+			assets::AssetRegistry::Get().setSharedScriptsPath({});
+		}
 
 		ecs::EntityID container(const std::string& defName) {
 			const ecs::EntityID made = world.createEntity();
@@ -73,7 +85,7 @@ namespace world_sim::test {
 
 		EXPECT_EQ(wearGarmentItem(world, colonist, shirt), "");
 		EXPECT_EQ(ecs::wornItems(carried()), std::vector<ecs::EntityID>{shirt});
-		EXPECT_FLOAT_EQ(ecs::garmentColors(world, shirt).at(0).b, 0.6F);
+		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(shirt)->material, "BlueDenim");
 		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
 	}
 
@@ -91,6 +103,52 @@ namespace world_sim::test {
 		EXPECT_EQ(stowGarmentItem(world, stored, colonist), "no room for more Shirt");
 		EXPECT_EQ(world.getComponent<ecs::Inventory>(box)->items[0].uniqueItem, stored);
 		EXPECT_EQ(ecs::wornItems(carried()), std::vector<ecs::EntityID>{other});
+		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
+	}
+
+	// A cloth is the one XML file garments.md prints: a shirt of it takes its colour and its name, its bolt is drawn in that
+	// colour, and the Shirt def knows nothing of it.
+	TEST_F(GarmentMovesTest, AClothAModAddsByXmlAloneIsWornInItsColour) {
+		assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
+		const test_support::TempFolder mod("mod-cloth");
+		std::ostringstream			   page;
+		page << std::ifstream(test_support::repoRoot() / "docs" / "public" / "data" / "garments.md").rdbuf();
+		const size_t start = page.str().find("<AssetDefinitions>\n  <AssetDef>\n    <defName>TealSilk<");
+		ASSERT_NE(start, std::string::npos);
+		std::filesystem::create_directories(mod.path() / "TealSilk");
+		std::ofstream(mod.path() / "TealSilk" / "TealSilk.xml") << page.str().substr(start, page.str().find("```", start) - start);
+		registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "creatures" / "Human").string(), assets::AssetChecks::Authoring);
+		registry.loadDefinitionsFromFolder(mod.path().string(), assets::AssetChecks::Game);
+		for (const assets::ValidationIssue& issue : registry.getValidationReport().issues) {
+			EXPECT_NE(issue.severity, assets::Severity::Error) << issue.defName << ": " << issue.message;
+		}
+		const auto			   teal = assets::parseRgbHexColor("#1F7F7A")->toVec4();
+		assets::GeneratedAsset bolt;
+		ASSERT_TRUE(registry.generateAsset("TealSilk", 1, bolt));
+		EXPECT_TRUE(std::ranges::any_of(bolt.paths, [&](const assets::GeneratedPath& path) { return path.fillColor.toVec4() == teal; }));
+
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "TealSilk"), "");
+		ASSERT_EQ(carried().worn.size(), 1U);
+		EXPECT_EQ(itemLabel(world, registry, carried().worn.front()), "Shirt, Teal Silk (Ada's)");
+		const auto colorOf = [&](const ecs::ItemStack& garment) {
+			return assets::garmentColors(registry, garment.defName, world.getComponent<ecs::UniqueItem>(garment.uniqueItem)->material).front().toVec4();
+		};
+		EXPECT_EQ(colorOf(carried().worn.front()), teal);
+		ASSERT_EQ(carried().items.size(), 1U) << "the denim one is in the pack";
+		EXPECT_EQ(carried().items.front().uniqueItem, shirt);
+		EXPECT_EQ(colorOf(carried().items.front()), registry.getDefinition("BlueDenim")->itemProperties->color->value.toVec4()) << "one Shirt, two cloths";
+	}
+
+	TEST_F(GarmentMovesTest, ANewGarmentIsMadeOfItsOwnGroupOrNothingIsMade) {
+		EXPECT_EQ(wearNewGarment(world, colonist, "Boots", ""), "");
+		EXPECT_EQ(world.getComponent<ecs::UniqueItem>(carried().worn.back().uniqueItem)->material, "Leather") << "what they usually are";
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "Leather"), "Shirt is made of a material of the group cloth, and Leather is none");
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "Lether"), "unknown asset 'Lether'");
+		EXPECT_EQ(wearNewGarment(world, colonist, "Leather", ""), "'Leather' is no garment");
+		ASSERT_EQ(addItem(world, carried(), "Boots", carried().freeSlots()), carried().maxCapacity);
+		EXPECT_EQ(wearNewGarment(world, colonist, "Shirt", "RustLinen"), "their pack has no room for what comes off");
+		EXPECT_EQ(carried().worn.front().uniqueItem, shirt);
 		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
 	}
 

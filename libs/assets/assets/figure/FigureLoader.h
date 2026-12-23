@@ -39,8 +39,8 @@ namespace assets {
 	[[nodiscard]] std::vector<std::string> figureFileNames(pugi::xml_node defNode);
 
 	/// What one def needs of another, checked once every def has loaded: a garment fits a figure def and its pieces
-	/// name that figure's bones, and an outfit's garments are garment defs that fit the figure wearing them and don't
-	/// clash, with colour overrides the garment has.
+	/// name that figure's bones, an outfit's garments are garment defs that fit the figure wearing them and don't clash,
+	/// and what a garment may be made of is an item with a colour.
 	void checkFigureReferences(const std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report);
 
 } // namespace assets

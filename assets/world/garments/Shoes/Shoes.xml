@@ -13,8 +13,8 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="shoes" places="feet" layer="Clothes">
-      <color name="main" value="#5B4130"/>
+    <garment fits="Human" kind="shoes" places="feet" layer="Clothes" materialGroup="leather">
+      <color name="main"/>
       <piece bone="foot" from="0" to="1" standOff="0.008"/>
     </garment>
   </AssetDef>

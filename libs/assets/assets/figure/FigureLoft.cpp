@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 namespace assets {
@@ -149,26 +150,11 @@ namespace assets {
 		};
 	}
 
-	void followMain(const GarmentDef& garment, std::span<const GarmentColorDef> overrides, std::vector<cedar::Color>& colors) {
-		for (size_t index = 1; index < garment.colors.size(); ++index) {
-			const GarmentColorDef& color = garment.colors[index];
-			if (color.shade.has_value() && std::ranges::find(overrides, color.name, &GarmentColorDef::name) == overrides.end()) {
-				colors[index] = shaded(colors.front(), *color.shade);
-			}
+	FigureWorn wornGarment(const GarmentDef& garment, cedar::Color main) {
+		FigureWorn worn{.garment = &garment, .colors = {main}};
+		for (const GarmentColorDef& color : garment.colors | std::views::drop(1)) {
+			worn.colors.push_back(color.shade.has_value() ? shaded(main, *color.shade) : color.value);
 		}
-	}
-
-	FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear) {
-		FigureWorn worn{.garment = &garment, .colors = {}};
-		for (const GarmentColorDef& color : garment.colors) {
-			worn.colors.push_back(color.value);
-		}
-		for (const GarmentColorDef& override : wear.colors) {
-			if (const std::optional<size_t> index = garment.colorIndex(override.name); index.has_value()) {
-				worn.colors[*index] = override.value;
-			}
-		}
-		followMain(garment, wear.colors, worn.colors);
 		return worn;
 	}
 

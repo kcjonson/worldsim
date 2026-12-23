@@ -259,7 +259,9 @@ namespace world_sim {
 			  DevParam::number("value", 0.0, kMostAttribute).required()},
 			 &DevCommandHandler::devAttribute);
 		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist")}, &DevCommandHandler::devOwner);
-		verb("wear", {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::id("item")}, &DevCommandHandler::devWear);
+		verb("wear",
+			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::id("item"), DevParam::text("garment"), DevParam::text("madeOf")},
+			 &DevCommandHandler::devWear);
 		verb("stow", {DevParam::id("item").required(), DevParam::id("in").required()}, &DevCommandHandler::devStow);
 		verb("mood",
 			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
@@ -511,10 +513,11 @@ namespace world_sim {
 		if (const std::string refusal = giveMaterialRefusal(def, material); !refusal.empty()) {
 			return reject(refusal);
 		}
-		const std::string madeOf = param(cmd, "madeOf");
-		if (const std::string refusal = giveMadeOfRefusal(*def, assets::AssetRegistry::Get().getDefinition(madeOf), madeOf); !refusal.empty()) {
+		const std::string asked = param(cmd, "madeOf");
+		if (const std::string refusal = giveMadeOfRefusal(*def, assets::AssetRegistry::Get().getDefinition(asked), asked); !refusal.empty()) {
 			return reject(refusal);
 		}
+		const std::string madeOf = materialGiven(material, asked);
 		const auto		  n = static_cast<uint32_t>(std::strtoul(param(cmd, "n", "100").c_str(), nullptr, 10));
 		const std::string where = param(cmd, "where", "site");
 		if (hasParam(cmd, "slot") && where != "colonist") {
@@ -1018,8 +1021,20 @@ namespace world_sim {
 		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
 			return refuse("wear: no colonist #" + param(cmd, "colonist"));
 		}
-		if (hasParam(cmd, "outfit") == hasParam(cmd, "item")) {
-			return refuse("wear: takes outfit= or item=, one of them");
+		if (int(hasParam(cmd, "outfit")) + int(hasParam(cmd, "item")) + int(hasParam(cmd, "garment")) != 1) {
+			return refuse("wear: takes outfit=, item=, or garment=, one of them");
+		}
+		if (hasParam(cmd, "madeOf") && !hasParam(cmd, "garment")) {
+			return refuse("wear: madeOf= is for garment=");
+		}
+		if (hasParam(cmd, "garment")) {
+			const std::string garment = param(cmd, "garment");
+			if (const std::string refusal = wearNewGarment(*m_ctx.world, id, garment, param(cmd, "madeOf")); !refusal.empty()) {
+				return refuse("wear: " + refusal);
+			}
+			LOG_INFO(Game, "[DevAPI] wear: a new %s on #%llu", garment.c_str(), static_cast<unsigned long long>(id));
+			m_ctx.ui->pushNotification("Dev", garment + " put on", sitka::ToastSeverity::Info);
+			return {};
 		}
 		if (hasParam(cmd, "item")) {
 			if (const std::string refusal = wearGarmentItem(*m_ctx.world, id, parseEntity(param(cmd, "item"))); !refusal.empty()) {

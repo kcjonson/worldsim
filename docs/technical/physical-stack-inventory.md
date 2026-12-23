@@ -117,11 +117,11 @@ An item whose definition says `<stackSize>1</stackSize>` is a **unique item**. I
 
 Shipped definitions that qualify today are AxePrimitive, Carcass, and every garment. A Carcass gains nothing yet, but one rule with no exceptions is simpler than a list of categories, and freshness can use it later.
 
-The validator refuses a garment with no `<item>` or outside the Clothing category, a tool or a garment whose `stackSize` is over 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals.
+The validator refuses a tool whose `stackSize` isn't 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals. The garment loader (`loadGarment`) refuses a garment that isn't an item of the Clothing category, stacking to 1 and held in one hand.
 
 ### What it is
 
-Each unique item is an entity that only holds data. It has a `UniqueItem` component (`defName`, `material`, later wear and quality), when somebody owns it an `Owner`, and for a garment made in colours of its own a `GarmentColors`. It never has a `Location` or an `Appearance`, so drawing, sight, selection, and collision never meet it.
+Each unique item is an entity that only holds data. It has a `UniqueItem` component (`defName`, `material`, later wear and quality), and when somebody owns it an `Owner`. It never has a `Location` or an `Appearance`, so drawing, sight, selection, and collision never meet it.
 
 What moves is its id. The place that has the item holds the id:
 
@@ -187,7 +187,7 @@ Creating and destroying these entities inside `ActionSystem::update` is safe. It
 | Finding things | `systems/ChainOptions.cpp` `listStorageContainers`, `collectWorkItems`; `systems/ColonyStock.cpp`; `libs/sim/queries/QueryEvaluator.cpp` `readClaims`, `storageContainerOf` | shared goods by name; an owned item is a row of its own, for its owner only |
 | Colonist or container gone | `World::destroyEntity`, reached by the dev kill verb through `destroyWorldEntity` | the destroy observer ends what it held, and shares what a colonist owned |
 | Leaving the colony | `ColonyMembership.cpp` `leaveColony` | they keep what they carry, and what they leave behind is shared |
-| Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`; spawn is unchanged, since what it places becomes an item when picked up |
+| Dev verbs | `apps/world-sim/scenes/game/dev/DevCommandHandler.cpp` give and spawn | give makes goods and gains `madeOf=`, as putting on a new garment with `wear` does; spawn is unchanged, since what it places becomes an item when picked up |
 | Lists on screen | `SelectionAdapter`, `CraftingAdapter`, `ResourcesAdapter`, `ColonistDetailsModel`, `StorageConfigDialogModel` under `apps/world-sim/scenes/game/ui` | totals stay; `getAllItems` gives each unique item its own row |
 
 Nothing in the game removes a colonist yet; only the dev kill verb does, and what they carry is lost with them, as it is today. When death is built it has to drop what they carry before the entity goes.
@@ -196,7 +196,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 `Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
 
-`material` is the definition name of the item it was cut from, such as Cotton Cloth, or empty for something like an axe that's made of several.
+`material` is the definition name of the item it was cut from, such as Reed Cloth, or empty for something like an axe that's made of several.
 
 There is no pointer from an item back to its place. That would be a second record to keep in step, and only a screen listing what somebody owns needs the answer. It can look through the holders.
 
@@ -206,7 +206,9 @@ What a colonist has on is `Inventory::worn`: one stack a garment, innermost firs
 
 `Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps to the places and layers with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next.
 
-The colours a garment was made in are a component of its own, `GarmentColors`, on the item. It is separate from `UniqueItem` so that it can go when the material decides the colour (WOR-1600 "A garment's material decides its colour"). A garment without one has its definition's colours. A garment never changes its look once it is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names and colours only when they differ.
+A garment stores no colour. `assets::garmentColors(registry, garment, material)` works them out from the two definitions wherever a look is made: main is the material's colour, and the others are shades of it or fixed ([Garments](../public/data/garments.md#what-it-is-made-of)). With no material, or one that is gone from the definitions, main is a magenta no cloth has, and the log says so once for each garment and material. A `WornLooks` names each garment and its material. Neither changes once a garment is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names only when they differ.
+
+A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one has no material until crafting passes it on (WOR-1617 "Recipes that take any item of a group, such as any cloth").
 
 How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack. Taking clothes off and making them both wait for that drawing.
 

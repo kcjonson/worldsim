@@ -3,6 +3,7 @@
 // The shipped human figure and its garments, read straight from their files, for the figure tests and bench.
 
 #include "assets/AssetValidator.h"
+#include "assets/PartsAsset.h"
 #include "assets/ViewConfig.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureGarments.h"
@@ -27,17 +28,27 @@ namespace assets {
 		ValidationReport							   report;
 		std::shared_ptr<const FigureDef>			   figure;
 		std::map<std::string, std::shared_ptr<const GarmentDef>> garments; ///< every shipped garment, by def name
+		std::map<std::string, cedar::Color>						 materials; ///< the colour of every cloth, leather, and the rest, by def name
+		std::map<std::string, cedar::Color>						 mains;		///< by garment, the colour of what one is made of when nothing says
 		std::vector<FigureWorn>									 settler;
 		FigureBody												 body;
 		ViewConfig												 view;
 
-		/// One of the figure's outfits in its def's colours, innermost first.
+		/// `garment` made of what one is when nothing says.
+		[[nodiscard]] FigureWorn worn(const std::string& garment) const { return wornGarment(*garments.at(garment), mains.at(garment)); }
+
+		/// One of the named colours of `worn(garment)`.
+		[[nodiscard]] cedar::Color colorOf(const std::string& garment, const char* color) const {
+			return worn(garment).colors[*garments.at(garment)->colorIndex(color)];
+		}
+
+		/// One of the figure's outfits as its def writes it, innermost first.
 		[[nodiscard]] std::vector<FigureWorn> wearing(const std::string& outfit) const {
-			std::vector<FigureWorn> worn;
+			std::vector<FigureWorn> outfitWorn;
 			for (const OutfitWearDef& wear : figure->outfit(outfit)->wears) {
-				putOn(worn, wornGarment(*garments.at(wear.garment), wear));
+				putOn(outfitWorn, wear.material.empty() ? worn(wear.garment) : wornGarment(*garments.at(wear.garment), materials.at(wear.material)));
 			}
-			return worn;
+			return outfitWorn;
 		}
 
 		/// The base body with its girth and muscle at these shares of their ranges.
@@ -83,6 +94,15 @@ namespace assets {
 				return human;
 			}
 			human.garments[name] = cutForHim(human, *loaded);
+		}
+		for (const std::filesystem::directory_entry& folder : std::filesystem::directory_iterator(world / "materials")) {
+			const std::string  name = folder.path().filename().string();
+			pugi::xml_document material;
+			material.load_file((folder.path() / (name + ".xml")).string().c_str());
+			human.materials[name] = *parseRgbHexColor(material.child("AssetDefinitions").child("AssetDef").child("item").child_value("color"));
+		}
+		for (const WardrobeMaterialsDef& listed : human.figure->wardrobe.materials) {
+			human.mains[listed.garment] = human.materials.at(listed.values.front());
 		}
 		human.settler = human.wearing("Settler");
 		human.body = resolveBody(*human.figure, human.figure->body.base);

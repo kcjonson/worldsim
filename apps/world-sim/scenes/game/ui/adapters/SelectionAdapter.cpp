@@ -301,18 +301,13 @@ namespace world_sim {
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
-		content.title = registry.labelOf(selection.defName);
 
 		const auto*	   stack = world.getComponent<ecs::ResourceStack>(selection.entityId);
+		content.title = kindLabel(registry, selection.defName, stack != nullptr ? materialOf(world, stack->uniqueItem) : std::string{});
 		const uint32_t quantity = (stack != nullptr) ? stack->quantity : 0U;
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
-		if (stack != nullptr) {
-			if (std::string material = materialLabel(world, registry, stack->uniqueItem); !material.empty()) {
-				content.slots.push_back(TextSlot{"Made of", std::move(material)});
-			}
-			if (stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
-				content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
-			}
+		if (stack != nullptr && stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
+			content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
 		}
 
 		if (def != nullptr && def->itemProperties.has_value()) {

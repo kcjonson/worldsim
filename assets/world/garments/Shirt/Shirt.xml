@@ -16,9 +16,9 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="shirt" places="body" layer="Clothes">
-      <color name="main" value="#C8623F"/>
-      <color name="trim" value="#7D3A24"/>
+    <garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+      <color name="main"/>
+      <color name="trim" shade="0.62"/>
       <piece bone="torso" from="0.36" to="1" standOff="0.012">
         <patch color="skin" rim="true" points="0.985,-32 0.86,0 0.985,32 1,14 1,-14" lod="24"/>
         <line color="trim" width="0.01" points="0.86,0 0.74,0 0.62,0 0.5,0 0.38,0" lod="48"/>
