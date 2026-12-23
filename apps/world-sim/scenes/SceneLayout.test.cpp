@@ -380,17 +380,16 @@ namespace world_sim::testing {
 				// The menu's backdrop and Quick Start read the shipped planet; here, as on CI, there is none.
 				ASSERT_FALSE(cedar::findResource(kQuickstartPlanetResource).has_value());
 				NewGameSetup::Reset();
-				playerDrawing = UserSettings::Get().drawing;
 			}
 
 			void TearDown() override {
 				SceneTest::TearDown();
 				ecs::GoalTaskRegistry::Get().clear();
-				// A preset or a pick in the strip writes the Drawing Settings' foundation tool.
-				UserSettings::Get().drawing = playerDrawing;
+				// A preset or a pick in the strip writes the Drawing Settings' foundation tool, and a save its outcome.
+				UserSettings::Get() = playerSettings;
 			}
 
-			DrawingSettings playerDrawing;
+			UserSettings playerSettings = UserSettings::Get();
 
 			// The HUD over its world, the station and the storage container spawned, run long enough for its 5 Hz models to fill.
 			HudScene& openHud(HudScene::Open open = {}, bool wireBarCallbacks = false) {
@@ -604,6 +603,7 @@ namespace world_sim::testing {
 	}
 
 	// The settings file sits in a folder that can't be made while a file has its name.
+	// Opened again, the screen still says whether the last save failed.
 	TEST_F(SceneLayout, SettingsSayWhenASaveFailsUntilOneWorks) {
 		const test_support::TempFolder folder("settings-save");
 		const std::filesystem::path	   blocked = folder.path() / "blocked";
@@ -621,10 +621,24 @@ namespace world_sim::testing {
 			press(change);
 			EXPECT_NE(shown("settings_save_error"), nullptr) << change;
 			EXPECT_FALSE(std::filesystem::exists(settingsFile)) << change;
+
+			press("settings_back");
+			frame();
+			ASSERT_NE(shown("menu_settings"), nullptr) << change;
+			press("menu_settings");
+			frame();
+			EXPECT_NE(shown("settings_save_error"), nullptr) << change << ", opened again";
+
 			ASSERT_TRUE(std::filesystem::remove(blocked));
 			press("drawing_angle_steps_toggle");
 			EXPECT_EQ(shown("settings_save_error"), nullptr) << change;
 			EXPECT_TRUE(std::filesystem::exists(settingsFile)) << change;
+			press("settings_back");
+			frame();
+			press("menu_settings");
+			frame();
+			ASSERT_NE(shown("settings_list"), nullptr) << change;
+			EXPECT_EQ(shown("settings_save_error"), nullptr) << change << ", opened again after a save that worked";
 			std::filesystem::remove_all(blocked);
 		}
 		EXPECT_NE(app->uiScale(), defaultSize) << "the second change moved the interface size";

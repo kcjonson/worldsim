@@ -77,8 +77,13 @@ namespace world_sim {
 		void load(const app::Settings& file);
 		/// Writes every value into the file's in-memory settings; the caller saves the file.
 		void store(app::Settings& file) const;
-		/// store(), then the file saved to disk; false, logged, when it can't be.
-		bool save(app::Settings& file) const;
+		/// store(), then saveFile().
+		void save(app::Settings& file);
+		/// The file saved to disk as it stands, for a change to a value kept elsewhere (the App's interface size).
+		/// Logged when it can't be.
+		void saveFile(app::Settings& file);
+		/// True from a save that failed until one works: the player's changes will be gone at the next launch.
+		[[nodiscard]] bool lastSaveFailed() const { return saveFailed; }
 
 		/// The engine-facing part of `drawing`.
 		[[nodiscard]] construction::DrawingAids drawingAids() const {
@@ -94,6 +99,8 @@ namespace world_sim {
 		}
 
 	  private:
+		bool saveFailed = false;
+
 		UserSettings()
 			: drawing(registryDefaults()) {}
 
