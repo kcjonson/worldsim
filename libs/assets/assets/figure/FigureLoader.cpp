@@ -6,11 +6,13 @@
 #include "assets/DetailLevels.h"
 #include "assets/PartsAsset.h"
 #include "assets/figure/FigureBody.h"
+#include "assets/figure/FigureGarments.h"
 
 #include <algorithm>
 #include <cctype>
 #include <format>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <span>
@@ -1301,6 +1303,68 @@ namespace assets {
 			return decals;
 		}
 
+		std::string listed(std::span<const std::string_view> names) {
+			std::string list;
+			for (const std::string_view name : names) {
+				list += (list.empty() ? "" : ", ") + std::string(name);
+			}
+			return list;
+		}
+
+		/// Whether `written` is one or more words of lower-case letters and hyphens, with one space between two.
+		bool isLowerCaseWords(std::string_view written) {
+			char before = ' ';
+			for (const char character : written) {
+				const bool letter = (character >= 'a' && character <= 'z') || character == '-';
+				if (!letter && (character != ' ' || before == ' ')) {
+					return false;
+				}
+				before = character;
+			}
+			return before != ' ';
+		}
+
+		/// What a garment is, where it is worn, and on which layer (FigureDef.h).
+		void readWhereWorn(pugi::xml_node node, GarmentDef& garment, Problems& problems) {
+			garment.kind = text(node, "kind", problems);
+			if (!garment.kind.empty() && !isLowerCaseWords(garment.kind)) {
+				problems.add("<garment>: 'kind' is lower-case words, one space between two ('" + garment.kind + "')");
+			}
+			const std::vector<std::string> places = splitNames(node.attribute("places").as_string());
+			if (places.empty()) {
+				problems.add("<garment> needs a 'places'");
+			}
+			for (const std::string& name : places) {
+				const auto found = std::ranges::find(kGarmentPlaceNames, name);
+				if (found == kGarmentPlaceNames.end()) {
+					problems.add("<garment>: 'places' has '" + name + "', which is none of " + listed(kGarmentPlaceNames));
+					continue;
+				}
+				const auto place = static_cast<GarmentPlace>(std::distance(kGarmentPlaceNames.begin(), found));
+				if (std::ranges::find(garment.places, place) != garment.places.end()) {
+					problems.add("<garment>: 'places' has '" + name + "' twice");
+					continue;
+				}
+				garment.places.push_back(place);
+			}
+			if (garment.places.empty()) {
+				return;
+			}
+			const std::string layer = node.attribute("layer").as_string();
+			const auto		  found = std::ranges::find(kGarmentLayerNames, layer);
+			if (std::ranges::none_of(garment.places, hasLayers)) {
+				if (!layer.empty()) {
+					problems.add("<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (" + layer + ")");
+				}
+			} else if (layer.empty()) {
+				problems.add("<garment> needs a 'layer'");
+			} else if (found == kGarmentLayerNames.end()) {
+				problems.add("<garment>: 'layer' is one of " + listed(kGarmentLayerNames) + " (" + layer + ")");
+			} else {
+				garment.layer = static_cast<GarmentLayer>(std::distance(kGarmentLayerNames.begin(), found));
+			}
+		}
+
 		std::vector<GarmentColorDef> readColors(pugi::xml_node parent, Problems& problems) {
 			std::vector<GarmentColorDef> colors;
 			for (const pugi::xml_node node : parent.children("color")) {
@@ -1563,18 +1627,19 @@ namespace assets {
 		return problems.count == 0 ? figure : nullptr;
 	}
 
-	std::shared_ptr<const GarmentDef> loadGarment(pugi::xml_node defNode, const std::string& defName, ValidationReport& report) {
-		Problems			 problems{.report = report, .defName = defName, .field = "garment", .file = {}};
+	std::shared_ptr<const GarmentDef>
+	loadGarment(pugi::xml_node defNode, const std::filesystem::path& file, const std::string& defName, ValidationReport& report) {
+		Problems			 problems{.report = report, .defName = defName, .field = "garment", .file = file.string()};
 		const pugi::xml_node garmentNode = defNode.child("garment");
 		if (!garmentNode) {
 			problems.add("a garment def (<assetType>garment</assetType>) has a <garment>");
 			return nullptr;
 		}
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits", "armor"}, problems);
+		checkAttributes(garmentNode, {"fits", "kind", "places", "layer"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
-		garment->armor = flag(garmentNode, "armor", problems);
+		readWhereWorn(garmentNode, *garment, problems);
 		garment->colors = readColors(garmentNode, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
 			problems.add("<garment> has colours, the first named main");
@@ -1793,19 +1858,22 @@ namespace assets {
 			}
 		}
 		std::ranges::sort(ordered, {}, &AssetDefinition::defName);
+		// The registry loads a def from the file of its folder's name.
+		const auto fileOf = [](const AssetDefinition& def) { return (def.baseFolder / (def.baseFolder.filename().string() + ".xml")).string(); };
 
 		for (const AssetDefinition* def : ordered) {
 			if (def->garment == nullptr) {
 				continue;
 			}
+			const std::string file = fileOf(*def);
 			const auto wearer = definitions.find(def->garment->fits);
 			if (wearer == definitions.end() || wearer->second.figure == nullptr) {
-				report.add(Severity::Error, def->defName, "garment", "it fits '" + def->garment->fits + "', which is no figure def");
+				report.add(Severity::Error, def->defName, "garment", "it fits '" + def->garment->fits + "', which is no figure def", file);
 				continue;
 			}
 			const FigureDef&   figure = *wearer->second.figure;
 			const SkeletonDef& skeleton = figure.skeleton;
-			const auto		   problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "garment", message); };
+			const auto		   problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "garment", message, file); };
 			const auto		   bone = [&](const char* element, const std::string& name) {
 				if (!skeleton.boneIndex(name).has_value()) {
 					problem(std::string("<") + element + " bone=\"" + name + "\">: " + def->garment->fits + "'s skeleton has no such bone");
@@ -1840,35 +1908,52 @@ namespace assets {
 			if (def->figure == nullptr) {
 				continue;
 			}
+			const std::string file = fileOf(*def);
 			for (const OutfitDef& outfit : def->figure->outfits) {
 				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
+				const auto		  problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "outfit", where + message, file); };
 				// One hang and one pack an outfit: two would be sized alike from the same body and tie in the part order.
 				size_t hangs = 0;
 				size_t packs = 0;
+				std::vector<const AssetDefinition*> garments;
 				for (const OutfitWearDef& wear : outfit.wears) {
-					if (const auto worn = definitions.find(wear.garment); worn != definitions.end() && worn->second.garment != nullptr) {
-						hangs += worn->second.garment->hangs.size();
-						packs += worn->second.garment->packs.size();
+					const auto worn = definitions.find(wear.garment);
+					if (worn == definitions.end() || worn->second.garment == nullptr) {
+						continue;
 					}
+					const GarmentDef& garment = *worn->second.garment;
+					hangs += garment.hangs.size();
+					packs += garment.packs.size();
+					for (const AssetDefinition* other : garments) {
+						if (const std::optional<GarmentPlace> place = clashingPlace(*other->garment, garment); place.has_value()) {
+							const std::string name(kGarmentPlaceNames[static_cast<size_t>(*place)]);
+							problem(
+								other->defName + " and " + wear.garment + " clash: both " +
+								(hasLayers(*place) ? "cover the " + name + " on the " + std::string(kGarmentLayerNames[static_cast<size_t>(*garment.layer)]) + " layer"
+												   : "are worn on the " + name)
+							);
+						}
+					}
+					garments.push_back(&worn->second);
 				}
 				if (hangs > 1) {
-					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <hang>");
+					problem("its garments have more than one <hang>");
 				}
 				if (packs > 1) {
-					report.add(Severity::Error, def->defName, "outfit", where + "its garments have more than one <pack>");
+					problem("its garments have more than one <pack>");
 				}
 				for (const OutfitWearDef& wear : outfit.wears) {
 					const auto		  worn = definitions.find(wear.garment);
 					if (worn == definitions.end() || worn->second.garment == nullptr) {
-						report.add(Severity::Error, def->defName, "outfit", where + "'" + wear.garment + "' is no garment def");
+						problem("'" + wear.garment + "' is no garment def");
 						continue;
 					}
 					if (worn->second.garment->fits != def->defName) {
-						report.add(Severity::Error, def->defName, "outfit", where + wear.garment + " fits " + worn->second.garment->fits + ", not this figure");
+						problem(wear.garment + " fits " + worn->second.garment->fits + ", not this figure");
 					}
 					for (const GarmentColorDef& override : wear.colors) {
 						if (!worn->second.garment->colorIndex(override.name).has_value()) {
-							report.add(Severity::Error, def->defName, "outfit", where + wear.garment + " has no colour named '" + override.name + "'");
+							problem(wear.garment + " has no colour named '" + override.name + "'");
 						}
 					}
 				}

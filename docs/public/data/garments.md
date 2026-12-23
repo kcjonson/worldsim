@@ -2,7 +2,7 @@
 
 ## Summary
 
-A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn.
+A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which places on the body it covers and which layer it is worn on, which decide what it can be worn with and what it is drawn over. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn.
 
 A garment is an [asset definition](asset-definitions.md) with `<assetType>garment</assetType>`. A figure wears garments through the outfits on its own def.
 
@@ -21,9 +21,51 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
-| armor | bool | - | false | true, false | no | `true` takes the whole garment off its wearer while he is asleep, in a bed or on the ground, and puts it back when he gets up. He keeps it on to sit. |
+| kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
+| places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
+| layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
 
 Children: `<color>` (one or more, the first named `main`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>`. A `<garment>` on a def of another type is a load error.
+
+#### What can be worn together
+
+Two garments clash when they cover the same place on the same layer, and that is the whole rule. A shirt (`body`, `Clothes`) goes under a jacket (`body`, `Over`), and the jacket under a breastplate (`body legs`, `Armour`). Two coats clash. The back and the belt have no layers: each holds one thing, whatever its layer.
+
+| Layer | Holds |
+|---|---|
+| Underwear | Underclothes, socks |
+| Clothes | Shirts, trousers, dresses, shoes, boots, caps |
+| Over | Coats, jackets, gloves, scarves, wool hats |
+| Armour | Breastplates, helmets |
+
+Putting a garment on takes off every garment it clashes with. An outfit whose garments clash is a load error.
+
+A place is what the garment says, not what its pieces reach. Trousers have a waistband on the torso and cover only the legs; boots reach up the shin and cover only the feet, or they would clash with trousers.
+
+The shipped garments:
+
+| Garment | Kind | Places | Layer |
+|---|---|---|---|
+| Underclothes | underclothes | body, legs | Underwear |
+| Shirt | shirt | body | Clothes |
+| Trousers | trousers | legs | Clothes |
+| Shoes | shoes | feet | Clothes |
+| Boots | boots | feet | Clothes |
+| LongCoat | coat | body, legs | Over |
+| PaddedJacket | jacket | body | Over |
+| Breastplate | breastplate | body, legs | Armour |
+| Helmet | helmet | head | Armour |
+| Backpack | pack | back | none |
+
+#### What is drawn over what
+
+Along one bone only the outermost garment shows, and where no piece covers a bone the skin does.
+
+- A garment on an outer layer is over one on an inner layer. What is worn on the back or the belt alone is over them all, the pack last.
+- On one layer, the garment on the legs is over the one on the body, so a shirt is always tucked in. After the legs come the feet, hands, neck, face, and head, each over the ones before it, so boots are over trousers. A garment that covers several of these counts as the first of them.
+- Within one garment, a piece's `over` decides.
+- A piece that overlaps one under it is pushed out until it clears it by 0.005 m, whatever its own `standOff` says, so `standOff` only has to be right for the garment worn alone.
+- A hang, a cap, a pack, and a shell are each sized from what is worn under them.
 
 ### color
 
@@ -194,7 +236,7 @@ A garment has no simpler version for far zooms. Tag the pieces and decals that s
 
 ### Outfits
 
-An outfit is on the figure's def, not the garment's: an ordered list of garments, innermost first.
+An outfit is on the figure's def, not the garment's: a list of garments that don't clash, in any order. Their layers and places decide [what is drawn over what](#what-is-drawn-over-what), not the order they are written in.
 
 ```xml
 <outfit name="Settler">
@@ -212,12 +254,7 @@ An outfit is on the figure's def, not the garment's: an ordered list of garments
 
 Children: any number of `<color name value>`, each replacing one of the garment's named colours for this outfit. The name must be one the garment has.
 
-#### What the order means
-
-- Along one bone only the outermost layer shows. A later garment in the outfit is outside an earlier one wherever they overlap on a bone; within one garment, `over` decides. Where no piece covers a bone, the skin shows.
-- A layer that overlaps an earlier one is pushed out until it clears it by 0.005 m, whatever its own `standOff` says. So pieces fit in any order on any body, and `standOff` only has to be right for the garment worn alone.
-- The Settler outfit lists the shirt before the trousers, so the trousers' waist is outside the shirt's hem: the shirt is tucked in.
-- A hang, a cap, a pack, and a shell are each sized from what is worn under them, so each fits wherever in the order its garment is. An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other.
+An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
 
 Which outfit a new figure starts in, and in what colours, is the figure def's [wardrobe](figures.md#wardrobe).
 
@@ -231,7 +268,7 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" kind="trousers" places="legs" layer="Clothes">
       <color name="main" value="#465068"/>
       <color name="trim" value="#2B2119"/>
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
@@ -249,13 +286,19 @@ The last piece is the belt: a narrow band in the trim colour, over the waistband
 
 ## Validation errors
 
-These go into the validation report, which the asset manager shows, as errors against the def. The garment is not loaded.
+These go into the validation report, which the asset manager shows, as errors against the def, with the file it is in. The garment is not loaded.
 
 | Message | Cause |
 |---|---|
 | `a garment def (<assetType>garment</assetType>) has a <garment>` | A garment def with no `<garment>`. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
+| `<garment> needs a '%s'` | No `fits`, `kind`, or `places`, or no `layer` on a garment that needs one. |
+| `<garment>: 'kind' is lower-case words, one space between two ('%s')` | A capital letter, or a space too many, in the kind. Only the letters a to z and hyphens make a word. |
+| `<garment>: 'places' has '%s', which is none of head, face, neck, body, hands, legs, feet, back, belt` | A place that does not exist. |
+| `<garment>: 'places' has '%s' twice` | A place named twice. |
+| `<garment>: 'layer' is one of Underwear, Clothes, Over, Armour (%s)` | Another layer. |
+| `<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (%s)` | A layer on a pack or a tool belt. |
 | `<garment> has colours, the first named main` | No `<color>`, or the first has another name. |
 | `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>` | A garment with nothing to wear. |
 | `<hang> has a hem above 0 and no more than 2, a standOff of 0 or more, and a flare of 1 or more` | One of the three is out of range. |

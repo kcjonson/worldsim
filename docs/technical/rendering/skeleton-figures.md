@@ -13,7 +13,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - One figure that stands, walks, works, sits, lies, and carries at any turn, on any furniture, with no art per facing.
 - A body generator: eleven parameters and a beard make a person, and everything else is derived.
-- Garments as data that fit any body by construction, worn as an ordered outfit.
+- Garments as data that fit any body by construction, worn as an outfit whose layers decide what is over what.
 - All of it as XML a modder can write without Lua.
 - Mood shown mainly by posture, identity from behind by hair silhouette.
 - A cost that is measured, bounded by detail level, and paid only when a figure's pose or turn changes.
@@ -473,7 +473,7 @@ A garment is pieces. A piece names a bone and covers it from one fraction along 
   <defName>LongCoat</defName>
   <label>Long Coat</label>
   <assetType>garment</assetType>
-  <garment fits="Human">
+  <garment fits="Human" kind="coat" places="body legs" layer="Over">
     <color name="main" value="#6A4F3A"/>
     <color name="trim" value="#2B2119"/>
     <color name="lining" value="#3C2C20"/>
@@ -492,6 +492,8 @@ A garment is pieces. A piece names a bone and covers it from one fraction along 
   </garment>
 </AssetDef>
 ```
+
+A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing.md#what-can-be-worn-together)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.
 
 Piece kinds:
 
@@ -601,7 +603,7 @@ A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and ev
 
 ### 4.8 Outfits
 
-An outfit is an ordered list of garments, innermost first. Order is the layering: a later garment stands outside an earlier one wherever they overlap on a bone. A `<wear>` may override colours.
+An outfit is a list of garments that don't clash, in any order. A `<wear>` may override colours. What is worn is always kept innermost first, by `assets::wornInside`: an inner layer inside an outer one, and on one layer by place, body, legs, feet, hands, neck, face, head, so the garment on the legs lies outside the one on the body (shirts are always tucked) and boots outside trousers. A garment that covers several places goes by the first of them; two on one layer never share a place, so no two tie. What is worn only on the belt or the back is outside every layer, the back last.
 
 ```xml
 <outfit name="Guard">
@@ -613,7 +615,7 @@ An outfit is an ordered list of garments, innermost first. Order is the layering
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack). An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Within that, the garments fit in any order.
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt `#B9B08F` trim `#857D62`, Trousers `#6F6048`, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest.
 
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
@@ -931,11 +933,11 @@ struct Body {
 };
 struct Worn {
     struct Garment { std::string defName; std::vector<cedar::Color> colors; };   // every colour of the garment def, in its order
-    std::vector<Garment> garments;   // innermost first
+    std::vector<Garment> garments;   // innermost first, no two clashing: ecs::putOn keeps both
 };
 ```
 
-- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `Worn` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one a dye in the order they are written, whether or not the outfit has the dye's garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. A `Worn` garment is named by its def name and holds its colours as a list, where this section first had a def name id and four fixed colours: the id is a number of this run's registry and a garment has as many colours as its def says.
+- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `Worn` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one a dye in the order they are written, whether or not the outfit has the dye's garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. `ecs::putOn` puts one garment on a `Worn` and returns what it took off. A `Worn` garment is named by its def name and holds its colours as a list, where this section first had a def name id and four fixed colours: the id is a number of this run's registry and a garment has as many colours as its def says.
 - **Ranges** come from the figure's `body.xml`, as attribute ranges come from `attributes.xml`.
 - **The seed** today is the entity id, so the third colonist spawned is always the same person. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
 - **A save** will hold `Body` and `Worn` as plain values. Nothing derived (lengths, sections, meshes) is saved.
@@ -1013,8 +1015,8 @@ A part runs from joint `a` to joint `b` (drawn positions). Its axes: `d` along t
 
 Per bone, each piece becomes a layer on that bone's part.
 
-- **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any outfit order work on any body.
-- **Layer rank.** `10 * (index in the outfit + 1) + over`.
+- **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any garments fit over each other on any body.
+- **Layer rank.** `10 * (place in what is worn, innermost first (4.8), + 1) + over`.
 - **Visible stretches.** Along one bone only the outermost layer shows. Cut the bone at every layer's `from` and `to`; in each stretch the highest rank wins; merge neighbouring stretches of one layer. Each stretch is lofted on its own (5.4). The bare body is the layer of rank 0 in the skin colour.
 - **A hang** is its own part from 0.02 m above the hips to the midpoint of the two legs at the hem. Three keys: the torso's hip section plus the stand-off (forward shift halved); a ring at the middle that holds both legs at that level; a ring at the hem that holds both legs there, times `flare` (the middle ring by `lerp(1, flare, 0.6)`). The middle ring is at the knees when the hem passes them, else half-way to the hem. "Holds both legs" means half the legs' spread along each axis plus the leg's radius there (with what it wears) plus the stand-off, centred on the legs' midpoint, and then grown, both axes alike, until neither leg's disc is outside the ring's curve: the ring is the trunk's superellipse, whose corners are inside the box those half-sizes make, so at a long stride a knee was outside it without the growth. Its stand-off is at least 0.004 m over whatever the torso wears at the hips. The top ring also holds both thighs where they leave the hips, which a seated figure's stand before his trunk. On a seated figure a hang whose hem is past 1 lies over the lap and falls from the knees: it ends at a ring standing before the knees, as wide as the ring that holds them and from their tops down to `(hem - 1)` thigh lengths under them, whatever the shins do. It covers the thighs (and the shins when the hem is past 1): they leave the part order and are drawn just before it. Where the cloth of a cover hides every limb part it covers, the hang is not drawn either. The rim between the coat's trunk and its skirt is hidden by a masked seam at the hips (5.7).
 - **A cap** is an ellipsoid drawn after its bone's part, as wide at least as the bone is at the joint with what it wears, plus 0.012 m. **A pack** is a part of its own on the torso's bone: three keys of its half-width and half-depth, centred behind the back at the torso's forward shift less its half-depth, less what is worn under it, less the pack's half-depth, plus 0.012 m, so it sits against whatever he wears. In the part order it is of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both. **A shell** draws only its decals, after the part, standing off whatever the bone wears along its stretch by its own stand-off. A lying figure wears no garment that has a pack (5.16).
@@ -1201,12 +1203,12 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 
 | Outfit | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Underclothes | 206 | 224 | 2,439 | 9,324 | 12,115 |
-| Settler | 190 | 208 | 2,484 | 11,173 | 14,306 |
-| Coat | 214 | 232 | 2,563 | 10,156 | 13,058 |
-| Jacket | 206 | 224 | 2,638 | 12,285 | 15,631 |
-| Guard | 252 | 270 | 2,351 | 9,793 | 12,537 |
-| Traveller | 228 | 246 | 2,749 | 12,039 | 15,425 |
+| Underclothes | 210 | 228 | 2,511 | 9,362 | 12,169 |
+| Settler | 194 | 212 | 2,556 | 11,211 | 14,360 |
+| Coat | 218 | 236 | 2,605 | 10,181 | 13,114 |
+| Jacket | 210 | 228 | 2,691 | 12,323 | 15,685 |
+| Guard | 254 | 272 | 2,693 | 9,839 | 12,607 |
+| Traveller | 230 | 248 | 2,757 | 12,075 | 15,466 |
 
 **Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
 
@@ -1329,7 +1331,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **The shipped blanket** (`blanket.lua`) pulls the cloth up to `upTo` of his spine, 0.10 lower to 0.05 higher by the seed, with its top edge up to 7 degrees off square. It writes the sheet flat on the mattress, the sides hanging down by `hang`, one loft over him whose cross-sections are his parts' sections with the cloth falling away from each at a slope the seed picks for each side, a cut facing his head so his chest shows under the top edge from that side, the hem band from `hemLod`, and one or two crease lines from `foldLod`. Parts wholly under it are hidden. It is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, hem, and creases at 24.
 
-**A pack is put by to lie down, and to sit, and armor to lie down.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornDuring`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A garment that says `armor="true"` (the Helmet and the Breastplate, with its pauldrons, bracers, and greaves) comes off to sleep the same way, helmet included, so a guard's hair shows on the pillow; seated he keeps it on. Clothes, a coat among them, stay on. All of it is back on when he gets up: what he wears never changed, only what is drawn of it.
+**A pack is put by to lie down, and to sit, and armor to lie down.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornDuring`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A garment on the Armour layer (the Helmet and the Breastplate, with its pauldrons, bracers, and greaves) comes off to sleep the same way, helmet included, so a guard's hair shows on the pillow; seated he keeps it on. Clothes, a coat among them, stay on. All of it is back on when he gets up: what he wears never changed, only what is drawn of it.
 
 **Not built.** The cloth does not move as he breathes.
 
@@ -1472,7 +1474,7 @@ What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui 
 - **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the worn garment that has a `<pack>`, which is then not in the Worn list; with none worn it is empty.
+`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the garment worn on the `back` place, a pack or a cape, which is then not in the Worn list; with none worn it is empty.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 
@@ -1495,7 +1497,6 @@ These are open work, each to be fixed or accepted in the stage named.
 | Seen from the front (chair turns near 0), a sitter covers nearly all of his chair: a small seat under a big-headed person, and he can read as crouching | not planned; it is what the view shows |
 | Sitting down and getting up are instant, and he moves from where he stood to the seat in one frame | not planned; as any pose change |
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
-| A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
 | Seen from the front, the shade down the right of the trunk narrows in toward the crotch and the thigh's own shade starts outside it, so a lit wedge lies between them | not planned; one tone over the trunk and thighs together is the fix |
 | Seen from the front his hands are mittens with no thumb, and in profile his nose is a round lump that overlaps his eye. Both are the game's parts, too small to tell there | not planned |

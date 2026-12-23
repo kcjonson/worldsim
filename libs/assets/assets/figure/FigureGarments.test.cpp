@@ -1,6 +1,7 @@
-// What an outfit puts on a figure beyond one layer a bone (skeleton-figures.md, sections 4.7 and 5.5): the hang, the
-// cap, the pack, the shell, and the head's cover, on the lean, heavy, and brawny ends of the body and in any order of
-// the garments, and every shipped outfit as one mesh at every detail level.
+// Which garments can be worn together and which lies over which (skeleton-figures.md, sections 4.7 and 4.8), and what
+// an outfit puts on a figure beyond one layer a bone (section 5.5): the hang, the cap, the pack, the shell, and the
+// head's cover, on the lean, heavy, and brawny ends of the body, and every shipped outfit as one mesh at every detail
+// level.
 
 #include "assets/figure/FigureGarments.h"
 
@@ -16,8 +17,11 @@
 #include <cmath>
 #include <iostream>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace assets;
 
@@ -71,13 +75,21 @@ namespace {
 			return dressed;
 		}
 
-		/// The named garments, innermost first, each in its own colours.
+		/// The named garments put on one after another, each in its own colours.
 		[[nodiscard]] static std::vector<FigureWorn> wearing(const std::vector<std::string>& names) {
 			std::vector<FigureWorn> worn;
 			for (const std::string& name : names) {
-				worn.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+				putOn(worn, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
 			}
 			return worn;
+		}
+
+		[[nodiscard]] static std::vector<std::string> namesOf(const std::vector<FigureWorn>& outfit) {
+			std::vector<std::string> names;
+			for (const FigureWorn& worn : outfit) {
+				names.push_back(std::ranges::find(human->garments, worn.garment, [](const auto& entry) { return entry.second.get(); })->first);
+			}
+			return names;
 		}
 
 		[[nodiscard]] static FigureMesh mesh(const FigureBody& body, const std::vector<FigureWorn>& outfit, const char* clip, float phase, float turnDegrees, float density) {
@@ -110,7 +122,92 @@ namespace {
 		return std::max(section.width, section.depth);
 	}
 
+	GarmentDef garmentOn(std::vector<GarmentPlace> places, std::optional<GarmentLayer> layer) {
+		GarmentDef garment;
+		garment.places = std::move(places);
+		garment.layer = layer;
+		return garment;
+	}
+
 } // namespace
+
+TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhereTheyShareAPlaceOnOneLayer) {
+	const auto shipped = [](const char* first, const char* second) { return clashingPlace(*human->garments.at(first), *human->garments.at(second)); };
+	EXPECT_EQ(shipped("LongCoat", "PaddedJacket"), GarmentPlace::Body) << "nobody wears two coats";
+	EXPECT_EQ(shipped("Shoes", "Boots"), GarmentPlace::Feet);
+	EXPECT_EQ(shipped("Shirt", "Shirt"), GarmentPlace::Body);
+	EXPECT_EQ(shipped("PaddedJacket", "Breastplate"), std::nullopt) << "a jacket goes under a breastplate";
+	EXPECT_EQ(shipped("Boots", "Trousers"), std::nullopt) << "boots reach up the shin and cover the feet alone";
+	EXPECT_EQ(shipped("LongCoat", "Backpack"), std::nullopt);
+
+	const GarmentDef dress = garmentOn({GarmentPlace::Body, GarmentPlace::Legs}, GarmentLayer::Clothes);
+	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Shirt")), GarmentPlace::Body);
+	EXPECT_EQ(clashingPlace(dress, *human->garments.at("Trousers")), GarmentPlace::Legs);
+	EXPECT_EQ(clashingPlace(garmentOn({GarmentPlace::Head}, GarmentLayer::Clothes), *human->garments.at("Helmet")), std::nullopt) << "a cap stays on";
+
+	// The back holds one thing, whatever layer the rest of the garment is on.
+	const GarmentDef cape = garmentOn({GarmentPlace::Neck, GarmentPlace::Back}, GarmentLayer::Over);
+	EXPECT_EQ(clashingPlace(cape, *human->garments.at("Backpack")), GarmentPlace::Back);
+	EXPECT_EQ(clashingPlace(garmentOn({GarmentPlace::Belt}, std::nullopt), *human->garments.at("Backpack")), std::nullopt);
+}
+
+TEST_F(FigureGarmentsTest, AnInnerLayerIsInsideThenTheFirstOfAGarmentsPlacesDecides) {
+	const GarmentDef& shirt = *human->garments.at("Shirt");
+	const GarmentDef& trousers = *human->garments.at("Trousers");
+	const GarmentDef& underclothes = *human->garments.at("Underclothes");
+	EXPECT_TRUE(wornInside(underclothes, shirt)) << "though they cover the legs and the shirt doesn't";
+	EXPECT_FALSE(wornInside(shirt, underclothes));
+
+	// The first from the body outward, however they are written.
+	const GarmentDef bodyAndFeet = garmentOn({GarmentPlace::Feet, GarmentPlace::Body}, GarmentLayer::Clothes);
+	EXPECT_TRUE(wornInside(bodyAndFeet, trousers));
+	EXPECT_FALSE(wornInside(trousers, bodyAndFeet));
+}
+
+TEST_F(FigureGarmentsTest, PuttingAGarmentOnTakesOffWhatItClashesWith) {
+	const auto put = [](std::vector<FigureWorn>& worn, const char* name) {
+		return namesOf(putOn(worn, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}})));
+	};
+	using Names = std::vector<std::string>;
+	std::vector<FigureWorn> worn = human->wearing("Coat");
+	EXPECT_EQ(put(worn, "Breastplate"), Names{});
+	EXPECT_EQ(put(worn, "PaddedJacket"), Names{"LongCoat"});
+	EXPECT_EQ(namesOf(worn), (Names{"Shirt", "Trousers", "Boots", "PaddedJacket", "Breastplate"})) << "the jacket goes under the breastplate";
+
+	const GarmentDef dress = garmentOn({GarmentPlace::Body, GarmentPlace::Legs}, GarmentLayer::Clothes);
+	EXPECT_EQ(namesOf(putOn(worn, {.garment = &dress, .colors = {}})), (Names{"Shirt", "Trousers"}));
+	EXPECT_EQ(worn.front().garment, &dress);
+	EXPECT_EQ(worn.size(), 4U);
+}
+
+// The order an outfit is written in decides nothing: every shipped outfit, in every order, is the same garments
+// innermost first, with the trousers over the shirt.
+TEST_F(FigureGarmentsTest, AnOutfitIsWornTheSameWhateverOrderItIsWrittenIn) {
+	for (const OutfitDef& outfit : human->figure->outfits) {
+		std::vector<std::string> written;
+		for (const OutfitWearDef& wear : outfit.wears) {
+			written.push_back(wear.garment);
+		}
+		std::ranges::sort(written);
+		const std::vector<std::string> worn = namesOf(human->wearing(outfit.name));
+		ASSERT_EQ(worn.size(), written.size()) << outfit.name << "'s garments don't clash";
+		do {
+			ASSERT_EQ(namesOf(wearing(written)), worn) << outfit.name;
+		} while (std::ranges::next_permutation(written).found);
+		if (const auto shirt = std::ranges::find(worn, "Shirt"); shirt != worn.end()) {
+			EXPECT_LT(shirt, std::ranges::find(worn, "Trousers")) << outfit.name << "'s shirt is tucked in";
+		}
+	}
+	EXPECT_EQ(namesOf(human->wearing("Traveller")), (std::vector<std::string>{"Shirt", "Trousers", "Boots", "Backpack"}));
+
+	// Where the belt is, the trousers are what shows.
+	const std::vector<FigureWorn>  traveller = human->wearing("Traveller");
+	const std::vector<DressedBone> bones = dressFigure(*human->figure, traveller, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
+	const DressedBone&			   trunk = bones[SkeletonDef::kSpineBone];
+	const auto					   shown = std::ranges::find_if(trunk.stretches, [](const PartStretch& stretch) { return stretch.from <= 0.42F && stretch.to >= 0.42F; });
+	ASSERT_NE(shown, trunk.stretches.end());
+	EXPECT_EQ(trunk.layers[shown->layer].worn->garment, human->garments.at("Trousers").get());
+}
 
 // The coat's skirt holds both legs at every step of the walk on every build: at its middle ring (the knees) and at
 // its hem, neither leg with what it wears is outside the ring's curve.
@@ -225,8 +322,8 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	const std::vector<FigureWorn> guard = human->wearing("Guard");
 	std::vector<FigureWorn>		  clothes = guard;
-	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->armor; });
-	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate say they are armor";
+	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->layer == GarmentLayer::Armour; });
+	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate are on the Armour layer";
 	const FigureMesh asleep = mesh(human->body, guard, "sleep", 0.0F, 0.0F, kFinest);
 	const FigureMesh unarmored = mesh(human->body, clothes, "sleep", 0.0F, 0.0F, kFinest);
 	EXPECT_TRUE(std::ranges::equal(asleep.mesh.vertices, unarmored.mesh.vertices, [](const auto& left, const auto& right) { return left.x == right.x && left.y == right.y; }));
@@ -238,20 +335,22 @@ TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
 }
 
-// In any order of the garments, a layer of a garment put on later stands outside every layer of the garments under it
+// Whatever is put on and in whatever order, a layer of a garment stands outside every layer of the garments under it
 // along the stretch they share. A stand-off is added to the body's own section, so this holds on every build.
-TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
+TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 	std::vector<std::string> names = {"Underclothes", "Shirt", "Trousers", "Shoes", "Boots", "LongCoat", "PaddedJacket", "Breastplate", "Helmet", "Backpack"};
 	std::mt19937			 shuffles(20261221);
 	for (int order = 0; order < 200; ++order) {
 		std::shuffle(names.begin(), names.end(), shuffles);
-		const std::vector<FigureWorn>  outfit = wearing(names);
+		// The first few of them, so that it is not always the fullest outfits.
+		const std::vector<std::string> some(names.begin(), names.begin() + 2 + order % 9);
+		const std::vector<FigureWorn>  outfit = wearing(some);
 		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
 			const std::vector<PartLayer>& layers = bones[bone].layers;
 			for (size_t outer = 1; outer < layers.size(); ++outer) {
 				for (size_t inner = 1; inner < layers.size(); ++inner) {
-					// Worn later: FigureWorn's place in the outfit is its order.
+					// FigureWorn's place in the outfit is its order, innermost first.
 					if (layers[inner].worn >= layers[outer].worn) {
 						continue;
 					}

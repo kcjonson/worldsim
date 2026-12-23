@@ -585,9 +585,23 @@ namespace assets {
 		cedar::Color value;
 	};
 
+	/// Where on a body a garment is worn. The back and the belt hold one thing each and have no layers.
+	enum class GarmentPlace : uint8_t { Head, Face, Neck, Body, Hands, Legs, Feet, Back, Belt };
+	/// As <garment places> writes them, in the enum's order.
+	inline constexpr std::array<std::string_view, 9> kGarmentPlaceNames = {"head", "face", "neck", "body", "hands", "legs", "feet", "back", "belt"};
+	[[nodiscard]] constexpr bool hasLayers(GarmentPlace place) {
+		return place != GarmentPlace::Back && place != GarmentPlace::Belt;
+	}
+
+	/// Innermost first.
+	enum class GarmentLayer : uint8_t { Underwear, Clothes, Over, Armour };
+	inline constexpr std::array<std::string_view, 4> kGarmentLayerNames = {"Underwear", "Clothes", "Over", "Armour"};
+
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
-		bool						 armor = false; ///< taken off to sleep
+		std::string					 kind; ///< what an outfit can ask for any of: coat, shirt, gloves
+		std::vector<GarmentPlace>	 places; ///< one at least, each once
+		std::optional<GarmentLayer>	 layer; ///< none for one worn only on the back or the belt
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -597,9 +611,9 @@ namespace assets {
 		std::optional<GarmentCoverDef> cover;
 
 		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
-		/// be on it, and armor to lie down.
+		/// be on it, and armour to lie down.
 		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
-			return !(armor && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+			return !(layer == GarmentLayer::Armour && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
 		}
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
@@ -617,7 +631,7 @@ namespace assets {
 		std::vector<GarmentColorDef> colors; ///< the colours this wear overrides
 	};
 
-	/// Garments innermost first.
+	/// Garments that can be worn together, in any order: their layers and places say what lies over what.
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;

@@ -1,9 +1,9 @@
 #pragma once
 
-// What an outfit puts on a posed figure beyond the layers on its bones (docs/technical/rendering/skeleton-figures.md,
-// sections 4.7 and 5.5): a hang over both legs, a cap on a joint, a pack on the back, a helmet's cover on the head,
-// and the marks drawn on any of them. Each is sized from the body and from what is worn under it, so it fits any
-// body in any order of the outfit.
+// Which garments can be worn together and which lies over which, and what an outfit puts on a posed figure beyond the
+// layers on its bones (docs/technical/rendering/skeleton-figures.md, sections 4.7, 4.8, and 5.5): a hang over both
+// legs, a cap on a joint, a pack on the back, a helmet's cover on the head, and the marks drawn on any of them. Each
+// is sized from the body and from what is worn under it, so it fits any body over any garments.
 
 #include "assets/ViewProjection.h"
 #include "assets/figure/FigureBody.h"
@@ -18,12 +18,47 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace assets {
+
+	/// Where two garments clash, so they can't be worn together: a place both cover on one layer, or the back or the
+	/// belt, which have none. Nothing when they don't.
+	[[nodiscard]] std::optional<GarmentPlace> clashingPlace(const GarmentDef& first, const GarmentDef& second);
+
+	/// Whether `inner` lies inside `outer` where both are on a bone: by layer, then on one layer by place, the body
+	/// inside the legs (shirts are tucked) and the legs inside the feet. Of two garments that don't clash, one always
+	/// lies inside the other.
+	[[nodiscard]] bool wornInside(const GarmentDef& inner, const GarmentDef& outer);
+
+	/// Puts `garment` among `worn`, garments that don't clash, innermost first, and keeps them so: returns what it
+	/// clashed with, which is off. `defOf` gives a garment's def; one with none (its def is gone since) clashes with
+	/// nothing.
+	template <typename Garment, typename DefOf>
+	std::vector<Garment> putOn(std::vector<Garment>& worn, Garment garment, const DefOf& defOf) {
+		const GarmentDef* def = defOf(garment);
+		const auto		  staysOn = [&](const Garment& other) {
+			   const GarmentDef* otherDef = defOf(other);
+			   return def == nullptr || otherDef == nullptr || !clashingPlace(*def, *otherDef).has_value();
+		};
+		const auto			 off = std::stable_partition(worn.begin(), worn.end(), staysOn);
+		std::vector<Garment> cameOff(std::make_move_iterator(off), std::make_move_iterator(worn.end()));
+		worn.erase(off, worn.end());
+		const auto over = std::ranges::find_if(worn, [&](const Garment& other) {
+			const GarmentDef* otherDef = defOf(other);
+			return def != nullptr && otherDef != nullptr && wornInside(*def, *otherDef);
+		});
+		worn.insert(over, std::move(garment));
+		return cameOff;
+	}
+
+	std::vector<FigureWorn> putOn(std::vector<FigureWorn>& worn, FigureWorn garment);
 
 	/// A hang as one figure wears it at one pose: a loft from just above the root joint to the middle of the limbs it
 	/// covers at its hem, wide enough at its middle and its hem to hold both.
