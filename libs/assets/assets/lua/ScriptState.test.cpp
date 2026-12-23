@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace assets;
 
@@ -148,6 +149,41 @@ TEST(ScriptStateTest, AScriptThatKeepsItsMemoryFullEndsInAnError) {
 	EXPECT_EQ(runWithin(roomy, kHold + "local held = hold(90) for index = 1, 1800 do local dropped = half .. index end"), kRan)
 		<< "one with 45 MiB held may still allocate all it is allowed";
 }
+
+// sol2 takes references in noexcept code, and on Windows a memory error raised there can end the process.
+TEST(ScriptStateTest, AReferenceTakesNoMemoryInARun) {
+	ScriptState				 state;
+	const ScriptState::Run	 run(state);
+	lua_State* const		 lua = state.lua().lua_state();
+	std::vector<sol::object> references;
+	const auto				 bytesHeld = [lua] { return lua_gc(lua, LUA_GCCOUNT) * 1024 + lua_gc(lua, LUA_GCCOUNTB); };
+	const int				 before = bytesHeld();
+	for (int index = 0; index < 60; ++index) {
+		references.push_back(sol::make_object(lua, index));
+	}
+	EXPECT_EQ(bytesHeld(), before);
+}
+
+#ifdef _MSC_VER
+// Lua raises an error with longjmp, which on Windows destroys what the C++ frames it crosses hold. Compiled with /EHsc it
+// doesn't, in Debug either, and an optimized build can destroy what was never made: this folder is compiled with /EHs.
+TEST(ScriptStateTest, ALuaErrorDestroysWhatItsBindingHolds) {
+	static int alive = 0;
+	struct Held {
+		Held() { ++alive; }
+		~Held() { --alive; }
+	};
+	const lua_CFunction raising = [](lua_State* lua) {
+		const Held held;
+		lua_pushnil(lua);
+		return lua_error(lua);
+	};
+	ScriptState state;
+	lua_register(state.lua().lua_state(), "raising", raising);
+	EXPECT_EQ(runWithin(state, "for index = 1, 10 do pcall(raising) end"), kRan);
+	EXPECT_EQ(alive, 0);
+}
+#endif
 
 // Lua runs no finalizer in the collection it makes when memory runs out, so a dropped colour with one would count as held.
 TEST(ScriptStateTest, DroppedColoursAndVectorsAreNotHeld) {
