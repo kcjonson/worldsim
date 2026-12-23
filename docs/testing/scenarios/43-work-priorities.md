@@ -40,7 +40,7 @@ On another fresh launch, set up as in step 12, with 10 Wood in the box and no cr
 
 ## A chopper, a hauler, and a crafter
 
-A fresh launch, time stopped. Everyone's needs kept up. Keep Bob and Cid near the base while they idle (`teleport`): they fetch only goods they have seen.
+A fresh launch, time stopped. Everyone's needs kept up. Idle, they stroll about the base, near enough to see the goods they fetch.
 
 19. Beside Bob, `colonist?at=-30,-27&name=Ann` and `colonist?at=-20,-26&name=Cid`, a `StorageBox` at -16,-28, a `Workbench` at -20,-30, and an axe on Ann's belt. `storage?at=-16,-28&item=Wood&min=60&max=100`. Let time run: Ann goes to cut a tree.
 20. While she chops, forbid Ann `hauling`, `crafting`, and `construction`; Bob `food`, `gathering`, `crafting`, `construction`, and `supply`; Cid `food`, `gathering`, `construction`, and `hauling`, then set his `supply_workbenches` on. Ann chops on without starting again.
