@@ -58,6 +58,8 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <queries/QueryEvaluator.h>
 
+#include "../../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
@@ -474,13 +476,13 @@ namespace ecs::test {
 				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
 				world->registerSystem<ThoughtSystem>(thoughts->types, 42U);
 				ecs::testing::wireChains(*world, library, wired, regrowing);
-				actionSystem->setDropResourceCallback([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+				actionSystem->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 					dropped.emplace_back(defName, quantity);
 					droppedAt.emplace_back(x, y);
-				});
+				}));
 				actionSystem->addActionObserver([this](const ActionEvent& event) {
 					(event.moment == ActionMoment::Started ? started : finished).push_back(library.actions[event.action.index].id);
 				});
@@ -752,7 +754,7 @@ namespace ecs::test {
 				world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 				Inventory store = Inventory::createForStorage();
 				store.maxCapacity = slots;
-				store.addItem("Stick", sticks);
+				addItem(store, "Stick", sticks);
 				world->addComponent<Inventory>(container, std::move(store));
 				StorageConfiguration config;
 				config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
@@ -771,7 +773,7 @@ namespace ecs::test {
 			/// free slot to them whole; whether he did.
 			bool promiseASlotToLogs(const StorageRoot& root) {
 				const EntityID logger = createTester({0.0F, 2.0F});
-				inventory(logger).addItem("Log", 10);
+				addItem(inventory(logger), "Log", 10);
 				world->update(kTick);
 				return ai->claimIndex().inboundItems(root.container, id("Log"), {}) == 10U;
 			}
@@ -979,7 +981,7 @@ namespace ecs::test {
 				Inventory store = Inventory::createForStorage();
 				store.maxCapacity = 4;
 				if (quantity > 0) {
-					store.addItem(item, quantity);
+					addItem(store, item, quantity);
 				}
 				world->addComponent<Inventory>(container, std::move(store));
 				StorageConfiguration config;
@@ -1153,7 +1155,7 @@ namespace ecs::test {
 
 			/// `colonist` on the carry-in of `carried` units of `item` toward `site`, so he gathers for it.
 			void gatherFor(EntityID colonist, const Root& site, const std::string& item, uint32_t carried) {
-				inventory(colonist).addItem(item, carried);
+				addItem(inventory(colonist), item, carried);
 				const glm::vec2 destination = world::offset(kLanding, world->getComponent<ecs::Location>(site.site)->point);
 				EXPECT_TRUE(startChainAt(
 					colonist,
@@ -1271,7 +1273,7 @@ namespace ecs::test {
 		run(0.3F);
 		// A need met where he stands (food in his pack), so nothing but the action in progress holds it off.
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "hunger", 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
@@ -1284,7 +1286,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R05_AChainThatEndsLeavesTheCreatureToDecideAtOnce) {
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !task(colonist).isActive(); }));
 		const float before = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
@@ -1304,11 +1306,11 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R07_AConsumeWhoseFoodVanishedFinishesNothingAndBeginsNoNextStep) {
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "digestion", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		run(0.3F);
-		inventory(colonist).removeItem("Berry", 1);
+		removeItem(inventory(colonist), "Berry", 1);
 		run(2.0F);
 		EXPECT_EQ(finishedCount("test/snack"), 0U);
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 50.0F) << "the need step after it never ran";
@@ -1319,7 +1321,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist();
 		// A need met where he stands (food in his pack): a fix he can reach.
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "hunger", 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
@@ -1378,7 +1380,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, {0.0F, 0.0F}), {.destination = placeTarget({30.0F, 0.0F})}));
 		ASSERT_TRUE(runUntil([&] { return inventory(colonist).carryingPackagedEntity.has_value(); }));
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "hunger", 5.0F); // eating needs the hands the package fills
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "place"); }));
 		EXPECT_FALSE(inventory(colonist).carryingPackagedEntity.has_value());
@@ -2078,7 +2080,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester();
 		buildRoot("Stick", 4, {8.0F, 0.0F});
 		remember(colonist, {3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		inventory(colonist).addItem("Stick", 2);
+		addItem(inventory(colonist), "Stick", 2);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
 		EXPECT_EQ(task(colonist).chain.goal.expectedYield, 2U) << "the site's four, less the two he carries toward it";
@@ -2089,7 +2091,7 @@ namespace ecs::test {
 		ASSERT_TRUE(promiseASlotToLogs(root));
 
 		const EntityID carrier = createTester();
-		inventory(carrier).addItem("Stick", 4);
+		addItem(inventory(carrier), "Stick", 4);
 		world->update(kTick);
 		EXPECT_EQ(offeredToward(carrier, root.goal), 0) << "the sticks would have no room once the logs are in";
 	}
@@ -2332,7 +2334,7 @@ namespace ecs::test {
 			world->addComponent<Appearance>(entity, Appearance{"StorageContainer"});
 			world->addComponent<StorageConfiguration>(entity, StorageConfiguration{});
 			Inventory store;
-			store.addItem("Stick", 3);
+			addItem(store, "Stick", 3);
 			world->addComponent<Inventory>(entity, store);
 			remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
 			return entity;
@@ -2556,7 +2558,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AHaveMetSkipsItsFetch) {
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "hunger", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "have_berry", 0, {}));
 		EXPECT_EQ(task(colonist).chain.depth, 1) << "no fetch chain was run";
@@ -2587,7 +2589,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ANeedStepMovesTheNeed) {
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "digestion", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "snack_then_settle"); }));
@@ -2922,10 +2924,10 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ADoEndsWhenWhatItHeldIsUsedUp) {
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Berry", 2);
+		addItem(inventory(colonist), "Berry", 2);
 		ASSERT_TRUE(startChainAt(colonist, "snack_watching", 0, {}));
 		run(0.5F);
-		inventory(colonist).removeItem("Berry", 2);
+		removeItem(inventory(colonist), "Berry", 2);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "snack_watching"));
 		EXPECT_EQ(finishedCount("test/nibble"), 0U);
@@ -2957,7 +2959,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "thirst"), 70.0F);
 		EXPECT_FALSE(action(colonist).isActive());
 
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		setNeed(colonist, "hunger", 40.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		world->update(kTick);
@@ -3000,7 +3002,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, container, fromLanding(1.0F, 0.0F));
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
-		world->getComponent<Inventory>(container)->addItem("Berry", 6);
+		addItem(*world->getComponent<Inventory>(container), "Berry", 6);
 		ChainTarget target = entityTarget(container, {1.0F, 0.0F});
 		target.identity = StorageContainerKey{.place = placeKey(target.position, 0), .container = target.entity()};
 		target.item = id("Berry");
@@ -3096,7 +3098,7 @@ namespace ecs::test {
 		const EntityID station = world->createEntity();
 		ecs::setPosition(*world, station, fromLanding(1.0F, 0.0F));
 		world->addComponent<Inventory>(station, Inventory::createForStorage());
-		world->getComponent<Inventory>(station)->addItem("Berry", 2);
+		addItem(*world->getComponent<Inventory>(station), "Berry", 2);
 		WorkQueue queue;
 		queue.addJob("Recipe_Stick", 2);
 		world->addComponent<WorkQueue>(station, queue);
@@ -3110,7 +3112,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<WorkQueue>(station)->getNextJob()->completed, 1U) << "one of the job's two made";
 
 		// A put into the station's store is metered to the job's need.
-		inventory(colonist).addItem("Berry", 5);
+		addItem(inventory(colonist), "Berry", 5);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_for_goal",
@@ -3177,7 +3179,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AHaulClaimsItsAmountAtTheSourceAndItsAmountWithTheCargoForTheGoods) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Stick", 10, {8.0F, 0.0F});
-		inventory(colonist).addItem("Stick", 2); // the cargo handed to it
+		addItem(inventory(colonist), "Stick", 2); // the cargo handed to it
 		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Stick", 4, 3);
 		ASSERT_TRUE(startChainAt(
 			colonist,
@@ -3197,7 +3199,7 @@ namespace ecs::test {
 		const EntityID	  colonist = createColonist();
 		const Root		  root = buildRoot("Stick", 10, {8.0F, 0.0F});
 		const ChainTarget bush = remember(colonist, {2.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		inventory(colonist).addItem("Stick", 1);
+		addItem(inventory(colonist), "Stick", 1);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"cut_and_deliver",
@@ -3212,7 +3214,7 @@ namespace ecs::test {
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 4U);
 
 		// With nothing handed over, its uncut goods are no cargo: a route that fails at once leaves nothing it carries.
-		inventory(colonist).removeItem("Stick", 1);
+		removeItem(inventory(colonist), "Stick", 1);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"cut_and_deliver",
@@ -3249,7 +3251,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AHaveCountsOnlyGoodsBeyondTheHandedCargo) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Stick", 10, {6.0F, 0.0F});
-		inventory(colonist).addItem("Stick", 5);
+		addItem(inventory(colonist), "Stick", 5);
 		const ChainTarget pile = pileAt(colonist, {-3.0F, 0.0F}, "Stick", 4, 4);
 		ASSERT_TRUE(startChainAt(
 			colonist,
@@ -3325,7 +3327,7 @@ namespace ecs::test {
 		const EntityID container = world->createEntity();
 		ecs::setPosition(*world, container, fromLanding(1.0F, 0.0F));
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
-		inventory(colonist).addItem("Stick", 7);
+		addItem(inventory(colonist), "Stick", 7);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
@@ -3571,7 +3573,7 @@ namespace ecs::test {
 		EXPECT_LT(position(colonist).x, 2.0F) << "it ended at the source";
 		EXPECT_TRUE(task(colonist).claims.empty());
 
-		inventory(colonist).addItem("Stick", 2);
+		addItem(inventory(colonist), "Stick", 2);
 		const ChainTarget emptyAgain = pileAt(colonist, {1.0F, 1.0F}, "Stick", 0, 3);
 		ASSERT_TRUE(startChainAt(
 			colonist,
@@ -3594,7 +3596,7 @@ namespace ecs::test {
 		const EntityID container = world->createEntity();
 		ecs::setPosition(*world, container, fromLanding(0.2F, 0.0F));
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
-		inventory(colonist).addItem("Stick", 3);
+		addItem(inventory(colonist), "Stick", 3);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
@@ -3661,12 +3663,12 @@ namespace ecs::test {
 		axe.itemProperties->stackSize = 1;
 		axe.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
-		ai->setDropResourceCallback([this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+		ai->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 			dropped.emplace_back(defName, quantity);
-		});
+		}));
 
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Axe", 1); // his own
+		addItem(inventory(colonist), "Axe", 1); // his own
 		const Root		  root = buildRoot("Axe", 2, {8.0F, 0.0F});
 		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Axe", 1, 1);
 		ASSERT_TRUE(startChainAt(
@@ -3702,12 +3704,12 @@ namespace ecs::test {
 		axe.itemProperties->stackSize = 1;
 		axe.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
-		ai->setDropResourceCallback([this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+		ai->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 			dropped.emplace_back(defName, quantity);
-		});
+		}));
 
 		const EntityID colonist = createColonist();
-		inventory(colonist).addItem("Axe", 2); // his own, and the one he carries in
+		addItem(inventory(colonist), "Axe", 2); // his own, and the one he carries in
 		const Root root = buildRoot("Axe", 2, {8.0F, 0.0F});
 		ASSERT_TRUE(startChainAt(
 			colonist,
@@ -3935,7 +3937,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "take_target", 0, tree));
 		world->update(kTick);
 		ASSERT_TRUE(task(colonist).decideAtInterval);
-		inventory(colonist).addItem("Berry", 1);
+		addItem(inventory(colonist), "Berry", 1);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		EXPECT_FALSE(task(colonist).decideAtInterval);
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "snack_then_settle"); }));
@@ -4040,7 +4042,7 @@ namespace ecs::test {
 			const EntityID colonist = createTester(at);
 			world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 			inventory(colonist).carryCapacityKg = 10.0F;
-			inventory(colonist).addItem("Pebble", carried);
+			addItem(inventory(colonist), "Pebble", carried);
 			EXPECT_TRUE(startChainAt(
 				colonist,
 				"deliver_carried",
@@ -4099,7 +4101,7 @@ namespace ecs::test {
 	TEST_F(ChainGatheringTest, GoodsAreBroughtToAGoalWaitingOnItsMaterialsAndNoOtherWorkIsOfferedForIt) {
 		// The carrier decides first, so the fetch does not cover the waiting site's need before he is asked.
 		const EntityID carrier = createTester({0.0F, -10.0F});
-		inventory(carrier).addItem("Stick", 2);
+		addItem(inventory(carrier), "Stick", 2);
 		const EntityID colonist = createTester();
 		const Root	   waiting = gatheringSite("Stick", 4, {10.0F, 0.0F}, GoalStatus::Blocked, StructureBlueprint::BuildPhase::UnderConstruction);
 		const Root	   ready = gatheringSite("Stick", 4, {10.0F, 10.0F}, GoalStatus::Available, StructureBlueprint::BuildPhase::UnderConstruction);
@@ -4180,7 +4182,7 @@ namespace ecs::test {
 	TEST_F(ChainGatheringTest, AFreshGatheringCutClaimsTheGoodsHeHoldsTowardItsRoot) {
 		const EntityID colonist = createTester();
 		const Root	   site = gatheringSite("Stick", 10, {30.0F, 0.0F});
-		inventory(colonist).addItem("Stick", 4);
+		addItem(inventory(colonist), "Stick", 4);
 		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
@@ -4301,7 +4303,7 @@ namespace ecs::test {
 		storageRoot({4.0F, 0.0F}, 4, 8);
 		const EntityID colonist = createTester();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
-		inventory(colonist).addItem("Stick", 2);
+		addItem(inventory(colonist), "Stick", 2);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
@@ -4469,7 +4471,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		inventory(colonist).carryCapacityKg = 9.0F;
-		inventory(colonist).addItem("Pebble", 6);
+		addItem(inventory(colonist), "Pebble", 6);
 		// The gathering's own carry-in, so its goods are a gathering's cargo a pile leg carries on.
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
@@ -4555,7 +4557,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value());
 
-		ASSERT_EQ(inventory(colonist).removeItem("Stick", 1), 1U);
+		ASSERT_EQ(removeItem(inventory(colonist), "Stick", 1), 1U);
 		decideAtOnce(colonist);
 		world->update(kTick);
 		ASSERT_TRUE(task(colonist).suspended.has_value());
@@ -4615,7 +4617,7 @@ namespace ecs::test {
 	// main's pile haul fetched what the root still wanted, and never delivers the sticks he held in place of the pickup.
 	TEST_F(ChainGatheringTest, APileHaulPicksUpItsPlanBeyondTheGoodsHeCarries) {
 		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Stick", 3);
+		addItem(inventory(colonist), "Stick", 3);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High, 0, 5);
 		EntityID		  pile = kInvalidEntity;
 		pileAt(colonist, {4.0F, 0.0F}, "Stick", 5, 5, &pile);
@@ -4630,7 +4632,7 @@ namespace ecs::test {
 	// The same for a withdraw from another storage container (committed work here, ahead of the carry-in).
 	TEST_F(ChainGatheringTest, AWithdrawTakesItsPlanBeyondTheGoodsHeCarries) {
 		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Stick", 3);
+		addItem(inventory(colonist), "Stick", 3);
 		const EntityID	  low = ruledContainer(colonist, {4.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High, 0, 5);
 		world->update(kTick);
@@ -4813,7 +4815,7 @@ namespace ecs::test {
 		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
 		const Root		  site = gatheringSite("Stick", 4, {-30.0F, 0.0F});
 		const EntityID	  colonist = createTester();
-		inventory(colonist).addItem("Stick", 2);
+		addItem(inventory(colonist), "Stick", 2);
 		world->update(kTick);
 		const std::vector<std::string> crafting = {"Delivering Stick to crafting station"};
 		EXPECT_EQ(chainTexts(colonist, "text_carry_in", craft.goal), crafting);
@@ -4952,7 +4954,7 @@ namespace ecs::test {
 		pileAt(colonist, {5.0F, 0.0F}, "Shale", 2, 2);
 		ruledContainer(colonist, {-6.0F, 0.0F}, "Shale", 4, StoragePriority::Low);
 		const EntityID carrier = createTester({0.0F, 10.0F});
-		inventory(carrier).addItem("Shale", 2);
+		addItem(inventory(carrier), "Shale", 2);
 		world->update(kTick);
 
 		const std::vector<std::string> piles = {"Hauling Flint to storage", "Hauling Shale to storage"};
@@ -4977,7 +4979,7 @@ namespace ecs::test {
 		const uint64_t otherRoot = storageRoot({-30.0F, 0.0F}, 4, 0).goal;
 		GoalTaskRegistry::Get().updateGoal(otherRoot, [](GoalTask& goal) { goal.type = GoalType::Build; });
 		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Stick", 2);
+		addItem(inventory(colonist), "Stick", 2);
 		world->update(kTick);
 		EXPECT_EQ(chainTexts(colonist, "text_carry_in", stock.goal), std::vector<std::string>{"Stocking Stick into storage"});
 		EXPECT_EQ(chainTexts(colonist, "text_carry_in", otherRoot), std::vector<std::string>{});
@@ -5245,7 +5247,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "pull_from_container"));
 		ASSERT_EQ(task(colonist).chain.goal.quantity, 6U);
 		// The destination gets four from elsewhere before he withdraws.
-		world->getComponent<Inventory>(high.container)->addItem("Stick", 4);
+		addItem(*world->getComponent<Inventory>(high.container), "Stick", 4);
 		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
 		EXPECT_EQ(world->getComponent<Inventory>(low)->getQuantity("Stick"), 0U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 6U) << "the withdraw's claims were capped at the need read again";
@@ -5331,7 +5333,7 @@ namespace ecs::test {
 	// A critical need outranks a two-hand pull mid-carry: he switches to it, and the armful is dropped once, whole.
 	TEST_F(ChainPullTest, ATwoHandPullYieldsToACriticalNeedMidCarry) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
-		inventory(colonist).addItem("Berry", 3);
+		addItem(inventory(colonist), "Berry", 3);
 		ruledContainer(colonist, {4.0F, 0.0F}, "Timber", 8, StoragePriority::Low);
 		ruledRoot(colonist, {30.0F, 0.0F}, "Timber", 0, StoragePriority::High);
 		world->update(kTick);
@@ -5367,7 +5369,7 @@ namespace ecs::test {
 	// His own food never stands in for a fetch: the pull withdraws its whole plan and his berries stay with him.
 	TEST_F(ChainPullTest, APullWithdrawsItsPlanBeyondTheFoodHeCarries) {
 		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Berry", 3);
+		addItem(inventory(colonist), "Berry", 3);
 		const EntityID	  low = ruledContainer(colonist, {4.0F, 0.0F}, "Berry", 6, StoragePriority::Low);
 		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Berry", 0, StoragePriority::High, 0, 2);
 		world->update(kTick);
@@ -5957,13 +5959,13 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
 
 		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Berry", 2);
-		inventory(colonist).addItem("Axe", 1);
+		addItem(inventory(colonist), "Berry", 2);
+		addItem(inventory(colonist), "Axe", 1);
 		const StorageRoot berries = ruledRoot(colonist, {0.0F, 10.0F}, "Berry", 0, StoragePriority::Medium, 6);
 		const StorageRoot tools = ruledRoot(colonist, {0.0F, -10.0F}, "Axe", 0, StoragePriority::Medium, 1);
 		remember(colonist, {3.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
 		const EntityID	  carrier = createTester({0.0F, 40.0F});
-		inventory(carrier).addItem("Stick", 2);
+		addItem(inventory(carrier), "Stick", 2);
 		const StorageRoot sticks = ruledRoot(carrier, {0.0F, 50.0F}, "Stick", 0, StoragePriority::Medium, 6);
 		world->update(kTick);
 		EXPECT_FALSE(offeredOf(colonist, "carry_up", berries.goal).has_value()) << "his berries were offered as cargo";

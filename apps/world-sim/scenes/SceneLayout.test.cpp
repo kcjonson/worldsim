@@ -23,6 +23,7 @@
 #include <assets/TraitRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -238,7 +239,7 @@ namespace world_sim::testing {
 				ecs::Inventory inventory = ecs::Inventory::createForColonist();
 				inventory.leftHand = ecs::ItemStack{.defName = "AxePrimitive", .quantity = 1};
 				for (const char* item : {"Berry", "Stick", "SmallStone", "PlantFiber", "Wood"}) {
-					inventory.addItem(item, 3);
+					addItem(inventory, item, 3);
 				}
 				world.addComponent<ecs::Inventory>(spawned.colonist, std::move(inventory));
 
@@ -1076,7 +1077,7 @@ namespace world_sim::testing {
 		const std::size_t rows = shownCount("gear_pack_row");
 		ecs::Inventory&	  pack = *scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().colonist);
 		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
-			ASSERT_EQ(pack.addItem(item, 1), 1U) << item;
+			ASSERT_EQ(addItem(pack, item, 1), 1U) << item;
 		}
 		settle();
 		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";

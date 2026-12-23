@@ -86,6 +86,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/Goods.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
@@ -153,6 +154,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -569,7 +571,7 @@ namespace {
 							return;
 						}
 						for (const auto& [defName, salvageQty] : *salvage) {
-							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.push_back({.goods = ecs::makeGoods(*ecsWorld, defName, salvageQty), .at = dropPos, .fallback = dropPos});
 						}
 						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
@@ -586,7 +588,7 @@ namespace {
 						blueprint != nullptr && !blueprint->delivered.empty()) {
 						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							m_pendingSpawns.push_back({defName, dropPos, salvageQty, /*packaged=*/false, dropPos});
+							m_pendingSpawns.push_back({.goods = ecs::makeGoods(*ecsWorld, defName, salvageQty), .at = dropPos, .fallback = dropPos});
 						}
 					}
 
@@ -711,9 +713,7 @@ namespace {
 				.planet = m_planet,
 				.landing = &landingSite,
 				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
-				.dropLoose = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity) {
-					m_placementSystem->dropPiles(defName, at, at, quantity);
-				},
+				.dropLoose = [this](ecs::Goods goods, world::WorldPoint at) { m_placementSystem->dropPiles(std::move(goods), at, at); },
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
@@ -1521,6 +1521,11 @@ namespace {
 			m_drawingSystem.reset();
 
 			gameUI.reset();
+			// Goods queued since the last tick never land.
+			for (PendingSpawn& spawn : m_pendingSpawns) {
+				ecs::spend(*ecsWorld, std::move(spawn.goods));
+			}
+			m_pendingSpawns.clear();
 			ecsWorld.reset();
 			queryEvaluator.reset();
 			rowConditions = {};
@@ -1821,15 +1826,15 @@ namespace {
 			// Crafted furniture comes out in a crate set down by the station, with no target: it stays a crate until
 			// the player places it. ENQUEUE only, since this fires from inside the ActionSystem view loop.
 			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, world::WorldPoint stationPos) {
-				m_pendingSpawns.push_back({defName, stationPos, 0, /*packaged=*/true, stationPos});
+				m_pendingSpawns.push_back({.crate = defName, .at = stationPos, .fallback = stationPos});
 			});
 
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
 			// carry, a cancelled build site's staged materials) lands as a ResourceStack pile, not
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
 			// drain runs PlacementSystem::dropPiles (the single loose-drop path) in drainDeferredEdits.
-			auto enqueueResourceDrop = [this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
-				m_pendingSpawns.push_back({defName, at, quantity, /*packaged=*/false, fallback});
+			auto enqueueResourceDrop = [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+				m_pendingSpawns.push_back({.goods = std::move(goods), .at = at, .fallback = fallback});
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
@@ -2369,11 +2374,11 @@ namespace {
 			// PlacementSystem::dropPiles (merge, then stack-capped split). Each crate is surveyed after the one
 			// before it is down, so a run of them sits side by side.
 			if (!m_pendingSpawns.empty()) {
-				for (const PendingSpawn& spawn : m_pendingSpawns) {
-					if (spawn.packaged) {
-						m_placementSystem->spawnCrate(spawn.defName, spawn.at);
+				for (PendingSpawn& spawn : m_pendingSpawns) {
+					if (!spawn.crate.empty()) {
+						m_placementSystem->spawnCrate(spawn.crate, spawn.at);
 					} else {
-						m_placementSystem->dropPiles(spawn.defName, spawn.at, spawn.fallback, spawn.quantity);
+						m_placementSystem->dropPiles(std::move(spawn.goods), spawn.at, spawn.fallback);
 					}
 				}
 				m_pendingSpawns.clear();
@@ -2881,13 +2886,12 @@ namespace {
 		// its hands, a fell drops its uncarried remainder, crafted furniture comes off a station).
 		// spawnEntity grows the component pools, which would reallocate and dangle the live view's
 		// bound refs -- so the callbacks ENQUEUE here and the real spawn happens at the drain,
-		// in drainDeferredEdits, after the removal drain. `packaged` is crafted furniture
-		// only (a crate set down from `at`); loose drops route through PlacementSystem::dropPiles.
+		// in drainDeferredEdits, after the removal drain. `crate` names crafted furniture
+		// (set down from `at`); loose `goods` route through PlacementSystem::dropPiles.
 		struct PendingSpawn {
-			std::string		  defName;
+			std::string		  crate; // empty for a loose drop
+			ecs::Goods		  goods;
 			world::WorldPoint at;
-			uint32_t		  quantity = 0; // resource-pile count; unused for packaged items
-			bool			  packaged = false;
 			// A loose drop's fallback: where the goods came from (DropResourceCallback).
 			world::WorldPoint fallback;
 		};
