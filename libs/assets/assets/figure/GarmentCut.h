@@ -50,8 +50,11 @@ namespace assets {
 	[[nodiscard]] size_t cornersOf(const ClothSide& side);
 
 	/// The most corners a drawing is cut into at one level. A figure is one mesh of 65,535 vertices: in two layers from neck
-	/// to foot with every drawing this fine it takes about 50,000 of them, and in three about 63,000.
+	/// to foot with every drawing this fine it takes about 57,000 of them. Three can go past it.
 	inline constexpr size_t kMostClothCorners = 2000;
+
+	/// The same for a `head` drawing. A hat this fine takes about 2,200 vertices.
+	inline constexpr size_t kMostHeadCorners = 1400;
 
 	/// What is wrong with a drawing once it is cut.
 	struct DrawingIssue {
@@ -60,7 +63,7 @@ namespace assets {
 	};
 
 	/// `garment` with its drawings cut for every detail level of the figure it fits. A slot with a drawing past
-	/// kMostClothCorners is left without cloth, and said in `issues`.
+	/// its most corners is left without cloth, and said in `issues`.
 	[[nodiscard]] std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure, std::vector<DrawingIssue>& issues);
 
 	/// Cuts every garment def that has drawings, once checkFigureReferences has reported on them all.

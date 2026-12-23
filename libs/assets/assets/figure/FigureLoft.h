@@ -43,6 +43,9 @@ namespace assets {
 	/// The keys at `at`, by a Catmull-Rom spline with one-sided end tangents. `keys` has at least two.
 	[[nodiscard]] LoftSection sectionAt(std::span<const SectionKey> keys, float at);
 
+	/// A later layer clears the ones under it by this much, in metres.
+	inline constexpr float kLayerClearance = 0.005F;
+
 	/// How finely one detail level cuts a part (FigureTessellation).
 	struct LoftDetail {
 		int ringPoints = 16;

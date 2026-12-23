@@ -385,7 +385,7 @@ A cape added 380 to a walking colonist, 1,957 against 1,577.
 - **Front view, still to fix.** Turning the arms out lifts the shoulders above the collar a little. The pieces were cut as finely as on a body, so a shirt on the ground was 1,223 triangles at the default zoom. It's flat and never bends, so it should be far cheaper.
 - **Helmet and headband.** One drawing fits all three heads, with no jaw poking through and no gaps. The bun goes under the helmet and stays with the headband, and long hair comes out below both.
 - **Cape.** It hangs right standing, walking, sitting, and asleep, at eight headings.
-- **Not tried:** a cape in a real chair or with a pack on, a cap under a helmet, and a poncho.
+- **Not tried:** a cape in a real chair or with a pack on, and a poncho.
 
 ### In the asset manager
 

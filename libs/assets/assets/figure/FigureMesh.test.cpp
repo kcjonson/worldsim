@@ -786,27 +786,6 @@ TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
 	}
 }
 
-namespace {
-
-	/// The colour painted last at a point of the view.
-	std::optional<cedar::Color> topColorAt(const FigureMesh& built, glm::vec2 point) {
-		std::optional<cedar::Color> top;
-		for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
-			const auto at = [&](size_t which) {
-				const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[corner + which]];
-				return glm::vec2{vertex.x, vertex.y};
-			};
-			const auto side = [&](glm::vec2 from, glm::vec2 to) { return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x); };
-			const std::array<float, 3> sides = {side(at(0), at(1)), side(at(1), at(2)), side(at(2), at(0))};
-			if (std::ranges::all_of(sides, [](float value) { return value > 0.0F; }) || std::ranges::all_of(sides, [](float value) { return value < 0.0F; })) {
-				top = built.mesh.colors[built.mesh.indices[corner]];
-			}
-		}
-		return top;
-	}
-
-} // namespace
-
 // Garments drawn on slots (garment-slots.md, section 7): no order loop in any pose, one mesh at every level, and at 24
 // the jacket over the shirt within the ceiling it was designed to.
 TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {

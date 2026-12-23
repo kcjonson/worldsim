@@ -91,7 +91,15 @@ A drawing is an SVG file named for its slot, the part of the body it covers, and
 | legs | `legs-front.svg`, `legs-back.svg` | 0 0 200 300 | 0 hips, 150 knee, 300 ankle |
 | head | `head-front.svg`, `head-back.svg` | 0 0 200 200 | the head seen straight on, its seam a circle of 100 round the middle |
 
-Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs. The game checks a `head` drawing and doesn't draw it on a wearer yet, and warns of that.
+Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs.
+
+A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. A point's distance from the middle is its angle from straight ahead (or straight behind), 100 to the quarter turn, so the crown is at the top edge and an ear at each side. On the line down the middle the brow is at 72, the eyes at 98, the mouth at 127, and the chin at 171; the ears are at (0, 104) and (200, 104).
+
+- What the drawing covers isn't drawn under it: the hair there, an ear, and a bun or a crest that grows there. Long hair still comes out below, and a bun stays over a headband.
+- The face is always drawn, so leave it open in the front drawing. A nose guard is a strip in the opening.
+- An edge that is level round the head is a curve on the drawing, lower at the sides than in the middle. A straight line across bends at the seam.
+- A cap on the Clothes layer goes under a helmet on Armour and shows only in the helmet's opening. A garment on Armour is off while its wearer sleeps.
+- A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
 
 Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are.
 
@@ -101,8 +109,8 @@ A side is drawn as somebody facing it sees it, so on a front the wearer's left i
 - `data-lod="48"` is the density it is first drawn at, as `lod` is on a piece.
 - Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
-- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, with 2,000 corners between them at most; small shapes that only show close up take a `data-lod`.
-- A shape over 12% of the viewBox is cloth and gets an outline. A smaller one is a mark on it and gets none.
+- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, with 2,000 corners between them at most, or 1,400 on `head`; small shapes that only show close up take a `data-lod`.
+- A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none.
 
 ### slot
 
@@ -376,7 +384,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s:%d: <%s> has a %s, which loadSVG doesn't draw` | A clip path, a mask, a filter, a marker, or dashes. |
 | `%s: <%s> on line %d: fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths` | A shape whose holes would be filled in. |
 | `%s: <%s> on line %d: the %s '%s' can't be read; write it as #RRGGBB` | A colour name or form that isn't in the list above. |
-| `%s: at %g pixels a metre it is cut into pieces with %d corners, and a drawing's have at most 2000: draw it with fewer shapes, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
+| `%s: at %g pixels a metre it is cut into pieces with %d corners, and a drawing's have at most %d: draw it with fewer shapes, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
 | `%s: <%s> on line %d: the garment has no colour '%s'; it has %s` | A `data-color` that is none of the garment's colours. |
 | `%s: <%s> on line %d: a gradient; a garment's paint is flat`, `%s: <%s> on line %d: a paint that isn't opaque` | A paint a garment can't have. |
 | `%s: %s` | Anything else wrong in the file: bad XML, a `data-lod` that isn't a number, a shape far outside the viewBox, too many points, too wide a stroke. |
@@ -417,5 +425,4 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `it is drawn on slots, which are laid on 6 keys of the %s, and %s's has %d` | A drawn garment for a figure whose torso part has another number of keys. |
 | `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
-| `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` drawing. |
 | `legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it` | A skirt or a coat bottom with no cloth over the hips. |

@@ -25,8 +25,6 @@ namespace assets {
 		constexpr float kLeastSection = 0.004F;
 		// A station this close to a stretch's end is left to the end.
 		constexpr float kStationInset = 0.02F;
-		// A later layer clears the ones under it by this much.
-		constexpr float kLayerClearance = 0.005F;
 
 		float superellipse(float value, float exponent) {
 			return std::copysign(std::pow(std::abs(value), 2.0F / exponent), value);

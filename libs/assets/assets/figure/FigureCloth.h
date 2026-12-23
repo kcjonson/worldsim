@@ -12,6 +12,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <vector>
@@ -60,6 +61,9 @@ namespace assets {
 		bool										  keepFarSide = false;
 		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
 		bool										  wholeRows = false;
+		/// The surface is a ball: nowhere in front of itself, with no fold in it, and its rows run round its ends. With
+		/// `wholeRows`, what a shape covers of both sides is joined over all rows, where that stays about convex.
+		bool										  ball = false;
 	};
 
 	/// A convex piece of cloth on the screen, in view metres.
@@ -67,6 +71,8 @@ namespace assets {
 		std::vector<glm::vec2> ring;
 		cedar::Color		   color;
 		bool				   big = false; ///< of an outlined shape, not a mark
+		bool				   stroke = false;
+		uint32_t			   shape = 0; ///< its place among its side's
 	};
 
 	/// The cloth that is seen from one side of it.

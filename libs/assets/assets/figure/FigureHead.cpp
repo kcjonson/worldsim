@@ -2,14 +2,17 @@
 
 #include "assets/ConvexFill.h"
 #include "assets/ViewProjection.h"
+#include "assets/figure/HeadCloth.h"
 
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
+#include <utility>
 
 namespace assets {
 
@@ -38,7 +41,7 @@ namespace assets {
 		constexpr float kStrandTo = 0.62F;
 		constexpr int	kStrandSteps = 6;
 		constexpr float kMarkWidth = 0.006F;
-		// A fall leaves the skull this far behind the head's centre, and under a helmet this far behind and below it,
+		// A fall leaves the skull this far behind the head's centre, and with cloth over it there this far behind and below it,
 		// in head scales; it ends this far off the back, past this share of the back's depth.
 		constexpr float kFallBehind = 0.07F;
 		constexpr float kFallBehindHelmet = 0.10F;
@@ -46,6 +49,8 @@ namespace assets {
 		constexpr float kFallBackShare = 0.72F;
 		constexpr float kFallOffBack = 0.03F;
 		constexpr float kFallHeadScaleDrop = 0.1F;
+		// Whether cloth covers a patch of hair is looked at in this many places each way across it.
+		constexpr int kPatchLooks = 4;
 
 		float smoothStep(float low, float high, float value) {
 			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
@@ -127,6 +132,21 @@ namespace assets {
 		head.radii = args.body.headRadii * (helmet != nullptr ? helmet->scale : 1.0F);
 		head.skin = skin;
 
+		const auto isCovered = [&](glm::vec3 direction) { return args.cover != nullptr && args.cover->covers(direction); };
+		const auto growsUnder = [&](glm::vec3 direction) { return args.cover != nullptr && args.cover->coversGrowth(direction); };
+		// Hair cloth covers is left out. What of it is only partly under the cloth stays, since the cloth is painted over it.
+		const auto addPatch = [&](HeadPaint& paint, const std::array<glm::vec3, 4>& patch) {
+			bool bare = args.cover == nullptr;
+			for (int look = 0; look < kPatchLooks * kPatchLooks && !bare; ++look) {
+				const float across = static_cast<float>(look % kPatchLooks) / static_cast<float>(kPatchLooks - 1);
+				const float down = static_cast<float>(look / kPatchLooks) / static_cast<float>(kPatchLooks - 1);
+				bare = !isCovered(glm::mix(glm::mix(patch[0], patch[1], across), glm::mix(patch[3], patch[2], across), down));
+			}
+			if (bare) {
+				paint.directions.insert(paint.directions.end(), patch.begin(), patch.end());
+			}
+		};
+
 		// Where a face or edge point is painted: slid up the head while he faces the viewer (the lift).
 		const float lift = face.lift * args.strength;
 		const auto	at = [&](float bearing, float elevation) {
@@ -150,6 +170,23 @@ namespace assets {
 		};
 		const auto line = [&](std::vector<glm::vec3> directions, cedar::Color color, float width) {
 			head.paint.push_back({.kind = HeadPaintKind::Line, .directions = std::move(directions), .color = color, .width = width});
+		};
+		// A line on the hair, without its stretches under cloth.
+		const auto hairLine = [&](const std::vector<glm::vec3>& directions, cedar::Color color, float width) {
+			std::vector<glm::vec3> run;
+			for (size_t point = 0; point < directions.size(); ++point) {
+				// The first covered point is kept, so the line goes on in under the cloth.
+				const bool bare = !isCovered(directions[point]) || (point > 0 && !isCovered(directions[point - 1])) ||
+								  (point + 1 < directions.size() && !isCovered(directions[point + 1]));
+				if (bare) {
+					run.push_back(directions[point]);
+				} else if (!run.empty()) {
+					line(std::exchange(run, {}), color, width);
+				}
+			}
+			if (!run.empty()) {
+				line(std::move(run), color, width);
+			}
 		};
 		const auto through = [&](std::initializer_list<glm::vec2> points, float bearing, float elevation, float scale) {
 			std::vector<glm::vec3> directions;
@@ -220,7 +257,7 @@ namespace assets {
 			};
 			for (int column = 0; column < kBeardColumns; ++column) {
 				for (int row = 0; row < kBeardRows; ++row) {
-					band.directions.insert(band.directions.end(), {cell(column, row), cell(column + 1, row), cell(column + 1, row + 1), cell(column, row + 1)});
+					addPatch(band, {cell(column, row), cell(column + 1, row), cell(column + 1, row + 1), cell(column, row + 1)});
 				}
 			}
 		}
@@ -363,11 +400,10 @@ namespace assets {
 					if (edgeAt(bearing) < 89.0F) {
 						shadow.push_back(at(bearing, edgeAt(bearing) - 4.0F));
 					} else if (!shadow.empty()) {
-						line(std::move(shadow), shaded(skin, 0.8F), 0.02F);
-						shadow = {};
+						hairLine(std::exchange(shadow, {}), shaded(skin, 0.8F), 0.02F);
 					}
 				}
-				line(std::move(shadow), shaded(skin, 0.8F), 0.02F);
+				hairLine(shadow, shaded(skin, 0.8F), 0.02F);
 			}
 
 			// The cover: columns round the head from the edge to the crown, each a quad a row.
@@ -391,10 +427,7 @@ namespace assets {
 					continue;
 				}
 				for (int row = 0; row < args.coverRows; ++row) {
-					cover.directions.insert(
-						cover.directions.end(),
-						{toward(bottoms[column], row), toward(bottoms[column + 1], row), toward(bottoms[column + 1], row + 1), toward(bottoms[column], row + 1)}
-					);
+					addPatch(cover, {toward(bottoms[column], row), toward(bottoms[column + 1], row), toward(bottoms[column + 1], row + 1), toward(bottoms[column], row + 1)});
 				}
 			}
 			head.paint.push_back(std::move(cover));
@@ -433,7 +466,7 @@ namespace assets {
 						edge.push_back(bottoms[column]);
 					}
 				}
-				line(std::move(edge), hairDark, 0.007F);
+				hairLine(edge, hairDark, 0.007F);
 			}
 			if (hairCover && style->marks != HairMarks::None && draws(style->marksLod)) {
 				// A strand from the edge part of the way toward a point of the head.
@@ -443,7 +476,7 @@ namespace assets {
 					for (int step = 0; step <= kStrandSteps; ++step) {
 						points.push_back(glm::normalize(glm::mix(start, toward, std::lerp(from, to, static_cast<float>(step) / static_cast<float>(kStrandSteps)))));
 					}
-					line(std::move(points), hairDark, kMarkWidth);
+					hairLine(points, hairDark, kMarkWidth);
 				};
 				switch (style->marks) {
 					case HairMarks::None:
@@ -469,7 +502,7 @@ namespace assets {
 							parting.push_back(headDirection(180.0F, elevation));
 						}
 						parting.push_back(headDirection(180.0F, 5.0F));
-						line(std::move(parting), hairDark, kMarkWidth);
+						hairLine(parting, hairDark, kMarkWidth);
 						strand(-60.0F, headDirection(180.0F, 60.0F));
 						strand(60.0F, headDirection(180.0F, 60.0F));
 						break;
@@ -485,7 +518,7 @@ namespace assets {
 							const float reach = std::lerp(0.05F, 0.25F, share);
 							spiral.push_back(glm::normalize(centre + first * (reach * std::cos(angle)) + second * (reach * std::sin(angle))));
 						}
-						line(std::move(spiral), hairDark, kMarkWidth);
+						hairLine(spiral, hairDark, kMarkWidth);
 						for (const float bearing : {-28.0F, 4.0F, 30.0F}) {
 							strand(bearing, centre, kStrandFrom, kWhorlStrandTo);
 						}
@@ -505,14 +538,20 @@ namespace assets {
 					const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / 14.0F;
 					shine.push_back(glm::normalize(local + first * (0.2F * std::cos(angle)) + second * (0.08F * std::sin(angle))));
 				}
-				fill(std::move(shine), shaded(hair, 1.28F), 0.75F);
+				if (!isCovered(local)) {
+					fill(std::move(shine), shaded(hair, 1.28F), 0.75F);
+				}
 			}
 		}
 
 		if (helmet == nullptr && style != nullptr && style->ears && face.draws(FaceFeature::Ears, args.pixelsPerMeter)) {
 			for (const float bearing : {90.0F, -90.0F}) {
+				const glm::vec3 grows = headDirection(bearing, -4.0F);
+				if (growsUnder(grows)) {
+					continue;
+				}
 				head.lumps.push_back({
-					.direction = headDirection(bearing, -4.0F) * std::lerp(kEyeLevelEarReach, kEarReach, args.steepCheats),
+					.direction = grows * std::lerp(kEyeLevelEarReach, kEarReach, args.steepCheats),
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
 					.showFrom = 0.3F,
@@ -534,7 +573,8 @@ namespace assets {
 		if (style != nullptr) {
 			for (const HairMassDef& mass : style->masses) {
 				// A mass above a helmet's edge is under it.
-				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing))) {
+				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing)) &&
+					!growsUnder(headDirection(mass.bearing, mass.elevation))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = glm::mix(mass.eyeLevelRadii, mass.radii, args.steepCheats) * headScale,
@@ -551,7 +591,7 @@ namespace assets {
 		// At eye level the band is the whole beard: past the chin a mass would show less than its rim and the head's.
 		if (beard != nullptr && args.steepCheats > 0.0F) {
 			for (const HairMassDef& mass : beard->masses) {
-				if (draws(mass.lod)) {
+				if (draws(mass.lod) && !growsUnder(headDirection(mass.bearing, mass.elevation))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = mass.radii * headScale,
@@ -577,7 +617,7 @@ namespace assets {
 		const glm::vec3	   head = args.pose.joints[kHeadJoint];
 		const glm::vec3	   neck = args.pose.joints[kSpineTopJoint];
 		HairFall		   fall;
-		fall.start = args.helmeted ? head - args.pose.headAxes[1] * (kFallBehindHelmet * headScale) - args.pose.headAxes[2] * (kFallBelowHelmet * headScale)
+		fall.start = args.covered ? head - args.pose.headAxes[1] * (kFallBehindHelmet * headScale) - args.pose.headAxes[2] * (kFallBelowHelmet * headScale)
 								   : head - args.pose.headAxes[1] * (kFallBehind * headScale);
 		fall.end = neck + args.pose.up * (glm::distance(head, neck) - def.length - kFallHeadScaleDrop * (headScale - 1.0F)) -
 				   args.pose.front * (kFallBackShare * args.body.value("backDepth") + args.wornOnBack + kFallOffBack);

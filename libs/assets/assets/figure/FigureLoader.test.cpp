@@ -433,7 +433,6 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
 		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
 		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
-		{main + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "head isn't drawn on a figure yet", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {
 		const auto loaded = load(fault.children, fault.drawings);
@@ -473,9 +472,7 @@ TEST_F(FigureLoaderTest, TheRegistryCutsAGarmentsDrawings) {
 	}
 	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
 		EXPECT_EQ(issue.message.find("orphan"), std::string::npos) << issue.context;
-		if (issue.message.find("isn't drawn on a figure yet") == std::string::npos) {
-			EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
-		}
+		EXPECT_EQ(std::ranges::find(garments, issue.defName, &TestGarment::name), garments.end()) << issue.message;
 	}
 	registry.clear();
 

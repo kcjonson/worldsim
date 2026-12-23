@@ -52,7 +52,8 @@ namespace assets {
 		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
 		const std::string dressBody = R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,160 H200 V176 H0 Z"/>)";
 		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
-		const std::string band = R"(<path data-color="main" d="M0,54 H200 V72 H0 Z"/>)";
+		// An edge that is level round a head is curved on its drawing: straight, it would kink at the seam.
+		const std::string band = R"(<path data-color="main" d="M10,27 L24.5,34.4 Q100,74.5 175.5,34.4 L190,27 L205,53 L190.6,57.7 Q100,86.7 9.4,57.7 L-5,53 Z"/>)";
 		return {
 			{
 				"TuxedoShirt",
@@ -167,18 +168,23 @@ namespace assets {
 					<color name="main" value="#9AA4AC"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
 				{
 					{"head-front.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H152 L153,92 Q151,64 128,60 H72 Q49,64 47,92 L48,146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V60 H95 Z"/>
-						<path data-color="trim" fill="none" stroke="#000000" stroke-width="7" d="M0,146 H48 L47,92 Q49,64 72,60 H128 Q151,64 153,92 L152,146 H200"/><path data-color="trim" d="M94,60 H106 V112 H94 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V152 L189,148 Q170,142 149,136 L149,92 Q148,67 128,63 H106 V112 H94 V63 H72 Q52,67 51,92 L51,136 Q30,142 11,148 L0,152 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V60 H95 Z"/>
+						<path data-color="trim" data-lod="24" fill="none" stroke="#000000" stroke-width="6" d="M0,149 L11,145 Q30,139 48,133 L48,92 Q49,64 72,60 H128 Q151,64 152,92 L152,133 Q170,139 189,145 L200,149"/><path data-color="trim" data-lod="24" d="M94,60 H106 V112 H94 Z"/>)"},
 					{"head-back.svg", kHeadSize,
-					 R"(<path data-color="main" d="M0,0 H200 V146 H0 Z"/><path data-color="ridge" d="M95,0 H105 V143 H95 Z"/><path data-color="trim" d="M0,143 H200 V150 H0 Z"/>)"},
+					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
 			},
 			{
 				"SlotCap",
-				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes"><color name="main" value="#5E4A78"/><slot name="head" loose="0.005"/></garment>)",
+				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes">
+					<color name="main" value="#5E4A78"/><color name="cuff" shade="1.35"/><color name="rib" shade="0.75"/><slot name="head" loose="0.005"/></garment>)",
 				{
-					{"head-front.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V110 H170 Q160,62 100,58 Q40,62 30,110 H0 Z"/>)"},
-					{"head-back.svg", kHeadSize, R"(<path data-color="main" d="M0,0 H200 V120 H0 Z"/>)"},
+					{"head-front.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/><path data-color="cuff" data-lod="24" d="M0,92 H18 Q42,54 100,52 Q158,54 182,92 H200 V114 H166 Q152,74 100,72 Q48,74 34,114 H0 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V52 M70,0 L72,55 M40,10 L48,67 M130,0 L128,55 M160,10 L152,67"/>)"},
+					{"head-back.svg", kHeadSize,
+					 R"(<path data-color="main" d="M0,0 H200 V126 H0 Z"/><path data-color="cuff" data-lod="24" d="M0,92 Q100,112 200,92 V114 Q100,136 0,114 Z"/>
+						<path data-color="rib" data-lod="96" fill="none" stroke="#000000" stroke-width="2" d="M100,0 V102 M70,0 V100 M40,10 V98 M130,0 V100 M160,10 V98"/>)"},
 				},
 			},
 			{

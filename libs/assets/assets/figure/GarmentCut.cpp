@@ -41,6 +41,8 @@ namespace assets {
 		constexpr float		  kOpaque = 0.999F;
 		// A shape over this share of its template is big: it is outlined, and the rest are marks on it.
 		constexpr float kBigShare = 0.12F;
+		// On the head, where a headband is a garment with nothing bigger.
+		constexpr float kBigHeadShare = 0.05F;
 		// A cell is full when one shape covers all but this share of it.
 		constexpr float kFullShort = 0.001F;
 		// Square template units: a piece this small is dropped.
@@ -330,6 +332,11 @@ namespace assets {
 			return list;
 		}
 
+		float leastBigArea(GarmentSlot slot) {
+			const glm::vec2 size = slotSize(slot);
+			return (slot == GarmentSlot::Head ? kBigHeadShare : kBigShare) * size.x * size.y;
+		}
+
 		/// The front as its own plain back: the big shapes, or all when none is big, seen from behind in main.
 		std::vector<DrawnShape> plainBack(std::vector<DrawnShape> front, GarmentSlot slot) {
 			const glm::vec2 size = slotSize(slot);
@@ -338,7 +345,7 @@ namespace assets {
 				 for (size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3) {
 					 area += std::abs(signedArea(std::span(shape.triangles).subspan(corner, 3)));
 				 }
-				 return !shape.stroke && area > kBigShare * size.x * size.y;
+				 return !shape.stroke && area > leastBigArea(slot);
 			};
 			if (std::ranges::any_of(front, big)) {
 				std::erase_if(front, [&](const DrawnShape& shape) { return !big(shape); });
@@ -578,7 +585,8 @@ namespace assets {
 				const size_t cell = grid.cell(row, column);
 				return !shape.stroke && covered[cell] >= cellAreas[cell] * (1.0F - kFullShort);
 			};
-			if (!shape.stroke && area > kBigShare * size.x * size.y) {
+			const bool big = !shape.stroke && area > leastBigArea(slot);
+			if (big) {
 				const auto clothPast = [&](glm::vec2 at) {
 					const bool overSeam = at.x < 0.0F || at.x > size.x;
 					if (at.y < 0.0F || at.y > size.y || (overSeam && slot == GarmentSlot::Head)) {
@@ -594,7 +602,7 @@ namespace assets {
 				std::ranges::move(edgesOf(insideTemplate(shape.triangles, size), slot, grid, clothPast), std::back_inserter(side.lines));
 			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
-			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y, .stroke = shape.stroke});
+			side.shapes.push_back({.color = shape.color, .big = big, .stroke = shape.stroke});
 			for (size_t row = 0; row < rows; ++row) {
 				for (size_t column = 0; column < columns; ++column) {
 					const size_t cell = grid.cell(row, column);
@@ -625,6 +633,7 @@ namespace assets {
 			if (slot.mirrorOf.has_value()) {
 				continue;
 			}
+			const size_t mostCorners = slot.slot == GarmentSlot::Head ? kMostHeadCorners : kMostClothCorners;
 			slot.cuts.clear();
 			for (size_t level = 0; level < figure.detailLevels.size(); ++level) {
 				const FigureTessellation& tessellation = figure.tessellation;
@@ -646,7 +655,7 @@ namespace assets {
 				for (size_t side = 0; side < shapes.size(); ++side) {
 					levelCut.sides[side] = cutSide(shapes[side], shapes[1 - side], slot.slot, levelCut.grid, density);
 					const size_t corners = cornersOf(levelCut.sides[side]);
-					if (corners <= kMostClothCorners) {
+					if (corners <= mostCorners) {
 						continue;
 					}
 					const std::string& file = slot.drawings[slot.plainBack ? 0 : side]->file;
@@ -655,7 +664,7 @@ namespace assets {
 							.file = file,
 							.message = std::format(
 								"{}: at {:g} pixels a metre it is cut into pieces with {} corners, and a drawing's have at most {}: draw it with fewer shapes, or give its small ones a data-lod",
-								file, density, corners, kMostClothCorners
+								file, density, corners, mostCorners
 							),
 						});
 					}

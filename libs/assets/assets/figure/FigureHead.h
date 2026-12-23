@@ -19,6 +19,8 @@
 
 namespace assets {
 
+	class HeadCover;
+
 	/// An ellipsoid in the world: its centre, its radii along its axes, and the axes (unit, square to each other).
 	struct Ellipsoid {
 		glm::vec3				 centre{0.0F};
@@ -100,6 +102,7 @@ namespace assets {
 		int					 coverColumns = 60;
 		int					 coverRows = 3;
 		const HeadHelmet*	 helmet = nullptr; ///< null for a bare head
+		const HeadCover*	 cover = nullptr;  ///< the drawn cloth over it, under which its hair and ears are left out
 	};
 
 	[[nodiscard]] FigureHead describeHead(const HeadArgs& args);
@@ -117,7 +120,7 @@ namespace assets {
 		const FigureBody& body;
 		const FigurePose& pose;
 		float			  wornOnBack = 0.0F; ///< the stand-off of what the back wears where the fall lies on it
-		bool			  helmeted = false;	 ///< under a helmet it leaves the skull lower and further back
+		bool			  covered = false;	 ///< under a helmet or a hat it leaves the skull lower and further back
 		float			  pixelsPerMeter = 0.0F;
 	};
 

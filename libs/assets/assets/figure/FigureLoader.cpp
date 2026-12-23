@@ -1587,9 +1587,6 @@ namespace assets {
 				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
 			};
 			for (const GarmentSlotDef& slot : slots) {
-				if (isDrawn(slot) && slot.slot == GarmentSlot::Head) {
-					warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
-				}
 				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
 					const SlotSide drawn = hasSide(slot, SlotSide::Front) ? SlotSide::Front : SlotSide::Back;
 					const SlotSide missing = drawn == SlotSide::Front ? SlotSide::Back : SlotSide::Front;

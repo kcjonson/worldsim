@@ -290,6 +290,25 @@ TEST_F(GarmentCutTest, ADrawingInTooManyPiecesIsSaidOnceAndLeftOff) {
 	ASSERT_EQ(issues.size(), 1U);
 	EXPECT_EQ(issues.front().file, "body-front.svg");
 	EXPECT_NE(issues.front().message.find("at most 2000"), std::string::npos) << issues.front().message;
+
+	// A head's drawing has fewer: about 1,900 corners are too many on a head and not on a body.
+	std::string spots;
+	for (int row = 0; row < 13; ++row) {
+		for (int column = 0; column < 13; ++column) {
+			const float x = 15.4F * static_cast<float>(column) + 3.8F;
+			const float y = 15.4F * static_cast<float>(row) + 3.8F;
+			spots += rectangle(x, y, x + 7.7F, y + 7.7F);
+		}
+	}
+	garment.slots.front().drawings[0] = SlotDrawing{.file = "body-front.svg", .svg = drawingText({"body-front.svg", kBodySize, spots})};
+	issues.clear();
+	(void)cutGarment(garment, *human->figure, issues);
+	EXPECT_TRUE(issues.empty());
+	garment.slots.front() = {.slot = GarmentSlot::Head, .drawings = {}, .cuts = {}};
+	garment.slots.front().drawings[0] = SlotDrawing{.file = "head-front.svg", .svg = drawingText({"head-front.svg", kHeadSize, spots})};
+	EXPECT_TRUE(cutGarment(garment, *human->figure, issues)->slots.front().cuts.empty());
+	ASSERT_EQ(issues.size(), 1U);
+	EXPECT_NE(issues.front().message.find("at most 1400"), std::string::npos) << issues.front().message;
 }
 
 TEST_F(GarmentCutTest, CuttingAgainGivesTheSameCloth) {
