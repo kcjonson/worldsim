@@ -9,11 +9,11 @@ Three colonists feed each other without a click: Ann fells trees, Bob stocks the
 
 ## Steps
 
-Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). With `/api/dev/spawn?n=1&scatter=0`, a `def=StorageBox` at -20,-28 and a `def=Workbench` at -24,-28. `/api/dev/colonist?n=1&name=Ann&at=-28,-25`, then `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=-28,-25` for her axe; Cid at -22,-25.5. Teleport Bob to -20,-25. Run at `speed=3`, and fill their needs (`/api/dev/need?need=<name>&value=100`) every few game hours so that nobody stops to sleep. An idle colonist wanders, and Bob fetches only logs he has seen: whenever a tree falls while he is over 12 m from the box, teleport him back to -20,-25.
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). With `/api/dev/spawn?n=1&scatter=0`, a `def=StorageBox` at -20,-28 and a `def=Workbench` at -24,-28. `/api/dev/colonist?n=1&name=Ann&at=-28,-25`, then `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=-28,-25` for her axe; Cid at -22,-25.5. Teleport Bob to -20,-25. Run at `speed=3`, and fill their needs (`/api/dev/need?colonist=<id>&need=<name>&value=100`) every few game hours so that nobody stops to sleep. An idle colonist wanders, and Bob fetches only logs he has seen: whenever a tree falls while he is over 12 m from the box, teleport him back to -20,-25.
 
 1. Select the box and press Configure. Pick Wood, set Min 60 and Max 100, and press Add Rule: the rule reads "Source known [OK]". Close it.
 2. P opens the work table. Tick Show all work, then P twice, so it opens with every row in view. Set the three as in [scenario 44](44-work-priorities-table.md), steps 4 to 6: Ann without Hauling, Crafting, or Construction; Bob with Stock alone; Cid with Crafting and Workbenches alone. Everyone reads `~` in Food, Crafting, Gathering, and Hauling. Close it.
-3. Run. Ann fells a tree, the logs lie at its stump, and she walks to the next with nothing in her pack but her axe.
+3. Run. Ann fells a tree, the logs lie at its stump, and she walks to the next with no logs on her.
 4. Bob carries the logs to the box, 13 at most a trip.
 5. Ann stops once the box and the logs on the ground hold 60 Wood. The box ends at 60 or over, and nobody has work: the table reads "3 idle".
 6. Select the bench, open its crafting, and queue 15 Wooden Chairs. Cid takes Wood from the box, two at a time, and the chairs come out as crates round the bench.
