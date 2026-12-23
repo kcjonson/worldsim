@@ -56,12 +56,24 @@ The game fades in, paused, with the camera on the wreck and a [story moment](./s
 
 - **The wreck** is the ship the player chose, broken, at the end of a scar through the trees. It's a landmark. It can't be flown or lived in.
 - **The trail** runs from the wreck back the way it came: hull pieces, burst crates, and torn ground, thinning out with distance.
-- **Fires.** Trees along the trail are burning, with smoke over them. These fires burn out by themselves during the first day. They don't spread, and they never reach the crew or their goods.
+- **Fires.** Trees out along the trail are burning, with smoke over them. They're [real fires](../../game-systems/world/fire.md), and they can spread like any other. Where they're placed keeps the start safe ([below](#where-the-fires-are)).
 - **The crew** are scattered around the wreck, within sight of each other, picking themselves up. Everyone the player made is alive and unhurt.
-- **Goods.** What the scenario gives lies loose along the trail, more of it near the wreck. They're ordinary items, for colonists to haul like any others. Some scenarios have very little.
+- **Goods.** What the scenario gives lies loose around the wreck and along the near part of the trail, short of the fires. They're ordinary items, for colonists to haul like any others. Some scenarios have very little.
 - **The others** aboard aren't here. There are no bodies and no pods to find.
 
 Debris and goods land only on dry ground, whatever the trail crosses.
+
+### Where the fires are
+
+The ground around a crash site is populated by its own rules, so that a fire nobody fights still can't reach the crew, their goods, or the wreck. The fires themselves get no special treatment.
+
+- Burning trees stand only toward the far end of the trail and off to its sides, in view of the wreck by their smoke.
+- Between them and the crew is a gap wider than fire can cross in any weather: torn-up ground, open ground, and water, with nothing on it that carries a fire. Distance alone isn't enough, since fire can travel any distance through unbroken forest.
+- The gap goes all the way round the crew and goods, so fire can't come at them from behind.
+- Trees for the first axe and food for the first days stand inside the gap's ring, near the wreck, and none of them are alight.
+- How wide the gap is comes from the fire data, not from a number of its own.
+
+Past the gap the fires do what fires do. A forest downwind may burn.
 
 ### What's already explored
 
@@ -81,4 +93,5 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23, unles
 - Default planet and default site first, customizing optional: quoted in the [overview](./README.md#addendum-decisions).
 - "the screen does not change much from how it is today. world gen is not a unique screen." A separate world generation screen, reached from a button on this one, was drafted and turned down.
 - The crash site, the debris line, the burning trees, and the teardrop are his: "the initial explored area is the teardrop shape covering the debris field leading up to the crashed ship (they saw a little terrain from the ship window while crashing)."
+- The fires: "these are real fires, and they can spread. perhaps we have special rules for populating the area around the crash site so that the trees on fire are far enough away that the spread mechanics (when we get to them) wont cause a problem."
 - 2026-11-20: a pick is a rough area, "the ship is crashing, you don't have control."
