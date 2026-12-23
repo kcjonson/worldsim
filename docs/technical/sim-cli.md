@@ -584,7 +584,7 @@ latest evaluation. This epic adds:
   how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
   `critical-need` (a need that became critical since the last decision, `Task::criticalNeedsAtDecision`,
   while the colonist isn't serving a critical need; one that stays critical waits for the timer), and
-  `wander` (a moving wander, the `common/wander` chain, with an active movement target re-evaluates every
+  `wander` (a moving wander, the `human/stroll` chain, with an active movement target re-evaluates every
   tick; one with movement off waits for the timer). Crossing a need's seek threshold is not a trigger; a non-critical need is
   noticed at the next timer evaluation. Later triggers (`bumped`, once claims bumping is built; a player order) add
   causes as they add branches.
@@ -772,7 +772,7 @@ Experiments sweep parameters and compare outcomes, for example `whileCheckMinute
 - run: seed, vars, ticks, game minutes, wall seconds, ticks per second;
 - per colonist and colony-wide, per need: minimum, game minutes below seek, game minutes below
   critical;
-- idle fraction: share of ticks with no task or wandering (the `common/wander` chain);
+- idle fraction: share of ticks with no task or wandering (the `human/stroll` chain);
 - tasks completed per game day, by entry, from the decision history's ended records;
 - task failures by reason code;
 - starvation events, once health exists (until then the field is absent, not zero);

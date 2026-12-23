@@ -43,6 +43,10 @@ For animals and other moving things, colonists remember the **last known locatio
 
 Each sighting records the mover, its kind (the asset it appears as: a colonist is `Human`, a deer would be `Deer`), where it stood, and the game time. Seeing it again moves that one entry. "Who is near me" is the movers of a kind seen within a recent window, `RecentSighting` in `assets/world/creatures/Human/memory.xml`; an older sighting is where someone was, not company. A shorter window, `InSight` in the same file, is a mover in sight now: one a colonist walks after (a hunted deer) is followed where it stands only while in sight, else to where he saw it last. A mover that dies or leaves stays remembered as last seen, and a new one is always a new entry, never mistaken for the old. A colonist remembers a bounded number of movers; past that, the one seen longest ago is forgotten.
 
+### Where They Last Slept, Ate, and Worked
+
+A colonist also remembers three places of his own: where he last slept, last ate, and last worked. With nothing to do he hangs about one of them, where he slept most of all ([AI behavior](./ai-behavior.md#idle)).
+
 ### Structures Are Remembered Too
 
 Walls, doors, and buildings are remembered entities like anything else, and navigation plans against the layout a colonist *believes*:

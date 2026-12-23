@@ -121,7 +121,8 @@ void AIDecisionSystem::buildDecisionTrace(
     // Every need is met by chains: each chain the creature's <satisfiedBy> rows name for a need below seek is one
     // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.
     // The creature's <idle> rows are options on the idle rung (addIdleOptions), in its order: gathering food, then
-    // wandering (`common/wander`, a point drawn 2.4 to 8 m round him, its row's text "All needs satisfied").
+    // wandering (`human/stroll`, a point 2.4 to 8 m off that keeps him about where he last slept, ate, or worked,
+    // its row's text "All needs satisfied").
     addChainOptions(decision, trace);
 
     // Sort by priority (highest first)

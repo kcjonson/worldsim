@@ -95,6 +95,8 @@ Nothing else to do. Colonist gathers food into its own pack (only while the pack
 - Discovers new entities
 - Creates social interaction opportunities
 
+He wanders about a place, not off across the map. The place is drawn from where he last slept, ate, and worked, where he slept by far the likeliest, and he keeps to it for some hours before he draws again. When he is somewhere else, he drifts back toward it a stroll at a time. A colonist who has done none of the three yet stays about where he fell idle. The places and their weights are data ([Queries and chains](../../../technical/queries-and-chains.md#the-place-he-idles-about)).
+
 
 ---
 
