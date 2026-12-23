@@ -1,7 +1,7 @@
 # Scenario 45: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), steps 1 to 14 in one world and 15 to 18 in another, by injected mouse and keys, dev verbs for the setup, `/api/state`, and the log
+**Last verified:** 2026-12-23 (RelWithDebInfo), steps 1 to 15 in one world and 16 to 19 in another, by injected mouse and keys, dev verbs for the setup, `/api/state`, and the log
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -24,11 +24,12 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 11. Build, Foundation: a rectangle from -17.5,-32 to -15,-29.5. In the table, Cid: Crafting off, Construction on, and Build sites on. He carries 13 Wood from the box to the site and builds the floor.
 12. Ann fells the next tree and Bob fills the box again behind the builder.
 13. `/api/dev/storage?at=-20,-28&item=SmallStone&max=4`, and `/api/dev/give?material=SmallStone&n=4&where=loose&at=-12,-26`. As soon as Bob has the stones (`inventory` in `/api/state?what=colonists`), `/api/dev/give?material=SmallStone&n=4&where=storage&at=-20,-28`: the box is full when he gets there. He sets his four down beside it and goes on with none on him.
-14. Queue 30 more chairs, Cid back on Crafting, and leave their needs alone for two days. They sleep, eat, and drink by themselves. Idle, nobody is off by himself: in `what=colonists` `idlesAbout` is, once he has slept, mostly where he last did, he is within 10 m of it nearly always, and Bob is never over 30 m from the box. The logs are picked up within an hour or so of falling, unless Bob is asleep.
+14. In the table, switch Ann's Hauling on. Two `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0`, at -30,-24 and -33,-24. Orders, Harvest, and drag over both. Nothing takes sticks, so she sets each bush's down beside it, a pile by each, and goes on with none on her. Switch her Hauling off.
+15. Queue 30 more chairs, Cid back on Crafting, and leave their needs alone for two days. They sleep, eat, and drink by themselves. Idle, nobody is off by himself: in `what=colonists` `idlesAbout` is, once he has slept, mostly where he last did, he is within 10 m of it nearly always, and Bob is never over 30 m from the box. The logs are picked up within an hour or so of falling, unless Bob is asleep.
 
 From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -20,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
 
-15. The box's rule reads "Needs a tool [no Axe]".
-16. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
-17. Ann fetches the axe untold and fells a tree with it.
-18. Cid starts on the chairs with the first logs. Bob fills the box, and Cid draws on it.
+16. The box's rule reads "Needs a tool [no Axe]".
+17. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
+18. Ann fetches the axe untold and fells a tree with it.
+19. Cid starts on the chairs with the first logs. Bob fills the box, and Cid draws on it.
