@@ -180,7 +180,7 @@ Starting clothes follow the same rule. They're made of cloth the crew brought, i
 | Step | Where | From | Makes |
 |---|---|---|---|
 | Improvised | Crafting Area | Plant Fiber | an improvised shirt, trousers, and shoes |
-| Weaving | a loom | Plant Fiber, later flax, cotton, and wool | cloth |
+| Weaving | the Loom, made at the Workbench | Plant Fiber, later flax, cotton, and wool | cloth: Reed Cloth from Plant Fiber |
 | Tailoring | a tailoring bench | cloth | shirts, trousers, coats, jackets, underclothes, work gloves, and nightshirts |
 
 Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments; without the last two, activity and sleep sets would have nothing to ask for.

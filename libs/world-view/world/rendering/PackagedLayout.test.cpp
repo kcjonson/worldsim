@@ -18,12 +18,12 @@ using namespace worldview;
 
 namespace {
 
-	// The crate and the five things that are made packaged, as shipped.
+	// The crate and the six things that are made packaged, as shipped.
 	class PackagedLayoutTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
-			for (const char* folder : {"ui/PackagingCrate", "storage/StorageBox", "storage/Shelf", "stations/Workbench", "furniture/Chair", "beds/StrawBed"}) {
+			for (const char* folder : {"ui/PackagingCrate", "storage/StorageBox", "storage/Shelf", "stations/Workbench", "stations/Loom", "furniture/Chair", "beds/StrawBed"}) {
 				const std::filesystem::path from = repo / "world" / folder;
 				std::filesystem::copy(from, temporary.path() / from.filename(), std::filesystem::copy_options::recursive);
 			}
@@ -38,7 +38,7 @@ namespace {
 		test_support::TempFolder temporary{"packaged-layout"};
 	};
 
-	constexpr const char* kCratedItems[] = {"StorageBox", "Shelf", "Workbench", "Chair", "StrawBed"};
+	constexpr const char* kCratedItems[] = {"StorageBox", "Shelf", "Workbench", "Loom", "Chair", "StrawBed"};
 
 } // namespace
 

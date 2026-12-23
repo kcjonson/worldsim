@@ -322,6 +322,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 40 | Colonists sit | [scenarios/40-colonists-sit.md](./scenarios/40-colonists-sit.md) |
 | 41 | Enclosed room shade | [scenarios/41-enclosed-room-shade.md](./scenarios/41-enclosed-room-shade.md) |
 | 42 | Selected things that go | [scenarios/42-selected-things-that-go.md](./scenarios/42-selected-things-that-go.md) |
+| 43 | Colonists weave cloth | [scenarios/43-colonists-weave-cloth.md](./scenarios/43-colonists-weave-cloth.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
@@ -685,7 +686,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 
 ## Def names and recipes
 
-**Stations:** `CraftingArea` and `Workbench` (crafting), `StorageBox` and `Shelf` (container/storage).
+**Stations:** `CraftingArea`, `Workbench`, and `Loom` (crafting), `StorageBox` and `Shelf` (container/storage).
 
 **Flora (yield Wood on fell, require an axe):** `Flora_TreeOak` (~20-30 wood), `Flora_TreeMaple`,
 `Flora_TreePine`. Sticks from `Flora_WoodyBush` (harvest, no tool). Fiber from `Flora_Reed`.
@@ -693,7 +694,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 **Loose items:** `SmallStone` (picked up directly).
 
 **Item defNames:** `Wood` (two-hand, stack 40, 2.5 kg), `Stick`, `PlantFiber`, `SmallStone`,
-`Berry`, `AxePrimitive`.
+`Berry`, `AxePrimitive`, `ReedCloth`.
 
 **Recipes:**
 
@@ -705,6 +706,8 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
 | `StrawBed` | 4 Wood + 12 PlantFiber, at a `Workbench` |
 | `Chair` | 2 Wood, at a `Workbench` |
+| `Loom` | 4 Wood + 4 Stick + 6 PlantFiber, at a `Workbench` |
+| `ReedCloth` | 4 PlantFiber, at a `Loom` |
 | `SleepingSpot` | nothing; placed from the Production menu, not crafted |
 
 ---
