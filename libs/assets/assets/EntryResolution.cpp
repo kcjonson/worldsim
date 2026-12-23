@@ -689,9 +689,13 @@ namespace assets::entry_loading {
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);
-		const auto			ranks = [&](const std::optional<EntryReference<QueryEntry>>& query) {
+		// `trip_seconds` reads the trip of work fetching goods for a goal, and 0 for any other asker, whose search it then
+		// does not end. Whether a work entry's chain fetches from its source is ecs::resolveChainEntries's to check.
+		std::vector<bool> askedForNoTrip(library.queries.size(), false);
+		const auto		  ranks = [&](const std::optional<EntryReference<QueryEntry>>& query, bool forATrip = false) {
 			 if (query && query->handle.valid()) {
 				 ranked[query->handle.index] = true;
+				 askedForNoTrip[query->handle.index] = askedForNoTrip[query->handle.index] || !forATrip;
 			 }
 		};
 		for (const ChainEntry& chain : library.chains) {
@@ -702,7 +706,7 @@ namespace assets::entry_loading {
 			}
 		}
 		for (const WorkEntry& work : library.work) {
-			ranks(work.source);
+			ranks(work.source, work.goal != WorkGoal::Marked);
 		}
 		for (const BehaviorEntry& behavior : library.behaviors) {
 			if (behavior.lowMood) {
@@ -712,7 +716,7 @@ namespace assets::entry_loading {
 		for (std::size_t index = 0; index < library.queries.size(); ++index) {
 			const QueryEntry& query = library.queries[index];
 			if (ranked[index] && !boundsDistance(query, FactRowKind::Weigh) && !boundsDistance(query, FactRowKind::Exclude) &&
-				!query.drawsOnlyAround()) {
+				!(weighsTrips(query) && !askedForNoTrip[index]) && !query.drawsOnlyAround()) {
 				fail(
 					query.file + ": " + entryLabel("query", query.id) +
 					" neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"

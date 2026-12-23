@@ -1078,7 +1078,7 @@ namespace ecs {
 			.offers = chainOffers,
 		};
 		chainOffers.clear();
-		m_offeredPiles.clear();
+		returnTrips.clear();
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1514,8 +1514,8 @@ namespace ecs {
 		// chain, or of any work chain on its delivery (a pull past its withdraw). A site clear brings nothing toward a need,
 		// so it is never a leg.
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		const bool		  pileLeg = offer.gatheringLeg == GatheringLeg::Pile && selected.gatheringRank == kGatheringRankLoosePile;
-		const bool		  leg = offer.gatheringLeg.has_value() && (pileLeg || offer.gatheringLeg != GatheringLeg::Pile);
+		const bool		  leg = offer.gatheringLeg.has_value() &&
+						 (offer.gatheringLeg != GatheringLeg::Pile || gathersFor(task, offer.goal.rootGoalId, offer.goal.item));
 		if (!leg || !handsCargoOn(task)) {
 			return std::nullopt;
 		}

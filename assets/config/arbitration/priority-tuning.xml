@@ -75,5 +75,12 @@
     <MarkBonus>
       <bonus>60</bonus>
     </MarkBonus>
+
+    <!-- Where to get goods: a colonist weighs each source by the time of the whole trip, and one for goods already
+         harvested (a loose pile, or stored) costs this share less than its time, so he takes up what lies about before
+         he cuts more, even where cutting would be a little quicker. From 0 to below 1. -->
+    <HarvestedLean>
+      <share>0.2</share>
+    </HarvestedLean>
   </Bonuses>
 </arbitration>
