@@ -1272,6 +1272,13 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 	};
 	const std::string square = "<rect width=\"100\" height=\"100\" fill=\"#000\"/>";
 	const auto filled = [](const std::string& path) { return "<path fill=\"#000\" d=\"" + path + "\"/>"; };
+	const auto utf16 = [](const std::string& ascii) {
+		std::string wide = "\xFF\xFE";
+		for (const char character : ascii) {
+			wide += {character, '\0'};
+		}
+		return wide;
+	};
 	using svg_paths::repeated;
 	const auto gradient = [&](const std::string& end) {
 		return drawing(
@@ -1301,6 +1308,7 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 64534 times"},
 		{"LongComb", "", drawing("0 0 100 100", filled(svg_paths::comb(8194, 100.0))), "", "has a shape that flattens into more than 8192 points"},
 		{"ManyStops", "", drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "", "has 1025 gradients and stops"},
+		{"ManyStopsInUtf16", "", utf16(drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square)), "", "has 1025 gradients and stops"},
 		{"HugeFile", "", drawing("0 0 100 100", square + std::string(1'000'000, ' ')), "", "is over 1000000 bytes"},
 		{"NestedViewport", "", drawing("0 0 100 100", "<svg viewBox=\"0 0 100 100\" width=\"1e-20\" height=\"1e-20\">" + square + "</svg>"), "", "has an <svg> inside its root"},
 		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},

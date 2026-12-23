@@ -124,6 +124,18 @@ namespace assets {
 			return counts;
 		}
 
+		std::optional<std::string> tooManyElements(std::string_view text) {
+			const ElementCounts counts = countElements(text);
+			if (counts.gradientParts > kMostGradientParts) {
+				return std::to_string(counts.gradientParts) + " gradients and stops, past the " + std::to_string(kMostGradientParts) + " a drawing may";
+			}
+			if (counts.drawn * counts.gradientParts > kMostGradientCopies) {
+				return std::to_string(counts.drawn) + " shapes and " + std::to_string(counts.gradientParts) +
+					   " gradients and stops, which multiplied pass " + std::to_string(kMostGradientCopies) + ", the most a drawing may";
+			}
+			return std::nullopt;
+		}
+
 		/// What a drawing's shapes come to in all, crossings aside.
 		struct Tally {
 			std::size_t vertices = 0;
@@ -294,14 +306,6 @@ namespace assets {
 		if (text.size() > kMostSvgBytes) {
 			return "is over " + std::to_string(kMostSvgBytes) + " bytes, the most an SVG may be";
 		}
-		const ElementCounts counts = countElements({reinterpret_cast<const char*>(text.data()), text.size()});
-		if (counts.gradientParts > kMostGradientParts) {
-			return "has " + std::to_string(counts.gradientParts) + " gradients and stops, past the " + std::to_string(kMostGradientParts) + " a drawing may";
-		}
-		if (counts.drawn * counts.gradientParts > kMostGradientCopies) {
-			return "has " + std::to_string(counts.drawn) + " shapes and " + std::to_string(counts.gradientParts) +
-				   " gradients and stops, which multiplied pass " + std::to_string(kMostGradientCopies) + ", the most a drawing may";
-		}
 		const pugi::xml_parse_result parsed = document.load_buffer(text.data(), text.size());
 		if (!parsed) {
 			return std::string("is not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset);
@@ -319,7 +323,10 @@ namespace assets {
 	BoundedSvg loadBoundedSvg(const BoundedSvgArgs& args) {
 		BoundedSvg out;
 		Tally	   tally;
-		out.pastLimits = pastLimits(std::string(args.svg), args.curveTolerance, args.limits, tally);
+		out.pastLimits = tooManyElements(args.svg);
+		if (!out.pastLimits.has_value()) {
+			out.pastLimits = pastLimits(std::string(args.svg), args.curveTolerance, args.limits, tally);
+		}
 		if (out.pastLimits.has_value()) {
 			return out;
 		}

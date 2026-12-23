@@ -69,12 +69,12 @@ namespace assets {
 	[[nodiscard]] std::optional<std::string> readSvgFile(const std::filesystem::path& file);
 
 	/// Parses an SVG's text into `document`. Returns why it can't be read, worded to follow the file's name: past
-	/// kMostSvgBytes, kMostGradientParts, or kMostGradientCopies, not well-formed XML, no <svg> root, or elements nested past
-	/// kDeepestSvgNesting. Nothing when NanoSVG may parse it and a walk over it is safe.
+	/// kMostSvgBytes, not well-formed XML, no <svg> root, or elements nested past kDeepestSvgNesting. Nothing when a walk over
+	/// it is safe; loadBoundedSvg counts what NanoSVG would read before it does.
 	[[nodiscard]] std::optional<std::string> parseSvg(std::span<const std::byte> text, pugi::xml_document& document);
 
 	struct BoundedSvgArgs {
-		std::string_view svg; ///< text parseSvg took
+		std::string_view svg; ///< UTF-8, of a document parseSvg took
 		float			 curveTolerance = 1.0F; ///< in NanoSVG's units
 		std::string_view name;					///< what the log calls the SVG
 		SvgLimits		 limits;
