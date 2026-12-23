@@ -35,7 +35,7 @@ On a fresh launch. Stop the time to read `what=work-rows`, and let it run betwee
 
 On another fresh launch, set up as in step 12, with 10 Wood in the box and no crafts ordered.
 
-17. Give the box `min=40&max=40`, set `gathering` back to `inherit` for Cid, whose `hauling` stays forbidden, and give him an axe. While he brings his Wood in ("Delivering Wood"), `fell_trees` has one open and what he holds opens nothing under `hauling`; only Wood left lying by the stump does, while the box has room for it.
+17. Give the box `min=40&max=40`, set `gathering` back to `inherit` for Cid, whose `hauling` stays forbidden, and give him an axe. He leaves all the Wood he cuts at the stump and holds none. `fell_trees` has one open while the box is short by more than what lies about, then none. `stock_materials` has one for what lies there while the box has room, and Ann or Bob carries it in.
 18. Give the box `min=0&max=200` and wait until all the Wood is in. Teleport Bob and Ann to the bench and Cid to 30,10, and give 10 loose Wood at 31,11. Three hours on, `stock_materials` is stalled `unseen`. Teleport Bob to 29,10: it turns `unreachable`, as the box is further than he will walk for work.
 
 ## A chopper, a hauler, and a crafter
