@@ -367,7 +367,7 @@ A colonist holds up to four chunks today. Twenty places with colonists are 80 ch
 
 The nav mesh takes 435 to 490 MB for each square kilometre of forest. A colonist adds an estimated 40 to 45 MB for each kilometre walked through it, and about 1 MB in open ground.
 
-**Known limit: long walks fill memory.** The mesh never unloads, so one 50 km walk through forest adds about 2 GB for good. Kevin has put this off: "Memory management and paging to disk can come later." Far expeditions will need it.
+**Known limit: long walks fill memory.** The mesh never unloads, so one 50 km walk through forest adds about 2 GB for good. Kevin has put this off: "Memory management and paging to disk can come later." Far expeditions will need it. He named two ways, for a later speed and memory pass (2026-12-23): drop what nobody uses and make it again from the seed, keeping only what play changed; or page it to disk. The ground already works the first way (section 9.2). The mesh doesn't yet: a piece dropped and grown again would have to give the same routes.
 
 A colonist is only offered work within 2 km (`kWorkDistanceLimitMeters` in `AIDecisionSystem.h`), so nobody treks round the planet for a log. A source of goods is held to the same 2 km from him. A chain of work he is already running is the exception: its goal stays his wherever it is, so he can finish a fetch from the far side of it.
 
