@@ -36,6 +36,15 @@ namespace outfits {
 			return list;
 		}
 
+		/// Whether some garment could be of this kind: lower-case words, one space between two.
+		bool couldBeKind(const std::string& written) {
+			std::string words;
+			for (const std::string& word : assets::splitNames(written.c_str())) {
+				words += (words.empty() ? "" : " ") + word;
+			}
+			return words == written && std::ranges::none_of(written, [](char character) { return character >= 'A' && character <= 'Z'; });
+		}
+
 		std::string textOf(const Spot& spot) {
 			std::string text = "place=\"" + std::string(assets::kGarmentPlaceNames[static_cast<size_t>(spot.place)]) + "\"";
 			if (spot.layer.has_value()) {
@@ -218,6 +227,9 @@ namespace outfits {
 				}
 				if (!choice.kind.empty() && !choice.garment.empty()) {
 					refuse(where, "takes a kind or a garment, not both");
+				}
+				if (!couldBeKind(choice.kind)) {
+					refuse(where, "kind is lower-case words, one space between two, got \"" + choice.kind + "\"");
 				}
 				if (!choice.garment.empty()) {
 					checkName(names.garments, choice.garment, where, "garment", "garment");

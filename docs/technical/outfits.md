@@ -116,4 +116,4 @@ An entry that went unfilled keeps its own reason even when a lower set filled th
 - `<any>` takes `kind` or `garment`, `material`, and `color`, all optional. Several mean either will do.
 - `<choosing>` is given once in the whole folder: `farthest`, `toHand`, `ownWorth`, and `changeWorth`, in metres.
 
-A garment, material, or row that names nothing is an error. A kind isn't checked, since any word is a kind and Everyday already asks for some no garment has yet.
+A garment, material, or row that names nothing is an error. A kind has to be written as a garment writes one, in lower case, but not to match any: Everyday already asks for some no garment has yet.

@@ -8,6 +8,14 @@
 
 namespace outfits {
 
+	namespace {
+
+		bool hasSet(const Outfit& outfit, SetId set) {
+			return std::ranges::find(outfit.sets, set, &OutfitSet::id) != outfit.sets.end();
+		}
+
+	} // namespace
+
 	ColonyOutfits::ColonyOutfits(std::vector<Outfit> starting) {
 		assert(!starting.empty() && "a colony has an outfit at least");
 		for (Outfit& outfit : starting) {
@@ -35,8 +43,7 @@ namespace outfits {
 	}
 
 	Outfit* ColonyOutfits::outfitWith(SetId set) {
-		const auto found =
-			std::ranges::find_if(list, [&](const Outfit& outfit) { return std::ranges::find(outfit.sets, set, &OutfitSet::id) != outfit.sets.end(); });
+		const auto found = std::ranges::find_if(list, [&](const Outfit& outfit) { return hasSet(outfit, set); });
 		return found != list.end() ? &*found : nullptr;
 	}
 
@@ -232,7 +239,7 @@ namespace outfits {
 		if (told != followers.end()) {
 			const Outfit& outfit = followedBy(colonist);
 			std::ranges::copy_if(told->second.own, std::back_inserter(own), [&](const OwnChange& change) {
-				return std::ranges::find(outfit.sets, change.set, &OutfitSet::id) != outfit.sets.end();
+				return hasSet(outfit, change.set);
 			});
 		}
 		return own;
@@ -253,9 +260,9 @@ namespace outfits {
 
 	ecs::EntityID ColonyOutfits::keptFor(ecs::EntityID garment) const {
 		for (const auto& [colonist, following] : followers) {
-			for (const OwnChange& change : ownChanges(colonist)) {
+			for (const OwnChange& change : following.own) {
 				const auto* exact = change.entry.has_value() ? std::get_if<WearThisOne>(&change.entry->wear) : nullptr;
-				if (exact != nullptr && exact->garment == garment) {
+				if (exact != nullptr && exact->garment == garment && hasSet(followedBy(colonist), change.set)) {
 					return colonist;
 				}
 			}

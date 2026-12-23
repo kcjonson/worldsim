@@ -98,6 +98,7 @@ namespace outfits {
 			EXPECT_EQ(errorOf(wear + "<nothing/><any/></wear></set>"), coat + "must hold either <nothing/> or one <any> or more");
 			EXPECT_EQ(errorOf(wear + R"(<any garment="LongCote"/></wear></set>)"), coat + "<any> garment \"LongCote\" names no garment");
 			EXPECT_EQ(errorOf(wear + R"(<any material="Wol"/></wear></set>)"), coat + "<any> material \"Wol\" names no item");
+			EXPECT_EQ(errorOf(wear + R"(<any kind="Coat"/></wear></set>)"), coat + "<any> kind is lower-case words, one space between two, got \"Coat\"");
 			EXPECT_EQ(errorOf(wear + R"(<any kind="coat" garment="LongCoat"/></wear></set>)"), coat + "<any> takes a kind or a garment, not both");
 			EXPECT_EQ(
 				errorOf(R"(<set when="always"><wear place="back" layer="Over"><any/></wear></set>)"),

@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
@@ -516,6 +515,33 @@ namespace outfits {
 			dress();
 			EXPECT_TRUE(isOn(plate));
 			EXPECT_TRUE(isOn(pack));
+		}
+
+		TEST_F(OutfitResolverTest, AnAsNeededCoatTakenOffForTheNightIsOnAgainInTheMorning) {
+			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())});
+			const ecs::EntityID coat = wearing("LongCoat");
+			circumstances.sleeping = true;
+			dress();
+			EXPECT_FALSE(isOn(coat));
+			circumstances.sleeping = false;
+			dress();
+			EXPECT_TRUE(isOn(coat)) << "going back on is no fetching for the weather";
+		}
+
+		TEST_F(OutfitResolverTest, SomeoneCalledAwayHalfwayGoesOnFromThere) {
+			colony({setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = any(garment("LoggingHat"))}}), setOf(WhenAlways{}, everydayEntries())});
+			const ecs::EntityID cap = wearing("Cap");
+			const ecs::EntityID shirt = lying("Shirt");
+			const ecs::EntityID hat = lying("LoggingHat");
+			circumstances.activityRows = {kFelling};
+			ASSERT_EQ(ask().steps.size(), 2U);
+			take(ask().steps.front());
+			EXPECT_TRUE(isOn(shirt));
+			EXPECT_TRUE(isOn(cap));
+			ASSERT_EQ(ask().steps.size(), 1U);
+			EXPECT_EQ(ask().steps.front().putOn, hat);
+			circumstances = {};
+			EXPECT_TRUE(ask().steps.empty()) << "the hat never went on, so nothing is owed back";
 		}
 
 		TEST_F(OutfitResolverTest, AnOnlySetLeavesThePackOn) {

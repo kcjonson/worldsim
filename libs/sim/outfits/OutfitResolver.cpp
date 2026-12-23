@@ -194,10 +194,9 @@ namespace outfits {
 			// ─── The sets ────────────────────────────────────────────────────────────────────────────────
 
 			void fillFrom(const OutfitSet& set) {
-				const std::vector<bool> namedAbove = named;
 				for (const bool firm : {true, false}) {
 					for (const Entry& entry : set.entries) {
-						if (isFirm(entry) == firm && (!onlySet.has_value() || namedAbove[indexOf(entry.spot)])) {
+						if (isFirm(entry) == firm && (!onlySet.has_value() || named[indexOf(entry.spot)])) {
 							fill(set, entry);
 						}
 					}
