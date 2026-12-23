@@ -57,6 +57,17 @@ namespace world_sim {
 			return true;
 		}
 
+		/// What `inventory` has on the back, a pack or anything else; null for a bare back.
+		const ecs::ItemStack* wornOnBack(const ecs::Inventory& inventory) {
+			for (const ecs::ItemStack& garment : std::views::reverse(inventory.worn)) {
+				const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(garment.defName);
+				if (def != nullptr && def->garment != nullptr && def->garment->onBack) {
+					return &garment;
+				}
+			}
+			return nullptr;
+		}
+
 		/// The label of the first need a need chain serves; none for any other task.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
@@ -104,29 +115,10 @@ namespace world_sim {
 		extractBioData(world, colonistId);
 		extractNeedsData(world, colonistId);
 		extractSocialData();
-		const bool personChanged = extractGearData(world, colonistId);
+		const bool equippedChanged = extractEquippedData(world, colonistId);
+		const bool inventoryChanged = extractInventoryData(world, colonistId);
 		extractMemoryData(world, colonistId);
 		const bool tasksChanged = extractTasksData(world, colonistId, deltaTime, colonistChanged);
-
-		// Gear signature: hands, belt, clothes, and pack contents. Catches quantity-only
-		// changes (a growing armful) that a stack-count diff would miss.
-		std::string gearSig;
-		auto		appendName = [&gearSig](const ItemName& name) { gearSig += name.kind + name.owner + "|"; };
-		auto		appendSlot = [&](const std::optional<GearItem>& item) {
-			   appendName(item.has_value() ? item->name : ItemName{});
-			   gearSig += std::to_string(item.has_value() ? item->quantity : 0U) + "|";
-		};
-		appendSlot(gearData.leftHand);
-		appendSlot(gearData.rightHand);
-		appendSlot(gearData.belt[0]);
-		appendSlot(gearData.belt[1]);
-		for (const ItemName& garment : gearData.worn) {
-			appendName(garment);
-		}
-		appendName(gearData.back.value_or(ItemName{}));
-		for (const GearItem& item : gearData.items) {
-			appendSlot(item);
-		}
 
 		// Detect what changed
 		if (colonistChanged) {
@@ -134,7 +126,6 @@ namespace world_sim {
 			prevNeeds = needsData.needs;
 			prevMood = needsData.mood;
 			prevMoodBreakdown = needsData.moodBreakdown;
-			prevGearSig = std::move(gearSig);
 			prevMemoryCount = memoryData.totalKnown;
 			prevBioTask = bioData.currentTask;
 			prevTendencies = bioData.tendencies;
@@ -159,8 +150,7 @@ namespace world_sim {
 			valuesChanged = true;
 		}
 
-		// Check carried gear
-		if (gearSig != prevGearSig || personChanged) {
+		if (equippedChanged || inventoryChanged) {
 			valuesChanged = true;
 		}
 
@@ -193,7 +183,6 @@ namespace world_sim {
 		prevNeeds = needsData.needs;
 		prevMood = needsData.mood;
 		prevMoodBreakdown = needsData.moodBreakdown;
-		prevGearSig = std::move(gearSig);
 		prevMemoryCount = memoryData.totalKnown;
 		prevBioTask = bioData.currentTask;
 		prevTendencies = bioData.tendencies;
@@ -324,21 +313,19 @@ namespace world_sim {
 		socialData.placeholder = "Relationships not yet tracked";
 	}
 
-	bool ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
-		const auto& registry = assets::AssetRegistry::Get();
+	bool ColonistDetailsModel::extractEquippedData(const ecs::World& world, ecs::EntityID colonistId) {
 		// Compared where they are: the dialog refreshes every frame, whatever tab it shows.
-		gearData = GearData{.person = std::move(gearData.person)};
-		GearPerson&				 person = gearData.person;
+		EquippedPerson&			 person = equippedData.person;
 		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
 		const auto*				 inventory = world.getComponent<ecs::Inventory>(colonistId);
 		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
-		bool					 personChanged = person.defName != defName;
-		if (personChanged) {
+		bool					 changed = person.defName != defName;
+		if (changed) {
 			person.defName = defName;
 		}
-		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
+		changed |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
 		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsExactly(*inventory, wornIds))) {
-			personChanged = true;
+			changed = true;
 			person.worn.reset();
 			if (inventory != nullptr) {
 				wornIds = ecs::wornItems(*inventory);
@@ -346,68 +333,66 @@ namespace world_sim {
 			}
 		}
 
-		if (inventory == nullptr) {
-			return personChanged;
-		}
-
-		for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
-			const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
-			const bool					   onBack = def != nullptr && def->garment != nullptr && def->garment->onBack;
-			if (onBack && !gearData.back.has_value()) {
-				gearData.back = itemName(world, registry, garment);
-			} else {
-				gearData.worn.push_back(itemName(world, registry, garment));
+		std::vector<ItemName> worn;
+		if (inventory != nullptr) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const ecs::ItemStack*		 back = wornOnBack(*inventory);
+			for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
+				if (&garment != back) {
+					worn.push_back(itemNameFor(world, registry, colonistId, garment));
+				}
 			}
 		}
-
-		auto		toItem = [&](const ecs::ItemStack& stack) {
-			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
-			   return GearItem{itemName(world, registry, stack), stack.quantity, kg};
-		};
-
-		// Hands: a two-hand item mirrors identically across both hands; collapse the
-		// mirror so the UI shows one spanning slot and the mass counts once. The
-		// registry check matters: two separate one-hand items of the same type (an
-		// axe in each hand) also match by name but are NOT a mirrored armful.
-		gearData.bothHands = inventory->leftHand.has_value() && inventory->rightHand.has_value() &&
-							 inventory->leftHand->defName == inventory->rightHand->defName &&
-							 ecs::itemIsTwoHand(registry, inventory->leftHand->defName);
-		if (inventory->leftHand.has_value()) {
-			gearData.leftHand = toItem(*inventory->leftHand);
+		if (worn != equippedData.worn) {
+			changed = true;
+			equippedData.worn = std::move(worn);
 		}
-		if (inventory->rightHand.has_value() && !gearData.bothHands) {
-			gearData.rightHand = toItem(*inventory->rightHand);
-		}
+		return changed;
+	}
 
-		for (size_t i = 0; i < inventory->belt.size(); ++i) {
-			if (inventory->belt[i].has_value()) {
-				gearData.belt[i] = toItem(*inventory->belt[i]);
-				gearData.beltKg += gearData.belt[i]->totalKg;
+	bool ColonistDetailsModel::extractInventoryData(const ecs::World& world, ecs::EntityID colonistId) {
+		InventoryData now;
+		if (const auto* inventory = world.getComponent<ecs::Inventory>(colonistId)) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const auto					 carried = [&](const ecs::ItemStack& stack) {
+				return CarriedItem{
+					.name = itemNameFor(world, registry, colonistId, stack),
+					.quantity = stack.quantity,
+					.totalKg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity)
+				};
+			};
+			now.bothHands = inventory->handsHoldOneItem();
+			if (inventory->leftHand.has_value()) {
+				ecs::ItemStack held = *inventory->leftHand;
+				if (inventory->carryingPackagedEntity.has_value()) {
+					held.uniqueItem = static_cast<ecs::EntityID>(*inventory->carryingPackagedEntity); // the hands' stack doesn't say which crate
+				}
+				now.leftHand = carried(held);
 			}
+			if (inventory->rightHand.has_value() && !now.bothHands) {
+				now.rightHand = carried(*inventory->rightHand);
+			}
+			for (const std::optional<ecs::ItemStack>& tool : inventory->belt) {
+				if (tool.has_value()) {
+					now.beltTools.push_back(carried(*tool));
+				}
+			}
+			now.beltSlots = inventory->belt.size();
+			if (const ecs::ItemStack* back = wornOnBack(*inventory)) {
+				now.back = itemNameFor(world, registry, colonistId, *back);
+			}
+			for (const ecs::ItemStack& stack : inventory->items) {
+				now.packStacks.push_back(carried(stack));
+			}
+			now.packSlots = inventory->maxCapacity;
+			now.carriedKg = ecs::carriedMassKg(*inventory, registry);
+			now.capacityKg = inventory->carryCapacityKg;
 		}
-
-		for (const auto& stack : inventory->getAllItems()) {
-			gearData.items.push_back(toItem(stack));
+		if (now == inventoryData) {
+			return false;
 		}
-		gearData.slotCount = inventory->getSlotCount();
-		gearData.maxSlots = inventory->maxCapacity;
-
-		// Cargo weight (tools excluded) vs the colonist's strength-derived capacity
-		gearData.cargoKg = ecs::carriedCargoMassKg(*inventory, registry);
-		gearData.capacityKg = inventory->carryCapacityKg;
-
-		// Everything carried, tools included: hands (mirror counted once) + belt + pack
-		gearData.totalKg = gearData.beltKg;
-		if (gearData.leftHand.has_value()) {
-			gearData.totalKg += gearData.leftHand->totalKg;
-		}
-		if (gearData.rightHand.has_value()) {
-			gearData.totalKg += gearData.rightHand->totalKg;
-		}
-		for (const auto& item : gearData.items) {
-			gearData.totalKg += item.totalKg;
-		}
-		return personChanged;
+		inventoryData = std::move(now);
+		return true;
 	}
 
 	void ColonistDetailsModel::extractMemoryData(const ecs::World& world, ecs::EntityID colonistId) {

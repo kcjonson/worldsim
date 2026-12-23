@@ -1,7 +1,7 @@
 #pragma once
 
-// The colonist dossier tabs' text styles on worldsim's tokens: a label, muted copy, the small print, and
-// the kicker, small upper-case mono tracked wide.
+// The colonist dossier tabs' text styles on worldsim's tokens: a label, muted copy, the small print, the
+// kicker, small upper-case mono tracked wide, and a section's heading.
 
 #include "scenes/shared/SalalUi.h"
 
@@ -26,6 +26,17 @@ namespace world_sim::tabs {
 		return world_sim::text(theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = color})
 			.extend({
 				.letterSpacing = size * theme.get(tokens::letterSpacing::lsWider),
+				.textTransform = cedar::TextTransform::Uppercase,
+			});
+	}
+
+	[[nodiscard]] inline sitka::Style headingText(const sitka::Theme& theme) {
+		const float size = theme.get(tokens::fontSize::fsSm);
+		return world_sim::text(
+				   theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = tokens::color::textBright}
+		)
+			.extend({
+				.letterSpacing = size * theme.get(tokens::letterSpacing::lsWide),
 				.textTransform = cedar::TextTransform::Uppercase,
 			});
 	}

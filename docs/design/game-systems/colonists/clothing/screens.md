@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. None of them is built yet.
+Part of [Clothing](./README.md). What the player can do on each. None of them is built yet, beyond an Equipped tab that shows the colonist and lists what they wear.
 
 ## Colonist details, Equipped tab
 
@@ -12,8 +12,6 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 - Copy this colonist's slots and conditions to others.
 
 The colonist stands in the middle with the slots on either side, and a sidebar shows the selected slot: what they're wearing there, the reason if something asked for isn't worn, and the choice between Auto and only the ticked types, with the tree under it. One slot is always selected, so the sidebar is never empty. With an outfit assigned, a slot it fills offers the outfit in place of Auto.
-
-Today the tab is called Gear.
 
 What's in their hands, the tools hanging on the belt, and the backpack aren't here. They're on the [Inventory tab](../equipment.md#inventory-tab).
 

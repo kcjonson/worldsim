@@ -2,7 +2,7 @@
 
 // What a skeleton figure's mesh is built from (docs/technical/rendering/skeleton-figures.md, sections 5.1 and 5.14):
 // its look and its key, and the one way from those to a mesh. The game's frame (FigureDrawing), the asset manager's
-// preview (FigureStage), and the Gear tab's figure all build through here, so what one draws the others do.
+// preview (FigureStage), and the Equipped tab's figure all build through here, so what one draws the others do.
 
 #include "world/rendering/PackagedLayout.h"
 

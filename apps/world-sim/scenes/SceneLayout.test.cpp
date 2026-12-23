@@ -31,9 +31,12 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
@@ -525,6 +528,25 @@ namespace world_sim::testing {
 				return texts;
 			}
 
+			// What the texts shown in the component with this id say, in order.
+			[[nodiscard]] std::vector<std::string> shownWords(std::string_view id) const {
+				std::vector<std::string>			 texts;
+				std::vector<const sitka::Component*> pending{shown(id)};
+				while (!pending.empty()) {
+					const sitka::Component* component = pending.back();
+					pending.pop_back();
+					if (component == nullptr || !component->isShown()) {
+						continue;
+					}
+					if (std::string_view(component->typeName()) == "Text") {
+						texts.push_back(static_cast<const sitka::Text*>(component)->getText());
+					}
+					const std::vector<const sitka::Component*> children = childrenOf(*component);
+					pending.insert(pending.end(), children.rbegin(), children.rend());
+				}
+				return texts;
+			}
+
 			// What the hover open says; empty with none.
 			[[nodiscard]] std::vector<std::string> hoverWords() const {
 				std::vector<std::string> words;
@@ -696,6 +718,18 @@ namespace world_sim::testing {
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
+
+		// Makes room in `holder` for `ofEach` axes of each of `kinds` stones and puts them there, all `owner`'s.
+		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t kinds, std::uint32_t ofEach) {
+			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(holder);
+			store.maxCapacity = kinds * ofEach;
+			for (std::uint32_t kind = 0; kind < kinds; ++kind) {
+				ASSERT_TRUE(store.addItem(ecs::makeGoods(world, "AxePrimitive", ofEach, "Stone " + std::to_string(100 + kind))).empty());
+			}
+			for (const ecs::ItemStack& stack : store.items) {
+				ecs::setOwner(world, stack.uniqueItem, owner);
+			}
+		}
 
 	} // namespace
 
@@ -1246,7 +1280,7 @@ namespace world_sim::testing {
 
 	// Every tab, through the dialog's own tab bar. The panel is the height of its tallest tab that sets it, held on every
 	// tab, and inside the cap; the tab scrolls only where the cap holds the panel shorter than that. Tasks and Log, lists
-	// that grow with the colonist, fill the tab area the others set.
+	// that grow with the colonist, and Inventory, whose lists scroll by themselves, fill the tab area the others set.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeOnEveryTabWithOnlyItsTabScrolling) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
 		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
@@ -1254,6 +1288,7 @@ namespace world_sim::testing {
 		const float held = panel.get()->getSize().y;
 		EXPECT_LT(held, kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
 		const ExpectedScrollbar tabScrolls{.id = "dossier_tab_area", .belowCanvasHeight = held / kDialogMaxHeightShare};
+		const ExpectedScrollbar carriedScrolls{.id = "inventory_carried", .belowCanvasHeight = held / kDialogMaxHeightShare};
 		const auto				panelSizes = [this, &panel] {
 			 return everywhere([this, &panel](const WindowSize& window) {
 				 (void)app::lintAt(*app, *platform, window.width, window.height);
@@ -1267,26 +1302,27 @@ namespace world_sim::testing {
 			 });
 		};
 		std::string									firstSizes;
-		static constexpr std::array<const char*, 8> kTabs{
+		static constexpr std::array<const char*, 9> kTabs{
 			"dossier_bio",
 			"dossier_needs",
 			"dossier_skills",
 			"dossier_social",
-			"dossier_gear",
+			"dossier_equipped",
+			"dossier_inventory",
 			"dossier_memory",
 			"dossier_tasks",
 			"dossier_log"
 		};
-		// The tabs fed from the colonist's gear, memory and known work, each by the id its rows share.
+		// The tabs fed from the colonist's inventory, memory and known work, each by the id its rows share.
 		static const std::map<std::string_view, std::string_view> kRowIds{
-			{"dossier_gear", "gear_pack_row"},
+			{"dossier_inventory", "inventory_pack_row"},
 			{"dossier_memory", "memory_row"},
 			{"dossier_tasks", "dossier_task_row"},
 			{"dossier_needs", "mood_breakdown_row"},
 			{"dossier_log", "thought_log_block"}
 		};
-		// The list tabs, which don't set the height.
-		static const std::array<std::string_view, 2> kListTabs{"dossier_tasks", "dossier_log"};
+		// The tabs that fill the room there is, which don't set the height.
+		static const std::array<std::string_view, 3> kListTabs{"dossier_inventory", "dossier_tasks", "dossier_log"};
 		// On the reference canvas, where the cap doesn't reach it, the tallest tab that sets the height fills the tab area exactly.
 		float areaInside = 0.0F;
 		float tallestTab = 0.0F;
@@ -1318,17 +1354,26 @@ namespace world_sim::testing {
 				EXPECT_EQ(sizes, firstSizes) << "the panel moved on the " << tab << " tab";
 			}
 			EXPECT_EQ(lintEverywhere(), "") << "on the " << tab << " tab";
-			EXPECT_EQ(unexpectedScrollbars({tabScrolls}), "") << "on the " << tab << " tab";
+			EXPECT_EQ(unexpectedScrollbars({tabScrolls, carriedScrolls}), "") << "on the " << tab << " tab";
 			EXPECT_NE(dossierPanel().get(), nullptr) << "after the sizes on the " << tab << " tab";
 		}
 		EXPECT_NEAR(areaInside, tallestTab, 1.0F) << "the tab area against its tallest tab that sets the height";
 	}
 
-	// A pack that fills under the open dossier grows its Gear tab and leaves the panel as it opened. Then the entity
+	// Needs that fall under the open dossier grow its Needs tab and leave the panel as it opened. Then the entity
 	// panel's Details again while it's open, for that colonist and then for another: the content follows to the Bio tab at
 	// the top, the panel keeps the size it opened with. Closed through its own button and opened again, it measures afresh.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeAsItsDataGrowsAndWhenOpenedAgainWhileOpen) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		const auto setNeeds = [](HudScene& scene, float value) {
+			for (ecs::Need& need : scene.ecsWorld().getComponent<ecs::NeedsComponent>(scene.entities().colonist)->all()) {
+				need.value = value;
+			}
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().update(0.0F);
+		};
+		HudScene& scene = openHud([&setNeeds](HudScene& opened) {
+			setNeeds(opened, 100.0F);
+			opened.hud().showColonistDetails(opened.entities().colonist);
+		});
 		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
@@ -1342,20 +1387,17 @@ namespace world_sim::testing {
 			return dossier != nullptr ? dossier->getTitle() : std::string{};
 		};
 
-		press("tab_dossier_gear");
-		const std::size_t rows = shownCount("gear_pack_row");
-		ecs::Inventory&	  pack = *scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().colonist);
-		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
-			ASSERT_EQ(addItem(scene.ecsWorld(), pack, item, 1), 1U) << item;
-		}
+		press("tab_dossier_needs");
+		const std::size_t rows = shownCount("mood_breakdown_need");
+		setNeeds(scene, 5.0F);
 		settle();
-		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";
+		ASSERT_GT(shownCount("mood_breakdown_need"), rows) << "lower needs grow the Needs tab, so a re-measure would change the height";
 		EXPECT_EQ(panel.get()->getSize().x, opened.x);
-		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with a fuller pack";
+		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with lower needs";
 		sitka::Component* area = shown("dossier_tab_area");
 		ASSERT_NE(area, nullptr);
 		area->scrollTo({0.0F, 1.0e6F});
-		ASSERT_GT(area->getScroll().y, 0.0F) << "the grown Gear tab scrolls in the held size";
+		ASSERT_GT(area->getScroll().y, 0.0F) << "the grown Needs tab scrolls in the held size";
 
 		scene.hud().showColonistDetails(scene.entities().colonist);
 		settle();
@@ -1377,12 +1419,151 @@ namespace world_sim::testing {
 
 		press("dossier_close");
 		EXPECT_EQ(shown("colonist_dossier"), nullptr);
-		scene.hud().showColonistDetails(scene.entities().newcomer);
+		scene.hud().showColonistDetails(scene.entities().colonist);
 		settle();
 		const sitka::Ref<sitka::Rectangle> reopened = dossierPanel();
 		ASSERT_NE(reopened.get(), nullptr);
-		EXPECT_EQ(title(), "Grace Hopper");
-		EXPECT_LT(reopened.get()->getSize().y, opened.y) << "the newcomer's own, shorter dossier";
+		EXPECT_EQ(title(), "Ada Lovelace");
+		EXPECT_GT(reopened.get()->getSize().y, opened.y) << "with room for the grown Needs tab";
+	}
+
+	TEST_F(SceneLayout, TheEquippedTabSaysNothingIsWornOnlyWithNothingOnTheBackEither) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tab_dossier_equipped");
+		EXPECT_NE(shown("equipped_nothing_worn"), nullptr);
+		ecs::World& world = scene.ecsWorld();
+		ASSERT_TRUE(ecs::putOn(world, scene.entities().colonist, ecs::makeGoods(world, "Backpack", 1, "Canvas")).empty());
+		frame();
+		frame();
+		EXPECT_EQ(shown("equipped_nothing_worn"), nullptr);
+		EXPECT_EQ(shownCount("equipped_worn_row"), 0U) << "the backpack is on the Inventory tab";
+	}
+
+	// A full pack and several hundred things owned elsewhere scroll inside the Inventory tab: the panel and the tab area stay
+	// as they were, the load stays in view, and only the owned things in view have a row, whichever they are. A press on a
+	// place closes it, and another opens it.
+	TEST_F(SceneLayout, TheInventoryTabScrollsItsListsAndBuildsOnlyTheOwnedRowsInView) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		const float held = dossierPanel().get()->getSize().y;
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		ecs::Inventory&		pack = *world.getComponent<ecs::Inventory>(colonist);
+		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
+			ASSERT_EQ(addItem(world, pack, item, 1), 1U) << item;
+		}
+		pack.leftHand = ecs::stackOf(world, "AxePrimitive");
+		pack.rightHand = ecs::ItemStack{.defName = "Granite", .quantity = 1};
+		storeAxesOf(world, scene.entities().storageContainer, colonist, 400, 2);
+		const auto rowsFillTheView = [this] {
+			const float rowHeight = shown("owned_thing")->getSize().y;
+			// All but the place's heading, and a row that only shows in part.
+			EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 2U) * rowHeight, shown("owned_list")->getSize().y);
+		};
+
+		press("tab_dossier_inventory");
+		rowsFillTheView();
+		frame();
+		frame();
+		EXPECT_EQ(shownWords("inventory_left_hand"), (std::vector<std::string>{"Left hand", "Primitive Axe"}));
+		EXPECT_EQ(shownWords("inventory_right_hand"), (std::vector<std::string>{"Right hand", "Granite"}));
+		EXPECT_EQ(shownCount("inventory_pack_row"), 10U);
+		EXPECT_EQ(dossierPanel().get()->getSize().y, held);
+		EXPECT_EQ(shown("dossier_tab_area")->getScrollMax().y, 0.0F) << "the lists scroll, not the tab";
+		const cedar::Rect area = shown("dossier_tab_area")->screenBounds();
+		const cedar::Rect load = shown("inventory_load")->screenBounds();
+		EXPECT_LE(load.y + load.height, area.y + area.height + 0.5F);
+		EXPECT_EQ(static_cast<const sitka::Text*>(shown("owned_total"))->getText(), "800") << "things, not rows";
+		EXPECT_EQ(shownWords("owned_thing").back(), "x2");
+
+		sitka::Component* list = shown("owned_list");
+		ASSERT_NE(list, nullptr);
+		EXPECT_GT(list->getScrollMax().y, 10.0F * list->getSize().y);
+		const auto onlyThoseInView = [this, &rowsFillTheView] {
+			rowsFillTheView();
+			const cedar::Rect bounds = shown("owned_list")->screenBounds();
+			std::size_t		  inView = shownCount("owned_thing");
+			EXPECT_GT(inView, 3U);
+			EXPECT_LT(static_cast<float>(inView), (bounds.height / 10.0F)) << "rows past what's in view";
+		};
+		onlyThoseInView();
+		const cedar::Rect view = list->screenBounds();
+		// At the right of a short name, where there is no text under the wheel.
+		sitka::Context&	  top = app->scenes().top()->ui();
+		const cedar::Vec2 wheelAt{(view.x + (0.8F * view.width)) * app->uiLayoutScale(), (view.y + (0.5F * view.height)) * app->uiLayoutScale()};
+		(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .position = wheelAt});
+		EXPECT_TRUE(top.dispatch({.type = sitka::InputEvent::Type::Scroll, .position = wheelAt, .scroll = {0.0F, -1000.0F}}));
+		frame();
+		frame();
+		EXPECT_EQ(shown("owned_list")->getScroll().y, shown("owned_list")->getScrollMax().y);
+		onlyThoseInView();
+		const cedar::Rect row = shown("owned_thing")->screenBounds();
+		EXPECT_GE(row.y + row.height, view.y) << "the rows went with the scroll";
+		EXPECT_LE(row.y, view.y + view.height);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		list = shown("owned_list");
+		list->scrollTo({0.0F, 0.0F});
+		frame();
+		const std::string place = "owned_place_" + std::to_string(scene.entities().storageContainer);
+		press(place);
+		frame();
+		EXPECT_EQ(shownCount("owned_thing"), 0U);
+		EXPECT_EQ(shown("owned_list")->getScrollMax().y, 0.0F);
+		press(place);
+		frame();
+		frame();
+		onlyThoseInView();
+	}
+
+	// With the owned list scrolled down, something new above the top line moves the scroll by as much, so what is read stays
+	// where it is, and a list that ends above the scroll has its rows in the same frame.
+	TEST_F(SceneLayout, TheOwnedListStaysWhereItIsReadWhenItChanges) {
+		HudScene&			scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		const ecs::EntityID store = scene.entities().storageContainer;
+		storeAxesOf(world, store, colonist, 200, 2);
+		press("tab_dossier_inventory");
+		frame();
+		sitka::Component* list = shown("owned_list");
+		ASSERT_NE(list, nullptr);
+		const float line = shown("owned_thing")->getSize().y;
+		list->scrollTo({0.0F, 50.5F * line});
+		frame();
+
+		// One fewer of a kind changes its row's count and moves nothing; the last of one takes its row from over what is read.
+		const std::vector<ecs::ItemStack> stored = world.getComponent<ecs::Inventory>(store)->items;
+		ecs::setOwner(world, stored[0].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+		ecs::setOwner(world, stored[1].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 49.5F * line);
+		ecs::setOwner(world, stored[0].uniqueItem, colonist);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		// Her own container comes before the others: a heading and three rows over what is read.
+		const ecs::EntityID chest = world.createEntity();
+		world.addComponent<ecs::Appearance>(chest, ecs::Appearance{"StorageBox"});
+		world.addComponent<ecs::Inventory>(chest, ecs::Inventory{});
+		ecs::setOwner(world, chest, colonist);
+		storeAxesOf(world, chest, colonist, 3, 2);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 54.5F * line);
+		world.destroyEntity(chest);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		shown("owned_list")->scrollTo({0.0F, 1.0e6F});
+		frame();
+		for (std::size_t index = 80; index < stored.size(); ++index) {
+			ecs::setOwner(world, stored[index].uniqueItem, ecs::kInvalidEntity);
+		}
+		frame();
+		list = shown("owned_list");
+		EXPECT_EQ(list->getScroll().y, list->getScrollMax().y);
+		EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 1U) * line, list->getSize().y);
 	}
 
 	// The wheel the ui takes never reaches the world: over the dossier and over the open task list it is the ui's, and

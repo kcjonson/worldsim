@@ -21,7 +21,8 @@ namespace world_sim {
 		constexpr const char* kTabNeeds = "dossier_needs";
 		constexpr const char* kTabSkills = "dossier_skills";
 		constexpr const char* kTabSocial = "dossier_social";
-		constexpr const char* kTabGear = "dossier_gear";
+		constexpr const char* kTabEquipped = "dossier_equipped";
+		constexpr const char* kTabInventory = "dossier_inventory";
 		constexpr const char* kTabMemory = "dossier_memory";
 		constexpr const char* kTabTasks = "dossier_tasks";
 		constexpr const char* kTabLog = "dossier_log";
@@ -33,12 +34,13 @@ namespace world_sim {
 			const char* label;
 			bool		setsHeight = true;
 		};
-		constexpr std::array<DossierTab, 8> kTabs{{
+		constexpr std::array<DossierTab, 9> kTabs{{
 			{.id = kTabBio, .label = "Bio"},
 			{.id = kTabNeeds, .label = "Needs"},
 			{.id = kTabSkills, .label = "Skills"},
 			{.id = kTabSocial, .label = "Social"},
-			{.id = kTabGear, .label = "Gear"},
+			{.id = kTabEquipped, .label = "Equipped"},
+			{.id = kTabInventory, .label = "Inventory", .setsHeight = false},
 			{.id = kTabMemory, .label = "Memory"},
 			{.id = kTabTasks, .label = "Tasks", .setsHeight = false},
 			{.id = kTabLog, .label = "Log", .setsHeight = false},
@@ -216,8 +218,17 @@ namespace world_sim {
 			tabView = skillsTab = area->addChild<SkillsTabView>({});
 		} else if (tabId == kTabSocial) {
 			tabView = socialTab = area->addChild<SocialTabView>({});
-		} else if (tabId == kTabGear) {
-			tabView = gearTab = area->addChild<GearTabView>({});
+		} else if (tabId == kTabEquipped) {
+			tabView = equippedTab = area->addChild<EquippedTabView>({});
+		} else if (tabId == kTabInventory) {
+			ownedElsewhere.invalidate();
+			tabView = inventoryTab = area->addChild<InventoryTabView>({
+				.onTogglePlace =
+					[this](ecs::EntityID holder) {
+						ownedElsewhere.toggle(holder);
+						inventoryTab.get()->setOwned(ownedElsewhere.owned());
+					},
+			});
 		} else if (tabId == kTabMemory) {
 			tabView = memoryTab = area->addChild<MemoryTabView>({});
 		} else if (tabId == kTabTasks) {
@@ -264,6 +275,9 @@ namespace world_sim {
 			thoughtLog.refresh(world, colonistId);
 			tab->update(thoughtLog);
 		}
+		if (InventoryTabView* tab = inventoryTab.get(); tab != nullptr && ownedElsewhere.refresh(world, colonistId, deltaTime)) {
+			tab->setOwned(ownedElsewhere.owned());
+		}
 		if (!fresh && change == ColonistDetailsModel::UpdateType::None) {
 			return;
 		}
@@ -296,7 +310,8 @@ namespace world_sim {
 		moodStat.get()->setTone(bio.mood < 40.0F ? sitka::Tone::Danger : sitka::Tone::Positive);
 	}
 
-	// The mounted tab; the others aren't built. The Log tab is fed by update(), which builds its log only while it's shown.
+	// The mounted tab; the others aren't built. The Log tab and what the Inventory tab lists as owned are fed by update(),
+	// which reads them only while they're shown.
 	void ColonistDetailsDialog::feedTab() {
 		if (!model.isValid()) {
 			return;
@@ -313,8 +328,11 @@ namespace world_sim {
 		if (SocialTabView* tab = socialTab.get()) {
 			tab->update(model.social());
 		}
-		if (GearTabView* tab = gearTab.get()) {
-			tab->update(model.gear());
+		if (EquippedTabView* tab = equippedTab.get()) {
+			tab->update(model.equipped());
+		}
+		if (InventoryTabView* tab = inventoryTab.get()) {
+			tab->update(model.inventory());
 		}
 		if (MemoryTabView* tab = memoryTab.get()) {
 			tab->update(model.memory());
