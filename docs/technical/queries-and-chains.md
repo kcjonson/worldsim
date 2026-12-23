@@ -2676,8 +2676,10 @@ whatever code they drive.
 40. A storage container of food is a source item by item, and stops being one when it is packaged or has no
     appearance (`AStorageContainerWithTwoFoodsHandsOutTheLowerItemId`, `AStorageContainerPackagedOnTheWaySendsHimToOtherFood`,
     `AStorageContainerWithNoAppearanceIsNoFoodSource`).
-41. The task panel shows work for a goal only while a colonist is offered some
-    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`).
+41. The task panel shows work for a goal while a colonist is offered some
+    (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`), and for a storage container short of a minimum, what each
+    item nobody is offered waits on (`AShortStorageContainerNobodyIsOfferedReadsWhatItWaitsOn`,
+    `AContainerOfferedOneOfItsItemsStillSaysWhyTheOthersWait`, `AShortContainersWaitsAreThoseOfWhatWouldBringItsGoods`).
 
 ---
 

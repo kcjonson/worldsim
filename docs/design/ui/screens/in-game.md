@@ -181,7 +181,7 @@ Mock resources: Wood 142, Stone 88, Food 36, Metal Scrap 21, Plant Fiber 54.
 
 ### Tasks panel
 
-A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
+A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), and per storage container short of a minimum, whether or not anybody can do anything about it. A rule with no minimum takes what turns up: with nothing for it to take it is no row, or every container would be one. Rows are sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
 
 Each row is two lines, both wrapping to the row's width:
 - Line 1: the goal ("Haul Wood", "Cut for Wood (for crafting)", "Haul Stone (for building)", "Build structure"), with its position and distance at the right (`(10, 15)  5m`).
@@ -192,15 +192,17 @@ Each row is two lines, both wrapping to the row's width:
 - `Unassigned` — nobody works it, within 50m of the camera.
 - `Available` — nobody works it, further than that; the detail starts "far".
 - `Waiting (all known sources claimed)` — a colonist knows a source, but another colonist holds every one known; not shown while any colonist found one free (even if his own load keeps him from it) or regrowing.
-- `Waiting (no source found)` — more is needed than is on its way, and no source of it is known; the detail names whoever is bringing part of it.
+- `Waiting (no known source)` — more is needed than is on its way, and no source of it is known; the detail names whoever is bringing part of it.
+- `Waiting (nobody allowed has seen it)`, `(nobody allowed)`, `(nobody can reach it)`, `(no room)`, `(not ready yet)`, `(those who could are busy)` — a storage container is short of a minimum the player set, and nobody was offered the work: the reason the [work table](../../game-systems/colonists/work-priorities.md) gives for it. It never says where the goods are. Short of several things, each is judged by itself: the status is the first one's reason, those there are goods for before those nobody knows of, and the detail gives the others theirs.
 - `Blocked` — a craft waiting on its materials; the detail reads "2/5 materials".
-- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source holds the tool it takes or could go and get one; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
+- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source holds the tool it takes or could go and get one; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way. A storage container's asks only for what the known goods don't make up, and is left out when they make up all of it.
 - A build site reads `Needs materials` (the detail names whoever delivers), `Building` ("Mara (40%)"), or `Ready to build` ("40%").
 
 **Detail**, its parts joined with "; ":
 - The workers: one or two names, more as the first two then "+N" ("Mara, Idris +2").
-- For a cut or haul of one item, what is on its way (what the colonists' claims count as coming) and what its storage container, craft, or site still needs beyond that: 12 short with 4 coming reads "needs 8, 4 on the way", either part left out at zero. A haul into a storage container shows only "4 on the way", since a storage container's free room is no shortfall.
+- For a cut or haul of one item, what is on its way (what the colonists' claims count as coming) and what its storage container, craft, or site still needs beyond that: 12 short with 4 coming reads "needs 8, 4 on the way", either part left out at zero. A haul into a storage container shows only "4 on the way", since a storage container's free room is no shortfall; one that waits shows what its minimum still lacks ("needs 60"), by item where it takes several things ("needs 60 Wood, 8 Stick"). Its cut asks for what is short beyond the goods the colony knows of.
 - While nobody works it, the colonists whose last decision offered them work toward it: "known to Rin, Joon".
+- For a storage container, what it is short of that nobody was offered and the status doesn't speak of, with the reason: "needs 10 Wood: no known source". So work on one of its items doesn't hide that another waits.
 
 So a row can read "Haul Wood / Working - Idris; 4 on the way" or "Cut for Wood / Unassigned - needs 30; known to Rin".
 

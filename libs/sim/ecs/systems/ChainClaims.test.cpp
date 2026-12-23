@@ -2667,11 +2667,13 @@ namespace ecs::test {
 			}
 		}
 
-		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units, const char* output = "Berry") {
+		EntityID makeStation(
+			glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units, const char* output = "Berry", float workAmount = 10.0F
+		) {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Flow";
 			recipe.label = recipe.defName;
-			recipe.workAmount = 10.0F;
+			recipe.workAmount = workAmount;
 			recipe.inputs = inputs;
 			recipe.outputs.push_back({output, 0, 1});
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
@@ -2726,15 +2728,27 @@ namespace ecs::test {
 	// cut from a bush) runs to 2/2: each unit's need returns when the previous one consumes the store
 	// (the multi-unit stall), and the fetches never take more stone than the units need (over-fetching).
 	TEST_F(ChainFlowTest, MultiUnitCraftWithFetchedAndHarvestedInputsCompletes) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}, {"Stick", 0, 2}}, 2);
+		// Longer than the goal systems' poll, which finds the first unit under way with nothing left to bring.
+		constexpr float kCraftWork = 200.0F;
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}, {"Stick", 0, 2}}, 2, "Berry", kCraftWork);
 		const glm::vec2 pilePos{3.0F, 0.0F};
 		const EntityID	pile = makePile(pilePos, stoneId, 10);
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, pilePos, "Stone", assets::CapabilityType::Carryable);
 		remember(colonist, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 
+		// Off work for no more than the frame between one chain and the next: what the second unit wants is on offer as the
+		// first ends.
 		auto& queue = *world->getComponent<WorkQueue>(station);
-		ASSERT_TRUE(runUntil([&] { return queue.getNextJob() == nullptr; })) << "both units crafted, no stall";
+		ASSERT_TRUE(runUntil([&] { return queue.getNextJob()->completed == 1; }));
+		int offWork = 0;
+		int longestOffWork = 0;
+		ASSERT_TRUE(runUntil([&] {
+			offWork = getTask(colonist)->chain.entryKind == ChainEntryKind::Work ? 0 : offWork + 1;
+			longestOffWork = std::max(longestOffWork, offWork);
+			return queue.getNextJob() == nullptr;
+		})) << "both units crafted, no stall";
+		EXPECT_LE(longestOffWork, 1);
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 6U) << "exactly the four stones the two units used";
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 0U);

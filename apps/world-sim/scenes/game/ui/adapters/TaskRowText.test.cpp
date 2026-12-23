@@ -30,6 +30,7 @@ namespace world_sim::adapters {
 			.nowhereToStand = true,
 			.allSourcesClaimed = true,
 			.missingTool = "Axe",
+			.waitsOn = "nobody allowed has seen it",
 			.distance = 80.0F,
 			.workers = "Alice",
 		};
@@ -40,7 +41,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(status(), "Blocked");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.blocked = false;
-		EXPECT_EQ(status(), "Waiting (no source found)") << "for the part of the need nobody is bringing";
+		EXPECT_EQ(status(), "Waiting (no known source)") << "for the part of the need nobody is bringing";
 		EXPECT_EQ(taskRowText(facts).detail, "Alice");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.noSource = false;
@@ -51,6 +52,9 @@ namespace world_sim::adapters {
 		EXPECT_EQ(taskRowText(facts).detail, "Axe");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.missingTool.clear();
+		EXPECT_EQ(status(), "Waiting (nobody allowed has seen it)");
+		EXPECT_TRUE(taskRowText(facts).blocked);
+		facts.waitsOn.clear();
 		EXPECT_EQ(status(), "Waiting (all known sources claimed)");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.allSourcesClaimed = false;
