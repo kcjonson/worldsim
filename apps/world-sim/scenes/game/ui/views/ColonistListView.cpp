@@ -4,44 +4,59 @@
 
 #include <sitka/Context.h>
 
+#include <algorithm>
+#include <iterator>
 #include <string>
-#include <vector>
 
 namespace world_sim {
+
+	namespace {
+		// The kit's bar takes the last 8 px of a scroller's width; 2 more keep it off the cards.
+		constexpr float kScrollbarRoom = 10.0F;
+	} // namespace
 
 	ColonistListView::ColonistListView(const Args& args)
 		: onColonistSelected(args.onColonistSelected),
 		  onColonistFollowed(args.onColonistFollowed) {}
 
 	void ColonistListView::onMount() {
-		if (getSizeSpec().width.isAuto()) {
-			setSize({kWidth, getSizeSpec().height});
-		}
+		setSize({kWidth + kScrollbarRoom, sitka::kAuto});
 		sitka::Layout column = getLayout();
 		column.display = sitka::Display::Flex;
 		column.flexDirection = sitka::FlexDirection::Column;
-		column.gap = getContext()->getTheme().get(tokens::spacing::space2);
+		column.alignItems = sitka::AlignItems::Start;
 		setLayout(column);
-		setPointerEvents(sitka::PointerEvents::Auto);
+		setOverflow(sitka::Overflow::Scroll);
+		cards = addChild<sitka::Component>({
+			.id = "colonist_cards",
+			.size = {kWidth, sitka::kAuto},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
+				 .gap = getContext()->getTheme().get(tokens::spacing::space2)},
+			.pointerEvents = sitka::PointerEvents::Auto,
+		});
 	}
 
 	void ColonistListView::update(ColonistListModel& model, ecs::World& world) {
 		model.refresh(world);
+		const std::vector<adapters::ColonistData>& colonists = model.colonists();
 		const ecs::EntityID						   selectedId = model.selectedId();
-		const std::vector<adapters::ColonistData>* shown = &model.colonists();
-		std::vector<adapters::ColonistData>		   capped;
-		if (shown->size() > kMaxColonists) {
-			capped.assign(shown->begin(), shown->begin() + kMaxColonists);
-			shown = &capped;
+
+		std::optional<Held> held;
+		if (!std::ranges::equal(shownIds, colonists, {}, {}, &adapters::ColonistData::id)) {
+			held = firstInView(colonists);
+			shownIds.clear();
+			std::ranges::transform(colonists, std::back_inserter(shownIds), &adapters::ColonistData::id);
 		}
 		// Every frame, whatever the model's change flag says: activity progress ticks each frame, and a
 		// card's texts skip a value they already show.
-		reconcileChildren(
-			*shown,
+		cards.get()->reconcileChildren(
+			colonists,
 			[](const adapters::ColonistData& colonist) { return std::to_string(colonist.id); },
 			[&](const adapters::ColonistData& colonist) -> sitka::Ref<sitka::Component> {
 				const ecs::EntityID id = colonist.id;
-				return addChild<ColonistListItem>({
+				return cards.addChild<ColonistListItem>({
 					.id = "colonist_" + std::to_string(id),
 					.size = {sitka::percent(100.0F), sitka::kAuto},
 					.onClick = [this, id](sitka::PointerEvent& event) { clicked(id, event.time); },
@@ -56,10 +71,34 @@ namespace world_sim {
 				item.setSelected(colonist.id == selectedId);
 			}
 		);
+		if (held.has_value()) {
+			getContext()->layout();
+			scrollBy({0.0F, cardOf(held->id)->getBounds().y - held->top});
+		}
+
+		// While the cards scroll, the strip their bar is in is the list's whole; otherwise nothing is there.
+		const sitka::PointerEvents beside = getScrollMax().y > 0.0F ? sitka::PointerEvents::Auto : sitka::PointerEvents::Passthrough;
+		if (getPointerEvents() != beside) {
+			setPointerEvents(beside);
+		}
+	}
+
+	void ColonistListView::showSelected(ecs::EntityID selected) {
+		if (selected == shownSelection) {
+			return;
+		}
+		shownSelection = selected;
+		if (cardOf(selected) == nullptr) {
+			return;
+		}
+		getContext()->layout();
+		const cedar::Rect card = cardOf(selected)->getBounds();
+		scrollTo({0.0F, std::min(std::max(getScroll().y, card.bottom() - getSize().y), card.y)});
 	}
 
 	// Runs before the card's own press selects it, so a double click follows, then selects.
 	void ColonistListView::clicked(ecs::EntityID id, double time) {
+		shownSelection = id;
 		if (id == lastClickedId && time - lastClickTime < kDoubleClickSeconds) {
 			if (onColonistFollowed) {
 				onColonistFollowed(id);
@@ -71,6 +110,29 @@ namespace world_sim {
 		}
 		lastClickedId = id;
 		lastClickTime = time;
+	}
+
+	const ColonistListItem* ColonistListView::cardOf(ecs::EntityID id) const {
+		for (const sitka::ComponentId childId : cards.get()->getChildren()) {
+			const auto* card = static_cast<const ColonistListItem*>(getContext()->find(childId));
+			if (card != nullptr && card->getEntityId() == id) {
+				return card;
+			}
+		}
+		return nullptr;
+	}
+
+	std::optional<ColonistListView::Held> ColonistListView::firstInView(const std::vector<adapters::ColonistData>& colonists) const {
+		if (getScroll().y <= 0.0F) {
+			return std::nullopt; // at the top it stays at the top
+		}
+		for (const ecs::EntityID id : shownIds) {
+			const cedar::Rect card = cardOf(id)->getBounds();
+			if (card.bottom() > getScroll().y && std::ranges::find(colonists, id, &adapters::ColonistData::id) != colonists.end()) {
+				return Held{.id = id, .top = card.y};
+			}
+		}
+		return std::nullopt;
 	}
 
 } // namespace world_sim
