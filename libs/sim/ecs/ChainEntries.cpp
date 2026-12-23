@@ -4,6 +4,8 @@
 #include "components/ChainProgress.h"
 #include "components/Task.h"
 
+#include <queries/Facts.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -232,6 +234,11 @@ namespace ecs {
 			}
 		}
 
+		/// The query reads `trip_seconds` in a row of its own.
+		[[nodiscard]] bool readsTrips(const assets::QueryEntry& query) {
+			return std::ranges::any_of(query.rows, [](const assets::FactRow& row) { return row.fact.fact == queries::fact::kTripSeconds; });
+		}
+
 		/// Whether `chain`, or a chain it runs or fetches with, has a `go`.
 		[[nodiscard]] bool walksWithin(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
@@ -328,6 +335,15 @@ namespace ecs {
 			}
 			if (crafts && work.goal != assets::WorkGoal::Craft) {
 				load.errors.push_back(label + " crafts (\"" + library.actions[acting->action.index].id + "\") for a goal other than craft");
+			}
+			// Only work that takes from its source is given a trip to cost; for any other the fact reads 0 and ends no search.
+			const bool takesFromSource = acting.has_value() && acting->on == assets::StepTarget::Source &&
+										 (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Take)) != 0;
+			if (work.source.has_value() && !takesFromSource && readsTrips(library.queries[work.source->handle.index])) {
+				load.errors.push_back(
+					label + " <source> query \"" + work.source->written +
+					"\" reads trip_seconds, which only work whose first action takes from its source has"
+				);
 			}
 			if (!acting.has_value() || (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Work)) == 0) {
 				continue;

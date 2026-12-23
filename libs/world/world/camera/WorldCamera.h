@@ -85,7 +85,7 @@ class WorldCamera {
 	/// @param dt Delta time in seconds
 	void move(float dx, float dy, float dt);
 
-	/// Ease the centre towards where the pan has taken it.
+	/// Ease the centre to where the pan has taken it, coming to rest there.
 	void update(float dt);
 
 	/// The world point under a screen position (0,0 is the top left).

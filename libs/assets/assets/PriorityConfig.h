@@ -64,6 +64,12 @@ namespace assets {
 		int16_t bonus = 0;
 	};
 
+	/// The lean toward goods already harvested when a colonist weighs where to get them (queries::SupplyTrip): `share` is how
+	/// much less than its time their trip costs him, from 0 to below 1.
+	struct HarvestedLeanConfig {
+		float share = 0.0F;
+	};
+
 	/// The rungs the decision ranks its options on, each as its position in the ladder (0 the top), the
 	/// handle a work entry's rung is too: a lower position outranks a higher one.
 	struct DecisionRungs {
@@ -131,6 +137,9 @@ namespace assets {
 		/// The within-rung score a player mark adds to its work option.
 		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
 
+		/// How much less than its time a trip for goods already harvested costs, as a share of it.
+		[[nodiscard]] float getHarvestedLean() const { return harvestedLeanConfig.share; }
+
 		/// Calculate task age bonus
 		/// @param taskAge Age of task in seconds
 		/// @return Age bonus
@@ -171,6 +180,7 @@ namespace assets {
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
 		MarkBonusConfig		  markBonusConfig;
+		HarvestedLeanConfig	  harvestedLeanConfig;
 		TaskAgeBonusConfig	  taskAgeConfig;
 
 		std::vector<std::string> problemList;

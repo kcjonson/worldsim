@@ -84,7 +84,8 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 |---|---|---|
 | `<ladder>` | `PriorityConfig::decisionRungs` at load, checked by `loadWorkConfig`; `AIDecisionSystem` (each offer's rung), `ClaimIndex`, the task list | each rung's position, which is its tier |
 | `<Bonuses><DistanceFactor>` (`maxDistance` 60, `maxFactor` 300) | `calculateDistanceFactor` | the distance term |
-| `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term |
+| `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term, and the 10 m head start of the source he is walking to |
+| `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
 
@@ -150,7 +151,7 @@ In the game the age is not a goal's own: no goal system stamps `createdAt` (it s
 The "hauling problem" (from RimWorld) is colonists hauling everything before other work, walking across the map for low-value items. Nothing hauling-specific guards against it; the general `(tier, score)` key does, as follows.
 
 1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, `urgent_need`, or `critical_need`, by its level) and to work orders, so an opportunistic haul only happens when nothing above it is available.
-2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (3, `kGatheringRankChosenDelivery`), then a loose pile, or stored goods for a craft or a build site, toward a root it gathers for (2), then a further cut toward it (1), then everything else, a carry-in not yet chosen included (0), then a fresh cut toward a root and item a known pile, or for a craft or a build site a known storage container, also serves (-1). A colonist fills its trip before walking it in, and for now takes what is in stock before cutting another plant.
+2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (2, `kGatheringRankChosenDelivery`), then the source he adds to the goods in his hands (1, `kGatheringRankTopUp`), then everything else, a carry-in not yet chosen included (0), then a source some other way to the goods beats (-1, `kGatheringRankDearerSource`). Cuts, loose piles, and stored goods for one goal are compared by what the whole trip costs, the walk and the work, with a small lean toward goods already harvested ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)). A colonist fills its trip before walking it in, unless coming back would cost less than the detour.
 3. **Score, within a tier and rank** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
    - distance factor, `300 * max(0, 1 - d / 60)`, so the nearest reachable source wins;
    - skill bonus, `min(skillLevel * 10, 100)`;

@@ -171,7 +171,7 @@ where Earth has them; the feedback above then consolidates them.
 
 ---
 
-## Rendering (`libs/planet-view/PlanetTileColor.cpp`)
+## Rendering (`libs/planet-view/planet-view/PlanetTileColor.cpp`)
 
 Ice is a render-time **overlay** (`applyIceOverlay`), never a biome, so Biome mode
 and the histograms stay faithful. Wired into Terrain, Combined, and the Hydrology
@@ -223,7 +223,7 @@ sea-ice / snow / ice-sheet-thickness rows.
 - `libs/worldgen/worldgen/stages/GlacierStage.cpp` — PDD mass balance + perfect-plastic
 - `libs/worldgen/worldgen/stages/AtmosphereStage.cpp` — lapse/albedo feedback + land/ocean contrast
 - `libs/worldgen/worldgen/pipeline/PlanetGenerator.cpp` — two-pass runner
-- `libs/planet-view/PlanetTileColor.cpp` — ice/snow rendering + Ice mode
+- `libs/planet-view/planet-view/PlanetTileColor.cpp` — ice/snow rendering + Ice mode
 - See also `docs/technical/planet-view-rendering.md` (globe renderer).
 
 ---

@@ -72,6 +72,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
     <TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>
     <StoragePriority><weight>300</weight></StoragePriority>
     <MarkBonus><bonus>60</bonus></MarkBonus>
+    <HarvestedLean><share>0.2</share></HarvestedLean>
   </Bonuses>
 </arbitration>)";
 
@@ -125,13 +126,13 @@ namespace {
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"
 								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
 								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
-								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus></Bonuses>";
+								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses>";
 
 	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
 		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
 			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
 			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
-			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus></Bonuses></arbitration>";
+			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>";
 	}
 
 	std::string moodWith(const std::string& easing) {
@@ -165,6 +166,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.getInProgressBonus(), 50);
 	EXPECT_EQ(config.getStoragePriorityWeight(), 300);
 	EXPECT_EQ(config.getMarkBonus(), 60);
+	EXPECT_FLOAT_EQ(config.getHarvestedLean(), 0.2F);
 	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
 	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
@@ -354,7 +356,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
 		".xml"
 	);
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), path));
@@ -371,7 +373,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><maxDistance>\n  60\n</maxDistance>"
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
-		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus></Bonuses></arbitration>",
+		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean></Bonuses></arbitration>",
 		".xml"
 	);
 	EXPECT_FALSE(loadTemp(PriorityConfig::Get(), path));
@@ -382,6 +384,25 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 	EXPECT_NE(
 		config.problems()[1].find("<TaskAge> maxBonus must be a whole number from -32768 to 32767, got \"-32769\""), std::string::npos
 	) << config.problems()[1];
+}
+
+TEST_F(WorkConfigTest, PriorityConfig_TheHarvestedLeanIsAShareBelowOne) {
+	const auto loadWith = [this](const std::string& share) {
+		std::string xml = priorityTuningWith("<maxDistance>60</maxDistance>");
+		xml.replace(xml.find("0.2"), 3, share);
+		return loadTemp(PriorityConfig::Get(), writeTempFile(xml, ".xml"));
+	};
+	for (const char* share : {"0", "0.99"}) {
+		EXPECT_TRUE(loadWith(share)) << share;
+	}
+	for (const char* share : {"1", "-0.1"}) {
+		EXPECT_FALSE(loadWith(share));
+		ASSERT_EQ(PriorityConfig::Get().problems().size(), 1U) << share;
+		EXPECT_NE(
+			PriorityConfig::Get().problems()[0].find(std::string("<HarvestedLean> share must be from 0 to below 1, got \"") + share + "\""),
+			std::string::npos
+		) << PriorityConfig::Get().problems()[0];
+	}
 }
 
 TEST_F(WorkConfigTest, MoodConfig_BadNumbersAreErrorsNamingFileElementAndAttribute) {

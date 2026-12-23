@@ -75,7 +75,7 @@ The categories are `gathering` (chop, mine) and `food` (harvest), added to categ
 Ranking:
 
 - A `mark` score term (`<MarkBonus><bonus>60</bonus></MarkBonus>` in `priority-tuning.xml`, about 12 m of the distance factor) on every marked work entry (`EvaluatedOption::markBonus`). A rung of its own was rejected, because it would put every mark above every build whatever the distance, and leave the priorities table nothing to trade.
-- `cut_for_goal`'s source query gains `<weigh fact="marked" by="300"/>`, so a marked source wins over an unmarked one up to 300 m farther for the same goal. Completing that cut completes the mark. `marked` is an item fact the query evaluator answers from the colony's marks; it widens the search horizon (by the row's weight, 300 m) only for a def with some thing marked.
+- `cut_for_goal`'s source query gains `<weigh fact="marked" by="9000"/>`, so a marked source wins over an unmarked one whose trip is up to 9,000 game seconds shorter for the same goal, which is 300 m of walk. Completing that cut completes the mark. `marked` is an item fact the query evaluator answers from the colony's marks; it widens the search horizon (by the row's weight) only for a def with some thing marked.
 - Work-priority forbid and priority apply through the row when the table lands. No code is needed here beyond the row mapping.
 - Claims: `use` on the target, as `cut_and_carry_in` does. A hunted animal's claim also stops its wander (below).
 - Waiting states (no capable colonist, not ripe, unreachable) are reported the way blocked goals already are, and the marker reads them.
