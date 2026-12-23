@@ -14,6 +14,9 @@ add_library(geometry
     contour/Smoothing.cpp
     contour/Stroke.cpp
     contour/WarpField.cpp
+    globe/Frame.cpp
+    globe/Place.cpp
+    globe/PlacePredicates.cpp
     silhouette/Silhouette.cpp
     triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp
