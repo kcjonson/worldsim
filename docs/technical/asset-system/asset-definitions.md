@@ -299,7 +299,7 @@ Gradients, stops, and drawn elements are counted in the text NanoSVG is given: f
 
 The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points.
 
-The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it (SAL-188, "Fill tessellator crashes on a small outline with ordinary coordinates, when its points lie almost on one line").
+The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate.
 
 A collider the drawing authors in its `<metadata><collision>`, and the pivots a `<motion>` file names in it, must lie within 100 m of the pivot too. One that doesn't, or a pivot node past those the part's path has, is an error of the load naming the def. So is a `<collision>` in the drawing that is malformed, has no area, or is of an unknown type, unless the def's own XML gives a collider, which is used then, with a warning. A part drawn as a circle or a rect has no nodes: a drive that turns or scales it turns about the def's pivot, which is right for a centred part, and is a warning to name a part with a path in `pivotPart`.
 

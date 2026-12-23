@@ -2,6 +2,7 @@
 
 #include "ColonyMembership.h"
 #include "World.h"
+#include "components/Needs.h"
 
 #include <assets/PriorityConfig.h>
 
@@ -19,6 +20,9 @@ namespace ecs {
 		/// the entity ids it always had.
 		struct EveryonesColumn {
 			uint64_t revision = 0;
+			/// Where the branch of each row ends (assets::WorkRow::branchEnd), of the config the columns name rows of; empty until
+			/// one is set.
+			std::vector<uint32_t> branchEnds;
 		};
 
 		EntityID everyonesEntity(const World& world) {
@@ -70,18 +74,60 @@ namespace ecs {
 			return entities;
 		}
 
-		/// Work out what every row comes to. A row stands after the one it is under, so one pass settles them all.
-		void resolve(WorkPriorities& column, std::span<const assets::WorkRow> rows) {
-			column.settings.assign(column.setRows.empty() ? 0 : rows.size(), workPriorityOn());
-			auto set = column.setRows.cbegin();
-			for (uint32_t row = 0; row < column.settings.size(); ++row) {
-				if (set != column.setRows.cend() && set->row.index == row) {
-					column.settings[row] = set->setting;
-					++set;
-				} else if (rows[row].parent.valid()) {
-					column.settings[row] = column.settings[rows[row].parent.index];
+		/// Work out what every row comes to. A row stands after the one it is under, so the nearest that is set is the last to
+		/// fill its branch.
+		void resolve(WorkPriorities& column, std::span<const uint32_t> branchEnds) {
+			column.settings.assign(column.setRows.empty() ? 0 : branchEnds.size(), workPriorityOn());
+			for (const WorkPriorities::SetRow& set : column.setRows) {
+				std::fill(column.settings.begin() + set.row.index, column.settings.begin() + branchEnds[set.row.index], set.setting);
+			}
+		}
+
+		void setRow(WorkPriorities& column, std::span<const uint32_t> branchEnds, uint32_t row, const WorkPrioritySetting& setting) {
+			const auto branch = column.setRows.erase(firstSetFrom(column, row), firstSetFrom(column, branchEnds[row]));
+			column.setRows.insert(branch, {.row = {row}, .setting = setting});
+			resolve(column, branchEnds);
+		}
+
+		std::vector<uint32_t> branchEndsOf(std::span<const assets::WorkRow> rows) {
+			std::vector<uint32_t> ends;
+			ends.reserve(rows.size());
+			for (const assets::WorkRow& row : rows) {
+				ends.push_back(row.branchEnd);
+			}
+			return ends;
+		}
+
+		using Settings = std::vector<WorkPrioritySetting>; // a column's, by row index
+
+		/// The one setting `all` have. On, for some that are all on at different numbers under an `own` that is off; with no
+		/// agreement, `own`.
+		WorkPrioritySetting agreedOr(const WorkPrioritySetting& own, std::span<const WorkPrioritySetting> all) {
+			if (std::ranges::all_of(all, [&](const WorkPrioritySetting& each) { return each == all.front(); })) {
+				return all.empty() ? own : all.front();
+			}
+			return own.forbidden && std::ranges::none_of(all, &WorkPrioritySetting::forbidden) ? workPriorityOn() : own;
+		}
+
+		void matchParentsToRows(Settings& settings, std::span<const uint32_t> branchEnds) {
+			for (auto row = static_cast<uint32_t>(settings.size()); row-- > 0;) {
+				const std::span<const WorkPrioritySetting> all = settings;
+				settings[row] = agreedOr(all[row], all.subspan(row + 1, branchEnds[row] - row - 1));
+			}
+		}
+
+		/// Make every row of `entity`'s column come to what `wanted` says; whether any didn't. A row stands before those under
+		/// it, so setting it and then them leaves each as wanted.
+		bool makeColumn(World& world, EntityID entity, const Settings& wanted, std::span<const uint32_t> branchEnds) {
+			bool changed = false;
+			for (uint32_t row = 0; row < wanted.size(); ++row) {
+				WorkPriorities* column = world.getComponent<WorkPriorities>(entity);
+				if (settingIn(column, row) != wanted[row]) {
+					setRow(column != nullptr ? *column : world.addComponent<WorkPriorities>(entity), branchEnds, row, wanted[row]);
+					changed = true;
 				}
 			}
+			return changed;
 		}
 
 	} // namespace
@@ -96,6 +142,15 @@ namespace ecs {
 
 	float workPriorityPoints(const WorkPrioritySetting& setting) {
 		return setting.forbidden ? 0.0F : assets::PriorityConfig::Get().calculateWorkPriorityBonus(setting.value);
+	}
+
+	float seekLevelOf(const Need& need, const WorkPrioritySetting& setting) {
+		if (setting.forbidden) {
+			return 0.0F;
+		}
+		// At a level of 100 he would go again the moment the need drains at all.
+		const float highest = (need.seekThreshold + 100.0F) / 2.0F;
+		return std::clamp(need.seekThreshold + assets::PriorityConfig::Get().calculateSeekShift(setting.value), need.urgentThreshold, highest);
 	}
 
 	std::optional<int> workLevelOf(const WorkPrioritySetting& setting) {
@@ -159,16 +214,15 @@ namespace ecs {
 	) {
 		assert(row.index < rows.size());
 		setting.value = setting.forbidden ? 0 : std::clamp(setting.value, 0, assets::kTopWorkValue);
-		for (const EntityID entity : written(world, column)) {
+		const std::vector<EntityID> entities = written(world, column);
+		if (entities.empty()) {
+			return;
+		}
+		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
+		world.getComponent<EveryonesColumn>(everyonesEntity(world))->branchEnds = branchEnds;
+		for (const EntityID entity : entities) {
 			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
-			if (priorities == nullptr) {
-				priorities = &world.addComponent<WorkPriorities>(entity);
-			}
-			const auto branch = priorities->setRows.erase(
-				firstSetFrom(*priorities, row.index), firstSetFrom(*priorities, rows[row.index].branchEnd)
-			);
-			priorities->setRows.insert(branch, {.row = row, .setting = setting});
-			resolve(*priorities, rows);
+			setRow(priorities != nullptr ? *priorities : world.addComponent<WorkPriorities>(entity), branchEnds, row.index, setting);
 		}
 	}
 
@@ -177,7 +231,7 @@ namespace ecs {
 		for (const EntityID entity : written(world, column)) {
 			if (WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity)) {
 				std::erase_if(priorities->setRows, [&](const WorkPriorities::SetRow& set) { return set.row == row; });
-				resolve(*priorities, rows);
+				resolve(*priorities, branchEndsOf(rows));
 			}
 		}
 	}
@@ -193,6 +247,45 @@ namespace ecs {
 		}
 	}
 
+	void settleWorkPriorities(World& world, EntityID column) {
+		const EntityID everyone = everyonesEntity(world);
+		const auto*	   known = world.getComponent<EveryonesColumn>(everyone);
+		if (known == nullptr || known->branchEnds.empty()) {
+			return;
+		}
+		const std::vector<uint32_t> branchEnds = known->branchEnds;
+		const auto					settingsOf = [&](EntityID entity) {
+			 const WorkPriorities* found = world.getComponent<WorkPriorities>(entity);
+			 Settings			   settings;
+			 for (uint32_t row = 0; row < branchEnds.size(); ++row) {
+				 settings.push_back(settingIn(found, row));
+			 }
+			 return settings;
+		};
+		bool				  changed = false;
+		std::vector<Settings> theirs;
+		for (const EntityID colonist : colonistsOf(world)) {
+			theirs.push_back(settingsOf(colonist));
+			if (column == kEveryone || column == colonist) {
+				matchParentsToRows(theirs.back(), branchEnds);
+				changed = makeColumn(world, colonist, theirs.back(), branchEnds) || changed;
+			}
+		}
+		Settings everyones = settingsOf(everyone);
+		for (std::size_t row = 0; row < everyones.size(); ++row) {
+			Settings each;
+			for (const Settings& his : theirs) {
+				each.push_back(his[row]);
+			}
+			everyones[row] = agreedOr(everyones[row], each);
+		}
+		matchParentsToRows(everyones, branchEnds);
+		changed = makeColumn(world, everyone, everyones, branchEnds) || changed;
+		if (changed) {
+			++world.getComponent<EveryonesColumn>(everyone)->revision;
+		}
+	}
+
 	void forgetWorkPriorities(World& world) {
 		std::vector<EntityID> columns;
 		world.visitEach<WorkPriorities>([&](EntityID entity, const WorkPriorities&) {
@@ -205,7 +298,9 @@ namespace ecs {
 		for (const EntityID column : columns) {
 			world.removeComponent<WorkPriorities>(column);
 		}
-		++world.getComponent<EveryonesColumn>(everyonesEntity(world))->revision;
+		auto& everyones = *world.getComponent<EveryonesColumn>(everyonesEntity(world));
+		++everyones.revision;
+		everyones.branchEnds.clear();
 	}
 
 } // namespace ecs

@@ -70,6 +70,10 @@ namespace ecs {
 	};
 	[[nodiscard]] std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
+	/// The skill the decision scores a work entry's options with, and the work table shows for it: the entry's own, else its
+	/// acting action's work rate, else that action's. Null for work no skill is used in.
+	[[nodiscard]] const std::string* scoredSkillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work);
+
 	/// The `have tool="source"` step whose fetch `running` is in: he is getting the tool his work's source takes. Null
 	/// while he is in none.
 	[[nodiscard]] const assets::HaveStep* toolFetchOf(const assets::EntryLibrary& library, const ChainProgress& running);

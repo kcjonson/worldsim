@@ -2,7 +2,6 @@
 // and the outline and crown the game reads from it.
 
 #include "assets/figure/FigureMesh.h"
-#include "assets/figure/FigurePackedMesh.h"
 
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
@@ -11,6 +10,7 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/FigureScratch.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -22,6 +22,7 @@
 #include <fstream>
 #include <limits>
 #include <numbers>
+#include <thread>
 
 using namespace assets;
 
@@ -301,6 +302,110 @@ TEST_F(FigureMeshTest, OutlineHullsAreTheReferenceLevelsWhateverIsDrawn) {
 		EXPECT_GT(vertex.y, low.y - 0.02F);
 		EXPECT_LT(vertex.y, high.y + 0.02F);
 	}
+}
+
+// Each thread builds every mesh, from a different place in the list, so a build's scratch has held another's before it
+// and others are building beside it.
+TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
+	CoverScript		  script(blanketCover());
+	const CoverSpread spread = script.spread(asleep(), 7);
+	ASSERT_TRUE(spread.error.empty()) << spread.error;
+	const FigureCarried						   crate{.halfWidth = 0.4F, .halfDepth = 0.2F, .halfHeight = 0.15F};
+	// Two strips, one behind him and one before, so a sitter is cut among them.
+	const float		 far = std::numeric_limits<float>::infinity();
+	const FigureSeat seat{
+		.strips = {
+			{.layoutStrip = 0, .anchorLocalY = -0.3F, .minX = -far, .maxX = far, .proxies = {{.point = {0.0F, -0.3F, 0.5F}, .radius = 0.1F}}},
+			{.layoutStrip = 1, .anchorLocalY = 0.1F, .minX = 0.0F, .maxX = far, .proxies = {{.point = {0.2F, 0.1F, 0.2F}, .radius = 0.1F}}},
+		}
+	};
+	const std::vector<std::vector<FigureWorn>> outfits = {human->settler, human->wearing("Traveller")};
+	std::vector<FigureMeshArgs>				   wanted;
+	for (const float turn : {20.0F, 155.0F, 290.0F}) {
+		for (const float density : {4.0F, 24.0F, 96.0F}) {
+			for (const std::vector<FigureWorn>& outfit : outfits) {
+				FigureMeshArgs args = carryingArgs(&crate, 0.3F, turn, outfit);
+				args.level = detailLevelFor(human->figure->detailLevels, density);
+				args.outlineHulls = density < 24.0F;
+				wanted.push_back(args);
+				wanted.push_back({
+					.figure = *human->figure,
+					.body = human->body,
+					.outfit = outfit,
+					.clip = *human->figure->clip("sleep"),
+					.turnRadians = args.turnRadians,
+					.pins = {.restTop = 0.36F},
+					.cloth = &spread.cloth,
+					.level = args.level,
+					.outlineHulls = args.outlineHulls,
+					.view = human->view,
+				});
+				wanted.push_back({
+					.figure = *human->figure,
+					.body = human->body,
+					.outfit = outfit,
+					.clip = *human->figure->clip("sit"),
+					.turnRadians = args.turnRadians,
+					.pins = {.restTop = 0.45F},
+					.seat = &seat,
+					.level = args.level,
+					.outlineHulls = args.outlineHulls,
+					.view = human->view,
+				});
+			}
+		}
+	}
+	std::vector<FigureMesh> alone;
+	for (const FigureMeshArgs& args : wanted) {
+		alone.push_back(buildFigureMesh(args));
+		ASSERT_TRUE(alone.back().error.empty()) << alone.back().error;
+		ASSERT_EQ(alone.back().slices.size() > 1, args.seat != nullptr);
+	}
+
+	constexpr size_t					 kThreads = 4;
+	std::vector<std::vector<FigureMesh>> together(kThreads, std::vector<FigureMesh>(wanted.size()));
+	{
+		std::vector<std::jthread> threads;
+		for (size_t thread = 0; thread < kThreads; ++thread) {
+			threads.emplace_back([&, thread] {
+				for (size_t step = 0; step < wanted.size(); ++step) {
+					const size_t index = (step + thread * wanted.size() / kThreads) % wanted.size();
+					together[thread][index] = buildFigureMesh(wanted[index]);
+				}
+			});
+		}
+	}
+	const auto sameColors = [](const cedar::Color& first, const cedar::Color& second) {
+		return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
+	};
+	const auto sameSlice = [](const FigureSlice& first, const FigureSlice& second) {
+		return first.sameKey(second) && first.firstIndex == second.firstIndex && first.indexCount == second.indexCount && first.frontY == second.frontY;
+	};
+	for (size_t thread = 0; thread < kThreads; ++thread) {
+		for (size_t index = 0; index < wanted.size(); ++index) {
+			const FigureMesh& mesh = together[thread][index];
+			EXPECT_TRUE(mesh.mesh.vertices == alone[index].mesh.vertices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.mesh.indices == alone[index].mesh.indices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(std::ranges::equal(mesh.mesh.colors, alone[index].mesh.colors, sameColors)) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.outlineHulls == alone[index].outlineHulls) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.hullSlices == alone[index].hullSlices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(std::ranges::equal(mesh.slices, alone[index].slices, sameSlice)) << "thread " << thread << " mesh " << index;
+		}
+	}
+}
+
+TEST(FigureScratchTest, ABuildStartsWhereTheLastOneDidHoweverMuchThatTook) {
+	const auto firstOf = [](size_t takes) {
+		const FigureScratch::Use build;
+		void* const				 first = FigureScratch::take(64, 8);
+		for (size_t take = 1; take < takes; ++take) {
+			std::ranges::fill_n(static_cast<std::byte*>(FigureScratch::take(FigureScratch::kKeptBytes / 4, 8)), FigureScratch::kKeptBytes / 4, std::byte{1});
+		}
+		return first;
+	};
+	void* const first = firstOf(1);
+	EXPECT_EQ(firstOf(12), first);
+	EXPECT_EQ(firstOf(1), first);
 }
 
 TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
@@ -622,30 +727,6 @@ TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
 	}
 }
 
-// What is kept and drawn is the mesh that was built: every vertex within a step of its place and in its own colour,
-// in under half the bytes. A mesh that reaches past the steps is not kept at all.
-TEST_F(FigureMeshTest, APackedMeshIsTheMeshInUnderHalfTheBytes) {
-	FigureMesh								built = build("walk", 0.25F, 65.0F, 96.0F);
-	const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
-	ASSERT_TRUE(packed.has_value());
-	ASSERT_EQ(packed->vertices.size(), built.mesh.vertices.size());
-	EXPECT_EQ(packed->indices, built.mesh.indices);
-	for (size_t index = 0; index < packed->vertices.size(); ++index) {
-		const glm::vec2 point = packed->point(packed->vertices[index]);
-		ASSERT_NEAR(point.x, built.mesh.vertices[index].x, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
-		ASSERT_NEAR(point.y, built.mesh.vertices[index].y, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
-		const cedar::Color& kept = packed->palette[packed->vertices[index].color];
-		const cedar::Color& drawn = built.mesh.colors[index];
-		ASSERT_TRUE(kept.r == drawn.r && kept.g == drawn.g && kept.b == drawn.b && kept.a == drawn.a);
-	}
-	EXPECT_EQ(packed->crown, built.crown);
-	const size_t whole = built.mesh.vertices.size() * (sizeof(cedar::Vec2) + sizeof(cedar::Color)) + built.mesh.indices.size() * sizeof(uint16_t);
-	EXPECT_LT(packed->bytes() * 2, whole);
-
-	built.mesh.vertices.front().x = 7.0F;
-	EXPECT_FALSE(packFigureMesh(built).has_value());
-}
-
 // What he carries is a record of its own: his mesh holds none of it, says where it goes, and is cut in two about it.
 TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F};
@@ -665,14 +746,9 @@ TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 			EXPECT_NEAR(static_cast<float>(built.mesh.vertices.size()), static_cast<float>(bare.mesh.vertices.size()), 8.0F);
 			EXPECT_EQ(carry.indexCount % 3, 0U);
 			ASSERT_LE(carry.indexCount, built.mesh.indices.size());
-			for (size_t index = 0; index < built.mesh.indices.size(); ++index) {
-				// Each run's indices count from its own first vertex.
-				const size_t reach = index < carry.indexCount ? carry.vertexCount : built.mesh.vertices.size() - carry.vertexCount;
-				ASSERT_LT(built.mesh.indices[index], reach) << "at " << turn * 15;
+			for (const uint16_t index : built.mesh.indices) {
+				ASSERT_LT(index, built.mesh.vertices.size()) << "at " << turn * 15;
 			}
-			const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
-			ASSERT_TRUE(packed.has_value());
-			EXPECT_TRUE(packed->carry.has_value());
 		}
 	}
 	// Before him as he faces the viewer, past him from behind, and to the side he faces from the side.
