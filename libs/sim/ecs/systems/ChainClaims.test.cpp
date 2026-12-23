@@ -195,6 +195,7 @@ namespace ecs::test {
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 			joinColony(*world, entity);
+			world->removeComponent<WorkPriorities>(entity); // each starts allowed everything, whatever those before him are set to
 			// Every colonist eats and gathers food through the shipped chains.
 			makeHuman(entity);
 			return entity;

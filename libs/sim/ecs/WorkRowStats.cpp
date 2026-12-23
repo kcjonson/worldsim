@@ -30,6 +30,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -724,12 +725,34 @@ namespace ecs {
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row, EntityID colonist) {
-		return firstOf(row, [&](std::size_t index) {
-			const std::vector<Colonist*>& allowedHere = allowedOn(count.work[index].row);
-			const auto					  him = colonists.find(colonist);
-			const bool may = him != colonists.end() && std::ranges::find(allowedHere, &him->second) != allowedHere.end();
-			return reasonFor(count.work[index], may ? std::vector{&him->second} : std::vector<Colonist*>{});
-		});
+		return firstOf(row, [&](std::size_t index) { return reasonFor(index, colonist); });
+	}
+
+	std::vector<std::string> WorkStalls::onlyToolsMissingFor(EntityID colonist) {
+		std::set<std::string> lacked;
+		for (std::size_t index = 0; index < count.work.size(); ++index) {
+			const WorkStallReason piece = reasonFor(index, colonist);
+			if (piece.stall == WorkStall::NobodyAllowed) {
+				continue;
+			}
+			if (piece.stall != WorkStall::Missing) {
+				return {};
+			}
+			for (const MissingForWork& each : piece.missing) {
+				if (each.tool.empty()) {
+					return {};
+				}
+				lacked.insert(each.tool);
+			}
+		}
+		return {lacked.begin(), lacked.end()};
+	}
+
+	WorkStallReason WorkStalls::reasonFor(std::size_t index, EntityID colonist) {
+		const std::vector<Colonist*>& allowedHere = allowedOn(count.work[index].row);
+		const auto					  him = colonists.find(colonist);
+		const bool may = him != colonists.end() && std::ranges::find(allowedHere, &him->second) != allowedHere.end();
+		return reasonFor(count.work[index], may ? std::vector{&him->second} : std::vector<Colonist*>{});
 	}
 
 	const std::vector<WorkStalls::Colonist*>& WorkStalls::allowedOn(RowHandle row) {
@@ -824,14 +847,14 @@ namespace ecs {
 		const auto [found, added] = who.tools.try_emplace(definition, HasTool::No);
 		if (added) {
 			++readCount.tools;
-			const auto& definitions = assets::AssetRegistry::Get();
-			const auto* cut = definitions.getDefinitionById(definition);
-			if (toolToCut(cut).empty() || tools.hasOwn(toolToCut(cut), who.entity)) {
-				found->second = HasTool::Yes;
-			} else if (who.memory != nullptr && tools.couldHave(toolToCut(cut), who.entity, *who.memory)) {
-				found->second = tools.othersHaveEach(toolToCut(cut), who.entity, *who.memory) ? HasTool::OthersGet
-								: tools.hasRoomForOne(toolToCut(cut), who.entity, *who.memory) ? HasTool::Yes
-																							   : HasTool::NoRoom;
+			const auto& toolType = toolToCut(assets::AssetRegistry::Get().getDefinitionById(definition));
+			switch (tools.accessOf(toolType, who.entity, who.memory)) {
+				case ToolAccess::None: break;
+				case ToolAccess::OthersGet: found->second = HasTool::OthersGet; break;
+				case ToolAccess::CouldGet:
+					found->second = tools.hasRoomForOne(toolType, who.entity, *who.memory) ? HasTool::Yes : HasTool::NoRoom;
+					break;
+				case ToolAccess::Own: found->second = HasTool::Yes; break;
 			}
 		}
 		return found->second;

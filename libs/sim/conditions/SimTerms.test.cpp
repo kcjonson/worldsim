@@ -10,6 +10,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/components/Action.h>
@@ -17,6 +18,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -25,6 +27,7 @@
 #include <ecs/components/Traits.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/MoodSystem.h>
+#include <ecs/systems/ShippedPriorityConfig.test.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
@@ -44,6 +47,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -674,6 +678,34 @@ TEST_F(SimTermsTest, AnyNeedUrgentReadsEveryNeedOfHisList) {
 	thirst.value = thirst.urgentThreshold - 1.0F;
 	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True);
 	EXPECT_EQ(evaluate("any_need_urgent", world.createEntity()), Truth::Unknown) << "no needs";
+}
+
+// any_need_urgent leaves out a need he is forbidden every way of meeting, by what was worked out for him under the table
+// as it stands: once anything in it, or in who is a colonist, changes, every need counts until it is worked out again.
+TEST_F(SimTermsTest, AnyNeedUrgentLeavesOutANeedHeIsForbiddenToMeet) {
+	ASSERT_TRUE(ecs::loadShippedPriorityConfig());
+	ecs::NeedsComponent& needs = *world.getComponent<ecs::NeedsComponent>(colonist);
+	for (ecs::Need& need : needs.all()) {
+		need.value = 100.0F;
+	}
+	needs.get("recreation").value = 0.0F;
+	const std::span<const assets::WorkRow> rows = ecs::testing::shippedEntries().workRows;
+	const assets::EntryHandle<assets::WorkRow> recreation = ecs::testing::shippedEntries().findWorkRow("recreation");
+	ecs::setWorkPriority(world, rows, colonist, recreation, ecs::kWorkForbidden);
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "nothing worked out for him yet";
+	ecs::DecisionTrace& trace = world.addComponent<ecs::DecisionTrace>(colonist, ecs::DecisionTrace{});
+	const auto			workOut = [&] { trace.needsOff = {.needs = needs.bitOf("recreation"), .tableRevision = ecs::workPrioritiesRevision(world)}; };
+	workOut();
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False);
+	needs.get("thirst").value = 0.0F;
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "the others count as ever";
+	needs.get("thirst").value = 100.0F;
+
+	ecs::setWorkPriority(world, rows, colonist, recreation, ecs::workPriorityOn());
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "allowed since";
+	workOut();
+	ecs::leaveColony(world, colonist);
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "no colonist since, whom the table doesn't hold";
 }
 
 namespace {

@@ -4,6 +4,7 @@
 
 #include "ColonyMembership.h"
 #include "World.h"
+#include "components/Needs.h"
 #include "systems/ShippedPriorityConfig.test.h"
 
 #include <gtest/gtest.h>
@@ -101,8 +102,25 @@ namespace ecs {
 		EXPECT_EQ(sharedWorkPriority(world, rows, kFellTrees), workPriorityAt(1)) << "what the colonists have";
 		const EntityID newcomer = colonist();
 		EXPECT_EQ(read(newcomer, kStock), kWorkForbidden);
-		EXPECT_EQ(read(newcomer, kFellTrees), workPriorityOn()) << "Everyone's own column was never set there";
-		EXPECT_EQ(sharedWorkPriority(world, rows, kFellTrees), std::nullopt);
+		EXPECT_EQ(read(newcomer, kFellTrees), workPriorityAt(1)) << "though only theirs were set there";
+	}
+
+	TEST_F(WorkPrioritiesTest, ANewcomerStartsFromWhatThoseLeftAgreeOn) {
+		set(ann, kSupply, kWorkForbidden);
+		const EntityID cid = colonist();
+		EXPECT_EQ(read(cid, kSupply), workPriorityOn()) << "Ann and Bob differ";
+
+		world.destroyEntity(bob);
+		world.destroyEntity(cid);
+		const EntityID dee = colonist();
+		EXPECT_EQ(read(dee, kWorkbenches), kWorkForbidden);
+		EXPECT_EQ(read(dee, kStock), workPriorityOn());
+		EXPECT_EQ(sharedWorkPriority(world, rows, kSupply), kWorkForbidden);
+
+		// With nobody left it is what the last one had.
+		world.destroyEntity(ann);
+		world.destroyEntity(dee);
+		EXPECT_EQ(read(colonist(), kSupply), kWorkForbidden);
 	}
 
 	TEST_F(WorkPrioritiesTest, ACopyReplacesTheWholeColumn) {
@@ -164,6 +182,21 @@ namespace ecs {
 		EXPECT_EQ(read(ann, kStock), WorkPrioritySetting{});
 		set(ann, kStock, {.value = 700, .forbidden = true});
 		EXPECT_EQ(read(ann, kStock), kWorkForbidden);
+	}
+
+	// A need's level moves 8 points a step, never under its urgent one, and stays short of full for a need sought nearly
+	// full already, which would otherwise be gone for again as soon as it drains at all.
+	TEST_F(WorkPrioritiesTest, ANumberMovesTheLevelANeedIsSoughtAtBetweenUrgentAndShortOfFull) {
+		const auto levelAt = [](float seek, float urgent, WorkPrioritySetting setting) {
+			return seekLevelOf(Need{.value = 0.0F, .decayRate = 0.0F, .seekThreshold = seek, .urgentThreshold = urgent, .criticalThreshold = 10.0F, .moodCost = 0.0F}, setting);
+		};
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityAt(1)), 62.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityOn()), 30.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityAt(9)), 20.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, kWorkForbidden), 0.0F);
+		EXPECT_EQ(levelAt(70.0F, 20.0F, workPriorityAt(1)), 85.0F);
+		EXPECT_EQ(levelAt(70.0F, 20.0F, workPriorityAt(4)), 78.0F);
+		EXPECT_EQ(levelAt(90.0F, 20.0F, workPriorityOn()), 90.0F);
 	}
 
 } // namespace ecs

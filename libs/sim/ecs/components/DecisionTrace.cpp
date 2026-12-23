@@ -1,6 +1,7 @@
 #include "DecisionTrace.h"
 
 #include "../GoalTaskRegistry.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -140,6 +141,14 @@ namespace ecs {
 			text.replace(at, placeholder.size(), *targetName);
 		}
 		return text;
+	}
+
+	NeedMask needsForbiddenTo(const World& world, EntityID colonist) {
+		const auto* trace = world.getComponent<DecisionTrace>(colonist);
+		if (trace == nullptr || trace->needsOff.needs == 0 || trace->needsOff.tableRevision != workPrioritiesRevision(world)) {
+			return 0;
+		}
+		return trace->needsOff.needs;
 	}
 
 	std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names) {
