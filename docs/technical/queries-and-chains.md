@@ -1130,7 +1130,8 @@ before walking in then compares what the two take him, the bare trips. Two plant
 one query are passed over when forbidden but not weighed by priority; no item has two such sources today.
 
 While he walks to a source, another source of the same goods for the same goal counts for no better a number than the one he
-is on (`tripFor`): a cheaper trip or a mark still turns him, a priority never does. Two colonists who would both sooner cut
+is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority never does. That holds for a pull between
+storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
 otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
 then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
 changes counts from his next trip, while a kind of work switched off stops at his next decision.

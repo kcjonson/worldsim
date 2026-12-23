@@ -1,7 +1,7 @@
 # Scenario 43: Work priorities
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): every step, by dev verbs and `/api/state`; steps 1 to 5 of the chopper, hauler, and crafter again on 2026-12-23
+**Last verified:** 2026-12-23 (RelWithDebInfo): every step, by dev verbs and `/api/state`; steps 17 to 19 on an earlier build
 
 The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will.
 
@@ -21,16 +21,17 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. `/api/dev/kill` Cid. `/api/dev/spawn?def=Workbench&at=-46,-28`, `/api/dev/craft?recipe=Chair&n=5&at=-46,-28`, `row=hauling&set=inherit`, `row=crafting&set=on`, `row=stock&set=forbid`, `row=fell_trees&set=on`, and mark one tree near the box (`/api/dev/mark?kind=chop&at=x,y`). Teleport Bob beside that tree and let time run: he chops it. Set `supply` to 1 and `fell_trees` to 9 first and teleport him there again: he leaves the tree and goes to work on the chairs. (A teleport ends what he was doing; he chooses as he lands, so set the rows before it.)
 9. `row=stock&set=inherit`, then `/api/dev/package?def=StorageBox&at=-20,-24&target=-12,-22`. Forbid `construction` while he carries the crate: he still sets it up.
 10. `set=0`, `row=nothing`, and `colonist=999` each answer 400 and change nothing.
+11. Set `construction`, `fell_trees` and `gather_plants` back with `set=inherit`. With Wood in the first box, no Sticks, and the second box empty: `/api/dev/storage?at=-12,-22&item=Wood&min=5&max=5` and `/api/dev/storage?at=-16,-28&item=Stick&min=3&max=3`. With `hauling` at 1 and `gathering` at 9 he brings the Wood across first, then goes to a bush. Raise both minimums and maximums (10 and 5) and swap the numbers: he goes to the bush first.
 
 ## A chopper, a hauler, and a crafter
 
 A fresh launch, time stopped. Everyone's needs kept up. Keep Bob and Cid near the base while they idle (`teleport`): they fetch only goods they have seen.
 
-1. Beside Bob, `colonist?at=-30,-27&name=Ann` and `colonist?at=-20,-26&name=Cid`, a `StorageBox` at -16,-28, a `Workbench` at -20,-30, and an axe on Ann's belt. `storage?at=-16,-28&item=Wood&min=60&max=100`. Let time run: Ann goes to cut a tree.
-2. While she chops, forbid Ann `hauling`, `crafting`, and `construction`; Bob `food`, `gathering`, `crafting`, `construction`, and `supply`; Cid `food`, `gathering`, `construction`, and `hauling`, then set his `supply_workbenches` on. Ann chops on without starting again.
-3. The tree falls and all its Wood lies at the stump. Ann goes to the next tree with nothing in her hands; Bob carries the Wood to the box.
-4. Ann stops when the box and the ground together hold 60, no more than one tree over. The box fills; she never holds Wood.
-5. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree. Ann goes back to cutting only once the box is short, and stops as in step 4.
-6. Mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
-7. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation clear of trees: he carries its Wood from the box in one trip and builds it.
-8. Set Ann's `hauling` on, the box's maximum to 400, and mark three trees. She sets an armful down before each next tree and fells it empty-handed. After the last she carries Wood to the box.
+12. Beside Bob, `colonist?at=-30,-27&name=Ann` and `colonist?at=-20,-26&name=Cid`, a `StorageBox` at -16,-28, a `Workbench` at -20,-30, and an axe on Ann's belt. `storage?at=-16,-28&item=Wood&min=60&max=100`. Let time run: Ann goes to cut a tree.
+13. While she chops, forbid Ann `hauling`, `crafting`, and `construction`; Bob `food`, `gathering`, `crafting`, `construction`, and `supply`; Cid `food`, `gathering`, `construction`, and `hauling`, then set his `supply_workbenches` on. Ann chops on without starting again.
+14. The tree falls and all its Wood lies at the stump. Ann goes to the next tree with nothing in her hands; Bob carries the Wood to the box.
+15. Ann stops when the box and the ground together hold 60, no more than one tree over. The box fills; she never holds Wood.
+16. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree. Ann goes back to cutting only once the box is short, and stops as in step 15.
+17. Mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
+18. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation clear of trees: he carries its Wood from the box in one trip and builds it.
+19. Set Ann's `hauling` on, the box's maximum to 400, and mark three trees. She sets an armful down before each next tree and fells it empty-handed. After the last she carries Wood to the box.
