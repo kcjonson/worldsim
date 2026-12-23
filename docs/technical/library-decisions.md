@@ -88,7 +88,7 @@ Context: [building-construction-architecture.md D2](./building-construction-arch
 
 **Clipper2:** we need a narrow slice — union/difference of two simple editor-validated rings, and straight-segment miter offsetting. The boolean ops ride the same arrangement + face-extraction core that room detection needs (D6), so that substrate had to be built regardless. Concepts borrowed (integer coordinates as the robustness model, miter limit with square fallback, post-boolean simplification pass); library not adopted.
 
-**earcut.hpp:** the existing Tessellator already covers runtime polygon triangulation. Generated construction geometry is well-formed by construction (D4 invariant), so no second triangulator is needed.
+**earcut.hpp:** cedar's `Tessellator` already triangulates the polygons that are drawn, holes included. The nav mesh needs one constrained Delaunay triangulation of all its edges, with each triangle's neighbours, and earcut, which cuts one polygon into ears, gives neither; ours is `libs/geometry/triangulation/ConstrainedDelaunay.h`.
 
 **CGAL:** GPL/commercial licensing friction, and enormous dependency surface for a narrow, well-validated input domain. The editor invariants (no crossings, T-junctions pre-split, min angle/spacing enforced) remove the cases that make general-purpose arrangements hard.
 
