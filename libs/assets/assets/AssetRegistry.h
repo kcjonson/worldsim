@@ -11,6 +11,7 @@
 #include "assets/ItemView.h"
 #include "assets/MeshSilhouette.h"
 #include "assets/MotionDef.h"
+#include "assets/NamedFiles.h"
 #include "assets/SilhouettePrewarm.h"
 #include "assets/TessellatedPaths.h"
 #include "assets/TreeTraits.h"
@@ -353,7 +354,8 @@ namespace assets {
 		/// folder set (logged).
 		[[nodiscard]] std::filesystem::path resolveScriptPath(const AssetDefinition& def) const;
 
-		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder.
+		/// Whether a def names a generator script that isn't there, which AssetValidator reports for a load of a folder, or one
+		/// the game may not open, which the load reports.
 		[[nodiscard]] bool scriptMissing(const AssetDefinition& def) const;
 
 		/// The same for a script path as a def of `folder` writes it.
@@ -558,6 +560,10 @@ namespace assets {
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);
 
+		/// Whether the game may open the file a def names (NamedFiles.h). One it may not is an error naming the def and the
+		/// file, and the def is kept without the name, so nothing later opens it.
+		[[nodiscard]] bool mayOpen(const std::string& defName, const char* field, const NamedFiles::Args& named);
+
 		/// Reads the kinds of mark a just-loaded def draws (its SVG's mark groups, with its generator's <marks>), and reports
 		/// marks on a def that draws none, stray ids in a mark group, and kinds marks.xml lacks.
 		void checkMarks(AssetDefinition& def);
@@ -572,6 +578,8 @@ namespace assets {
 		void clearCaches();
 
 		std::unordered_map<std::string, AssetDefinition> definitions;
+
+		NamedFiles namedFiles; ///< the running load's
 
 		/// What each parts def wrote, after its parts script, and the folder its drawings are read from: what
 		/// scaledPartsTemplate resolves again at another size.

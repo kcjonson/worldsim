@@ -2,6 +2,7 @@
 
 #include "assets/AssetMarks.h"
 #include "assets/LodSvg.h"
+#include "assets/NamedFiles.h"
 #include "assets/PointTurn.h"
 #include "assets/UseAreaRoom.h"
 
@@ -619,15 +620,13 @@ namespace assets {
 							checks.push_back(checkOf(*use));
 						}
 					};
-					const std::filesystem::path relative(file);
-					const std::filesystem::path resolved = (folder / relative).lexically_normal();
-					const std::filesystem::path back = resolved.lexically_relative(folder.lexically_normal());
-					if (file.rfind("@shared/", 0) == 0 || relative.is_absolute() || relative.has_root_name() || back.empty() ||
-						*back.begin() == "..") {
-						fail("drawing " + inQuotes(file) + " is outside the item's folder; parts and their art belong to their item", fileUses.front()->what);
+					const NamedFiles::Resolved named = namedFiles.resolve({.written = file, .folder = folder, .shared = {}});
+					if (!named.problem.empty()) {
+						fail("drawing " + inQuotes(file) + " " + named.problem + "; parts and their art belong to their item", fileUses.front()->what);
 						continue;
 					}
-					std::ifstream in(resolved, std::ios::binary);
+					const std::filesystem::path& resolved = named.path;
+					std::ifstream				 in(resolved, std::ios::binary);
 					if (!in) {
 						fail("drawing " + inQuotes(file) + " does not exist", resolved.string());
 						continue;
@@ -910,6 +909,7 @@ namespace assets {
 			const std::filesystem::path& folder;
 			const std::string&			 defName;
 			const PartsLoadConfig&		 config;
+			NamedFiles					 namedFiles;
 			ValidationReport&			 report;
 		};
 

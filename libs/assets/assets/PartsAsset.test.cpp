@@ -961,15 +961,18 @@ TEST_F(PartsAssetTest, Rule6TheEngineArtCheckRefusesWhatLoadSvgDrops) {
 	EXPECT_TRUE(hasIssue("Art", "nothing.svg: draws nothing"));
 }
 
-TEST_F(PartsAssetTest, Rule6RefusesSharedAndAbsoluteDrawingPaths) {
+TEST_F(PartsAssetTest, Rule6RefusesDrawingAndScriptNamesTheGameMayNotOpen) {
 	writeDef(
 		"Paths",
 		"<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"@shared/top.svg\"/>"
-		"<sides color=\"#000000\" drawing=\"/elsewhere/side.svg\"/></part></parts><placements>" + place("a") + "</placements>"
+		"<sides color=\"#000000\" drawing=\"/elsewhere/side.svg\"><face side=\"front\" drawing=\"con.svg\"/></sides></part></parts><placements>" + place("a") +
+			"</placements><partsScript>nul.lua</partsScript>"
 	);
 	load("Paths");
 	EXPECT_TRUE(hasIssue("Paths", "'@shared/top.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "'/elsewhere/side.svg' is outside the item's folder"));
+	EXPECT_TRUE(hasIssue("Paths", "drawing 'con.svg' names a Windows device"));
+	EXPECT_TRUE(hasIssue("Paths", "'nul.lua' names a Windows device"));
 }
 
 TEST_F(PartsAssetTest, AnAreaDrawingFilledEvenOddIsRefused) {

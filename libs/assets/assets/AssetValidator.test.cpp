@@ -3,6 +3,7 @@
 #include "assets/AssetValidator.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/NamedFiles.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -426,6 +428,162 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 		EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
 	}
 	registry.clearDefinitions();
+}
+
+namespace {
+
+	// A link at `link` to the folder `target`: on Windows a junction, which needs no privilege. The link alone is removed
+	// with this, so nothing that clears the folder it is in follows it.
+	class FolderLink {
+	  public:
+		FolderLink(const fs::path& target, fs::path newLink)
+			: link(std::move(newLink)) {
+#ifdef _WIN32
+			made = std::system(("mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul").c_str()) == 0;
+#else
+			std::error_code failed;
+			fs::create_directory_symlink(target, link, failed);
+			made = !failed;
+#endif
+		}
+		~FolderLink() {
+			std::error_code ignored;
+			fs::remove(link, ignored);
+		}
+		FolderLink(const FolderLink&) = delete;
+		FolderLink& operator=(const FolderLink&) = delete;
+		FolderLink(FolderLink&&) = delete;
+		FolderLink& operator=(FolderLink&&) = delete;
+
+		bool made = false;
+
+	  private:
+		fs::path link;
+	};
+
+	std::string simpleDef(const std::string& svgPath) {
+		return oneDef("<defName>Stone</defName><assetType>simple</assetType><svgPath>" + svgPath + "</svgPath>");
+	}
+
+	const std::string kTriangleScript = "local p = Path()\np:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, 1)\nasset:addPath(p)\n";
+
+} // namespace
+
+TEST(AssetValidatorTest, ADeviceIsKnownByItsNameWhateverIsWrittenRoundIt) {
+	for (const char* device : {"CON", "con.svg", "Aux.tar.svg", "nul .svg", "prn...", "sub/COM1.svg", "lpt9\\x.svg", "NUL:", "LPT\xC2\xB2.lua", "conin$"}) {
+		EXPECT_TRUE(namesWindowsDevice(device)) << device;
+	}
+	for (const char* file : {"", "cone.svg", "icon.svg", "com.svg", "com0.svg", "com10.svg", "null.svg", "x.con", "sub/aux-1.svg", "@shared/lpt.lua"}) {
+		EXPECT_FALSE(namesWindowsDevice(file)) << file;
+	}
+}
+
+TEST(AssetValidatorTest, ANameTheGameMayNotOpenIsAnErrorOfTheLoad) {
+	const auto simple = [](const std::string& svgPath) { return "<assetType>simple</assetType><svgPath>" + svgPath + "</svgPath>"; };
+	const auto script = [](const std::string& path) {
+		return "<assetType>procedural</assetType><generator><scriptPath>" + path + "</scriptPath></generator>";
+	};
+	const std::string aged = "<ageClasses><ageClass name=\"only\" weight=\"1\" variants=\"2\"/></ageClasses>";
+	const std::string device = "names a Windows device";
+	const std::string outside = "is outside the item's folder";
+	struct Row {
+		std::string def;
+		std::string field;
+		std::string written;
+		std::string problem;
+	};
+	const std::vector<Row> rows{
+		{simple("CON"), "svgPath", "CON", device},
+		{simple("art/aux.svg"), "svgPath", "art/aux.svg", device},
+		{simple("../Other/other.svg"), "svgPath", "../Other/other.svg", outside},
+		{simple("art/../../Other/other.svg"), "svgPath", "art/../../Other/other.svg", outside},
+		{simple("/elsewhere/stone.svg"), "svgPath", "/elsewhere/stone.svg", outside},
+		{simple("@shared/stone.svg"), "svgPath", "@shared/stone.svg", outside},
+		{simple("stone.svg") + "<motion>PRN.xml</motion>", "motion", "PRN.xml", device},
+		{simple("stone.svg") + "<motion>@shared/../motion.xml</motion>", "motion", "@shared/../motion.xml", "is outside the shared folder"},
+		{script("NUL.lua"), "scriptPath", "NUL.lua", device},
+		{script("NUL.lua") + aged, "scriptPath", "NUL.lua", device},
+		{script("@shared/com3.lua"), "scriptPath", "@shared/com3.lua", device},
+		{script("@shared/../secret.lua"), "scriptPath", "@shared/../secret.lua", "is outside the shared folder"},
+		{script("../Other/other.lua"), "scriptPath", "../Other/other.lua", outside},
+		{"<assetType>figure</assetType><figure skeleton=\"CON\"/>", "skeleton", "CON", device},
+	};
+	AssetRegistry& registry = AssetRegistry::Get();
+	for (const Row& row : rows) {
+		SCOPED_TRACE(row.field + " " + row.written);
+		TempAssets t;
+		t.writeFile("world/Stone/Stone.xml", oneDef("<defName>Stone</defName>" + row.def));
+		t.writeFile("world/Stone/stone.svg", tileSvg());
+		t.writeFile("world/Other/other.svg", tileSvg());
+		t.writeFile("world/Other/other.lua", kTriangleScript);
+		t.writeFile("shared/secret.lua", kTriangleScript);
+		t.writeFile("shared/scripts/drawn.lua", kTriangleScript);
+		registry.clearDefinitions();
+		registry.setSharedScriptsPath(t.root / "shared/scripts");
+		registry.loadDefinitionsFromFolder((t.root / "world").string(), AssetChecks::Game);
+
+		const ValidationReport& r = registry.getValidationReport();
+		EXPECT_EQ(r.errorCount(), 1);
+		EXPECT_TRUE(hasIssue(r, Severity::Error, row.field));
+		EXPECT_TRUE(hasMessageContaining(r, Severity::Error, "'" + row.written + "' " + row.problem));
+		const AssetDefinition* def = registry.getDefinition("Stone");
+		ASSERT_NE(def, nullptr);
+		EXPECT_TRUE(row.field != "svgPath" || def->svgPaths.empty());
+		EXPECT_TRUE(row.field != "scriptPath" || def->scriptPath.empty());
+		EXPECT_TRUE(row.field != "motion" || def->motionPath.empty());
+	}
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath({});
+}
+
+TEST(AssetValidatorTest, ALinkOutOfTheItemsFolderIsFollowedAndRefusedAndOneWithinItRead) {
+	TempAssets t;
+	t.writeFile("elsewhere/stone.svg", tileSvg());
+	t.writeFile("world/Stone/real/stone.svg", tileSvg());
+	const FolderLink out(t.root / "elsewhere", t.root / "world/Stone/out");
+	const FolderLink in(t.root / "world/Stone/real", t.root / "world/Stone/in");
+	ASSERT_TRUE(out.made && in.made);
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	const auto	   load = [&](const std::string& svgPath) -> const ValidationReport& {
+		std::ofstream(t.root / "world/Stone/Stone.xml") << simpleDef(svgPath);
+		registry.clearDefinitions();
+		registry.loadDefinitionsFromFolder((t.root / "world").string(), AssetChecks::Game);
+		return registry.getValidationReport();
+	};
+	EXPECT_EQ(load("out/stone.svg").errorCount(), 1);
+	EXPECT_TRUE(hasMessageContaining(registry.getValidationReport(), Severity::Error, "'out/stone.svg' is outside the item's folder"));
+	EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
+
+	EXPECT_EQ(load("in/stone.svg").errorCount(), 0);
+	EXPECT_NE(registry.getTemplate("Stone", TreeTraits{}), nullptr);
+	registry.clearDefinitions();
+}
+
+TEST(AssetValidatorTest, AnAssetsRootBehindALinkLoads) {
+	TempAssets t;
+	t.writeFile("real/world/Stone/Stone.xml", simpleDef("art/stone.svg"));
+	t.writeFile("real/world/Stone/art/stone.svg", tileSvg());
+	const auto generated = [](const std::string& name, const std::string& script) {
+		return oneDef("<defName>" + name + "</defName><assetType>procedural</assetType><generator><scriptPath>" + script + "</scriptPath></generator>");
+	};
+	t.writeFile("real/world/Reed/Reed.xml", generated("Reed", "@shared/drawn.lua"));
+	t.writeFile("real/world/Fern/Fern.xml", generated("Fern", "drawn.lua"));
+	t.writeFile("real/world/Fern/drawn.lua", kTriangleScript);
+	t.writeFile("real/shared/scripts/drawn.lua", kTriangleScript);
+	const FolderLink link(t.root / "real", t.root / "linked");
+	ASSERT_TRUE(link.made);
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath(t.root / "linked/shared/scripts");
+	registry.loadDefinitionsFromFolder((t.root / "linked/world").string(), AssetChecks::Game);
+	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
+	for (const char* name : {"Stone", "Reed", "Fern"}) {
+		EXPECT_NE(registry.getTemplate(name, TreeTraits{}), nullptr) << name;
+	}
+	registry.clearDefinitions();
+	registry.setSharedScriptsPath({});
 }
 
 TEST(AssetValidatorTest, GroundPeriodMustDivideTheChunk) {

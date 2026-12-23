@@ -16,6 +16,7 @@ add_library(assets
     assets/MotionEval.cpp
     assets/AssetValidator.cpp
     assets/CheckedSvg.cpp
+    assets/NamedFiles.cpp
     assets/SimpleSvg.cpp
     assets/GroundSvg.cpp
     assets/LodSvg.cpp

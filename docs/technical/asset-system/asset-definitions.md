@@ -269,14 +269,14 @@ To inherit from an asset in a different folder, use `@defName`:
 
 | Element | Required | Description |
 |---------|----------|-------------|
-| `svgPath` | Yes | Path to SVG file (relative to asset folder) |
+| `svgPath` | Yes | Path to SVG file (relative to asset folder, and inside it: [what a name may be](./folder-based-assets.md#resolution-rules-phase-1---implemented)) |
 | `worldHeight` | No | Normalize SVG to this height in meters |
 
 A group whose id is `mark-<kind>` (`mark-chop`) is the def's own mark of that kind: left out of the unmarked mesh and drawn in the marked one ([colony-orders.md](../colony-orders.md#drawing-marks)). The registry reads the kinds from the SVG, so a simple def declares nothing. The group must stay visible in the file; an element inside it with an id of its own is drawn unmarked too, and validation warns.
 
 ### What a drawing may hold
 
-Every SVG a def names is read through `assets/CheckedSvg.h`, which checks it before cedar flattens or tessellates it; cedar checks nothing itself, and a drawing past these can crash it or have it allocate gigabytes. A drawing that fails is an error of the load naming the def and the file, and the def draws nothing. A drawing in no kind may nest elements more than 128 deep, have a point that isn't finite, or tessellate a shape into more than 65,535 vertices, an outline's crossings with itself counted. The rest depends on the kind:
+Every SVG a def names is read through `assets/CheckedSvg.h`, which checks it before cedar flattens or tessellates it; cedar checks nothing itself, and a drawing past these can crash it or keep it busy for over a minute. A drawing that fails is an error of the load naming the def and the file, and the def draws nothing. A drawing in no kind may nest elements more than 128 deep, have a point that isn't finite, or tessellate a shape into more than 65,535 vertices, an outline's crossings with itself counted. The rest depends on the kind:
 
 | | Simple def | Ground tile | Parts drawing |
 |---|---|---|---|

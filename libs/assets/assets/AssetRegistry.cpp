@@ -857,6 +857,15 @@ namespace assets {
 
 	} // namespace
 
+	bool AssetRegistry::mayOpen(const std::string& defName, const char* field, const NamedFiles::Args& named) {
+		const std::string problem = namedFiles.resolve(named).problem;
+		if (problem.empty()) {
+			return true;
+		}
+		m_validationReport.add(Severity::Error, defName, field, "'" + named.written + "' " + problem, named.folder.string());
+		return false;
+	}
+
 	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks) {
 		for (const char* refused : kElementsPartsRefuses) {
 			if (defNode.child(refused)) {
@@ -873,12 +882,9 @@ namespace assets {
 			return;
 		}
 		PartsAuthored authored = readPartsXml(defNode, def.defName, m_validationReport);
-		if (!authored.scriptPath.empty()) {
+		if (!authored.scriptPath.empty() && mayOpen(def.defName, "partsScript", {.written = authored.scriptPath, .folder = folder, .shared = {}})) {
 			const std::filesystem::path script = (folder / authored.scriptPath).lexically_normal();
-			const std::filesystem::path back = script.lexically_relative(folder.lexically_normal());
-			if (back.empty() || *back.begin() == "..") {
-				m_validationReport.add(Severity::Error, def.defName, "partsScript", "the parts script is outside the item's folder", script.string());
-			} else if (const std::optional<std::string> failure = runPartsScript(script, authored)) {
+			if (const std::optional<std::string> failure = runPartsScript(script, authored)) {
 				m_validationReport.add(Severity::Error, def.defName, "partsScript", *failure, script.string());
 				return;
 			}
@@ -888,7 +894,11 @@ namespace assets {
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
 		def.usePose = std::move(resolved.usePose);
-		if (def.usePose.has_value() && def.usePose->cover.has_value()) {
+		const bool hasCover = def.usePose.has_value() && def.usePose->cover.has_value();
+		if (hasCover && !def.usePose->cover->scriptPath.empty() &&
+			!mayOpen(def.defName, "cover", {.written = def.usePose->cover->scriptPath, .folder = folder, .shared = m_sharedScriptsPath})) {
+			def.usePose->cover.reset();
+		} else if (hasCover) {
 			UseCover& cover = *def.usePose->cover;
 			cover.script = resolveScript(cover.scriptPath, folder);
 			cover.preludeDir = preludeDir();
@@ -961,6 +971,7 @@ namespace assets {
 
 	bool AssetRegistry::loadDefinitions(const std::string& xmlPath, AssetChecks checks) {
 		stopSilhouettePrewarm(); // it adds to what a build reads
+		namedFiles = {};
 		std::vector<std::string> loadedNames;
 		const bool				 loaded = parseDefinitions(xmlPath, checks, loadedNames);
 		prewarmTreeVariants(loadedNames);
@@ -1017,6 +1028,11 @@ namespace assets {
 			if (genNode) {
 				def.generatorName = genNode.child_value("name");
 				def.scriptPath = genNode.child_value("scriptPath");
+				if (!def.scriptPath.empty() &&
+					!mayOpen(def.defName, "scriptPath", {.written = def.scriptPath, .folder = baseFolder, .shared = m_sharedScriptsPath})) {
+					def.scriptPath.clear();
+					def.scriptRefused = true;
+				}
 				// The kinds of mark the generator draws when its `mark` global names one: "chop", or "chop, harvest".
 				std::string_view marks = genNode.child_value("marks");
 				while (!marks.empty()) {
@@ -1039,9 +1055,16 @@ namespace assets {
 
 			// SVG paths and world height (for simple assets)
 			for (const pugi::xml_node svgNode : defNode.children("svgPath")) {
-				def.svgPaths.emplace_back(svgNode.child_value());
+				const std::string svgPath = svgNode.child_value();
+				if (svgPath.empty() || mayOpen(def.defName, "svgPath", {.written = svgPath, .folder = baseFolder, .shared = {}})) {
+					def.svgPaths.push_back(svgPath);
+				}
 			}
 			def.motionPath = defNode.child_value("motion"); // optional animation clips file
+			if (!def.motionPath.empty() &&
+				!mayOpen(def.defName, "motion", {.written = def.motionPath, .folder = baseFolder, .shared = m_sharedScriptsPath.parent_path()})) {
+				def.motionPath.clear();
+			}
 			def.worldHeight = static_cast<float>(defNode.child("worldHeight").text().as_double(1.0));
 
 			// Random placement rotation (XML in degrees -> radians). Default 0 = upright.
@@ -1543,8 +1566,15 @@ namespace assets {
 				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
 			}
 			if (def.assetType == AssetType::Figure) {
-				if (defNode.child("figure")) {
-					def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
+				if (const pugi::xml_node figureNode = defNode.child("figure")) {
+					bool usable = true;
+					for (const char* file : {"skeleton", "body", "clips", "face", "hair"}) {
+						const std::string written = figureNode.attribute(file).value();
+						usable = (written.empty() || mayOpen(def.defName, file, {.written = written, .folder = baseFolder, .shared = {}})) && usable;
+					}
+					if (usable) {
+						def.figure = loadFigure(defNode, baseFolder, def.defName, m_validationReport);
+					}
 				} else {
 					m_validationReport.add(Severity::Error, def.defName, "figure", "a figure def (<assetType>figure</assetType>) has a <figure>");
 				}
@@ -1584,7 +1614,7 @@ namespace assets {
 			std::string	   scriptError;
 			if (!generateAsset(name, 0, tmp, {}, &scriptError)) {
 				if (scriptMissing(def)) {
-					continue; // AssetValidator reports it
+					continue; // AssetValidator, or the parse, reports it
 				}
 				m_validationReport.add(Severity::Error, name, "generator", "its generator failed: " + scriptError, def.scriptPath);
 				continue;
@@ -1668,6 +1698,7 @@ namespace assets {
 				Severity::Error, "", "view", keptRunning ? problem + "; the running view config is kept" : problem, kViewConfigFile
 			);
 		}
+		namedFiles = {};
 		size_t totalLoaded = 0;
 		size_t filesProcessed = 0;
 		std::vector<std::string> loadedNames;
@@ -2515,7 +2546,7 @@ namespace assets {
 			if (i > failing) {
 				continue; // some are built and some not, as the threads had it, so none is filed
 			}
-			if (i == failing && !scriptMissing(*job.def)) { // AssetValidator reports a missing one
+			if (i == failing && !scriptMissing(*job.def)) { // AssetValidator reports a missing one, the parse a refused one
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
 			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
@@ -2967,8 +2998,8 @@ namespace assets {
 			// Resolve the motion file path (@shared/<...> or relative to the asset folder).
 			std::filesystem::path motionFile;
 			const std::string&	  motionPath = def->motionPath;
-			const std::string	  sharedPrefix = "@shared/";
-			if (motionPath.rfind(sharedPrefix, 0) == 0 && !m_sharedScriptsPath.empty()) {
+			const std::string_view sharedPrefix = kSharedFilePrefix;
+			if (motionPath.starts_with(sharedPrefix) && !m_sharedScriptsPath.empty()) {
 				motionFile = m_sharedScriptsPath.parent_path() / motionPath.substr(sharedPrefix.size());
 			} else {
 				motionFile = def->resolvePath(motionPath);
@@ -3092,12 +3123,12 @@ namespace assets {
 
 	bool AssetRegistry::scriptMissing(const AssetDefinition& def) const {
 		std::error_code ignored;
-		return def.isLuaGenerator() && !std::filesystem::exists(resolveScriptPath(def), ignored);
+		return def.scriptRefused || (def.isLuaGenerator() && !std::filesystem::exists(resolveScriptPath(def), ignored));
 	}
 
 	std::filesystem::path AssetRegistry::resolveScript(const std::string& written, const std::filesystem::path& folder) const {
-		const std::string kSharedPrefix = "@shared/";
-		if (written.compare(0, kSharedPrefix.size(), kSharedPrefix) != 0) {
+		constexpr std::string_view kSharedPrefix = kSharedFilePrefix;
+		if (!written.starts_with(kSharedPrefix)) {
 			const std::filesystem::path script(written);
 			return written.empty() || script.is_absolute() ? script : folder / script;
 		}
