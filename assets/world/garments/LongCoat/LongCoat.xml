@@ -5,6 +5,14 @@
     <defName>LongCoat</defName>
     <label>Long Coat</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>2.0</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="coat" places="body legs" layer="Over">
       <color name="main" value="#6A4F3A"/>
       <color name="trim" value="#2B2119"/>

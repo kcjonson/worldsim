@@ -16,6 +16,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../UniqueItems.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -864,6 +865,33 @@ namespace ecs::test {
 		EXPECT_EQ(drops.front().fallback, glm::vec2(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
 	}
 
+	// An item that is its own thing is the same one after its pile is moved.
+	TEST_F(FootprintClearingTest, AUniqueItemOnTheFootprintIsMovedOffAsItself) {
+		assets::AssetDefinition coat;
+		coat.defName = "Coat";
+		coat.itemProperties = assets::ItemProperties{};
+		coat.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+		followDestroyedHoldersAndOwners(*world);
+		std::vector<EntityID> moved;
+		construction->setDropResourceCallback([&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			moved.insert(moved.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+			EXPECT_TRUE(goods.uniqueItems().size() == 1U && world->isAlive(goods.uniqueItems().front()));
+			spend(*world, std::move(goods));
+		});
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(5.0F, 4.0F));
+		world->addComponent<Appearance>(pile, Appearance{"Coat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Coat"), fromLanding(5.0F, 4.0F), 1);
+		const EntityID item = world->getComponent<ResourceStack>(pile)->uniqueItem;
+		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		EXPECT_FALSE(world->isAlive(pile));
+		EXPECT_EQ(moved, std::vector<EntityID>{item});
+	}
+
 	// A foundation is built on bare ground. Grass is not harvestable, so it never holds the site in
 	// Clearing; as building starts it is gone from the footprint, a placed thing to carry is dropped
 	// again just outside as a pile is, and what grows outside the footprint is left alone.
@@ -1135,7 +1163,7 @@ namespace ecs::test {
 			return option.chainGoalId != 0 && isSiteMarkGoal(GoalTaskRegistry::Get().getGoal(option.chainGoalId));
 		})) << "a row stands for a clear he cannot make";
 
-		addItem(*world->getComponent<Inventory>(colonist), "Axe_ClearTest", 1);
+		addItem(*world, *world->getComponent<Inventory>(colonist), "Axe_ClearTest", 1);
 		EXPECT_TRUE(runUntil([&] { return !treeStands(tree); })) << "the axe in his pack lets him clear it";
 	}
 
@@ -1264,7 +1292,7 @@ namespace ecs::test {
 		stock.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(stock));
 		const EntityID colonist = createColonist({10.0F, 4.0F}, {});
-		ASSERT_GT(ecs::addArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
+		ASSERT_GT(ecs::liftArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
 		const auto delivering = [&] {
 			const Task& task = *world->getComponent<Task>(colonist);
 			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;

@@ -300,7 +300,7 @@ namespace {
 		const worldview::FigureStaging staging = worldview::stageFigure(figure, worldview::openingPicks(figure), 0.0F);
 		worldview::FigureStager		   stager;
 		for (const assets::OutfitDef& outfit : figure.outfits) {
-			const ecs::Worn worn = ecs::wornOutfit(outfit, assets::AssetRegistry::Get());
+			const ecs::WornLooks worn = ecs::wornOutfit(outfit, assets::AssetRegistry::Get());
 			for (const assets::HairStyleDef& style : figure.hair.styles) {
 				ecs::Body body = worldview::largestBody(figure);
 				body.hairStyle = style.name;

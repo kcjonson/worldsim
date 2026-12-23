@@ -47,7 +47,7 @@ namespace ecs {
 	}
 
 	/// Mass of everything the inventory carries that counts as cargo, kilograms.
-	/// Excludes tools (equipment). Hand slots and backpack are both summed.
+	/// Excludes tools (equipment) and worn clothes. Hand slots and backpack are both summed.
 	[[nodiscard]] inline float carriedCargoMassKg(const Inventory& inv, const assets::AssetRegistry& registry) {
 		float total = 0.0F;
 
@@ -226,7 +226,7 @@ namespace ecs {
 			return goods;
 		}
 		if (inv.leftHand.has_value() && inv.leftHand->defName == goods.defName()) {
-			const uint32_t lifted = goods.handOver(room);
+			const uint32_t lifted = goods.handOver(room).quantity;
 			inv.leftHand->quantity += lifted;
 			if (inv.rightHand.has_value() && inv.rightHand->defName == goods.defName()) {
 				inv.rightHand->quantity += lifted;

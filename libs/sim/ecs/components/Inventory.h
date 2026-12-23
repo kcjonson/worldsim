@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "../EntityID.h"
 #include "../Goods.h"
 
 #include "assets/AssetDefinition.h"
@@ -37,13 +38,17 @@ namespace ecs {
 	struct ItemStack {
 		std::string defName;
 		uint32_t	quantity = 0;
+		EntityID	uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
 	};
 
 	/// Up to `quantity` units out of `stack`; whoever holds the stack removes one left at zero.
 	inline Goods liftFrom(ItemStack& stack, uint32_t quantity) {
 		const uint32_t lifted = std::min(quantity, stack.quantity);
 		stack.quantity -= lifted;
-		return Goods::lifted(stack.defName, lifted);
+		if (lifted == 0 || stack.uniqueItem == kInvalidEntity) {
+			return Goods{stack.defName, lifted};
+		}
+		return Goods{stack.defName, lifted, {std::exchange(stack.uniqueItem, kInvalidEntity)}};
 	}
 
 	/// Up to `quantity` units out of a hand or a belt slot, which is emptied at zero.
@@ -60,7 +65,8 @@ namespace ecs {
 
 	/// Up to `quantity` units of `goods` as a stack of their own.
 	[[nodiscard]] inline ItemStack stackFrom(Goods& goods, uint32_t quantity) {
-		return ItemStack{goods.defName(), goods.handOver(quantity)};
+		const HandedOver handed = goods.handOver(quantity);
+		return ItemStack{goods.defName(), handed.quantity, handed.uniqueItem};
 	}
 
 	/// True if `defName` must be carried in both hands (so it lives in the hands, not the pack). A
@@ -77,11 +83,12 @@ namespace ecs {
 		return def != nullptr && def->handsRequired >= 2;
 	}
 
-	/// Inventory component - stores items as physical stacks, with hand slots and a belt.
+	/// Inventory component - stores items as physical stacks, with hand slots, a belt, and what is worn.
 	///
 	/// Colonists have:
 	/// - 2 hand slots (leftHand, rightHand) for actively held items
 	/// - Backpack (items list) for stored stacks
+	/// - Worn garments, which are not carried
 	///
 	/// Carrying rules:
 	/// - 1-hand items: can be held in hand OR stored in backpack
@@ -107,6 +114,14 @@ namespace ecs {
 		std::array<std::optional<ItemStack>, 2> belt;
 
 		// ============================================================================
+		// Worn
+		// ============================================================================
+
+		/// The garments on, innermost first and none clashing, one unique item a stack. Changed only by putOn and takeOff
+		/// (Wearing.h). Clothes on the body are not carried: no count, slot, mass, or hand below includes them.
+		std::vector<ItemStack> worn;
+
+		// ============================================================================
 		// Large Entity Carrying
 		// ============================================================================
 
@@ -127,8 +142,8 @@ namespace ecs {
 		/// Number of slots: how many distinct stacks the backpack can hold.
 		uint32_t maxCapacity = 10;
 
-		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) don't count
-		/// against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
+		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) and worn clothes don't
+		/// count against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
 		float carryCapacityKg = 35.0F;
 
 		/// Per-stack cap for `defName`: the item's stackSize, or unbounded (UINT32_MAX) when
@@ -214,12 +229,12 @@ namespace ecs {
 		}
 
 		/// Get all items for UI display, aggregated to ONE ItemStack per material (summed),
-		/// so the gear panel shows "Wood x46" rather than one row per slot.
+		/// so the gear panel shows "Wood x46" rather than one row per slot. Each unique item is one of its own.
 		[[nodiscard]] std::vector<ItemStack> getAllItems() const {
 			std::vector<ItemStack> result;
 			for (const auto& stack : items) {
 				auto existing = std::find_if(result.begin(), result.end(), [&](const ItemStack& s) { return s.defName == stack.defName; });
-				if (existing != result.end()) {
+				if (existing != result.end() && stack.uniqueItem == kInvalidEntity) {
 					existing->quantity += stack.quantity;
 				} else {
 					result.push_back(stack);
@@ -234,7 +249,7 @@ namespace ecs {
 		/// Check if backpack is empty.
 		[[nodiscard]] bool isEmpty() const { return items.empty(); }
 
-		/// Check if completely empty (no items in hands, belt, backpack, or carrying entity)
+		/// Check if nothing is carried (no items in hands, belt, backpack, or carrying entity)
 		[[nodiscard]] bool isCompletelyEmpty() const {
 			const bool beltEmpty = !belt[0].has_value() && !belt[1].has_value();
 			return items.empty() && !leftHand.has_value() && !rightHand.has_value() && beltEmpty &&
@@ -290,7 +305,7 @@ namespace ecs {
 					break;
 				}
 				if (stack.defName == goods.defName() && stack.quantity < cap) {
-					stack.quantity += goods.handOver(cap - stack.quantity);
+					stack.quantity += goods.handOver(cap - stack.quantity).quantity;
 				}
 			}
 

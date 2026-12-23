@@ -693,7 +693,7 @@ namespace ecs::test {
 				};
 				const EntityID witness = createColonist({5.0F, 400.0F}, {});
 				world->addComponent<PlayerControlled>(witness, PlayerControlled{});
-				addItem(*world->getComponent<Inventory>(witness), "TestAxe", 1);
+				addItem(*world, *world->getComponent<Inventory>(witness), "TestAxe", 1);
 				for (const auto& [at, def] : things) {
 					remember(witness, at, def);
 				}
@@ -705,7 +705,7 @@ namespace ecs::test {
 					}
 				}
 				if (own() % 2U == 0) {
-					addItem(*world->getComponent<Inventory>(colonist), "TestAxe", 1);
+					addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 				}
 				for (const auto& [at, def] : things) {
 					markTree(at, "chop", def);
@@ -924,17 +924,17 @@ namespace ecs::test {
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Blocked);
 
-		addItem(*world->getComponent<Inventory>(colonist), "TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Available);
 
-		removeItem(*world->getComponent<Inventory>(colonist), "TestAxe", 1);
+		spend(*world, world->getComponent<Inventory>(colonist)->removeItem("TestAxe", 1));
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 
 		const EntityID second = createColonist({0.0F, 2.0F}, {}, kAxeTree);
-		addItem(*world->getComponent<Inventory>(second), "TestAxe", 1);
+		addItem(*world, *world->getComponent<Inventory>(second), "TestAxe", 1);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "a colonist joined with an axe";
 		world->destroyEntity(second);

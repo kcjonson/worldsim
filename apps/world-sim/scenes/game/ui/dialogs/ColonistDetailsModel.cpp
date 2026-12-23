@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 
 #include <assets/AssetRegistry.h>
@@ -20,13 +21,13 @@
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
-#include <ecs/components/Worn.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <ecs/InventoryMass.h>
+#include <ecs/Wearing.h>
 
 #include <algorithm>
 #include <bit>
@@ -324,19 +325,22 @@ namespace world_sim {
 		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn), .back = std::move(gearData.back)};
 		GearPerson&				 person = gearData.person;
 		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
-		const auto*				 worn = world.getComponent<ecs::Worn>(colonistId);
+		const auto*				 inventory = world.getComponent<ecs::Inventory>(colonistId);
 		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
 		bool					 personChanged = person.defName != defName;
 		if (personChanged) {
 			person.defName = defName;
 		}
 		personChanged |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
-		if (copyIfChanged(person.worn, worn)) {
+		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsExactly(*inventory, wornIds))) {
 			personChanged = true;
 			gearData.worn.clear();
 			gearData.back.reset();
-			if (worn != nullptr) {
-				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
+			person.worn.reset();
+			if (inventory != nullptr) {
+				wornIds = ecs::wornItems(*inventory);
+				person.worn = ecs::wornLooks(world, *inventory);
+				for (const ecs::WornLooks::Garment& garment : std::views::reverse(person.worn->garments)) {
 					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
 					const bool					   onBack = def != nullptr && def->garment != nullptr &&
 										std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();
@@ -349,13 +353,12 @@ namespace world_sim {
 			}
 		}
 
-		const auto* inventory = world.getComponent<ecs::Inventory>(colonistId);
 		if (inventory == nullptr) {
 			return personChanged;
 		}
 
 		auto		toItem = [&](const ecs::ItemStack& stack) {
-			   std::string name = registry.labelOf(stack.defName);
+			   std::string name = itemLabel(world, registry, stack);
 			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
 			   return GearItem{std::move(name), stack.quantity, kg};
 		};

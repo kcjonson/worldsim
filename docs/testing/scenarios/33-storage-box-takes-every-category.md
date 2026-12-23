@@ -1,10 +1,10 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22
+**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, 12, and 13 on 2026-12-23, step 12 with Boots in place of the Shirt
 
-A Storage Box starts with one rule for raw materials and one for food, and loose goods of both are hauled to it with
-no rule added. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
+A Storage Box starts with one rule each for raw materials, food, and clothing, and loose raw materials and food are
+hauled to it with no rule added. Clothing on the ground isn't drawn yet, so no step lays any there; one step puts a shirt in the box by hand. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
 
 ---
 
@@ -20,17 +20,19 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 ## Steps
 
 1. `/api/dev/spawn?def=StorageBox&at=<BX+4>,<BY>&n=1&scatter=0`: the call answers ok and a Storage Box stands there.
-2. `/api/state?what=storage`: its `rules` are two, `"*"` for `RawMaterial` and `"*"` for `Food`, its `inventory` empty.
+2. `/api/state?what=storage`: its `rules` are three, `"*"` for `RawMaterial`, `"*"` for `Food`, and `"*"` for `Clothing`, its `inventory` empty.
 3. `/api/dev/need?colonist=<BOB_ID>&need=Hunger&value=95`, and the same for Thirst and Energy: each answers ok.
 4. `/api/dev/give?material=Wood&n=3&where=loose&at=<BX+2>,<BY+2>`: the call answers `"added":3` and a small heap of logs lies on the ground there.
 5. `/api/dev/give?material=SmallStone&n=5&where=loose&at=<BX+2>,<BY-2>`: the call answers `"added":5` and a few stones lie on the ground there.
 6. `/api/dev/give?material=Berry&n=5&where=loose&at=<BX+3>,<BY+3>`: the call answers `"added":5` and berries lie on the ground there.
-7. Open the Tasks panel: within a few seconds the Storage Box's row reads "Haul Raw Materials, Food".
+7. Open the Tasks panel: within a few seconds the Storage Box's row reads "Haul Raw Materials, Food, Clothing".
 8. Read `what=storage` after about 30 s: the Storage Box holds `Wood` 3, `SmallStone` 5 or more (Bob may know other loose stones near him), and `Berry` (5 unless Bob ate some), with no rule added.
 9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
 10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
 11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
-12. Exit the game (`/api/control?action=exit`).
+12. Scroll the list to its end: Clothing is a group below Food with every garment in it, "Shirt" and "Long Coat" among them, and no count sits under the scrollbar. Click Shirt, then Add Rule: the right column lists a Shirt rule and no "* All Clothing".
+13. Read Bob's `worn` in `/api/state?what=colonists` and call `/api/dev/stow?item=<his Shirt's id>&in=<the Storage Box's id>`: Shirt reads 1 in the Configure list, and `what=storage` has it in the box's `inventory`.
+14. Exit the game (`/api/control?action=exit`).
 
 ---
 

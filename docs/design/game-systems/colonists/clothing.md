@@ -155,11 +155,11 @@ Changing happens between jobs, never in the middle of one. Each garment takes a 
 
 ## A garment is a thing
 
-Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack. Today an item in a pack or a container is a name and a count, so this is new for the engine.
+Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack.
 
 Every garment has a mass in kilograms and is a one-hand thing, coats and breastplates included, so any of them can go in a pack. Clothing is an item category of its own.
 
-Garments are stored in any container that takes clothing. The Storage Box takes raw materials and food today; it needs to take clothing as well.
+Garments are stored in any container that takes clothing. The Storage Box is one.
 
 On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game puts it together from the same drawings the worn garment uses, with the arms held out a little so it reads as a shirt, so nobody draws a separate lying-down picture.
 
