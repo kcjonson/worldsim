@@ -2058,6 +2058,24 @@ namespace world_sim::testing {
 		ASSERT_NE(shown("entity_panel"), nullptr);
 		EXPECT_EQ(list->screenBounds().height, before.height);
 		EXPECT_EQ(list->getScroll().y, 0.0F);
+
+		// Somebody with a tall header: his name wraps, his mood has a cause, and his task takes two lines.
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID wordy = colony[3];
+		world.getComponent<ecs::Colonist>(wordy)->name = "Bartholomew Featherstonehaugh";
+		const auto thirst = world.getComponent<ecs::NeedsComponent>(wordy)->slotOf("thirst").value();
+		world.addComponent<ecs::Mood>(
+			wordy, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(thirst)}, .band = 1}
+		);
+		world.addComponent<ecs::Task>(wordy, ecs::Task{.reason = "Fetching Plant Fiber from storage for a build site"});
+		scene.selection = ColonistSelection{.entityId = wordy};
+		frame();
+		frame();
+		const auto linesOf = [this](const char* id) { return shown(id)->getSize().y / shown("entity_info_mood_cause")->getSize().y; };
+		ASSERT_NE(shown("entity_info_mood_cause"), nullptr);
+		EXPECT_GE(linesOf("entity_info_task_name"), 1.9F);
+		EXPECT_GE(linesOf("entity_info_name"), 1.9F);
+		EXPECT_EQ(list->screenBounds().height, before.height) << "the panel is " << shown("entity_panel")->getSize().y;
 	}
 
 	// Someone selected elsewhere (in the world, say) comes into view by the least scroll that does it; a card the
@@ -2083,6 +2101,15 @@ namespace world_sim::testing {
 		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
 		select(colony[2]);
 		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[2]))->getBounds().y);
+		// The task list closes as the selection moves off its colonist, and the scroll is the least for the room that leaves.
+		scene.hud().toggleTaskList();
+		frame();
+		frame();
+		const float beforeRoom = list->getSize().y;
+		select(colony[20]);
+		ASSERT_GT(list->getSize().y, beforeRoom);
+		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[20]))->getBounds().bottom() - list->getSize().y);
+
 		// The player's own scroll stands while the selection does.
 		shown("colonist_list")->scrollTo({0.0F, 0.0F});
 		frame();
@@ -2091,38 +2118,91 @@ namespace world_sim::testing {
 		// The card the list's end cuts through, pressed and so selected.
 		const auto cut = std::ranges::find_if(colony, [&](ecs::EntityID each) { return !whollyIn(*list, *shown(cardId(each))); });
 		ASSERT_NE(cut, colony.end());
-		shown("colonist_list")->scrollTo({0.0F, 10.0F});
+		const float scroll = shown(cardId(*cut))->getBounds().bottom() - list->getSize().y - 10.0F;
+		shown("colonist_list")->scrollTo({0.0F, scroll});
+		frame();
+		ASSERT_FALSE(whollyIn(*list, *shown(cardId(*cut))));
 		press(cardId(*cut));
 		EXPECT_EQ(scene.selection, Selection{ColonistSelection{.entityId = *cut}});
-		EXPECT_EQ(list->getScroll().y, 10.0F);
+		EXPECT_EQ(list->getScroll().y, scroll);
 		press(cardId(*cut));
 		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(*cut)});
 	}
 
-	// Whoever joins or dies, the cards the player is looking at stay where they are.
+	// Whoever joins, leaves or dies, the cards the player is looking at stay where they are, at the list's end too.
 	TEST_F(SceneLayout, AColonistJoiningOrLeavingDoesNotMoveTheListUnderThePlayer) {
+		for (const float fromEnd : {500.0F, 20.0F, 0.0F}) {
+			SCOPED_TRACE(std::format("{} px from the end", fromEnd));
+			HudScene&						 scene = openHud();
+			const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+			scene.selection = NoSelection{};
+			frame();
+			sitka::Component* list = shown("colonist_list");
+			ASSERT_NE(list, nullptr);
+			const auto scrollFromEnd = [&] {
+				list->scrollTo({0.0F, list->getScrollMax().y - fromEnd});
+				frame();
+			};
+			scrollFromEnd();
+			const auto watched = std::ranges::find_if(colony, [&](ecs::EntityID each) { return whollyIn(*list, *shown(cardId(each))); });
+			ASSERT_NE(watched, colony.end());
+			const auto place = [&] { return shown(cardId(*watched))->screenBounds().y; };
+
+			// One above the view leaves the colony and the rest close up over him.
+			float before = place();
+			ecs::leaveColony(scene.ecsWorld(), colony[1]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[1])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+			// One above the view dies, and the last takes his place in the world's order but not in the list's.
+			scrollFromEnd();
+			before = place();
+			scene.ecsWorld().destroyEntity(colony[2]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[2])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+
+			growColony(scene, 25);
+			frame();
+			EXPECT_FLOAT_EQ(place(), before);
+		}
+	}
+
+	// A click that closes the task list gives the list its room back only once a double click's second press is past, so
+	// the card stays under the pointer for it.
+	TEST_F(SceneLayout, TheColonistListKeepsItsSizeUntilADoubleClickIsOver) {
 		HudScene&						 scene = openHud();
 		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
-		scene.selection = NoSelection{};
+		scene.selection = ColonistSelection{.entityId = colony.front()};
 		frame();
-		shown("colonist_list")->scrollTo({0.0F, 300.0F});
+		sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		const float full = list->getSize().y;
+		scene.hud().toggleTaskList();
 		frame();
-		const auto placeOf = [&](std::size_t index) { return shown(cardId(colony[index]))->screenBounds().y; };
-		const float before = placeOf(8);
+		frame();
+		const float room = list->getSize().y;
+		ASSERT_LT(room, full);
+		list->scrollTo(list->getScrollMax());
+		frame();
+		const std::string last = cardId(colony.back());
+		const float		  before = shown(last)->screenBounds().y;
 
-		growColony(scene, 25);
+		press(last);
 		frame();
-		EXPECT_EQ(placeOf(8), before);
-		// One above the view leaves the colony and the rest close up over him.
-		ecs::leaveColony(scene.ecsWorld(), colony[1]);
-		frame();
-		EXPECT_EQ(shown(cardId(colony[1])), nullptr);
-		EXPECT_EQ(placeOf(8), before);
-		// One above the view dies, and the last takes his place in the world's order.
-		scene.ecsWorld().destroyEntity(colony[2]);
-		frame();
-		EXPECT_EQ(shown(cardId(colony[2])), nullptr);
-		EXPECT_EQ(placeOf(8), before);
+		ASSERT_EQ(shown("task_list"), nullptr);
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		press(last);
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(colony.back())});
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		// The window resized meanwhile still fits it.
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(list->getSize().y, room);
+		for (int tick = 0; tick < 60; ++tick) {
+			frame();
+		}
+		EXPECT_EQ(list->getSize().y, full);
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
 	}
 
 	// Over the list, its gaps and its bar the wheel and the presses are the ui's, at the list's ends too; beside the cards

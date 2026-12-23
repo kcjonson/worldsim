@@ -72,11 +72,11 @@ Below (or beside) the clock sits a speed control strip: four `<button>` elements
 
 Positioned 64px from the top, 12px from the left, `--z-panel`, 224px wide. A vertical stack of colonist cards with `var(--space-2)` gap, one for every colonist.
 
-The roster is as tall as its cards until it reaches the room kept for a colonist's info panel (360px at the bottom of the window), then its cards scroll, with the kit's scrollbar in a 10px strip beside them. The room is kept whether or not anyone is selected, so selecting and deselecting move nothing in the roster, and the second press of a double-click lands on the same card. At 100% that is about 8 cards at 1280x720 and 10 at 1920x1080. A panel taller than that room, or the task list over it, takes more from the roster, down to two cards.
+The roster is as tall as its cards until it reaches the room kept for a colonist's info panel (380px at the bottom of the window), then its cards scroll, with the kit's scrollbar in a 10px strip beside them. The room is kept whether or not anyone is selected, so selecting and deselecting move nothing in the roster, and the second press of a double-click lands on the same card. At 100% that is about 8 cards at 1280x720 and 10 at 1920x1080. A panel taller than that room, or the task list over it, takes more from the roster, down to two cards.
 
 - The wheel over the cards, their gaps, or the scrollbar is the roster's, at its ends too, and never zooms the camera. Beside the roster, and in the empty room under it, the wheel and clicks are the world's.
 - Selecting a colonist anywhere else (in the world, say) scrolls their card wholly into view, by the least that does it. Clicking a card scrolls nothing, even one the roster's end cuts through.
-- A colonist joining or dying leaves the cards in view where they are.
+- A colonist joining, leaving or dying leaves the cards in view where they are. The rest keep their order, and a newcomer goes last.
 
 Each card is a `<button>` with a 2px amber left border when active (transparent otherwise), `--bg-panel` base → `--bg-panel-raised` when active.
 

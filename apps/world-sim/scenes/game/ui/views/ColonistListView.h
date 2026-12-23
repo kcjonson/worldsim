@@ -12,6 +12,7 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
+#include <sitka/Animator.h>
 #include <sitka/Component.h>
 
 #include <functional>
@@ -51,10 +52,13 @@ namespace world_sim {
 	  private:
 		struct Held {
 			ecs::EntityID id;
-			float		  top;
+			float		  top; // from the top of the view
 		};
 
-		void						clicked(ecs::EntityID id, double time);
+		void clicked(ecs::EntityID id, double time);
+		// Keeps the list from growing until a double click's second press is past: a click that closes what was open
+		// under it would otherwise move the cards of a list scrolled near its end.
+		void								  holdSize();
 		[[nodiscard]] const ColonistListItem* cardOf(ecs::EntityID id) const;
 		// The first card in view, and where it is, that is still there with `colonists`.
 		[[nodiscard]] std::optional<Held> firstInView(const std::vector<adapters::ColonistData>& colonists) const;
@@ -66,6 +70,7 @@ namespace world_sim {
 		ecs::EntityID					   shownSelection{0};
 		ecs::EntityID					   lastClickedId{0};
 		double							   lastClickTime = 0.0;
+		sitka::TimerId					   release;
 	};
 
 } // namespace world_sim

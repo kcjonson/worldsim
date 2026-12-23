@@ -20,9 +20,9 @@ namespace world_sim {
 		// Under the other panels: the dock, whose box spans the bottom edge under the corner ones, and the debug readout,
 		// which is in the room the left column's box leaves beside the roster. Only a box's children take the pointer.
 		constexpr int kUnderLayer = -1;
-		// A colonist's panel on its Needs tab, where a selection opens it, with a line for what lowers his mood and his
-		// task on two. The roster never takes this room, so selecting and deselecting move nothing in it.
-		constexpr float kColonistPanelHeight = 360.0F;
+		// A colonist's panel on its Needs tab, where a selection opens it, with any two of his name, what lowers his mood
+		// and his task on two lines. The roster never takes this room, so selecting and deselecting move nothing in it.
+		constexpr float kColonistPanelHeight = 380.0F;
 		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
 		constexpr float kToastBottom = 130.0F;

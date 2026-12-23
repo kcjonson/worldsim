@@ -13,6 +13,8 @@ namespace world_sim {
 	namespace {
 		// The kit's bar takes the last 8 px of a scroller's width; 2 more keep it off the cards.
 		constexpr float kScrollbarRoom = 10.0F;
+		// Past the double click: the ui's clock, which the timer runs on, is up to a frame behind the press.
+		constexpr double kHoldMs = (ColonistListView::kDoubleClickSeconds + 0.1) * 1000.0;
 	} // namespace
 
 	ColonistListView::ColonistListView(const Args& args)
@@ -73,7 +75,7 @@ namespace world_sim {
 		);
 		if (held.has_value()) {
 			getContext()->layout();
-			scrollBy({0.0F, cardOf(held->id)->getBounds().y - held->top});
+			scrollTo({0.0F, cardOf(held->id)->getBounds().y - held->top});
 		}
 
 		// While the cards scroll, the strip their bar is in is the list's whole; otherwise nothing is there.
@@ -99,6 +101,7 @@ namespace world_sim {
 	// Runs before the card's own press selects it, so a double click follows, then selects.
 	void ColonistListView::clicked(ecs::EntityID id, double time) {
 		shownSelection = id;
+		holdSize();
 		if (id == lastClickedId && time - lastClickTime < kDoubleClickSeconds) {
 			if (onColonistFollowed) {
 				onColonistFollowed(id);
@@ -112,6 +115,12 @@ namespace world_sim {
 		lastClickTime = time;
 	}
 
+	void ColonistListView::holdSize() {
+		getContext()->getAnimator().cancel(release);
+		setMaxSize({sitka::kAuto, getSize().y});
+		release = after(kHoldMs, [this] { setMaxSize({}); });
+	}
+
 	const ColonistListItem* ColonistListView::cardOf(ecs::EntityID id) const {
 		for (const sitka::ComponentId childId : cards.get()->getChildren()) {
 			const auto* card = static_cast<const ColonistListItem*>(getContext()->find(childId));
@@ -123,13 +132,10 @@ namespace world_sim {
 	}
 
 	std::optional<ColonistListView::Held> ColonistListView::firstInView(const std::vector<adapters::ColonistData>& colonists) const {
-		if (getScroll().y <= 0.0F) {
-			return std::nullopt; // at the top it stays at the top
-		}
 		for (const ecs::EntityID id : shownIds) {
 			const cedar::Rect card = cardOf(id)->getBounds();
 			if (card.bottom() > getScroll().y && std::ranges::find(colonists, id, &adapters::ColonistData::id) != colonists.end()) {
-				return Held{.id = id, .top = card.y};
+				return Held{.id = id, .top = card.y - getScroll().y};
 			}
 		}
 		return std::nullopt;
