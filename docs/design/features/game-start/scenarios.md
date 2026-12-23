@@ -6,8 +6,8 @@ A scenario is the ship the crew was on. It sets how many people there are, what 
 
 | | Colony ship | Mining expedition | Private pleasurecraft | Custom |
 |---|---|---|---|---|
-| Who | settlers and the crew flying them | a working crew | one guest | the player's choice |
-| Line on the card | "Four hundred settlers asleep, and a hold packed for a new world." | "Good tools, a rough crew, and a course straight into the forbidden zone." | "One guest, a fine wardrobe, and no idea how anything works." | "Your ship, your crew, your rules." |
+| Who | settlers and the crew flying them | a working crew | a trillionaire, on their own ship | the player's choice |
+| Line on the card | "Four hundred settlers asleep, and a hold packed for a new world." | "Good tools, a rough crew, and a course straight into the forbidden zone." | "One trillionaire, a fine wardrobe, and no idea how anything works." | "Your ship, your crew, your rules." |
 | Launch site | a colony field at the edge of a city: a vast ship, crowds, families saying goodbye | an industrial plant, a mining ship on a scorched pad, ore conveyors | a spaceport in a bright high-tech city, a small white ship among towers and gardens | the site of whichever ship is chosen |
 | In play | the gentlest start | the middle | the hardest | whatever it's set to |
 
@@ -21,7 +21,7 @@ The colony ship is selected when the screen opens.
 | Aboard and asleep | about 400 | about 20 | about 6 |
 | [Skill points](./crew.md#skills) to spend | 30 | 15 | 3 |
 | Locked minimums | Farming 6, Construction 5 | Mining 8 | none |
-| [Backstories](./crew.md#backstory) offered | settlers, trades, ship's crew | miners, trades, ship's crew | guests, staff, one pilot |
+| [Backstories](./crew.md#backstory) offered | settlers, trades, ship's crew | miners, trades, ship's crew | the very rich: heirs, playboys and playgirls, one who flies their own ship |
 | Comes down with them | food for several days, axes and hand tools, cloth, packets of seed, building materials | food for a day or two, mining tools and an axe | a little food, fine clothes, things of no obvious use |
 | [Sight of the planet](./landing.md#how-much-the-player-sees) | Clear | Rough | Dark |
 
@@ -36,7 +36,7 @@ Each of the three ships has a list of names, in `assets/config/scenarios/ship-na
 - The name is picked when the scenario screen opens, one for each ship, and holds for that game. Going back and forward between screens doesn't change it.
 - Custom uses the name of whichever ship is chosen.
 - Everything that names the ship uses that name: the hull on the pad, the opening [story moment](./story-moments.md#the-opening), and anything the colony says about it later.
-- Names suit the ship. Colony ships are hopeful and homely, mining ships are named by people who know the odds, and pleasurecraft are named by people on holiday.
+- Names suit the ship. Colony ships are hopeful and homely, mining ships are named by people who know the odds, and pleasurecraft are named by people with more money than they can spend.
 - Text always writes "the" before the name, so a name has to read well after it.
 
 ## Easing options

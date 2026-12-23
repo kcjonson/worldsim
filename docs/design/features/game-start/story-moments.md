@@ -68,11 +68,11 @@ The first story moment does two jobs: it says how the crew got here, and it tell
 
 **Private pleasurecraft: The {ship}**
 
-> The *{ship}* sold tickets to the one place in the galaxy nobody is supposed to go. Dinner was excellent. The lights went out somewhere after dessert, with everybody asleep.
+> You have a few trillion to your name, and you'd been everywhere. Then somebody told you that nobody is allowed into the forbidden zone, so you took the *{ship}* in to have a look.
 >
-> You woke up. Most people didn't. The ship did not survive the landing, and neither did the bar. There's some luggage in the trees, and most of it is yours.
+> Dinner was excellent. The lights went out somewhere after dessert, with everyone aboard asleep. You woke up. The staff didn't. The ship did not survive the landing, and neither did the bar. There's luggage in the trees, and all of it is yours.
 >
-> Nothing in the brochure covered this part.
+> You've never had to do anything for yourself. Today you'll be doing all of it.
 
 **The three goals**
 
@@ -95,3 +95,4 @@ A record of how the design was settled, not part of it. Kevin, 2026-12-23, unles
 - "there is a narrative modal dialog open and gameplay is paused in the background. it gives a little backstory. [...] we'll re-use these narrative moments for events throughout play, this is a reusable gamplay pattern."
 - 2026-11-16: "Its a novel, and we want a movie." The word limit and the rarity follow from that.
 - The opening, after a first version that only told the story: "the opening is too thin. they need to prompt the user what to do. survive, learn what happened, escape"
+- The pleasurecraft: "there was no brochure, you were on a private luxry craft, you were a trillionaire playboy/girl"

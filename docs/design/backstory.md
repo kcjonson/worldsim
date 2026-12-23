@@ -20,7 +20,7 @@ Every ship went in on purpose.
 |---|---|
 | Colony ship | A world of their own. The good planets elsewhere are taken, and nobody has a claim on anything in the zone. Four hundred people decided the stories were only stories |
 | Mining expedition | Riches. Independent prospectors are often lured into the zone by tales of unexploited riches, and this crew believed one. They left Outpost 28-B eighteen years ago, and another ship would take as long |
-| Private pleasurecraft | The thrill. A cruise through the forbidden zone is the kind of thing people pay a great deal for, and brag about afterwards |
+| Private pleasurecraft | The thrill. Its owner is a trillionaire playboy or playgirl who had been everywhere else, and was told nobody goes there |
 
 It's the same zone and the same mystery whichever ship the player takes. The ship's name is different from game to game ([Ship names](./features/game-start/scenarios.md#ship-names)).
 

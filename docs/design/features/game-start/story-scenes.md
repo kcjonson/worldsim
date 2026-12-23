@@ -64,7 +64,7 @@ Each part goes to the first person who fits, and nobody gets a second part while
 
 A lone survivor does the window and the seat, and the other two parts are left out. The shots of an empty bay run longer instead.
 
-How a person plays a part comes from who they are. A pilot's hands go straight to the right switches. A guest in evening wear presses everything.
+How a person plays a part comes from who they are. A pilot's hands go straight to the right switches. A trillionaire in evening wear presses everything.
 
 ## Crash
 

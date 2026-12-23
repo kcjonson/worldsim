@@ -70,7 +70,7 @@ Selecting Custom opens a panel to the right of the list with everything a scenar
 |---|---|
 | Colony ship | "Four hundred settlers asleep, and a hold packed for a new world." |
 | Mining expedition | "Good tools, a rough crew, and a course straight into the forbidden zone." |
-| Private pleasurecraft | "One guest, a fine wardrobe, and no idea how anything works." |
+| Private pleasurecraft | "One trillionaire, a fine wardrobe, and no idea how anything works." |
 | Custom | "Your ship, your crew, your rules." |
 
 - Hovers:
