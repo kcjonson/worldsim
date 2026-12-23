@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -214,11 +215,19 @@ TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhenTheyShareASlotOrTheBack) {
 }
 
 TEST_F(FigureGarmentsTest, TheFirstSlotAGarmentIsWornInDecidesWhatItLiesOver) {
-	const std::array<const char*, 8> innermostFirst = {"Underclothes", "Shirt", "Trousers", "Boots", "Breastplate", "LongCoat", "Helmet", "Backpack"};
+	// The order in docs/design/game-systems/colonists/clothing/slots.md, the back outside it all.
+	std::vector<GarmentDef> innermostFirst;
+	for (const ClothingSlot slot : {
+			 ClothingSlot::Underwear, ClothingSlot::Tops, ClothingSlot::Bottoms, ClothingSlot::Footwear, ClothingSlot::Midlayer, ClothingSlot::Belt,
+			 ClothingSlot::Outerwear, ClothingSlot::Hands, ClothingSlot::Neck, ClothingSlot::Face, ClothingSlot::Eyes, ClothingSlot::Head
+		 }) {
+		innermostFirst.push_back(garmentIn({slot}));
+	}
+	innermostFirst.push_back(garmentIn({}, true));
+	ASSERT_EQ(innermostFirst.size(), kClothingSlotNames.size() + 1);
 	for (size_t outer = 0; outer < innermostFirst.size(); ++outer) {
 		for (size_t inner = 0; inner < innermostFirst.size(); ++inner) {
-			EXPECT_EQ(wornInside(*human->garments.at(innermostFirst[inner]), *human->garments.at(innermostFirst[outer])), inner < outer)
-				<< innermostFirst[inner] << " in " << innermostFirst[outer];
+			EXPECT_EQ(wornInside(innermostFirst[inner], innermostFirst[outer]), inner < outer) << inner << " in " << outer;
 		}
 	}
 
@@ -416,6 +425,44 @@ TEST_F(FigureGarmentsTest, APauldronIsNotDrawnUnderASleeve) {
 	EXPECT_EQ(caps({"Shirt", "Breastplate", "LongCoat"}), 0U);
 	EXPECT_EQ(caps({"Shirt", "Breastplate", "PaddedJacket"}), 0U);
 	EXPECT_EQ(caps({"Shirt", "Breastplate", "OpenCoat"}), 0U);
+
+	// A sleeve that starts below the shoulder, and cloth on the front of the arm alone.
+	const auto capsUnder = [&](const FigureWorn& outer) {
+		std::vector<FigureWorn> worn = {drawn.worn("Breastplate")};
+		putOn(worn, outer);
+		return dress(human->body, worn, "stand", 0.0F).garments.caps.size();
+	};
+	GarmentDef armlets = garmentIn({ClothingSlot::Outerwear});
+	armlets.pieces = {{.bone = "upperArm", .from = 0.5F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
+	EXPECT_EQ(capsUnder(wornGarment(armlets, {})), 2U);
+	const TestGarment apron{
+		.name = "SleevedApron",
+		.main = "#445566",
+		.garment = R"(<garment fits="Human" wornIn="Outerwear" materialGroup="cloth"><color name="main"/><slot name="left-arm" loose="0.03" sides="front"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+		.drawings = {{"left-arm-front.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"}},
+	};
+	const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(folder.path(), apron, drawn.report);
+	ASSERT_NE(loaded, nullptr);
+	const std::shared_ptr<const GarmentDef> oneSided = cutForHim(drawn, *loaded);
+	EXPECT_EQ(capsUnder(wornGarment(*oneSided, {})), 2U);
+}
+
+// A belt's marks are a shell: a coat over the whole of it hides it, and what is under it or over some of it doesn't.
+TEST_F(FigureGarmentsTest, AShellIsNotDrawnThroughAGarmentOverIt) {
+	GarmentDef belt = garmentIn({ClothingSlot::Belt});
+	belt.shells = {{.bone = "torso", .from = 0.4F, .to = 0.47F, .standOff = 0.004F}};
+	GarmentDef cropped = garmentIn({ClothingSlot::Outerwear});
+	cropped.pieces = {{.bone = "torso", .from = 0.43F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
+	const auto shellsWith = [&](const FigureWorn& other) {
+		std::vector<FigureWorn> worn = {wornGarment(belt, {})};
+		putOn(worn, other);
+		return dress(human->body, worn, "stand", 0.0F).bones[SkeletonDef::kSpineBone].shells.size();
+	};
+	EXPECT_EQ(shellsWith(human->worn("LongCoat")), 0U);
+	EXPECT_EQ(shellsWith(human->worn("PaddedJacket")), 0U);
+	EXPECT_EQ(shellsWith(human->worn("Trousers")), 1U);
+	EXPECT_EQ(shellsWith(human->worn("Breastplate")), 1U);
+	EXPECT_EQ(shellsWith(wornGarment(cropped, {})), 1U);
 }
 
 // Whatever is put on and in whatever order, a layer of a garment stands outside every layer of the garments under it

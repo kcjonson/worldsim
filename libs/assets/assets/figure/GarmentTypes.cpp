@@ -47,7 +47,7 @@ namespace assets {
 			for (const std::string& branch : def->garment->type) {
 				siblings = &childrenUnder(*siblings, branch);
 			}
-			siblings->push_back({.name = def->label.empty() ? defName : def->label, .garment = defName, .children = {}});
+			siblings->push_back({.name = registry.labelOf(defName), .garment = defName, .children = {}});
 		}
 		sortByName(all.children);
 		return all;

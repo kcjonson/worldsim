@@ -61,7 +61,12 @@ namespace {
 		EXPECT_EQ(treeOf(ClothingSlot::Midlayer), "All midlayers(Armour(Breastplate=Breastplate))");
 		EXPECT_EQ(treeOf(ClothingSlot::Outerwear), "All outerwear(Coats(Long Coat=LongCoat), Jackets(Padded Jacket=PaddedJacket))");
 		EXPECT_EQ(treeOf(ClothingSlot::Head), "All headwear(Helmets(Helmet=Helmet))");
-		EXPECT_EQ(treeOf(ClothingSlot::Belt), "All belts()") << "none ships, and a pack is no clothing";
+		// None ships for these, and a pack is no clothing.
+		EXPECT_EQ(treeOf(ClothingSlot::Belt), "All belts()");
+		EXPECT_EQ(treeOf(ClothingSlot::Hands), "All handwear()");
+		EXPECT_EQ(treeOf(ClothingSlot::Neck), "All neckwear()");
+		EXPECT_EQ(treeOf(ClothingSlot::Face), "All facewear()");
+		EXPECT_EQ(treeOf(ClothingSlot::Eyes), "All eyewear()");
 	}
 
 	TEST_F(GarmentTypesTest, AModsGarmentIsUnderTheBranchesItNames) {

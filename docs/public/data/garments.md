@@ -120,7 +120,7 @@ The shipped garments:
 
 #### The tree of types
 
-Each slot has a tree of the garments that go in it, from broad to narrow, and a player picks clothes from it by the branch or by the garment. The game builds it from the garments loaded, so there is no list to add to: a garment is under the branches its `type` names, and a branch exists when a garment names it. With this one in a mod,
+Each slot has a tree of the garments that go in it, from broad to narrow, for a player to pick clothes from by the branch or by the garment. Nothing in the game shows it yet. It is built from the garments loaded, so there is no list to add to: a garment is under the branches its `type` names, and a branch is there because some garment names it. With this one in a mod,
 
 ```xml
 <garment fits="Human" wornIn="Outerwear" type="Coats/Bulletproof Coats" materialGroup="cloth">
@@ -138,7 +138,7 @@ All outerwear
     Padded Jacket
 ```
 
-A garment goes by its `label`. At each level the branches come first and then the garments, each by name. Branches are one branch when their names are the same letter for letter, so write a shipped one as it is written here: Shirts, Armour, Coats, Jackets, Helmets. A garment in several slots is in the tree of each, under the same branches. A garment worn only on the back is in none.
+A garment goes by its `label`. At each level the branches come first and then the garments, each by name. Branches are one branch when their names are the same letter for letter, so write a shipped one as it is written here: Shirts, Armour, Coats, Jackets, Helmets. Each starts with a capital, or with a letter of an alphabet other than a to z. A garment in several slots is in the tree of each, under the same branches. A garment worn only on the back is in none.
 
 #### What is drawn over what
 
@@ -294,7 +294,7 @@ Children: decals, placed by the fraction along the hang (0 its top, 1 its hem) a
 
 ### cap
 
-A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it. A garment worn over this one that covers the joint, as a coat's sleeve covers a pauldron, hides the cap.
+A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it. A garment worn over this one hides the cap when it covers the joint with a piece, or with a sleeve or a leg drawn front and back, as a coat's sleeve hides a pauldron. A drawing on one side alone doesn't. Nor does a skirt over a cap on the thigh: the skirt is painted over it and isn't widened for it, so the cap shows where it stands out past the cloth.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -306,7 +306,7 @@ A rounded cap on the joint a bone starts at, one a side on a limb's bone: a paul
 
 ### pack
 
-A box-like shape on the back, sat against whatever is worn under it. A garment with a pack is put by to lie down or to sit: a figure asleep or seated wears none of it.
+A box-like shape on the back, sat against whatever is worn under it. A garment with one has `onBack="true"`. It is put by to lie down or to sit: a figure asleep or seated wears none of it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -336,7 +336,7 @@ Children, each optional and drawn when it is there, in the trim colour:
 
 ### shell
 
-Carries decals only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat.
+Carries decals only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat. A garment worn over this one hides them when it covers the whole stretch with one piece, or with cloth drawn front and back, even open cloth: a coat hides a belt. One that covers only some of the stretch has them drawn over it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -489,8 +489,9 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<garment>: 'wornIn' has '%s', which is none of Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head` | A slot that does not exist. |
 | `<garment>: 'wornIn' has '%s' twice` | A slot named twice. |
 | `<garment>: 'onBack' is true or false (%s)`, `<garment>: 'armour' is true or false (%s)` | Another word. |
-| `<garment>: 'type' is names with a / between two, each starting with a capital, as in Coats/Bulletproof Coats ('%s')` | An empty type, a name in lower case, or a space beside a `/` or a space too many. |
+| `<garment>: 'type' is names with a / between two, each starting with a capital, as in Coats/Bulletproof Coats ('%s')` | An empty type, a name that starts with a small letter, or a space beside a `/` or a space too many. |
 | `<garment>: a garment with no 'wornIn' is in no slot's tree of types, so it has no 'type'` | A type on a pack. |
+| `<garment> with a <pack> is worn on the back: it needs onBack="true"` | A pack on a garment that doesn't say it is on the back. |
 | `<garment> has colours, the first <color name="main"/>` | No `<color>`. |
 | `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
 | `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |
