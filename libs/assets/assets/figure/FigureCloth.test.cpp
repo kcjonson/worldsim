@@ -14,7 +14,9 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -82,13 +84,13 @@ TEST_F(FigureClothTest, NothingFacingAwayIsKept) {
 			float nearArea = 0.0F;
 			float farArea = 0.0F;
 			float widest = 0.0F;
-			for (const ClothPatch& patch : wrapped.nearSide) {
+			for (const ClothPatch& patch : wrapped.nearSide.patches) {
 				nearArea += areaOf(patch.ring);
 				for (const glm::vec2 point : patch.ring) {
 					widest = std::max(widest, std::abs(point.x));
 				}
 			}
-			for (const ClothPatch& patch : wrapped.farSide) {
+			for (const ClothPatch& patch : wrapped.farSide.patches) {
 				farArea += areaOf(patch.ring);
 			}
 			const float strip = 0.4F * 0.52F * (1.0F + 16.0F / 260.0F);
@@ -97,7 +99,8 @@ TEST_F(FigureClothTest, NothingFacingAwayIsKept) {
 			EXPECT_NEAR(nearArea, strip, strip * coarse) << cut->grid.columnCount() << " columns, turn " << turn;
 			EXPECT_NEAR(farArea, strip, strip * coarse) << cut->grid.columnCount() << " columns, turn " << turn;
 			EXPECT_LE(widest, 0.2F + 1.0e-4F);
-			EXPECT_FALSE(wrapped.hulls.empty());
+			EXPECT_FALSE(wrapped.nearSide.hulls.empty());
+			EXPECT_FALSE(wrapped.farSide.hulls.empty());
 		}
 	}
 }
@@ -238,6 +241,29 @@ TEST_F(FigureClothTest, ACutOnAnotherGridHidesNothing) {
 	EXPECT_TRUE(bareSpans(std::vector{WornCut{.cut = &fine}, WornCut{.cut = &coarse}}).empty()) << "the first is full by itself";
 }
 
+// Cloth with no gap from its top to its hem is closed, wherever the hem is: an opening, or one side alone, is not.
+TEST_F(FigureClothTest, ClothIsClosedWithNoGapDownToItsHem) {
+	const auto closed = [](const char* garment, float hem) {
+		const GarmentSlotDef& slot = slotOf(garment, GarmentSlot::Legs);
+		return std::ranges::all_of(slot.cuts, [&](const auto& cut) { return closedRound(*cut, hem); });
+	};
+	EXPECT_TRUE(closed("SlotDress", 300.0F));
+	EXPECT_FALSE(closed("OpenCoat", 240.0F));
+	EXPECT_FALSE(closed("TuxedoJacket", 300.0F));
+
+	GarmentDef dress = *human->garments.at("SlotDress");
+	const auto legs = std::ranges::find(dress.slots, GarmentSlot::Legs, &GarmentSlotDef::slot);
+	for (std::optional<SlotDrawing>& drawing : legs->drawings) {
+		drawing->svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><path data-color="main" d="M0,0 H200 V130 H0 Z"/></svg>)";
+	}
+	std::vector<DrawingIssue>				issues;
+	const std::shared_ptr<const GarmentDef> shorter = cutGarment(dress, *human->figure, issues);
+	for (const auto& cut : shorter->slots[static_cast<size_t>(legs - dress.slots.begin())].cuts) {
+		EXPECT_TRUE(closedRound(*cut, 130.0F)) << "in the middle of a row";
+		EXPECT_FALSE(closedRound(*cut, 150.0F));
+	}
+}
+
 // Far off, a row one shape fills is one patch. An opening stays open, and a plaid drawn as one stroke stays lines.
 TEST_F(FigureClothTest, AWholeRowIsOnePatchOnlyWhereOneShapeFillsIt) {
 	const GarmentDef&		 shirt = *human->garments.at("StripedShirt");
@@ -268,7 +294,7 @@ TEST_F(FigureClothTest, AWholeRowIsOnePatchOnlyWhereOneShapeFillsIt) {
 							 .colors = colors,
 							 .wholeRows = whole,
 						 })
-			 .nearSide;
+			 .nearSide.patches;
 	};
 	const auto areaOfAll = [](const std::vector<ClothPatch>& patches) {
 		float area = 0.0F;
@@ -315,5 +341,5 @@ TEST_F(FigureClothTest, ALineThatGoesBehindIsBrokenThere) {
 					 .view = viewProjection(Viewpoint::Front, human->view),
 					 .colors = colors,
 	 });
-	EXPECT_EQ(wrapped.lines.size(), 2U);
+	EXPECT_EQ(wrapped.nearSide.lines.size(), 2U);
 }

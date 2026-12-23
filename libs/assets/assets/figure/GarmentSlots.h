@@ -8,6 +8,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -74,15 +75,15 @@ namespace assets {
 		float end = 0.0F;
 	};
 
-	/// The surface a slot's cloth lies on, over posed bones.
-	class SlotSurface {
+	/// One section of a surface cloth lies on: a superellipse whose points are counted by arc length inside each
+	/// quarter, so a stripe keeps its width round a square torso.
+	class ClothRing {
 	  public:
-		/// `specs` are the slot's bones' lofts, with every key a bone has, so cloth has one shape at every level.
-		SlotSurface(GarmentSlot newSlot, const SlotBones& newBones, std::span<const LoftSpec> newSpecs, Looseness newLoose);
+		ClothRing() = default;
+		ClothRing(glm::vec3 newCentre, glm::vec3 newAcross, glm::vec3 newFront, glm::vec2 newHalf, float exponent);
 
-		/// The point at `around` (aroundBody) and the template's `y`. A grid asks row by row: the rings of the last few
-		/// are kept.
-		[[nodiscard]] glm::vec3 point(float around, float y);
+		/// The point at `around` (aroundBody).
+		[[nodiscard]] glm::vec3 point(float around) const;
 
 	  private:
 		static constexpr size_t kQuarterSteps = 24;
@@ -90,34 +91,85 @@ namespace assets {
 		using Quarter = std::array<glm::vec2, kQuarterSteps + 1>;
 		[[nodiscard]] static const Quarter& quarterOf(float exponent);
 
-		/// One section of a bone, grown by the cloth's looseness.
-		struct Ring {
-			glm::vec3							  centre{0.0F};
-			glm::vec3							  across{0.0F};
-			glm::vec3							  front{0.0F};
-			glm::vec2							  half{0.0F}; ///< across, and front to back
-			std::array<float, kQuarterSteps + 1> run{}; ///< arc length from the front to the side, share by share
-			size_t								  bone = 0; ///< of `quarters`
-			float								  weight = 1.0F;
-		};
+		glm::vec3							centre{0.0F};
+		glm::vec3							across{0.0F};
+		glm::vec3							front{0.0F};
+		glm::vec2							half{0.0F}; ///< across, and front to back
+		const Quarter*						quarter = nullptr;
+		std::array<float, kQuarterSteps + 1> run{}; ///< arc length from the front to the side, share by share
+	};
+
+	/// The last few rows a surface was asked for. A grid asks row by row, and each row again at every column.
+	template <typename Row>
+	class KeptRows {
+	  public:
+		template <typename Make>
+		const Row& at(float y, const Make& make) {
+			for (size_t kept = 0; kept < count; ++kept) {
+				if (rows[kept].first == y) {
+					return rows[kept].second;
+				}
+			}
+			std::pair<float, Row>& row = rows[next];
+			next = (next + 1) % rows.size();
+			count = std::min(count + 1, rows.size());
+			row = {y, make(y)};
+			return row.second;
+		}
+
+	  private:
+		std::array<std::pair<float, Row>, 6> rows;
+		size_t								 next = 0;
+		size_t								 count = 0;
+	};
+
+	/// The surface a slot's cloth lies on, over posed bones.
+	class SlotSurface {
+	  public:
+		/// `specs` are the slot's bones' lofts, with every key a bone has, so cloth has one shape at every level.
+		SlotSurface(GarmentSlot newSlot, const SlotBones& newBones, std::span<const LoftSpec> newSpecs, Looseness newLoose);
+
+		/// The point at `around` (aroundBody) and the template's `y`.
+		[[nodiscard]] glm::vec3 point(float around, float y);
+
+	  private:
 		/// The rings a row's points are a mix of: one, or four near a joint, where the cloth bends as one tube.
 		struct Row {
-			float				y = 0.0F;
-			size_t				count = 0;
-			std::array<Ring, 4> rings;
+			size_t					 count = 0;
+			std::array<ClothRing, 4> rings;
+			std::array<float, 4>	 weights{};
 		};
 
-		[[nodiscard]] Ring		ringOn(size_t bone, float y, float weight) const;
-		[[nodiscard]] const Row& rowAt(float y);
+		/// A bone's section at `y`, grown by the cloth's looseness.
+		[[nodiscard]] ClothRing ringOn(size_t bone, float y) const;
+		[[nodiscard]] Row		rowAt(float y) const;
 
 		GarmentSlot			  slot;
 		SlotBones			  bones;
 		std::vector<LoftSpec> specs;
 		Looseness			  loose;
-		std::array<const Quarter*, 2> quarters{}; ///< by bone
-		std::array<Row, 6>	  rows;
-		size_t				  nextRow = 0;
-		size_t				  rowCount = 0;
+		KeptRows<Row>		  rows;
+	};
+
+	/// The surface `legs` lies on: a hang's loft, whose three rings are its top, its middle, and its hem. With a
+	/// `waist` it leaves the torso there and comes to the loft lower down. The loft's top ring holds the thighs, so it
+	/// stands out from the body, and seen from above there would be a gap under the hem of `body`.
+	class HangSurface {
+	  public:
+		/// `newMarks` are the template's y at the three rings of `newSpec`, whose keys have to outlive this.
+		HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist)
+			: spec(newSpec),
+			  marks(newMarks),
+			  waist(newWaist) {}
+
+		/// The point at `around` (aroundBody) and the template's `y`. Below the hem the cloth goes on straight.
+		[[nodiscard]] glm::vec3 point(float around, float y);
+
+	  private:
+		LoftSpec				 spec;
+		std::array<float, 3>	 marks;
+		std::optional<ClothRing> waist;
+		KeptRows<ClothRing>		 rows;
 	};
 
 } // namespace assets

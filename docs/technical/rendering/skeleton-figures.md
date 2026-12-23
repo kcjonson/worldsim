@@ -616,7 +616,7 @@ An outfit is a list of garments that don't clash, in any order. A `<wear>` may o
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt `#B9B08F` trim `#857D62`, Trousers `#6F6048`, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest.
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt `#B9B08F` trim `#857D62`, Trousers `#6F6048`, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
 
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
@@ -1083,7 +1083,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
-**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it.
+**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it. Cloth drawn on the `legs` slot has a place before them too, for its far side ([Garments drawn on slots](./garment-slots.md), section 4).
 
 **Explicit rules.**
 

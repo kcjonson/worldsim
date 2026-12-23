@@ -155,7 +155,13 @@ TEST_F(GarmentCutTest, ALevelHoldsWhatItsLodsDraw) {
 }
 
 TEST_F(GarmentCutTest, APlainBackIsTheFrontSeenFromBehindInMain) {
-	const ClothCut& cut = *slotOf("OpenCoat", GarmentSlot::Legs).cuts[levelOf(24.0F)];
+	GarmentDef coat = *human->garments.at("OpenCoat");
+	const auto legs = std::ranges::find(coat.slots, GarmentSlot::Legs, &GarmentSlotDef::slot);
+	legs->drawings[1].reset();
+	legs->plainBack = true;
+	std::vector<DrawingIssue>				issues;
+	const std::shared_ptr<const GarmentDef> plain = cutGarment(coat, *human->figure, issues);
+	const ClothCut&							cut = *plain->slots[static_cast<size_t>(legs - coat.slots.begin())].cuts[levelOf(24.0F)];
 	ASSERT_EQ(cut.sides[1].shapes.size(), cut.sides[0].shapes.size());
 	float front = 0.0F;
 	float back = 0.0F;

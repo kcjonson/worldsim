@@ -1587,7 +1587,7 @@ namespace assets {
 				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
 			};
 			for (const GarmentSlotDef& slot : slots) {
-				if (isDrawn(slot) && (slot.slot == GarmentSlot::Head || slot.slot == GarmentSlot::Legs)) {
+				if (isDrawn(slot) && slot.slot == GarmentSlot::Head) {
 					warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
 				}
 				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
@@ -2203,8 +2203,7 @@ namespace assets {
 			for (const OutfitDef& outfit : def->figure->outfits) {
 				const std::string where = "<outfit name=\"" + outfit.name + "\">: ";
 				const auto		  problem = [&](const std::string& message) { report.add(Severity::Error, def->defName, "outfit", where + message, file); };
-				// One hang and one pack an outfit: two would be sized alike from the same body and tie in the part order.
-				size_t hangs = 0;
+				// Two packs would be sized alike from the same body and tie in the part order.
 				size_t packs = 0;
 				std::vector<const AssetDefinition*> garments;
 				for (const OutfitWearDef& wear : outfit.wears) {
@@ -2213,7 +2212,6 @@ namespace assets {
 						continue;
 					}
 					const GarmentDef& garment = *worn->second.garment;
-					hangs += garment.hangs.size();
 					packs += garment.packs.size();
 					for (const AssetDefinition* other : garments) {
 						if (const std::optional<GarmentPlace> place = clashingPlace(*other->garment, garment); place.has_value()) {
@@ -2226,9 +2224,6 @@ namespace assets {
 						}
 					}
 					garments.push_back(&worn->second);
-				}
-				if (hangs > 1) {
-					problem("its garments have more than one <hang>");
 				}
 				if (packs > 1) {
 					problem("its garments have more than one <pack>");

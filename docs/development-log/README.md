@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
 - [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
 - [2026-12-22 - A loom that weaves cloth](./entries/2026-12-22-loom-and-cloth.md)
 - [2026-12-22 - Outfits: the rules that work out what someone should wear](./entries/2026-12-22-outfit-rules.md)

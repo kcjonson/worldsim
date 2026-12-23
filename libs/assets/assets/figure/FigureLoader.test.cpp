@@ -571,7 +571,7 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	definitions["Trousers"].defName = "Trousers";
 	definitions["Trousers"].baseFolder = "garments/Trousers";
 	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\" kind=\"trousers\" places=\"body legs\" layer=\"Clothes\">") + piece, report);
-	// One hang and one pack an outfit, whichever of its garments they are in.
+	// One pack an outfit, whichever of its garments it is in, and as many hangs as it likes.
 	const std::string hang = "<garment fits=\"Human\" kind=\"skirt\" places=\"legs\" layer=\"Over\"><color name=\"main\" value=\"#112233\"/><hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\"/></garment>";
 	const std::string pack = "<garment fits=\"Human\" kind=\"pack\" places=\"back\"><color name=\"main\" value=\"#112233\"/><color name=\"trim\" value=\"#112233\"/>"
 							 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"/></garment>";
@@ -601,9 +601,10 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	EXPECT_NE(all.find("Trousers: it fits 'Cow', which is no figure def"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Trousers fits Cow, not this figure"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: 'Shoes' is no garment def"), std::string::npos) << all;
-	EXPECT_NE(all.find("Human: <outfit name=\"Coat\">: its garments have more than one <hang>"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Guard\">: its garments have more than one <pack>"), std::string::npos) << all;
-	EXPECT_EQ(all.find("Human: <outfit name=\"Jacket\">: its garments have more than one"), std::string::npos) << all;
+	for (const char* outfit : {"Coat", "Jacket"}) {
+		EXPECT_EQ(all.find("Human: <outfit name=\"" + std::string(outfit) + "\">: its garments have more than one"), std::string::npos) << all;
+	}
 }
 
 // Through the registry the shipped Human is a figure def with its figure and no template, and a <figure> on a def of

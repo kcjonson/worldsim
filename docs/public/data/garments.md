@@ -91,7 +91,7 @@ A drawing is an SVG file named for its slot, the part of the body it covers, and
 | legs | `legs-front.svg`, `legs-back.svg` | 0 0 200 300 | 0 hips, 150 knee, 300 ankle |
 | head | `head-front.svg`, `head-back.svg` | 0 0 200 200 | the head seen straight on, its seam a circle of 100 round the middle |
 
-Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. The game checks a `legs` or `head` drawing and doesn't draw it on a wearer yet, and warns of that.
+Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs. The game checks a `head` drawing and doesn't draw it on a wearer yet, and warns of that.
 
 Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are.
 
@@ -113,7 +113,7 @@ What a drawing can't say about its slot. A slot with files and no `<slot>` has t
 | name | string | - | - | a slot from the table above | yes | The slot. |
 | loose | one or two numbers | metres | 0.012 | each 0 to 0.3 | no | How far the cloth stands off the body, at the slot's start and its end. The start is the neck, shoulder, wrist (of a hand), hip, or heel. `head` takes one. |
 | mirror | string | - | - | the other arm, hand, leg, or foot | no | This side is that one mirrored, its looseness too unless `loose` is given. |
-| back | string | - | - | plain | no | For a slot with a front drawing and no back one: the back is the front's outline in the main colour, with no marks. |
+| back | string | - | - | plain | no | For a slot with a front drawing and no back one: the back is the front's outline in the main colour, with no marks. An opening in the front is in it too, so an open coat needs a back drawing. |
 | sides | string | - | - | front, back | no | Only this side is meant to have a drawing, which turns the warning about the other off. |
 | bare | bool | - | false | true, false | no | This arm, hand, leg, or foot is meant to have no drawing, which turns the warning about it off. |
 
@@ -316,7 +316,7 @@ An outfit is on the figure's def, not the garment's: a list of garments that don
 
 Children: any number of `<color name value>`, each replacing one of the garment's named colours for this outfit. The name must be one the garment has.
 
-An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
+An outfit names a garment once, and its garments have one `<pack>` between them at most: two would be the same size and neither would be outside the other. Any number may hang from the hips, each held clear of those under it. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
 
 Which outfit a new figure starts in, and in what colours, is the figure def's [wardrobe](figures.md#wardrobe).
 
@@ -417,5 +417,5 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `it is drawn on slots, which are laid on 6 keys of the %s, and %s's has %d` | A drawn garment for a figure whose torso part has another number of keys. |
 | `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
-| `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` or `legs` drawing. |
+| `%s isn't drawn on a figure yet: its drawings are checked, and nothing of them shows` | A `head` drawing. |
 | `legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it` | A skirt or a coat bottom with no cloth over the hips. |

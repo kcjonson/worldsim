@@ -2,6 +2,7 @@
 
 #include "assets/ConvexFill.h"
 #include "assets/ViewProjection.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
@@ -36,6 +37,11 @@ namespace assets {
 		constexpr float kDecalOverrun = 0.012F;
 		constexpr float kPatchSeenShare = 0.6F;
 		constexpr int	kRingSteps = 24;
+		// A hang is this far outside one under it, which is looked at in this many places down it.
+		constexpr float kHangsApart = 0.005F;
+		constexpr int	kClearStations = 24;
+		// The knee on the template of `legs`.
+		constexpr float kLegsKnee = 150.0F;
 
 		// Where garments on one layer meet, the one whose place is later here lies outside.
 		constexpr std::array<GarmentPlace, kGarmentPlaceNames.size()> kInnermostFirst = {
@@ -77,7 +83,39 @@ namespace assets {
 			return nullptr;
 		}
 
-		FigureHang hangOf(const GarmentArgs& args, const FigureWorn& worn, const GarmentHangDef& def, size_t limb) {
+		/// What a hang's loft is made to, measured or drawn.
+		struct HangShape {
+			float				 hem = 0.0F; ///< lengths of the limb's first bone from its mount
+			std::array<float, 3> standOff{}; ///< of the top ring, the middle one, and the hem
+			float				 flare = 1.0F;
+		};
+
+		HangShape shapeOf(const GarmentArgs& args, const GarmentHangDef& def) {
+			const float hips = hipsOnTorso(args.figure.skeleton, args.body);
+			const float worn = args.dressed[SkeletonDef::kSpineBone].wornBetween(hips - 0.01F, hips + 0.01F);
+			const float standOff = std::max(def.standOff, worn + kHangClearance);
+			return {.hem = def.hem, .standOff = {standOff, standOff, standOff}, .flare = def.flare};
+		}
+
+		/// The template's y at a drawn hang's three rings: its top, the knee or half-way to a hem above it, and its hem.
+		std::array<float, 3> marksOf(const ClothLayer& cloth) {
+			const float hem = cloth.slot->drawnTo;
+			return {0.0F, hem > kLegsKnee ? kLegsKnee : hem / 2.0F, hem};
+		}
+
+		HangShape shapeOf(const GarmentArgs& args, const ClothLayer& cloth, size_t limb) {
+			const float				   first = args.body.boneLengths[SkeletonDef::limbBone(limb, 0)];
+			const float				   second = args.body.boneLengths[SkeletonDef::limbBone(limb, 1)];
+			const std::array<float, 3> marks = marksOf(cloth);
+			const float				   hem = marks[2];
+			const float past = (hem - kLegsKnee) / (slotSize(GarmentSlot::Legs).y - kLegsKnee);
+			return {
+				.hem = hem > kLegsKnee ? 1.0F + past * second / first : hem / kLegsKnee,
+				.standOff = {cloth.looseStart, std::lerp(cloth.looseStart, cloth.looseEnd, marks[1] / hem), cloth.looseEnd},
+			};
+		}
+
+		FigureHang hangOf(const GarmentArgs& args, const HangShape& shape, size_t limb) {
 			const SkeletonDef& skeleton = args.figure.skeleton;
 			const FigurePose&  pose = args.pose;
 			const size_t	   firstBone = SkeletonDef::limbBone(limb, 0);
@@ -104,33 +142,27 @@ namespace assets {
 			};
 
 			const std::vector<SectionKey>& trunk = args.body.sections[SkeletonDef::kSpineBone];
-			const float					   spine = args.body.boneLengths[SkeletonDef::kSpineBone];
-			const float					   rootAt = skeleton.spineBelow / (skeleton.spineBelow + spine);
-			const LoftSection			   root = sectionAt(trunk, rootAt);
-			const float standOff =
-				std::max(def.standOff, args.dressed[SkeletonDef::kSpineBone].wornBetween(rootAt - 0.01F, rootAt + 0.01F) + kHangClearance);
+			const LoftSection			   root = sectionAt(trunk, hipsOnTorso(skeleton, args.body));
 			const float exponent = partDefOf(args.figure, SkeletonDef::kSpineBone)->exponent;
 
 			FigureHang hang;
-			hang.def = &def;
-			hang.worn = &worn;
-			hang.color = worn.colors[def.color];
 			hang.limb = limb;
-			hang.coversSecond = def.hem > 1.0F;
+			hang.coversSecond = shape.hem > 1.0F;
 			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
 			hang.start =
 				pose.joints[kRootJoint] + pose.up * (kHangRise + std::max(hips[0].radius, hips[1].radius) * (1.0F - args.steepCheats));
 			const std::array<LimbPoint, 2> knees = {limbAt(kLeftSide, 1.0F), limbAt(kRightSide, 1.0F)};
-			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, def.hem), limbAt(kRightSide, def.hem)};
+			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, shape.hem), limbAt(kRightSide, shape.hem)};
 			// Over a seated lap a hang past the knees lies along the thighs and falls from the knees, whatever the
 			// shins do: its last ring stands before the knees, from their tops down to the hem.
 			const bool	draped = args.clip.seated && hang.coversSecond;
-			const float kneeReach = std::max(knees[0].radius, knees[1].radius) + standOff;
-			const float fall = (def.hem - 1.0F) * firstLength;
+			const float kneeReach = std::max(knees[0].radius, knees[1].radius) + shape.standOff[1];
+			const float fall = (shape.hem - 1.0F) * firstLength;
 			if (draped) {
 				const glm::vec3 kneeMiddle = (knees[0].point + knees[1].point) / 2.0F;
 				const glm::vec3 hipMiddle = (hips[0].point + hips[1].point) / 2.0F;
 				hang.end = kneeMiddle + glm::normalize(kneeMiddle - hipMiddle) * kneeReach + glm::vec3{0.0F, 0.0F, (kneeReach - fall) / 2.0F};
+				hang.fallsTo = kneeMiddle.z - fall;
 			} else {
 				hang.end = (hem[0].point + hem[1].point) / 2.0F;
 			}
@@ -138,7 +170,7 @@ namespace assets {
 
 			// A ring that holds both sides' limbs at one level: half their spread along each axis, the limb's reach, and
 			// the stand-off, about their middle, then grown until neither side's limb is outside its curve.
-			const auto holding = [&](const std::array<LimbPoint, 2>& limbs, float flare) {
+			const auto holding = [&](const std::array<LimbPoint, 2>& limbs, float standOff, float flare) {
 				const glm::vec3 middle = (limbs[0].point + limbs[1].point) / 2.0F;
 				const glm::vec3 spread = (limbs[0].point - limbs[1].point) / 2.0F;
 				const float		radius = std::max(limbs[0].radius, limbs[1].radius);
@@ -155,29 +187,74 @@ namespace assets {
 				key.depth *= growth;
 				return key;
 			};
-			const float				 middleLengths = hang.coversSecond ? 1.0F : def.hem / 2.0F;
-			SectionKey				 middle = holding({limbAt(kLeftSide, middleLengths), limbAt(kRightSide, middleLengths)}, std::lerp(1.0F, def.flare, kMiddleFlareShare));
+			const float				 middleLengths = hang.coversSecond ? 1.0F : shape.hem / 2.0F;
+			SectionKey				 middle = holding({limbAt(kLeftSide, middleLengths), limbAt(kRightSide, middleLengths)}, shape.standOff[1], std::lerp(1.0F, shape.flare, kMiddleFlareShare));
 			middle.at = std::clamp(middle.at, kMiddleInset, 1.0F - kMiddleInset);
-			SectionKey bottom = holding(draped ? knees : hem, def.flare);
+			SectionKey bottom = holding(draped ? knees : hem, shape.standOff[2], shape.flare);
 			bottom.at = 1.0F;
 			bottom.forward = 0.0F;
 			if (draped) {
-				bottom.depth = std::max(bottom.depth, def.flare * (kneeReach + fall) / 2.0F);
+				bottom.depth = std::max(bottom.depth, shape.flare * (kneeReach + fall) / 2.0F);
 			}
 			// The top ring holds the thighs where they leave the hips, which a seated figure's stand before his trunk.
-			SectionKey top = holding(hips, 1.0F);
+			SectionKey top = holding(hips, shape.standOff[0], 1.0F);
 			top.at = 0.0F;
-			top.width = std::max(top.width, root.width + standOff);
-			top.depth = std::max(top.depth, root.depth + standOff);
+			top.width = std::max(top.width, root.width + shape.standOff[0]);
+			top.depth = std::max(top.depth, root.depth + shape.standOff[0]);
 			top.forward += root.forward / 2.0F;
 			hang.keys = {top, middle, bottom};
-			const glm::vec3 middlePoint = spec.start + spec.along * (middle.at * spec.length) + spec.front * middle.forward;
-			hang.proxies = {
-				{hang.start, 0.8F * hang.keys.front().width},
-				{middlePoint, 0.4F * (hang.keys.front().width + bottom.width)},
-				{hang.end, 0.8F * bottom.width},
-			};
 			return hang;
+		}
+
+		/// Grows a hang's rings until its loft is clear of one under it, down to whichever hem is higher.
+		void clearInner(FigureHang& hang, const FigureHang& inner, const FigurePose& pose, float exponent) {
+			const LoftSpec outer = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
+			LoftSpec	   under = makeLoftSpec(inner.start, inner.end, pose.across, pose.front, false);
+			under.keys = inner.keys;
+			under.exponent = exponent;
+			for (int station = 0; station <= kClearStations; ++station) {
+				const float share = static_cast<float>(station) / static_cast<float>(kClearStations);
+				for (int step = 0; step < kRingSteps; ++step) {
+					const float bearing = 360.0F * static_cast<float>(step) / static_cast<float>(kRingSteps);
+					// What is under a seated lap is out of sight, and falls as far as each hem says.
+					if (hang.fallsTo.has_value() && bearing > 90.0F && bearing < 270.0F) {
+						continue;
+					}
+					const glm::vec3 point = surfaceAt(under, {}, share, bearing, kHangsApart).point;
+					const glm::vec3 offset = point - outer.start;
+					const float		at = glm::dot(offset, outer.along) / outer.length;
+					if (at > 1.0F || (hang.fallsTo.has_value() && point.z < *hang.fallsTo)) {
+						continue;
+					}
+					const LoftSection section = sectionAt(hang.keys, std::max(at, 0.0F));
+					const float		  across = std::abs(glm::dot(offset, outer.across)) / section.width;
+					const float		  front = std::abs(glm::dot(offset, outer.front) - section.forward) / section.depth;
+					const float		  reach = std::pow(std::pow(across, exponent) + std::pow(front, exponent), 1.0F / exponent);
+					if (reach <= 1.0F) {
+						continue;
+					}
+					// As far on every side, so a deep ring doesn't get much wider for the sake of its depth.
+					const float	 out = (reach - 1.0F) * glm::length(glm::vec2{across * section.width, front * section.depth}) / reach;
+					const size_t above = at > hang.keys[1].at ? 1 : 0;
+					for (const size_t ring : {above, above + 1}) {
+						hang.keys[ring].width += out;
+						hang.keys[ring].depth += out;
+					}
+				}
+			}
+		}
+
+		/// The spheres a hang is ordered by.
+		std::vector<OrderProxy> hangProxies(const FigureHang& hang, const FigurePose& pose) {
+			const LoftSpec	  spec = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
+			const SectionKey& middle = hang.keys[1];
+			const float		  top = hang.keys.front().width;
+			const float		  bottom = hang.keys.back().width;
+			return {
+				{hang.start, 0.8F * top},
+				{spec.start + spec.along * (middle.at * spec.length) + spec.front * middle.forward, 0.4F * (top + bottom)},
+				{hang.end, 0.8F * bottom},
+			};
 		}
 
 		FigurePack packOf(const GarmentArgs& args, const FigureWorn& worn, const GarmentPackDef& def) {
@@ -241,15 +318,35 @@ namespace assets {
 	FigureGarments wearGarments(const GarmentArgs& args) {
 		const SkeletonDef& skeleton = args.figure.skeleton;
 		FigureGarments	   garments;
+		const auto		   legs = std::ranges::find(skeleton.limbs, skeleton.rootJoint, &SkeletonLimbDef::mount);
+		const auto		   limb = static_cast<size_t>(legs - skeleton.limbs.begin());
+		const auto		   hang = [&](const FigureWorn& worn, const HangShape& shape) -> FigureHang& {
+			FigureHang	added = hangOf(args, shape, limb);
+			const float exponent = partDefOf(args.figure, SkeletonDef::kSpineBone)->exponent;
+			for (const FigureHang& inner : garments.hangs) {
+				clearInner(added, inner, args.pose, exponent);
+			}
+			added.worn = &worn;
+			added.proxies = hangProxies(added, args.pose);
+			return garments.hangs.emplace_back(std::move(added));
+		};
 		for (const FigureWorn& worn : args.outfit) {
 			const GarmentDef& garment = *worn.garment;
 			if (!garment.wornDuring(args.clip)) {
 				continue;
 			}
 			for (const GarmentHangDef& def : garment.hangs) {
-				const auto limb = std::ranges::find(skeleton.limbs, skeleton.rootJoint, &SkeletonLimbDef::mount);
-				if (limb != skeleton.limbs.end() && drawnAt(def.lod, args.pixelsPerMeter)) {
-					garments.hangs.push_back(hangOf(args, worn, def, static_cast<size_t>(limb - skeleton.limbs.begin())));
+				if (legs != skeleton.limbs.end() && drawnAt(def.lod, args.pixelsPerMeter)) {
+					FigureHang& added = hang(worn, shapeOf(args, def));
+					added.def = &def;
+					added.color = worn.colors[def.color];
+				}
+			}
+			for (const ClothLayer& cloth : args.dressed[SkeletonDef::kSpineBone].hanging) {
+				if (legs != skeleton.limbs.end() && cloth.worn == &worn) {
+					FigureHang& added = hang(worn, shapeOf(args, cloth, limb));
+					added.cloth = &cloth;
+					added.marks = marksOf(cloth);
 				}
 			}
 			for (const GarmentPackDef& def : garment.packs) {

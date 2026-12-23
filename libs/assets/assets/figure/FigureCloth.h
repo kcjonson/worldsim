@@ -41,6 +41,9 @@ namespace assets {
 	/// and a little of a full row beside one. The first's grid is the one looked at.
 	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
 
+	/// Whether a cut goes all the way round from its template's top to `hem`, the lowest it is drawn, with no gap.
+	[[nodiscard]] bool closedRound(const ClothCut& cut, float hem);
+
 	struct ClothWrapArgs {
 		const ClothCut& cut;
 		size_t			firstRow = 0; ///< of the grid: a part wears its own rows of a slot
@@ -52,7 +55,8 @@ namespace assets {
 		std::function<glm::vec3(SlotSide, glm::vec2)> place;
 		ViewProjection								  view;
 		std::span<const cedar::Color>				  colors; ///< the garment's, as worn
-		const CoveredCells*							  leftOut = nullptr;
+		const CoveredCells*							  leftOut = nullptr; ///< of the near side
+		/// Keeps the cloth that faces away too, as the far side.
 		bool										  keepFarSide = false;
 		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
 		bool										  wholeRows = false;
@@ -65,11 +69,16 @@ namespace assets {
 		bool				   big = false; ///< of an outlined shape, not a mark
 	};
 
+	/// The cloth that is seen from one side of it.
+	struct ClothFace {
+		std::vector<ClothPatch>				patches; ///< in painting order
+		std::vector<std::vector<glm::vec2>> hulls;	 ///< round what each big shape has in each row
+		std::vector<std::vector<glm::vec2>> lines;	 ///< the drawn edges
+	};
+
 	struct WrappedCloth {
-		std::vector<ClothPatch>				nearSide; ///< what faces the viewer, in painting order
-		std::vector<ClothPatch>				farSide;  ///< what faces away, if kept
-		std::vector<std::vector<glm::vec2>> hulls;	  ///< round the near side of each big shape in each row
-		std::vector<std::vector<glm::vec2>> lines;	  ///< the drawn edges on the near side
+		ClothFace nearSide; ///< what faces the viewer
+		ClothFace farSide;	///< what faces away, if kept
 	};
 
 	/// Wraps some rows of a cut slot. The surface is asked for the grid's corners alone: what is inside a cell is

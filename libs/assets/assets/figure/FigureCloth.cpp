@@ -28,6 +28,8 @@ namespace assets {
 		constexpr float kBesideBare = 0.25F;
 		// A shape's row is painted whole when its pieces cover this share of the shape round them.
 		constexpr float kWholeRow = 0.9F;
+		// A cell a hem crosses has no gap in it when a shape covers this share of what is above the hem.
+		constexpr float kClosedShare = 0.99F;
 
 		/// A place on the cloth as the viewer has it.
 		struct Seen {
@@ -86,6 +88,31 @@ namespace assets {
 			}
 		}
 		return covered;
+	}
+
+	bool closedRound(const ClothCut& cut, float hem) {
+		const ClothGrid& grid = cut.grid;
+		return std::ranges::all_of(cut.sides, [&](const ClothSide& side) {
+			for (size_t row = 0; row < grid.rowCount() && grid.rows[row] < hem; ++row) {
+				for (size_t column = 0; column < grid.columnCount(); ++column) {
+					if (side.full[grid.cell(row, column)] != 0) {
+						continue;
+					}
+					// The hem's own row is cut short by the hem.
+					const float		   whole = (grid.columns[column + 1] - grid.columns[column]) * (std::min(hem, grid.rows[row + 1]) - grid.rows[row]);
+					std::vector<float> covered(side.shapes.size(), 0.0F);
+					for (const ClothPiece& piece : side.pieces) {
+						if (piece.row == row && piece.column == column && !side.shapes[piece.shape].stroke) {
+							covered[piece.shape] += std::abs(signedArea(piece.ring));
+						}
+					}
+					if (std::ranges::none_of(covered, [&](float area) { return area >= whole * kClosedShare; })) {
+						return false;
+					}
+				}
+			}
+			return true;
+		});
 	}
 
 	std::vector<BareSpan> bareSpans(std::span<const WornCut> all) {
@@ -241,8 +268,14 @@ namespace assets {
 			float							 endsApart = 0.0F;
 		};
 
-		bool isLeftOut(const ClothWrapArgs& args, SlotSide side, size_t row, size_t column) {
-			return args.leftOut != nullptr && (*args.leftOut)[static_cast<size_t>(side)][args.cut.grid.cell(row, column)] != 0;
+		/// Which way a face's cloth is turned, and what isn't drawn of it.
+		struct FaceArgs {
+			float				sign = 1.0F; ///< of the facing it keeps
+			const CoveredCells* leftOut = nullptr;
+		};
+
+		bool isLeftOut(const ClothWrapArgs& args, const FaceArgs& face, SlotSide side, size_t row, size_t column) {
+			return face.leftOut != nullptr && (*face.leftOut)[static_cast<size_t>(side)][args.cut.grid.cell(row, column)] != 0;
 		}
 
 		/// Whether a ring turns the same way at every corner.
@@ -259,13 +292,15 @@ namespace assets {
 			return left || right;
 		}
 
-		/// One side's pieces in one row, painted shape by shape.
-		void wrapRow(const ClothWrapArgs& args, const SeenCorners& corners, SlotSide side, std::span<const ClothPiece* const> pieces, WrappedCloth& out) {
+		/// One drawing's pieces in one row, painted shape by shape.
+		void wrapRow(
+			const ClothWrapArgs& args, const FaceArgs& face, const SeenCorners& corners, SlotSide side, std::span<const ClothPiece* const> pieces, ClothFace& out
+		) {
 			std::vector<Seen>	   ring;
 			std::vector<glm::vec2> part;
 			// Bent, a convex piece can be a little dented.
-			const auto addPart = [&](const ClothShape& shape, float sign, std::vector<ClothPatch>& patches) {
-				keptPart(std::span<const Seen>(ring), &Seen::at, [&](const Seen& corner) { return sign * corner.facing; }, part);
+			const auto addPart = [&](const ClothShape& shape) {
+				keptPart(std::span<const Seen>(ring), &Seen::at, [&](const Seen& corner) { return face.sign * corner.facing; }, part);
 				if (part.size() < 3) {
 					return;
 				}
@@ -274,25 +309,25 @@ namespace assets {
 					return;
 				}
 				const cedar::Color color = shape.color.garmentColor.has_value() ? args.colors[*shape.color.garmentColor] : shape.color.fixed;
-				patches.push_back({.ring = std::move(whole), .color = color, .big = shape.big});
+				out.patches.push_back({.ring = std::move(whole), .color = color, .big = shape.big});
 			};
 			for (size_t first = 0; first < pieces.size();) {
 				const uint32_t	  index = pieces[first]->shape;
 				const ClothShape& shape = args.cut.sides[static_cast<size_t>(side)].shapes[index];
-				const size_t	  firstPatch = out.nearSide.size();
+				const size_t	  firstPatch = out.patches.size();
 				size_t			  end = first;
 				for (; end < pieces.size() && pieces[end]->shape == index; ++end) {
+					if (isLeftOut(args, face, side, pieces[end]->row, pieces[end]->column)) {
+						continue;
+					}
 					ring.clear();
 					for (const glm::vec2 corner : pieces[end]->ring) {
 						ring.push_back(corners.place(side, pieces[end]->row, pieces[end]->column, corner));
 					}
-					addPart(shape, 1.0F, out.nearSide);
-					if (args.keepFarSide) {
-						addPart(shape, -1.0F, out.farSide);
-					}
+					addPart(shape);
 				}
 				first = end;
-				const std::span<const ClothPatch> patches = std::span<const ClothPatch>(out.nearSide).subspan(firstPatch);
+				const std::span<const ClothPatch> patches = std::span<const ClothPatch>(out.patches).subspan(firstPatch);
 				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
 				const bool whole = args.wholeRows && !shape.stroke && patches.size() > 1;
 				if (patches.empty() || (!shape.big && !whole)) {
@@ -306,8 +341,8 @@ namespace assets {
 				}
 				std::vector<glm::vec2> hull = convexHull(std::move(all));
 				if (whole && area >= kWholeRow * std::abs(signedArea(hull))) {
-					out.nearSide[firstPatch].ring = hull;
-					out.nearSide.resize(firstPatch + 1);
+					out.patches[firstPatch].ring = hull;
+					out.patches.resize(firstPatch + 1);
 				}
 				if (shape.big) {
 					out.hulls.push_back(std::move(hull));
@@ -315,8 +350,8 @@ namespace assets {
 			}
 		}
 
-		/// A drawn edge's runs that face the viewer.
-		void wrapLine(const ClothWrapArgs& args, const SeenCorners& corners, SlotSide side, const ClothLine& line, WrappedCloth& out) {
+		/// The runs of a drawn edge that are on a face.
+		void wrapLine(const ClothWrapArgs& args, const FaceArgs& face, const SeenCorners& corners, SlotSide side, const ClothLine& line, ClothFace& out) {
 			std::vector<glm::vec2> run;
 			const auto			   closeRun = [&] {
 				if (run.size() > 1) {
@@ -326,12 +361,14 @@ namespace assets {
 			};
 			for (size_t index = 0; index + 1 < line.points.size(); ++index) {
 				const ClothLine::Point& start = line.points[index];
-				if (start.row < args.firstRow || start.row >= args.firstRow + args.rowCount || isLeftOut(args, side, start.row, start.column)) {
+				if (start.row < args.firstRow || start.row >= args.firstRow + args.rowCount || isLeftOut(args, face, side, start.row, start.column)) {
 					closeRun();
 					continue;
 				}
 				Seen from = corners.place(side, start.row, start.column, start.at);
 				Seen to = corners.place(side, start.row, start.column, line.points[index + 1].at);
+				from.facing *= face.sign;
+				to.facing *= face.sign;
 				if (from.facing <= 0.0F) {
 					closeRun();
 					if (to.facing <= 0.0F) {
@@ -366,26 +403,32 @@ namespace assets {
 		for (const SlotSide side : kSides) {
 			byRow[static_cast<size_t>(side)].resize(args.rowCount);
 			for (const ClothPiece& piece : args.cut.sides[static_cast<size_t>(side)].pieces) {
-				if (piece.row >= args.firstRow && piece.row < args.firstRow + args.rowCount && !isLeftOut(args, side, piece.row, piece.column)) {
+				if (piece.row >= args.firstRow && piece.row < args.firstRow + args.rowCount) {
 					byRow[static_cast<size_t>(side)][piece.row - args.firstRow].push_back(&piece);
 				}
 			}
 		}
+		const auto wrapFace = [&](const FaceArgs& face, ClothFace& out) {
+			// Rows are painted from the far end of the cloth to the near one.
+			for (size_t step = 0; step < args.rowCount; ++step) {
+				const size_t row = corners.bottomNearer() ? step : args.rowCount - 1 - step;
+				// The nearer side last: at a sharp bend a little of the other can face the viewer from inside it.
+				const bool backLast = corners.backNearer(args.firstRow + row);
+				for (const SlotSide side : {backLast ? SlotSide::Front : SlotSide::Back, backLast ? SlotSide::Back : SlotSide::Front}) {
+					wrapRow(args, face, corners, side, byRow[static_cast<size_t>(side)][row], out);
+				}
+			}
+			std::erase_if(out.hulls, [](const std::vector<glm::vec2>& hull) { return hull.size() < 3; });
+			for (const SlotSide side : kSides) {
+				for (const ClothLine& line : args.cut.sides[static_cast<size_t>(side)].lines) {
+					wrapLine(args, face, corners, side, line, out);
+				}
+			}
+		};
 		WrappedCloth out;
-		// Rows are painted from the far end of the cloth to the near one.
-		for (size_t step = 0; step < args.rowCount; ++step) {
-			const size_t row = corners.bottomNearer() ? step : args.rowCount - 1 - step;
-			// The nearer side last: at a sharp bend a little of the other can face the viewer from inside it.
-			const bool backLast = corners.backNearer(args.firstRow + row);
-			for (const SlotSide side : {backLast ? SlotSide::Front : SlotSide::Back, backLast ? SlotSide::Back : SlotSide::Front}) {
-				wrapRow(args, corners, side, byRow[static_cast<size_t>(side)][row], out);
-			}
-		}
-		std::erase_if(out.hulls, [](const std::vector<glm::vec2>& hull) { return hull.size() < 3; });
-		for (const SlotSide side : kSides) {
-			for (const ClothLine& line : args.cut.sides[static_cast<size_t>(side)].lines) {
-				wrapLine(args, corners, side, line, out);
-			}
+		wrapFace({.sign = 1.0F, .leftOut = args.leftOut}, out.nearSide);
+		if (args.keepFarSide) {
+			wrapFace({.sign = -1.0F}, out.farSide);
 		}
 		return out;
 	}
