@@ -163,9 +163,9 @@ Every garment has a mass in kilograms and is a one-hand thing, coats and breastp
 
 Garments are stored in any container that takes clothing. The Storage Box takes raw materials and food today; it needs to take clothing as well.
 
-On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game draws it from the same definition as the worn garment, so a new garment has its lying look without anyone drawing one.
+On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game puts it together from the same drawings the worn garment uses, with the arms held out a little so it reads as a shirt, so nobody draws a separate lying-down picture.
 
-With no wearer, an open collar shows the inside of the garment where it would show skin *(draft)*.
+With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way *(draft)*.
 
 ## Materials and colour
 
@@ -197,23 +197,119 @@ What each colonist wears at the start is chosen in the settler pane when startin
 
 ## Making and modding garments
 
-A garment is one definition, one asset with detail levels in it, sized in metres. It fits any body from any angle, so nobody draws a garment once per body and facing. RimWorld needs 16 to 32 pictures for each.
+An artist draws a garment, and the drawing is the garment. They draw the cloth laid flat on a standard set of **slots**, and the game wraps it onto the skeleton. It then fits any body, in any pose, from any direction, so nobody draws it once per body and facing. RimWorld needs 16 to 32 pictures for each.
 
-- **XML** defines every garment, and is enough alone for an ordinary one: its shapes, places, layer, kind, material, and colours.
-- **SVG** is artwork laid onto the garment's surface: a pattern, a pocket, an emblem. It turns and bends with the body.
-- **Lua** builds shapes the XML has no word for, like a cape or a wide-brimmed hat, the way the bed blanket is built. It runs once and is kept, never every frame.
+### Slots
 
-Neither SVG nor Lua has been tried on a moving body. **Each gets a picture proof before anything is built on it**: standing, walking, sitting, at eight headings and from the front.
+Every garment draws on the same slots, and a garment can't add its own. It uses as many as it needs.
 
-- SVG: a striped shirt and a chest emblem, watching the shoulder, elbow, and the edge where the art turns out of sight
-- Lua: a cape and a wide-brimmed hat
-- Front view with nobody in it: a shirt, a long coat, boots, and a helmet. The helmet is the odd one, since today it's a covering drawn on a head and has no shape without one
+| Slot | Covers | Sides |
+|---|---|---|
+| `head` | the head | front, back |
+| `body` | the collar down to the crotch, without the arms | front, back |
+| `left-arm`, `right-arm` | shoulder to wrist, across the elbow | front, back |
+| `left-hand`, `right-hand` | the hand | front, back |
+| `left-leg`, `right-leg` | hip to ankle, across the knee | front, back |
+| `legs` | one cloth hanging from the hips round both legs | front, back |
+| `left-foot`, `right-foot` | the foot | top, sole |
+
+Kevin set `body`, the legs, and front and back. Splitting the arms, hands, and feet the same way, and where each slot starts and ends, are *(draft)*.
+
+`legs` isn't for trousers. It's a dress, a kilt, the bottom of a long coat, or a tailcoat's tails, drawn on the back only. A garment can use `legs`, `left-leg`, and `right-leg` together, or just one of them.
+
+Left and right are the wearer's. In a front view the wearer's left is on the viewer's right, and the template says so.
+
+A slot isn't a place. Places say what a garment clashes with, and slots say where its cloth is drawn. A shirt covers one place, the body, and draws on three slots; trousers cover the legs and draw their seat and waistband on `body`.
+
+### Drawing on a slot
+
+- Each side of each slot has a **template**, an SVG of fixed size with the waist, hip, elbow, knee, and shoulder marked. A point on the template is always the same point on the body, whatever the body's size.
+- **Where there's drawing there's cloth.** Where there's none, whatever is underneath shows. Necklines, sleeve lengths, hems, open fronts, and holes all come from the outline that was drawn.
+- Front and back meet at the side seam, and over the top of the shoulders. There's no side view to draw.
+- The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams *(draft)*.
+- How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare *(draft)*.
+- Within one garment, `body` lies over `legs`, and `legs` over each leg *(draft)*.
+
+### Files
+
+The file names are the slot names, so there's nothing to hook up. A tailcoat:
+
+```
+garments/Tailcoat/
+  Tailcoat.xml
+  body-front.svg         lapels, buttons
+  body-back.svg
+  left-arm-front.svg
+  left-arm-back.svg
+  legs-back.svg          the tails
+```
+
+The XML holds what a drawing can't say: the name, places, layer, kind, material, colours, and looseness. In outline, with the exact words left to the technical design:
+
+```xml
+<garment fits="Human" kind="coat" layer="Over" places="body" material="any cloth">
+  <color name="main"/>
+  <color name="lapel" shade="0.6"/>
+  <slot name="body"      loose="0.014"/>
+  <slot name="left-arm"  loose="0.012 0.018"/>
+  <slot name="right-arm" mirror="left-arm"/>
+  <slot name="legs"      loose="0.02 0.05"/>
+</garment>
+```
+
+**One side only.** A slot with no drawing is bare, so a shirt with one sleeve is a shirt with one arm drawn. The XML can say an arm, hand, leg, or foot is the other one mirrored. A mirrored drawing flips any lettering, so a sleeve with writing on it is drawn twice.
+
+**Plain backs.** The XML can ask for a plain back, cut to the front's outline in the main colour. A simple shirt is then two drawings and the XML *(draft)*.
+
+**Forgotten drawings.** One arm without the other, or a front without a back, is reported as a warning unless the XML says it's meant *(draft)*.
+
+**Colours.** A shape in the drawing can be tagged with one of the garment's named colours. A shape tagged main takes the colour of the cloth it was made from, and anything untagged stays exactly as drawn *(draft)*.
+
+### What isn't drawn on slots
+
+- **Solid things**, like a backpack or a breastplate's shoulder plates, are built from measurements in the XML, as every garment is today. One garment can mix the two: a breastplate's chest drawn, its shoulders measured *(draft)*.
+- **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame.
+- **The Helmet** stays measured for now. Anything on `head` also has to say which hair it hides, and that rule isn't designed *(draft)*.
+
+The other garments the game ships are redrawn on slots, and the measured way of making cloth goes when they are *(draft)*:
+
+| Garment | Slots |
+|---|---|
+| Underclothes, Trousers | `body`, both legs |
+| Shirt, Padded Jacket | `body`, both arms |
+| Long Coat | `body`, both arms, `legs` |
+| Shoes | both feet |
+| Boots | both feet, both legs |
+
+### What the engine needs first
+
+The game can't draw clothes this way yet. From a review of the code on 2026-12-22:
+
+1. **Show what's underneath.** Only the outermost garment is drawn on each stretch of the body, so an open jacket would show no shirt.
+2. **Bend a drawing round the body.** Today's marks are drawn whole or left out, by how much of them faces the viewer. A drawing has to be cut up so it bends, and cut off where it turns out of sight.
+3. **Dress each side separately.** Both arms always get the same sleeve today.
+4. **Draw the far side of hanging cloth behind the legs.** It's always painted over them today, so tails would cover the legs from the front.
+5. **Allow more than one hanging garment.** A dress under a long coat is an error today.
+
+Drawings cost triangles. A dressed figure is budgeted about 1,540 at the default zoom and uses nearly all of them, so fine detail is tagged to show only close up, and each garment gets a limit once the proofs give a number.
+
+### Proofs before anything is built on this
+
+None of this has been tried on a moving body. Each gets a picture proof first:
+
+1. An open tuxedo jacket with tails over a shirt, standing and walking, at eight headings
+2. The same, sitting and asleep
+3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam
+4. A dress under a long coat, mid-stride
+5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts
+6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet. The helmet is the odd one, since today it's a covering drawn on a head and has no shape without one
+7. From Lua: a cape and a wide-brimmed hat
 
 If a proof fails, this section changes before the work goes on.
 
 ### In the asset manager
 
-The [asset manager](../../features/asset-manager/README.md) is for browsing what's on disk, and maybe editing it one day. A garment there is its files: the XML definition, each SVG, and each Lua script, shown as themselves, with any problems found in them.
+The [asset manager](../../features/asset-manager/README.md) is for browsing what's on disk, and maybe editing it one day. A garment there is its files: the XML definition, the drawing for each slot, and any Lua script, shown as themselves, with any problems found in them.
 
 Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground. Today both show it on a bare person, which this replaces.
 
@@ -223,7 +319,7 @@ Dressing a figure in it is a later extension and no part of the base view. The H
 
 **In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; outfits with sets, with the always, activity, and sleep conditions *(draft: which conditions come first)*.
 
-One figure can wear only one hanging skirt today, so a dress can't go under a Long Coat. That limit has to go before the game ships a dress; the Nightshirt meets it too.
+Drawing garments on slots comes in with the first version once its proofs pass *(draft)*. A dress or a Nightshirt also needs the limit of one hanging garment gone.
 
 **Waits:**
 
@@ -238,6 +334,7 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 ## Open
 
 - The entry picker's design.
+- Which hair a drawing on `head` hides.
 - Where a cape goes: over a coat, or on the back in place of a pack. Decide with its proof.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
 
@@ -253,7 +350,7 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 
 ## Addendum: decisions
 
-Kevin, 2026-12-22, agreed: SVG is artwork laid onto a garment, not whole garments; new shapes come from a Lua script; the places and layers above; and a first version of making, storing, wearing, and swapping, with warmth designed but waiting on air temperature.
+Kevin, 2026-12-22, agreed: SVG is artwork laid onto a garment, not whole garments (replaced the same day, below); new shapes come from a Lua script; the places and layers above; and a first version of making, storing, wearing, and swapping, with warmth designed but waiting on air temperature.
 
 Kevin, 2026-12-22, on outfits: "it will default to one outfit for all climate conditions, but the user can open an advanced pane and specify what types of clothing should be worn for various things. certainly tempature, but perhaps even for activities. imagine that you had a set of clothes for logging to change into, or even for combat."
 
@@ -275,12 +372,14 @@ Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the 
 
 Kevin, 2026-12-22, on the asset manager: "the base view is just the svg assets directly in the asset editor. in the future we can have a 'display on a figure' extension." And: "the shirt shouldn't be on a body in the asset manager". And: it "primarily is a tool to browse whats on disk, and maybe edit in the future."
 
+Kevin, 2026-12-22, on drawing garments: "think as a creator. I want to make a fancy shirt, a tuxedo. I'm an asset artist, I draw my shirt. I now have an SVG. how do I add it?" One drawing wrapped all the way round was turned down: "the front and back of a tux are very different". So was a part for tails: "thats a non standard attribute. we need fixed slots to draw on". On the slots: "no skirt. left leg, right leg, or legs (both) and could be all three or just one", and "we need one sleeved shirts for sure".
+
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
 ## Addendum: prior work
 
 - **RimWorld** uses places and layers with the same clash rule, and mods add garments and layers to it freely. Its base game has no gloves or boots, trousers don't show, and players report parkas in heatwaves.
 - **Going Medieval** has one head slot, so a cap and a helmet evict each other. Swapped clothes were dropped on the spot and forbidden. Seasonal outfits came in 1.0 after years of requests.
-- **Project Zomboid** lists clashes in pairs, hundreds of them, in one file that mods fight over.
+- **Project Zomboid** lists clashes in pairs, hundreds of them, in one file that mods fight over. Its people are 3D models in a 2D world: modders supply a male and a female model for a garment, and masks hide the clothes underneath so they don't poke through.
 - **Dwarf Fortress** adds up bulk against a limit, which players can't predict, and owned rags pile up because nobody lets go of them.
 - **The Sims 4** has the player build outfits and the game switch them. The common complaint is that people don't change back, or freeze before they change.
