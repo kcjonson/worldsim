@@ -232,6 +232,10 @@ namespace assets {
 			for (const Ring& hole : holes) {
 				ScratchVector<Ring> left;
 				for (Ring& piece : pieces) {
+					if (boxOf(piece).apartFrom(boxOf(hole))) {
+						left.push_back(std::move(piece));
+						continue;
+					}
 					std::ranges::move(convexDifference(piece, hole), std::back_inserter(left));
 				}
 				pieces = std::move(left);

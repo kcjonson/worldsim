@@ -328,8 +328,13 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	const CoverSpread spread = script.spread(asleep(), 7);
 	ASSERT_TRUE(spread.error.empty()) << spread.error;
 	const FigureCarried						   crate{.halfWidth = 0.4F, .halfDepth = 0.2F, .halfHeight = 0.15F};
-	const std::vector<std::vector<FigureWorn>> outfits = {human->settler, human->wearing("Traveller")};
-	std::vector<FigureMeshArgs>				   wanted;
+	HumanFigure								   dressed = *human;
+	test_support::TempFolder				   folder{"figure-mesh-threads"};
+	addTestGarments(dressed, folder.path());
+	const std::vector<std::vector<FigureWorn>> outfits = {
+		human->settler, human->wearing("Traveller"), {dressed.worn("SlotDress"), dressed.worn("OpenCoat"), dressed.worn("SlotHelmet")}
+	};
+	std::vector<FigureMeshArgs> wanted;
 	for (const float turn : {20.0F, 155.0F, 290.0F}) {
 		for (const float density : {4.0F, 24.0F, 96.0F}) {
 			for (const std::vector<FigureWorn>& outfit : outfits) {
