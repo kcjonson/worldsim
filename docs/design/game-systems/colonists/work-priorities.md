@@ -19,7 +19,7 @@ Colonists also have their own likes and dislikes for kinds of work, from their b
 One screen, opened with **P** (W pans the camera), the bottom bar's Work button, Priorities in a selected colonist's panel, or Work Priorities in the dossier. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
 
 ```
- [search............]  [filter v]            Simple | Detailed
+ Simple | Detailed   [ ] Show all work   [search......]  [filter v]
 
                                  open   done/day   Everyone   Ana   Bo    Cy
  v Cooking                        14      6.5 h    ~          on    ~     on
@@ -106,7 +106,7 @@ A column per colonist, headed by their portrait and name. The row labels and the
 
 The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
 
-The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts from the Everyone column.
+The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts from the Everyone column. That is what the colonists there as he joins agree on, whoever has left or died since the table was last open; in a row where they differ it is the last setting they all had.
 
 ### Cells
 
@@ -120,18 +120,22 @@ A **parent row's cell** sets every row under it. A child can then be set on its 
 
 Each cell also shows, where they apply:
 
-- the colonist's **skill** in that row's work, small and muted, behind the setting. A row whose work has no skill shows none.
+- the colonist's **skill** in that row's work, small and muted, behind the setting. A row whose work has no skill shows none. It is the skill the work is scored with, and the colonist's best where the row's work takes more than one.
 - the colonist's **like or dislike** for it (see [Preferences](./preferences.md)), a small mark beside the setting. A like that comes from a parent row shows on the parent, not repeated on every child.
-- a cell for work the colonist **can't do** (no one-hand use from an injury, a work entry's skill they lack) is dimmed, and its hover says why. It can still be set, and it takes effect once they can.
+- a cell for work the colonist **can't do** (no one-hand use from an injury, a work entry's skill they lack) is dimmed, and its hover says why. It can still be set, and it takes effect once they can. Work that takes a tool they have no way to one of counts: a tool belongs to the colonist who equipped it, so another's axe is no use to them. A row with some work in it that takes no tool isn't dimmed.
 
 ### Hovering a cell
 
 The hover is the detail behind one colonist and one row:
 
-- when they last did this work ("3 days ago", "never")
+- when they last did this work ("now", "3 days ago", "never")
 - tools: whether they hold what the work needs, and what they'd have to fetch
+- each skill the row's work is scored with, by name, and their level in it
+- on a row they are held up on, the reason the [status](#why-a-row-isnt-moving)'s hover gives for them
 - their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools held).
 - their like or dislike, and where it came from when the bio knows ("found she loved it while cooking for the wedding")
+
+A group's hover says what is so of all the work in it and leaves out the rest: the tool or the skill only when all of it takes that one. What there is nothing to say about has no line. Everyone's cells have no hover.
 
 ### Row headings: demand and supply
 
@@ -175,11 +179,11 @@ What a colonist wasn't offered says he can't get to it only from a decision made
 
 Nobody allowed is red, a group's names of the rows with it. What the player can act on (a missing tool or input, no room, unseen, unreachable) is orange. Not ready yet is quiet with everyone's busy: the row it waits on carries the trouble.
 
-The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
+The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach". When they aren't idle it says what they're doing.
 
 ### Search and filter
 
-The search field matches row labels at any depth and keeps the path to each match open.
+The search field matches row labels at any depth and keeps the path to each match open. It finds a row that is hidden for having nothing going on, and once it is cleared the folds are as the player left them. Escape clears it first, and closes the table after that. While it has the keyboard, P and the digits are letters like any other.
 
 Rows with no open work and none done in the last few game days are hidden by default, with a **Show all work** checkbox that lists the whole tree. Nesting, search, and browsing the tree are what keep it readable; the checkbox is there so a player can set up a row before its work exists. The few days are the sparkline's five. Always listed, whatever they hold:
 
@@ -187,13 +191,15 @@ Rows with no open work and none done in the last few game days are hidden by def
 - a row anyone has set to something else than the default, Everyone included, so no setting is out of sight
 - the rows above one that is listed
 
-Work that turns up while the table is open adds its row. None goes until the table is opened again, or Show all work is unticked, so a row doesn't vanish under the pointer.
+Work that turns up while the table is open adds its row. None goes until the table is opened again, or the player unticks Show all work, searches, or filters, so a row doesn't vanish under the pointer.
 
-Filters:
+Filters, checked in one menu:
 
 - rows with open work now
 - rows where any colonist differs from the default
 - one colonist or a few, which narrows the columns
+
+Together they narrow: a row has to match the search and each filter checked, and with only some colonists shown, "differs" is of those. Everyone's column stays, and is still the whole colony's. A search or a filter looks through every row there is, so Show all work makes no difference to it. The button says what is filtered for while its menu is shut. Each opening of the table starts with neither. When nothing matches, the table says "Nothing found".
 
 ## Interaction with the sim
 

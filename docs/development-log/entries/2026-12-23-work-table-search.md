@@ -1,0 +1,26 @@
+# 2026-12-23 - Hovers, search, and filters in the work table
+
+## Summary
+
+The last part of the work table (WOR-240). A cell's hover says when that colonist last did the work, the tool and the skill it takes, and why he isn't at it; his head's says why he is idle. A search and a filter narrow the table, a cell he has no tool for is dimmed, and the row under the pointer is marked.
+
+## Details
+
+- `WorkPrioritiesModel` holds the rules as before, and is tested without a window. `WorkFilterMenu` is the one new piece of screen: the kit's menu is of items that close it, and a filter is checked several at a time.
+- `ecs::workRowNeeds` lists the tools and the skills the work of each row takes, from the work entries and the harvestables, once as the config loads. An empty name in either stands for work that needs none, so "all of it takes an axe" and "some of it does" can be told apart.
+- Whether a colonist could have a tool is one question, `ecs::couldHaveTool`. Today it is whether he holds one. Fetching a tool from the ground or from storage joins there.
+- The skill in a cell and the skill work is scored with parted ways in the table: it took the entry's own name or the action's, and the decision had its own copy of the rule. Both now ask `ecs::scoredSkillOf`. What colonists choose is unchanged. Mine still has two answers in it, Farming for a rock cut toward a goal and Harvesting for a marked one, since the entries say so; the hover names both.
+- `joinColony` settles Everyone's column before a newcomer copies it. The table did that only while it was open, so one who joined after a death got the setting from before it, though all those left agreed on another. The settling moved from the model to `ecs::settleWorkPriorities`.
+- A search has folds of its own, all open as it starts, so the player's come back untouched.
+- A `Rectangle` with no background colour is white. The rows' lines became rectangles to be marked, passed every test and lint, and drew the table as white bars; the first screenshot showed it. The test now looks at the colour that would be drawn.
+- An overlay takes its opener's opacity. Dimming the cell dimmed its hover, so what the cell holds is dimmed instead.
+
+## Related Documentation
+
+- [Work priorities](../../design/game-systems/colonists/work-priorities.md#hovering-a-cell)
+- [In-game, Work table](../../design/ui/screens/in-game.md#work-table)
+- [Scenario 44](../../testing/scenarios/44-work-priorities-table.md)
+
+## Next Steps
+
+One skill for a marked thing and the same thing cut toward a goal is a change to what colonists choose, and is left to its own decision.
