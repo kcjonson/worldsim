@@ -45,7 +45,7 @@ Colonist is actively threatened — chased by predator, caught in fire, etc.
 
 ### `critical_need`
 
-Any physical need falls below its critical threshold (set per need in the needs config, ~10% for most). Colonist immediately addresses it, bypassing all other priorities including active work orders.
+Any physical need falls below its critical threshold (set per need in the needs config, ~10% for most). Colonist immediately addresses it, bypassing all other priorities including active work orders. With no food or water it knows of, that means going to look for some, asleep or not.
 
 
 ### `low_mood`
@@ -60,6 +60,8 @@ An order the player gave a colonist, such as harvesting a bush they clicked, run
 ### `urgent_need`
 
 A need below its urgent threshold; see the ladder table in [Interruptable crafts](../../../technical/interruptable-crafts.md#the-ladder).
+
+Urgently hungry or thirsty with no food or water he knows a way to, a colonist puts down his work and goes looking for some ([Memory System](./memory.md#search--discovery-behaviors)). He wanders with no place to keep to, however far that takes him, and his card reads "Seeking food/water". The moment he sees some he goes to it, and once he has eaten or drunk he goes back to his work. Food he knows of that isn't ripe yet, or that someone else is taking, is no reason to look: he works on and waits for it. Too tired as well, he sleeps until the worst of it is over before he goes. Where there is nowhere to go looking, on an islet or shut in by walls, he gives it up after a few tries and gets on with his work, taking down the wall if he was told to, and tries again every so often. A grubby or bored colonist never goes looking.
 
 ### `own_unfinished_work`
 
@@ -90,10 +92,13 @@ Needs comfortable; no active work order. Colonist does available work: haul loos
 
 ### `idle`
 
-Nothing else to do. Colonist gathers food into its own pack (only while the pack holds none) or wanders known areas, which:
+Nothing else to do. Colonist gathers food into its own pack (only while the pack holds none) or strolls about near home, which:
 - Looks natural (no frozen standing)
-- Discovers new entities
 - Creates social interaction opportunities
+
+He strolls about a place, not off across the map. The place is drawn from where he last slept, ate, and worked, where he slept by far the likeliest, and he keeps to it for some hours before he draws again. When he is somewhere else, he drifts back toward it a stroll at a time. A colonist who has done none of the three yet stays about where he fell idle.
+
+The places and their weights are data ([Queries and chains](../../../technical/queries-and-chains.md#the-place-he-idles-about)).
 
 
 ---
@@ -133,7 +138,7 @@ def select_task(colonist, task_registry, priority_config):
 
     for need in colonist.needs:
         if need.value < need.critical_threshold:
-            return fulfill_need_urgently(need)  # critical_need: preempts everything below
+            return fulfill_need_urgently(need)  # critical_need: preempts everything below; looks for a source if it knows none
 
     # player_order: handled by the order mechanism (separate epic)
 
@@ -213,7 +218,7 @@ He decides at once when:
 
 Waiting for a route is not an event: he stands with his movement off, decides on the interval like any other walk, and a route that comes back adds no decision.
 
-A walking idle wander also decides every frame, so anything better is taken the moment it appears.
+A walking wander, idle or in search of food or water, also decides every frame, so anything better is taken the moment it appears.
 
 Everything that persists runs on the interval: a critical need with nothing reachable to serve it, a route that keeps failing, a wait on regrowing food, food another eater holds. A critical need or a failed route no longer re-decides every frame for as long as it lasts. He never freezes either; each interval he looks again and takes whatever has become available.
 

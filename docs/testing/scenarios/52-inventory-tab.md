@@ -1,4 +1,4 @@
-# Scenario 50: Inventory tab
+# Scenario 52: Inventory tab
 
 **Status:** ready  
 **Last verified:** 2026-12-23 (RelWithDebInfo), every step by injected input at 100%, the look read from screenshots. Whole at 120% too, before things that are alike shared a row. The trousers on the ground in step 4 again once garments were drawn there: 144 in 12 cloths, all drawn, no error in the log

@@ -45,8 +45,11 @@ namespace assets::entry_loading {
 		if (!node.attribute("fallback").empty()) {
 			row.fallback = boolean(node, "fallback", label).value_or(false);
 		}
+		if (!node.attribute("weight").empty()) {
+			row.weight = boundedNumber(node, "weight", label, 0.0F, std::numeric_limits<float>::max(), true);
+		}
 		if (sourceName == "capability") {
-			attributesOnly(node, {"capability", "fallback"}, label);
+			attributesOnly(node, {"capability", "weight", "fallback"}, label);
 			row.source = CandidateSource::Capability;
 			const std::optional<CapabilityType> parsed = capability(node, "capability", label, true);
 			if (!parsed) {
@@ -54,11 +57,11 @@ namespace assets::entry_loading {
 			}
 			row.capability = *parsed;
 		} else if (sourceName == "kind") {
-			attributesOnly(node, {"kind", "fallback"}, label);
+			attributesOnly(node, {"kind", "weight", "fallback"}, label);
 			row.source = CandidateSource::Kind;
 			row.kind = required(node, "kind", label);
 		} else if (sourceName == "item" || sourceName == "yields" || sourceName == "pile" || sourceName == "container") {
-			attributesOnly(node, {"item", "yields", "pile", "container", "fallback"}, label);
+			attributesOnly(node, {"item", "yields", "pile", "container", "weight", "fallback"}, label);
 			row.source = sourceName == "item"	  ? CandidateSource::Item
 						 : sourceName == "yields" ? CandidateSource::Yields
 						 : sourceName == "pile"	  ? CandidateSource::Pile
@@ -70,16 +73,25 @@ namespace assets::entry_loading {
 			}
 			row.item = *item;
 		} else if (sourceName == "place") {
-			static constexpr std::array<std::string_view, 2> kPlaces = {"here", "around"};
+			static constexpr std::array<std::string_view, 5> kPlaces = {"here", "around", "slept", "ate", "worked"};
 			const std::optional<std::size_t>				 place = choice(node, "place", label, kPlaces, true);
 			if (!place) {
 				return std::nullopt;
 			}
 			if (*place == 0) {
-				attributesOnly(node, {"place", "fallback"}, label);
+				attributesOnly(node, {"place", "weight", "fallback"}, label);
 				row.source = CandidateSource::PlaceHere;
+			} else if (*place > 1) {
+				static constexpr std::array<CandidateSource, 3> kLastPlaces = {
+					CandidateSource::PlaceSlept, CandidateSource::PlaceAte, CandidateSource::PlaceWorked
+				};
+				attributesOnly(node, {"place", "within", "weight", "fallback"}, label);
+				row.source = kLastPlaces[*place - 2];
+				if (!node.attribute("within").empty()) {
+					row.within = boundedNumber(node, "within", label, 0.0F, std::numeric_limits<float>::max(), true);
+				}
 			} else {
-				attributesOnly(node, {"place", "radius", "count", "minRadius", "fallback"}, label);
+				attributesOnly(node, {"place", "radius", "count", "minRadius", "weight", "fallback"}, label);
 				row.source = CandidateSource::PlaceAround;
 				row.radius = boundedNumber(node, "radius", label, 0.0F, std::numeric_limits<float>::max(), true);
 				row.count = reader.labeledInteger(label, node, "count", 1, std::numeric_limits<int>::max());
@@ -91,7 +103,7 @@ namespace assets::entry_loading {
 				}
 			}
 		} else {
-			attributesOnly(node, {"goal", "fallback"}, label);
+			attributesOnly(node, {"goal", "weight", "fallback"}, label);
 			static constexpr std::array<std::string_view, 3> kGoalSources = {"destination", "spots", "marked"};
 			const std::optional<std::size_t>				 goal = choice(node, "goal", label, kGoalSources, true);
 			if (!goal) {
@@ -132,6 +144,9 @@ namespace assets::entry_loading {
 			const std::string	   where = label + " " + rowLabel(index++, element);
 			if (element == "from") {
 				if (std::optional<FromRow> from = fromRow(row, where)) {
+					if (entry.pick != QueryPick::Weighted && !row.attribute("weight").empty()) {
+						failAt(where + " weight reads only in a weighted draw (pick=\"weighted\")");
+					}
 					from->row = static_cast<uint16_t>(index - 1);
 					entry.from.push_back(std::move(*from));
 				}
@@ -183,7 +198,7 @@ namespace assets::entry_loading {
 			if (entry.from.empty()) {
 				failAt(label + " has no <from> row, so it has no candidates");
 			}
-			if (entry.pick == QueryPick::Weighted && !boundsDistance(entry, FactRowKind::Exclude) && !entry.drawsOnlyAround()) {
+			if (entry.pick == QueryPick::Weighted && !boundsDistance(entry, FactRowKind::Exclude) && !entry.boundsItself()) {
 				failAt(label + " picks weighted but excludes no distance above a bound, so its draw has no bound");
 			}
 		}

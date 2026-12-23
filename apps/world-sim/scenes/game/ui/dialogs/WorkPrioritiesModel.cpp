@@ -198,9 +198,7 @@ namespace world_sim {
 	bool WorkPrioritiesModel::refresh(ecs::World& world) {
 		const uint64_t revision = ecs::workPrioritiesRevision(world);
 		if (readRevision != revision) {
-			// Those left may agree where one who has gone did not.
-			ecs::settleWorkPriorities(world, ecs::kEveryone);
-			readRevision = ecs::workPrioritiesRevision(world);
+			readRevision = revision;
 			viewChanged = true;
 			readColumns(world);
 			readNumbers(world);
@@ -337,7 +335,9 @@ namespace world_sim {
 				return ecs::workPriorityOf(world, column.id, {index}).setting != ecs::workPriorityOn();
 			};
 			set[index] = std::ranges::any_of(everyColumn, differs);
-			changed[index] = std::ranges::any_of(shownColumns, [&](const Column& column) { return column.id != ecs::kEveryone && differs(column); });
+			changed[index] = std::ranges::any_of(shownColumns, [&](const Column& column) {
+				return (column.id != ecs::kEveryone || filtered.colonists.empty()) && differs(column);
+			});
 		}
 	}
 
@@ -413,6 +413,9 @@ namespace world_sim {
 	}
 
 	WorkPrioritiesModel::Hover WorkPrioritiesModel::cellHover(ecs::World& world, ecs::EntityID column, RowHandle row) const {
+		if (column == ecs::kEveryone) {
+			return everyonesHover(world, row);
+		}
 		const ecs::WorkTable::Colonist* his = readingOf(column);
 		const auto						shown = std::ranges::find(everyColumn, column, &Column::id);
 		if (his == nullptr || shown == everyColumn.end()) {
@@ -462,6 +465,21 @@ namespace world_sim {
 			}
 		}
 		return hover;
+	}
+
+	WorkPrioritiesModel::Hover WorkPrioritiesModel::everyonesHover(const ecs::World& world, RowHandle row) const {
+		const Cell starts = ownCell(world, ecs::kEveryone, row);
+		if (starts == cell(world, ecs::kEveryone, row)) {
+			return {};
+		}
+		std::string says;
+		switch (starts.mark) {
+			case Mark::On: says = "Starts with it on"; break;
+			case Mark::Off: says = "Starts with it off"; break;
+			case Mark::Mixed: says = "Starts with a mix"; break;
+			case Mark::Level: says = "Starts with it at " + std::to_string(starts.level); break;
+		}
+		return {.title = "Everyone: " + library.workRows[row.index].label, .lines = {{.of = "A newcomer", .says = std::move(says)}}};
 	}
 
 	std::string WorkPrioritiesModel::whyNot(ecs::World& world, ecs::EntityID colonist, RowHandle row, bool allowedSome) const {
@@ -557,30 +575,31 @@ namespace world_sim {
 		return text;
 	}
 
-	WorkPrioritiesModel::Cell WorkPrioritiesModel::cell(const ecs::World& world, ecs::EntityID column, RowHandle row) const {
-		const std::span<const assets::WorkRow> all = library.workRows;
-		Cell								   shown;
-
-		// What the cell stands for: one setting, or none where what is under it, or the colonists, differ.
-		std::optional<ecs::WorkPrioritySetting> setting;
-		if (column == ecs::kEveryone) {
-			setting = ecs::sharedWorkPriority(world, all, row);
-		} else if (!ecs::branchIsMixed(world, all, column, row)) {
-			setting = ecs::workPriorityOf(world, column, row).setting;
-		}
-
+	WorkPrioritiesModel::Cell WorkPrioritiesModel::markedAs(const std::optional<ecs::WorkPrioritySetting>& setting, bool allAllowed) const {
 		if (setting.has_value() && setting->forbidden) {
-			shown.mark = Mark::Off;
-		} else if (shownMode == Mode::Simple) {
-			// Settings that differ only in their number are all on here.
-			shown.mark = setting.has_value() || allAllowed(world, column, row) ? Mark::On : Mark::Mixed;
-		} else if (setting.has_value()) {
-			shown.mark = Mark::Level;
-			shown.level = *ecs::workLevelOf(*setting);
-		} else {
-			shown.mark = Mark::Mixed;
+			return {.mark = Mark::Off};
 		}
+		if (shownMode == Mode::Simple) {
+			// Settings that differ only in their number are all on here.
+			return {.mark = setting.has_value() || allAllowed ? Mark::On : Mark::Mixed};
+		}
+		return setting.has_value() ? Cell{.mark = Mark::Level, .level = *ecs::workLevelOf(*setting)} : Cell{.mark = Mark::Mixed};
+	}
 
+	WorkPrioritiesModel::Cell WorkPrioritiesModel::ownCell(const ecs::World& world, ecs::EntityID column, RowHandle row) const {
+		const bool mixed = ecs::branchIsMixed(world, library.workRows, column, row);
+		return markedAs(
+			mixed ? std::nullopt : std::optional(ecs::workPriorityOf(world, column, row).setting), allAllowed(world, column, row)
+		);
+	}
+
+	WorkPrioritiesModel::Cell WorkPrioritiesModel::cell(const ecs::World& world, ecs::EntityID column, RowHandle row) const {
+		if (column == ecs::kEveryone && everyColumn.size() > 1) {
+			return markedAs(ecs::sharedWorkPriority(world, library.workRows, row), std::ranges::all_of(everyColumn, [&](const Column& each) {
+				return each.id == ecs::kEveryone || allAllowed(world, each.id, row);
+			}));
+		}
+		Cell shown = ownCell(world, column, row);
 		if (column == ecs::kEveryone) {
 			return shown;
 		}
@@ -599,18 +618,12 @@ namespace world_sim {
 	}
 
 	bool WorkPrioritiesModel::allAllowed(const ecs::World& world, ecs::EntityID column, RowHandle row) const {
-		const auto allowed = [&](ecs::EntityID colonist) {
-			for (uint32_t index = row.index; index < library.workRows[row.index].branchEnd; ++index) {
-				if (ecs::workPriorityOf(world, colonist, {index}).setting.forbidden) {
-					return false;
-				}
+		for (uint32_t index = row.index; index < library.workRows[row.index].branchEnd; ++index) {
+			if (ecs::workPriorityOf(world, column, {index}).setting.forbidden) {
+				return false;
 			}
-			return true;
-		};
-		if (column != ecs::kEveryone || everyColumn.size() == 1) {
-			return allowed(column);
 		}
-		return std::ranges::all_of(everyColumn, [&](const Column& each) { return each.id == ecs::kEveryone || allowed(each.id); });
+		return true;
 	}
 
 	void WorkPrioritiesModel::setMode(Mode mode) {
@@ -630,12 +643,12 @@ namespace world_sim {
 	void WorkPrioritiesModel::toggle(ecs::World& world, ecs::EntityID column, RowHandle row) const {
 		const bool on = cell(world, column, row).mark == Mark::On;
 		ecs::setWorkPriority(world, library.workRows, column, row, on ? ecs::kWorkForbidden : ecs::workPriorityOn());
-		ecs::settleWorkPriorities(world, column);
+		ecs::matchGroupsToRows(world, library.workRows, column);
 	}
 
 	void WorkPrioritiesModel::setLevel(ecs::World& world, ecs::EntityID column, RowHandle row, std::optional<int> level) const {
 		ecs::setWorkPriority(world, library.workRows, column, row, level.has_value() ? ecs::workPriorityAt(*level) : ecs::kWorkForbidden);
-		ecs::settleWorkPriorities(world, column);
+		ecs::matchGroupsToRows(world, library.workRows, column);
 	}
 
 	std::vector<WorkPrioritiesModel::Column> WorkPrioritiesModel::copyTargets(ecs::EntityID from) const {
@@ -651,7 +664,6 @@ namespace world_sim {
 
 	void WorkPrioritiesModel::copy(ecs::World& world, ecs::EntityID from, ecs::EntityID to) const {
 		ecs::copyWorkPriorities(world, from, to);
-		ecs::settleWorkPriorities(world, to);
 	}
 
 } // namespace world_sim

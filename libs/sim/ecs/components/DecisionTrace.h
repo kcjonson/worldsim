@@ -83,7 +83,8 @@ namespace ecs {
 		uint8_t needsServed = 0;
 
 		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
-		// creature's idle rows rank in its order ahead of any score. 0 for everything else.
+		// creature's idle rows rank in its order ahead of any score, one that searches for a need's source on that need's
+		// rung included. 0 for everything else.
 		uint8_t orderRank = 0;
 
 		// A chain option's offer, by its index in the deciding colonist's chain offers (AIDecisionSystem::chainOffers),
@@ -225,6 +226,16 @@ namespace ecs {
 		};
 		ForbiddenNeeds needsOff;
 
+		/// The needs that are urgent with no source of them that he knows and can get to, a bit per slot of his need list, of
+		/// those an idle row of his searches for (`searchesFor`: hunger and thirst for a human). A source he knows but can't
+		/// use now, regrowing or held by another, is a source known.
+		/// It is about the need, not about what he is doing: every decision sets it whatever it selects, so it holds while he
+		/// searches, and as well while he sleeps, delivers an armful, or does an order that ranks first.
+		/// 0 while the player controls him, whatever his needs: he decides nothing then, and taking him clears it. One who
+		/// left the colony goes on deciding, so his is kept as anyone's: a reader that speaks for the colony asks
+		/// isColonyMember first.
+		NeedMask needsWithNoSource = 0;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
@@ -233,6 +244,7 @@ namespace ecs {
 		void clear() {
 			options.clear();
 			rowsOff.reset();
+			needsWithNoSource = 0;
 		}
 
 		/// Get the currently selected option (first with Selected status)

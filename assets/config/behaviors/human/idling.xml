@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/idling. See /docs/technical/queries-and-chains.md (The place he idles about). A human with nothing to do strolls
+     about a place of his own: where he last slept above all, now and then where he last ate or worked. -->
+<behavior id="idling" label="Wandering">
+  <!-- Urgently hungry or thirsty with no food or water he knows and can get to, he wanders with no place to keep to, and so
+       comes on new ground. That is the need's own business, so it goes before work, on the need's rung; at any other time
+       the row is not on offer. -->
+  <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+
+  <chain id="stroll">
+    <go query="stroll_point"/>
+  </chain>
+
+  <!-- Drawn by weight and kept for four hours. Where he ate or worked is no reason to cross the map, so it is drawn only
+       while it is near him; one he can't get to is not drawn. With none of the three he strolls about where he fell idle. -->
+  <query id="idle_place" pick="weighted">
+    <from place="slept" weight="20"/>
+    <from place="ate" weight="3" within="40"/>
+    <from place="worked" weight="2" within="40"/>
+  </query>
+
+  <!-- A point 2.4 to 8 m off, within 10 m of that place when one of the six is; from further off, the nearer to it the
+       likelier, so he drifts back a stroll at a time. -->
+  <query id="stroll_point" pick="weighted">
+    <from place="around" minRadius="2.4" radius="8" count="6"/>
+    <prefer fact="idle_place_distance" above="10"/>
+    <weigh fact="idle_place_distance" by="-1"/>
+  </query>
+</behavior>

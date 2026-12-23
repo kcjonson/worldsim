@@ -512,6 +512,8 @@ namespace queries {
 			float				  radius = 0.0F;
 			float				  minRadius = 0.0F;
 			int					  count = 0;
+			float				  within = 0.0F;
+			float				  weight = 1.0F;
 		};
 
 		struct FactRowPlan {
