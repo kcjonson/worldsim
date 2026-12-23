@@ -85,7 +85,22 @@ namespace assets {
 		return std::lerp(start, end, std::clamp((fraction - from) / (to - from), 0.0F, 1.0F));
 	}
 
-	LoftGeometry loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail) {
+	std::span<const glm::vec2> RingShares::of(float exponent) {
+		const auto found = std::ranges::find(entries, exponent, &Entry::exponent);
+		if (found != entries.end()) {
+			return found->shares;
+		}
+		Entry& entry = entries.emplace_back(Entry{.exponent = exponent, .shares = {}});
+		entry.shares.reserve(static_cast<size_t>(ringPoints));
+		for (int point = 0; point < ringPoints; ++point) {
+			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(ringPoints);
+			entry.shares.emplace_back(superellipse(std::sin(angle), exponent), superellipse(std::cos(angle), exponent));
+		}
+		return entry.shares;
+	}
+
+	LoftGeometry
+	loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail, RingShares& shares) {
 		std::vector<float> stations = {from, to};
 		const auto		   station = [&](float at) {
 			if (at > from + kStationInset && at < to - kStationInset) {
@@ -100,19 +115,20 @@ namespace assets {
 		}
 		std::ranges::sort(stations);
 
+		const std::span<const glm::vec2> ringPoints = shares.of(spec.exponent);
+
 		LoftGeometry geometry;
+		const size_t mostRings = stations.size() + 2 * static_cast<size_t>(detail.roundEndRings);
+		geometry.rings.reserve(mostRings);
+		geometry.centres.reserve(mostRings);
 		const auto	 ring = [&](float at, float shrink, float push) {
 			  const LoftSection section = grown(spec, standOff, at);
 			  const float		mean = (section.width + section.depth) / 2.0F;
 			  const glm::vec3	centre = spec.start + spec.along * (at * spec.length + push * mean) + spec.front * section.forward;
 			  std::vector<glm::vec3>& points = geometry.rings.emplace_back();
-			  points.reserve(static_cast<size_t>(detail.ringPoints));
-			  for (int point = 0; point < detail.ringPoints; ++point) {
-				  const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(detail.ringPoints);
-				  points.push_back(
-					  centre + spec.across * (section.width * shrink * superellipse(std::sin(angle), spec.exponent)) +
-					  spec.front * (section.depth * shrink * superellipse(std::cos(angle), spec.exponent))
-				  );
+			  points.reserve(ringPoints.size());
+			  for (const glm::vec2 share : ringPoints) {
+				  points.push_back(centre + spec.across * (section.width * shrink * share.x) + spec.front * (section.depth * shrink * share.y));
 			  }
 			  geometry.centres.push_back(centre);
 		};

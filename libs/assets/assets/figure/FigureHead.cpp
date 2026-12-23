@@ -1,6 +1,7 @@
 #include "assets/figure/FigureHead.h"
 
 #include "assets/ConvexFill.h"
+#include "assets/PartsAsset.h"
 #include "assets/ViewProjection.h"
 
 #include <glm/geometric.hpp>
@@ -97,6 +98,44 @@ namespace assets {
 			outline.push_back(projectToView(surfacePoint(volume, first * std::cos(angle) + second * std::sin(angle)), view));
 		}
 		return outline;
+	}
+
+	std::vector<glm::vec2>
+	outlineOutside(const Ellipsoid& volume, glm::vec3 direction, glm::vec3 radii, int count, const ViewProjection& view) {
+		// With `volume` the unit sphere: the lump's size along its direction, and the product of its two across it.
+		const float		reach = glm::length(direction);
+		const glm::vec3 size = radii / volume.radii;
+		const glm::vec3 outward = size * (direction / reach);
+		const float		along = glm::length(outward);
+		const float		across = size.x * size.y * size.z / along;
+		// The surfaces meet at this distance out, the nearer root of x^2 + across * (1 - ((x - reach) / along)^2) = 1.
+		const float flatness = across / (along * along);
+		const float linear = flatness * reach;
+		const float constant = across - linear * reach - 1.0F;
+		const float meets = -constant / (linear + std::sqrt(std::max(0.0F, linear * linear - (1.0F - flatness) * constant)));
+
+		const Ellipsoid lump{.centre = surfacePoint(volume, direction), .radii = radii, .axes = volume.axes};
+		const glm::vec3 normal = seenNormal(lump, view);
+		const glm::vec3 pole = outward / along;
+		const float		cut = std::clamp((meets - reach) / along, -1.0F, 1.0F);
+		// Square to the view and to the pole: where the cut is edge-on, the turn at which a lump changes sides, both rings
+		// have the points where they cross.
+		const glm::vec3 helper = std::abs(pole.z) < 0.9F ? glm::vec3{0.0F, 0.0F, 1.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
+		const glm::vec3 crossing = glm::cross(pole, normal);
+		const glm::vec3 side = glm::normalize(glm::length(crossing) > 1.0e-3F ? crossing : glm::cross(pole, helper));
+		const glm::vec3 rise = glm::cross(side, pole);
+		const glm::vec3 seenRise = glm::cross(normal, side);
+		std::vector<glm::vec2> points;
+		for (int point = 0; point < count; ++point) {
+			const float		angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(count);
+			const glm::vec3 seen = side * std::cos(angle) + seenRise * std::sin(angle);
+			if (glm::dot(seen, pole) >= cut) {
+				points.push_back(projectToView(surfacePoint(lump, seen), view));
+			}
+			const glm::vec3 root = pole * cut + (side * std::cos(angle) + rise * std::sin(angle)) * std::sqrt(1.0F - cut * cut);
+			points.push_back(projectToView(surfacePoint(lump, root), view));
+		}
+		return convexHull(std::move(points));
 	}
 
 	glm::vec3 headDirection(float bearingDegrees, float elevationDegrees) {
@@ -518,9 +557,9 @@ namespace assets {
 					.direction = grows * kEarReach,
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
-					.showFrom = 0.3F,
 					.rimmed = true,
 					.flat = true,
+					.rooted = true,
 				});
 			}
 		}
@@ -529,7 +568,6 @@ namespace assets {
 				.direction = at(0.0F, -7.0F),
 				.radii = glm::vec3{0.013F, 0.019F, 0.025F} * headScale,
 				.color = shaded(skin, 0.93F),
-				.showFrom = 0.0F,
 				.rimmed = false,
 				.flat = true,
 			});
@@ -543,7 +581,6 @@ namespace assets {
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = glm::mix(mass.eyeLevelRadii, mass.radii, args.steepCheats) * headScale,
 						.color = hair,
-						.showFrom = 0.0F,
 						.rimmed = true,
 						.flat = false,
 						.hair = true,
@@ -560,7 +597,6 @@ namespace assets {
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = mass.radii * headScale,
 						.color = beardColor,
-						.showFrom = 0.0F,
 						.rimmed = true,
 						.flat = false,
 						.behind = true,

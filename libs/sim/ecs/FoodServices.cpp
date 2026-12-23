@@ -6,6 +6,7 @@
 #include "components/Inventory.h"
 #include "components/Needs.h"
 #include "components/Task.h"
+#include "systems/ChainClaims.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -106,9 +107,9 @@ namespace ecs {
 					}
 					// Only tools and what is somebody's hold the pack's slots: one moved to the belt or a free hand
 					// frees a slot and keeps the thing. A tool a suspended record carries goes only when no other will do,
-					// and then to a free hand before the belt: carried goods are counted in the hands and the
-					// pack, so on the belt it is lost to its record. With no hand free it takes the belt all
-					// the same, since eating comes before the delivery.
+					// and then to a free hand and never the belt: carried goods are counted in the hands and the
+					// pack, so there it would be lost to its record and pass for his own. With no hand free it is
+					// set down, since eating comes before the delivery.
 					const auto movable = [&](const ItemStack& stack) {
 						return stack.quantity == 1 && (isTool(stack.defName) || !mayTake(world, kInvalidEntity, stack.uniqueItem)) &&
 							   !ecs::itemIsTwoHand(registry, stack.defName);
@@ -120,9 +121,15 @@ namespace ecs {
 						tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), movable);
 					}
 					const bool handFree = inventory.freeHandCount() > 0;
-					if (tool != inventory.items.rend() && (inventory.beltHasFreeSlot() || handFree)) {
+					const bool goods = tool != inventory.items.rend() && underClaim(tool->defName) && mayTake(world, kInvalidEntity, tool->uniqueItem) &&
+									   sharedQuantity(world, inventory, tool->defName) <= cargoClaimed(task, claimedItem);
+					if (tool != inventory.items.rend() && (inventory.beltHasFreeSlot() || handFree || goods)) {
 						const bool toHand = handFree && (underClaim(tool->defName) || !inventory.beltHasFreeSlot());
 						Goods	   moved = inventory.takeFromSlot(static_cast<size_t>(std::next(tool).base() - inventory.items.begin()), 1);
+						if (goods && !toHand) {
+							putAway(std::move(moved));
+							continue;
+						}
 						// One of the two has room for it, so nothing is left over.
 						moved = toHand ? inventory.pickUp(std::move(moved)) : inventory.stowToBelt(std::move(moved));
 						continue;

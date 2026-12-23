@@ -428,7 +428,7 @@ Full glyph reference and the extracted path data live in [icons.md](./icons.md) 
 
 **Anatomy** — a relative inline wrapper around the trigger, plus an absolutely-positioned bubble at z-index `--z-tooltip`. The bubble is `--bg-panel-raised` with a `--line-strong` border, `--radius-sm`, `--shadow-pop`, text `--text` at `--fs-xs`, normal-case (it explicitly resets `text-transform`), max-width 240px, `pointer-events: none`. Each side positions the bubble `calc(100% + 8px)` off the matching edge and centers it on the cross axis.
 
-**Behavior** — pure CSS hover/focus, no JS, no delay, no edge-clamping. The source notes this is fine for the prototype but the C++ side is expected to have a real tooltip manager with a hover delay and viewport clamping; this primitive is the visual contract for the bubble, not the trigger logic.
+**Behavior** — pure CSS hover/focus, no JS, no delay, no edge-clamping. The source notes this is fine for the prototype but the C++ side is expected to have a real tooltip manager with a hover delay and viewport clamping; this primitive is the visual contract for the bubble, not the trigger logic. In the game a tooltip opens when the pointer rests on its owner and not on keyboard focus.
 
 ---
 

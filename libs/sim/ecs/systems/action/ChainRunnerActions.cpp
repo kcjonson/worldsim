@@ -252,6 +252,7 @@ namespace ecs {
 			}
 		}
 
+		const bool tool = toolFetchOf(*chainWiring.library, progress) != nullptr;
 		const auto amountOf = [&](uint32_t item) -> uint32_t {
 			if (step.amount == assets::StepAmount::Carried) {
 				return carriedForChain(actor, item);
@@ -296,7 +297,7 @@ namespace ecs {
 				return DoStart::Ended;
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
-			const bool keepsMinimum = leavesMinimum(progress.goal.rootGoalId);
+			const bool keepsMinimum = leavesMinimum(rootTakenFor(task));
 			const auto sizedFor = [&](uint32_t item) -> uint32_t {
 				if (target.uniqueItem != kInvalidEntity) {
 					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
@@ -344,6 +345,7 @@ namespace ecs {
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
 			withdraw.uniqueItem = target.uniqueItem;
 			withdraw.leavesMinimum = keepsMinimum;
+			withdraw.asEquipment = tool;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
@@ -419,6 +421,7 @@ namespace ecs {
 			collection.quantity = target.uniqueItem != kInvalidEntity ? 1U : quantity;
 			collection.uniqueItem = target.uniqueItem;
 			collection.destroySource = true;
+			collection.asEquipment = tool;
 		}
 		started.rowTarget =collection;
 		return DoStart::Started;

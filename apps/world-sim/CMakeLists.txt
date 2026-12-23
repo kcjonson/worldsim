@@ -6,6 +6,7 @@ add_library(world-sim-game STATIC
     NewGameSetup.cpp
     GameBootstrap.cpp
     UserSettings.cpp
+    WorldSaver.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
@@ -57,6 +58,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/work/WorkHeader.cpp
     scenes/game/ui/dialogs/work/WorkLevelStrip.cpp
     scenes/game/ui/dialogs/work/WorkRowLabel.cpp
+    scenes/game/ui/dialogs/work/WorkRowNumbers.cpp
+    scenes/game/ui/dialogs/work/WorkSparkline.cpp
     scenes/game/ui/dialogs/tabs/BioTabView.cpp
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
@@ -198,6 +201,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp

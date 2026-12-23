@@ -109,6 +109,23 @@ Example: a colonist holding an axe is told to haul a two-hand slab. They holster
 axe on the belt, freeing both hands, then lift the slab. When they set the slab down,
 the axe can be drawn back from the belt.
 
+## Getting a tool for work
+
+A colonist with no tool for a cut goes and gets one on the way to it: one he has seen lying loose, or one in a storage
+container, whichever is nearest.
+
+- The one he took is [his](./ownership.md#tools) from then on: nobody else takes it or counts on it, awake or asleep, and
+  with one axe there is one feller. For a second to fell there has to be a second axe. The code holds to this only while
+  he has it on him: it doesn't record him as the owner yet, so one he sets down is anybody's
+  (WOR-1589 "Tools belong to whoever equips them: owners go back for their own and never lose it").
+- One on the ground or in storage is shared until somebody equips it, unless it has an owner already. Whoever's work needs
+  one takes a shared one, and never somebody else's.
+- One he only carries as goods, to a Shelf say, isn't his. It goes where it was going, or is put down on the way if
+  something else comes up; if that is work that takes one, he keeps it and it's his.
+- A crafted tool is shared too: it comes out beside the station, and a crafter who wants one for himself fetches it
+  as anybody would.
+- A colonist who has one never fetches a second.
+
 ## UI representation
 
 Designed in the React prototype (`docs/ui-prototype`), in-game HUD:

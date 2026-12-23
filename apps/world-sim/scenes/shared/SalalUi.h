@@ -28,6 +28,9 @@ namespace world_sim {
 
 	[[nodiscard]] sitka::Style text(const sitka::Theme& theme, const Type& type);
 
+	// How far a focused control's ring stands out from its box: the room it wants inside whatever clips it.
+	[[nodiscard]] float focusRingReach(const sitka::Theme& theme);
+
 	// A square turned a quarter in its box's middle, `radius` px from centre to point, in the accent.
 	class Diamond : public sitka::Component {
 	  public:
