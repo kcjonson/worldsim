@@ -15,9 +15,11 @@ skill, and the text the player reads:
 <work id="chop_marked" goal="marked" mark="chop" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
       label="Chopping {source}" card="Chopping">
   <source query="marked_thing"/>
-  <chain id="cut_marked"/>
+  <chain id="cut_marked" withoutHauling="cut_and_leave"/>
 </work>
 ```
+
+`withoutHauling` names the chain a colonist runs when he may not carry the goods in: he leaves them where he cut them.
 
 ## Rows
 

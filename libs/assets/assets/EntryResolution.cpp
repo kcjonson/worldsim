@@ -353,6 +353,9 @@ namespace assets::entry_loading {
 				resolveReference(*work.source, library.queryIds, "", label + " <source>", "query", "query");
 			}
 			resolveReference(work.chain, library.chainIds, "", label + " <chain>", "id", "chain");
+			if (work.chainWithoutHauling) {
+				resolveReference(*work.chainWithoutHauling, library.chainIds, "", label + " <chain>", "withoutHauling", "chain");
+			}
 			if (work.mark) {
 				resolveReference(*work.mark, library.markIds, "", label, "mark", "mark");
 			}
@@ -653,6 +656,25 @@ namespace assets::entry_loading {
 				}
 			}
 		}
+
+		// A cut whose goods are left claims nothing toward its goal: a claim would hold the goal's need from whoever may
+		// carry while the goods lie where nobody is bringing them.
+		for (const WorkEntry& work : library.work) {
+			if (!work.chainWithoutHauling || !work.chainWithoutHauling->handle.valid()) {
+				continue;
+			}
+			const uint32_t	  leaving = work.chainWithoutHauling->handle.index;
+			const std::string label = work.file + ": " + entryLabel("work", work.id) + " <chain> withoutHauling " +
+									  inQuotes(work.chainWithoutHauling->written);
+			const auto& steps = library.chains[leaving].steps;
+			const auto* last = steps.empty() ? nullptr : std::get_if<DropStep>(&steps.back().step);
+			if (last == nullptr || !last->toGround) {
+				fail(label + " does not end in <drop to=\"ground\"/>, so the goods stay with a colonist forbidden to carry them in");
+			}
+			if (!anyCycle && claimTotal(claimTotal, leaving).second > 0) {
+				fail(label + " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal");
+			}
+		}
 	}
 
 	void Loader::checkOrderChains() {
@@ -920,6 +942,9 @@ namespace assets::entry_loading {
 		}
 		for (const WorkEntry& work : library.work) {
 			start(work.chain);
+			if (work.chainWithoutHauling) {
+				start(*work.chainWithoutHauling);
+			}
 		}
 		for (const OrderEntry& order : library.orders) {
 			start(order.chain);

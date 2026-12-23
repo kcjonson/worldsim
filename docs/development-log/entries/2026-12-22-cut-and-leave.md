@@ -1,0 +1,23 @@
+# 2026-12-22 - Cutting without hauling
+
+## Summary
+
+A colonist who may cut but not haul leaves the goods where he cut them and goes on cutting (WOR-1579). Any colonist sets down an armful before he starts work that doesn't move it, so nobody chops through the day with the first tree's wood in his arms (WOR-1581). With both, a chopper, a hauler, and a crafter can each do their own part.
+
+## Details
+
+- `<chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>` names the leaving chain in the data, for goal cuts and marked cuts alike.
+- The leaving cut claims the plant and nothing toward the goal. The first design kept an in-flight claim until the goods landed; it kept a crafter waiting for a tree with the wood in the box beside him, so choppers are held to the need by counting instead: what the goals want, less what is stored, lying, or being cut to be left. The count is made once an item a decision.
+- A landed pile goes into the memory of whoever stands where it was let go (`rememberLandedPile`), as sight could take five updates to find it.
+- A chopper with more marks to cut sets each tree's wood down at the stump and hauls once the marks are done. He would otherwise have to break off committed work for stocking, which a rung never lets him do.
+- Goods he already has when the last way of carrying them is forbidden are set down at the next decision. A delivery under way finishes; food and tools stay on him.
+
+## Related Documentation
+
+- [Queries and chains: cutting without hauling](../../technical/queries-and-chains.md#cutting-without-hauling)
+- [Work priorities](../../design/game-systems/colonists/work-priorities.md)
+- [Scenario 43](../../testing/scenarios/43-work-priorities.md)
+
+## Next Steps
+
+The table's screen, and fetching the tool a cut needs.

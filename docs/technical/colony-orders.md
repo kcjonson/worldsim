@@ -68,7 +68,9 @@ Work entries in `assets/config/work/orders.xml`, one per kind (`chop_marked`, `h
 </chain>
 ```
 
-The chain grammar has no optional legs, and none is needed: what he carries off goes on as any carried goods do, delivered by `carry_in` (gathering.xml) to a build, craft, or storage root that wants it, and an armful nothing wants is set down before he idles; what he can't carry drops at the source, as the harvest's overflow always has.
+The chain grammar has no optional legs, and none is needed: what he carries off goes on as any carried goods do, delivered by `carry_in` (gathering.xml) to a build, craft, or storage root that wants it, and an armful is set down before he starts work that doesn't move it, the next marked tree included, or idles with nothing wanting it; what he can't carry drops at the source, as the harvest's overflow always has.
+
+The entry's `<chain id="cut_marked" withoutHauling="cut_and_leave"/>` names the chain he runs instead when the player lets him carry the goods nowhere: he sets them down where he cut them, and the cut completes its mark all the same ([Cutting without hauling](./queries-and-chains.md#cutting-without-hauling)).
 
 Each falls under the work table's row for its kind of cut: Fell trees, Mine, and Foraging or Gather plants by whether what is harvested gives food. An animal's is Hunting.
 

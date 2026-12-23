@@ -943,6 +943,31 @@ namespace ecs::test {
 		EXPECT_EQ(woodSetDown, 6U) << "the wanted armful was set down";
 	}
 
+	// A chopper who may haul nothing leaves each marked tree's wood where it fell, and each cut completes its mark.
+	TEST_F(MarkedWorkTest, AMarkedCutWhoseGoodsAreLeftCompletesItsMark) {
+		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {9.0F, 0.0F}};
+		plantTrees(trees);
+		const EntityID colonist = createColonist({0.0F, 0.0F}, trees);
+		setPriority(colonist, "hauling", kWorkForbidden);
+		wantWood();
+		for (const glm::vec2& tree : trees) {
+			markTree(tree);
+		}
+		uint32_t held = 0;
+		ASSERT_TRUE(runUntil([&] {
+			held = std::max(held, woodHeld(colonist));
+			return marks->registry().empty();
+		}));
+		EXPECT_EQ(held, 0U);
+		ASSERT_EQ(drops.size(), 2U);
+		for (const glm::vec2& tree : trees) {
+			EXPECT_FALSE(treeStands(tree));
+			EXPECT_TRUE(std::ranges::any_of(drops, [&](const Drop& drop) {
+				return drop.quantity == 6 && world::distanceMeters(drop.at, kLanding + tree) < 2.0;
+			}));
+		}
+	}
+
 	// A cut for another goal that lands on a marked tree completes its mark: the work the mark asked for is done.
 	TEST_F(MarkedWorkTest, AStockingCutOnAMarkedTreeCompletesItsMark) {
 		const glm::vec2 tree{6.0F, 0.0F};

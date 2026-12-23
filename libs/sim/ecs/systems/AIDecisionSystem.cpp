@@ -9,6 +9,7 @@
 #include "../LoosePileIndex.h"
 #include "../PointText.h"
 #include "../StoreOrDrop.h"
+#include "../WorkPriorities.h"
 #include "../WorkServices.h"
 #include "../EntityPosition.h"
 #include "../World.h"
@@ -638,6 +639,7 @@ namespace ecs {
 			auto* sourceReach = world->getComponent<SourceReachMemo>(entity);
 			if (trace != nullptr && sourceReach != nullptr) {
 				ensureClaimIndex();
+				setDownForbiddenGoods(entity, task, inventory, location.point);
 
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
@@ -1082,6 +1084,7 @@ namespace ecs {
 		};
 		chainOffers.clear();
 		returnTrips.clear();
+		cutShortfalls.clear();
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1716,25 +1719,70 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace) {
-		if (inventory.carryingPackagedEntity.has_value() || !inventory.leftHand.has_value() ||
-			!ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName)) {
+		if (!holdsArmful(inventory)) {
 			return;
 		}
 		// An armful fills the carry, so every haul and cut would read no room: one that no root he knows
 		// wants is put down where he stands, a pile any colonist can haul once a root wants it. A carry-in he
 		// believes he cannot reach is not offered, so it wants nothing of him.
-		const std::string name = inventory.leftHand->defName;
-		const uint32_t	  item = m_registry.getDefNameId(name);
-		const bool		  wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
-			   return carriesIn(option, item) && option.status == OptionStatus::Available;
-		   });
-		if (wanted) {
+		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		const bool	   wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
+			return carriesIn(option, item) && option.status == OptionStatus::Available;
+		});
+		if (!wanted) {
+			putDownArmful(inventory, position);
+		}
+	}
+
+	bool AIDecisionSystem::holdsArmful(const Inventory& inventory) const {
+		return !inventory.carryingPackagedEntity.has_value() && inventory.leftHand.has_value() &&
+			   ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName);
+	}
+
+	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position) {
+		// Put down only when it can land: with no drop callback the goods would leave the world.
+		const auto dropped = onDropResource ? inventory.putDown(std::string(inventory.leftHand->defName)) : std::nullopt;
+		if (!dropped.has_value() || dropped->quantity == 0) {
+			return 0;
+		}
+		onDropResource(dropped->defName, position, dropped->quantity, position);
+		LOG_DEBUG(Engine, "[AI] Put down %u x %s", dropped->quantity, dropped->defName.c_str());
+		return dropped->quantity;
+	}
+
+	void AIDecisionSystem::setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position) {
+		const auto* priorities = world->getComponent<WorkPriorities>(entity);
+		if (priorities == nullptr || priorities->settings.empty() || inventory.carryingPackagedEntity.has_value() || !isColonyMember(*world, entity)) {
 			return;
 		}
-		const auto dropped = inventory.putDown(name);
-		if (dropped.has_value() && dropped->quantity > 0 && onDropResource) {
-			onDropResource(dropped->defName, position, dropped->quantity, position);
-			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped->quantity, dropped->defName.c_str());
+		std::vector<std::string> forbidden;
+		const auto				 consider = [&](const ItemStack& stack) {
+			const uint32_t item = m_registry.getDefNameId(stack.defName);
+			if (item != 0 && std::ranges::find(forbidden, stack.defName) == forbidden.end() && !carriedAsOwn(m_registry.getDefinitionById(item)) &&
+				!mayCarry(*priorities, item)) {
+				forbidden.push_back(stack.defName);
+			}
+		};
+		for (const std::optional<ItemStack>& hand : {inventory.leftHand, inventory.rightHand}) {
+			if (hand.has_value()) {
+				consider(*hand);
+			}
+		}
+		for (const ItemStack& stack : inventory.items) {
+			consider(stack);
+		}
+		for (const std::string& name : forbidden) {
+			const uint32_t item = m_registry.getDefNameId(name);
+			const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
+			const uint32_t kept = cargoClaimed(task, item) + (chainTook ? task.chain.takenQuantity : 0U);
+			const uint32_t held = ecs::availableQuantity(inventory, name);
+			const uint32_t setDown = ecs::removeAvailable(inventory, name, held - std::min(held, kept));
+			if (setDown > 0) {
+				ecs::storeOrDrop(*world, name, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				LOG_INFO(
+					Engine, "[AI] Entity %llu: set down %u x %s he may not carry", static_cast<unsigned long long>(entity), setDown, name.c_str()
+				);
+			}
 		}
 	}
 

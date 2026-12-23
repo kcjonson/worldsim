@@ -1653,7 +1653,7 @@ The gathering and the pull, with their texts:
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)"/>
@@ -1687,6 +1687,9 @@ The gathering and the pull, with their texts:
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
 - `category` names the row its tasks fall under when no row's `<match>` fits them ([The work table's rows](#the-work-tables-rows)).
+- `<chain withoutHauling>` names the chain a cut runs for a colonist forbidden to carry its goods in
+  ([Cutting without hauling](#cutting-without-hauling)). The loader refuses one that does not end in
+  `<drop to="ground"/>`, or that names an `inbound` or `in_flight` claim.
 
 ### The work table's rows
 
@@ -1819,7 +1822,10 @@ item to the belt, else the pack; a two-hand armful, or one-hand goods with no ro
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
 delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A creature about to idle with a two-hand armful no root wants puts it down first. A
+the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
+sets each tree's wood down at the stump and hauls it once no mark is left. A need, an order, or an episode
+leaves it to him unless its chain needs free hands. A
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession),
@@ -1962,7 +1968,7 @@ which the carry-in takes on.
 <colonyWork>
   <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_carry_in"/>
+    <chain id="cut_and_carry_in" withoutHauling="cut_and_leave"/>
   </work>
   <chain id="cut_and_carry_in">
     <go to="source"/>
@@ -1985,6 +1991,40 @@ The inbound and in-flight on the deposit are sized at selection from the cut's e
 rewritten when the cut lands to what it landed, capped at the root's need: the in-flight is what keeps
 a second colonist from cutting what this one's cut covers. The site clear is the same shape with the
 `clear` action and no deposit: it brings nothing toward a need and is never a leg of a gathering.
+
+### Cutting without hauling
+
+```xml
+<chain id="cut_and_leave">
+  <go to="source"/>
+  <do action="harvest" claims="use"/>
+  <drop to="ground"/>
+</chain>
+```
+
+A colonist the player forbids carrying a cut's goods in sets them down where he cut them, and goes on to the next plant.
+Whoever may haul carries them from there.
+
+- **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
+  with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
+  has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
+- **What it claims.** Use of the plant, and nothing toward the goal. An in-flight would take the units off the root's need
+  while nobody is bringing them, and a crafter with the same goods in a box beside him would wait for the tree.
+- **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
+  what is short past the goods at hand (`AIDecisionSystem::cutShortfallOf`, worked out once an item a decision): what every
+  goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units lying loose that anyone in
+  the colony remembers, less the most the other cuts under way to be left can give. Crafts and sites have the goods first,
+  storage containers what is over. So a bench beside a full box is never his to cut for, and two choppers together never
+  pass the need by more than one plant. A colonist who carries his own cuts in counts only the cuts under way to be left.
+- **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
+  shorter, does not turn him from a plant he has set out for.
+- **The pile is known as it lands.** Sight looks at a colonist one update in five; until it did the goods would be neither
+  claimed nor known, and he would set out to cut the same again. `rememberLandedPile` files a landed pile in the memory of
+  each colonist standing where it was let go.
+
+Goods he already has when the player forbids him to carry them (one-hand goods in the pack too) are set down at his next
+decision, once every row they could be carried in under is off (`setDownForbiddenGoods`). What a delivery under way claims
+goes on, and his own food and tools stay on him.
 
 ### The craft and its carry-ins
 

@@ -40,9 +40,11 @@ A work entry in `assets/config/work/` whose `goal` is `marked` names the kind it
   <work id="chop_marked" goal="marked" mark="chop" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
         label="Chopping {source}" card="Chopping">
     <source query="marked_thing"/>
-    <chain id="cut_marked"/>
+    <chain id="cut_marked" withoutHauling="cut_and_leave"/>
   </work>
 </colonyWork>
 ```
+
+`withoutHauling` names the chain run instead by a colonist whom the player lets carry the goods nowhere. It must end in `<drop to="ground"/>` and name no `inbound` or `in_flight` claim, so the goods lie where they were cut for someone else to haul. Leave it out and he keeps them.
 
 The `marked` query fact is 1 for a thing the player marked and 0 otherwise, so a query can weigh marked sources up: `cut_for_goal` has `<weigh fact="marked" by="9000"/>` beside `<weigh fact="trip_seconds" by="-1"/>`, so a marked tree wins over an unmarked one whose trip is up to 9,000 game seconds shorter, which is 300 m of walk. `<MarkBonus><bonus>` in `assets/config/arbitration/priority-tuning.xml` is the score marked work gains within its rung (60).

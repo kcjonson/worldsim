@@ -92,7 +92,10 @@ Strength (attributes.md) sets how heavy an armful can be. A colonist can carry w
 Felling: chop (axe in hand, work = the tree's `durability` / skill-scaled rate from PR #216) →
 on completion the tree is destroyed, the axe is stowed (belt → pack → drop), the colonist lifts
 an armful (weight-limited), and the rest drops as a loose stack at the stump. Colonists then haul
-the loose stack to storage in armful-sized trips. Crafting consumes wood straight from the hands.
+the loose stack to storage in armful-sized trips. Crafting consumes wood straight from the hands. A
+colonist whom the player forbids hauling leaves the whole yield at the stump and goes on to the next tree, and one with another
+marked tree to fell sets his armful down before he starts on it
+([Cutting without hauling](./queries-and-chains.md#cutting-without-hauling)).
 
 ## Implementation plan
 

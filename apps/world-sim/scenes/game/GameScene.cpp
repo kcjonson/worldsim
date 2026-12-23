@@ -2457,12 +2457,14 @@ namespace {
 			const auto&		   nav = ecsWorld->getSystem<ecs::NavigationSystem>();
 			const auto		   isGround = [&nav](world::WorldPoint p) { return nav.isValidPosition(p); };
 			const auto plan = ecs::resourcePileDrops(cap, quantity, at, survey.dropRadius, survey.occupants, isGround, onSite, fallback);
+			const uint32_t defNameId = registry.getDefNameId(defName);
 			for (const auto& [index, added] : plan.topUps) {
 				survey.stacks[index]->quantity += added;
+				ecs::rememberLandedPile(*ecsWorld, defNameId, survey.occupants[index].position, fallback);
 			}
-			const uint32_t defNameId = registry.getDefNameId(defName);
 			for (const auto& [pos, qty] : plan.spawns) {
 				ecs::makeLoosePile(*ecsWorld, m_placementSystem->spawnEntity(defName, pos, 0), defNameId, pos, qty);
+				ecs::rememberLandedPile(*ecsWorld, defNameId, pos, fallback);
 			}
 			LOG_INFO(
 				Game,

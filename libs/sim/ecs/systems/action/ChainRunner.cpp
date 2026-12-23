@@ -1464,6 +1464,13 @@ namespace ecs {
 			episode->takenItem = progress.takenItem;
 			episode->takenQuantity = progress.takenQuantity;
 		}
+		// Goods left where they were cut go toward no goal: the drop after the take is the chain's end, whatever became of
+		// the goal it was cut for.
+		const auto* decisions = decisionSystem();
+		if (decisions != nullptr && decisions->leavesItsGoods(task)) {
+			fileClaims(actor);
+			return true;
+		}
 		// A work entry's `delivering` text is what the task reads from the take that lifts the goal's goods on.
 		if (goods && progress.entryKind == ChainEntryKind::Work && progress.work.valid()) {
 			const assets::WorkEntry& work = chainWiring.library->work[progress.work.index];
@@ -1487,10 +1494,9 @@ namespace ecs {
 			return false;
 		}
 		static const ClaimIndex kNoClaims;
-		const auto*				ai = decisionSystem();
 		const uint32_t			need = rootAvailable(
 			 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, harvestBasis(*root)),
-			 ai != nullptr ? ai->claimIndex() : kNoClaims,
+			 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
 			 goal.rootGoalId,
 			 lifted.item,
 			 ClaimExclusion::of(task)
