@@ -370,4 +370,4 @@ Three buttons: Close (ghost, sm), Work Priorities (secondary, sm, icon `list`), 
 
 ## Notes on equipment model
 
-The gear tab visualizes the equipment model; for the underlying rules (hand classes, weight-based pack vs. slot-based belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.
+The gear tab visualizes the equipment model; for the underlying rules (hand classes, the slots of the pack and the belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.

@@ -6,9 +6,9 @@ Status: Design
 ## Overview
 
 How a colonist carries things. What they wear, belts included, is [Clothing](./clothing/README.md). Carrying has
-two mechanisms besides the hands, and the key design decision is that they are *not* the
-same: the belt holds a fixed number of quick-draw tool slots, and the pack is weight-based
-bulk storage. An item's **hand class** (size) decides where
+two mechanisms besides the hands, and they are *not* the same: a belt has quick-draw slots,
+one tool in each, and a pack has slots that each hold a stack. How many slots there are depends
+on which belt and which pack they're wearing. An item's **hand class** (size) decides where
 it is allowed to go.
 
 What the engine has of this today is under [Relationship to current code](#relationship-to-current-code).
@@ -34,7 +34,7 @@ property (the Carryable capability), not another size step.
 
 | Worn | Gives |
 |------|-------|
-| Backpack, on the back | Pack capacity. The back is a place of its own, not a clothing slot, and holds one thing. |
+| Backpack, on the back | Pack slots, as many as that type of pack has. The back is a place of its own, not a clothing slot, and holds one thing. |
 | A belt, in the [Belt slot](./clothing/slots.md) | Tool slots, as many as that type of belt has. A plain belt may have none. |
 
 The two hands hold items (see below). Whose a tool or a pack is, and where it goes when it's put away, is
@@ -47,10 +47,11 @@ The two hands hold items (see below). Whose a tool or a pack is, and where it go
 - Two one-hand items (one per hand), **or** one two-hand item occupying **both** hands.
 - A two-hand item leaves no free hand and cannot be stowed.
 
-### Belt — discrete slots (the exception)
+### Belt: one tool to a slot
 
-The belt is **slot-based, not weight-based.** The equipped belt grants a fixed
-number of quick-draw slots; each slot holds **exactly one one-hand item** (a tool
+The belt they're wearing sets the number of quick-draw slots, and it varies from belt to
+belt. Kevin, 2026-12-23: "the number of slots on the belt can vary like the number of slots on
+the backpack." No belt, no slots. Each slot holds **exactly one one-hand item** (a tool
 or sidearm).
 
 - Accepts **one-hand items only.** Not pocket items (those go in the pack), not
@@ -58,14 +59,18 @@ or sidearm).
 - Slots are for fast access and for parking a tool to free a hand (see [Swapping](#swapping-to-free-hands)).
 - No stacking — one item per slot.
 
-### Pack — weight-based bulk (the default)
+### Pack: one stack to a slot
 
-The pack (equipped in the Back slot) is **weight-based**, capped in kilograms, not
-slot count.
+The pack on their back sets the number of slots, and it varies from pack to pack. No pack, no
+slots. What's in it also counts toward the weight they can carry
+([Weight](#weight--encumbrance)).
 
 - Holds pocket and one-hand items. **Never two-hand** items.
-- Same-type items **stack** into one entry; a stack's weight is `qty × unit weight`.
-- Capacity is kilograms; the number of distinct items is irrelevant.
+- Each slot holds one **stack**, up to that item's stack size
+  ([Physical stack inventory](../../../technical/physical-stack-inventory.md)); a stack's weight is `qty × unit weight`.
+
+Changing to a belt or pack with fewer slots never loses anything: what no longer fits goes where there's
+room on them, or is put away like anything else that comes off.
 
 ### Placement matrix
 
@@ -118,7 +123,7 @@ Designed in the React prototype (`docs/ui-prototype`), in-game HUD:
 A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: "we need an inventory tab for sure". And on the split: "maybe belt is on the gear list (since its front only) and backpack is on the inventory page?" Not built: today what they carry is on the Gear tab, which becomes Equipped, and it moves here.
 
 - **Hands:** left and right, or one box for something that takes both.
-- **On the belt:** one box for each tool slot the belt they're wearing has.
+- **Belt:** the belt they're wearing, how many of its slots are used, and a row for each tool on it.
 - **Backpack:** what's on their back, how many of its slots are used, and a row for each stack with its amount and weight. Clothes they carry to swap into are rows here too. With nothing on their back there's no pack to list.
 - **Owned, kept elsewhere:** what they [own](./ownership.md) but don't have on them, each with where it is: the storage container it's in, or the ground.
 - **Carrying:** the weight they carry against what they can.
@@ -135,7 +140,7 @@ Implemented today (`libs/sim`, `libs/assets`):
 - Storage acceptance by `ItemCategory`, see [Storage System](../../features/storage-system.md).
 
 New systems this spec introduces (not yet built):
-- Belt slots granted by the tool belt worn, and pack capacity by the pack worn.
+- The number of belt slots coming from the belt worn, and of pack slots from the pack worn.
 - Slowing down when over-loaded, and the worn pack's own kilogram cap. (The cargo a colonist can carry is already
   capped in kilograms; tools don't count toward it.)
 - The pocket (0) hand class actually gating placement.
