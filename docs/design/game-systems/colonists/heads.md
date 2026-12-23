@@ -72,9 +72,13 @@ The shapes were agreed from a sketch made outside the game. Before the work goes
 
 It also gives the triangle count, since a dressed figure already uses nearly all of its budget at the normal zoom.
 
+**First look, 2026-12-22.** The clothing proofs drew the square jaw, the pointed chin, and the full head with the game's own drawing code, content and awake, at eight headings: the first two bare with short hair, and all three in a helmet or a headband over a bun and long hair. The jaw and chin read, the face and hair follow the shape, and one helmet fits all three. A pointed head with a bun cost 85 more triangles than today's at the normal zoom, 1,626 against 1,541. The tip was the game's own face lift, which already eases off as the head turns, and nothing lolled at 45 degrees.
+
+Still to draw: the oval and long heads as a set of their own, beards, the other hair styles, tired, hurt, and asleep, and the bare heads from the front.
+
 ## Open
 
-- How far the head tips as it turns.
+- How far the head tips as it turns. The game's own easing looked right in the first look.
 - Whether face features should vary too: eye spacing, nose, mouth width.
 
 ## Addendum: decisions

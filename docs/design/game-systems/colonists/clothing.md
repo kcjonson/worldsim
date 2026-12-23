@@ -50,7 +50,7 @@ So a padded jacket goes under a breastplate, a cap stays on under a helmet, and 
 
 A place is something the garment states. It isn't worked out from the shape: boots reach up the shin but only cover the feet, or they'd clash with trousers.
 
-Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband.
+Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband. The Traveller outfit's shirt hangs loose today and changes with this.
 
 ## Outfits
 
@@ -225,8 +225,9 @@ A slot isn't a place. Places say what a garment clashes with, and slots say wher
 - **Where there's drawing there's cloth.** Where there's none, whatever is underneath shows. Necklines, sleeve lengths, hems, open fronts, and holes all come from the outline that was drawn.
 - Front and back meet at the side seam, and over the top of the shoulders. There's no side view to draw.
 - The template is the surface unrolled, so the middle is the centre front or back and the edges are the seams.
+- The head's template is simply the head as it looks from the front, and from behind. The two meet over the crown, past the ears, and under the chin.
 - Fine detail carries the same `data-lod` tag as every other drawing in the game: the zoom, in pixels a metre, it first shows at. Buttons, stitching, and pleats belong at 48 or closer; 24 is the default zoom. There's one drawing, never a simpler copy for far away.
-- How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare.
+- How far the cloth stands off the body is a number for each slot, with one for its start and one for its end, so a sleeve or a trouser leg can flare. `legs` starts at the looseness `body` ends with, or there's a step at the waist.
 - Within one garment, `body` lies over `legs`, and `legs` over each leg.
 - From the game's camera the head hides most of the collar. A bow tie barely shows, so detail at the neck is mostly for the front view.
 
@@ -253,7 +254,7 @@ The XML holds what a drawing can't say: the name, places, layer, kind, material,
   <slot name="body"      loose="0.014"/>
   <slot name="left-arm"  loose="0.012 0.018"/>
   <slot name="right-arm" mirror="left-arm"/>
-  <slot name="legs"      loose="0.02 0.05"/>
+  <slot name="legs"      loose="0.014 0.05"/>
 </garment>
 ```
 
@@ -285,10 +286,12 @@ On the ground a helmet is its front view with the dark inside of its back showin
 
 Horns, a plume, and a crest stick out of the head, so they're measured shapes added to the drawing. A wide brim comes from a Lua script.
 
+**A wide brim is worn tipped back,** about 25 degrees. The camera is so steep that a level brim of 13 cm covers the whole face but the mouth, and one of 8 cm still covers most of the eyes. Tipped back, the face shows whenever the person faces the camera. Chosen from the proof below; Kevin hasn't ruled on it.
+
 ### What isn't drawn on slots
 
 - **Solid things**, like a backpack or a breastplate's shoulder plates, are built from measurements in the XML, as every garment is today. One garment can mix the two: a breastplate's chest drawn, its shoulders measured.
-- **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame.
+- **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame. It's given the body's measurements, and it says which side of the cloth is the outside. The game then moves the cloth with the back or the head, and pushes a cape clear of the legs in each pose.
 
 The garments the game ships are redrawn on slots, all but the Backpack, and the measured way of making cloth goes when they are:
 
@@ -334,9 +337,9 @@ Each part gets a picture proof on a moving body first, judged from the game's st
 3. A striped shirt with one sleeve, arms bent, watching the elbow, the shoulder top, and the side seam. **Done.**
 4. A dress under a long coat, mid-stride. **Done.**
 5. The first and third at the default zoom, on a lean and a heavy body, with their triangle counts. **Done, but for the striped shirt on a lean body.**
-6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet
-7. From Lua: a cape and a wide-brimmed hat
-8. The Helmet and a headband, over a bun and over long hair, on a pointed, a square, and a full head, at eight headings
+6. Front view with nobody in it: a shirt, a long coat, boots, and a helmet. **Done.**
+7. From Lua: a cape and a wide-brimmed hat. **Done.**
+8. The Helmet and a headband, over a bun and over long hair, on a pointed, a square, and a full head, at eight headings. **Done.**
 
 If a proof fails, this section changes before the work goes on.
 
@@ -347,7 +350,7 @@ If a proof fails, this section changes before the work goes on.
 - It drew about 35,000 triangles at the default zoom. A second version the same day, tagged with `data-lod` and cut as above, drew 2,177 and held together through the same walk at all eight headings. What it lost at the default zoom is the buttons and seams, which barely showed. No frame times were taken.
 - Walking diagonally away, the outline has a small nick on the far side. The cause wasn't found.
 
-**The rest of the body, 2026-12-22.** The same program, with the light wrapping, one frame of each pose at eight headings. Judged by eye, and Kevin hasn't seen these yet.
+**The rest of the body, 2026-12-22.** The same program, with the light wrapping, one frame of each pose at eight headings. Judged by eye; Kevin was sent the pictures and hasn't ruled on them.
 
 | | Default zoom | Close up |
 |---|---|---|
@@ -364,7 +367,25 @@ If a proof fails, this section changes before the work goes on.
 - Stripes about 3 cm wide turn to speckle at the default zoom, where a pixel is about 4 cm. A pattern that fine gets a `data-lod` tag, over a plain colour that stands for it from further off.
 - Nobody was drawn in a real chair or bed, only in the pose.
 
-The front view, Lua cloth, and anything on the head aren't tried yet.
+**The front view, the head, and Lua cloth, 2026-12-22.** The same program, with three of the heads from [Heads](./heads.md), the square jaw, the pointed chin, and the full one. Judged by eye the same way.
+
+| At the default zoom, standing | Triangles |
+|---|---|
+| Today's round head, bun | 1,541 |
+| Pointed chin, bun | 1,626 |
+| The same with a headband | 1,738 |
+| The same with the Helmet | 1,936 |
+| Pointed chin, long hair | 1,603 |
+| The same with the Helmet | 2,028 |
+| The same with a wide hat | 2,053 |
+
+A cape added 380 to a walking colonist, 1,957 against 1,577.
+
+- **Front view.** A shirt, an open coat, boots, and a helmet all read at once with nobody in them. The inside has to be much darker than the outside, or an open coat looks closed and a nose bar vanishes. Boots work from the front; stood up and seen from the game's camera they don't.
+- **Front view, still to fix.** Turning the arms out lifts the shoulders above the collar a little. The pieces were cut as finely as on a body, so a shirt on the ground was 1,223 triangles at the default zoom. It's flat and never bends, so it should be far cheaper.
+- **Helmet and headband.** One drawing fits all three heads, with no jaw poking through and no gaps. The bun goes under the helmet and stays with the headband, and long hair comes out below both.
+- **Cape.** It hangs right standing, walking, sitting, and asleep, at eight headings.
+- **Not tried:** a cape in a real chair or with a pack on, a cap under a helmet, and a poncho.
 
 ### In the asset manager
 
@@ -393,7 +414,7 @@ Until warmth lands, clothes change how colonists look and give the colony someth
 ## Open
 
 - The entry picker's design.
-- Where a cape goes: over a coat, or on the back in place of a pack. Decide with its proof.
+- Where a cape goes. The proof hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 - How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
 
 ## Related documents
