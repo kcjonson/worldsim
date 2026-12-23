@@ -113,6 +113,21 @@ TEST_F(EarthSheetCameraTest, TheVisibleAreaRunsFromTheTopLeftPixel) {
 	EXPECT_EQ(visible.sizeMeters, glm::dvec2(80.0, 45.0));
 }
 
+// The point under a still pointer stops changing once a pan has eased out, whichever way the pan went.
+TEST_F(EarthSheetCameraTest, TheCameraComesToRestOnItsTargetAfterAPan) {
+	for (const float direction : {1.0F, -1.0F}) {
+		WorldCamera camera;
+		camera.setCenter(at(37.125, -12.75));
+		camera.move(direction, 0.5F * direction, kFrameSeconds);
+		const float		 step = direction * camera.panSpeed() / camera.zoom() * kFrameSeconds;
+		const WorldPoint target = at(37.125, -12.75) + glm::vec2(step, 0.5F * step);
+		for (int frame = 0; frame < 60; ++frame) {
+			camera.update(kFrameSeconds);
+		}
+		EXPECT_EQ(camera.center(), target) << "panned " << direction;
+	}
+}
+
 // Rule 1: the same pan, zoom, and pointer sequence gives the same offsets wherever it runs.
 TEST_F(EarthSheetCameraTest, PanZoomAndPointerAreTheSameThousandsOfKilometresAway) {
 	const Session home = runSession(at(37.125, -12.75));
