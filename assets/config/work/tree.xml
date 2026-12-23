@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The rows of the work table, as the player reads them: groups, what is in them, and what is in that, to any depth and in
+  this order. A row's <match>es say which tasks fall under it. Every task falls under one row: of the matches that fit it
+  the narrowest, else the row its work entry's category names, which is why Crafting needs none. Two matches are compared
+  by what they name: recipe, then station, item, skill, root, itemCategory, cut; the first that one names and the other
+  doesn't decides. So a row beside its group's own match takes from it only what it names.
+
+  `cut` is the kind of cut (a mark's id in orders/marks.xml, which a harvestable names with `order`), and `item` and
+  `itemCategory` are of what is carried, of what the cut gives, or of what a placing puts down.
+
+  A file of a mod's adds a row under any other with a top-level <row parent="...">, shown after the ones here. See
+  /docs/technical/queries-and-chains.md (The work table's rows).
+-->
+<colonyWork>
+  <row id="food" label="Food">
+    <row id="foraging" label="Foraging">
+      <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>
+    </row>
+    <row id="hunting" label="Hunting">
+      <match work="hunt_marked"/>
+    </row>
+  </row>
+
+  <row id="crafting" label="Crafting">
+    <row id="woodworking" label="Woodworking">
+      <match work="craft" skill="Woodworking"/>
+    </row>
+    <row id="tailoring" label="Tailoring">
+      <match work="craft" skill="Tailoring"/>
+    </row>
+  </row>
+
+  <row id="construction" label="Construction">
+    <row id="build" label="Build">
+      <row id="clear_site" label="Clear site">
+        <match work="chop_marked harvest_marked mine_marked" root="build"/>
+      </row>
+      <row id="raise_structures" label="Raise structures">
+        <match work="build"/>
+      </row>
+      <row id="furniture_install" label="Install furniture">
+        <match work="place_packaged"/>
+      </row>
+    </row>
+    <row id="deconstruct" label="Deconstruct">
+      <match work="deconstruct"/>
+    </row>
+  </row>
+
+  <!-- A cut falls here by what is cut, whatever it is for: carrying the goods in is the same trip. -->
+  <row id="gathering" label="Gathering">
+    <row id="fell_trees" label="Fell trees">
+      <match work="cut_for_goal chop_marked" cut="chop"/>
+    </row>
+    <row id="mine" label="Mine">
+      <match work="cut_for_goal mine_marked" cut="mine"/>
+    </row>
+    <row id="gather_plants" label="Gather plants">
+      <match work="cut_for_goal harvest_marked" cut="harvest"/>
+    </row>
+  </row>
+
+  <row id="hauling" label="Hauling">
+    <row id="stock" label="Stock">
+      <match work="haul_pile carry_in pull_from_container" root="storage"/>
+      <row id="stock_food" label="Food">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Food"/>
+      </row>
+      <row id="stock_materials" label="Materials">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="RawMaterial"/>
+      </row>
+      <row id="stock_tools" label="Tools">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Tool"/>
+      </row>
+      <row id="stock_clothing" label="Clothing">
+        <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Clothing"/>
+      </row>
+    </row>
+    <row id="supply" label="Supply">
+      <row id="supply_build_sites" label="Build sites">
+        <match work="haul_pile carry_in pull_from_container" root="build"/>
+      </row>
+      <row id="supply_workbenches" label="Workbenches">
+        <match work="haul_pile carry_in pull_from_container" root="craft"/>
+        <row id="supply_crafting_area" label="Crafting Area">
+          <match work="haul_pile carry_in pull_from_container" root="craft" station="CraftingArea"/>
+        </row>
+        <row id="supply_workbench" label="Workbench">
+          <match work="haul_pile carry_in pull_from_container" root="craft" station="Workbench"/>
+        </row>
+        <row id="supply_loom" label="Loom">
+          <match work="haul_pile carry_in pull_from_container" root="craft" station="Loom"/>
+        </row>
+      </row>
+    </row>
+  </row>
+
+  <!-- A need's chains are no colony work, and only a need with a row here is in the table: eating and sleeping are not. -->
+  <row id="recreation" label="Recreation">
+    <match need="recreation"/>
+    <row id="enjoy_nature" label="Enjoy nature">
+      <match chain="human/enjoy_nature"/>
+    </row>
+  </row>
+</colonyWork>

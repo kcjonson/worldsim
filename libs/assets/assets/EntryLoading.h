@@ -85,6 +85,9 @@ namespace assets::entry_loading {
 	/// on a row with no `when`.
 	bool boundsDistance(const QueryEntry& entry, FactRowKind rowKind);
 
+	/// Whether `entry` weighs `trip_seconds` by a negative number, on a row with no `when`.
+	bool weighsTrips(const QueryEntry& entry);
+
 	/// Whether `name` is an id part: one or more ASCII letters, digits, and underscores, case as written.
 	bool							  isIdPart(std::string_view name);
 	inline constexpr std::string_view kIdPartRule = "letters, digits, and underscores";
@@ -133,6 +136,25 @@ namespace assets::entry_loading {
 		std::vector<std::string> ownBehaviors;
 	};
 
+	/// A `<match>` as its file writes it: a work match, its work entries and cut by name, or a need match.
+	struct WrittenMatch {
+		std::vector<std::string>				  work;
+		WorkRowMatch							  match;
+		std::optional<EntryReference<MarkEntry>>  cut;
+		std::optional<EntryReference<ChainEntry>> chain;
+		std::optional<NeedId>					  need;
+	};
+
+	/// A `<row>` as its file writes it. `parent` is the row it is written inside, or the one its `parent` attribute names.
+	struct WrittenRow {
+		std::string				  id;
+		std::string				  file;
+		std::string				  label;
+		std::string				  parent;
+		bool					  nested = false;
+		std::vector<WrittenMatch> matches;
+	};
+
 	/// The entries one file holds, appended to the library only when the file has no problem.
 	struct FileEntries {
 		std::vector<BehaviorEntry>				behaviors;
@@ -140,7 +162,7 @@ namespace assets::entry_loading {
 		std::vector<ChainEntry>					chains;
 		std::vector<QueryEntry>					queries;
 		std::vector<ActionEntry>				actions;
-		std::vector<CategoryEntry>				categories;
+		std::vector<WrittenRow>					rows;
 		std::vector<WorkEntry>					work;
 		std::vector<OrderEntry>					orders;
 		std::vector<MarkEntry>					marks;
@@ -343,7 +365,9 @@ namespace assets::entry_loading {
 		std::optional<EffectRow>	   effect(pugi::xml_node node, const std::string& label);
 		std::optional<ActionEntry>	   actionGroup(pugi::xml_node node);
 		std::optional<LowMoodEntry>	   lowMood(pugi::xml_node node, const std::string& behaviorLabel);
-		std::optional<CategoryEntry>   category(pugi::xml_node node);
+		/// A `<row>` and every row nested in it, into `entries.rows`.
+		void						   workRow(pugi::xml_node node, const std::string& parent, bool nested);
+		WrittenMatch				   workRowMatch(pugi::xml_node node, const std::string& label);
 		std::optional<WorkEntry>	   workEntry(pugi::xml_node node);
 		std::optional<OrderEntry>	   order(pugi::xml_node node);
 		std::optional<MarkEntry>	   mark(pugi::xml_node node);
@@ -394,6 +418,12 @@ namespace assets::entry_loading {
 		/// digits, and underscores.
 		bool idPathIsClean(const std::string& source, std::string_view path);
 
+		/// Put the written rows in display order as the library's: each row, the rows nested in it, then the rows that name
+		/// it their `parent`, siblings as their files give them. Fills `rowMatches`.
+		void layOutWorkRows();
+		/// Give each work entry the matches that name it, and the library its need matches, narrowest first. Two that ask the
+		/// same of a task are an error.
+		void resolveRowMatches();
 		void registerIds();
 		void resolve();
 		void resolveCreatures();
@@ -411,7 +441,8 @@ namespace assets::entry_loading {
 		/// open-ended `<consume>`.
 		void checkMealTakes();
 		/// A query a go step, a work source, or a low-mood target names ranks its candidates, so it must weigh
-		/// distance by a negative number or exclude it above a bound; one nothing names is only counted
+		/// distance by a negative number or exclude it above a bound, or weigh `trip_seconds` so when only work sources
+		/// for a goal's goods name it; one nothing names is only counted
 		/// (count_of), ranks nothing, and is exempt, but may not draw random points (`place="around"`).
 		void checkQueryBounds();
 		void warnUnstarted();
@@ -439,6 +470,9 @@ namespace assets::entry_loading {
 		std::vector<CreatureRows> creatureRows;
 		/// Which file tuned each fact, for the duplicate's message.
 		std::array<std::string, kFacts.size()> factSources;
+		/// The rows as their files give them, and each match beside its row once they are laid out.
+		std::vector<WrittenRow>										 writtenRows;
+		std::vector<std::pair<EntryHandle<WorkRow>, WrittenMatch>> rowMatches;
 		/// The need ids some behavior or creature has, and the sim's tracked needs; an effect may name only these.
 		std::set<uint16_t> definedNeeds;
 	};

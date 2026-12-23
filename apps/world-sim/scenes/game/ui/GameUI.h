@@ -3,7 +3,7 @@
 // GameUI - the game scene's ui, mounted under the scene's root: the top bar, the roster down the left,
 // the selected entity's panel and its task list at the bottom left, the minimap, resources and global
 // task list down the right, the gameplay bar, construction strip and key guide at the bottom middle, the zoom
-// column at the bottom right, the build menu, toasts, the three dialogs and the pause menu. It feeds
+// column at the bottom right, the build menu, toasts, the four dialogs and the pause menu. It feeds
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
@@ -11,6 +11,7 @@
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
+#include "scenes/game/ui/dialogs/WorkPrioritiesDialog.h"
 #include "scenes/game/ui/models/ColonistListModel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 #include "scenes/game/ui/models/ResourcesModel.h"
@@ -57,6 +58,7 @@ namespace world_sim {
 		struct Args {
 			sitka::Ref<sitka::Component>					root; // the scene's root, which the views mount under
 			const assets::TraitRegistry&			traits; // the world's, for the colonist dossier's Bio tab
+			const assets::EntryLibrary&				entries; // the world's, for the work table's rows
 			std::function<void()>					onZoomIn;
 			std::function<void()>					onZoomOut;
 			std::function<void()>					onZoomReset;
@@ -168,6 +170,10 @@ namespace world_sim {
 		void			   showStorageConfigDialog(ecs::EntityID containerId, const std::string& containerDefName);
 		void			   hideStorageConfigDialog();
 		[[nodiscard]] bool isStorageConfigVisible() const;
+		// The work table; with a colonist, at his column.
+		void			   showWorkPriorities(std::optional<ecs::EntityID> colonist = std::nullopt);
+		void			   hideWorkPriorities();
+		[[nodiscard]] bool isWorkPrioritiesVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
 		// The selected colonist's task list, over the info panel.
@@ -203,6 +209,7 @@ namespace world_sim {
 		std::unique_ptr<ColonistDetailsDialog> colonistDetailsDialog;
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
+		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

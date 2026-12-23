@@ -19,6 +19,8 @@
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
+#include "scenes/game/dev/WorkPriorityCommand.h"
+#include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
@@ -96,6 +98,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/DayPhase.h>
 #include <worldgen/orbit/Season.h>
 
@@ -285,6 +288,9 @@ namespace world_sim {
 		verb("mark",
 			 {DevParam::text("kind"), DevParam::text("at"), DevParam::text("box"), DevParam::flag("clear")},
 			 &DevCommandHandler::devMark);
+		verb("work-priority",
+			 {DevParam::text("colonist").required(), DevParam::text("row").required(), DevParam::text("set").required()},
+			 &DevCommandHandler::devWorkPriority);
 		verb("complete", {DevParam::id("id").required()}, &DevCommandHandler::devComplete);
 		verb("work",
 			 {DevParam::id("id").required(), DevParam::number("done", 0.0, 1.0).required(), DevParam::flag("down")},
@@ -376,6 +382,14 @@ namespace world_sim {
 		view("storage", &DevCommandHandler::serializeStorage);
 		view("time", &DevCommandHandler::serializeTime);
 		view("marks", &DevCommandHandler::serializeMarks);
+		registrations.push_back(server.stateProvider("work-priorities", [this] {
+			return m_ctx.entries != nullptr ? workPrioritiesJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
+		}));
+		registrations.push_back(server.stateProvider("work-rows", [this] {
+			return m_ctx.entries != nullptr
+					   ? workRowsJson(*m_ctx.world, *m_ctx.entries, m_ctx.world->getSystem<ecs::WorkHistorySystem>().table())
+					   : errorBody("no work table");
+		}));
 		view("landing", &DevCommandHandler::serializeLanding);
 		view("summary", &DevCommandHandler::serializeSummary);
 		registrations.push_back(server.stateProvider("chunks", [this] {
@@ -1375,6 +1389,21 @@ namespace world_sim {
 		return {};
 	}
 
+	DevRefusal DevCommandHandler::devWorkPriority(const DevCall& cmd) {
+		if (m_ctx.entries == nullptr) {
+			return refuse("work-priority: no work table");
+		}
+		const std::string refusal =
+			setWorkPriorityNamed(*m_ctx.world, *m_ctx.entries, param(cmd, "colonist"), param(cmd, "row"), param(cmd, "set"));
+		if (!refusal.empty()) {
+			return refuse(refusal);
+		}
+		LOG_INFO(
+			Game, "[DevAPI] work-priority: %s of %s is %s", param(cmd, "row").c_str(), param(cmd, "colonist").c_str(), param(cmd, "set").c_str()
+		);
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devLeaveColony(const DevCall& cmd) {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (!m_ctx.world->isAlive(id) || !ecs::isColonyMember(*m_ctx.world, id)) {
@@ -1836,7 +1865,7 @@ namespace world_sim {
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, the rect at most 25 million 0.1 m cells, and every coordinate within 16777216 m of the origin");
+			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the origin");
 		}
 
 		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
@@ -1850,7 +1879,7 @@ namespace world_sim {
 		std::ostringstream json;
 		json << std::fixed << std::setprecision(2) << "{\"rect\":[" << m.rect.minX << "," << m.rect.minY << "," << m.rect.maxX << ","
 			 << m.rect.maxY << "],\"rectAreaM2\":" << m.rectAreaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
-			 << ",\"cellSizeM\":" << assets::kFloraCellSizeMeters << ",\"trees\":" << m.treeCount
+			 << ",\"trees\":" << m.treeCount
 			 << ",\"treesPer1000m2\":" << m.treesPerThousandM2 << ",\"canopyCover\":" << std::setprecision(4) << m.canopyCover
 			 << std::setprecision(2) << ",\"woodPer1000m2\":" << m.woodPerThousandM2 << ",\"defs\":[";
 		for (size_t i = 0; i < m.defs.size(); ++i) {

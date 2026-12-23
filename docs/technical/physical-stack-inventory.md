@@ -256,13 +256,6 @@ Each step leaves the game working.
 2. **Unique items** (built). Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer (`followDestroyedHoldersAndOwners`), `uniqueItemFaults`, the validator rules, and the tests above. The functions that read or change an owner, end items, or look for faults are in `libs/sim/ecs/UniqueItems.h`. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
 3. **Seeing them** (built). Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, an `owner` verb, the `what=items` state view with each item's definition, material, owner, and place and the faults, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
 
-Open changes this meets: PR 824 (weigh a source by the whole trip), with PRs 826 (one row of the work table for every task) and 828 (refill storage to its minimum first) on top of it.
-
-- In code the overlap is small. 828 edits the comment above the withdraw branch of `takeFromSource`, which step 1 rewrites. `AIDecisionSystem.cpp` (824 and 828), `ChainRunner.cpp`, and `ActionSystem.h` (826 and 828) are edited too, in functions these steps leave alone.
-- In tests it's larger: `Chains.test.cpp`, `ChainClaims.test.cpp`, `AIDecisionSystem.test.cpp`, `ConstructionClearing.test.cpp`, and `CraftingDialogModel.test.cpp`. New tests in 824 and 828 fill inventories with `addItem(name, count)`, which won't compile after step 1 even where git merges cleanly.
-
-Step 1 is best started from a main that has all three.
-
 ### Not settled
 
 - How an owner finds a thing that was moved while they weren't looking. Memory records that a coat lies at a place, not which coat. WOR-1601 needs an answer.

@@ -28,7 +28,7 @@ A colonist's own change is for one spot of one set. It replaces the entry there,
 
 ## Conditions
 
-`Condition` is always, doing work of a row, or sleeping. `holds` answers it from `Circumstances`, which the caller fills in: the ids of the work table's row for the current activity and of every row above it, so a set for Gathering applies to Fell trees. Until the table's rows are in the game, that's the one work category.
+`Condition` is always, doing work of a row, or sleeping. `holds` answers it from `Circumstances`, which the caller fills in: the ids of the work table's row for the current activity and of every row above it, so a set for Gathering applies to Fell trees.
 
 A new condition is an alternative in `Condition`, what it reads in `Circumstances`, and its case in `holds` and in the loader. The build fails until `holds` has it. The resolver doesn't change. Air temperature's give at the edge belongs to whoever fills in `Circumstances`.
 

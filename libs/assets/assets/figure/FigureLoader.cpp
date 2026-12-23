@@ -1787,9 +1787,13 @@ namespace assets {
 		problems.field = "outfit";
 		for (const pugi::xml_node outfitNode : defNode.children("outfit")) {
 			OutfitDef outfit;
-			checkAttributes(outfitNode, {"name"}, problems);
+			checkAttributes(outfitNode, {"name", "under"}, problems);
 			checkChildren(outfitNode, {"wear"}, problems);
 			outfit.name = text(outfitNode, "name", problems);
+			outfit.under = flag(outfitNode, "under", problems);
+			if (outfit.under && std::ranges::any_of(figure->outfits, &OutfitDef::under)) {
+				problems.add(describe(outfitNode) + ": one outfit has 'under' at most");
+			}
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);

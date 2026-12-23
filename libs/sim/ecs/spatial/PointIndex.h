@@ -17,6 +17,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -35,12 +37,19 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t size() const { return count; }
 		[[nodiscard]] bool		  empty() const { return count == 0; }
+		/// The id of one of the points, whichever; none when empty.
+		[[nodiscard]] std::optional<uint64_t> anyId() const;
 
 		/// Calls `visit(id, meters)` for every point in order of its distance from `from` (metersApart), the lower id
 		/// first between equal distances, until `visit` returns false. Rings of cells twice as wide each time are read
 		/// round `from` until they hold more cells than the index does, or reach past a frame, and then every cell is.
 		/// One walk at a time: `visit` may not start another, nor change the index.
 		void nearestFirst(world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit) const;
+
+		/// The same walk over the points of every index of `indexes` together, all of one cell size, no id in two of them.
+		static void nearestFirst(
+			std::span<const PointIndex* const> indexes, world::WorldPoint from, const std::function<bool(uint64_t id, float meters)>& visit
+		);
 
 		/// Appends to `out` the id of every point within `meters` of `from` (metersApart), in no order. Reads only the cells
 		/// the circle touches, or every cell when there are fewer of those, so points far off cost it nothing. One walk at a

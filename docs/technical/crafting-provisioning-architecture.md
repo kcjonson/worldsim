@@ -66,9 +66,10 @@ The amount a colonist takes depends on where the material comes from:
 
 So: harvest = take all you can carry; pile/storage pickup = take only what's needed.
 
-A colonist gathering for one root batches: after a cut lands it decides again at once, and takes a
-known loose pile of the input, then a further cut, before the carry-in, until his trip is full, he
-carries what the root still needs, or no other ready, reachable, unreserved source is known. A top-up
+A colonist gathering for one root batches: after a cut lands it decides again at once, and takes the
+source of the input that costs least to add, a pile or a further cut, before the carry-in, until his
+trip is full, he carries what the root still needs, coming back for more later would cost less, or no
+other ready, reachable, unreserved source is known. A top-up
 cut is taken only while the room left fits the smaller of the source's largest yield and what the
 root still wants ([Task Claims](./task-claims.md#batching)). A two-hand armful that no root wants and
 no claim holds is put down where the colonist stands when he next wanders, so it can't block every
@@ -101,14 +102,13 @@ still lacks, and neither knows what a source is. How much is still wanted is the
 `remainingNeed`. Each item resolves against colony knowledge (any colonist's memory), one child of the
 root per way of getting it, re-resolved on every poll:
 
-- **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, above the
-  minimum its own rules keep,
+- **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, whatever
+  its minimum,
 - **known harvestable source** to a **Harvest**,
 - **both** to both, so a bush that is regrowing or reserved never hides a known pile of the item
-  (fell overflow, goods dropped by an interruption). For now known stock goes first: while a pile or a
-  stored supply is offered, a fresh cut for the same root and item ranks below every other option in
-  its tier. The follow-up in section 6 replaces that order. Between a pile and a storage container the
-  shorter whole trip wins,
+  (fell overflow, goods dropped by an interruption). The colonist picks between them by what the whole
+  trip costs him, the walk and the work, with a small lean toward goods already harvested
+  ([What a source costs](./queries-and-chains.md#what-a-source-costs)),
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
 
@@ -119,7 +119,7 @@ Tasks list shows); with the whole need on its way it stays `Available`, and offe
 bring.
 
 A storage container's own stocking is not kept here. Its Haul is the root itself and takes whole categories, it
-brings only from a strictly lower priority, and its cuts count toward the minimum alone
+brings only from a lower priority, or any while it is short of its minimum, and its cuts count toward the minimum alone
 (`NeedBasis::Harvest`), so `StorageGoalSystem` opens its own.
 
 **What the player is told:** the crafting dialog and the station's panel answer from one reading of
@@ -127,7 +127,7 @@ the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again ever
 open dialog follows it. An input is obtainable when it is
 
 - in stock: a loose pile a colony member remembers, or goods in a storage container the colony knows,
-  above that storage container's minimum. This is the reading the Haul is opened from
+  whatever that storage container's minimum. This is the reading the Haul is opened from
   (`collectColonyStock`, `libs/sim/ecs/systems/ColonyStock.h`),
 - carried by a colony member who would bring it (`cargoToward`): not their own food and tools, nor what
   is claimed for another station, a building site, or a storage container,
@@ -214,11 +214,6 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
 
 ## 6. Open follow-ups
 
-- **Weigh walk and work time across sources** (WOR-1570; efficiency, not correctness): a craft fetches far
-  stock while a source to cut stands beside the colonist, since a known pile, or stored goods, demote the
-  cut. Completion is guaranteed by tier 4 plus re-resolve; the round-trips are just long. Decided
-  2026-12-22: the whole cost of each source, the walk and the time to harvest, picks between them, with a
-  small lean toward goods already harvested.
 - **Consolidate all item-add sites onto `giveItemToColonist`** (harvest-yield and pickup still add
   directly).
 - **Multi-colonist crafting** is a deferred spec ([multi-colonist-crafting.md](../design/multi-colonist-crafting.md)).

@@ -1,4 +1,4 @@
-# Scenario 46: Garments are things
+# Scenario 48: Garments are things
 
 **Status:** ready  
 **Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 4 and 8 again the same day, as they read now that things have owners

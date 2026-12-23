@@ -8,7 +8,6 @@
 #include <assets/ViewProjection.h>
 #include <cedar/primitives/Primitives.h>
 #include <ecs/figure/BodyRoll.h>
-#include <ecs/figure/WornRoll.h>
 #include <sitka/components/Button.h>
 #include <sitka/components/Checkbox.h>
 #include <sitka/components/SegmentedControl.h>
@@ -76,12 +75,6 @@ namespace asset_manager {
 			}
 		}
 
-		/// Re-resolved by name each time: a reload clears the registry, and a stored definition would dangle.
-		const assets::AssetDefinition* figureDef(const std::string& defName) {
-			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
-			return def != nullptr && def->figure != nullptr ? def : nullptr;
-		}
-
 		uint8_t shownLevel(const assets::FigureDef& figure, const worldview::FigurePicks& picks) {
 			return picks.level.value_or(static_cast<uint8_t>(figure.detailLevels.size() - 1));
 		}
@@ -119,7 +112,7 @@ namespace asset_manager {
 	}
 
 	void FigureStageView::update(float dt) {
-		const assets::AssetDefinition* def = figureDef(defName);
+		const assets::AssetDefinition* def = worldview::shownFigure(defName);
 		if (def == nullptr || !assets::GameViewConfig::Get().loaded()) {
 			return;
 		}
@@ -133,9 +126,7 @@ namespace asset_manager {
 			requestUpdate();
 		}
 		if (!look.has_value()) {
-			const assets::OutfitDef* outfit = figure.outfit(picks.outfit); // none for a figure with no outfits
-			const ecs::WornLooks			 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, assets::AssetRegistry::Get()) : ecs::WornLooks{};
-			look = worldview::personLook(*def, &picks.body, &worn);
+			look = worldview::shownLook(defName, picks);
 		}
 		if (!box.has_value()) {
 			box = worldview::stageBox(*def, picks.clip, picks.posture, picks.viewpoint);
@@ -208,7 +199,7 @@ namespace asset_manager {
 		  onChange(args.onChange) {}
 
 	void FigurePreview::onMount() {
-		const assets::AssetDefinition* def = figureDef(defName);
+		const assets::AssetDefinition* def = worldview::shownFigure(defName);
 		if (def == nullptr) {
 			return;
 		}
@@ -233,7 +224,7 @@ namespace asset_manager {
 	}
 
 	void FigurePreview::buildStage(sitka::Ref<sitka::Component> column) {
-		const assets::FigureDef& figure = *figureDef(defName)->figure;
+		const assets::FigureDef& figure = *worldview::shownFigure(defName)->figure;
 		const auto				 labelled = [](sitka::Ref<sitka::Component> parent, const char* label) {
 			  sitka::Ref<sitka::Component> entry = parent.addChild<sitka::Component>({.layout = row(kLabelGap)});
 			  entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = label});
@@ -361,8 +352,8 @@ namespace asset_manager {
 	}
 
 	void FigurePreview::buildFacts(sitka::Ref<sitka::Component> column) {
-		const assets::AssetDefinition& def = *figureDef(defName);
-		const assets::FigureDef&	   figure = *def.figure;
+		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
+		const assets::FigureDef&	   figure = *worldview::shownFigure(defName)->figure;
 		const auto					   heading = [&column](const char* text) {
 			column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = text});
 		};
@@ -389,9 +380,12 @@ namespace asset_manager {
 		};
 
 		heading("LOOK");
-		picker("am_figure_outfit", "outfit", worldview::outfitOptions(figure), state.picks->outfit, [](worldview::FigurePicks& picks, const std::string& picked) {
-			picks.outfit = picked;
-		});
+		if (def.garment == nullptr) {
+			picker(
+				"am_figure_outfit", "outfit", worldview::outfitOptions(figure), state.picks->outfit,
+				[](worldview::FigurePicks& picks, const std::string& picked) { picks.outfit = picked; }
+			);
+		}
 		picker("am_figure_hair", "hair", worldview::hairOptions(figure), state.picks->body.hairStyle, [](worldview::FigurePicks& picks, const std::string& picked) {
 			picks.body.hairStyle = picked;
 		});
@@ -433,7 +427,7 @@ namespace asset_manager {
 			.controlSize = sitka::ControlSize::Sm,
 			.onPress =
 				[this] {
-					const assets::AssetDefinition* shown = figureDef(defName);
+					const assets::AssetDefinition* shown = worldview::shownFigure(defName);
 					if (shown == nullptr) {
 						return;
 					}
@@ -452,11 +446,19 @@ namespace asset_manager {
 		heading("FIGURE");
 		const auto value = [&keyed](const char* key, const char* id, std::string text = {}) {
 			return keyed(key).addChild<sitka::Text>(
-				{.id = id, .layout = {.flexShrink = 1.0F}, .style = sitka::styles::text::body, .text = std::move(text), .wrap = true}
+				{.id = id,
+				 .layout = {.flexShrink = 1.0F},
+				 .style = sitka::styles::text::body,
+				 .text = std::move(text),
+				 .wrap = true,
+				 .overflowWrap = sitka::OverflowWrap::Anywhere}
 			);
 		};
 		if (!def.label.empty()) {
 			value("label", "am_figure_label", def.label);
+		}
+		if (def.garment != nullptr) {
+			value("fits", "am_figure_fits", def.garment->fits);
 		}
 		item = value("shown with", "am_figure_item");
 		pace = value("clip", "am_figure_pace");
@@ -468,7 +470,7 @@ namespace asset_manager {
 	}
 
 	void FigurePreview::changed() {
-		const assets::AssetDefinition* def = figureDef(defName);
+		const assets::AssetDefinition* def = worldview::shownFigure(defName);
 		if (def == nullptr) {
 			return;
 		}

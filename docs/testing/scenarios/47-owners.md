@@ -1,4 +1,4 @@
-# Scenario 45: Owners
+# Scenario 47: Owners
 
 **Status:** ready  
 **Last verified:** 2026-12-23 (RelWithDebInfo), every step in this order in one launch. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground

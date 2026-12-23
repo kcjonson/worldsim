@@ -99,6 +99,7 @@ A set of garments that can be worn together. Repeatable. A figure with no [wardr
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the def | yes | The outfit's name. |
+| under | bool | - | false | true on one outfit at most | no | What a garment is shown over on its own page and in the list of the asset manager. With no such outfit a garment is shown on bare skin. |
 
 Children: `<wear>`, in any order. See [Garments](garments.md#outfits) for `<wear>`, and for [what can be worn together](garments.md#what-can-be-worn-together).
 
@@ -750,6 +751,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
 | `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
+| `<outfit name="%s">: one outfit has 'under' at most` | Two outfits written `under="true"`. |
 | `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |

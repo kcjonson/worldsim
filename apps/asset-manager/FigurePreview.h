@@ -1,12 +1,12 @@
 #pragma once
 
-// FigurePreview - a skeleton figure def in the detail pane (docs/technical/rendering/skeleton-figures.md, section 8,
-// stage 8). Left, the figure at a turn, playing a clip under a posture with the item the clip needs, and his skeleton's
-// true and drawn joints over him when switched on. Right, what he wears, his hair, a slider for each number a body is
-// rolled from over the range the def rolls it in, and the counts of his mesh. Every picker lists what the loaded data
-// holds. He is seen from the front or in the game's view, through the game's own figure pipeline
-// (worldview::FigureStage), at one scale for every body and turn, and a mesh is built only for a pose not shown since
-// the last pick.
+// FigurePreview - a skeleton figure def in the detail pane, or a garment def on the figure it fits, over what he
+// wears under it (docs/technical/rendering/skeleton-figures.md, section 8, stage 8). Left, the figure at a turn,
+// playing a clip under a posture with the item the clip needs, and his skeleton's true and drawn joints over him when
+// switched on. Right, what he wears (for a figure def), his hair, a slider for each number a body is rolled from over
+// the range the def rolls it in, and the counts of his mesh. Every picker lists what the loaded data holds. He is
+// seen from the front or in the game's view, through the game's own figure pipeline (worldview::FigureStage), at one
+// scale for every body and turn, and a mesh is built only for a pose not shown since the last pick.
 
 #include <assets/figure/FigureLook.h>
 #include <sitka/Component.h>

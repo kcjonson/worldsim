@@ -388,22 +388,28 @@ A colonist gathering for a root delivers when one of these holds:
 - its trip is full for the item: the room left is too little for another cut (below), or none (the
   cut shows NoRoom);
 - what it carries covers the root's remaining need net of others' in-flight;
-- it knows no other source of the item that is ready, reachable, and not reserved.
+- it knows no source of the item that is ready, reachable, and not reserved. The plant it has just cut is one while
+  its pool lasts, and so is the pile or the storage container he has just taken from, when more is wanted than he
+  claimed of it: a further take there is the trip's next leg (`chainMatches`).
 
-Until then the next leg for the same root and item outranks the carry-in. Within a tier the order
-(`EvaluatedOption::gatheringRank`, compared after tier and before score) is: the carry-in the colonist
-has already chosen, then a known loose pile of the item toward the root it gathers for, then a further
-cut toward it, then every other option, the carry-in it has not chosen yet included, then last a fresh
-cut for a root and item that a pile he knows he can reach also serves. A pile counts as a source here
-too: he picks up what he or anyone dropped before cutting again. A pile is offered for every root that
-wants the item, construction sites included. A fresh cut for the same root and item ranks below
-everything else in its tier only while a pile offered for them is known reachable: it carries no
-"no known way" verdict (`SourceReachMemo`) and stands on ground connected to him
-(`NavigationSystem::connected`, a label compare), so no route is asked for to find out. A pile is tested when selection reaches it, as any option is; until then it ranks by
-distance like a cut, and one found unreachable (across water,
-inside a known wall) holds nothing back. A pile leg of a gathering is offered unless the pile is known
-unreachable, and selection tests its reach. A pickup that continues a gathering is decided again at
-once, like a landed cut.
+Until then the next leg for the same root and item outranks the carry-in, as long as it is worth the walk (below).
+Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least (less what
+a player's mark on it is worth) goes first ([What a source costs](./queries-and-chains.md#what-a-source-costs)):
+the walk and the work, a little less for goods already harvested. Within a tier the order (`EvaluatedOption::gatheringRank`, compared after tier and
+before score) is: the carry-in the colonist has already chosen (2), then the cheapest source for the root he
+gathers for (1), then every other option, the carry-in it has not chosen yet and the cheapest source of a fresh
+trip included (0), then last a source that another known one for the same root and item beats (-1). A pile is
+offered for every root that wants the item, construction sites included. A pile known unreachable (a "no known
+way" verdict in `SourceReachMemo`, or ground not connected to him) is no source and holds nothing back. A pickup
+is decided again at once, like a landed cut, the trip's first included, as the price of a small source counts on
+adding to it on the way. A first pickup that covers the need or fills his hands leaves nothing to decide.
+
+With goods in hand he adds a source only when a unit from it costs him no more now, as a detour on the way in,
+than it would if he walked his goods in first and came back for as much as he could then carry, from the best
+source he knows. Otherwise it ranks last (-1) and he walks his goods in.
+
+The source he is on his way to counts as 10 m nearer (the in-progress bonus read as distance), so he does not
+turn round for one hardly cheaper.
 
 A top-up cut (one toward a root the colonist already carries goods for) is offered only when the room
 left takes at least the smaller of the source's largest yield (`amountMax`) and what the root still
@@ -455,8 +461,10 @@ has left once others' source claims are taken out, so a colonist already carryin
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a storage container below its minimum together. A work chain's pull reads the
-same stock (`AIDecisionSystem::storageContainersAboveMinimum`), claims the source storage container by entity, and
+unit. Two pulls cannot drain a storage container below its minimum together. A fetch for a craft or a
+build site is sized the same way, except that the source's minimum keeps nothing back from it
+(`ecs::leavesMinimum`): its Q comes out of everything the storage container holds. A work chain's query reads the
+stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the source storage container by entity, and
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 
@@ -1291,7 +1299,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   memory per storage container per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
   is a memo: a storage container's answer is worked out the first time a pull check asks about it in a pass, one
   probe of each colonist's memory, and later checks in that pass read it; a storage container nobody asks about
-  (holding none of the item, or not strictly lower priority) costs nothing. `AIDecisionSystem` keeps
+  (holding none of the item, or not of a priority below the destination's rank) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
   storage dialog's model keeps another for its known-source affordance, invalidated per refresh and

@@ -466,7 +466,7 @@ namespace {
 			std::filesystem::copy(shipped / "orders", root / "orders", std::filesystem::copy_options::recursive);
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
-  <category id="farming" label="Farming" order="1"/>
+  <row id="farming" label="Farming"/>
   <work id="cut" goal="harvest" category="farming" rung="opportunistic_work"><source query="trees_for_goal"/><chain id="cut_and_carry"/></work>
   <query id="trees_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <chain id="cut_and_carry"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>

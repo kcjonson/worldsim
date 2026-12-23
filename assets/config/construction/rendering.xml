@@ -11,8 +11,8 @@
   junction fill, glass, detail). An unbuilt foundation's progress fill takes its alpha
   from progressAlphaMin to progressAlphaMax with the work, not from the color.
 
-  Every element is optional; a missing one falls back to the engine default
-  (ConstructionRegistry::RenderingConfig), which mirrors these values.
+  Every element must be given: a missing, malformed, or unknown one is a problem that stops the
+  game's load, or keeps the running style on a reload.
 -->
 <ConstructionRendering>
 

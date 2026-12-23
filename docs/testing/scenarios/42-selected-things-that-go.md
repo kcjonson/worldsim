@@ -1,9 +1,9 @@
 # Scenario 42: Selected things that go
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): every step, by dev verbs and the panel's text in `/api/ui/tree`
+**Last verified:** 2026-12-22 (RelWithDebInfo): every step but 13 and 14, by dev verbs and the panel's text in `/api/ui/tree`; 13 and 14 on 2026-12-23
 
-A selection ends when its thing is gone, whatever took it: the panel closes, the outline goes, and the next Escape opens the pause menu rather than clearing a selection nobody can see. A thing that turned into another stays selected: a crate that is installed, a blueprint that is built, an extension that merges into its foundation.
+A selection ends when its thing is gone, whatever took it: the panel closes, the outline goes, and the next Escape opens the pause menu rather than clearing a selection nobody can see. A thing that turned into another stays selected: a crate that is installed, a blueprint that is built, an extension that merges into its foundation. The crafting and storage dialogs close by the same rule.
 
 ---
 
@@ -23,5 +23,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 10. `/api/dev/kill?colonist=<the box's id>`: the panel closes. Escape: the pause menu opens. Escape closes it.
 11. Steps 9 and 10 with `def=CraftingArea`: set up, the panel reads "Crafting Area", "Status: Idle", and Open Crafting Menu.
 12. Before the kill, queue a Primitive Axe from that menu: the panel reads "Crafting: Primitive Axe (0/1)" and "Primitive Axe x1" under Work Orders, in the names the dialog uses.
-13. Pause, `/api/dev/spawn?def=RedDeer&at=<X+4>,<Y+4>&n=1&scatter=0`, click the deer, and kill it (`kill?colonist=<its id>`): the panel closes.
-14. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=-1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.
+13. Set up another Crafting Area, open its menu, and kill it with the dialog open: the dialog and the panel close together, and the next Escape opens the pause menu.
+14. The same with a Storage Box: Configure, Wood, type 7 in Min, open the Priority menu, and kill the box: the menu, the dialog, and the panel all close, and the next Escape opens the pause menu.
+15. Pause, `/api/dev/spawn?def=RedDeer&at=<X+4>,<Y+4>&n=1&scatter=0`, click the deer, and kill it (`kill?colonist=<its id>`): the panel closes.
+16. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=-1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.

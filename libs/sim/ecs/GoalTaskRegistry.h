@@ -161,6 +161,18 @@ namespace ecs {
 		return goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
 	}
 
+	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, a region's apart from
+	/// the player's, as every region is a build site's.
+	struct MarkedPlaceGroup {
+		uint32_t defNameId = 0;
+		bool	 regions = false;
+
+		/// The group of a Marked goal; none for one on a creature.
+		[[nodiscard]] static std::optional<MarkedPlaceGroup> of(const GoalTask& goal);
+
+		friend bool operator==(const MarkedPlaceGroup&, const MarkedPlaceGroup&) = default;
+	};
+
 	/// Global registry of goal-level tasks
 	/// Singleton - access via GoalTaskRegistry::Get()
 	///
@@ -254,27 +266,39 @@ namespace ecs {
 			goalsByDestination.within(from, meters, out);
 		}
 
-		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing, nearest
-		/// first from `from` (the lower id first between equals), until visit returns false. `meters` is the distance to the
-		/// middle of the thing's place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
-		template <typename Visit>
-		void forEachMarkedPlaceNearestFirst(assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Visit&& visit) const {
+		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing in a group
+		/// `takes(MarkedPlaceGroup)` holds for, nearest first from `from` (the lower id first between equals), until visit
+		/// returns false. Marks of the other groups are never read. `meters` is the distance to the middle of the thing's
+		/// place key cell (placeKeyCentre), within kPlaceKeyCentreReachMeters of the thing's own.
+		template <typename Takes, typename Visit>
+		void forEachMarkedPlaceNearestFirst(
+			assets::EntryHandle<assets::MarkEntry> kind, world::WorldPoint from, Takes&& takes, Visit&& visit
+		) const {
 			const auto places = markedPlaces.find(kind.index);
 			if (places == markedPlaces.end()) {
 				return;
 			}
-			places->second.points.nearestFirst(from, [&](uint64_t goalId, float meters) {
+			std::vector<const PointIndex*> taken;
+			for (const MarkedPlaces& each : places->second) {
+				if (takes(each.group)) {
+					taken.push_back(&each.points);
+				}
+			}
+			PointIndex::nearestFirst(taken, from, [&](uint64_t goalId, float meters) {
 				const auto found = goals.find(goalId);
 				return found == goals.end() || visit(found->second, meters);
 			});
 		}
 
-		/// Whether `test(defNameId)` holds for any def of a thing marked with `kind`.
-		template <typename Test>
-		[[nodiscard]] bool anyMarkedPlaceDefinition(assets::EntryHandle<assets::MarkEntry> kind, Test&& test) const {
-			const auto places = markedPlaces.find(kind.index);
-			return places != markedPlaces.end() &&
-				   std::ranges::any_of(places->second.definitions, [&](const auto& definition) { return test(definition.first); });
+		/// Call visit(MarkedPlaceGroup, const GoalTask&) for each group of the marks of `kind` on placed things, with one of
+		/// its goals, in no order.
+		template <typename Visit>
+		void forEachMarkedPlaceGroup(assets::EntryHandle<assets::MarkEntry> kind, Visit&& visit) const {
+			if (const auto places = markedPlaces.find(kind.index); places != markedPlaces.end()) {
+				for (const MarkedPlaces& each : places->second) {
+					visit(each.group, goals.at(*each.points.anyId()));
+				}
+			}
 		}
 
 		/// Call visit(const GoalTask&) for every Marked goal of mark kind `kind` on a creature, in id order.
@@ -352,11 +376,11 @@ namespace ecs {
 		// decision reads the few near a colonist of thousands, and the creatures' (which walk) by id.
 		static constexpr world::CellSize kMarkedPlaceCellSize = *world::CellSize::fromMillimeters(16'000);
 		struct MarkedPlaces {
-			PointIndex points{kMarkedPlaceCellSize};
-			/// How many of the kind's marks are on things of each def.
-			std::unordered_map<uint32_t, uint32_t> definitions;
+			MarkedPlaceGroup group;
+			PointIndex		 points{kMarkedPlaceCellSize};
 		};
-		std::unordered_map<uint32_t, MarkedPlaces> markedPlaces;
+		/// Each kind's groups that have a mark: a few, however many the marks.
+		std::unordered_map<uint32_t, std::vector<MarkedPlaces>> markedPlaces;
 		std::set<uint64_t>						   markedCreatures;
 
 		// Index: every goal by its destinationPosition, in chunk-sized cells, so work is offered for the goals near a

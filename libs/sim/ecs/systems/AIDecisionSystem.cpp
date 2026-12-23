@@ -154,7 +154,7 @@ namespace ecs {
 
 		/// Populate the within-tier score of an evaluated option, whose tier (its rung's ladder position) was set when it
 		/// was offered: the score breakdown (distanceFactor, taskAgeBonus, hysteresisBonus), then option.score.
-		/// skillBonus is set by the evaluators.
+		/// skillBonus and workPriorityBonus are set by the evaluators.
 		/// @param world ECS world (to read a stocking option's destination storage container priority)
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
@@ -192,17 +192,17 @@ namespace ecs {
 			// only set: an option the walk moves to another source loses it.
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, offers);
 
-			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from a
-			// lower-priority storage container, a carry-in, or a cut toward a storage root) is ordered within its rung by
-			// its DESTINATION storage container's priority for the item. Rank the dest storage container's StoragePriority (Low=0..Critical=3)
-			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
+			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
+			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, above all of those while it is short of its minimum),
+			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
-					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
+					const uint8_t rank = destinationRank(*destPriority, stockingChain->goal.refills);
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
 			}
@@ -242,7 +242,7 @@ namespace ecs {
 	} // namespace
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const {
+	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const assets::WorkEntry&	  work = library->work[workIndex];
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
@@ -254,7 +254,7 @@ namespace ecs {
 		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
-		return distance + skill + age + mark;
+		return distance + skill + age + mark + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -688,8 +688,11 @@ namespace ecs {
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
+				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
+				// included, as when its mark is taken off.
+				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
@@ -824,7 +827,8 @@ namespace ecs {
 				// non-interruptable block.
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
-				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && hasActiveAction &&
+				// Work the player switched off ends the same way.
+				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && !switchedOffNow && hasActiveAction &&
 					previousState == TaskState::Arrived) {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
@@ -835,8 +839,8 @@ namespace ecs {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
-						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
+						// A lower-tier challenger never preempts in-progress work, unless its item has nowhere to stand,
+						// or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
@@ -1081,7 +1085,7 @@ namespace ecs {
 			.offers = chainOffers,
 		};
 		chainOffers.clear();
-		m_offeredPiles.clear();
+		returnTrips.clear();
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1523,8 +1527,8 @@ namespace ecs {
 		// chain, or of any work chain on its delivery (a pull past its withdraw). A site clear brings nothing toward a need,
 		// so it is never a leg.
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		const bool		  pileLeg = offer.gatheringLeg == GatheringLeg::Pile && selected.gatheringRank == kGatheringRankLoosePile;
-		const bool		  leg = offer.gatheringLeg.has_value() && (pileLeg || offer.gatheringLeg != GatheringLeg::Pile);
+		const bool		  leg = offer.gatheringLeg.has_value() &&
+						 (offer.gatheringLeg != GatheringLeg::Pile || gathersFor(task, offer.goal.rootGoalId, offer.goal.item));
 		if (!leg || !handsCargoOn(task)) {
 			return std::nullopt;
 		}

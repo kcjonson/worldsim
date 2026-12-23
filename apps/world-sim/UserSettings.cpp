@@ -87,9 +87,14 @@ namespace world_sim {
 		}
 	}
 
-	void UserSettings::save(app::Settings& file) const {
+	void UserSettings::save(app::Settings& file) {
 		store(file);
-		if (!file.save()) {
+		saveFile(file);
+	}
+
+	void UserSettings::saveFile(app::Settings& file) {
+		saveFailed = !file.save();
+		if (saveFailed) {
 			LOG_ERROR(Game, "UserSettings: the settings file couldn't be saved");
 		}
 	}

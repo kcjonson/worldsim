@@ -168,11 +168,12 @@ namespace ecs {
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
-		// Inventory, not a ground entity. It is held to the storage container's live quantity, less for work the minimum
-		// its rules keep now, so a concurrent second colonist that beat us to it, or a minimum raised meanwhile, just
-		// withdraws less and the AI re-evaluates next tick -- the same self-correcting race handling the loose pickup
-		// relies on. Add exactly what we removed to the colonist (sized by pickupUnitsThatFit via `wanted`). This
-		// intercepts before every ground path; a Withdraw never touches a pile, pool, or single-shot source.
+		// Inventory, not a ground entity. It is held to the storage container's live quantity, less the minimum its
+		// rules set now for goods bound for another one, so a concurrent second colonist that beat us to it, or a
+		// minimum raised meanwhile, just withdraws less and the AI re-evaluates next tick -- the same self-correcting
+		// race handling the loose pickup relies on. Add exactly what we removed to the colonist (sized by
+		// pickupUnitsThatFit via `wanted`). This intercepts before every ground path; a Withdraw never touches a pile,
+		// pool, or single-shot source.
 		if (source.sourceStorageId != 0) {
 			const auto sourceContainer = static_cast<EntityID>(source.sourceStorageId);
 			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;

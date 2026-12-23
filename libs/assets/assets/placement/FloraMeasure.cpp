@@ -3,31 +3,22 @@
 #include "assets/AssetDefinition.h"
 #include "assets/placement/InstanceTransform.h"
 
+#include <boolean/RingBoolean.h>
+
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 namespace assets {
 
 	namespace {
 
-		constexpr uint8_t kMeasured = 1U;
-		constexpr uint8_t kCovered = 2U;
-		constexpr double  kThousand = 1000.0;
-		constexpr double  kMillimetersToMeters = 0.001;
+		constexpr double kThousand = 1000.0;
+		constexpr double kMillimetersToMeters = 0.001;
 
-		// The cells whose centres fall in [from, to) along one axis of a grid starting at
-		// origin with `count` cells, as a half-open index range.
-		struct CellSpan {
-			int begin = 0;
-			int end = 0;
-		};
-		CellSpan cellSpan(double from, double to, double origin, int count) {
-			const double cell = kFloraCellSizeMeters;
-			const auto	 begin = static_cast<int>(std::ceil((from - origin) / cell - 0.5));
-			const auto	 end = static_cast<int>(std::ceil((to - origin) / cell - 0.5));
-			return {std::clamp(begin, 0, count), std::clamp(end, 0, count)};
-		}
+		// The crowns are united a tile at a time, which keeps the cost in step with the area measured.
+		constexpr std::int64_t kTileMm = 10000;
 
 		bool contains(const FloraRect& r, double x, double y) {
 			return x >= r.minX && x < r.maxX && y >= r.minY && y < r.maxY;
@@ -39,94 +30,55 @@ namespace assets {
 			return (w > 0.0 && h > 0.0) ? w * h : 0.0;
 		}
 
-		struct WorldPoint {
-			double x = 0.0;
-			double y = 0.0;
+		std::int64_t toMm(double meters) {
+			return std::llround(meters * kThousand);
+		}
+
+		struct BoxMm {
+			geometry::Vec2i64 low;
+			geometry::Vec2i64 high;
 		};
 
-		// The grid of cell flags over the rect, with the crown rasteriser. Cells whose
-		// centre is past the rect's far edge stay unmeasured.
-		class CoverGrid {
-		  public:
-			explicit CoverGrid(const FloraRect& bounds)
-				: rect(bounds),
-				  columns(static_cast<int>(floraAxisCells(bounds.maxX - bounds.minX))),
-				  rows(static_cast<int>(floraAxisCells(bounds.maxY - bounds.minY))),
-				  cells(static_cast<size_t>(columns) * static_cast<size_t>(rows), 0U) {}
-
-			void markMeasured(const FloraRect& area) {
-				const CellSpan xs = cellSpan(std::max(area.minX, rect.minX), std::min(area.maxX, rect.maxX), rect.minX, columns);
-				const CellSpan ys = cellSpan(std::max(area.minY, rect.minY), std::min(area.maxY, rect.maxY), rect.minY, rows);
-				for (int j = ys.begin; j < ys.end; ++j) {
-					uint8_t* row = &cells[static_cast<size_t>(j) * static_cast<size_t>(columns)];
-					for (int i = xs.begin; i < xs.end; ++i) {
-						row[i] |= kMeasured;
-					}
-				}
-			}
-
-			// Even-odd scanline fill of one closed ring at the cell-centre rows.
-			void fillRing(const std::vector<WorldPoint>& ring) {
-				if (ring.size() < 3) {
-					return;
-				}
-				double minY = ring.front().y;
-				double maxY = minY;
-				for (const auto& p : ring) {
-					minY = std::min(minY, p.y);
-					maxY = std::max(maxY, p.y);
-				}
-				const CellSpan ys = cellSpan(minY, maxY, rect.minY, rows);
-				for (int j = ys.begin; j < ys.end; ++j) {
-					const double y = rect.minY + (j + 0.5) * kFloraCellSizeMeters;
-					crossings.clear();
-					for (size_t k = 0; k < ring.size(); ++k) {
-						const WorldPoint& a = ring[k];
-						const WorldPoint& b = ring[(k + 1) % ring.size()];
-						if ((a.y <= y) != (b.y <= y)) {
-							crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-						}
-					}
-					std::sort(crossings.begin(), crossings.end());
-					uint8_t* row = &cells[static_cast<size_t>(j) * static_cast<size_t>(columns)];
-					for (size_t k = 0; k + 1 < crossings.size(); k += 2) {
-						const CellSpan xs = cellSpan(
-							std::max<double>(crossings[k], rect.minX), std::min<double>(crossings[k + 1], rect.maxX), rect.minX, columns
-						);
-						for (int i = xs.begin; i < xs.end; ++i) {
-							row[i] |= kCovered;
-						}
-					}
-				}
-			}
-
-			[[nodiscard]] double coveredFraction() const {
-				size_t measured = 0;
-				size_t covered = 0;
-				for (const uint8_t c : cells) {
-					if ((c & kMeasured) != 0U) {
-						++measured;
-						if ((c & kCovered) != 0U) {
-							++covered;
-						}
-					}
-				}
-				return measured == 0 ? 0.0 : static_cast<double>(covered) / static_cast<double>(measured);
-			}
-
-		  private:
-			FloraRect			 rect;
-			int					 columns;
-			int					 rows;
-			std::vector<uint8_t> cells;
-			std::vector<double>	 crossings;
+		// A crown's outline in millimetres from the rect's low corner, and its box.
+		struct Crown {
+			geometry::Ring ring;
+			BoxMm		   box;
 		};
+
+		// The fraction of the areas (disjoint boxes, in the crowns' frame) under the union of the crowns.
+		double coveredFraction(const std::vector<BoxMm>& areas, const std::vector<Crown>& crowns) {
+			double						measured = 0.0;
+			double						covered = 0.0;
+			std::vector<geometry::Ring> over;
+			for (const BoxMm& area : areas) {
+				for (std::int64_t lowY = area.low.y; lowY < area.high.y; lowY += kTileMm) {
+					for (std::int64_t lowX = area.low.x; lowX < area.high.x; lowX += kTileMm) {
+						const std::int64_t	 highX = std::min(lowX + kTileMm, area.high.x);
+						const std::int64_t	 highY = std::min(lowY + kTileMm, area.high.y);
+						const geometry::Ring tile{{lowX, lowY}, {highX, lowY}, {highX, highY}, {lowX, highY}};
+						measured += geometry::signedAreaSquareMeters(tile);
+						over.clear();
+						for (const Crown& crown : crowns) {
+							if (crown.box.low.x < highX && crown.box.high.x > lowX && crown.box.low.y < highY && crown.box.high.y > lowY) {
+								over.push_back(crown.ring);
+							}
+						}
+						if (over.empty()) {
+							continue;
+						}
+						for (const geometry::RegionPolygon& piece : geometry::regionOfFills({over, {tile}}, {})) {
+							covered += geometry::signedAreaSquareMeters(piece.outer);
+							for (const geometry::Ring& hole : piece.holes) {
+								covered += geometry::signedAreaSquareMeters(hole); // clockwise, so negative
+							}
+						}
+					}
+				}
+			}
+			return measured > 0.0 ? covered / measured : 0.0;
+		}
 
 	} // namespace
-
-	int64_t floraAxisCells(float spanMeters) {
-		return std::max<int64_t>(1, static_cast<int64_t>(std::ceil(spanMeters / kFloraCellSizeMeters)));
-	}
 
 	bool floraPointWithinWorld(float x, float y) {
 		return std::isfinite(x) && std::isfinite(y) && std::abs(x) <= kFloraMaxCoordMeters && std::abs(y) <= kFloraMaxCoordMeters;
@@ -138,11 +90,7 @@ namespace assets {
 		}
 		const float width = rect.maxX - rect.minX;
 		const float height = rect.maxY - rect.minY;
-		if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F || width > kFloraMaxSpanMeters ||
-			height > kFloraMaxSpanMeters) {
-			return false;
-		}
-		return floraAxisCells(width) * floraAxisCells(height) <= kFloraMaxCells;
+		return width > 0.0F && height > 0.0F && width <= kFloraMaxSpanMeters && height <= kFloraMaxSpanMeters;
 	}
 
 	bool isTreeDef(const AssetDefinition& def) {
@@ -176,15 +124,21 @@ namespace assets {
 		out.rect = rect;
 		out.rectAreaM2 = rect.area();
 
-		CoverGrid grid(rect);
+		const auto fromRect = [&rect](double x, double y) {
+			return geometry::Vec2i64{toMm(x - static_cast<double>(rect.minX)), toMm(y - static_cast<double>(rect.minY))};
+		};
+		std::vector<BoxMm> areas;
 		for (const FloraRect& area : loadedAreas) {
 			out.measuredAreaM2 += overlapArea(rect, area);
-			grid.markMeasured(area);
+			areas.push_back(
+				{fromRect(std::max(area.minX, rect.minX), std::max(area.minY, rect.minY)),
+				 fromRect(std::min(area.maxX, rect.maxX), std::min(area.maxY, rect.maxY))}
+			);
 		}
 
 		std::map<std::string, FloraDefMeasure> treesByDef;
 		std::map<std::string, FloraDefMeasure> othersByDef;
-		std::vector<WorldPoint>				   worldRing;
+		std::vector<Crown>					   crownOutlines;
 		for (const PlacementExecutor::PlacedHit& hit : entities) {
 			const PlacedEntity* entity = hit.entity;
 			if (!entity->isTallOccluder) {
@@ -222,17 +176,26 @@ namespace assets {
 			}
 			const InstanceTransform transform(glm::vec2(at), entity->rotation, entity->scale);
 			for (const geometry::Ring& ring : *crown) {
-				worldRing.clear();
+				if (ring.empty()) {
+					continue;
+				}
+				Crown outline;
 				for (const auto& p : ring) {
 					const glm::dvec2 world =
 						transform.toWorldPrecise(glm::dvec2{static_cast<double>(p.x) * kMillimetersToMeters, static_cast<double>(p.y) * kMillimetersToMeters});
-					worldRing.push_back({world.x, world.y});
+					const geometry::Vec2i64 corner = fromRect(world.x, world.y);
+					if (outline.ring.empty()) {
+						outline.box = {corner, corner};
+					}
+					outline.box.low = {std::min(outline.box.low.x, corner.x), std::min(outline.box.low.y, corner.y)};
+					outline.box.high = {std::max(outline.box.high.x, corner.x), std::max(outline.box.high.y, corner.y)};
+					outline.ring.push_back(corner);
 				}
-				grid.fillRing(worldRing);
+				crownOutlines.push_back(std::move(outline));
 			}
 		}
 
-		out.canopyCover = grid.coveredFraction();
+		out.canopyCover = coveredFraction(areas, crownOutlines);
 		const double perThousand = out.measuredAreaM2 > 0.0 ? kThousand / out.measuredAreaM2 : 0.0;
 		double		 wood = 0.0;
 		for (auto& [name, m] : treesByDef) {

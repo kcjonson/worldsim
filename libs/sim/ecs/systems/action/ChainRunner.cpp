@@ -35,6 +35,7 @@
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
+#include "../ColonyStock.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
 #include "../PlacedItemSystem.h"
@@ -256,6 +257,7 @@ namespace ecs {
 		progress.work = start.work;
 		progress.order = start.order;
 		progress.lowMood = start.lowMood;
+		progress.row = start.row;
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
@@ -996,12 +998,12 @@ namespace ecs {
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (served != nullptr) {
-			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
+			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result = chainWiring.evaluator->evaluate(
 			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), actor.task.chain.entryKind == ChainEntryKind::Work)
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), goal.rootGoalId)
 		);
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
@@ -1064,18 +1066,17 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
-		// storage container holds above the minimum its own rules keep.
+		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
 		const auto unitsLeft = [&](const ItemsClaimed& claimed) {
-			return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work, claimed);
+			return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(actor.task.chain.goal.rootGoalId), claimed);
 		};
 		const std::optional<uint32_t> live = unitsLeft(claimedItems());
 		// So it is when every unit there is claimed by its id.
 		if (live == 0U && unitsLeft({}).value_or(0U) > 0) {
 			return true;
 		}
-		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
+		// Work's source storage container with nothing he may take is no source, whoever holds it.
 		if (work && target.kind() == ChainTarget::Kind::StorageContainer && live == 0U &&
 			world->getComponent<StorageConfiguration>(target.entity()) != nullptr) {
 			return true;
@@ -1268,15 +1269,14 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, bool work) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsStorageContainers) {
-				query.storageContainers = work ? ai->storageContainersAboveMinimum(query.storageContainersStamp)
-											   : ai->storageContainers(query.storageContainersStamp);
+				query.storageContainers = ai->storageContainersFor(rootGoalId, query.storageContainersStamp);
 			}
 		}
 		query.world = world;
@@ -1509,13 +1509,16 @@ namespace ecs {
 		}
 		static const ClaimIndex kNoClaims;
 		const auto*				ai = decisionSystem();
-		const uint32_t			need = rootAvailable(
-			 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, harvestBasis(*root)),
-			 ai != nullptr ? ai->claimIndex() : kNoClaims,
-			 goal.rootGoalId,
-			 lifted.item,
-			 ClaimExclusion::of(task)
-		 );
+		const auto				wants = [&](NeedBasis basis) {
+			 return rootAvailable(
+				 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, basis),
+				 ai != nullptr ? ai->claimIndex() : kNoClaims,
+				 goal.rootGoalId,
+				 lifted.item,
+				 ClaimExclusion::of(task)
+			 );
+		};
+		const uint32_t	   need = wants(harvestBasis(*root));
 		const bool		   gathering = goods && gathers(task);
 		const ChainTarget& source = doTarget(task, step);
 		const bool		   cut = gathering && assets::AssetRegistry::Get().hasCapability(source.defNameId, assets::CapabilityType::Harvestable);
@@ -1577,10 +1580,14 @@ namespace ecs {
 		}
 		task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 		fileClaims(actor);
-		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup that adds to cargo already carried.
-		// He decides again at once, so a further leg may come before the walk in, and the decision that keeps the walk
-		// chooses the delivery.
-		if (gathering && (cut || cargo > 0)) {
+		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup. He decides again at once, so a
+		// further leg may come before the walk in, and the decision that keeps the walk chooses the delivery. A first pickup
+		// that fills his hands or covers the need leaves nothing to decide.
+		const auto roomForMore = [&] {
+			const auto& registry = assets::AssetRegistry::Get();
+			return pickupUnitsThatFit(actor.inventory, registry, lifted.item, carriedCargoMassKg(actor.inventory, registry)) > 0;
+		};
+		if (gathering && (cut || cargo > 0 || (wants(NeedBasis::Stock) > carried && roomForMore()))) {
 			requestDecision(task);
 		}
 		return true;

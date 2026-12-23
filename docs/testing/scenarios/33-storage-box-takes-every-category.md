@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, 12, and 13 on 2026-12-23, step 12 with Boots in place of the Shirt, step 13 as it reads now
+**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, and 9 to 14 on 2026-12-23, step 13 with Boots in place of the Shirt
 
 A Storage Box starts with one rule each for raw materials, food, and clothing, and loose raw materials and food are
 hauled to it with no rule added. Clothing on the ground isn't drawn yet, so no step lays any there; one step puts a shirt in the box by hand. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
@@ -30,9 +30,10 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
 10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
 11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
-12. Scroll the list to its end: Clothing is a group below Food with every garment in it, "Shirt" and "Long Coat" among them, and no count sits under the scrollbar. Click Shirt, then Add Rule: the right column lists a Shirt rule and no "* All Clothing".
-13. Read Bob's `worn` in `/api/state?what=colonists` and call `/api/dev/stow?item=<his Shirt's id>&in=<the Storage Box's id>`, then `/api/dev/owner?thing=<it>` to share it: Shirt reads 1 in the Configure list, and `what=storage` has it in the box's `inventory`.
-14. Exit the game (`/api/control?action=exit`).
+12. Click "v Raw Materials", then "> Raw Materials": the list closes and opens, and through steps 9 to 12 the dialog stays the size it opened at, with no scrollbar.
+13. Clothing is a group below Food with every garment in it, "Shirt" and "Long Coat" among them. Click Shirt, then Add Rule: the right column lists a Shirt rule and no "* All Clothing".
+14. Read Bob's `worn` in `/api/state?what=colonists` and call `/api/dev/stow?item=<his Shirt's id>&in=<the Storage Box's id>`, then `/api/dev/owner?thing=<it>` to share it: Shirt reads 1 in the Configure list, and `what=storage` has it in the box's `inventory`.
+15. Exit the game (`/api/control?action=exit`).
 
 ---
 

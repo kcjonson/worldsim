@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Work rows: open work, hours done, and why a row isn't moving](./entries/2026-12-23-work-row-stats.md)
 - [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
 - [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
 - [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
@@ -76,6 +77,10 @@ Development log entries are **immutable history**. Don't update old entries — 
 - [2026-12-22 - Finish buildings: turned shapes, clean joins, and rooms that read as indoors](./entries/2026-12-22-finish-buildings.md)
 - [2026-12-22 - Skeleton colonists, stage 8: the figure preview, and the colonist in his Gear tab](./entries/2026-12-22-figure-preview.md)
 - [2026-12-22 - Skeleton colonists, stage 7: carrying, and a crate that shows its item](./entries/2026-12-22-colonist-carrying.md)
+- [2026-12-22 - Work priorities in the sim](./entries/2026-12-22-work-priorities.md)
+- [2026-12-22 - A storage minimum is refilled to, not held back](./entries/2026-12-22-storage-minimum-restocks.md)
+- [2026-12-22 - The work table's rows](./entries/2026-12-22-work-table-rows.md)
+- [2026-12-22 - Colonists weigh a source by the whole trip](./entries/2026-12-22-weigh-sources.md)
 - [2026-12-22 - Closed rooms are a step darker](./entries/2026-12-22-enclosed-room-shade.md)
 - [2026-12-22 - Skeleton colonists, stage 6: moods as posture](./entries/2026-12-22-colonist-moods.md)
 - [2026-12-22 - Skeleton colonists, stage 5: hair styles and beards](./entries/2026-12-22-colonist-hair.md)

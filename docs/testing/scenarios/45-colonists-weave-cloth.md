@@ -1,7 +1,7 @@
-# Scenario 43: Colonists weave cloth
+# Scenario 45: Colonists weave cloth
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 11, step 6 also at turns 30 and 300
+**Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 10 and 12, step 6 also at turns 30 and 300; step 11 on 2026-12-23
 
 A colonist makes a Loom at a Workbench, sets it up where the player places it, and weaves Reed Cloth at it: fetches the Plant Fiber out of storage, weaves standing at the Loom's front, and puts the cloth away, with nobody telling him to. Spec: [clothing.md](../../design/game-systems/colonists/clothing.md#making-clothes) (WOR-1608, A loom that weaves cloth).
 
@@ -27,8 +27,9 @@ WX,WY is open ground beside Bob, (-20, -32) at the Quick Start landing. A spawn 
 8. Click that Loom, then Open Crafting Menu: Reed Cloth is the one recipe, its work time "1 hour", its need 4 Plant Fiber. Add 2 to the queue and close the dialog.
 9. `time?speed=1`: Bob takes 4 Plant Fiber from the box to the Loom, then stands at the middle of its front, facing it, his hands on the cloth.
 10. `time?speed=3`, and give no more orders: `what=storage` ends with `ReedCloth` 2 and no `PlantFiber`, and the Loom's queue is empty.
-11. `give?material=ReedCloth&n=5&where=loose` on open ground: a heap of tied bolts of tan cloth, the colour of the cloth on the Loom.
-12. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+11. Press P: Tailoring is a row under Crafting, Clothing one under Stock, and Loom one under Supply, Workbenches. `what=work-rows` has hours done in `tailoring` and `supply_loom`. Escape.
+12. `give?material=ReedCloth&n=5&where=loose` on open ground: a heap of tied bolts of tan cloth, the colour of the cloth on the Loom.
+13. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 

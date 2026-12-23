@@ -1,4 +1,4 @@
-# Scenario 44: Items that are their own thing
+# Scenario 46: Items that are their own thing
 
 **Status:** ready  
 **Last verified:** 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click

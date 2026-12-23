@@ -219,6 +219,8 @@ namespace world_sim {
 		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
 		// optional), or every mark with neither at nor box.
 		DevRefusal devMark(const DevCall& cmd);
+		// work-priority?colonist=<id>|everyone&row=<id>&set=1..9|on|forbid|inherit (WorkPriorityCommand.h)
+		DevRefusal devWorkPriority(const DevCall& cmd);
 		DevRefusal devComplete(const DevCall& cmd);
 		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
 		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is

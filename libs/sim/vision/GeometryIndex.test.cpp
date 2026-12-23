@@ -421,6 +421,8 @@ TEST_F(GeometryIndexTest, OpaqueOpeningLeavesTheWallSolid) {
       <transparentToSight>false</transparentToSight>
       <costItems>2.0</costItems>
       <workUnits>40.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
   )");
 	const test_support::TempFolder temporary("geometry-index");

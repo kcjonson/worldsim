@@ -402,8 +402,8 @@ namespace world_sim {
 			world.getComponent<ecs::StorageConfiguration>(container)->setRule(
 				{.defName = kWood, .category = assets::ItemCategory::RawMaterial, .minAmount = kWoodNeeded}
 			);
-			EXPECT_FALSE(details().canCraft) << "its own minimum keeps every one";
-			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+			EXPECT_TRUE(details().canCraft) << "a craft takes from a storage container at its minimum";
+			EXPECT_TRUE(panelBlocked().empty());
 		}
 
 		// A station's store is its own.

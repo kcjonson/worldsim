@@ -7,10 +7,10 @@
 // A tree is a placed static with isTallOccluder set, the renderer's own tall/short
 // rule (FloraRouting.h), whose def is in the kTreeGroup placement group. Other
 // tall occluders (reeds, big rocks) are counted apart, outside the totals and the
-// cover. Canopy cover is the union of the trees' silhouettes, each its own variant's,
-// rasterised on a kFloraCellSizeMeters grid, sampled at cell centres, so crowns
-// that overlap are counted once. Trees of a def with age classes are also counted
-// per age class, from PlacedEntity::traits.
+// cover. Canopy cover is the area of the union of the trees' silhouettes, each its own
+// variant's, clipped to the measured area, so crowns that overlap are counted once.
+// Trees of a def with age classes are also counted per age class, from
+// PlacedEntity::traits.
 
 #include "assets/placement/PlacementExecutor.h" // PlacedHit
 #include "assets/placement/SpatialIndex.h"		// PlacedEntity
@@ -30,18 +30,11 @@ namespace assets {
 
 	struct AssetDefinition;
 
-	// 0.1 m: a mature oak crown (1.6 m) spans 16 cells, so the cover of a 100 m square
-	// moves by well under 0.1 points from where cell edges fall.
-	inline constexpr float kFloraCellSizeMeters = 0.1F;
-
 	// The placement group every tree def declares.
 	inline constexpr const char* kTreeGroup = "trees";
 
-	// Largest rect measured in one call: each side at most 500 m, and at most 25 million
-	// cells in all, counted as the grid counts them (floraAxisCells). A thin rect still
-	// gets a cell per axis, so its area alone does not bound the grid.
-	inline constexpr float	  kFloraMaxSpanMeters = 500.0F;
-	inline constexpr int64_t kFloraMaxCells = 25000000;
+	// Largest rect measured in one call, along each side.
+	inline constexpr float kFloraMaxSpanMeters = 500.0F;
 
 	// Largest world coordinate (either axis, either sign) a flora query accepts: 2^24 m, where
 	// a float stops holding whole metres, so the 1 m tile grid is no longer addressable. It is
@@ -69,8 +62,8 @@ namespace assets {
 		std::vector<std::string> ageClassNames;
 	};
 
-	// One tree's crown: the silhouette rings of the template it draws, in the
-	// template-local millimetre frame (AssetSilhouette::rings), or null when it has none.
+	// One tree's crown: the silhouette rings of the template it draws, all wound counter-clockwise, in
+	// the template-local millimetre frame (AssetSilhouette::rings), or null when it has none.
 	using CrownLookup = std::function<const std::vector<geometry::Ring>*(const PlacedEntity&)>;
 
 	struct FloraAgeMeasure {
@@ -110,17 +103,13 @@ namespace assets {
 		std::vector<FloraDefMeasure> otherTallOccluders; // the rest, by defName; not in the totals or the cover
 	};
 
-	// The cells a grid spends on one axis of `spanMeters`: the ceil of span over the cell
-	// size, and at least one. The cover grid and floraRectWithinLimits both count with this.
-	[[nodiscard]] int64_t floraAxisCells(float spanMeters);
-
 	// Whether the point is finite and within kFloraMaxCoordMeters of the origin on both axes.
 	// Check it before converting a query position to a chunk.
 	[[nodiscard]] bool floraPointWithinWorld(float x, float y);
 
 	// Whether `rect` can be measured: both corners within the world (floraPointWithinWorld),
-	// above zero on both axes (so not inverted), each side at most kFloraMaxSpanMeters, and
-	// at most kFloraMaxCells cells in all. Check it before gathering anything for the rect.
+	// above zero on both axes (so not inverted), and each side at most kFloraMaxSpanMeters.
+	// Check it before gathering anything for the rect.
 	[[nodiscard]] bool floraRectWithinLimits(const FloraRect& rect);
 
 	// Whether the def is in the kTreeGroup placement group.
@@ -138,7 +127,7 @@ namespace assets {
 	// tree and in `otherTallOccluders` otherwise. Every tree passed adds its crown to the
 	// cover, so pass the trees near the rect, not only in it. A def missing from
 	// `traits` is not a tree. A rect that fails floraRectWithinLimits is a precondition
-	// violation: it allocates nothing and returns a default-constructed (empty)
+	// violation: it measures nothing and returns a default-constructed (empty)
 	// measurement, never a truncated one.
 	[[nodiscard]] FloraMeasurement measureFlora(
 		world::WorldPoint									   origin,

@@ -15,6 +15,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
@@ -41,6 +42,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -94,12 +96,45 @@ namespace world_sim {
 			return points;
 		}
 
-		// A sleeper is three circles along his body, at his hips and this far toward his head and his feet: 1.9 m, the
-		// tallest colonist, and a little over his shoulders' width.
-		constexpr float kSleeperSpacing = 0.6F;
-		constexpr float kSleeperRadius = 0.35F;
+		// Half the width of the ground a sleeper covers: a little over his shoulders and arms.
+		constexpr float kSleeperHalfWidth = 0.35F;
+		// How far he reaches from his hips to the top of his head, and to his feet: the tallest colonist, for one with no body.
+		constexpr float kSleeperHead = 0.95F;
+		constexpr float kSleeperFeet = 0.95F;
 		// From his head, the point an item pins, to his hips.
 		constexpr float kSleeperHeadToHips = 0.8F;
+
+		// The ground of a crate and what is on it, about its middle.
+		constexpr ecs::GroundBox kCrateGround{.half = {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}};
+
+		ecs::GroundBox pileGround(const cedar::Rect& itemBounds, float scale, const worldview::PileItem& item, uint32_t quantity) {
+			const cedar::Rect covered = worldview::pileBounds(itemBounds, scale, item, quantity);
+			const glm::vec2	  half{covered.width * 0.5F, covered.height * 0.5F};
+			return {.center = glm::vec2{covered.x, covered.y} + half, .half = half};
+		}
+
+		// The rings a drop could meet: those within `reach` of the line from `from` to `to`, which its walks and its spots are.
+		std::vector<std::vector<glm::vec2>>
+		ringsNear(const std::vector<std::vector<glm::vec2>>& rings, glm::vec2 from, glm::vec2 to, float reach) {
+			const glm::vec2 along = to - from;
+			const float		lengthSquared = glm::dot(along, along);
+			std::vector<std::vector<glm::vec2>> near;
+			std::ranges::copy_if(rings, std::back_inserter(near), [&](const std::vector<glm::vec2>& ring) {
+				if (ring.empty()) {
+					return false;
+				}
+				glm::vec2 lowest = ring.front();
+				glm::vec2 highest = ring.front();
+				for (const glm::vec2 vertex : ring) {
+					lowest = glm::min(lowest, vertex);
+					highest = glm::max(highest, vertex);
+				}
+				const glm::vec2 middle = (lowest + highest) * 0.5F;
+				const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(middle - from, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
+				return glm::distance(middle, from + along * part) <= reach + glm::distance(lowest, highest) * 0.5F;
+			});
+			return near;
+		}
 
 		std::vector<glm::vec2> boxAround(glm::vec2 center, glm::vec2 half) {
 			return {center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
@@ -411,7 +446,7 @@ namespace world_sim {
 		});
 	}
 
-	std::function<bool(world::WorldPoint)> PlacementSystem::acrossBuiltWalls(world::WorldPoint atPoint) const {
+	std::function<bool(world::WorldPoint)> PlacementSystem::acrossBuiltWalls(world::WorldPoint atPoint, const DropReach& within) const {
 		const world::Frame frame = world::Frame::at(atPoint);
 		const glm::vec2	   at = frame.meters(atPoint);
 
@@ -421,7 +456,10 @@ namespace world_sim {
 		};
 		std::vector<std::vector<glm::vec2>> blocking;
 		if (constructionWorld != nullptr) {
-			blocking = construction::wallOutlines(*constructionWorld, frame, construction::WallsOf::Built);
+			blocking = ringsNear(
+				construction::wallOutlines(*constructionWorld, frame, construction::WallsOf::Built), frame.meters(within.at),
+				frame.meters(within.fallback), within.reach
+			);
 			std::erase_if(blocking, [&standing](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(standing, wall); });
 		}
 		return [frame, at, blocking = std::move(blocking)](world::WorldPoint point) {
@@ -433,7 +471,18 @@ namespace world_sim {
 			}
 			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
 			const std::vector<glm::vec2> line{at + side, end + side, end - side, at - side};
-			return std::ranges::any_of(blocking, [&line](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(line, wall); });
+			return std::ranges::any_of(blocking, [&](const std::vector<glm::vec2>& wall) {
+				// Most walls lie whole on one side of the line, which is much quicker to see than whether two rings meet.
+				float least = std::numeric_limits<float>::max();
+				float most = std::numeric_limits<float>::lowest();
+				for (const glm::vec2 vertex : wall) {
+					const float across = glm::dot(vertex - at, side);
+					least = std::min(least, across);
+					most = std::max(most, across);
+				}
+				const float halfWidth = glm::dot(side, side);
+				return least < halfWidth && most > -halfWidth && construction::ringsMeet(line, wall);
+			});
 		};
 	}
 
@@ -441,15 +490,14 @@ namespace world_sim {
 	PlacementSystem::groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 
-		// Computed at each pile's own scale, from the pile layout itself.
 		std::unordered_map<std::string, std::pair<cedar::Rect, worldview::PileItem>> layoutInputsByDef;
-		const auto pileRadius = [&](const std::string& pileDef, float scale) {
+		const auto layoutInputs = [&](const std::string& pileDef) -> const std::pair<cedar::Rect, worldview::PileItem>& {
 			auto it = layoutInputsByDef.find(pileDef);
 			if (it == layoutInputsByDef.end()) {
 				const cedar::Rect bounds = worldview::templateBounds(assets::AssetRegistry::Get().getTemplate(pileDef, {}));
 				it = layoutInputsByDef.emplace(pileDef, std::make_pair(bounds, worldview::pileItem(registry.getDefinition(pileDef)))).first;
 			}
-			return worldview::pileFootprintRadius(it->second.first, scale, it->second.second);
+			return it->second;
 		};
 
 		GroundSurvey survey;
@@ -457,7 +505,11 @@ namespace world_sim {
 		// something a crowded drop ends up next to.
 		for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
 			const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !ecs::anyFootprintContains(sites, location.point);
-			survey.occupants.push_back({location.point, pileRadius(appearance.defName, appearance.scale), stack.quantity, topUpTarget});
+			const auto& [bounds, item] = layoutInputs(appearance.defName);
+			survey.occupants.push_back(
+				{location.point, pileGround(bounds, appearance.scale, item, stack.quantity),
+				 pileGround(bounds, appearance.scale, item, worldview::fullestPile(item)), stack.quantity, topUpTarget}
+			);
 			survey.stacks.push_back(&stack);
 		}
 		for (auto [entity, location, packaged] : ecsWorld->view<ecs::Location, ecs::Packaged>()) {
@@ -466,7 +518,7 @@ namespace world_sim {
 			}
 			const world::Frame frame = world::Frame::at(location.point);
 			survey.occupants.push_back(
-				{frame.point(worldview::packagedFootprintCenter(frame.meters(location.point))), worldview::kPackagedFootprintRadius, 0, false}
+				{frame.point(worldview::packagedFootprintCenter(frame.meters(location.point))), kCrateGround, kCrateGround}
 			);
 		}
 		for (auto [entity, location, action] : ecsWorld->view<ecs::Location, ecs::Action>()) {
@@ -486,19 +538,36 @@ namespace world_sim {
 			if (pose.point.has_value()) {
 				hips = *pose.point + toFeet * kSleeperHeadToHips;
 			}
-			for (const float along : {-kSleeperSpacing, 0.0F, kSleeperSpacing}) {
-				survey.occupants.push_back({hips + toFeet * along, kSleeperRadius, 0, false, true});
-			}
+			const auto*			 body = ecsWorld->getComponent<ecs::Body>(entity);
+			const float			 feet = body != nullptr ? body->height * body->legs : kSleeperFeet;
+			const float			 head = body != nullptr ? body->height - feet : kSleeperHead;
+			const ecs::GroundBox lying{
+				.center = toFeet * ((feet - head) * 0.5F), .half = {(feet + head) * 0.5F, kSleeperHalfWidth}, .along = toFeet
+			};
+			survey.occupants.push_back({hips, lying, lying, 0, false, true});
 		}
 		if (!dropDef.empty()) {
-			survey.dropRadius = pileRadius(dropDef, 1.0F);
+			const auto& [bounds, item] = layoutInputs(dropDef);
+			survey.dropped = {
+				.drawn = [bounds, item](uint32_t quantity) { return pileGround(bounds, 1.0F, item, quantity); },
+				.fullest = pileGround(bounds, 1.0F, item, worldview::fullestPile(item)),
+			};
 		}
 		return survey;
 	}
 
-	std::function<bool(glm::vec2)>
-	PlacementSystem::footprintKeepOff(const world::Frame& frame, glm::vec2 half, const std::vector<ecs::FootprintBounds>& sites) const {
-		std::vector<std::vector<glm::vec2>> rings = wallRings(frame);
+	ecs::DropGround::AtBox PlacementSystem::offWalls(const world::Frame& frame, const DropReach& within) const {
+		return [frame, rings = ringsNear(wallRings(frame), frame.meters(within.at), frame.meters(within.fallback), within.reach)](
+				   world::WorldPoint point, const ecs::GroundBox& covered
+			   ) {
+			const std::vector<glm::vec2> box = boxAround(frame.meters(point) + covered.center, covered.half);
+			return std::ranges::none_of(rings, [&box](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(box, ring); });
+		};
+	}
+
+	ecs::DropGround::AtBox
+	PlacementSystem::offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const {
+		std::vector<std::vector<glm::vec2>> rings;
 		for (const ecs::FootprintBounds& site : sites) {
 			if (!std::ranges::all_of(site.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
 				continue;
@@ -508,18 +577,20 @@ namespace world_sim {
 				ring.push_back(frame.meters(point));
 			}
 		}
-		return [frame, half, rings = std::move(rings), items = placedItems()](glm::vec2 center) {
-			const std::vector<glm::vec2> box = boxAround(center, half);
+		rings = ringsNear(rings, frame.meters(within.at), frame.meters(within.fallback), within.reach);
+		return [frame, rings = std::move(rings), items = placedItems()](world::WorldPoint point, const ecs::GroundBox& covered) {
+			const glm::vec2				 center = frame.meters(point) + covered.center;
+			const std::vector<glm::vec2> box = boxAround(center, covered.half);
 			const auto					 meetsBox = [&box](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(box, ring); };
 			if (std::ranges::any_of(rings, meetsBox)) {
-				return true;
-			}
-			if (items == nullptr) {
 				return false;
 			}
+			if (items == nullptr) {
+				return true;
+			}
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			items->query(frame.point(center - half), frame.point(center + half), near);
-			return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
+			items->query(frame.point(center - covered.half), frame.point(center + covered.half), near);
+			return std::ranges::none_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
 				const auto meetsBoxIn = [&](const std::vector<glm::vec2>& ring) { return meetsBox(ringIn(frame, entry->frame, ring)); };
 				return std::ranges::any_of(entry->world.reserved, meetsBoxIn) || std::ranges::any_of(entry->world.flat, meetsBoxIn) ||
 					   std::ranges::any_of(entry->world.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
@@ -539,22 +610,26 @@ namespace world_sim {
 		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);
-		const auto								keptOff = footprintKeepOff(frame, glm::vec2{survey.dropRadius}, sites);
+
+		const DropReach							within{.at = at, .fallback = fallback, .reach = ecs::dropSearchReach(survey.dropped.fullest)};
 
 		// In the room the goods are dropped in, or came from.
-		const auto								acrossFromSpot = acrossBuiltWalls(at);
+		const auto								acrossFromSpot = acrossBuiltWalls(at, within);
 		std::function<bool(world::WorldPoint)> acrossFromSource;
 		if (fallback != at) {
-			acrossFromSource = acrossBuiltWalls(fallback);
+			acrossFromSource = acrossBuiltWalls(fallback, within);
 		}
 		const auto isGround = [&](world::WorldPoint point) {
-			return navigation != nullptr && navigation->isValidPosition(point) &&
-				   (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point)));
+			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
+				   navigation->isValidPosition(point);
 		};
 		const ecs::PileDropPlan plan = ecs::resourcePileDrops(
-			cap, quantity, at, survey.dropRadius, survey.occupants, isGround,
-			[&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); }, fallback,
-			[&](world::WorldPoint point) { return !keptOff(frame.meters(point)); }
+			cap, quantity, at, survey.dropped, survey.occupants,
+			{.isGround = isGround,
+			 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
+			 .offWalls = offWalls(frame, within),
+			 .offThings = offThings(frame, sites, within)},
+			fallback
 		);
 		for (const auto& [index, added] : plan.topUps) {
 			ecs::layOnPile(*survey.stacks[index], goods.split(added));
@@ -579,40 +654,47 @@ namespace world_sim {
 		const glm::vec2							at = frame.meters(atPoint);
 		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		const std::vector<ecs::GroundOccupant>	occupants = groundSurvey({}, sites).occupants;
-		const glm::vec2							halfGround{worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F};
-		const auto								keptOff = footprintKeepOff(frame, halfGround, sites);
+		const glm::vec2							center = worldview::packagedFootprintCenter(at);
+		const DropReach							within{
+										.at = atPoint, .fallback = frame.point(center), .reach = ecs::dropSearchReach(kCrateGround)
+		};
+		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offThePlanned = offThings(frame, sites, within);
 
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
 		// from him that crosses no built wall. The mesh's components read every wall open, so the line is what keeps a crate
 		// in the room he stands in. The crate keeps off planned walls as well as built ones, but only a built one stops
 		// him reaching across.
-		const auto acrossAWall = acrossBuiltWalls(atPoint);
+		const auto acrossAWall = acrossBuiltWalls(atPoint, within);
 		const auto clearGround = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->isValidPosition(frame.point(center)) && !acrossAWall(frame.point(center));
+			return navigation != nullptr && !acrossAWall(frame.point(center)) && navigation->isValidPosition(frame.point(center));
 		};
 		const auto reachable = [&](glm::vec2 center) { return clearGround(center) && navigation->connected(atPoint, frame.point(center)); };
 		const auto buildable = [&](glm::vec2 center) {
-			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(boxAround(center, halfGround))));
+			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(boxAround(center, kCrateGround.half))));
 		};
-		const auto reachableBuildable = [&](glm::vec2 center) { return reachable(center) && buildable(center); };
-		const glm::vec2 center = worldview::packagedFootprintCenter(at);
 
-		const auto spotOn = [&](const std::function<bool(glm::vec2)>& ground, ecs::DropSearch search) -> std::optional<glm::vec2> {
+		const auto spotOn = [&](const std::function<bool(glm::vec2)>& ground, bool onBuildable, ecs::DropSearch until) -> std::optional<glm::vec2> {
 			const ecs::PileDropPlan plan = ecs::resourcePileDrops(
-				1, 1, frame.point(center), worldview::kPackagedFootprintRadius, occupants,
-				[&](world::WorldPoint point) { return ground(frame.meters(point)); },
-				[&](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); }, std::nullopt,
-				[&](world::WorldPoint point) { return !keptOff(frame.meters(point)); }, search
+				1, 1, frame.point(center), {.drawn = [](uint32_t) { return kCrateGround; }, .fullest = kCrateGround}, occupants,
+				{.isGround = [&](world::WorldPoint point) { return ground(frame.meters(point)); },
+				 .kept = [&](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
+				 .offWalls = offTheWalls,
+				 .offThings =
+					 [&](world::WorldPoint point, const ecs::GroundBox& covered) {
+						 return (!onBuildable || buildable(frame.meters(point))) && offThePlanned(point, covered);
+					 }},
+				std::nullopt, until
 			);
 			return plan.spawns.empty() ? std::nullopt : std::optional<glm::vec2>(frame.meters(plan.spawns.front().first));
 		};
 		// Buildable ground is given up before anything is lain on, and the ground he can reach only when there is none.
-		std::optional<glm::vec2> spot = spotOn(reachableBuildable, ecs::DropSearch::Roomy);
+		std::optional<glm::vec2> spot = spotOn(reachable, true, ecs::DropSearch::Clear);
 		if (!spot.has_value()) {
-			spot = spotOn(reachable, ecs::DropSearch::OnGround);
+			spot = spotOn(reachable, false, ecs::DropSearch::OnGround);
 		}
 		if (!spot.has_value()) {
-			spot = spotOn(clearGround, ecs::DropSearch::Anywhere);
+			spot = spotOn(clearGround, false, ecs::DropSearch::Anywhere);
 		}
 		return frame.point(at + (spot.value_or(center) - center));
 	}

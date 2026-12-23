@@ -572,6 +572,10 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndDyesAreChecked) {
 	report = {};
 	expectProblem("wears PaddedJacket twice");
 	edit("Human.xml", "<wear garment=\"PaddedJacket\"/><wear garment=\"PaddedJacket\"/>", "<wear garment=\"PaddedJacket\"/>");
+	edit("Human.xml", "<outfit name=\"Settler\">", "<outfit name=\"Settler\" under=\"true\">");
+	report = {};
+	expectProblem("one outfit has 'under' at most");
+	edit("Human.xml", "<outfit name=\"Settler\" under=\"true\">", "<outfit name=\"Settler\">");
 
 	// A dye's garment and colour are found once every def is loaded.
 	std::unordered_map<std::string, AssetDefinition> definitions;

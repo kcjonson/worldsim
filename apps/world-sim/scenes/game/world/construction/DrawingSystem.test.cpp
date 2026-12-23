@@ -1443,6 +1443,20 @@ TEST_F(DrawingCloseTest, AnEndBesideACornerLandsOnTheCorner) {
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F + 15.4F, 1e-2F) << "the piece runs from the corner (8, 0) to (12, 0.3)";
 }
 
+// The dev verb's chain is read where it lies, with no pointer near it: these floors stand in the chunks west and north
+// of the one the tool's frame starts in.
+TEST_F(DrawingCloseTest, AnAdditionThroughTheDevVerbNeedsNoPointerNearIt) {
+	for (const glm::vec2 corner : {glm::vec2{-20.0F, 2.0F}, glm::vec2{2.0F, -20.0F}}) {
+		SCOPED_TRACE(::testing::Message() << corner.x << ", " << corner.y);
+		const auto at = [corner](float x, float y) { return cedar::Vec2{corner.x + x, corner.y + y}; };
+		const construction::FoundationId						target = builtFloor({at(0.0F, 0.0F), at(8.0F, 0.0F), at(8.0F, 8.0F), at(0.0F, 8.0F)});
+		const world_sim::DrawingSystem::FoundationModifyOutcome outcome =
+			drawing->applyModify(target, pointsFromLanding({at(8.0F, 2.0F), at(12.0F, 2.0F), at(12.0F, 6.0F), at(8.0F, 6.0F)}), false);
+		EXPECT_TRUE(outcome.ok) << outcome.reason;
+		EXPECT_NE(outcome.extension, construction::kInvalidFoundation);
+	}
+}
+
 // A cut straight across through a third point leaves the same four corners a two-point cut does.
 TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) {
 	const construction::FoundationId target = blueprintFloor();

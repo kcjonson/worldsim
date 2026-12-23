@@ -11,6 +11,7 @@ add_library(assets
     assets/AssetRegistry.cpp
     assets/AssetMarks.cpp
     assets/AssetRenderer.cpp
+    assets/SourceAssets.cpp
     assets/SvgPathNodes.cpp
     assets/MotionEval.cpp
     assets/AssetValidator.cpp
@@ -72,6 +73,7 @@ add_library(assets
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp
+    assets/WorkRows.cpp
     assets/lua/CoverScript.cpp
     assets/lua/LuaEngine.cpp
     assets/lua/LuaGenerator.cpp

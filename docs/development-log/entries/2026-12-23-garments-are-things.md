@@ -40,7 +40,7 @@ With ten garments more than it had, the dialog's item list scrolls. It keeps roo
 
 - `docs/technical/physical-stack-inventory.md` ("Worn")
 - `docs/public/data/garments.md`
-- `docs/testing/scenarios/46-garments-are-things.md`
+- `docs/testing/scenarios/48-garments-are-things.md`
 
 ## Next Steps
 

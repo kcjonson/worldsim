@@ -19,6 +19,7 @@
         <output thing="Shelf" count="1"/>
     </outputs>
 
+    <skill>Woodworking</skill>
     <!-- Takes some time to build -->
     <workAmount>4000</workAmount>
 

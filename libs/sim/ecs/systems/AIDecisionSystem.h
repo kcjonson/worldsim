@@ -29,6 +29,7 @@
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
+#include "../components/WorkPriorities.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
 
@@ -81,12 +82,6 @@ inline void requestDecision(Task& task) {
 /// start no further along it than he stands from where he asked (plus a margin), and walks on along that
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
 [[nodiscard]] std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at);
-
-/// A root goal and one item it wants.
-struct RootItem {
-	uint64_t root = 0;
-	uint32_t item = 0;
-};
 
 /// What a storage container offers each item before inbound claims are taken out: the headroom in that
 /// item's partial stacks, its stack size, and the storage container's free slots. None of it depends on who asks, so
@@ -223,10 +218,12 @@ struct ChainOffer {
 	/// a pile, or from a storage container toward anything but another one, or the carry-in of what the creature carries.
 	/// None for every other option.
 	std::optional<GatheringLeg> gatheringLeg;
-	/// A pile leg: of the piles it would take, in its query's rank order, one has no route verdict and he is connected to
-	/// where a route to it ends, so it holds a fresh cut for the same root and item back (offeredPiles), whatever its
-	/// destination's reach and whether its own start was refused.
-	bool pileConnected = false;
+	/// Work that cuts or fetches goods for a goal: what he brings to each source, which its source query costs their trips
+	/// by; and the trip for the source it picked, which rankGatheringLegs compares with the root's other sources.
+	std::optional<queries::SupplyReading> supply;
+	std::optional<queries::SupplyTrip>	  trip;
+	/// While he gathers for the root: the units another trip would be for, were he to walk his goods in first.
+	std::optional<uint32_t> returnWanted;
 	/// A pile leg toward a root he gathers for: his carry room, which a pile must have room for all it gives him toward
 	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he does not
 	/// gather for the root, or has no room at all (a NoRoom row).
@@ -262,17 +259,20 @@ struct ChainOffer {
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
 /// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
 /// target too; the step is not compared. A need's chain walking to a remembered thing or storage container is not the
-/// option once its query picks another. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
+/// option once its query picks another, nor is a gathering's cut whose yield has landed another cut of the same plant.
+/// A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
-/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's priority
-/// for the item, its builder spots, and its foundation's outline in `topology` (none when that is null or holds no
+/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's rank for the
+/// item, above every level while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
+/// `topology` (none when that is null or holds no
 /// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
-	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+	bool refills
 );
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
@@ -307,8 +307,8 @@ struct MarkPruning;
 
 /// The work-distance limit: work is offered toward a goal only when its destination, a marked thing's place, or a marked
 /// creature is within this of the colonist; the goal of the work chain he runs, and its root, are offered wherever they
-/// are. Sources are not limited by it. No colonist treks across the map for work, and the goals of places held far off
-/// cost his decision nothing.
+/// are. A source of goods for a goal is one only within it too. No colonist treks across the map for work, and the goals
+/// of places held far off cost his decision nothing.
 inline constexpr float kWorkDistanceLimitMeters = 2000.0F;
 
 	/// A refused chain's first target (AIDecisionSystem::chainRefusals): its identity, with a storage container's item, so a
@@ -558,10 +558,10 @@ public:
 	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
 
-	/// storageContainers as work reads them: each storage container's quantity of an item above the minimum its own rules
-	/// keep of it, so work never moves goods out of a storage container below that minimum; one holding no more than its
-	/// minimum is no source. The stamp moves whenever what it lists does.
-	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersAboveMinimum(uint64_t& stamp);
+	/// storageContainers as a chain serving the root goal `rootGoalId` (0 for none) reads them: for one that leaves a storage
+	/// container its minimum (ecs::leavesMinimum), each one's quantity above it, those with nothing above it left out. The
+	/// stamp moves whenever what it lists does, and the two lists never share one.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -747,6 +747,8 @@ private:
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
 			std::optional<uint32_t>					condition;
+			/// The work table's row it falls under; none for a need the table doesn't list.
+			assets::EntryHandle<assets::WorkRow> workRow;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {
@@ -808,8 +810,12 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
-		/// Its source query weighs `destination_distance`, ranking its sources by the whole trip to the source and on to
-		/// the goal's destination: its option is as far as that whole trip.
+		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
+		/// from.
+		float			   takeSeconds = 0.0F;
+		const std::string* cutSkill = nullptr;
+		/// Its source query weighs `trip_seconds` or `destination_distance`, ranking its sources by the whole trip to the
+		/// source and on to the goal's destination: its option is as far as that whole trip.
 		bool ranksByTrip = false;
 		/// A step of its chain, or of a chain it runs, names an inbound claim: it brings goods to its goal, so it is offered
 		/// for a goal waiting on its materials (Blocked) as for an available one.
@@ -822,13 +828,13 @@ private:
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
-		/// and why it waits (its category's label).
+		/// and why it waits (the label of the row its category names).
 		struct Text {
 			const char* text = "";
 			bool		whole = false;
 		};
 		/// Its option's texts by status for goals whose root is of one kind: `label` (the root kind's `<text>` row's, else
-		/// the entry's, else its category's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
+		/// the entry's, else its category row's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
 		/// `regrowing` (else `label`).
 		struct Texts {
 			Text label;
@@ -839,8 +845,6 @@ private:
 		};
 		/// By the root's kind (assets::WorkRoot), then for a root of no kind a `<text>` row names.
 		std::array<Texts, assets::kWorkRootKinds + 1> texts;
-			/// The category its option falls under, by the root's kind as `texts`: the root kind's `<text>` row's, else the entry's.
-			std::array<assets::EntryHandle<assets::CategoryEntry>, assets::kWorkRootKinds + 1> categories;
 		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
 		Text carrying;
 		/// A craft's texts while its station's store lacks an input of the job, and while the room to stand at the station
@@ -870,6 +874,10 @@ private:
 		/// The chain runner whose walk the options read, and the simulation clock queries read, found once a decision.
 		ActionSystem* actions = nullptr;
 		double		  now = 0.0;
+		/// Game seconds he takes to walk a metre, for weighing trips; found with the runner.
+		float secondsPerMeter = 0.0F;
+		/// His column of the player's work table, found with the runner; null while nothing is set in it.
+		const struct WorkPriorities* priorities = nullptr;
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
@@ -999,12 +1007,42 @@ private:
 	/// somewhere to stand, and a mark of the kind the work names.
 	void offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, struct DecisionTrace& trace);
 
+	/// The row of the player's work table `work` falls under (goalWorkRow).
+	[[nodiscard]] assets::EntryHandle<assets::WorkRow> workRowOf(const struct GoalWork& work) const;
+
+	/// The player switched work `workIndex` for `goal` and `item` off for the colonist, by the row it falls under. Goods
+	/// already on their way toward the root, and a packaged thing in his arms, are still delivered. A cut whose kind waits
+	/// on the source it finds is off here only when every row it could fall under is; its source query passes over the
+	/// kinds that are off (askChainQuery).
+	[[nodiscard]] bool switchedOff(
+		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item
+	) const;
+
+	/// Into markGroups, the groups of the marks of work `workIndex`'s kind on placed things that he could take one of: he
+	/// remembers such a thing, holds the tool a cut of it needs, and has its row switched on. The ones the player's priority
+	/// adds most to come first.
+	void readMarkGroups(const ChainDecision& decision, std::size_t workIndex);
+
+	/// The player switched the work `task` runs off since he took it: no hold keeps it and no action. What he is bringing
+	/// in is offered still (switchedOff), so he goes on with that.
+	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
+
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
-	/// for `goal`, or with `goal` null, for any mark of the work's kind.
-	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
+	/// for `goal`, or with `goal` null, for any mark of the work's kind that the player's priority adds `priority` to.
+	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
+
+	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
+	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
+	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
+	/// loose, cut, or in his hands go to either.
+	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
+	/// The highest level of the storage containers in storageRoots that would take more of `item` (higherStorageTakes);
+	/// nullopt when none would. Worked out once a decision for each item and `stored`, as nothing it reads moves while
+	/// work is offered.
+	[[nodiscard]] std::optional<StoragePriority> highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1093,10 +1131,39 @@ private:
 	/// The root a carry-in `option` (carriesIn) of this decision delivers toward.
 	[[nodiscard]] uint64_t carryInRoot(const EvaluatedOption& option) const;
 
-	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as `task`, the
-	/// colonist's, stands toward its root and item: a cut a known, connected pile for the same root and item also serves
-	/// (offeredPiles) waits for the pile.
-	void rankGatheringLegs(const Task& task, std::size_t firstOffer, struct DecisionTrace& trace);
+	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
+	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
+	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
+	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
+	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
+	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
+
+	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
+	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.
+	[[nodiscard]] float returnTripPerUnit(
+		const ChainDecision& decision, uint64_t root, uint32_t item, std::size_t firstOffer, const struct DecisionTrace& trace
+	);
+
+	/// Count `source`, which `offer`'s source query ranked, among those he could come back for; nothing while he does not
+	/// gather for the offer's root.
+	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
+
+	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on
+	/// his way to get, for the same goal, counts for no better a number than the fetch he is on. For a decision with
+	/// priorities.
+	[[nodiscard]] static float
+	priorityPointsOf(const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row);
+
+	/// The trip for `source`, which `offer`'s source query ranked, favored by what the player's priority for the work is
+	/// worth in walking beside what the query favors it by (a mark); none for a source no trip was worked out for.
+	[[nodiscard]] std::optional<queries::SupplyTrip>
+	tripFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const;
+
+	/// The metres of the distance factor `points` of score are worth: what a priority or a margin is worth in walking.
+	[[nodiscard]] static float metersWorth(float points);
+
+	/// How many metres nearer another source must be to take him off the one he is on.
+	[[nodiscard]] static float keepMarginMeters();
 
 	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
 	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);
@@ -1166,12 +1233,32 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
+	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
+	std::vector<uint64_t> storageRoots;
+	/// What highestLevelTaking has worked out from storageRoots; emptied when they are found.
+	struct HighestLevelTaking {
+		uint32_t					   item = 0;
+		bool						   stored = false;
+		std::optional<StoragePriority> level;
+	};
+	std::vector<HighestLevelTaking> highestLevelsTaking;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
-	/// Whether he holds the tool to cut each kind of thing marked, as offerMarkedWork learns it; reused across work entries.
-	std::vector<std::pair<uint32_t, bool>> cuttableDefinitions;
+	/// The groups of marks he could take one of (readMarkGroups), and what the player's priority for each adds; reused
+	/// across work entries.
+	struct TakenMarkGroup {
+		MarkedPlaceGroup group;
+		float			 priority = 0.0F;
+
+		friend bool operator==(const TakenMarkGroup&, const TakenMarkGroup&) = default;
+	};
+	std::vector<TakenMarkGroup> markGroups;
+#ifdef DEVELOPMENT_BUILD
+	/// Marks offerMarkedWork's walks have read since construction; tests read it to show how far a walk goes.
+	uint64_t marksRead = 0;
+#endif
 	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
 	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
 	/// remembers (a pickup).
@@ -1221,8 +1308,8 @@ private:
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
-	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
-	/// above it and somebody's own left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	/// knownStorageContainers with each one's quantity above the minimum its own rules set for the item, those with none
+	/// above it and somebody's own left out (storageContainersFor); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;
@@ -1262,6 +1349,9 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
+	/// Goals highestLevelTaking has read since construction. Tests read it to show it reads storage containers' alone, and
+	/// each no more than once a decision for an item and where it lies.
+	uint64_t higherStorageReads = 0;
 #endif
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:
@@ -1280,8 +1370,28 @@ private:
 	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
 	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
-	/// The roots and items the deciding colonist was offered a pile leg connected to him for, reused across colonists
-	std::vector<RootItem> m_offeredPiles;
+	/// The return trips to the sources the deciding colonist has seen for the roots and items he gathers for
+	/// (noteReturnTrip), reused across colonists.
+	struct ReturnTrip {
+		uint64_t			root = 0;
+		uint32_t			item = 0;
+		queries::SupplyTrip trip;
+	};
+	std::vector<ReturnTrip> returnTrips;
+
+	/// The cuts, piles, and stored goods the deciding colonist could take, as rankGatheringLegs orders them: by
+	/// `weighedPerUnit` (queries::weighedCostPerUnit), `secondsPerUnit` being what one takes him
+	/// (queries::tripCostPerUnit). `option` is each one's place in the trace. Reused across colonists.
+	struct SupplyLeg {
+		uint64_t			root = 0;
+		uint32_t			item = 0;
+		queries::SupplyTrip trip;
+		float				secondsPerUnit = 0.0F;
+		float				weighedPerUnit = 0.0F;
+		bool				cuts = false;
+		std::size_t			option = 0;
+	};
+	std::vector<SupplyLeg> supplyLegs;
 
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
 	/// null in a world without an ActionSystem (a pile's count is then unknown)

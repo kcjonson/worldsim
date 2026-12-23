@@ -19,6 +19,7 @@
         <output thing="StorageBox" count="1"/>
     </outputs>
 
+    <skill>Woodworking</skill>
     <!-- Takes some time to build -->
     <workAmount>3000</workAmount>
 

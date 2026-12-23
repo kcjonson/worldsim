@@ -7,6 +7,7 @@
 // (Queries).
 
 #include "Facts.h"
+#include "SupplyTrip.h"
 
 #include <conditions/RowConditions.h>
 
@@ -80,15 +81,15 @@ namespace queries {
 		bool nowhereToStand = false;
 	};
 
-	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, `below_destination`, and
-	/// `destination_distance`.
+	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, `below_destination`,
+	/// `destination_distance`, and `trip_seconds`.
 	struct QueryGoal {
 		uint64_t				   goalId = 0;
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
 		world::WorldPoint		   destinationPosition;
 		uint32_t				   item = 0;
-		/// A storage container destination's priority for the item; none for any other destination.
-		std::optional<uint8_t> destinationPriority;
+		/// A storage container destination's rank for the item (ecs::destinationRank); none for any other destination.
+		std::optional<uint8_t> destinationRank;
 		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
@@ -221,10 +222,16 @@ namespace queries {
 		/// With a margin, a kept remembered thing is not taken alone: it is asked first with the score of this many metres of
 		/// distance added, and the walk goes on, so another wins only by beating it by more than that.
 		float keepMarginMeters = 0.0F;
+		/// What the creature brings to each source of the goal's item, which `trip_seconds` costs it with; none reads 0.
+		std::optional<SupplyReading> supply;
+		/// No remembered thing or storage container farther than this is a candidate, the kept one included.
+		float withinMeters = kUnbounded;
 		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
+		/// The room `gate` goes by, so that a wait recorded with one room is never replayed for another; 0 for none.
+		uint64_t gateStamp = 0;
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
 		bool decisionDraws = false;
@@ -313,6 +320,8 @@ namespace queries {
 		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
+		/// The trip for it, as its request's supply costs it once its claims are read; none without one.
+		std::optional<SupplyTrip> trip;
 
 		[[nodiscard]] CandidateKind kind() const {
 			return std::visit(
@@ -558,6 +567,8 @@ namespace queries {
 			uint32_t			   definition = 0;
 			uint32_t			   rows = 0; // bits by index in Plan::sources
 			float				   bound = 0.0F;
+			/// The most a metre of distance adds to the score of a thing of it: what its bound falls by on the way out.
+			float				   meterWeight = 0.0F;
 			const DefinitionTerms* terms = nullptr;
 			/// Its definition's walk in the candidate memo, and how far along that walk's ordered things this evaluation is.
 			uint32_t	walk = 0;

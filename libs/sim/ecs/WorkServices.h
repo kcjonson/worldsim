@@ -5,6 +5,8 @@
 // destination reach test. See /docs/technical/queries-and-chains.md (Engine services) and
 // /docs/technical/task-claims.md (Availability, Batching).
 
+#include "EntityID.h"
+
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -73,6 +75,16 @@ namespace ecs {
 		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	);
 
+	/// Units of `item` `storageContainer` holds short of its minimum, a category rule's counting for each item.
+	[[nodiscard]] uint32_t
+	unitsBelowMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item);
+
+	/// unitsBelowMinimum of a storage root, net of the in-flight of every task `self` leaves out: goods others are bringing
+	/// count as there, his own do not.
+	[[nodiscard]] uint32_t refillLeft(
+		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	);
+
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 
@@ -92,33 +104,27 @@ namespace ecs {
 	enum class GatheringLeg : uint8_t { Cut, Pile, CarryIn };
 
 	/// Where an option stands in a gathering, within its rung (EvaluatedOption::gatheringRank).
-	constexpr int8_t kGatheringRankDemotedCut = -1;	   // a fresh cut for a root and item a known pile also serves
-	constexpr int8_t kGatheringRankFurtherCut = 1;	   // a cut toward the root the colonist gathers for
-	constexpr int8_t kGatheringRankLoosePile = 2;	   // a pile toward the root the colonist gathers for
-	constexpr int8_t kGatheringRankChosenDelivery = 3; // the carry-in the colonist has chosen to walk
+	constexpr int8_t kGatheringRankDearerSource = -1;  // a cut or a pile some other way to the goods beats
+	constexpr int8_t kGatheringRankTopUp = 1;		   // the source he adds to his goods from before walking them in
+	constexpr int8_t kGatheringRankChosenDelivery = 2; // the carry-in the colonist has chosen to walk
 
 	/// What a leg's rank depends on.
 	struct GatheringStanding {
-		/// A cut or a pile: he gathers for its root and item (gathersFor).
-		bool gathering = false;
-		/// A cut: a known pile connected to him serves the same root and item.
-		bool pileServes = false;
+		/// A cut or a pile: the one the colonist, gathering for its root and item (gathersFor), tops his trip up from.
+		bool topsUp = false;
+		/// A cut or a pile: another costs him less, or walking in first and coming back does.
+		bool dearer = false;
 		/// A carry-in: the delivery he has chosen to walk, to this destination.
 		bool deliveryChosen = false;
 	};
 
-	/// The gathering rank of a leg: the chosen carry-in first, then a pile toward the root he gathers for, then a further
-	/// cut toward it, then anything no leg of a trip, then a fresh cut a known pile also serves.
+	/// The gathering rank of a leg: the chosen carry-in first, then the source that tops his trip up, then anything no leg
+	/// of a trip, the cheapest source of a fresh trip, and a carry-in not chosen yet, then every dearer source.
 	[[nodiscard]] constexpr int8_t gatheringRank(GatheringLeg leg, const GatheringStanding& standing) {
-		switch (leg) {
-			case GatheringLeg::Cut:
-				return standing.gathering ? kGatheringRankFurtherCut : standing.pileServes ? kGatheringRankDemotedCut : int8_t{0};
-			case GatheringLeg::Pile:
-				return standing.gathering ? kGatheringRankLoosePile : int8_t{0};
-			case GatheringLeg::CarryIn:
-				return standing.deliveryChosen ? kGatheringRankChosenDelivery : int8_t{0};
+		if (leg == GatheringLeg::CarryIn) {
+			return standing.deliveryChosen ? kGatheringRankChosenDelivery : int8_t{0};
 		}
-		return 0;
+		return standing.topsUp ? kGatheringRankTopUp : standing.dearer ? kGatheringRankDearerSource : int8_t{0};
 	}
 
 	/// The destination reach test, at selection: whether the place a work option's goods go (a storage container, a build

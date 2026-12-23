@@ -161,24 +161,13 @@ The bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem.
 
 ### Skill Requirements for Work Types
 
-A shipped `<work>` entry in `assets/config/work/` names the skill it uses (`skill="Crafting"`). The required level
-below is this design's, which no entry carries:
+A shipped `<work>` entry in `assets/config/work/` may name the skill it uses (`skill="Farming"`). No entry
+carries a required level, and none shuts a colonist out.
 
-```xml
-<WorkType defName="Work_Doctoring">
-  <label>Doctoring</label>
-  <skillRequired>Medicine</skillRequired>
-  <minSkillLevel>1.0</minSkillLevel>
-</WorkType>
-
-<WorkType defName="Work_Surgery">
-  <label>Surgery</label>
-  <skillRequired>Medicine</skillRequired>
-  <minSkillLevel>10.0</minSkillLevel>
-</WorkType>
-```
-
-If colonist doesn't meet `minSkillLevel`, the work type is **locked** (cannot enable in work priorities UI).
+This design's requirements come with the work they belong to: doctoring takes a little Medicine (level 1),
+surgery a lot (level 10). A colonist below the level can't do that work: their cell in the
+[work table](./work-priorities.md#cells) is dimmed and its hover says why. It can still be set, and takes
+effect once they reach the level.
 
 ### Default Skills by Backstory
 
@@ -217,6 +206,6 @@ Colonists start with skills based on backstory:
 ## Related Documents
 
 - [Priority Config](./priority-config.md) — Skill bonus formula
-- [Work Types Config](./work-types-config.md) — Skill requirements per work type
+- [Work Types Config](./work-types-config.md) — Work entries and the skill each names
 - [Task Registry](./task-registry.md) — How skills affect task filtering
 - [Technology Discovery](./technology-discovery.md) — How skills unlock recipes
