@@ -129,16 +129,17 @@ Players who want a peaceful building experience can tune threats down. Players w
 ## Related Documents
 
 **Backstory & Setting:**
-- Forbidden sector backstory (to be written - see chat history)
+- [Backstory](./backstory.md) - The forbidden sector
+- [Game start](./features/game-start/README.md) - How the start of a game tells it
 
 **Colonist Systems:**
-- [Colonist AI](./systems/colonist-ai.md) - Decision hierarchy, autonomy
-- [Needs System](./systems/needs-system.md) - Physical and emotional needs
-- [Colonist Memory](./systems/colonist-memory.md) - Knowledge acquisition and sharing
+- [Colonist AI](./game-systems/colonists/ai-behavior.md) - Decision hierarchy, autonomy
+- [Needs System](./game-systems/colonists/needs.md) - Physical and emotional needs
+- [Colonist Memory](./game-systems/colonists/memory.md) - Knowledge acquisition and sharing
 
 **Building & Construction:**
 - Construction system specification (to be written)
-- [Room Types](./mechanics/rooms.md) - Room mechanics and bonuses
+- [Room Types](./game-systems/world/rooms.md) - Room mechanics and bonuses
 
 **World & Exploration:**
 - [World Generation](./features/world-generation/README.md) - Spherical planet generation

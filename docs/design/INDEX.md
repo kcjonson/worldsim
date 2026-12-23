@@ -22,6 +22,7 @@ This directory contains game design documents describing **what** we're building
 ## Quick Links
 
 - **[Game Overview](./game-overview.md)** — Core concept, world mechanics
+- **[Backstory](./backstory.md)** — The forbidden sector, and how each ship got there
 - **[Visual Style](./visual-style.md)** — Art direction, aesthetics
 - **[Game Naming](./game-naming.md)** — Shipping-title search: direction, test list, availability
 - **[Sound Design](./sound-design.md)** — Audio direction (stub, collecting thoughts)
@@ -114,7 +115,7 @@ Discrete player-facing features.
 
 | Document | Description |
 |----------|-------------|
-| [Game Start Experience](./features/game-start-experience.md) | Main menu → gameplay flow |
+| [Game Start](./features/game-start/README.md) | New Game to the first night indoors: [scenarios](./features/game-start/scenarios.md) and easing options, [crew](./features/game-start/crew.md) editor, [story scenes](./features/game-start/story-scenes.md), [landing](./features/game-start/landing.md) and the crash site, [story moments](./features/game-start/story-moments.md), [tutorial](./features/game-start/tutorial.md) |
 | [Player Control](./features/player-control.md) | Observation, command, direct control |
 | [Asset Manager](./features/asset-manager/) | Designer/agent tool to browse, preview, validate assets (technical overlap) |
 | [Storage System](./features/storage-system.md) | Item storage, priority hauling |

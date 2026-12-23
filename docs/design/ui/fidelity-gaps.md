@@ -78,7 +78,7 @@ High:
 - Replace the preset `Select` dropdown with the 2-column preset button grid
   (active = data-tinted).
 - Title: "World Creator" (centered, 20px) → "Generate Planet" (left, 38px) + a
-  kicker "// New Game · Step 03 / 03".
+  kicker.
 
 Med:
 - Footer bar (Back left, phase status center, Generate/Regenerate/Accept right);

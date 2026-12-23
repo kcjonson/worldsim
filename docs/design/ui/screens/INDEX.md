@@ -1,15 +1,15 @@
 # Screens
 
-The pre-game flow runs linearly: Splash, then Main Menu, then three setup steps (scenario, crew, planet), then one final placement step before the session begins. In-game is a separate surface; the player reaches it either via "Continue" from the main menu or at the end of the setup flow.
+The pre-game flow runs linearly: Splash, then Main Menu, then scenario, crew, and landing, with a story scene between each. Generating a planet is an optional side trip from the landing screen. The whole sequence, and the scenes, are in [Game start](../../features/game-start/README.md). In-game is a separate surface; the player reaches it either via "Continue" from the main menu or at the end of the setup flow.
 
 ## Pre-game flow (in order)
 
 - [Splash](./splash.md) — boot sequence and loading screen; transitions to Main Menu when ready
 - [Main Menu](./main-menu.md) — top-level navigation: new game, continue, load, settings, credits, exit
-- [Scenario select](./scenario-select.md) — step 01 of 03; choose the expedition scenario (difficulty, party size, starting conditions)
-- [Party selection](./party-selection.md) — step 02 of 03; read each survivor's dossier before committing
-- [World generation](./world-generation.md) — step 03 of 03; configure and generate the planet
-- [Landing site](./landing-site.md) — final approach; click the planet surface to set the descent vector
+- [Scenario select](./scenario-select.md): choose the ship, and any easing options
+- [Party selection](./party-selection.md): the crew editor
+- [Landing site](./landing-site.md): land where the marker is, or move it
+- [World generation](./world-generation.md): optional, from the landing site; configure and generate another planet
 
 ## In-game
 

@@ -2,11 +2,11 @@
 
 ![World / planet generation](../mocks/world-generation.png)
 
-Step 03 of 03 in the new-game setup. The player configures planetary parameters, runs a simulated geological and atmospheric model, and inspects the resulting world before accepting it. The globe renders live in the center as generation progresses.
+An optional side trip from the landing screen, for a player who wants a planet of their own in place of the default one. The player configures planetary parameters, runs a simulated geological and atmospheric model, and inspects the resulting world before accepting it. The globe renders live in the center as generation progresses.
 
 ## Purpose & flow
 
-Comes after [Party selection](./party-selection.md) and leads to [Landing site](./landing-site.md). Kicker: `// New Game · Step 03 / 03`. The screen has three internal phases — setup, generating, done — that change the available controls and the center stage.
+Opened with "Change planet" on [Landing site](./landing-site.md), and returns there: over the new planet when the player accepts it, over the planet they had when they go back. Nobody has to come here to start a game ([Landing](../../features/game-start/landing.md#a-different-planet)). At the Dark and Rough levels of sight the globe, the map modes, and the info panel hide what the landing screen hides. The screen has three internal phases — setup, generating, done — that change the available controls and the center stage.
 
 ## Layout & regions
 
@@ -23,7 +23,7 @@ padding: var(--space-6) var(--space-8)
 gap: var(--space-4)
 ```
 
-**Head** — kicker + h1 left, ghost close button (icon `close`, navigates back to party) right.
+**Head** — kicker + h1 left, ghost close button (icon `close`, navigates back to the landing site) right.
 
 **Params panel** (left, 320px) — a `Panel` titled "Parameters," kicker "Survey Config," accent `data`. Contains presets grid, sliders, and seed row.
 
@@ -122,12 +122,11 @@ Displayed sequentially in the progress bar label as percentage advances:
 - Generate → transitions to "generating" phase, starts the interval, disables the button.
 - Accept World → `go("landing")`
 - Regenerate → restarts the generation interval from 0.
-- Back (any phase) → `go("party")`
-- Ghost close → `go("party")` (same as Back)
+- Back (any phase) → `go("landing")`, keeping the planet the player had
+- Ghost close → `go("landing")` (same as Back)
 
 ## Copy
 
-- Kicker: `// New Game · Step 03 / 03`
 - Title: `Generate Planet`
 - Stage hint (setup): "Configure the survey, then run generation."
 - Footer center (setup): "Awaiting generation"

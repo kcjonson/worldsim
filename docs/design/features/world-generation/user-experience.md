@@ -7,6 +7,8 @@ Status: Design
 
 World generation is experienced in **two distinct phases**: first, a standalone 3D world generation UI where players create their planet, then transition to the 2D tile-based gameplay. This document describes the player experience, UI/UX, and flow between phases.
 
+Generating a planet is optional. A new game starts on the default planet, and the player reaches this from the landing screen's "Change planet" ([Landing](../game-start/landing.md#a-different-planet)).
+
 ## Two-Phase Game Experience
 
 ### Phase 1: World Generation (3D Space View)
@@ -56,9 +58,9 @@ World generation is experienced in **two distinct phases**: first, a standalone 
 ### User Flow
 
 ```
-Main Menu
+Landing Screen (default planet)
     ↓
-[New Game]
+[Change planet]
     ↓
 World Generation Screen
     ↓

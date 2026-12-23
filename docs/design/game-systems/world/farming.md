@@ -4,6 +4,8 @@ Colonists grow food and fibre in fields the player draws on the ground. A field 
 
 Farming starts small and gets big. A first field at landing is three steps (clear it, plant it, harvest it), with a hardy crop (barley or turnips, for example) that rides on rain or damp riverside soil. A grown colony runs several large fields on multi-year rotations, with harder crops that need weeding, water, and fertilizer, and a schedule that keeps it all going without the player re-entering it each year.
 
+A colony started with the [Simplified farming](../../features/game-start/scenarios.md#simplified-farming) option uses none of the seed, tending, or scheduling below.
+
 ## Design pillars
 
 1. The environment decides. Weather and place drive every plant: when it can be sown, how fast it grows, whether it ripens, what it yields. Crops never take a fixed number of days.
@@ -460,7 +462,7 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which comes as the plant ripens under the weather: wild barley once enough warmth has built up, a wild turnip only in its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food brings its seed in with the harvest, since the grain, beans, or tubers harvested are the seed item, and a biennial leaves part of its planting in the ground to flower the next year ([Biennials kept for seed](#biennials-kept-for-seed)).
-- Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and seed may be among them like any other item.
+- Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenarios](../../features/game-start/scenarios.md)), and seed may be among them like any other item.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
 Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source. Knowledge grows past these facts as the colony grows a crop, and with it the crop's results ([Skill and tools](#skill-and-tools)).

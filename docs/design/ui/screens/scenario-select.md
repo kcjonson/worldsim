@@ -1,86 +1,85 @@
 # Scenario select
 
-![Scenario select](../mocks/scenario-select.png)
-
-Step 01 of 03 in the new-game setup. The player picks an expedition scenario, which sets the starting conditions — wreck type, available salvage, party size, and world difficulty — before moving on to crew selection.
+The first screen of a new game. The player picks the ship their crew was on, and any easing options. What the scenarios and options do is in [Scenarios](../../features/game-start/scenarios.md); this page is the screen.
 
 ## Purpose & flow
 
-This screen comes after [Main Menu](./main-menu.md) ("New Game") and leads to [Party selection](./party-selection.md). The kicker reads `// New Game · Step 01 / 03`. Exactly one scenario is always selected; the prototype defaults to "standard."
+Comes after [Main Menu](./main-menu.md) ("New Game"). Depart plays the [departure](../../features/game-start/story-scenes.md#departure), which ends on [Party selection](./party-selection.md).
+
+One scenario is always selected. The colony ship is selected when the screen opens.
 
 ## Layout & regions
 
-Full-bleed [Starfield](../../../ui-prototype/src/scene/Starfield.tsx) (seed 42, `dim`) behind a column layout that fills the viewport:
+The selected scenario's launch site fills the window, edge to edge, with its ship on the pad right of centre. The controls sit on the left over a scrim that fades out before the ship, so the ship is never covered.
 
 ```
-padding: var(--space-12) var(--space-16)
-gap: var(--space-8)
-
 [header]
-[card grid]                 ← flex: 1
-[footer bar]
+[scenario list]            [launch site, full window behind everything]
+[easing options]
+[Back]                                                        [Depart]
 ```
 
-**Header** — kicker, h1 title, short subtitle paragraph.
+**Header**: the title.
 
-**Card grid** — five cards in a `grid-template-columns: repeat(5, 1fr)` grid, stretching to fill the available height.
+**Scenario list**: four rows, one under another, 480px wide. Each has its illustration on the left, then its name, its line, and its facts.
 
-**Footer bar** — hairline top border, Back button left, "Confirm Crew Briefing" button right.
+**Easing options**: four switches in two columns under the list.
 
-The whole layout enters with a `rise` animation (fade up 12px, `--dur-slow`).
+**Footer**: Back at the left, Depart at the right.
 
 ## Components used
 
 See [components.md](../design-system/components.md).
 
-- `Badge` (tone `outline`) — scenario tags displayed at the bottom of each card (e.g. "Balanced," "Recommended," "Brutal").
-- `Icon` — scenario icon (28px, strokeWidth 1.4) at the top of each card.
-- `Button` (variant `secondary`, icon `chevronLeft`) — Back; `Button` (variant `primary`, stencil, iconRight `arrowRight`) — Confirm Crew Briefing.
+- `Button`: Back (secondary, icon `chevronLeft`), Depart (primary, stencil, icon `rocket`)
+- A switch for each easing option
+- The scenario rows are selectable panels, specific to this screen
 
-## Scenario cards
+## Scenario rows
 
-Each card is a `<button>` styled as a selectable panel. Content top to bottom:
+- **Illustration**, 96 by 72px, vector: the ship, small, in its own light.
+- **Name**: Chakra Petch, uppercase, `--fs-md`.
+- **Line**: Barlow, `--fs-sm`, `--text-dim`, one or two lines.
+- **Facts**: mono, `--fs-2xs`: crew, then hold ("5 crew · full hold", "3 crew · tools and an axe", "1 survivor · luggage").
 
-1. Scenario icon (28px)
-2. Name — Chakra Petch, uppercase, `--fs-md`
-3. Blurb — Barlow `--fs-sm`, `--text-dim`, grows to fill available space (`flex: 1`)
-4. Meta row — difficulty pips left, party label right
-5. Tags — `Badge` components, wrapping
+No row shows a difficulty rating, a tag, or a recommendation.
 
-**Difficulty pips** — five horizontal bars (14×4px). Color is determined by scenario difficulty and pip position: pips at or below the difficulty value take a status color (`ok` for ≤2, `warn` for ≤3, `crit` for 4–5); pips above the value are `--text-faint`.
+**Default**: `--bg-panel`, hairline border. **Hover**: `--bg-panel-raised`, `--line-strong` border. **Selected**: raised, amber border, amber glow, its illustration at full brightness; the others are dimmed.
 
-**Party label** — mono, `--fs-2xs`, users icon inline.
+## Easing options
 
-**Corner ticks** — four L-shaped hairline marks at the card corners (10×10px, borderless), hidden at 50% opacity by default. On hover they brighten toward `--accent-dim`; on selection they go fully amber and opaque.
+Pacifist, Simplified farming, Basic needs, Free crafting. A switch and a name each. Hovering one shows what it does in a sentence. All are off when the screen opens. They keep their state while the player moves between scenarios.
 
-## States & variants
+## Custom
 
-**Default** — `--bg-panel`, hairline border, corner ticks dimmed.
-
-**Hover** — `--bg-panel-raised`, `--line-strong` border, `--shadow-panel`. Corner ticks appear at `--accent-dim`.
-
-**Selected** — `--bg-active`, amber border, double amber glow (`0 0 0 1px var(--accent), 0 0 22px var(--accent-glow), var(--shadow-panel)`), corner ticks full amber, icon turns amber. A filled amber circle with a check icon appears top-right.
+Selecting Custom opens a panel to the right of the list with everything a scenario sets ([Custom](../../features/game-start/scenarios.md#custom)). The launch site stays visible past it, and changes with the ship picked there.
 
 ## Interactions & transitions
 
-Clicking a card sets it as selected; any previous selection clears. Selection state is local (no server round-trip).
-
-- Back → `go("menu")`
-- Confirm Crew Briefing → `go("party")`
+- Selecting a row: the launch site cross-fades to that scenario's over about half a second, and its ambient sound with it.
+- Depart: the controls slide off to the left and the departure starts from the picture on screen, with no cut.
+- Back: Main Menu.
+- Arrow keys move through the list, Enter departs, Esc goes back.
 
 ## Copy
 
-- Kicker: `// New Game · Step 01 / 03`
-- Title: `Select Scenario`
-- Subtitle: "Each scenario reshapes your wreck site, salvage, and the world you'll fight to survive."
-- Footer Back label: `Back`
-- Footer forward label: `Confirm Crew Briefing`
-- Scenarios:
+- Title: `Choose your ship`
+- Rows:
 
-| Name | Blurb | Difficulty | Party |
-|---|---|---|---|
-| Standard Colony | "A balanced wreck site with workable salvage and a temperate landing band. The recommended way in." | 2 | 3 survivors |
-| Harsh World | "Thin atmosphere, scarce water, a climate that does not negotiate. Salvage is light. For veterans." | 4 | 3 survivors |
-| Rich Resources | "Dense ore, lush flora, intact cargo pods scattered nearby. A forgiving economy to learn the ropes." | 1 | 4 survivors |
-| Lone Survivor | "One escape pod. One person. Everything else burned on re-entry. The hardest story we tell." | 5 | 1 survivor |
-| Large Expedition | "A full survey crew rode the wreck down. More hands, more mouths, more politics. Sandbox-leaning." | 3 | 8 survivors |
+| Name | Line |
+|---|---|
+| Colony ship | "Four hundred settlers asleep, and a hold packed for a new world." |
+| Mining expedition | "Good tools, a rough crew, and a sector the charts say to leave alone." |
+| Private pleasurecraft | "One guest, a fine wardrobe, and no idea how anything works." |
+| Custom | "Your ship, your crew, your rules." |
+
+- Hovers:
+
+| Option | Hover |
+|---|---|
+| Pacifist | "No guns, and nothing attacks the colony." |
+| Simplified farming | "Pick a crop and it grows. No seeds, weeds, or schedules." |
+| Basic needs | "Colonists never sink into a bad mood." |
+| Free crafting | "Crafting, building, and cooking use no materials." |
+
+- Footer: `Back`, `Depart`
