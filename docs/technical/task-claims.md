@@ -221,8 +221,8 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 Built, each by a chain that runs:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
-- Use on one exact item, by its id, wherever it is. A shared one claims its unit of source quantity too;
-  an owned one is in no count, so it claims only itself.
+- Use on one exact item, by its id, wherever it is. It claims no source quantity: counts and takes by name
+  leave out an item claimed this way.
 - Source quantity on loose piles and on storage containers drained by storage-to-storage pulls or by a craft's fetch.
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
