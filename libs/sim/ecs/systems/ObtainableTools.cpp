@@ -2,6 +2,7 @@
 
 #include "AIDecisionSystem.h"
 #include "GoalSystemHelpers.h"
+#include "SpareTools.h"
 
 #include "../ColonyMembership.h"
 #include "../InventoryMass.h"
@@ -24,12 +25,31 @@ namespace ecs {
 		if (!world.hasComponent<Inventory>(colonist)) {
 			return false;
 		}
-		if (const Kind* kind = kindOf(toolType); kind != nullptr && (kind->anybodys || std::ranges::find(kind->holders, colonist) != kind->holders.end())) {
+		if (const Kind* kind = kindOf(toolType); kind != nullptr && (kind->anybodys || std::ranges::find(kind->held, colonist, &queries::HeldTool::holder) != kind->held.end())) {
 			return true;
 		}
 		return std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
 			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item);
 		});
+	}
+
+	// One he could get to and the holder could spare would have been offered him, so of the rest only a holder who can't spare
+	// his is something to wait for.
+	ObtainableTools::Withheld ObtainableTools::whyWithheld(const std::string& toolType, EntityID colonist, const Memory& memory) {
+		const auto& inventory = *world.getComponent<Inventory>(colonist);
+		const auto	fits = [&](uint32_t item) { return roomForTool(inventory, registry, item); };
+		const Kind* kind = kindOf(toolType);
+		if (kind != nullptr && std::ranges::any_of(kind->held, [&](const queries::HeldTool& each) {
+				return each.holder != colonist && fits(each.item) && toolsToSpare(world, registry, each.holder, each.item) == 0;
+			})) {
+			return Withheld::InUse;
+		}
+		const bool roomForOne =
+			(kind != nullptr && (std::ranges::any_of(kind->stored, fits) || std::ranges::any_of(kind->held, fits, &queries::HeldTool::item))) ||
+			std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
+				return registry.getToolType(item) == toolType && fits(item);
+			});
+		return roomForOne ? Withheld::NoWay : Withheld::NoRoom;
 	}
 
 	const ObtainableTools::Kind* ObtainableTools::kindOf(const std::string& toolType) {
@@ -68,13 +88,17 @@ namespace ecs {
 		}
 		for (const queries::KnownStorageContainer& stored : stores) {
 			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
-				(void)note(stored.item);
+				if (Kind* kind = note(stored.item); kind != nullptr && std::ranges::find(kind->stored, stored.item) == kind->stored.end()) {
+					kind->stored.push_back(stored.item);
+				}
 			}
 		}
 		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {
 			forEachHeldItem(inventory, [&, holder = holder](const std::string& defName) {
-				if (Kind* kind = note(registry.getDefNameId(defName)); kind != nullptr && (kind->holders.empty() || kind->holders.back() != holder)) {
-					kind->holders.push_back(holder);
+				const uint32_t item = registry.getDefNameId(defName);
+				Kind*		   kind = note(item);
+				if (kind != nullptr && std::ranges::none_of(kind->held, [&](const auto& each) { return each.holder == holder && each.item == item; })) {
+					kind->held.push_back({.holder = holder, .item = item});
 				}
 				return true;
 			});

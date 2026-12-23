@@ -7,6 +7,8 @@
 
 #include "../EntityID.h"
 
+#include <queries/QueryEvaluator.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,11 +40,20 @@ namespace ecs {
 		/// can spare it now (toolsToSpare: asleep, at work with it, or carrying it in for somebody).
 		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory);
 
+		/// What keeps a tool from a colonist with nothing else to do: he has nowhere to put one; nowhere but on a fellow
+		/// colonist who can't spare it now; or, neither being so, there is no way to one he could go by.
+		enum class Withheld : uint8_t { NoWay, InUse, NoRoom };
+		/// Asked of one who could have a tool of `toolType` (couldHave), holds none, and whose last decision, with no work to
+		/// do, found him none.
+		[[nodiscard]] Withheld whyWithheld(const std::string& toolType, EntityID colonist, const Memory& memory);
+
 	  private:
 		/// The tools of one type the colony has, those lying loose aside.
 		struct Kind {
-			const std::string*	  toolType = nullptr;
-			std::vector<EntityID> holders;
+			const std::string* toolType = nullptr;
+			/// A row for each kind each member holds.
+			std::vector<queries::HeldTool> held;
+			std::vector<uint32_t>		   stored;
 			/// Anybody could get one, wherever he has been: one that isn't of two hands is in storage or on a member.
 			bool anybodys = false;
 		};
