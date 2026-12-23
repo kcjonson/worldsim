@@ -6,7 +6,7 @@
 // a ground tile's, and a parts drawing's (both through LodSvg.h) each pass the limits their own scale sets.
 //
 // The limits bound a drawing's size, its numbers, and the time and memory it takes. They don't make it safe: an outline
-// of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's sweep.
+// of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's sweep (SAL-188).
 
 #include <cedar/vector/SVGLoader.h>
 

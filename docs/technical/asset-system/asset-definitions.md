@@ -287,7 +287,7 @@ Every kind of drawing is held to these:
 | Gradients and stops, the file | 1,024 | none |
 | Drawn elements times gradients and stops, the file | 1,000,000 | none |
 | Points once flattened, a shape | 8,192 | 427, the whole drawing |
-| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535, what one mesh holds; 1,000,000 for a ground tile, which the bake spreads over as many meshes as it needs | 556 |
+| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535, what one mesh holds; 1,000,000 for a ground tile, which the bake spreads over as many meshes as it needs, each shape at most 65,535 | 556 |
 | Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps; for a parts drawing, that over the times rule 12's views fill it | 0.1% of its share |
 
 Gradients, stops, and drawn elements are counted in the text NanoSVG is given: for a simple def the file's own, comments included, since NanoSVG reads some of what they hold; for the others the drawing written out again, in UTF-8 and without comments. A crossing, for the steps, is also an end of one edge that lies on another. How far a drawing may reach depends on the kind:
@@ -299,7 +299,7 @@ Gradients, stops, and drawn elements are counted in the text NanoSVG is given: f
 
 The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points.
 
-The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it.
+The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it (SAL-188, "Fill tessellator crashes on a small outline with ordinary coordinates, when its points lie almost on one line").
 
 A collider the drawing authors in its `<metadata><collision>`, and the pivots a `<motion>` file names in it, must lie within 100 m of the pivot too. One that doesn't, or a pivot node past those the part's path has, is an error of the load naming the def. So is a `<collision>` in the drawing that is malformed, has no area, or is of an unknown type, unless the def's own XML gives a collider, which is used then, with a warning. A part drawn as a circle or a rect has no nodes: a drive that turns or scales it turns about the def's pivot, which is right for a centred part, and is a warning to name a part with a path in `pivotPart`.
 
