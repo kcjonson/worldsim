@@ -498,7 +498,8 @@ namespace ecs {
 	}
 
 	queries::QueryGoal queryGoalOf(
-		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+		bool refills
 	) {
 		const bool	alive = world.isAlive(goal.destinationEntity);
 		const auto* structure = alive && !goal.builderSpots.empty() ? world.getComponent<Structure>(goal.destinationEntity) : nullptr;
@@ -518,7 +519,7 @@ namespace ecs {
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
 		const auto* itemDef = registry.getDefinitionById(item);
 		if (config != nullptr) {
-			query.destinationPriority = itemDef != nullptr ? static_cast<uint8_t>(config->getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0};
+			query.destinationRank = itemDef != nullptr ? destinationRank(config->getPriorityFor(itemDef->defName, itemDef->category), refills) : uint8_t{0};
 		}
 		return query;
 	}
@@ -611,9 +612,6 @@ namespace ecs {
 			storageAboveMinimum.clear();
 			uint64_t   mixed = stamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
-			// One query reads either list by whom it asks for, so with every storage container at its minimum the empty list
-			// still has a stamp of its own.
-			mix(known.size());
 			for (const queries::KnownStorageContainer& container : known) {
 				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
 				if (spare == 0) {
@@ -1756,6 +1754,17 @@ namespace ecs {
 		}
 	}
 
+	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self) {
+		const auto level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
+		return std::ranges::any_of(nearGoals, [&](uint64_t goalId) {
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
+			return goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem && !goal->parentGoalId.has_value() &&
+				   goal->status != GoalStatus::NowhereToStand &&
+				   m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item) > level &&
+				   rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0;
+		});
+	}
+
 	void AIDecisionSystem::offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, DecisionTrace& trace
 	) {
@@ -1816,6 +1825,23 @@ namespace ecs {
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
+		// A storage container short of its minimum ranks a level higher (destinationRank). Work begun for that keeps it, and its
+		// size, though others fill the storage container meanwhile, so nobody turns back halfway.
+		if (toContainer) {
+			const uint32_t		 left = refillLeft(*world, m_registry, m_claims, self, root, item);
+			const ChainProgress& running = decision.currentTask.chain;
+			const bool			 atIt = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item &&
+							   (work.sourceCarried || running.work == offer.work);
+			offer.goal.refills = atIt || left > 0;
+			// What a load brings past the minimum a higher storage container would only haul out again.
+			if (offer.goal.refills && !work.sourceCarried && !cuts && higherStorageTakes(root, item, self)) {
+				const uint32_t refill = std::max(netOfOwnCargo(left, cargo), atIt && !running.goodsTaken ? running.goal.quantity : 0U);
+				if (refill == 0) {
+					return;
+				}
+				offer.goal.quantity = std::min(offer.goal.quantity, refill);
+			}
+		}
 		// A carry-in delivers the `carried` amount: his goods toward the root, no more than it still wants, and no more than a
 		// storage container has room for.
 		if (work.sourceCarried) {
@@ -1990,14 +2016,9 @@ namespace ecs {
 			noRoom(trace.options.back(), texts.noRoom);
 			return;
 		}
-		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
-		// One short of its minimum ranks a level higher, and work begun for that keeps it though others fill the storage
-		// container meanwhile, so nobody turns back halfway.
+		// Stocking a storage container ranks by the storage container's rank for the item (populatePriorityBonuses).
 		if (toContainer) {
 			chainOffers.back().stocks = true;
-			const ChainGoal& running = decision.currentTask.chain.goal;
-			const bool		 atIt = running.refills && running.rootGoalId == root.id && running.item == item;
-			chainOffers.back().goal.refills = atIt || shortOfMinimum(*world, m_registry, m_claims, self, root, item);
 		}
 		if (chainOffers.back().heldAhead.has_value()) {
 			trace.options.push_back(heldRow());
@@ -2153,7 +2174,7 @@ namespace ecs {
 		const GoalTask*	   goal = offer.goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(offer.goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (goal != nullptr) {
-			queryGoal = queryGoalOf(*world, m_registry, m_constructionWorld, *goal, offer.goal.item);
+			queryGoal = queryGoalOf(*world, m_registry, m_constructionWorld, *goal, offer.goal.item, offer.goal.refills);
 			request.goal = &queryGoal;
 		}
 		request.keepKey = keep;

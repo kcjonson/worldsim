@@ -387,8 +387,8 @@ namespace ecs::test {
     <text root="storage" label="Stocking {item} into storage"/>
     <chain id="test/deliver_carried"/>
   </work>
-  <work id="text_pull" goal="haul" category="texts" rung="committed_work" label="Pulling {item} from lower-priority storage"
-        noRoom="Pulling from lower-priority storage ({item}: no room to carry it)"><source query="text_lower_source"/><chain id="text_pull_up"/></work>
+  <work id="text_pull" goal="haul" category="texts" rung="committed_work" label="Pulling {item} from other storage"
+        noRoom="Pulling from other storage ({item}: no room to carry it)"><source query="text_lower_source"/><chain id="text_pull_up"/></work>
   <query id="text_cut_source"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <query id="text_pile_source"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
   <query id="text_lower_source"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>
@@ -4958,7 +4958,7 @@ namespace ecs::test {
 		EXPECT_EQ(chainTexts(colonist, "text_carry_in", site.goal), building);
 	}
 
-	// The pull reads "Pulling <item> from lower-priority storage", with the holder of a source held ahead after it, and its
+	// The pull reads "Pulling <item> from other storage", with the holder of a source held ahead after it, and its
 	// no-room row names no source and stands alone, a source held ahead of it shown by no row.
 	TEST_F(ChainTextTest, ThePullReadsAsTheHandWrittenPullAvailableReservedAndWithNoRoom) {
 		// The colonist with no room decides before the second, who pulls from the farther source.
@@ -4976,12 +4976,12 @@ namespace ecs::test {
 		}
 		world->update(kTick);
 		ASSERT_TRUE(running(first, "text_pull_up"));
-		EXPECT_EQ(chainTexts(first, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from lower-priority storage"});
+		EXPECT_EQ(chainTexts(first, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from other storage"});
 		const std::vector<std::string> held = {
-			"Pulling Pebble from lower-priority storage", "Pulling Pebble from lower-priority storage (reserved by another colonist)"
+			"Pulling Pebble from other storage", "Pulling Pebble from other storage (reserved by another colonist)"
 		};
 		EXPECT_EQ(chainTexts(second, "text_pull", high.goal), held);
-		const std::vector<std::string> noRoom = {"Pulling from lower-priority storage (Pebble: no room to carry it)"};
+		const std::vector<std::string> noRoom = {"Pulling from other storage (Pebble: no room to carry it)"};
 		EXPECT_EQ(chainTexts(empty, "text_pull", high.goal), noRoom);
 		const std::vector<EvaluatedOption> pulls = optionsOf(empty, "text_pull", high.goal);
 		ASSERT_EQ(pulls.size(), 1U);
@@ -5024,7 +5024,7 @@ namespace ecs::test {
 		ruledContainer(colonist, {9.0F, 0.0F}, "Pebble", 4, StoragePriority::Low);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		EXPECT_EQ(chainTexts(colonist, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from lower-priority storage"});
+		EXPECT_EQ(chainTexts(colonist, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from other storage"});
 	}
 
 	/// A pile pickup for a storage container that takes only a pile within ten metres of him.
@@ -5252,6 +5252,65 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Stick") >= 6U; }));
 		EXPECT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 0U);
 		EXPECT_FALSE(running(colonist, "pull_from_container"));
+	}
+
+	// A storage container short of its minimum is filled from one of its own level as it would be from a lower one: a full
+	// load, down to the source's minimum. Above its minimum neither gives to the other, so nothing goes back.
+	TEST_F(ChainPullTest, AStorageContainerShortOfItsMinimumIsFilledFromOneOfItsLevel) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot bench = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::Medium, 3);
+		const StorageRoot full = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 10, StoragePriority::Medium, 2);
+		const StorageRoot low = ruledRoot(colonist, {0.0F, -8.0F}, "Pebble", 0, StoragePriority::Low, 3);
+		ruledContainer(colonist, {-4.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium);
+		world->update(kTick);
+		EXPECT_FALSE(offeredOf(colonist, "pull_up", low.goal).has_value()) << "one level higher does not reach the level above";
+		ASSERT_TRUE(running(colonist, "pull_from_container")) << "left empty beside a full one";
+		EXPECT_EQ(task(colonist).chain.goal.goalId, bench.goal);
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 8U) << "a full load, less the source's own minimum";
+		const auto held = [&](const StorageRoot& root) { return world->getComponent<Inventory>(root.container)->getQuantity("Stick"); };
+		ASSERT_TRUE(runUntil([&] { return held(bench) == 8U; }));
+		run(3.0F);
+		EXPECT_EQ(held(full), 2U);
+		EXPECT_EQ(held(bench), 8U) << "goods went back";
+	}
+
+	// A storage container's own hauler does not count toward its minimum, so while he brings the last of it another way to
+	// fill it still ranks a level higher for him; for anyone else it has all it lacks.
+	TEST_F(ChainPullTest, HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes) {
+		const EntityID	  first = createTester();
+		const EntityID	  second = createTester({0.0F, 1.0F});
+		const StorageRoot bench = ruledRoot(first, {0.0F, 8.0F}, "Stick", 0, StoragePriority::Medium, 3);
+		ruledContainer(first, {12.0F, 0.0F}, "Stick", 10, StoragePriority::Medium);
+		pileAt(first, {2.0F, 0.0F}, "Stick", 3, 3);
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "haul_from_pile"));
+		decideAtOnce(first);
+		decideAtOnce(second);
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "haul_from_pile"));
+		EXPECT_TRUE(offeredOf(first, "pull_up", bench.goal).has_value()) << "his own load counted as there";
+		EXPECT_FALSE(offeredOf(second, "pull_up", bench.goal).has_value()) << "another's load did not count";
+	}
+
+	// A refilling load past the minimum would only be hauled out again by a higher storage container, so while one has room
+	// it is the shortage alone; with that one full, or none, it is a full load.
+	TEST_F(ChainPullTest, ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
+		const StorageRoot medium = ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 4, StoragePriority::Medium, 0, 20);
+		pileAt(colonist, {-2.0F, 0.0F}, "Stick", 12, 12);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U) << "what is past the minimum would be hauled out again";
+
+		task(colonist).clear();
+		world->getComponent<Inventory>(medium.container)->addItem("Stick", 16);
+		storageChanged(*world);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 12U) << "the higher one is full";
 	}
 
 	// Nothing is pulled between storage containers of the same priority, or from one of higher priority.

@@ -109,7 +109,8 @@ namespace ecs {
 		/// chain holds them from its start and not from a take.
 		bool carried = false;
 		/// The work fills a storage container up to its minimum: it was short of it, counting what others were bringing, when
-		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork).
+		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork), and raises the storage
+		/// container a level (ecs::destinationRank).
 		bool refills = false;
 	};
 

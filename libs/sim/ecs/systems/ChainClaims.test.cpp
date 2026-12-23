@@ -41,6 +41,7 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -65,11 +66,14 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -3121,6 +3125,79 @@ namespace ecs::test {
 		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(root).empty()) << "cuts still open at the minimum";
 	}
 
+	// A category rule's minimum counts for each item it takes: what a storage container holds of one fills it of no other.
+	TEST_F(CraftFromStorageTest, ACategoryRulesMinimumIsFilledForEachItem) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID near = storageHolding({4.0F, 0.0F}, "Stone", 5, {colonist});
+		const EntityID far = storageHolding({20.0F, 0.0F}, "Stone", 5, {colonist});
+		for (StorageRule& rule : world->getComponent<StorageConfiguration>(far)->rules) {
+			rule.minAmount = 5;
+		}
+		makePile({2.0F, 0.0F}, stickId, 5);
+		remember(colonist, {2.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") + stored(far, "Stick") == 5; }));
+		EXPECT_EQ(stored(far, "Stick"), 5U) << "stocked the nearer one, which has no minimum, first";
+	}
+
+	// Goods for another storage container leave the minimum. So do goods whose goal is gone: nothing wants them now.
+	TEST_F(CraftFromStorageTest, OnlyGoodsForStorageOrForNothingLeaveTheMinimum) {
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID	container = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
+		const auto&		goals = GoalTaskRegistry::Get();
+		ASSERT_TRUE(runUntil([&] {
+			return goals.getGoalByDestination(station) != nullptr && goals.getGoalByDestination(container) != nullptr;
+		}, 200));
+		const uint64_t craft = goals.getGoalByDestination(station)->id;
+		EXPECT_FALSE(leavesMinimum(craft));
+		EXPECT_TRUE(leavesMinimum(goals.getGoalByDestination(container)->id));
+		EXPECT_FALSE(leavesMinimum(0)) << "a colonist fetching for himself";
+		GoalTaskRegistry::Get().removeGoalWithChildren(craft);
+		EXPECT_TRUE(leavesMinimum(craft));
+	}
+
+	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
+	// share, though its minimum of 5 leaves nothing beyond that share.
+	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
+		const test_support::TempFolder folder{"bumping-craft"};
+		std::ifstream				   shipped(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(shipped), {}};
+		const std::string			   rung = R"(<rung name="committed_work"/>)";
+		ASSERT_NE(tuning.find(rung), std::string::npos);
+		tuning.replace(tuning.find(rung), rung.size(), R"(<rung name="committed_work" bumps="true"/>)");
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		ASSERT_TRUE(assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml"));
+
+		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
+		setMinimum(source, "Stick", 5);
+		const EntityID higher = ruledStorageContainer(
+			{30.0F, 0.0F},
+			{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High}}
+		);
+		ASSERT_TRUE(runUntil([&] { return GoalTaskRegistry::Get().getGoalByDestination(higher) != nullptr; }, 200));
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {3.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ASSERT_TRUE(setsOutToStorage(hauler));
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
+
+		getTask(hauler)->timeSinceEvaluation = -1000.0F; // he keeps the pull rather than take the craft himself
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 8}}, 1);
+		const auto& goals = GoalTaskRegistry::Get();
+		const auto	craftOpen = [&] {
+			const GoalTask* craft = goals.getGoalByDestination(station);
+			return craft != nullptr && !goals.getChildGoals(craft->id).empty();
+		};
+		for (int frame = 0; frame < 200 && !craftOpen(); ++frame) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(craftOpen());
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
+		const EntityID crafter = createColonist({0.0F, 1.0F});
+		ai->update(0.016F); // the decision alone: his own next check of the walk ends the bumped pull
+		ASSERT_TRUE(running(crafter, "haul_from_container"));
+		EXPECT_EQ(claimedUnits(crafter, ClaimKind::SourceQuantity), 8U);
+		EXPECT_EQ(getTask(hauler)->bumpedBy, crafter);
+	}
+
 	// A storage container short of its minimum, of the highest priority and beside him, waits for a craft far off.
 	TEST_F(CraftFromStorageTest, FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft) {
 		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stone", 0, 2}}, 1);
@@ -3138,7 +3215,9 @@ namespace ecs::test {
 		remember(colonist, {2.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		decide(colonist);
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
-		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) { return option.belowMinimumBonus > 0; }));
+		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
+			return option.storagePriorityBias == 4 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+		}));
 		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
 		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
 		EXPECT_TRUE(runUntil([&] { return stored(container, "Stick") == 5; })) << "and he fills it after";

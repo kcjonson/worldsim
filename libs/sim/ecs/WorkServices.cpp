@@ -13,24 +13,20 @@
 namespace ecs {
 
 	namespace {
-		/// What a storage root holds short of the minimum `minimumOf` reads from its rules for `item`, net of the in-flight of
-		/// every task `self` leaves out.
-		uint32_t leftToMinimum(
-			World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item,
+		/// Units of `item` `storageContainer` holds short of the minimum `minimumOf` reads from its rules.
+		uint32_t belowMinimum(
+			const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item,
 			uint32_t (StorageConfiguration::*minimumOf)(const std::string&, assets::ItemCategory) const
 		) {
-			const auto* config = world.getComponent<StorageConfiguration>(root.destinationEntity);
-			const auto* store = world.getComponent<Inventory>(root.destinationEntity);
+			const auto* config = world.getComponent<StorageConfiguration>(storageContainer);
+			const auto* store = world.getComponent<Inventory>(storageContainer);
 			const auto* def = registry.getDefinitionById(item);
 			if (config == nullptr || store == nullptr || def == nullptr) {
 				return 0;
 			}
 			const uint32_t minimum = (config->*minimumOf)(def->defName, def->category);
-			if (minimum == 0) {
-				return 0;
-			}
-			const uint32_t held = store->getQuantity(def->defName);
-			return rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
+			const uint32_t held = minimum > 0 ? store->getQuantity(def->defName) : 0U;
+			return minimum > held ? minimum - held : 0U;
 		}
 	} // namespace
 
@@ -45,13 +41,18 @@ namespace ecs {
 	uint32_t stockingMinimumLeft(
 		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	) {
-		return leftToMinimum(world, registry, claims, self, root, item, &StorageConfiguration::getNamedMinAmountFor);
+		const uint32_t below = belowMinimum(world, registry, root.destinationEntity, item, &StorageConfiguration::getNamedMinAmountFor);
+		return rootAvailable(below, claims, root.id, item, self);
 	}
 
-	bool shortOfMinimum(
-		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	uint32_t unitsBelowMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
+		return belowMinimum(world, registry, storageContainer, item, &StorageConfiguration::getMinAmountFor);
+	}
+
+	uint32_t refillLeft(
+		const World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	) {
-		return leftToMinimum(world, registry, claims, self, root, item, &StorageConfiguration::getMinAmountFor) > 0;
+		return rootAvailable(unitsBelowMinimum(world, registry, root.destinationEntity, item), claims, root.id, item, self);
 	}
 
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {

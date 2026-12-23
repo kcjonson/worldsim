@@ -189,22 +189,19 @@ namespace ecs {
 			// only set: an option the walk moves to another source loses it.
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, offers);
 
-			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from a
-			// lower-priority storage container, a carry-in, or a cut toward a storage root) is ordered within its rung by
-			// its DESTINATION storage container's priority for the item. Rank the dest storage container's StoragePriority (Low=0..Critical=3)
-			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer.
-			// One short of its minimum ranks a level higher (belowMinimumBonus). Goods still never go first to a storage container a
-			// higher one would pull them from, bar what a load brings past the minimum: a pull leaves the minimum. Tier is
-			// compared first, so this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking
-			// option.
+			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
+			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
+			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, one more while it is short of its minimum),
+			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
+			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
-					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
+					const uint8_t rank = destinationRank(*destPriority, stockingChain->goal.refills);
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
-				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.getBelowMinimumBonus() : int16_t{0};
 			}
 
 			option.markBonus =

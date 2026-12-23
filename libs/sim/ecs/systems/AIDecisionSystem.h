@@ -266,11 +266,13 @@ struct ChainOffer {
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
-/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's priority
-/// for the item, its builder spots, and its foundation's outline in `topology` (none when that is null or holds no
+/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's rank for the
+/// item, raised while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
+/// `topology` (none when that is null or holds no
 /// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
-	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+	bool refills
 );
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
@@ -1004,6 +1006,10 @@ private:
 	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
 	/// for `goal`, or with `goal` null, for any mark of the work's kind.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
+
+	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
+	/// it, net of what the tasks `self` leaves out are bringing.
+	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

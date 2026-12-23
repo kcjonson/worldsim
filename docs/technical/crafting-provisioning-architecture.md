@@ -119,7 +119,7 @@ Tasks list shows); with the whole need on its way it stays `Available`, and offe
 bring.
 
 A storage container's own stocking is not kept here. Its Haul is the root itself and takes whole categories, it
-brings only from a strictly lower priority, and its cuts count toward the minimum alone
+brings only from a lower priority, or its own while it is short of its minimum, and its cuts count toward the minimum alone
 (`NeedBasis::Harvest`), so `StorageGoalSystem` opens its own.
 
 **What the player is told:** the crafting dialog and the station's panel answer from one reading of

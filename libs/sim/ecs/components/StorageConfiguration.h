@@ -38,6 +38,13 @@ enum class StoragePriority : uint8_t {
 	Critical = 3 // Fill first, pull from lower
 };
 
+/// Where a storage container of `priority` for an item ranks as somewhere to bring it: its level, and one level higher
+/// while it `refills` (it is short of its minimum of the item). Work toward it scores by this, and it pulls from storage
+/// containers whose own level is below it.
+[[nodiscard]] constexpr uint8_t destinationRank(StoragePriority priority, bool refills) {
+	return static_cast<uint8_t>(static_cast<uint8_t>(priority) + (refills ? 1U : 0U));
+}
+
 /// Convert priority to display string
 inline const char* storagePriorityToString(StoragePriority priority) {
 	switch (priority) {

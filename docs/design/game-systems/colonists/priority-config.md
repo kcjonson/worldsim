@@ -69,8 +69,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
       + skillBonus          // 0 to +100
       + taskAgeBonus        // 0 to +100 (old tasks rise)
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
-      + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3) * 300
-      + belowMinimumBonus   // stocking only: +300 while the destination is short of its minimum
+      + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3, one more while short of its minimum) * 300
 ```
 
 `chainBonus` (+2000) is gone; a chain step is classified on `committed_work` (active work order), not scored higher within `opportunistic_work`. `inProgressBonus` is gone; it is replaced by the `hysteresisBonus` (50) applied within the same tier only. `kWorkOrderProvisionFloor` and `kStorageStockingFloor` are deleted; tiers make them unnecessary.
@@ -89,7 +88,6 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
-| `<Bonuses><StoragePriority><belowMinimum>` (300) | `getBelowMinimumBonus` | the below-minimum term |
 
 ---
 
@@ -159,8 +157,7 @@ The "hauling problem" (from RimWorld) is colonists hauling everything before oth
    - skill bonus, `min(skillLevel * 10, 100)`;
    - task age, for a Haul or Harvest option with a goal whose status is Available only, and the same for every such option today (see Task Age Bonus);
    - hysteresis, +50 on the option the colonist is already doing;
-   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one;
-   - below its minimum, for a stocking option only: `<StoragePriority><belowMinimum>` (300, one level) while the destination holds less of the item than its minimum, counting what others are bringing. Work begun with it keeps it until it ends, so a colonist does not turn back when the storage container reaches its minimum on his way.
+   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one. It ranks one level higher while it holds less of the item than its minimum, counting what others are bringing. Work begun with that level keeps it until it ends, so a colonist does not turn back when the storage container reaches its minimum on his way.
 4. **Ties** break on `tiebreakId`, a stable id, never container order.
 
 ---
@@ -227,7 +224,7 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 
 **Symptom:** A higher-priority storage container is stocked after a nearer lower-priority one, or the reverse is wanted.
 
-**Fix:** `<StoragePriority><weight>` at or above `maxFactor` makes storage container priority beat distance within `opportunistic_work`; below it, a much nearer lower storage container can win. `<belowMinimum>` is worth one level at the same number as `<weight>`; raise it above that to fill a storage container short of its minimum before stocking one a level higher.
+**Fix:** `<StoragePriority><weight>` at or above `maxFactor` makes storage container priority beat distance within `opportunistic_work`; below it, a much nearer lower storage container can win. The level a storage container gains while short of its minimum is worth one `<weight>` as well, and is not tuned apart: it also decides which storage containers it may pull from (`ecs::destinationRank`).
 
 ### Chain continuation (no score to tune)
 

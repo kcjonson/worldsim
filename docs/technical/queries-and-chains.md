@@ -998,7 +998,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's; 1 for any storage container when the destination is not one (a craft's station, a build site) |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority and one more while the work refills it to its minimum (`destinationRank`); 1 for any storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1665,8 +1665,8 @@ The gathering and the pull, with their texts:
           noRoom="Fetching {item} from storage for a build site (no room to carry it)"/>
     <text root="craft" label="Fetching {item} from storage for crafting"
           noRoom="Fetching from storage for crafting ({item}: no room to carry it)"/>
-    <text root="storage" label="Pulling {item} from lower-priority storage"
-          noRoom="Pulling from lower-priority storage ({item}: no room to carry it)"/>
+    <text root="storage" label="Pulling {item} from other storage"
+          noRoom="Pulling from other storage ({item}: no room to carry it)"/>
     <source query="container_to_pull_from"/>
     <chain id="haul_from_container"/>
   </work>
@@ -1873,8 +1873,9 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
 
 The haul goal's destination is a storage container for a storage root, a station's store for a craft
 fetch, and a blueprint for a site delivery. A pull between storage containers only ever moves goods to one of strictly higher
-priority, never past the destination's maximum, never below the source's minimum, and only from a storage container
-the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
+priority, or of the same priority while the destination is short of its minimum, never past the destination's maximum, never below the source's minimum, and only from a storage container
+the colony knows. Pulls never form a cycle: an equal storage container takes only to end its own shortage, and
+since the source keeps its minimum no pull starts one. When two destinations want one source, the higher one
 wins.
 
 A craft and a build site take their materials from a storage container by the same entry. Neither has a
@@ -1892,11 +1893,18 @@ colonist's, reads and takes everything held. Others' source claims count against
 pulls never drain a storage container below its minimum together. A withdraw left with nothing lifts nothing,
 and he goes on with what he already carries.
 
-Work toward a storage container ranks within its rung by the storage container's priority for the item, and one level
-higher (`<belowMinimum>`) while the storage container is short of its minimum, a category rule's counted for each item.
+Work toward a storage container ranks by the storage container's priority for the item, and one level higher while the
+storage container is short of its minimum, a category rule's counted for each item. `ecs::destinationRank` is the one
+place that says so: the score within the rung, `below_destination` at the decision and again as he walks, and the storage
+dialog's source line all read it, so what is scored and what is allowed cannot differ.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
+
+A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
+while a storage container of a higher priority still wants the item is it the shortage alone (`higherStorageTakes`): that one
+would haul the rest out again.
+
 A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
@@ -2365,7 +2373,7 @@ whatever code they drive.
 28. A site ordered demolished offers no build, and a builder on it stops
     (`ABuilderIsNotOfferedASiteOrderedDemolished`, `BuilderMidActionStopsWhenSiteOrderedDemolished`,
     `WalkingBuilderDoesNotStartOnDemolishedSite`).
-29. Pulls between storage containers go only to one of strictly higher priority, from a storage container the colony knows, never past the
+29. Pulls between storage containers go only to one of strictly higher priority, or of the same one while it is short of its minimum, from a storage container the colony knows, never past the
     destination's maximum and never below the source's minimum, the higher destination winning a
     conflict (`NoPullBetweenSamePriorityStorageContainers`, `NoPullFromHigherPriorityStorageContainer`,
     `PullDoesNotDrainSourceBelowItsMin`, `PullDoesNotOverfillDestinationMax`,
@@ -2374,7 +2382,9 @@ whatever code they drive.
     A craft's fetch takes from one of any priority that the colony knows, down to nothing, and the storage container
     is filled up again (`CraftFromStorageTest`). Filling one up to its minimum goes before ordinary stocking of
     its level and never before a craft (`AStorageContainerShortOfItsMinimumIsFilledBeforeANearerOneOfItsLevel`,
-    `HeKeepsFillingAStorageContainerThatReachesItsMinimumOnTheWay`,
+    `HeKeepsFillingAStorageContainerThatReachesItsMinimumOnTheWay`, `AStorageContainerShortOfItsMinimumIsFilledFromOneOfItsLevel`,
+    `HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes`, `ACategoryRulesMinimumIsFilledForEachItem`,
+    `ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest`,
     `FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft`).
 30. A goal visits only the remembered entries of the definitions that give its item, answering the
     per-definition gates first (`WorkGatesComeBeforeTheSources`, `HaulGoalsOfferEachPileOnce`,

@@ -350,7 +350,7 @@ namespace ecs::test {
 		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
 		std::vector<PlaceKey> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
 			const GoalTask*			 goal = GoalTaskRegistry::Get().getGoal(goalId);
-			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item);
+			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item, false);
 			const queries::QueryResult result = shippedChains.evaluator->evaluate(
 				{.query = ecs::testing::shippedEntries().findQuery(std::string(query)),
 				 .creature = colonist,
@@ -2418,8 +2418,8 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_GT(harvestOption->storagePriorityBias, 0) << "the harvest is not ranked as stocking a storage container";
-		EXPECT_GT(harvestOption->belowMinimumBonus, 0) << "nor as filling one up to its minimum";
+		EXPECT_EQ(harvestOption->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a Medium storage container short of its minimum, a level above its own";
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2488,8 +2488,8 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
-		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
-		EXPECT_GT(pull->belowMinimumBonus, 0) << "nor as filling one up to its minimum";
+		EXPECT_EQ(pull->storagePriorityBias, 3 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a High storage container short of its minimum, a level above its own";
 	}
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).

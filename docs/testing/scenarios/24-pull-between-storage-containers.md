@@ -4,7 +4,8 @@
 **Last verified:** 2026-12-22, steps 8 to 12. 2026-12-11, steps 1 to 7
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
-up to the higher storage container's limit, never below the lower storage container's own minimum, and never sideways or down.
+up to the higher storage container's limit, never below the lower storage container's own minimum, and never down. It moves
+sideways only into a storage container short of its minimum, which counts as one level higher.
 A build site takes what it needs from a storage container of any priority, its minimum included, and the storage container
 is then filled up again.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
@@ -43,9 +44,9 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 ## Steps
 
 1. Read `/api/state?what=storage`: A holds `Wood` 20 with a `Wood` rule at `Low`, B holds nothing with a `Wood` rule at `Low`, max 10.
-2. Resume (`/api/control?action=resume`) and read `what=storage` after 10 s: A still 20, B still empty (same priority, no pull).
-3. Raise B (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=10`): once Bob is done with any food gathering he was on, his card reads "Hauling" and the task in his selection panel "Pulling Wood from lower-priority storage", and `what=storage` then reads A 10 and B 10.
-4. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): an `[AI]` line for Bob reads "Pulling Wood from lower-priority storage", then "Started withdraw action" and "Deposited 10 x Wood into storage <B's id>" (B's `id` is in `what=storage`).
+2. Resume (`/api/control?action=resume`) and read `what=storage` after 10 s: A still 20, B still empty (same priority and no minimum, no pull).
+3. Raise B (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=10`): once Bob is done with any food gathering he was on, his card reads "Hauling" and the task in his selection panel "Pulling Wood from other storage", and `what=storage` then reads A 10 and B 10.
+4. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): an `[AI]` line for Bob reads "Pulling Wood from other storage", then "Started withdraw action" and "Deposited 10 x Wood into storage <B's id>" (B's `id` is in `what=storage`).
 5. Read `what=storage` 10 s later: still A 10, B 10 (B is at its max).
 6. Give A a minimum and B more room (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=8&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=20`): Bob carries 2, A reads 8 and B 12, and they stay so.
 7. Raise A above B (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=0&max=0`): Bob carries B's 12 into A in one or two trips, A reads 20 and B is empty, and nothing goes back to B over the next 10 s.
@@ -53,18 +54,19 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 9. Give A a minimum of 7 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=7&max=0`) and blueprint a second clear square: Bob takes all 7, and A reads 0. Once he carries them, select the second foundation and click Cancel: he takes the Wood back, and A reads 7 again.
 10. Blueprint the second square again and let him deliver the 7: A reads 0, and in Tasks a "Cut for Wood" row for A appears, "Blocked: needs a tool - Axe" with "needs 7" (Bob has no axe).
 11. Cancel the second foundation, so its 7 Wood lies on the ground: with no click on A, Bob hauls it into A, which reads 7 again, and the "Cut for Wood" row is gone.
-12. Filling up to a minimum goes first. Set both to Medium, B short of a minimum (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Medium&min=0&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=7&max=0`, with B empty) and drop 10 Wood on the far side of A (`/api/dev/give?material=Wood&n=10&where=loose&at=<BX+2.5>,<BY+1.5>`): Bob carries it past A into B. Drop 10 more there: B is above its minimum, so they go into A.
-13. Exit the game (`/api/control?action=exit`).
+12. A storage container short of its minimum is filled from one of its level. With A at 7 and B empty, set both to Medium, B with a minimum of 3 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Medium&min=2&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=3&max=0`): Bob carries 5, a full load less A's own minimum, so A reads 2 and B 5, and they stay so for 10 s.
+13. Filling up to a minimum goes first. Raise B's minimum to 10 (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=10&max=0`) and drop 10 Wood on the far side of A (`/api/dev/give?material=Wood&n=10&where=loose&at=<BX+2.5>,<BY+1.5>`): Bob carries it past A into B. Drop 10 more there: B is above its minimum, so they go into A.
+14. Exit the game (`/api/control?action=exit`).
 
 ---
 
 ## Pass / fail
 
-**Pass:** wood moves only from the lower-priority storage container to the higher one, stops at the higher storage container's
+**Pass:** wood moves only from the lower-priority storage container to the higher one, or into one of the same priority that is short of its minimum, stops at the higher storage container's
 max, leaves the lower storage container its minimum, and reverses direction only when the priorities do; a build site takes
 what it needs from a storage container of any priority, down to nothing, and the storage container is filled up to its
 minimum again.
 
-**Fail:** wood moves between same-priority storage containers; the higher storage container goes past its max; a pull takes the lower storage container
+**Fail:** wood moves between same-priority storage containers that both hold their minimum, or goes back to the one it came from; the higher storage container goes past its max; a pull takes the lower storage container
 below its minimum; a site waits for goods a storage container holds at its minimum; wood goes from the higher storage container to the lower one; Bob stands idle for 10 s with
 a pull open.

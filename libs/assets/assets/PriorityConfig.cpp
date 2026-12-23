@@ -134,11 +134,8 @@ namespace assets {
 		inProgressConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("InProgress"), "InProgress", "bonus", kInt16Min, kInt16Max));
 
-		const pugi::xml_node storageNode = node.child("StoragePriority");
 		storagePriorityConfig.weight =
-			static_cast<int16_t>(reader.childInteger(storageNode, "StoragePriority", "weight", kInt16Min, kInt16Max));
-		storagePriorityConfig.belowMinimum =
-			static_cast<int16_t>(reader.childInteger(storageNode, "StoragePriority", "belowMinimum", kInt16Min, kInt16Max));
+			static_cast<int16_t>(reader.childInteger(node.child("StoragePriority"), "StoragePriority", "weight", kInt16Min, kInt16Max));
 
 		markBonusConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("MarkBonus"), "MarkBonus", "bonus", kInt16Min, kInt16Max));

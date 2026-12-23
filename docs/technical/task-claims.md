@@ -1291,7 +1291,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   memory per storage container per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
   is a memo: a storage container's answer is worked out the first time a pull check asks about it in a pass, one
   probe of each colonist's memory, and later checks in that pass read it; a storage container nobody asks about
-  (holding none of the item, or not strictly lower priority) costs nothing. `AIDecisionSystem` keeps
+  (holding none of the item, or not of a priority below the destination's rank) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
   storage dialog's model keeps another for its known-source affordance, invalidated per refresh and
