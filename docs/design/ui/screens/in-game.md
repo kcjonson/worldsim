@@ -241,7 +241,7 @@ Four command category buttons, each with an icon + label + chevron-up caret. Cli
 
 **Popup menu** — floats 8px above the button, left-aligned, `--bg-panel-raised`, `--line-edge` border, `--shadow-pop`. Each item row: icon (14px) + label. Hover: `--bg-active`, `--accent-bright`. Enters with `menuRise` (opacity + translateY(6px) → normal, `--dur-fast`).
 
-**Keyboard hint** — right of the category buttons, a divider then small text showing two `KeyCap` shortcuts: `B` build · `Space` pause.
+**Keyboard hint** — right of the category buttons, a divider then small text showing a `KeyCap` shortcut: `Space` pause.
 
 ---
 

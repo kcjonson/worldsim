@@ -258,14 +258,6 @@ namespace {
 							m_controlledColonist = entityId;
 						}
 					},
-				.onBuildItemSelected =
-					[this](const std::string& defName) {
-						if (m_drawingSystem) {
-							m_drawingSystem->deactivate();
-						}
-						orderTool.leave();
-						m_placementSystem->selectBuildItem(defName);
-					},
 				.onOrderSelected = [this](const std::string& kind) { pickOrderTool(kind); },
 				.onProductionSelected =
 					[this](const std::string& defName) {
@@ -412,11 +404,7 @@ namespace {
 				.placementExecutor = m_placementExecutor.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
 				.worldSeed = m_chunkManager->worldSeed(),
-				.callbacks = {
-					.onShowBuildMenu = [this](const std::vector<world_sim::BuildMenuItem>& items) { gameUI->showBuildMenu(items); },
-					.onHideBuildMenu = [this]() { gameUI->hideBuildMenu(); },
-					.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }
-				},
+				.callbacks = {.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }},
 				.constructionSites = [this] { return constructionSites(); }
 			});
 
@@ -1575,13 +1563,6 @@ namespace {
 					}
 					wallDoubleClick.forget();
 					m_drawingSystem->finishChain();
-					return true;
-				case sitka::Key::B: // build mode, never while the drawing tool owns world input
-					if (m_drawingSystem->isActive()) {
-						return false;
-					}
-					orderTool.leave();
-					m_placementSystem->toggleBuildMenu();
 					return true;
 				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
 					setRoomOverlayActive(!m_roomOverlay->isActive());

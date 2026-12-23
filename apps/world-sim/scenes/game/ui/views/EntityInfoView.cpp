@@ -6,6 +6,8 @@
 
 #include <sitka/Context.h>
 
+#include <algorithm>
+#include <cassert>
 #include <format>
 #include <string>
 #include <type_traits>
@@ -30,6 +32,7 @@ namespace world_sim {
 			enum class Kind : std::uint8_t { Text, Bar, ListHeader, ListItem, Button };
 
 			std::string			  key;
+			std::string			  id; // a button's
 			Kind				  kind = Kind::Text;
 			std::string			  text;
 			float				  percent = 0.0F;
@@ -57,8 +60,16 @@ namespace world_sim {
 								);
 							}
 						} else if constexpr (std::is_same_v<T, ActionButtonSlot>) {
+							const std::string id = "entity_action_" + slot.role;
+							assert(!slot.role.empty() && "an action button's role says what it does");
+							assert(std::ranges::find(rows, id, &SlotRow::id) == rows.end() && "a role names one button in a panel");
+							// A component's id is fixed, so a button whose role changes in place is another row.
 							rows.push_back(
-								{.key = key + "_button", .kind = SlotRow::Kind::Button, .text = slot.label, .onClick = slot.onClick}
+								{.key = key + "_button_" + slot.role,
+								 .id = id,
+								 .kind = SlotRow::Kind::Button,
+								 .text = slot.label,
+								 .onClick = slot.onClick}
 							);
 						}
 					},
@@ -468,6 +479,7 @@ namespace world_sim {
 						return column->addChild<NeedBar>({.label = row.text, .percent = row.percent});
 					case SlotRow::Kind::Button:
 						return column->addChild<sitka::Button>({
+							.id = row.id,
 							.size = {sitka::percent(100.0F), kSlotButtonHeight},
 							.label = row.text,
 							.variant = sitka::ButtonVariant::Secondary,
