@@ -693,7 +693,7 @@ namespace world_sim {
 		for (const ecs::EntityID who : {ann, bob}) {
 			world.addComponent<ecs::Inventory>(who, ecs::Inventory::createForColonist());
 		}
-		world.getComponent<ecs::Inventory>(ann)->addItem("TableFlintAxe", 1);
+		addItem(world, *world.getComponent<ecs::Inventory>(ann), "TableFlintAxe", 1);
 		ecs::Skills skills;
 		skills.setLevel("Farming", 3.9F);
 		world.addComponent<ecs::Skills>(ann, std::move(skills));
@@ -722,7 +722,7 @@ namespace world_sim {
 		EXPECT_TRUE(dimmed(bob, "fell_trees")) << "Ann's axe is hers";
 		EXPECT_FALSE(dimmed(bob, "clear_site")) << "a rock on the site he can clear";
 		EXPECT_FALSE(dimmed(bob, "gathering"));
-		world.getComponent<ecs::Inventory>(bob)->addItem("TableFlintAxe", 1);
+		addItem(world, *world.getComponent<ecs::Inventory>(bob), "TableFlintAxe", 1);
 		passMinutes(1);
 		EXPECT_TRUE(model.refresh(world)) << "drawn again";
 		EXPECT_FALSE(dimmed(bob, "fell_trees"));
@@ -748,7 +748,7 @@ namespace world_sim {
 		const uint32_t			axe = assets::AssetRegistry::Get().getDefNameId("TableFlintAxe");
 		const world::WorldPoint axeSpot = ecs::test::fromLanding(4.0F, 0.0F);
 		const world::WorldPoint shelfSpot = ecs::test::fromLanding(0.0F, 6.0F);
-		const auto				gives = [&](ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem("TableFlintAxe", 1); };
+		const auto				gives = [&](ecs::EntityID who) { addItem(world, *world.getComponent<ecs::Inventory>(who), "TableFlintAxe", 1); };
 		const auto				claims = [&](ecs::EntityID who, std::initializer_list<ecs::Claim> held) {
 			 ecs::Task& task = *world.getComponent<ecs::Task>(who);
 			 task.instanceId = ecs::GoalTaskRegistry::Get().allocateClaimSeq();
@@ -766,7 +766,7 @@ namespace world_sim {
 			const ecs::EntityID shelf = world.createEntity();
 			ecs::setPosition(world, shelf, shelfSpot);
 			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{"TableShelf"});
-			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage()).addItem("TableFlintAxe", 1);
+			addItem(world, world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage()), "TableFlintAxe", 1);
 			world.addComponent<ecs::StorageConfiguration>(shelf);
 			remembers(ann, "TableShelf", shelfSpot);
 			ecs::storageChanged(world);

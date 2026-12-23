@@ -508,8 +508,8 @@ namespace ecs::test {
 			knows(ann, "Axe", {12.0F, 0.0F});
 			pile("Axe", {12.0F, 0.0F}, 1);
 			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
-			forbid(ann, "hauling");
 			const EntityID bob = colonist();
+			forbid(ann, "hauling");
 			knows(bob, "Axe", {4.0F, 0.0F});
 			puts(bob, ChainEntryKind::Need, "human/sleep");
 			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unseen);

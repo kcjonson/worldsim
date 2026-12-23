@@ -2206,7 +2206,7 @@ namespace world_sim::testing {
 		frame();
 		frame();
 		const cedar::Rect felling = shown("cell_fell_trees_" + std::to_string(grace))->screenBounds();
-		scene.ecsWorld().getComponent<ecs::Inventory>(grace)->addItem("AxePrimitive", 1);
+		addItem(scene.ecsWorld(), *scene.ecsWorld().getComponent<ecs::Inventory>(grace), "AxePrimitive", 1);
 		restAt({felling.x + 10.0F, felling.y + 10.0F});
 		const std::vector<std::string> words = hoverWords();
 		EXPECT_NE(std::ranges::find(words, "Axe, has one"), words.end());
