@@ -5,12 +5,12 @@ Three short scenes carry the story between the screens: the departure, the awake
 ## Rules for every scene
 
 - **Custom art, in a style of its own.** Every shot is made for its scene. It doesn't use the game's assets or figures, doesn't have to look like play, and isn't limited by what the engine can draw. The style is the same across all three scenes and all three ships.
-- **A narrator, and people who talk.** A narrator tells the story in voiceover, and the people in the scenes have lines of their own, all recorded. Subtitles can be turned on in Settings.
+- **A narrator, and people who talk.** A narrator tells the story, and the people in the scenes have lines of their own. Both are captions on the picture. Recorded voices are a much later addition, if they ever come, and nothing in the scenes waits on them.
 - **Short.** The departure runs about 15 seconds and the awakening about 45. The crash lasts as long as loading does.
 - **Skippable at once.** Esc or a click on Skip ends the scene. Skip appears when the player moves the mouse or presses a key, and is otherwise hidden.
 - **Frightening, never cruel.** People are confused and scrambling, and nobody is shown dying. Pods that don't open stay dark, and that's all that's said.
 
-A scene is data: an ordered list of shots, each with its finished art, its sound, how long it runs, and which crews it's for. A scenario names its scenes, so a mod's ship brings its own.
+A scene is data: an ordered list of shots, each with its finished art, its sound, its captions, how long it runs, and which crews it's for. A scenario names its scenes, so a mod's ship brings its own.
 
 The pictures the scenes begin and end on are part of the same art: the launch site behind the [scenario screen](../../ui/screens/scenario-select.md) and the cryo bay behind the [crew screen](./crew.md). That's what lets a scene start without a cut. The person standing in the bay on the crew screen is the game's own figure, since that's who the player will be looking at in play.
 
@@ -20,11 +20,12 @@ The shots are made before the player has made anyone, so the scenes follow the c
 
 ### The narrator and the lines
 
-The narrator isn't anyone aboard, and never appears. The voice is the one the [story moments](./story-moments.md#words) are written in: dry, warm, and brief, and able to be funny about bad news. It knows how this crew got here. It never explains what the zone is or why the ship went dark.
+The narrator isn't anyone aboard, and never appears. It's written in the same voice as the [story moments](./story-moments.md#words): dry, warm, and brief, and able to be funny about bad news. The narrator knows how this crew got here. They never explain what the zone is or why the ship went dark.
 
 - Narration says what the picture can't, and leaves room around it. It never describes what's on screen.
 - People say short things, the way people do when they've just woken up in the dark.
-- Recorded lines can't know who the player made, so none of them says a name, a number of survivors, or "he" or "she". Each of the crew's lines is recorded in several voices, and the one used suits the person saying it.
+- A crew member's caption starts with the name the player gave them, so it's clear which of their people is speaking even when only a pair of hands is in the shot. The narrator's has no name and is set apart in italics.
+- A caption is one or two lines at the foot of the picture, up long enough to read without hurrying.
 - Which lines are heard follows from which shots are used.
 
 ## Departure
@@ -91,7 +92,7 @@ Plays when the player begins the descent, and it's the loading screen: a progres
 4. **Down.** "Hold on!" Treetops, trees going over, and black.
 5. The game fades in on the [crash site](./landing.md#the-crash-site).
 
-Shot 2 runs as long as loading needs. It's made of many short pieces of the ship coming apart, played in a changing order, so it never looks like a loop or a stall. Nobody speaks in it, since a line heard twice would give it away. Shots 3 and 4 play when the game is nearly ready, so the impact and the full bar arrive together.
+Shot 2 runs as long as loading needs. It's made of many short pieces of the ship coming apart, played in a changing order, so it never looks like a loop or a stall. Nobody speaks in it, since a line seen twice would give it away. Shots 3 and 4 play when the game is nearly ready, so the impact and the full bar arrive together.
 
 Skipping goes to a still of the falling ship over the progress bar if the game isn't ready, and straight to the crash site if it is.
 
@@ -104,7 +105,7 @@ The wreck lies the way the ship was flying in the last shot, with its trail of d
 A record of how the design was settled, not part of it. Kevin, 2026-12-23.
 
 - The art: "these will be custom art, with its own style, not limited by what the engine/game can do." Drawing the scenes live with the game's own figures was drafted and turned down.
-- The voices: "we'll have dialog and voiceover from the narrator." Scenes with no words at all were drafted and turned down.
+- The voices: "we'll have dialog and voiceover from the narrator." Then: "the voice narration is WAY later if ever. for now we just have captions for the scenes." Scenes with no words at all were drafted and turned down.
 - Departure: "very quick, just a thematic interlude (skippable). the ship flying through space, maybe taking off from the background in the previous screen, linking things together."
 - Awakening: "computers go on the fritz then go blank, you can see the cryopods going into emergency state and opening. (many cropods dont, this is how we explain a whole colony ship only having a few survivors). I think we can stitch together a story based on the characters here. if one had a backstory/trait/skill that was a pilot or captain, it would show the crew cryopods opening. if the party is all farmers, then it would be the colonist cryopods opening, or a mix of them."
 - The window, the featureless planet, the pilot's seat, and the lights going out are his.
