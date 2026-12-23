@@ -363,7 +363,9 @@ namespace {
 			// Load work configuration first. Goals are process-wide too; a new game starts with none.
 			updateStatusText("Loading configuration...");
 			ecs::GoalTaskRegistry::Get().clear();
-			world_sim::GameConfigLoad config = world_sim::loadGameConfig("assets/config", "assets/world/creatures");
+			world_sim::GameConfigLoad config = world_sim::loadGameConfig(
+				cedar::findResourceString("assets/config"), cedar::findResourceString("assets/world/creatures")
+			);
 			worldState->colonistRules = std::move(config.rules);
 			worldState->entries = std::move(config.entries);
 			worldState->actionEntries = std::move(config.actions);

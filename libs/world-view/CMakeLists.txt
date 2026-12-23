@@ -108,9 +108,9 @@ add_custom_command(
         -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
         -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/shaders
         -DDIR=${WORLD_VIEW_GENERATED_DIR}/tile-shader
-        -P ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake
+        -P ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake
     COMMAND ${CMAKE_COMMAND} -E touch ${WORLD_VIEW_SHADERS_CHECKED}
-    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-tile-shader.cmake "${CEDAR_GLSLANG_VALIDATOR}"
+    DEPENDS ${WORLD_VIEW_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
     COMMENT "Checking the ground pass shader"
     VERBATIM
 )

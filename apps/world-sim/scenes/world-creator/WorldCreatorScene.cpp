@@ -61,6 +61,8 @@ namespace {
 	constexpr float		  kContentTop = 92.0F;
 	constexpr float		  kColumnGap = 16.0F;
 	constexpr float		  kFooterHeight = 72.0F;
+	// How much of the stage's shorter side the globe fills until the player zooms.
+	constexpr float		  kGlobeFill = 0.9F;
 	// Right column holds the World Survey pane and, once a site is picked, the
 	// Landing Zone pane below it. Sized to the wider of the two panels.
 	constexpr float kRightColW = 360.0F;
@@ -184,6 +186,7 @@ namespace {
 				return;
 			}
 
+			globe.fitDisc(stageRect(), kGlobeFill);
 			globe.update(dt);
 			markerPulse += dt;
 
