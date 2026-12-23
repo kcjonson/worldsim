@@ -1355,6 +1355,23 @@ TEST_F(WallVsExisting, ACornerWithNoRoomDoesNotTurnTheRuleOffElsewhere) {
 	EXPECT_EQ(validateSpan(world, {6200, 3000}, {6200, 6000}, host).code, ValidationCode::WallJoinsTooClose);
 	EXPECT_EQ(validateSpan(world, {6220, 3000}, {6220, 6000}, host).code, ValidationCode::Ok);
 	EXPECT_EQ(validateSpan(world, {10000, 6000}, {10000, 3000}, host).code, ValidationCode::Ok) << "at the stub's own corner";
+
+	// The end of a wall 50 mm long, walls away from a corner with no room: a Heavy wall there would take all of it.
+	struct Drawn {
+		geometry::Vec2i64 from;
+		geometry::Vec2i64 to;
+		const char*		  thickness;
+	};
+	ConstructionWorld  building;
+	const FoundationId ground = hostFoundation(building);
+	for (const Drawn& wall : std::initializer_list<Drawn>{
+			 {{3200, 1400}, {3624, 1249}, "Heavy"}, {{3624, 1249}, {2200, 600}, "Standard"}, {{3624, 1249}, {3400, 3000}, "Light"},
+			 {{3624, 1249}, {3812, 1182}, "Heavy"}, {{5800, 2100}, {3812, 1182}, "Light"}, {{3624, 1249}, {3604, 325}, "Standard"},
+			 {{1880, 1860}, {2683, 1580}, "Heavy"}, {{2683, 1580}, {3200, 1400}, "Heavy"}, {{1560, 1620}, {1600, 1650}, "Light"},
+			 {{1600, 1650}, {1880, 1860}, "Light"}}) {
+		EXPECT_TRUE(building.commitSegment(construction::test::at(wall.from), construction::test::at(wall.to), "Wood", wall.thickness, ground, building.version()).ok());
+	}
+	EXPECT_EQ(validateSpan(building, {1600, 1650}, {2200, 600}, ground, woodPreset("Heavy")).code, ValidationCode::WallTooShortToJoin);
 }
 
 // A wall leaning at 45 degrees off a long wall 0.2 m from its free end leaves nothing past the join.
