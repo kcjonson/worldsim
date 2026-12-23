@@ -54,8 +54,8 @@ namespace world_sim {
 		// `library` outlives the model.
 		explicit WorkPrioritiesModel(const assets::EntryLibrary& library);
 
-		// Reads the colonists again when the settings or who is in the colony changed. True when anything shown did, a fold
-		// or the mode included, since the last call.
+		// Reads the colonists again when the settings or who is in the colony changed, and settles them. True when anything
+		// shown did, a fold or the mode included, since the last call.
 		bool refresh(ecs::World& world);
 		// The next refresh reads and reports everything: the table was opened.
 		void invalidate() { readRevision.reset(); }
@@ -88,8 +88,9 @@ namespace world_sim {
 		void write(ecs::World& world, ecs::EntityID column, const Settings& wanted) const;
 		// A parent whose rows under it agree is set as they are, the deepest first.
 		void matchParentsToRows(Settings& settings) const;
-		// After a change to `column`, so what is stored is what is shown: its parents match the rows under them, and
-		// Everyone's own column, which a newcomer starts from, takes each row the colonists agree on.
+		// After a change to `column` (Everyone's for a change to who is in the colony), so what is stored is what is shown:
+		// its parents match the rows under them, and Everyone's own column, which a newcomer starts from, takes each row the
+		// colonists agree on.
 		void			   settle(ecs::World& world, ecs::EntityID column) const;
 		void			   readColumns(ecs::World& world);
 		void			   showRows();

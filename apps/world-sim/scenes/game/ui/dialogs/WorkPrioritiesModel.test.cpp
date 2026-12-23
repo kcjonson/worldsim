@@ -180,6 +180,20 @@ namespace world_sim {
 		EXPECT_EQ(settings(ecs::kEveryone), anns) << "all three are the same now";
 	}
 
+	TEST_F(WorkPrioritiesModelTest, ANewcomerGetsWhatEveryoneShowsOnceTheOneWhoDifferedIsGone) {
+		press(ann, "mine");
+		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Mixed);
+		world.destroyEntity(bob);
+		EXPECT_TRUE(model.refresh(world));
+		EXPECT_FALSE(model.refresh(world)) << "what it settled is read already";
+		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off);
+
+		const ecs::EntityID dee = colonist("Dee Park");
+		(void)model.refresh(world);
+		EXPECT_EQ(mark(dee, "mine"), Mark::Off);
+		EXPECT_EQ(mark(ecs::kEveryone, "mine"), Mark::Off) << "and still shows it";
+	}
+
 	TEST_F(WorkPrioritiesModelTest, WithNobodyInTheColonyEveryoneShowsItsOwnColumn) {
 		world.destroyEntity(ann);
 		world.destroyEntity(bob);

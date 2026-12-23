@@ -119,7 +119,9 @@ namespace world_sim {
 		if (readRevision == revision) {
 			return std::exchange(viewChanged, false);
 		}
-		readRevision = revision;
+		// Those left may agree where one who has gone did not.
+		settle(world, ecs::kEveryone);
+		readRevision = ecs::workPrioritiesRevision(world);
 		viewChanged = false;
 		readColumns(world);
 		return true;
