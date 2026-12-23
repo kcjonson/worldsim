@@ -538,6 +538,14 @@ namespace outfits {
 			EXPECT_TRUE(isOn(pack));
 		}
 
+		TEST_F(OutfitResolverTest, ArmourComesOffToSleepEvenWhereASetAsksForIt) {
+			colony({setOf(WhenAlways{}, {{.spot = kBodyArmour, .wear = any(kind("breastplate"))}})});
+			wearing("Breastplate");
+			circumstances.sleeping = true;
+			EXPECT_TRUE(ask().wearing.empty());
+			EXPECT_EQ(ask().entry(set(0), kBodyArmour)->reason.why, Why::Asleep);
+		}
+
 		TEST_F(OutfitResolverTest, AnAsNeededCoatTakenOffForTheNightIsOnAgainInTheMorning) {
 			colony({setOf(WhenSleeping{}, {{.spot = kBody, .wear = any(kind("nightshirt"))}}, true), setOf(WhenAlways{}, everydayEntries())});
 			const ecs::EntityID coat = wearing("LongCoat");
