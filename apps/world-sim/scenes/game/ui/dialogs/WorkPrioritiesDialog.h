@@ -71,9 +71,9 @@ namespace world_sim {
 		void showCells();
 
 		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a colonist's cell in a
-		// row; or his head.
+		// row; his head; or the filter, with more in force than its button has room for.
 		struct HoverOf {
-			enum class Kind : uint8_t { Status, Idle, Cell, Head };
+			enum class Kind : uint8_t { Status, Idle, Cell, Head, Filter };
 			Kind										  kind = Kind::Status;
 			std::optional<WorkPrioritiesModel::RowHandle> row;
 			ecs::EntityID								  colonist = 0;
@@ -91,6 +91,8 @@ namespace world_sim {
 		// What is filtered for, on the closed button, and that nothing is found.
 		void showWhatIsInForce();
 		void openFilter(int player);
+		// The strip, or a menu.
+		[[nodiscard]] bool isMenuOpen() const;
 		void showWhatIsFocused();
 		void keepHeadsOverCells();
 		void pressCell(WorkCell& cell, ecs::EntityID column, WorkPrioritiesModel::RowHandle row, int player);

@@ -1541,7 +1541,7 @@ namespace world_sim::testing {
 			std::vector<std::string> rows;
 			for (const char* half : {"work_labels", "work_cells"}) {
 				for (const sitka::Component* line : childrenOf(*shown(half))) {
-					if (line->getDeclaredStyle().backgroundColor.has_value()) {
+					if (line->getDeclaredStyle().backgroundColor.value_or(cedar::Color::white()).a > 0.0F) {
 						rows.push_back(childrenOf(*line).front()->getId());
 					}
 				}
@@ -1561,6 +1561,9 @@ namespace world_sim::testing {
 		restAt(middleOf("head_" + grace));
 		EXPECT_EQ(hoverWords().front(), "Grace Hopper");
 		EXPECT_EQ(marked(), Ids{});
+		press("work_filter");
+		restAt(middleOf("cell_deconstruct_" + grace));
+		EXPECT_EQ(tooltip(), nullptr) << "with a menu open";
 	}
 
 	TEST_F(SceneLayout, TheWorkTablesSearchTakesWhatIsTypedAndEscapeClearsItBeforeItCloses) {
@@ -1597,7 +1600,12 @@ namespace world_sim::testing {
 		// Checked one after another, and Escape is the menu's while it is open.
 		press("work_filter");
 		press("filter_open_work");
+		EXPECT_FALSE(shown("work_filter")->hasTooltip());
 		press("filter_" + std::to_string(scene.entities().newcomer));
+		press("filter_changed");
+		EXPECT_EQ(inForce(), "Open work, Changed, Grace");
+		EXPECT_TRUE(shown("work_filter")->hasTooltip()) << "more than the button has room for";
+		press("filter_changed");
 		EXPECT_EQ(inForce(), "Open work, Grace");
 		EXPECT_EQ(shown("head_" + std::to_string(scene.entities().colonist)), nullptr);
 		key(sitka::Key::Escape);

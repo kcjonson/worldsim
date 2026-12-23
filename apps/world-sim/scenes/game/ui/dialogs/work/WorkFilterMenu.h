@@ -24,7 +24,8 @@ namespace world_sim {
 
 		explicit WorkFilterButton(const Args& args);
 
-		void showInForce(const std::string& text); // empty for nothing
+		void			   showInForce(const std::string& text); // empty for nothing
+		[[nodiscard]] bool isCut() const { return cut; }
 
 		[[nodiscard]] const char* typeName() const override { return "WorkFilterButton"; }
 		void					  describe(nlohmann::json& node) const override;
@@ -36,6 +37,7 @@ namespace world_sim {
 	  private:
 		std::function<void(int player)> onOpen;
 		std::string						inForce;
+		bool							cut = false;
 	};
 
 	class WorkFilterMenu : public sitka::Rectangle {

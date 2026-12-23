@@ -72,30 +72,34 @@ namespace world_sim {
 
 		const sitka::Theme& theme = getContext()->getTheme();
 		const bool off = value.mark == Mark::Off;
+		// What it holds is dimmed and not the cell, whose hover would dim with it.
+		const float	 opacity = value.dimmed ? theme.get(sitka::tokens::state::disabled::opacity) : 1.0F;
+		cedar::Color fill = theme.get(
+			off							? tokens::color::bgInset
+			: value.mark == Mark::Mixed ? tokens::color::bgHover
+										: tokens::color::bgActive
+		);
+		fill.a *= opacity;
 		setStyle({
-			.backgroundColor = theme.get(
-				off								 ? tokens::color::bgInset
-				: value.mark == Mark::Mixed ? tokens::color::bgHover
-											 : tokens::color::bgActive
-			),
+			.backgroundColor = fill,
 			.borderColor = theme.get(tokens::color::lineHairline),
 			.borderWidth = theme.get(tokens::border::bw),
 			.borderRadius = theme.get(tokens::radius::rXs),
-			.opacity = value.dimmed ? theme.get(sitka::tokens::state::disabled::opacity) : 1.0F,
 		});
 		const bool drawn = value.mark == Mark::On || off;
 		icon.get()->setVisible(drawn);
 		setting.get()->setVisible(!drawn);
 		if (drawn) {
 			icon.get()->setName(off ? "close" : "check");
-			icon.get()->setStyle({.color = theme.get(off ? tokens::color::textDim : tokens::color::textBright)});
+			icon.get()->setStyle({.opacity = opacity, .color = theme.get(off ? tokens::color::textDim : tokens::color::textBright)});
 		} else if (value.mark == Mark::Mixed) {
 			setting.get()->setText("~");
-			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, theme.get(tokens::color::text)));
+			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, theme.get(tokens::color::text)).extend({.opacity = opacity}));
 		} else {
 			setting.get()->setText(std::to_string(value.level));
-			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsBase, workLevelColor(theme, value.level)));
+			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsBase, workLevelColor(theme, value.level)).extend({.opacity = opacity}));
 		}
+		skillPlace.get()->setStyle({.opacity = opacity});
 		skillPlace.get()->setVisible(value.skill.has_value());
 		if (value.skill.has_value()) {
 			skill.get()->setText(std::to_string(*value.skill));

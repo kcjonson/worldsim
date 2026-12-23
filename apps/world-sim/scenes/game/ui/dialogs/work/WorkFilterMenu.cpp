@@ -18,7 +18,7 @@ namespace world_sim {
 
 		constexpr float kPad = 12.0F;
 		constexpr float kItemGap = 8.0F;
-		constexpr float kMostColonistsHeight = 216.0F; // nine of them; the rest scroll
+		constexpr float kMostColonistsHeight = 224.0F; // nine of them; the rest scroll
 		constexpr float kScrollbarRoom = 10.0F;
 		constexpr float kAroundLabel = 40.0F; // sitka::Button's padding, and the caret with its gap
 
@@ -57,6 +57,7 @@ namespace world_sim {
 		for (std::size_t length = whole.size(); length > 1 && written.measureExtent().size.x > room; --length) {
 			setLabel(ecs::shortenSubjectName(whole, length - 1) + "...");
 		}
+		cut = written.getText() != whole;
 	}
 
 	WorkFilterMenu::WorkFilterMenu(const Args& args)
