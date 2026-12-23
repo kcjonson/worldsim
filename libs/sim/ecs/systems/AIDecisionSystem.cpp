@@ -1687,15 +1687,16 @@ namespace ecs {
 		// The tools come off the list before any is set down: setting goods down calls out, and nothing it does may touch
 		// the list being walked.
 		std::vector<AbandonedCargo> tools;
-		std::erase_if(task.abandoned, [&](AbandonedCargo& cargo) {
-			const assets::AssetDefinition* definition = m_registry.getDefinitionById(cargo.itemDefNameId);
+		for (AbandonedCargo& cargo : task.abandoned) {
 			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
 			cargo.quantity = std::min(cargo.quantity, heldBeyondClaims(task, inventory, cargo.itemDefNameId));
-			if (setDownWhenAbandoned(definition)) {
+			if (setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
 				tools.push_back(cargo);
 			}
-			// Food stays his, as provisions; a material's note waits for his next decision (setDownUnwantedGoods).
-			return carriedAsOwn(definition) || cargo.quantity == 0;
+		}
+		// Food stays his, as provisions; a material's note waits for his next decision (setDownUnwantedGoods).
+		std::erase_if(task.abandoned, [this](const AbandonedCargo& cargo) {
+			return cargo.quantity == 0 || carriedAsOwn(m_registry.getDefinitionById(cargo.itemDefNameId));
 		});
 		for (const AbandonedCargo& cargo : tools) {
 			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended");
