@@ -925,7 +925,13 @@ namespace ecs::test {
 		const auto			  isGround = [](glm::vec2 p) { return p.x < 9.0F; };
 		ai->setSetDownSpotCallback([&](world::WorldPoint at) {
 			const auto inMeters = [](const auto& test) { return [test](world::WorldPoint point) { return test(world::offset(kLanding, point)); }; };
-			return resourcePileDrops(1, 1, at, 0.6F, {}, inMeters(isGround), inMeters(onSite)).spawns.front().first;
+			const GroundBox crate{.half = {0.5F, 0.375F}};
+			return resourcePileDrops(
+					   1, 1, at, {.drawn = [crate](uint32_t) { return crate; }, .fullest = crate}, {},
+					   {.isGround = inMeters(isGround), .kept = inMeters(onSite), .offWalls = {}, .offThings = {}}
+			)
+				.spawns.front()
+				.first;
 		});
 		const glm::vec2 itemPos{3.0F, 0.0F};
 		const EntityID	shelf = world->createEntity();
@@ -6728,6 +6734,83 @@ namespace ecs::test {
 		ASSERT_TRUE(running(sleeper, "carry_in"));
 		EXPECT_EQ(getTask(sleeper)->instanceId, carryIn) << "the carry-in adopted the record";
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 3U);
+	}
+
+	// Asleep, he has put down what filled both arms: the packaged thing stands where the world says, his placement of it
+	// is open to anyone, and awake he picks it up from there.
+	TEST_F(SleepReleaseTest, FurnitureIsSetDownToSleepAndItsPlacementGoesOn) {
+		registerItem("Shelf", 2, 12.0F);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const glm::vec2 stoodAt{5.0F, 1.0F};
+		const glm::vec2 clearOfHim{6.5F, 1.0F};
+		actions->setSetDownSpotCallback([&](world::WorldPoint at) {
+			EXPECT_EQ(world::offset(kLanding, at), stoodAt);
+			return kLanding + clearOfHim;
+		});
+		const EntityID shelf = world->createEntity();
+		ecs::setPosition(*world, shelf, kLanding + itemPos);
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = fromLanding(8.0F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makeHuman(colonist);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		act(colonist, itemPos);
+		auto& inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(inventory.carryingPackagedEntity, static_cast<uint64_t>(shelf));
+
+		ecs::setPosition(*world, colonist, kLanding + stoodAt);
+		world->getComponent<NeedsComponent>(colonist)->get("energy").value = 0.0F;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		act(colonist, stoodAt);
+		ASSERT_TRUE(world->getComponent<Action>(colonist)->asleep());
+		EXPECT_FALSE(inventory.carryingPackagedEntity.has_value());
+		EXPECT_FALSE(inventory.leftHand.has_value());
+		EXPECT_FALSE(inventory.rightHand.has_value());
+		EXPECT_FALSE(world->getComponent<Packaged>(shelf)->beingCarried);
+		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point), clearOfHim);
+		EXPECT_TRUE(world->getComponent<Packaged>(shelf)->targetPosition.has_value()) << "where the player wants it";
+
+		world->getComponent<Action>(colonist)->clear();
+		getTask(colonist)->clear();
+		world->getComponent<NeedsComponent>(colonist)->get("energy").value = 100.0F;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->chain.target.position), clearOfHim) << "picked up where it was set down";
+	}
+
+	TEST_F(SleepReleaseTest, AnArmfulIsPutDownToSleepAndItsRecordGoes) {
+		childGoal(GoalType::Haul, craftRoot(station, stationPos, "Wood", 4), station, stationPos, woodId);
+		uint32_t dropped = 0;
+		actions->setDropResourceCallback([&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			EXPECT_EQ(item, "Wood");
+			dropped += quantity;
+		});
+		const EntityID carrier = createColonist({0.0F, 0.0F});
+		makeHuman(carrier);
+		auto& inventory = *world->getComponent<Inventory>(carrier);
+		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "carry_in"));
+		world->getComponent<NeedsComponent>(carrier)->get("energy").value = 5.0F;
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "human/sleep"));
+		ASSERT_TRUE(getTask(carrier)->suspended.has_value());
+		act(carrier, {0.0F, 0.0F});
+		ASSERT_TRUE(world->getComponent<Action>(carrier)->asleep());
+		EXPECT_EQ(dropped, 4U);
+		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
+		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+	}
+
+	TEST_F(SleepReleaseTest, WhatOneHandHoldsStaysWithTheSleeper) {
+		actions->setDropResourceCallback([](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ADD_FAILURE(); });
+		carryThenSleep();
+		act(sleeper, {0.0F, 0.0F});
+		ASSERT_TRUE(world->getComponent<Action>(sleeper)->asleep());
+		EXPECT_EQ(world->getComponent<Inventory>(sleeper)->getQuantity("Stone"), 3U);
+		EXPECT_TRUE(getTask(sleeper)->suspended.has_value());
 	}
 
 	// A need other than sleep keeps the record holding, as before.

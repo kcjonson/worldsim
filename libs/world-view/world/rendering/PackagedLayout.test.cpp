@@ -65,7 +65,7 @@ TEST(PackagedLayout, TheFitShrinksToTheRoomAndNeverEnlarges) {
 }
 
 // The crate is a parts item that hides nothing of what stands on it: a flat deck and short posts. At every turn it
-// stands within the ground a packaged entity is given, the circle drops and other crates keep clear of.
+// stands within the ground a packaged entity is given, which drops and other crates keep clear of.
 TEST_F(PackagedLayoutTest, TheCrateIsADeckAndShortPostsWithinItsGround) {
 	assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
 	const assets::AssetDefinition* crate = registry.getDefinition(kCrateDefName);
@@ -75,7 +75,7 @@ TEST_F(PackagedLayoutTest, TheCrateIsADeckAndShortPostsWithinItsGround) {
 	EXPECT_LE(assets::partsHeightMeters(*crate->parts), 0.25F) << "no side tall enough to hide what is on it";
 	for (const auto& footprint : crate->parts->placedFootprints) {
 		for (const glm::vec2& corner : footprint) {
-			EXPECT_LE(std::hypot(corner.x, corner.y), kPackagedFootprintRadius);
+			EXPECT_LE(std::hypot(corner.x, corner.y), std::hypot(kPackagedGroundWidth, kPackagedGroundDepth) * 0.5F);
 		}
 	}
 	EXPECT_EQ(packagedFootprintCenter({2.0F, 5.0F}), (glm::vec2{2.0F, 5.0F - kPackagedGroundDepth * 0.5F}));

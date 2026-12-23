@@ -487,10 +487,11 @@ selection unless he carries the item; the lift completing releases it, since a c
 already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
 no slot is needed.
 
-A carrier whose decision picks anything but placing the item it carries, or a need whose action leaves
-the hands free (sleep), sets the item down where it stands, still packaged and no longer carried
+A carrier whose decision picks anything but placing the item it carries, or a need that leaves the
+hands free, sets the item down where it stands, still packaged and no longer carried
 (the set-down hands rule, `AIDecisionSystem::setDownCarriedPackage`): its placement was cancelled, its target became
-unreachable, or other work outranks it. Once a placement is offered again, a colonist picks it up from
+unreachable, or other work outranks it. One who chooses sleep carries it to his bed and sets it down by the
+same rule as the sleep starts (`ActionSystem::setDownForSleep`). Once a placement is offered again, a colonist picks it up from
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
 
@@ -889,7 +890,9 @@ On later selections:
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
 but while the colonist sleeps (from choosing a chain bound for an `asleep` action, the walk to a bed included, `Task::boundForSleep`) the record counts as no in-flight and no
 inbound for anyone else, so another colonist is offered the fetch or cut those goods would have
-covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. A record
+covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. This is for
+what one hand, the belt, or the pack holds: as the sleep starts a two-hand load is put down, and the
+record of its delivery ends there. A record
 kept by eating, drinking, or the toilet keeps counting, and the rule follows the task holding the
 record, whatever created it: a record kept through a meal stops counting if the colonist then sleeps,
 and counts again once it wakes. Awake, the carry-in adopts the record if the root still wants the

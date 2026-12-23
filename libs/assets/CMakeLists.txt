@@ -11,6 +11,7 @@ add_library(assets
     assets/AssetRegistry.cpp
     assets/AssetMarks.cpp
     assets/AssetRenderer.cpp
+    assets/SourceAssets.cpp
     assets/SvgPathNodes.cpp
     assets/MotionEval.cpp
     assets/AssetValidator.cpp
