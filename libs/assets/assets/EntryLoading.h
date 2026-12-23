@@ -434,6 +434,10 @@ namespace assets::entry_loading {
 		/// An order's chain walks first to the target the player gave: a first `go` (through `run` and `have` steps) that
 		/// asks a query is a load error.
 		void checkOrderChains();
+		/// A `have tool="source"` begins the chain a work entry runs, since the tool is chosen with the source; its fetch is
+		/// one walk to a query of nothing but tools and one take of a claimed quantity; and such a query is asked by nothing
+		/// else, since nothing else says which tool.
+		void checkToolFetches();
 		/// A low-mood behavior's target is a weighted draw, so its `<target>` query picks `weighted`; and an effect chain that
 		/// walks to or acts on `target` (in its steps, a chain it runs, or a `have`'s fetch) needs a `<target>` to give it one.
 		void checkLowMood();

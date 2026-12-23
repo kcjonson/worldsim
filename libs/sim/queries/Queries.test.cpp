@@ -355,6 +355,50 @@ namespace queries::test {
 		EXPECT_EQ(pile.claimKind, assets::ClaimKind::SourceQuantity);
 	}
 
+	// A tool row takes a loose or a stored tool of the type the request names, nearest first, and with none named nothing.
+	TEST_F(QueriesTest, ToolRowsTakeTheToolTypeTheRequestNames) {
+		const auto registerTool = [](const char* name, const char* type) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.category = assets::ItemCategory::Tool;
+			def.toolType = type;
+			def.capabilities.carryable = assets::CarryableCapability{1};
+			def.itemProperties = assets::ItemProperties{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			return assets::AssetRegistry::Get().getDefNameId(name);
+		};
+		const uint32_t stoneAxe = registerTool("StoneAxe", "Axe");
+		const uint32_t ironAxe = registerTool("IronAxe", "Axe");
+		const uint32_t knife = registerTool("Knife", "Knife");
+		behaviorQuery = false;
+		load("", R"(<query id="tool_to_get"><from pile="tool"/><from container="tool"/><weigh fact="distance" by="-1"/></query>)");
+		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({2.0F, 0.0F}, knife, assets::CapabilityType::Carryable);
+		remember({6.0F, 0.0F}, stoneAxe, assets::CapabilityType::Carryable);
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(3.0F, 0.0F), .item = knife, .quantity = 1},
+			{.storageContainer = 51, .key = {.column = 510}, .position = fromLanding(4.0F, 0.0F), .item = ironAxe, .quantity = 3},
+		};
+		world.storageContainers = containers;
+
+		QueryRequest asked = request("tool_to_get");
+		asked.claims = readingAt(kSourceClaim, "opportunistic_work");
+		asked.claims.wanted = 1;
+		asked.alternates = 7;
+		EXPECT_EQ(run(asked).target(), nullptr) << "a request naming no tool type finds none";
+		asked.toolType = "Axe";
+		const QueryResult axes = run(asked);
+		ASSERT_EQ(axes.ranked.size(), 2U);
+		EXPECT_EQ(axes.ranked[0].entity(), 51U);
+		EXPECT_EQ(axes.ranked[0].item, ironAxe);
+		EXPECT_EQ(axes.ranked[0].claimQuantity, 1U);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(axes.ranked[1].identity), keyOf({6.0F, 0.0F}, stoneAxe));
+		asked.toolType = "Knife";
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({2.0F, 0.0F}, knife));
+		asked.toolType = "Spade";
+		EXPECT_EQ(run(asked).target(), nullptr);
+	}
+
 	TEST_F(QueriesTest, StorageContainerRowTakesEveryStorageContainerAndItemTheColonyKnows) {
 		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");

@@ -33,6 +33,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -209,6 +210,8 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
+		/// The tool type a `pile="tool"` or `container="tool"` row looks for; with none those rows find nothing.
+		std::string_view toolType;
 		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
@@ -478,6 +481,8 @@ namespace queries {
 			/// A `<from container>` row's items, sorted; empty when the item is the goal's.
 			std::vector<uint32_t> items;
 			bool				  itemIsGoal = false;
+			/// A row asking for a tool: its definitions and items are every tool there is, of which the request's type serves.
+			bool  asksForTool = false;
 			float				  radius = 0.0F;
 			float				  minRadius = 0.0F;
 			int					  count = 0;

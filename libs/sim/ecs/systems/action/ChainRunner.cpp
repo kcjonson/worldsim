@@ -297,7 +297,7 @@ namespace ecs {
 				}
 			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && depth + 1 < ChainProgress::kMaxDepth) {
 				// A `have` met at selection takes none of its fetch chain's claims.
-				if (!haveMet(*world, actor.entity, actor.inventory, task.chain.target, task.chain.goal, *have) &&
+				if (!haveMet(*world, actor.entity, actor.inventory, task.chain.target, task.chain.source, task.chain.goal, *have) &&
 					!takeKnownClaims(actor, have->fetch.handle, 0, given, static_cast<uint8_t>(depth + 1), claiming)) {
 					return false;
 				}
@@ -344,7 +344,7 @@ namespace ecs {
 				reached.firstDo = doStep;
 				return reached;
 			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step);
-					   have != nullptr && depth < frames.size() && !haveMet(*world, holder, inventory, start.target, start.goal, *have)) {
+					   have != nullptr && depth < frames.size() && !haveMet(*world, holder, inventory, start.target, start.source, start.goal, *have)) {
 				frames[depth++] = {.chain = have->fetch.handle, .index = 0};
 				continue;
 			} else if (const auto* run = std::get_if<assets::RunStep>(&step.step); run != nullptr && depth < frames.size()) {
@@ -665,7 +665,7 @@ namespace ecs {
 			}
 			const auto* have = std::get_if<assets::HaveStep>(&step.step);
 			const auto* run = std::get_if<assets::RunStep>(&step.step);
-			if (have != nullptr && haveMet(*world, actor.entity, actor.inventory, progress.target, progress.goal, *have)) {
+			if (have != nullptr && haveMet(*world, actor.entity, actor.inventory, progress.target, progress.source, progress.goal, *have)) {
 				nextStep(task);
 				continue;
 			}
@@ -1644,8 +1644,18 @@ namespace ecs {
 	}
 
 	bool haveMet(
-		World& world, EntityID holder, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step
+		World&					world,
+		EntityID				holder,
+		const Inventory&		inventory,
+		const ChainTarget&		target,
+		const ChainTarget&		source,
+		const ChainGoal&		goal,
+		const assets::HaveStep& step
 	) {
+		const auto& registry = assets::AssetRegistry::Get();
+		if (step.sourceTool) {
+			return ecs::holdsToolToCut(inventory, registry, registry.getDefinitionById(source.defNameId));
+		}
 		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
 		// its placement.
 		const EntityID packagedEntity = target.entity();
@@ -1659,7 +1669,6 @@ namespace ecs {
 					   world::distanceMeters(at->point, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
 			}
 		}
-		const auto& registry = assets::AssetRegistry::Get();
 		// What an episode he is in took to set down is the episode's, not his to have.
 		const auto* episode = world.getComponent<LowMoodEpisode>(holder);
 		uint32_t	held = 0;

@@ -286,6 +286,17 @@ namespace queries {
 			return items;
 		};
 		const auto itemsOf = [&](const assets::ItemArgument& argument) {
+			if (argument.kind == assets::ItemArgument::Kind::Tool) {
+				std::vector<uint32_t> tools;
+				for (const std::string& name : registry.getDefinitionNames()) {
+					const uint32_t definition = registry.getDefNameId(name);
+					if (!registry.getToolType(definition).empty()) {
+						tools.push_back(definition);
+					}
+				}
+				std::ranges::sort(tools);
+				return tools;
+			}
 			return argument.kind == assets::ItemArgument::Kind::Definition ? std::vector<uint32_t>{argument.defNameId}
 																		   : itemsWith(argument.capability);
 		};
@@ -306,6 +317,7 @@ namespace queries {
 
 		for (const assets::FromRow& from : entry.from) {
 			SourcePlan source{.source = from.source, .row = from.row, .fallback = from.fallback};
+			source.asksForTool = from.asksForTool();
 			const bool goalItem = from.item.kind == assets::ItemArgument::Kind::Goal;
 			switch (from.source) {
 				case assets::CandidateSource::Capability:
@@ -715,6 +727,9 @@ namespace queries {
 				for (const world::WorldPoint& spot : goal.builderSpots) {
 					stamp = combined(stamp, point(spot));
 				}
+			}
+			if (!request.toolType.empty()) {
+				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
 			}
 			// A mark placed or taken off moves what `marked` reads.
 			requestStamp = combined(stamp, world.marks != nullptr ? world.marks->version() : 0U);
@@ -1512,6 +1527,11 @@ namespace queries {
 			return std::nullopt;
 		}
 
+		/// Whether `definition` is what `source` looks for: for a row asking for a tool, one of the request's type.
+		[[nodiscard]] bool serves(const SourcePlan& source, uint32_t definition) const {
+			return !source.asksForTool || (!request.toolType.empty() && evaluator.registry.getToolType(definition) == request.toolType);
+		}
+
 		void seedDefinition(uint32_t definition, std::size_t sourceIndex) {
 			evaluator.seeds.push_back(Seed{.definition = definition, .rows = 1U << sourceIndex});
 		}
@@ -1543,7 +1563,9 @@ namespace queries {
 							}
 						} else {
 							for (const uint32_t definition : source.definitions) {
-								seedDefinition(definition, index);
+								if (serves(source, definition)) {
+									seedDefinition(definition, index);
+								}
 							}
 						}
 						break;
@@ -1951,7 +1973,7 @@ namespace queries {
 				return false;
 			}
 			return source.itemIsGoal ? request.goal != nullptr && container.item == request.goal->item
-									 : std::ranges::binary_search(source.items, container.item);
+									 : std::ranges::binary_search(source.items, container.item) && serves(source, container.item);
 		}
 
 		void considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {

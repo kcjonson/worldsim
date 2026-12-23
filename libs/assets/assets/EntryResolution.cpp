@@ -658,14 +658,15 @@ namespace assets::entry_loading {
 		}
 
 		// The first action the chain does, in its own steps or in a chain it runs, which decides what the work is: a group is
-		// no one action. It walks the runs, so it waits until no chain runs itself.
+		// no one action, and getting the tool for the work is no part of it. It walks the runs, so it waits until no chain runs itself.
 		const auto firstAction = [&](auto& self, uint32_t chain) -> const ActionEntry* {
 			for (const ChainStep& step : library.chains[chain].steps) {
 				const ActionEntry* found = nullptr;
 				if (const auto* doStep = std::get_if<DoStep>(&step.step); doStep != nullptr && doStep->action.handle.valid()) {
 					const ActionEntry& action = library.actions[doStep->action.handle.index];
 					found = action.group ? nullptr : &action;
-				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have != nullptr && have->fetch.handle.valid()) {
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step);
+						   have != nullptr && !have->sourceTool && have->fetch.handle.valid()) {
 					found = self(self, have->fetch.handle.index);
 				} else if (const auto* run = std::get_if<RunStep>(&step.step); run != nullptr && run->chain.handle.valid()) {
 					found = self(self, run->chain.handle.index);
@@ -757,6 +758,74 @@ namespace assets::entry_loading {
 				fail(
 					order.file + ": " + entryLabel("order", order.id) + " chain " + inQuotes(order.chain.written) + " walks first to query " +
 					inQuotes(go->query->written) + "; an order's chain walks to the target it is given (go to=\"target\")"
+				);
+			}
+		}
+	}
+
+	void Loader::checkToolFetches() {
+		const EntryLibrary& library = result.library;
+		const auto			asksForTool = [&](const std::optional<EntryReference<QueryEntry>>& query) {
+			 return query && std::ranges::any_of(library.queries[query->handle.index].from, &FromRow::asksForTool);
+		};
+		std::vector<bool> fetchesTool(library.chains.size(), false);
+		std::vector<bool> worked(library.chains.size(), false);
+		for (const ChainEntry& chain : library.chains) {
+			for (const ChainStep& step : chain.steps) {
+				if (const auto* have = std::get_if<HaveStep>(&step.step); have != nullptr && have->sourceTool) {
+					fetchesTool[have->fetch.handle.index] = true;
+				}
+			}
+		}
+		for (const WorkEntry& work : library.work) {
+			worked[work.chain.handle.index] = true;
+			if (work.chainWithoutHauling) {
+				worked[work.chainWithoutHauling->handle.index] = true;
+			}
+			if (asksForTool(work.source)) {
+				fail(
+					work.file + ": " + entryLabel("work", work.id) + " <source> query " + inQuotes(work.source->written) +
+					" asks for a tool, which only the fetch of a <have tool=\"source\"> looks for"
+				);
+			}
+		}
+		for (uint32_t index = 0; index < library.chains.size(); ++index) {
+			const ChainEntry& chain = library.chains[index];
+			const std::string label = chain.file + ": " + entryLabel("chain", chain.id);
+			for (std::size_t position = 0; position < chain.steps.size(); ++position) {
+				const ChainStep& step = chain.steps[position];
+				if (const auto* have = std::get_if<HaveStep>(&step.step); have != nullptr && have->sourceTool && (position != 0 || !worked[index])) {
+					fail(
+						label + " " + stepLabel(position, "have") +
+						" tool is chosen with the source, before he sets out, so it is the first step of a chain a work entry names"
+					);
+				}
+				if (const auto* go = std::get_if<GoStep>(&step.step); go != nullptr && !fetchesTool[index] && asksForTool(go->query)) {
+					fail(
+						label + " " + stepLabel(position, "go") + " query " + inQuotes(go->query->written) +
+						" asks for a tool, which only the fetch of a <have tool=\"source\"> looks for"
+					);
+				}
+				if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid() && toolStepOf(library, nested) != nullptr) {
+					fail(
+						label + " step " + std::to_string(position + 1) + " runs chain " + inQuotes(library.chains[nested.index].id) +
+						", which begins with a <have tool=\"source\">; only a work entry runs one"
+					);
+				}
+			}
+			if (!fetchesTool[index]) {
+				continue;
+			}
+			const auto* go = !chain.steps.empty() ? std::get_if<GoStep>(&chain.steps.front().step) : nullptr;
+			const auto* take = chain.steps.size() == 2 ? std::get_if<DoStep>(&chain.steps[1].step) : nullptr;
+			const bool	toolsOnly =
+				 go != nullptr && go->query && std::ranges::all_of(library.queries[go->query->handle.index].from, &FromRow::asksForTool);
+			const bool claimsIt = take != nullptr && !take->on && !take->amount && !take->every && take->when.empty() &&
+								  take->claims == (1U << static_cast<uint8_t>(ClaimKind::SourceQuantity));
+			if (!toolsOnly || !claimsIt) {
+				fail(
+					label + " gets a tool, so it is two steps: a <go> to a query whose every <from> is pile=\"tool\" or container=\"tool\", "
+							"and a <do> with claims=\"source_quantity\" and nothing else"
 				);
 			}
 		}

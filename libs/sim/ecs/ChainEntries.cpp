@@ -265,6 +265,9 @@ namespace ecs {
 					if (!library.actions[doStep->action.handle.index].group) {
 						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
 					}
+				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && have->sourceTool) {
+					// Getting the tool is on the way to the work.
+					continue;
 				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
 					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
 					// A `go` in a chain it runs (or a `have` may run) moves what a later `do` with no `on` acts on, to
