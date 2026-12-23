@@ -101,7 +101,9 @@ needs them, `ColonySupply::keepGoals` (`libs/sim/ecs/systems/ColonySupply.h`): `
 the current recipe's inputs, `ConstructionSystem` the materials a foundation, wall, opening, or extension
 still lacks, and neither knows what a source is. How much is still wanted is the root goal's
 `remainingNeed`. Each item resolves against colony knowledge (any colonist's memory), one child of the
-root per way of getting it, re-resolved on every poll:
+root per way of getting it, re-resolved on every poll. A craft's end re-resolves its own station's at the
+next update (`CraftingGoalSystem::craftEnded`), so what the order's next unit wants is on offer when the
+crafter next decides and he isn't left without work until the poll:
 
 - **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, whatever
   its minimum,
