@@ -1,7 +1,7 @@
 # Scenario 44: The work table
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo): steps 18 to 25 and 29, and 1, 4 to 10, 14, and 16 (sideways) again with the numbers in, with 3 and 12 colonists; the rest before the numbers, with 3, 12, and 24. By injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots
+**Last verified:** 2026-12-23 (RelWithDebInfo): steps 18 to 29, and 1, 4 to 10, 14, and 16 (sideways) again with the numbers in, with 3 and 12 colonists; the rest before the numbers, with 3, 12, and 24. By injected mouse and keys, `/api/ui/tree`, `/api/state`, and screenshots
 
 The player sets who does what in one table: a row per kind of work, a column per colonist, Everyone first. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
