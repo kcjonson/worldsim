@@ -18,7 +18,7 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 
 ## Advanced: the whole colony
 
-9. **Puts warmth first in the cold.** Colonists already dress warmly once they're cold. The player wants more than that: when it's cold, warm clothes come before armour, or before whatever else they'd have picked. They make "Winter", with sweaters and coats, and have the cold trigger it.
+9. **Puts warmth first in the cold.** Colonists already dress warmly once they're cold. The player wants more than that: when it's cold, warm clothes come before armour, or before whatever else they'd have picked. They make "Winter", with sweaters and coats, and have "I'm cold" trigger it.
 10. **Dresses people for a job.** Makes "Logging" with work gloves, worn while felling trees.
 11. **Nightclothes.** Makes "Sleep", worn while asleep.
 12. **Offers a choice.** Two outfits for the same condition, and colonists wear either.

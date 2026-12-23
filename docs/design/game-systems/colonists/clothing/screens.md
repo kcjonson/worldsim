@@ -26,7 +26,7 @@ A different screen from Outfits.
 
 - See the [conditions](./conditions.md) the player has set up, not every one there is. Each says plainly what sets it off and which outfits it triggers.
 - Add one from the full list, grouped and searchable, since that list can be huge.
-- Set its details where it has any: below 5 °C, between two hours, which work.
+- Set its details where it has any: between two hours, which work.
 - Choose the outfits it triggers, one or several.
 - Remove one.
 
