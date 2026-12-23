@@ -156,7 +156,7 @@ Static checks, recorded by the loader at parse time:
 
 A dynamic check run by the tool and CI, not by the loader (it needs GL, and a per-launch render of the whole library would be too slow):
 
-- Render smoke test. Every asset renders without error, and every procedural generator produces a form without error. This is the payoff of the render API: "does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke` and in CI.
+- Render smoke test. Every asset renders without error, and every procedural generator produces a form without error. This is the payoff of the render API: "does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke`.
 
 CLI `validate` exits non-zero on any error so CI can gate on it; warnings do not fail the build.
 
@@ -224,14 +224,14 @@ A separate, dependency-light binary. It links `assets renderer foundation`, GLFW
 - `list [--type simple|procedural] [--group G] [--json]`
 - `search <query> [--json]`
 - `inspect <defName> [--json]` — parsed fields, resolved paths, groups, placement, and warnings.
-- `validate [folder ...] [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error. Each folder given (the sandbox's `assets/sandbox/items`, a mod's folder, one asset's own folder) is loaded and checked on its own, so defs in one can't be found from another; with none, the source tree's `assets/world`. The output names each folder read and how many definitions it held (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions.
+- `validate [folder ...] [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error. Each folder given (`assets/sandbox/items`, say) is loaded and checked on its own; with none, the source tree's `assets/world`. A reference to a def outside the folder is an error, so a folder has to hold every def its own defs name: a mod's folder, or one asset's, passes only if it does, and one that builds on the game's defs doesn't (`assets/world/garments/Shirt` alone fails, since Human isn't in it). A folder with a ground def needs one for every land surface, so `assets/world/ground/Grass` alone fails too. The output names each folder read and how many definitions it held (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions.
 - `render <defName> --out <file.png> --size WxH [--bg <color>] [--seed N] [--samples N]` — render to PNG; `--samples` writes a batch of forms for a procedural asset; a fixed `--seed` is reproducible.
 
-Every command reads the source tree the executable is in (`assets::findSourceAssetsRoot`, which the GUI reads too), not the copy of `assets/` staged beside it, so an edit counts without a rebuild. Shared scripts and config come from that tree whichever folder is validated. Outside a source tree the CLI reads the copy beside the executable and says so on stderr.
+Every command reads the source tree the executable is in, else the one the working directory is in (`assets::findSourceAssetsRoot`), not the copy of `assets/` staged beside the executable, so an edit counts without a rebuild. The GUI finds the same tree, but starts on the staged copy and reads the source from the first Reload or switch between World and Sandbox. Shared scripts and config come from that tree whichever folder is validated. Outside a source tree the CLI reads the copy beside the executable and says so on stderr.
 
-Everything the GUI can show, the CLI returns as JSON (list, search, inspect, validate); render returns a PNG. Argument parsing follows the repo's hand-rolled convention (no shared arg library exists); JSON uses `nlohmann_json`, which is available repo-wide even though the older `worldgen-cli` hand-writes its JSON. Exit codes follow the `worldgen-cli` precedent (0 success, non-zero per failure class).
+Everything the GUI can show, the CLI returns as JSON (list, search, inspect, validate); render returns a PNG. Stdout holds only a command's result, always valid UTF-8 JSON with `--json`; log lines and errors go to stderr. Argument parsing follows the repo's hand-rolled convention (no shared arg library exists); JSON uses `nlohmann_json`, which is available repo-wide even though the older `worldgen-cli` hand-writes its JSON. Exit codes follow the `worldgen-cli` precedent (0 success, non-zero per failure class).
 
-The `render` and `validate --render-smoke` commands need the hidden GL context and the minimal init described above. `list`/`search`/`inspect`/`validate` (static) need only the registry and can run with no GL at all, which keeps the common agent and CI operations cheap.
+Only `render` needs the hidden GL context and the minimal init described above. `list`, `search`, `inspect` and `validate`, `--render-smoke` included, need only the registry and run with no GL at all, which keeps the common agent and CI operations cheap.
 
 ## Build integration
 
@@ -244,7 +244,7 @@ The `render` and `validate --render-smoke` commands need the hidden GL context a
 - Unit tests for each validation rule (missing reference, orphan SVG, folder/name mismatch, duplicate defName, ignored field, coerced value), following existing test patterns in the assets lib.
 - A determinism test: `renderToPixels` with a fixed seed produces identical bytes across runs; different seeds produce different output for a procedural asset.
 - Fit-to-rect tests: bounds and transform math, including degenerate cases (empty mesh, single point).
-- The render smoke test over the whole library, run by `asset-cli validate --render-smoke` and in CI. Like the `RenderToTexture` test, it skips gracefully when GL context creation fails (no display), so it runs where a GPU is present and does not break headless CI where one is not.
+- The render smoke test over the whole library, run by `asset-cli validate --render-smoke`. It builds each asset's geometry on the CPU, so it needs no GPU or display.
 - Async-load tests for the startup refactor: load-complete transition, error-gate transition, and the no-scene-reads-registry-before-done invariant.
 
 ## Traps to avoid

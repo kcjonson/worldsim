@@ -121,7 +121,8 @@ worldsim_test_data(theme-tests fonts)
 
 `cmake/test-data.cmake` stores the dirs as the test's `REQUIRED_FILES`, which ctest's JSON reports
 and the script reads back; ctest also reports the test Not Run if one is missing. Today
-`assets-tests` declares `assets`, each `sim-tests-<n>` shard `assets/config`, and `theme-tests` `fonts`.
+`assets-tests` and the `asset-cli-validate-*` entries declare `assets`, `world-sim-tests` `assets` and
+`fonts`, each `sim-tests-<n>` shard `assets/config`, and `theme-tests` `fonts`.
 
 **Forcing a full run.** Run the workflow by hand (Actions, Tests, Run workflow) with "Ignore
 recorded passes and run every test" ticked. The nightly run at 09:00 UTC does the same and records
