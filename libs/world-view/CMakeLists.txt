@@ -172,6 +172,7 @@ if(BUILD_TESTING)
             set_tests_properties(world-view-tests-${shard} PROPERTIES
                 TIMEOUT 720
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLD_VIEW_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
+            worldsim_test_data(world-view-tests-${shard} assets)
         endforeach()
     endif()
 

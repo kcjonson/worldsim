@@ -121,6 +121,48 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ShippedConfigLoadsClean) {
 	EXPECT_TRUE(ConstructionRegistry::Get().materialsLoaded());
 }
 
+TEST_F(WorkConfigTest, LoadWorkConfig_ReportsWhatIsWrongInAConstructionFile) {
+	const std::filesystem::path root = temporary.path() / "broken-construction";
+	std::filesystem::copy(shippedConfigRoot(), root, std::filesystem::copy_options::recursive);
+	std::ofstream(root / "construction" / "constraints.xml") << "<ConstructionConstraint/>";
+	EXPECT_EQ(
+		loadWorkConfig(root, shippedHuman()),
+		std::vector<std::string>{"[construction] constraints.xml: the root element is not <ConstructionConstraints>"}
+	);
+}
+
+// The look is told of beside the rest, and beside a materials.xml refused for its rates too.
+TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
+	const std::filesystem::path root = temporary.path() / "all-broken-construction";
+	std::filesystem::copy(shippedConfigRoot(), root, std::filesystem::copy_options::recursive);
+	const auto drop = [&](const char* file, const std::string& element) {
+		const std::filesystem::path path = root / "construction" / file;
+		std::ifstream				shipped(path);
+		std::string					xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		shipped.close();
+		const std::size_t found = xml.find(element);
+		ASSERT_NE(found, std::string::npos) << element;
+		std::ofstream(path) << xml.erase(found, element.size());
+	};
+	drop("materials.xml", "<hp>40.0</hp>");
+	drop("materials.xml", "<boardWidthMeters>0.25</boardWidthMeters>");
+	drop("rendering.xml", "<progressAlphaMax>0.9</progressAlphaMax>");
+	std::ofstream(root / "construction" / "snapping.xml") << "<ConstructionSnap/>";
+	const std::uint64_t floorRevision = ConstructionRegistry::Get().floorPatternRevision();
+	EXPECT_EQ(
+		loadWorkConfig(root, shippedHuman()),
+		(std::vector<std::string>{
+			"[construction] materials.xml: <Foundation> <Material name=\"Wood\"> hp is missing",
+			"[construction] snapping.xml: the root element is not <ConstructionSnapping>",
+			"[ConstructionMaterials] materials.xml: <Foundation> <Material name=\"Wood\"> <pattern> boardWidthMeters is missing",
+			"[ConstructionRendering] rendering.xml: <Foundation> progressAlphaMax is missing",
+		})
+	);
+	EXPECT_TRUE(ConstructionRegistry::Get().getAllMaterials().empty());
+	EXPECT_FALSE(ConstructionRegistry::Get().renderingLoaded());
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1) << "loadWorkConfig's clear alone moves it";
+}
+
 namespace {
 	/// Every bonus an <arbitration> file must give, at the shipped values.
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"

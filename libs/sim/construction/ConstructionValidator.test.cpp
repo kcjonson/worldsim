@@ -1907,18 +1907,42 @@ TEST_F(OpeningValidation, OpeningThickerThanWallIsRefused) {
       <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
       <workRatePerSquareMeter>12.0</workRatePerSquareMeter>
       <hp>40.0</hp>
+      <flammability>0.8</flammability>
+      <beauty>1.0</beauty>
+      <speedModifier>1.15</speedModifier>
     </Material>
   </Foundation>
   <Wall>
     <Material name="Wood">
-      <Preset name="Light"><thicknessMeters>0.15</thicknessMeters></Preset>
-      <Preset name="Standard"><thicknessMeters>0.20</thicknessMeters></Preset>
+      <Preset name="Light">
+        <thicknessMeters>0.15</thicknessMeters>
+        <costMultiplier>1.0</costMultiplier>
+        <workMultiplier>1.0</workMultiplier>
+        <hpMultiplier>1.0</hpMultiplier>
+        <insulation>0.2</insulation>
+      </Preset>
+      <Preset name="Standard">
+        <thicknessMeters>0.20</thicknessMeters>
+        <costMultiplier>1.0</costMultiplier>
+        <workMultiplier>1.0</workMultiplier>
+        <hpMultiplier>1.0</hpMultiplier>
+        <insulation>0.4</insulation>
+      </Preset>
     </Material>
   </Wall>
   <Opening defaultThickness="Flush">
     <Thickness name="Flush"><thicknessMeters>0.15</thicknessMeters></Thickness>
     <Thickness name="Proud"><thicknessMeters>0.18</thicknessMeters></Thickness>
-    <Type name="Door"><material>Wood</material><widthMeters>0.9</widthMeters></Type>
+    <Type name="Door">
+      <material>Wood</material>
+      <widthMeters>0.9</widthMeters>
+      <pathable>true</pathable>
+      <transparentToSight>true</transparentToSight>
+      <costItems>3.0</costItems>
+      <workUnits>60.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
+    </Type>
   </Opening>
 </ConstructionMaterials>)";
 	ConstructionRegistry::Get().clear();

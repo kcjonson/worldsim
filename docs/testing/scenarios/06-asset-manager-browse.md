@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), garment pages: steps 74 to 77 by injected input and the lint of 78 at the default size, all pass. Before them the front view: steps 54 to 56, 69, 70, and `carry` and `sit` of step 66 by injected input, and 71 at turn 0, all pass; the other steps have not been run since the preview opened from the front. Before it, all of the figure steps in one pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and the lint step at 1280 by 750 with the Jacket and both skeletons on. Steps 1 to 53 never
+**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did). The garment pages, separately: steps 74 to 77 by injected input, all pass. Step 78: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -17,9 +17,9 @@ Launch `asset-manager`; the dev server is on its usual port.
 4. Click an asset row: the row shows selected and the right pane fills with its kicker, name, badge, preview and XML. The preview shows the asset, not an empty frame, with the collider outlined in cyan over it, or "no collider" in its corner.
 5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
-7. Type part of a name in search: the tree narrows to matching assets.
-8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too, since its lines don't wrap.
-9. Click Reload: the summary and tree rebuild, the selection kept when it still exists.
+7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
+8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
+9. Click Reload: the summary and tree rebuild, the selection kept when it still exists. Select TestPartsBox, change `heightRatio` in `assets/config/rendering/view.xml` to 0.7 and click Reload: the box's front is drawn twice as tall. Put it back and click Reload.
 10. Close asset-manager, delete `%LOCALAPPDATA%\kcjonson\world-sim\cache\ground\` (the game's ground bake cache, which asset-manager shares) and launch it again. Select Ground_Grass and pick Bake: the log says `no bake of Ground_Grass under its current key`, the status counts through generating and baking the variants, then the pane shows the mips, the zoom strip and the report; the log's `Ground bake Ground_Grass` line gives the time and the paths, render and filter split.
 11. Close and relaunch, open Ground_Grass's Bake again: it shows at once, and the log line says `from the cache`.
 12. Add a comment line to `assets/shared/scripts/ground_grass.lua`, click Reload: the log says there's no bake of Ground_Grass under its current key, and it bakes again; the cache folder now holds two `Ground_Grass-` files. Take the comment out and click Reload: Ground_Grass's Bake shows at once, from the first file. Keep the file's line endings when editing (a Windows checkout with `core.autocrlf` has CRLF): the key hashes the script's bytes, so an editor that rewrites them as LF makes a third key and a fresh bake.
@@ -67,8 +67,8 @@ Preconditions: asset-manager running with World selected and the search box empt
 49. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
 50. Put `carcass-front.svg` back and click Reload: `0 errors`.
 51. Click the `part` row reading `vise` (`am_part_2`): it is the one active row and the vise is marked.
-52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused.
-53. Put `Workbench.xml` back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.
+52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused; their paths wrap inside the tree under LIBRARY, and `/api/ui/lint` is `"count":0`.
+53. Put `Workbench.xml` back, give the vise a 60-character name with no spaces (its `<part>` and its `<place>`) and click Reload: the name breaks onto more lines inside its column in PARTS and VALIDATION, and `/api/ui/lint` is `"count":0`. Put the file back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.
 
 ## Figures
 

@@ -9,6 +9,12 @@ target_include_directories(asset-cli
 
 target_compile_features(asset-cli PRIVATE cxx_std_20)
 
+# Makes UTF-8 the process's code page, so a path with an accent, an argument included, is UTF-8 in every
+# std::string, as it is on Linux, and can go into the JSON.
+if(MSVC)
+    target_sources(asset-cli PRIVATE asset-cli.manifest)
+endif()
+
 # assets pulls in renderer + foundation transitively; world-view holds the assembled
 # base shader (BaseShader.h, base_shader::source()) this hands Primitives::init, on the
 # hidden GLFW window it opens. nlohmann_json is for machine-readable output. No UI lib,
@@ -26,3 +32,24 @@ target_link_libraries(asset-cli
 )
 
 # assets/ is staged beside the exe by stage_assets(asset-cli) in the root CMakeLists.txt.
+
+# validate's folder arguments, run on the exe itself: the folders given are the ones read, and one that isn't there fails.
+if(BUILD_TESTING)
+    worldsim_add_test(asset-cli-validate-folders asset-cli validate
+        ${CMAKE_SOURCE_DIR}/assets/sandbox/items ${CMAKE_SOURCE_DIR}/assets/world/misc/TestPartsBox)
+    set_tests_properties(asset-cli-validate-folders PROPERTIES
+        PASS_REGULAR_EXPRESSION "read [^\n]*/assets/sandbox/items \\(1 definition\\).*read [^\n]*/TestPartsBox \\(1 definition\\).*\n0 error\\(s\\)")
+    worldsim_test_data(asset-cli-validate-folders assets)
+
+    worldsim_add_test(asset-cli-validate-missing-folder asset-cli validate ${CMAKE_SOURCE_DIR}/assets/no-such-folder)
+    set_tests_properties(asset-cli-validate-missing-folder PROPERTIES PASS_REGULAR_EXPRESSION "error: no such folder: ")
+    worldsim_test_data(asset-cli-validate-missing-folder assets)
+
+    # The exit codes, which ctest ignores in a test with a PASS_REGULAR_EXPRESSION: a folder that isn't there, and an
+    # error in one that is (it has no definitions).
+    worldsim_add_test(asset-cli-validate-missing-folder-exit asset-cli validate ${CMAKE_SOURCE_DIR}/assets/no-such-folder)
+    worldsim_add_test(asset-cli-validate-errors-exit asset-cli validate ${CMAKE_SOURCE_DIR}/assets/shared)
+    set_tests_properties(asset-cli-validate-missing-folder-exit asset-cli-validate-errors-exit PROPERTIES WILL_FAIL TRUE)
+    worldsim_test_data(asset-cli-validate-missing-folder-exit assets)
+    worldsim_test_data(asset-cli-validate-errors-exit assets)
+endif()

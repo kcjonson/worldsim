@@ -446,7 +446,12 @@ namespace asset_manager {
 		heading("FIGURE");
 		const auto value = [&keyed](const char* key, const char* id, std::string text = {}) {
 			return keyed(key).addChild<sitka::Text>(
-				{.id = id, .layout = {.flexShrink = 1.0F}, .style = sitka::styles::text::body, .text = std::move(text), .wrap = true}
+				{.id = id,
+				 .layout = {.flexShrink = 1.0F},
+				 .style = sitka::styles::text::body,
+				 .text = std::move(text),
+				 .wrap = true,
+				 .overflowWrap = sitka::OverflowWrap::Anywhere}
 			);
 		};
 		if (!def.label.empty()) {

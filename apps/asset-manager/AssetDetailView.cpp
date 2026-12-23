@@ -349,7 +349,9 @@ namespace asset_manager {
 			}
 			meta += "\ngroups  " + groups;
 		}
-		column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = meta, .wrap = true});
+		column.addChild<sitka::Text>(
+			{.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = meta, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere}
+		);
 		issues(column);
 		definitionWell(column, true);
 	}
@@ -375,7 +377,8 @@ namespace asset_manager {
 				{.layout = kKeepHeight,
 				 .style = sitka::styles::text::body.extend({.color = getContext()->getTheme().get(tone)}),
 				 .text = warnings,
-				 .wrap = true}
+				 .wrap = true,
+				 .overflowWrap = sitka::OverflowWrap::Anywhere}
 			);
 		}
 	}
@@ -398,7 +401,7 @@ namespace asset_manager {
 			.style = sitka::styles::inset,
 			.overflow = sitka::Overflow::Scroll,
 		});
-		// Unwrapped, as the file reads: a long path has nowhere to break, so the well scrolls sideways.
+		// Unwrapped, as the file reads, so the well scrolls sideways.
 		well.addChild<sitka::Text>(
 			{.layout = {.alignSelf = sitka::AlignItems::Start}, .style = sitka::styles::text::mono, .text = readFile(xmlPath)}
 		);
@@ -556,8 +559,17 @@ namespace asset_manager {
 
 		const auto keyValue = [&column](const std::string& key, const std::string& value, const sitka::Style& valueStyle = sitka::styles::text::body) {
 			sitka::Ref<sitka::Component> line = column.addChild<sitka::Component>({.layout = row(kPaneKeyGap)});
-			line.addChild<sitka::Text>({.size = {kPaneKeyWidth, sitka::kAuto}, .layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = key});
-			line.addChild<sitka::Text>({.layout = {.flexShrink = 1.0F}, .style = valueStyle, .text = value, .wrap = true});
+			line.addChild<sitka::Text>({
+				.size = {kPaneKeyWidth, sitka::kAuto},
+				.layout = kKeepHeight,
+				.style = sitka::styles::text::secondary,
+				.text = key,
+				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
+			});
+			line.addChild<sitka::Text>(
+				{.layout = {.flexShrink = 1.0F}, .style = valueStyle, .text = value, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere}
+			);
 		};
 		const auto heading = [&column](const std::string& text) {
 			column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = text});
@@ -649,12 +661,15 @@ namespace asset_manager {
 		}
 		for (const assets::DrawingUseCheck& check : item.drawingChecks) {
 			sitka::Ref<sitka::Component> entry = column.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, 2.0F)});
-			entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::mono, .text = check.file});
+			entry.addChild<sitka::Text>(
+				{.layout = kKeepHeight, .style = sitka::styles::text::mono, .text = check.file, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere}
+			);
 			entry.addChild<sitka::Text>({
 				.layout = kKeepHeight,
 				.style = sitka::styles::text::secondary,
 				.text = std::format("{}  -  {} m", check.covers, sizeText(check.coversMeters.x, check.coversMeters.y)),
 				.wrap = true,
+				.overflowWrap = sitka::OverflowWrap::Anywhere,
 			});
 			const auto ratios = [&check](const char* verdict) {
 				return std::format(
@@ -685,7 +700,9 @@ namespace asset_manager {
 					verdict = "refused by rule 13: " + check.limitProblem;
 					break;
 			}
-			entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = *style, .text = verdict, .wrap = true});
+			entry.addChild<sitka::Text>(
+				{.layout = kKeepHeight, .style = *style, .text = verdict, .wrap = true, .overflowWrap = sitka::OverflowWrap::Anywhere}
+			);
 		}
 
 		// Every issue of the def: under each part the loader named on it, the rest under the item.
