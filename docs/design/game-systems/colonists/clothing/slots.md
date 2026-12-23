@@ -18,9 +18,11 @@ Each slot holds one garment, and each garment says which slot it goes in, or whi
 | Hands | gloves, gauntlets |
 | Bottoms | trousers, shorts |
 | Footwear | shoes, boots |
-| Underwear | underclothes |
+| Underwear | underclothes, one garment for the whole body |
 
 **Armour isn't a slot.** Any slot can hold armour: a helmet on the head, gauntlets on the hands, a breastplate as a midlayer with a coat over it.
+
+Underwear is one slot for the whole body, socks included. There are no separate top, bottom, or sock slots under the clothes.
 
 A dress fills Tops and Bottoms, so it clashes with both a shirt and trousers.
 
@@ -58,14 +60,13 @@ Ticking a branch ticks everything under it, and the player can open it and untic
 
 ## Open
 
-- Socks. They'd compete with underclothes for Underwear, so they need a slot of their own if they're wanted.
 - Where a cape goes. The [proof](./garment-proofs.md) hung it from the shoulders close against the back, which leaves no room for a pack, so the likely answer is on the back in place of one.
 
 The game's code still has the first design, places (body, legs, feet) crossed with layers (Underwear, Clothes, Over, Armour), which these slots replace.
 
 ## Decisions
 
-Kevin, 2026-12-23, on the slots: "surely there are common terms for these slots". On the names: "'wear' doesn't need to appear on all of them", "Shoes should be footwear", "eyes and face are different slots", "scarves are just neck", "armor is too generic, all these slots could be armor", and "gloves is hands, might not be gloves". On a slot between Tops and Outerwear, proposed as "Vest": "I'd call that a midlayer? maybe?"
+Kevin, 2026-12-23, on the slots: "surely there are common terms for these slots". On the names: "'wear' doesn't need to appear on all of them", "Shoes should be footwear", "eyes and face are different slots", "scarves are just neck", "armor is too generic, all these slots could be armor", and "gloves is hands, might not be gloves". On a slot between Tops and Outerwear, proposed as "Vest": "I'd call that a midlayer? maybe?" On the eleven that came out of it: "underclothes are whole body essentially. I think this is the correct level of complexity".
 
 Kevin, 2026-12-23, on types: "its always by types for that slot", "its a nested tree 'all upperwear' 'coats' 'bulletproof coat' 'red bulletproof coat' or something like that", and then "I meant all outerwear".
 
