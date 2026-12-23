@@ -9613,6 +9613,25 @@ namespace ecs::test {
 		}
 	}
 
+	// The axe in his load is anybody's to get until it is given to him, from that moment on.
+	TEST_F(FetchToolTest, AnAxeGivenToWhoeverHaulsItIsNobodyElsesToGet) {
+		ruledStorageContainer({0.0F, 40.0F}, {StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium}});
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		remember(hauler, {0.0F, 40.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID other = createColonist({0.0F, -3.0F});
+		world->addComponent<PlayerControlled>(other, PlayerControlled{});
+		const EntityID axe = looseAxe({5.0F, 0.0F}, {hauler});
+		ASSERT_TRUE(runLanding([&] { return axesOn(hauler) == 1U; }));
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		const auto othersToGet = [&] {
+			return ObtainableTools(*world, assets::AssetRegistry::Get()).couldHave("Axe", other, *world->getComponent<Memory>(other));
+		};
+		EXPECT_TRUE(othersToGet());
+		setOwner(*world, axe, hauler);
+		EXPECT_FALSE(othersToGet());
+		EXPECT_TRUE(ObtainableTools(*world, assets::AssetRegistry::Get()).hasOwn("Axe", hauler));
+	}
+
 	// Called away before he has it, he leaves the axe to anybody. Called away after, or the tree gone, he keeps it: it is
 	// his, not goods whose delivery ended.
 	TEST_F(FetchToolTest, TheAxeIsHisFromTheTakeOn) {

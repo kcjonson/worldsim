@@ -147,7 +147,7 @@ namespace ecs {
 												(task == nullptr || holdsOwnTool(world, holder, inventory, *task, registry, item))) {
 					kind->holders.push_back(holder);
 				}
-				if (task != nullptr && cargoClaimed(*task, item) > 0) {
+				if (task != nullptr && cargoClaimed(*task, item) > 0 && mayTake(world, kInvalidEntity, stack.uniqueItem)) {
 					isAnybodys(item);
 				}
 				return true;
