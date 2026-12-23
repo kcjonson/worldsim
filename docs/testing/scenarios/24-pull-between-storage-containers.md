@@ -1,7 +1,7 @@
 # Scenario 24: Pull between storage containers
 
 **Status:** ready  
-**Last verified:** 2026-12-22, steps 8 to 12. 2026-12-11, steps 1 to 7
+**Last verified:** 2026-12-22, steps 8 to 13. 2026-12-11, steps 1 to 7
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, and never down. It moves

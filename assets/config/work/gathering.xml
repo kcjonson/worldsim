@@ -55,8 +55,8 @@
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
 
-  <!-- A source the player marked (colony-orders.md) wins over an unmarked one that costs up to 9000 game seconds less,
-       which he walks 300 m in. -->
+  <!-- A source the player marked (colony-orders.md) wins over an unmarked one, or a loose pile, that costs up to 9000
+       game seconds less, which he walks 300 m in. -->
   <query id="cut_for_goal">
     <from yields="goal"/>
     <weigh fact="trip_seconds" by="-1"/>

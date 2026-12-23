@@ -1470,8 +1470,8 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(task->chain.active());
 
-		// The first to decide fetches a pile before it cuts; its fetch covers the storage container's minimum, so the
-		// second is offered no cut. One haul option stands for the three piles and one cut option for both
+		// The first to decide fetches a pile before it cuts. Nobody has counted a pile, so its fetch promises one unit, which
+		// leaves the storage container's minimum short and the second a cut to do. One haul option stands for the three piles and one cut option for both
 		// trees; the second also shows the first's pile, nearest, as the haul's Reserved row.
 		for (EntityID colonist : {lean, full}) {
 			const auto& options = getTrace(colonist)->options;
@@ -1482,7 +1482,7 @@ namespace ecs::test {
 			};
 			EXPECT_EQ(count("haul_from_pile"), colonist == lean ? 1 : 2);
 			EXPECT_EQ(count("haul_from_pile", OptionStatus::Reserved), colonist == lean ? 0 : 1);
-			EXPECT_EQ(count("cut_and_carry_in"), colonist == lean ? 1 : 0);
+			EXPECT_EQ(count("cut_and_carry_in"), 1);
 		}
 		EXPECT_TRUE(running(lean, "haul_from_pile"));
 
@@ -4020,7 +4020,8 @@ namespace ecs::test {
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
 
-		// A loose ground pile of Pellet the colonist knows about (the haul source).
+		// A loose ground pile of Pellet the colonist knows about (the haul source), holding more than the storage has room for.
+		makeLoosePile(*world, world->createEntity(), pelletId, fromLanding(2.0F, 0.0F), 300);
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 
 		// A 5-slot storage with an empty Inventory, plus the StorageGoalSystem-style Haul goal
@@ -8148,9 +8149,9 @@ namespace ecs::test {
 	}
 
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
-	// way to it, it holds back no cut for the site that wants the wood: the tree beside the colonist is cut
+	// way to it, it is not weighed against a cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.
-	TEST_F(AIDecisionWallTest, AnUnreachablePileHoldsNoCutBack) {
+	TEST_F(AIDecisionWallTest, AnUnreachablePileIsNotWeighedAgainstACut) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint8_t hands) {
 			assets::AssetDefinition def;

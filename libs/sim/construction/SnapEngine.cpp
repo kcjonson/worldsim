@@ -1437,9 +1437,7 @@ namespace construction {
 		const double margin = static_cast<double>(assets::ConstructionRegistry::Get().constraints().openingMarginMeters);
 
 		float		best = radius;
-		float		bestUnresolved = radius;
 		OpeningSnap result;
-		OpeningSnap unresolved;
 		for (const WallSegment& s : world_->segments()) {
 			const std::optional<Vec2i64> start = vertexInFrame(frame_, *world_, s.v0);
 			const std::optional<Vec2i64> end = vertexInFrame(frame_, *world_, s.v1);
@@ -1459,23 +1457,14 @@ namespace construction {
 			// resolves the corners of few walls. One too short to host the opening is
 			// skipped: a closer short wall must not shadow a farther one that fits.
 			const std::optional<OpeningRange> range = openingRange(*world_, s.id, static_cast<double>(openingWidthMeters), margin);
-			const auto						  snapAt = [&](float t) {
-				return OpeningSnap{.segment = s.id, .t = t, .point = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}, .valid = true};
-			};
-			if (!range) {
-				if (d < bestUnresolved) {
-					bestUnresolved = d;
-					unresolved = snapAt(std::clamp(projectionParam(cursor, a, b), 0.0F, 1.0F));
-				}
+			if (!range || !range->fits()) {
 				continue;
 			}
-			if (!range->fits()) {
-				continue;
-			}
+			const float t = std::clamp(projectionParam(cursor, a, b), range->minT, range->maxT);
 			best = d;
-			result = snapAt(std::clamp(projectionParam(cursor, a, b), range->minT, range->maxT));
+			result = {.segment = s.id, .t = t, .point = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}, .valid = true};
 		}
-		return result.valid ? result : unresolved;
+		return result;
 	}
 
 	SnapResult

@@ -839,7 +839,8 @@ namespace queries::test {
 		struct Source {
 			glm::vec2			position;
 			ecs::TargetIdentity identity;
-			/// What it holds and what one take of it brings; no limit for a pile nobody has counted, or a take of loose goods.
+			/// What it holds, one for a pile nobody has counted (a berry is picked up one at a time), and what one take of it
+			/// brings, no limit for loose goods.
 			float		 holds;
 			float		 perTake;
 			const Plant* plant = nullptr;
@@ -887,7 +888,7 @@ namespace queries::test {
 					pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = units});
 					piles.add(pile, berry, kLanding + at);
 				}
-				sources.push_back({at, keyOf(at, berry), units > 0 ? static_cast<float>(units) : kUnlimited, kUnlimited});
+				sources.push_back({at, keyOf(at, berry), units > 0 ? static_cast<float>(units) : 1.0F, kUnlimited});
 			}
 			std::vector<KnownStorageContainer> containers;
 			for (uint32_t index = 0; index < 6; ++index) {
@@ -1299,7 +1300,8 @@ namespace queries::test {
 	}
 
 	// Each thing a wait read ends it: the memory, a claim released and a claim added, a storage container's contents, a verdict,
-	// and the source turning ready. Moving does not, for a query with no place rows and no distance bound.
+	// and the source turning ready. Moving does not, for a query with no place rows and no distance bound; with something past
+	// the bound it does.
 	TEST_F(QueriesTest, EverythingAWaitReadEndsItAndMovingDoesNot) {
 		load(R"(<query id="food"><from yields="Berry"/><from container="Stew"/><weigh fact="distance" by="-1"/></query>)");
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
@@ -1345,6 +1347,23 @@ namespace queries::test {
 		ASSERT_TRUE(waits());
 		reach.recordVerdict(ecs::PlaceKey{.column = 12345}, {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0);
 		EXPECT_TRUE(walksAgain()) << "a verdict was found";
+
+		std::vector<KnownStorageContainer> withOneFarther = containers;
+		withOneFarther.push_back(
+			{.storageContainer = 56, .key = {.column = 560}, .position = fromLanding(100.0F, 0.0F), .item = stew, .quantity = 1}
+		);
+		world.storageContainers = withOneFarther;
+		world.storageContainersStamp = 2;
+		asked.withinMeters = 50.0F;
+		asked.position = fromLanding(0.0F, 0.0F);
+		ASSERT_TRUE(waits());
+		asked.position = fromLanding(60.0F, 0.0F);
+		EXPECT_EQ(std::get<ecs::StorageContainerKey>(pickOf(run(asked)).identity).container, 56U) << "it came within the bound as he walked";
+
+		world.storageContainers = containers;
+		world.storageContainersStamp = 3;
+		asked.withinMeters = kUnbounded;
+		asked.position = fromLanding(40.0F, -25.0F);
 		ASSERT_TRUE(waits());
 		world.now = 100.0;
 		const QueryResult ready = run(asked);
@@ -1944,6 +1963,7 @@ namespace queries::test {
 				   asked.claims = ClaimReading{.kinds = kUseClaim};
 			   }
 			   if (ask.name == "cheapest_trip") {
+				   asked.claims.wanted = 4;
 				   asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 4, .takeSeconds = 30.0F, .harvestedLean = 0.2F};
 			   }
 			   return asked;

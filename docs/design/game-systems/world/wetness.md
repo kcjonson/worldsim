@@ -4,5 +4,6 @@ Colonists, their clothes, and the things they leave outside get wet and take tim
 
 ## Consumers
 
+- [Clothing](../colonists/clothing.md): a garment holds its own wetness, on a body or off it.
 - [Mood](../colonists/mood.md): "soaked" thought; worse sleep when wet.
 - Temperature, [Fire](./fire.md) (wet things don't ignite, fire dries), seasonal climate.

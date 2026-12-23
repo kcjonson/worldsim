@@ -3310,9 +3310,39 @@ namespace ecs::test {
 		EXPECT_EQ(stored(container, "Stick"), 2U);
 	}
 
-	// A pull toward another storage container is no leg of a gathering, so it holds no cut back as a craft's fetch does: the
-	// nearer bush stocks the container's minimum first.
-	TEST_F(CraftFromStorageTest, APullBetweenStorageContainersHoldsNoCutBack) {
+	// The bush costs 186 game seconds; the box 197, of which the withdraw's 30 are 24.
+	TEST_F(CraftFromStorageTest, TheWithdrawsTimeCountsBesideTheWalk) {
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({2.0F, 3.0F}, "Stick", 2, {colonist});
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in") << "the withdraw was priced as if it took no time";
+	}
+
+	// What a storage container lacks of its minimum is one need, cut or fetched: the bush costs 290 game seconds a stick, and
+	// the far pile 489, not the 123 it would were its walk spread over all the container has room for. Goods past the
+	// minimum are still hauled in: from the near pile, at 136, he takes all ten.
+	TEST_F(CraftFromStorageTest, AMinimumIsWeighedAsOneNeedWhicheverWayItIsMet) {
+		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/100.0F);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		ruledStorageContainer({0.0F, 6.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4}});
+		remember(colonist, {0.0F, 6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(colonist, {0.0F, 1.0F}, "SlowStickBush", assets::CapabilityType::Harvestable);
+		const auto pileOfTen = [&](glm::vec2 at) {
+			makePile(at, stickId, 10);
+			remember(colonist, at, "Stick", assets::CapabilityType::Carryable);
+		};
+		pileOfTen({-40.0F, 0.0F});
+		ASSERT_EQ(setsOutOn(colonist), "cut_and_carry_in") << "walked past the bush for a pile bigger than the need";
+		pileOfTen({-10.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(claimedUnits(colonist, ClaimKind::SourceQuantity), 10U);
+	}
+
+	// A pull toward another storage container is no leg of a gathering, so it is not weighed against a cut as a craft's fetch
+	// is: the nearer bush stocks the container's minimum first.
+	TEST_F(CraftFromStorageTest, APullBetweenStorageContainersIsNotWeighedAgainstACut) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID stocked = storageHolding({0.0F, 6.0F}, "Stick", 0, {colonist}, StoragePriority::High);
 		setMinimum(stocked, "Stick", 2);

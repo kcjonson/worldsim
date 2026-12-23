@@ -85,8 +85,8 @@ namespace {
 	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true, bool lightUntapered = false) {
 		Prism prism;
 		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
-		EXPECT_TRUE(bandsAccepted(prism.bands));
-		if (!bandsAccepted(prism.bands)) {
+		EXPECT_TRUE(everyCornerFits(prism.bands));
+		if (!everyCornerFits(prism.bands)) {
 			return prism;
 		}
 		const std::vector<std::size_t> regionOf(segments.size(), 0);
@@ -129,8 +129,8 @@ namespace {
 		NotchedPrism out;
 		Prism&		 prism = out.prism;
 		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
-		EXPECT_TRUE(bandsAccepted(prism.bands));
-		if (!bandsAccepted(prism.bands)) {
+		EXPECT_TRUE(everyCornerFits(prism.bands));
+		if (!everyCornerFits(prism.bands)) {
 			return out;
 		}
 		if (regionOf.empty()) {
@@ -1264,7 +1264,7 @@ TEST(WallNotch, OpeningsBesideAJunction) {
 							segments.push_back({end, pointFrom(end, angles[angle] + turn, 3000.0), besideHalf});
 						}
 						const WallBands bands = resolveWallBands(segments, kDefaultMiterLimit);
-						ASSERT_TRUE(bandsAccepted(bands)) << angles[angle] << " degrees, junctions " << atTheStart << " and " << atTheEnd;
+						ASSERT_TRUE(everyCornerFits(bands)) << angles[angle] << " degrees, junctions " << atTheStart << " and " << atTheEnd;
 						const auto		   lengthMm = static_cast<std::int64_t>(std::llround(lengthOf(segments.front())));
 						const std::int64_t first = bands.trimAtA.front() + kSweepMarginMm;
 						const std::int64_t last = lengthMm - bands.trimAtB.front() - kSweepMarginMm;
@@ -1370,7 +1370,7 @@ TEST(WallRegions, SeamsWithoutSlivers) {
 		for (const double degrees : {0.0, 37.0, 13.0, 301.3}) {
 			const std::vector<WallSegment> segments = turnedSegments(meetings[meeting].segments, degrees);
 			const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
-			ASSERT_TRUE(bandsAccepted(bands));
+			ASSERT_TRUE(everyCornerFits(bands));
 			double					   footprintArea = 0.0;
 			const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
 			std::vector<Vec2i64>	   points;
@@ -1419,7 +1419,7 @@ TEST(WallRegions, SeamsWithoutSlivers) {
 TEST(WallRegions, JunctionGoesToItsOwner) {
 	const std::vector<WallSegment> segments{{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}};
 	const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
-	ASSERT_TRUE(bandsAccepted(bands));
+	ASSERT_TRUE(everyCornerFits(bands));
 	ASSERT_EQ(bands.junctions.size(), 1U);
 	const std::vector<std::size_t> regionOf{0, 1};
 	// The corner is in the region of whichever wall the caller names, so that wall's cap reaches it.

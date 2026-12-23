@@ -7,6 +7,7 @@
 // `lod` is at or below the level's density (FigureDef.h), and how finely a level is cut is the def's <tessellation>.
 
 #include "assets/ViewConfig.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigureDef.h"
@@ -69,6 +70,8 @@ namespace assets {
 		uint8_t level = 0;
 		/// Also return the outline hulls, which costs a second build when `level` is not the reference level.
 		bool			  outlineHulls = false;
+		/// What he is looked at from. The strips of a `seat` are the game view's, so from the front he is given none.
+		Viewpoint		  viewpoint = Viewpoint::Game;
 		const ViewConfig& view;
 	};
 
@@ -105,6 +108,9 @@ namespace assets {
 
 	/// The pose the mesh of `args` is built on: its clip at its phase under its posture, turned and pinned.
 	[[nodiscard]] FigurePose poseOf(const FigureMeshArgs& args);
+
+	/// The mesh's `orderLoops` alone, without the work of drawing it. `level` must be one of the figure's.
+	[[nodiscard]] int figureOrderLoops(const FigureMeshArgs& args);
 
 	/// The mesh of the figure `args` describe, or the error that says why there is none.
 	[[nodiscard]] FigureMesh buildFigureMesh(const FigureMeshArgs& args);

@@ -2,6 +2,8 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "construction/OpeningGeometry.h"
+#include "construction/ItemClearance.h"
+#include "vision/GeometryIndex.h"
 
 #include "NavCoords.h"
 
@@ -11,6 +13,7 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/StructureFrame.h>
+#include <construction/WallShape.h>
 
 #include <core/Vec2i64.h>
 #include <nav/LimitPolygon.h>
@@ -963,9 +966,9 @@ TEST_F(NavWallTest, Window_LeavesBandSolidEmitsZeroWidthPortal) {
 	EXPECT_EQ(doors[0].clearWidthMm, 0); // window tagged not-pathable
 }
 
-// A wall graph the offsetter rejects, far from a room with a door, leaves the room's polygons,
+// Walls some corner of has no room, far from a room with a door, leave the room's polygons,
 // junctions included, as they are without it.
-TEST_F(NavWallTest, RejectedGraphElsewhere_LeavesRoomPolygonsUnchanged) {
+TEST_F(NavWallTest, AJoinWithNoRoomElsewhere_LeavesRoomPolygonsUnchanged) {
 	auto buildDoorRoom = [](ConstructionWorld& cw) {
 		const SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
 		buildWall(cw, {4000, 0}, {4000, 3000});
@@ -991,17 +994,17 @@ TEST_F(NavWallTest, RejectedGraphElsewhere_LeavesRoomPolygonsUnchanged) {
 	buildDoorRoom(alone);
 	ConstructionWorld beside;
 	buildDoorRoom(beside);
-	// Two sharp corners round a 50 mm wall, which the offsetter rejects.
-	std::vector<geometry::WallSegment> rejected = {
+	// Two sharp corners round a 50 mm wall, too short for them.
+	std::vector<geometry::WallSegment> tooShort = {
 		{{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {20050, 0}, 150}, {{20050, 0}, {21050, 500}, 150}};
-	ASSERT_NE(geometry::resolveWallBands(rejected, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
+	ASSERT_NE(geometry::resolveWallBands(tooShort, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
 	std::set<std::int64_t> roomTags;
 	for (const construction::WallSegment& wall : beside.segments()) {
 		roomTags.insert(static_cast<std::int64_t>(wall.id));
 		roomTags.insert(junctionTag(wall.v0));
 		roomTags.insert(junctionTag(wall.v1));
 	}
-	for (const geometry::WallSegment& wall : rejected) {
+	for (const geometry::WallSegment& wall : tooShort) {
 		buildWall(beside, wall.a, wall.b, "Heavy");
 	}
 
@@ -1071,9 +1074,9 @@ TEST_F(NavEndToEndTest, BuildsNonEmptyMeshAndDoorPathSucceeds) {
 	EXPECT_TRUE(path.reachable);
 }
 
-// A wall leaning off the north wall 0.25 m from the room's corner leaves a piece the offsetter cannot trim, so it
-// rejects the whole graph. The door in the south wall still opens, and the walls still stand.
-TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
+// A wall leaning off the north wall 0.25 m from the room's corner leaves a piece with no room for its corners. The
+// south wall takes a door as it did, the door opens, and the walls still stand (WOR-1544).
+TEST_F(NavEndToEndTest, ARoomWithNoRoomForACornerStillTakesADoor) {
 	for (const bool withDoor : {true, false}) {
 		ConstructionWorld cw;
 		const SegmentId	  south = buildWall(cw, {0, 0}, {4000, 0});
@@ -1081,7 +1084,9 @@ TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		buildWall(cw, {3750, 3000}, {4811, 4061});
-		ASSERT_FALSE(construction::openingRange(cw, south, 0.9, 0.3).has_value());
+		const std::optional<construction::OpeningRange> range = construction::openingRange(cw, south, 0.9, 0.3);
+		ASSERT_TRUE(range.has_value());
+		EXPECT_TRUE(range->fits());
 		OpeningId door = construction::kInvalidOpening;
 		if (withDoor) {
 			door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
@@ -1097,6 +1102,86 @@ TEST_F(NavEndToEndTest, ADoorOnARejectedGraphStillOpens) {
 		EXPECT_EQ(spans, withDoor ? 1 : 0);
 		const NavMesh mesh = geometry::nav::buildNavMesh(input);
 		EXPECT_EQ(geometry::nav::pathThrough(mesh, {2000, -1000}, {2000, 1500}, 300).reachable, withDoor);
+	}
+}
+
+// Two walls of different thickness a few degrees off straight, each with a door, were cut clear of the doors while a
+// third wall stood at their join (WOR-1544). With the third wall not built yet, or built and removed, their corner
+// still stays out of both doors, in nav's walls, in the drawn ones, in what an item may not stand on, and to sight.
+TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
+	const Vec2i64 join{439, 2588};
+	for (const bool removed : {false, true}) {
+		ConstructionWorld		cw;
+		const SegmentId			light = buildWall(cw, join, {-1570, 1784}, "Light");
+		const SegmentId			heavy = buildWall(cw, join, {1862, 3409}, "Heavy");
+		const SegmentId			third = buildWall(cw, {2317, 502}, join, "Light");
+		std::vector<OpeningId>	doors;
+		for (const auto& [wall, t] : {std::pair{light, 0.6534F}, std::pair{heavy, 0.5436F}}) {
+			doors.push_back(cw.addOpening(wall, t, "Door", "Wood", "Regular"));
+			ASSERT_NE(doors.back(), construction::kInvalidOpening);
+			ASSERT_TRUE(cw.setOpeningState(doors.back(), FoundationState::Built));
+		}
+		if (removed) {
+			ASSERT_TRUE(cw.removeSegment(third));
+		} else {
+			cw.setSegmentState(third, FoundationState::Blueprint);
+		}
+
+		NavMeshInput input;
+		extractWalls(cw, construction::piecesInReach(cw, construction::test::landingFrame()), ConstructionRegistry::Get(), input.polygons, input.doors);
+		for (std::size_t door = 0; door < doors.size(); ++door) {
+			const double thickness = door == 0 ? 0.15 : 0.30;
+			const auto	 span = std::ranges::find(input.polygons, static_cast<std::int64_t>(doors[door]), &NavInputPolygon::openingId);
+			ASSERT_NE(span, input.polygons.end());
+			EXPECT_NEAR(areaSqMeters(span->ring), 0.9 * thickness, 0.002) << "the whole of door " << door << " is open";
+		}
+
+		const std::vector<construction::WallGraphShape> shapes =
+			construction::wallGraphShapes(cw, construction::piecesInReach(cw, construction::test::landingFrame()), 0.0);
+		ASSERT_EQ(shapes.size(), 1u);
+		for (std::size_t wall = 0; wall < 2; ++wall) {
+			const construction::OpeningGaps gaps = construction::openingGaps(cw, *cw.getSegment(shapes[0].segments[wall]), {});
+			ASSERT_EQ(gaps.gaps.size(), 1u);
+			EXPECT_LE(shapes[0].bands.trimAtA[wall], gaps.gaps.front().fromMm);
+		}
+
+		// The outline an item is kept off, and sight's, along each door 20 mm from its jambs: only its own wall's band
+		// is over the first, whole across its openings, and the second has a gap there from face to face.
+		const std::vector<std::vector<glm::vec2>> outlines =
+			construction::wallOutlines(cw, construction::test::landingFrame(), construction::WallsOf::Built);
+		ecs::GeometryIndex sight;
+		sight.setConstructionWorld(&cw);
+		sight.rebuildIfStale();
+		std::vector<geometry::OccluderSegment> occluders;
+		sight.queryOccluders(join, 20000, occluders);
+		ASSERT_FALSE(occluders.empty());
+		for (const auto& [segment, door] : {std::pair{light, doors[0]}, std::pair{heavy, doors[1]}}) {
+			const construction::WallSegment& wall = *cw.getSegment(segment);
+			const Vec2i64					 start = construction::test::millimeters(cw.getVertex(wall.v0)->point);
+			const Vec2i64					 end = construction::test::millimeters(cw.getVertex(wall.v1)->point);
+			const geometry::WallGap			 gap = construction::openingGaps(cw, wall, {}).gaps.front();
+			for (const std::int64_t along : {gap.fromMm + 20, gap.toMm - 20}) {
+				const Vec2i64 middle = construction::pointAlong(start, end, along);
+				const Vec2i64 left	 = middle + construction::pointAlong({0, 0}, {start.y - end.y, end.x - start.x}, 1000);
+				const Vec2i64 right	 = middle - (left - middle);
+				EXPECT_TRUE(std::ranges::none_of(occluders, [&](const geometry::OccluderSegment& edge) {
+					return geometry::intersectSegments(left, right, edge.a, edge.b).relation != geometry::SegmentRelation::Disjoint;
+				})) << "door " << door << " " << along << " mm along is open to sight";
+			}
+			for (const std::int64_t side : {-1, 1}) {
+				const std::int64_t half	  = construction::halfThicknessMm(wall);
+				const Vec2i64	   middle = construction::pointAlong(start, end, gap.fromMm + 20);
+				const Vec2i64	   inBand = middle + construction::pointAlong({0, 0}, {side * (start.y - end.y), side * (end.x - start.x)}, half - 20);
+				const auto		   over	  = std::ranges::count_if(outlines, [&](const std::vector<glm::vec2>& outline) {
+					Ring ring;
+					for (const glm::vec2 corner : outline) {
+						ring.push_back({std::llround(static_cast<double>(corner.x) * 1000.0), std::llround(static_cast<double>(corner.y) * 1000.0)});
+					}
+					return geometry::pointInPolygon(inBand, ring) != geometry::PointInPolygon::Outside;
+				});
+				EXPECT_EQ(over, 1) << "door " << door << ": its wall's band alone, no corner";
+			}
+		}
 	}
 }
 

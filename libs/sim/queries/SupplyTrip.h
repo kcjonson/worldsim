@@ -48,6 +48,9 @@ namespace queries {
 		float straightInSeconds = 0.0F;
 		float wanted = 1.0F;
 		float harvestedLean = 0.0F;
+		/// What the query's other rows (a player's mark) make the source worth, in seconds of trip. It weighs one source
+		/// against another (weighedCostPerUnit); it is no time he saves.
+		float favoredSeconds = 0.0F;
 	};
 
 	/// The units of `wanted` the source gives.
@@ -84,16 +87,29 @@ namespace queries {
 		return tripCostSeconds(trip, marginSeconds) / trip.wanted;
 	}
 
-	/// What a unit from the source of `trip` costs one who first walks in what he carries and comes back for `wanted`: from
-	/// the destination and back to it, empty-handed.
-	[[nodiscard]] inline float returnCostPerUnit(const SupplyTrip& trip, float wanted) {
-		return tripCostPerUnit(
-			{.source = trip.source,
-			 .walkToSourceSeconds = trip.walkInSeconds,
-			 .walkInSeconds = trip.walkInSeconds,
-			 .wanted = wanted,
-			 .harvestedLean = trip.harvestedLean}
-		);
+	/// What a source ranks by against the others for the same goods: tripCostPerUnit, less what the source is favored by.
+	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float marginSeconds = 0.0F) {
+		return tripCostPerUnit(trip, marginSeconds) - (trip.favoredSeconds / trip.wanted);
+	}
+
+	/// Whether a source taken now costs no more a unit than coming back for one later. The two are equal wherever going now
+	/// saves no walk, and are summed in another order, so the slack takes up their rounding.
+	[[nodiscard]] inline bool costsNoMore(float nowPerUnit, float laterPerUnit) {
+		constexpr float kSlack = 1.0e-3F;
+		return nowPerUnit <= laterPerUnit + (kSlack * std::abs(laterPerUnit));
+	}
+
+	/// The trip to the source of `trip` for one who first walks in what he carries and comes back for `wanted`: from the
+	/// destination and back to it, empty-handed.
+	[[nodiscard]] inline SupplyTrip returnTrip(const SupplyTrip& trip, float wanted) {
+		return {
+			.source = trip.source,
+			.walkToSourceSeconds = trip.walkInSeconds,
+			.walkInSeconds = trip.walkInSeconds,
+			.wanted = wanted,
+			.harvestedLean = trip.harvestedLean,
+			.favoredSeconds = trip.favoredSeconds,
+		};
 	}
 
 } // namespace queries
