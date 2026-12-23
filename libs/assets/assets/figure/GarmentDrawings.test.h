@@ -103,7 +103,7 @@ namespace assets {
 			},
 			{
 				"SlotTrousers",
-				R"(<garment fits="Human" kind="trousers" places="body legs" layer="Clothes">
+				R"(<garment fits="Human" kind="trousers" places="legs" layer="Clothes">
 					<color name="main" value="#5B5F6C"/><color name="belt" value="#3A2E26"/><color name="crease" shade="0.8"/>
 					<slot name="body" loose="0.014"/><slot name="left-leg" loose="0.014 0.024"/><slot name="right-leg" mirror="left-leg"/></garment>)",
 				{

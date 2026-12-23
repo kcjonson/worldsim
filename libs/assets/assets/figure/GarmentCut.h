@@ -40,8 +40,9 @@ namespace assets {
 	/// The shapes of a slot's drawing, in painting order. What is wrong with it goes in `issues`, each naming the file.
 	[[nodiscard]] std::vector<DrawnShape> readSlotDrawing(const SlotDrawingArgs& args, std::vector<std::string>& issues);
 
-	/// `shapes` at one detail level, on a slot's grid.
-	[[nodiscard]] ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter);
+	/// `shapes` at one detail level, on a slot's grid. With `meetsOther` the slot's other side is drawn too, so an edge
+	/// down the seam between them is none.
+	[[nodiscard]] ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter, bool meetsOther);
 
 	/// `garment` with its drawings cut for every detail level of the figure it fits.
 	[[nodiscard]] std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure);

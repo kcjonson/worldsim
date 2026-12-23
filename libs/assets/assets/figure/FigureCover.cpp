@@ -21,7 +21,7 @@ namespace assets {
 		};
 		const FigureChannels		   channels = evaluateClip(figure, clip, 0.0F, body.girth);
 		const FigurePose			   pose = poseFigure(figure, body, clip, channels, pins, 0.0F);
-		const std::vector<DressedBone> dressed = dressFigure(figure, outfit, body.parameters.skin, figure.detailLevels[level], clip);
+		const std::vector<DressedBone> dressed = dressFigure(figure, body, outfit, figure.detailLevels[level], clip);
 
 		CoverSleeper sleeper{
 			.hips = pose.joints[kRootJoint],

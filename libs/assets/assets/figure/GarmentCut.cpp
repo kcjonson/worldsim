@@ -13,6 +13,8 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <set>
@@ -41,6 +43,9 @@ namespace assets {
 		// The sine of the turn past which a corner is a dent, or is no corner.
 		constexpr float kStraight = 1.0e-3F;
 		constexpr int	kHeadEdgeSides = 64;
+		// Template units: whether a shape's edge is the cloth's is looked at this far past it, this often along it.
+		constexpr float kPastEdge = 0.25F;
+		constexpr float kEdgeStep = 8.0F;
 
 		float areaOf(std::span<const glm::vec2> ring) {
 			float area = 0.0F;
@@ -163,6 +168,128 @@ namespace assets {
 					}
 				}
 			}
+		}
+
+		/// Whether an edge of a drawing is none on the body: outside the template, down the seam, or at the end of a
+		/// slot that closes over a round end.
+		bool noEdgeAt(glm::vec2 at, GarmentSlot slot, bool meetsOther) {
+			const glm::vec2 size = slotSize(slot);
+			if (slot == GarmentSlot::Head) {
+				return glm::distance(at, size / 2.0F) > size.x / 2.0F - kSameCorner;
+			}
+			const bool past = at.x < -kSameCorner || at.y < -kSameCorner || at.x > size.x + kSameCorner || at.y > size.y + kSameCorner;
+			const bool atSeam = at.x < kSameCorner || at.x > size.x - kSameCorner;
+			const auto [closedTop, closedBottom] = closedEnds(slot);
+			return past || (atSeam && meetsOther) || (closedTop && at.y < kSameCorner) || (closedBottom && at.y > size.y - kSameCorner);
+		}
+
+		bool coveredBy(const DrawnShape& shape, glm::vec2 at) {
+			for (size_t corner = 0; corner + 2 < shape.triangles.size(); corner += 3) {
+				bool left = false;
+				bool right = false;
+				for (size_t edge = 0; edge < 3; ++edge) {
+					const glm::vec2 from = shape.triangles[corner + edge];
+					const glm::vec2 along = shape.triangles[corner + (edge + 1) % 3] - from;
+					const float		side = along.x * (at.y - from.y) - along.y * (at.x - from.x);
+					left = left || side > 0.0F;
+					right = right || side < 0.0F;
+				}
+				if (!left || !right) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// The edges of a shape's triangles that only one of them has, end to end, cut at the grid's lines. `clothPast`
+		/// says whether there is cloth at a place just past one: then the shape's edge is none of the cloth's.
+		template <typename ClothPast>
+		std::vector<ClothLine> edgesOf(std::span<const glm::vec2> triangles, GarmentSlot slot, const ClothGrid& grid, bool meetsOther, const ClothPast& clothPast) {
+			using Key = std::pair<int, int>;
+			const auto keyOf = [](glm::vec2 point) {
+				return Key{static_cast<int>(std::lround(point.x / kSameCorner)), static_cast<int>(std::lround(point.y / kSameCorner))};
+			};
+			std::map<std::pair<Key, Key>, std::pair<glm::vec2, glm::vec2>> single;
+			for (size_t corner = 0; corner + 2 < triangles.size(); corner += 3) {
+				const bool forward = areaOf(triangles.subspan(corner, 3)) >= 0.0F;
+				for (size_t edge = 0; edge < 3; ++edge) {
+					glm::vec2 from = triangles[corner + edge];
+					glm::vec2 to = triangles[corner + (edge + 1) % 3];
+					if (!forward) {
+						std::swap(from, to);
+					}
+					if (keyOf(from) != keyOf(to) && single.erase({keyOf(to), keyOf(from)}) == 0) {
+						single[{keyOf(from), keyOf(to)}] = {from, to};
+					}
+				}
+			}
+			const auto cellAt = [](const std::vector<float>& lines, float at) {
+				size_t cell = 0;
+				while (cell + 2 < lines.size() && at > lines[cell + 1]) {
+					++cell;
+				}
+				return static_cast<uint16_t>(cell);
+			};
+			std::vector<ClothLine> out;
+			while (!single.empty()) {
+				ClothLine line;
+				auto	  next = single.begin();
+				while (next != single.end()) {
+					const auto [from, to] = next->second;
+					const Key end = next->first.second;
+					single.erase(next);
+					const float		   length = glm::distance(from, to);
+					const glm::vec2	   outward = glm::vec2{to.y - from.y, from.x - to.x} * (kPastEdge / length);
+					std::vector<float> stops = {0.0F, 1.0F};
+					for (float at = kEdgeStep; at < length; at += kEdgeStep) {
+						stops.push_back(at / length);
+					}
+					const auto		   stopAt = [&](const std::vector<float>& lines, float start, float finish) {
+						for (const float at : lines) {
+							if ((start < at) != (finish < at) && std::abs(finish - start) > kSameCorner) {
+								stops.push_back((at - start) / (finish - start));
+							}
+						}
+					};
+					stopAt(grid.columns, from.x, to.x);
+					stopAt(grid.rows, from.y, to.y);
+					std::ranges::sort(stops);
+					for (size_t stop = 0; stop + 1 < stops.size(); ++stop) {
+						if (stops[stop + 1] - stops[stop] < 1.0e-5F) {
+							continue;
+						}
+						const glm::vec2 middle = glm::mix(from, to, (stops[stop] + stops[stop + 1]) / 2.0F);
+						if (noEdgeAt(middle, slot, meetsOther) || clothPast(middle + outward)) {
+							if (line.points.size() > 1) {
+								out.push_back(std::move(line));
+							}
+							line = {};
+							continue;
+						}
+						const uint16_t row = cellAt(grid.rows, middle.y);
+						const uint16_t column = cellAt(grid.columns, middle.x);
+						if (line.points.empty()) {
+							line.points.push_back({.at = glm::mix(from, to, stops[stop]), .row = row, .column = column});
+						}
+						// The steps it was looked at in are no corners of it.
+						if (line.points.size() > 1 && stop > 0 && line.points.back().row == row && line.points.back().column == column) {
+							line.points.back().at = glm::mix(from, to, stops[stop + 1]);
+							continue;
+						}
+						line.points.back().row = row;
+						line.points.back().column = column;
+						line.points.push_back({.at = glm::mix(from, to, stops[stop + 1]), .row = row, .column = column});
+					}
+					next = single.lower_bound({end, {std::numeric_limits<int>::min(), std::numeric_limits<int>::min()}});
+					if (next != single.end() && next->first.first != end) {
+						next = single.end();
+					}
+				}
+				if (line.points.size() > 1) {
+					out.push_back(std::move(line));
+				}
+			}
+			return out;
 		}
 
 		std::optional<size_t> colorNamed(std::span<const GarmentColorDef> colors, std::string_view name) {
@@ -297,7 +424,7 @@ namespace assets {
 		return shapes;
 	}
 
-	ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter) {
+	ClothSide cutSide(std::span<const DrawnShape> shapes, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter, bool meetsOther) {
 		const size_t	columns = grid.columnCount();
 		const size_t	rows = grid.rowCount();
 		const glm::vec2 size = slotSize(slot);
@@ -367,18 +494,21 @@ namespace assets {
 				const size_t cell = grid.cell(row, column);
 				return !shape.stroke && covered[cell] >= cellAreas[cell] * (1.0F - kFullShort);
 			};
+			if (!shape.stroke && area > kBigShare * size.x * size.y) {
+				const auto clothPast = [&](glm::vec2 at) {
+					return std::ranges::any_of(shapes, [&](const DrawnShape& other) {
+						return &other != &shape && !other.stroke && drawnAt(other.minPixelsPerMeter, pixelsPerMeter) && coveredBy(other, at);
+					});
+				};
+				std::ranges::move(edgesOf(shape.triangles, slot, grid, meetsOther, clothPast), std::back_inserter(side.lines));
+			}
 			const auto shapeIndex = static_cast<uint32_t>(side.shapes.size());
 			side.shapes.push_back({.color = shape.color, .big = !shape.stroke && area > kBigShare * size.x * size.y});
 			for (size_t row = 0; row < rows; ++row) {
 				for (size_t column = 0; column < columns; ++column) {
 					const size_t cell = grid.cell(row, column);
 					const auto [low, high] = cellBox(row, column);
-					bool inside = row > 0 && row + 1 < rows && column > 0 && column + 1 < columns;
-					for (size_t nearRow = row - 1; inside && nearRow <= row + 1; ++nearRow) {
-						for (size_t nearColumn = column - 1; inside && nearColumn <= column + 1; ++nearColumn) {
-							inside = fills(nearRow, nearColumn);
-						}
-					}
+
 					if (fills(row, column)) {
 						side.full[cell] = 1;
 					}
@@ -389,7 +519,6 @@ namespace assets {
 							.shape = shapeIndex,
 							.row = static_cast<uint16_t>(row),
 							.column = static_cast<uint16_t>(column),
-							.inside = inside,
 						});
 					}
 				}
@@ -422,7 +551,8 @@ namespace assets {
 					if (plain) {
 						shapes = plainBack(std::move(shapes), slot.slot);
 					}
-					levelCut.sides[static_cast<size_t>(side)] = cutSide(shapes, slot.slot, levelCut.grid, figure.detailLevels[level]);
+					const bool meetsOther = slot.plainBack || (slot.drawings[0].has_value() && slot.drawings[1].has_value());
+					levelCut.sides[static_cast<size_t>(side)] = cutSide(shapes, slot.slot, levelCut.grid, figure.detailLevels[level], meetsOther);
 				}
 				slot.cuts.push_back(std::make_shared<const ClothCut>(std::move(levelCut)));
 			}

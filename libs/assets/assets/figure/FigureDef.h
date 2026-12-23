@@ -625,12 +625,22 @@ namespace assets {
 		uint32_t			   shape = 0;
 		uint16_t			   row = 0;
 		uint16_t			   column = 0;
-		bool				   inside = false; ///< its shape fills every cell round its own, so no edge of it is near
+	};
+
+	/// A run of a big shape's own drawn edge, to be drawn as a line: none of it along a seam or the grid.
+	struct ClothLine {
+		struct Point {
+			glm::vec2 at{0.0F}; ///< template units
+			uint16_t  row = 0;	///< the cell the run is in from here to its next point
+			uint16_t  column = 0;
+		};
+		std::vector<Point> points;
 	};
 
 	struct ClothSide {
 		std::vector<ClothShape> shapes; ///< in painting order
 		std::vector<ClothPiece> pieces; ///< by shape
+		std::vector<ClothLine>	lines;
 		std::vector<uint8_t>	full;	///< by cell: one shape fills it
 	};
 

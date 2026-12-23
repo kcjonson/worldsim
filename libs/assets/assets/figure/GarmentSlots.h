@@ -11,11 +11,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -31,6 +31,8 @@ namespace assets {
 	[[nodiscard]] std::optional<GarmentSlot> otherSideOf(GarmentSlot slot);
 	/// Width and height of the slot's template.
 	[[nodiscard]] glm::vec2 slotSize(GarmentSlot slot);
+	/// Whether cloth at the slot's top, and at its bottom, closes over a round end (a shoulder, a toe) and has no edge there.
+	[[nodiscard]] std::pair<bool, bool> closedEnds(GarmentSlot slot);
 	/// The cells one side of a slot is cut into, at one entry of <tessellation>'s clothColumns and clothSteps.
 	[[nodiscard]] ClothGrid slotGrid(GarmentSlot slot, int columns, int step);
 

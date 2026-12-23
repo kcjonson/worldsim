@@ -1,6 +1,8 @@
 #include "assets/figure/FigureLoft.h"
 
 #include "assets/ConvexFill.h"
+#include "assets/DetailLevels.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
@@ -8,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <utility>
 
 namespace assets {
 
@@ -169,13 +173,67 @@ namespace assets {
 				worn = std::max({worn, layer.standOff.start, layer.standOff.end});
 			}
 		}
+		for (const ClothLayer& layer : cloth) {
+			if (layer.standOff.from < to && layer.standOff.to > from) {
+				worn = std::max({worn, layer.standOff.start, layer.standOff.end});
+			}
+		}
 		return worn;
 	}
 
-	std::vector<DressedBone> dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip) {
+	namespace {
+
+		// A drawing that ends on a bone's round end still covers this much of the bone.
+		constexpr float kLeastCloth = 0.01F;
+
+		/// Adds a slot's cloth to the parts its drawings reach. It is pushed out as one, so a sleeve has no step at the elbow.
+		void wearSlot(
+			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedBone>& parts
+		) {
+			const std::optional<SlotBones> bones = slotBones(slot.slot, skeleton, body);
+			if (!bones.has_value() || level >= slot.cuts.size() ||
+				std::ranges::all_of(slot.cuts[level]->sides, [](const ClothSide& side) { return side.pieces.empty(); })) {
+				return;
+			}
+			const float height = slotSize(slot.slot).y;
+			const auto	looseAt = [&](float y) { return std::lerp(slot.looseStart, slot.looseEnd, y / height); };
+			std::vector<std::pair<size_t, ClothLayer>> layers;
+			float									   under = 0.0F;
+			for (size_t bone = 0; bone < bones->boneCount; ++bone) {
+				const float from = std::max(slot.drawnFrom, bone == 0 ? 0.0F : bones->marks[1]);
+				const float to = std::min(slot.drawnTo, bone + 1 == bones->boneCount ? height : bones->marks[1]);
+				if (from >= to) {
+					continue;
+				}
+				// The torso's template runs against its bone.
+				StandOff standOff{.from = bones->fraction(bone, from), .to = bones->fraction(bone, to), .start = looseAt(from), .end = looseAt(to)};
+				if (standOff.from > standOff.to) {
+					std::swap(standOff.from, standOff.to);
+					std::swap(standOff.start, standOff.end);
+				}
+				standOff.from = std::min(standOff.from, 1.0F - kLeastCloth);
+				standOff.to = std::max(standOff.to, standOff.from + kLeastCloth);
+				const size_t part = bones->part(skeleton, bone);
+				under = std::max(under, parts[part].wornBetween(standOff.from, standOff.to));
+				layers.push_back({part, {.slot = &slot, .worn = &worn, .bone = bone, .standOff = standOff}});
+			}
+			const float bump = std::max(0.0F, under + kLayerClearance - std::min(looseAt(slot.drawnFrom), looseAt(slot.drawnTo)));
+			for (auto& [part, layer] : layers) {
+				layer.looseStart = slot.looseStart + bump;
+				layer.looseEnd = slot.looseEnd + bump;
+				layer.standOff.start += bump;
+				layer.standOff.end += bump;
+				parts[part].cloth.push_back(layer);
+			}
+		}
+
+	} // namespace
+
+	std::vector<DressedBone>
+	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
 		std::vector<DressedBone> parts(figure.skeleton.partCount());
 		for (DressedBone& part : parts) {
-			part.layers.push_back({.standOff = {}, .color = skin, .rank = 0, .worn = nullptr, .decals = nullptr});
+			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
 		for (size_t index = 0; index < outfit.size(); ++index) {
 			const FigureWorn& worn = outfit[index];
@@ -202,6 +260,9 @@ namespace assets {
 						.decals = &piece.decals,
 					});
 				}
+			}
+			for (const GarmentSlotDef& slot : worn.garment->slots) {
+				wearSlot(slot, worn, figure.skeleton, body, detailLevelFor(figure.detailLevels, pixelsPerMeter), parts);
 			}
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.

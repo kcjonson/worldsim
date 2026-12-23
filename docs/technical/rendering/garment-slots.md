@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design. The body slice loads, checks, and cuts drawings; none is drawn on a figure yet.
+Status: Design. The `body`, arm, hand, leg, and foot slots are drawn on figures; `legs`, `head`, and a garment by itself are not yet.
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing.md#making-and-modding-garments), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. A garment's `kind`, `places`, and `layer`, and the order they put worn garments in, come from WOR-1591 "Places and layers: what can be worn together"; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -94,10 +94,10 @@ Every slot but `head` and `legs` maps `(x, y)` to a place on a loft the figure a
 **Along the body.** `sectionAt` is always given all of a part's keys, not the ones the level keeps, so cloth has one shape at every level.
 
 - `body`: the six marks are the torso part's six keys in `body.xml`, 0 the last (`at="1"`) and 260 the first (`at="0"`), linear between two marks.
-- arm: `y` 30 to 140 is the upper arm and 140 to 240 the forearm, each 0 to 1 along its bone. From 30 up to 0 the ring climbs the ball of the shoulder: with `cap = 88 deg * (1 - y / 30)`, the ring is shrunk by `cos(cap)` and moved back along the bone by `sin(cap)` times the mean half size.
+- arm: `y` 30 to 140 is the upper arm and 140 to 240 the forearm, each 0 to 1 along its bone. From 30 up to 0 the ring climbs the ball of the shoulder: with `cap = 90 deg * (1 - y / 30)`, the ring is shrunk by `cos(cap)` and moved back along the bone by `sin(cap)` times the mean half size. At 88 degrees, as the proof had it, the dome kept a hole at its tip that showed what was under it.
 - leg: the same, with 30, 180, and 330.
 - Within 14 units of an elbow or a knee the point is on a quadratic curve. It starts on the first bone's ring 14 units before the joint, passes half-way through the mean of the two bones' rings at the joint, and ends on the second bone's ring 14 units after it. A sleeve bends as one tube.
-- hand and foot: one bone, with the same 88 degree caps at the ends that have one.
+- hand and foot: one bone, with the same 90 degree caps at the ends that have one.
 
 The looseness runs linearly from the slot's start to its end, read from the slot's `y`, so it doesn't jump at an elbow.
 
@@ -152,7 +152,7 @@ Three new lists on `<tessellation>` in `Human.xml`, one number a detail level li
 
 A build works out the 3D point, its place on the screen, and its facing only at the corners of the grid's cells, once for each layer on each part. A piece's own points are interpolated bilinearly inside their cell. Two pieces, or a front and a back, that share an edge then share it exactly, and a build costs tens of surface points where the proof's cost thousands.
 
-The facing at a corner is the unit normal, from differences along `u` (0.02) and `y` (0.7), against the view ray.
+The facing at a corner is the unit normal, from differences along `u` (0.02) and `y` (0.7), against the view ray. At a slot's end the differences are taken a little way in, since a dome's tip has no slope of its own.
 
 ### Where it turns out of sight
 
@@ -170,8 +170,8 @@ Measured pieces hide what's under them (`PartStretch` shows only the highest ran
 
 ### Painting one part
 
-1. Every slot layer's outline, in the outline colour (section 5).
-2. The skin and the measured pieces, each stretch's outline and then its fill, as today. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
+1. The outline of a clothed part's skin and of every slot layer, in the outline colour (section 5). Then what the joint puts back over them (below).
+2. The skin and the measured pieces, each measured stretch's outline and then its fill, as today. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
 3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
 4. Shells, then caps, as today.
 
@@ -179,7 +179,7 @@ Slot cloth's outlines come before its fills because an outline reaches past its 
 
 ### Across a joint
 
-A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
+A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. Whatever the earlier part wears over that garment away from the joint (trousers over a shirt's tail) goes back on, with this part's outline over it. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
 
 ### Parts against each other
 
@@ -215,7 +215,7 @@ An outline goes round a layer's **big** shapes, those over 12% of the template's
 
 - **Below 24**: none, as today (`rimLod`).
 - **At 24**: the figure is outlined, not each garment. For each big shape and grid row, the convex hull of what shows is grown by the rim's width and painted in step 1, under everything. What is left showing is the figure's outer edge.
-- **From 48**: also a line 0.008 m wide along each big shape's own drawn edge, painted in step 3 just before the layer's fills, by growing its pieces. It follows the cut, so it goes down both sides of an open jacket and never across the opening.
+- **From 48**: also a line 0.008 m wide along each big shape's own drawn edge, painted in step 3 just before the layer's fills, as a stroke whose inner half they cover. `cutGarments` finds those edges: the outline of each big shape as it was drawn, less whatever runs along a seam or a closed end, or has another shape of the layer beyond it. It goes down both sides of an open jacket and never across the opening. Growing the pieces, as the proof did, also drew a line across every elbow and along the turn out of sight.
 
 The selection outline and the click shape use the same row hulls, cut at the reference level 24 whatever level is drawn, beside the skin's.
 
@@ -226,7 +226,7 @@ The drawing takes the place of `HeadHelmet`, the hair file's `helmet` edge, and 
 1. The outline of the outermost `head` layer: one hull of all that shows of it, grown by the rim's width, behind the head.
 2. The head, hair, and face as for a bare head, without what is covered.
 3. Each `head` layer, innermost first: its pieces, front and back, cut at facing 0, with the shaded crescent the head has today clipped to them.
-4. From 48, the line along each big shape's edge, before its layer's fills.
+4. From 48, the line along each big shape's drawn edge, before its layer's fills.
 
 A second layer clears the first by 0.005 as on any part, so a cap under a helmet needs no rule of its own.
 

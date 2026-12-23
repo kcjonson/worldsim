@@ -98,6 +98,16 @@ namespace assets {
 		const std::vector<GarmentDecalDef>* decals = nullptr;
 	};
 
+	/// Drawn cloth on a bone's part: a slot's, or the part of it on one of the slot's two bones.
+	struct ClothLayer {
+		const GarmentSlotDef* slot = nullptr;
+		const FigureWorn*	  worn = nullptr;
+		size_t				  bone = 0;			 ///< of the slot's (SlotBones)
+		float				  looseStart = 0.0F; ///< as it is worn, clear of what is under it
+		float				  looseEnd = 0.0F;
+		StandOff			  standOff; ///< the same between the ends of the drawing, by the bone's fractions
+	};
+
 	/// A stretch of a bone and the layer that shows on it.
 	struct PartStretch {
 		size_t layer = 0;
@@ -109,10 +119,11 @@ namespace assets {
 	struct DressedBone {
 		std::vector<PartLayer>	 layers; ///< the bare body first
 		std::vector<PartStretch> stretches; ///< in order along the bone
+		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
 		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
 		std::vector<PartLayer> shells;
 
-		/// The largest stand-off any layer has between two fractions of the bone; 0 on the bare body.
+		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
 	};
 
@@ -120,6 +131,6 @@ namespace assets {
 	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
 	/// (GarmentDef::wornDuring).
 	[[nodiscard]] std::vector<DressedBone>
-	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip);
+	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
 
 } // namespace assets

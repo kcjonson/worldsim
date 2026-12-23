@@ -61,9 +61,8 @@ namespace assets {
 			return slot == GarmentSlot::LeftFoot || slot == GarmentSlot::RightFoot;
 		}
 
-		// A rounded end closes over this much of a quarter turn: all but the tip.
-		constexpr float kRoundEndDegrees = 88.0F;
-		constexpr float kLeastShrink = 0.02F;
+		// A rounded end closes to a point.
+		constexpr float kRoundEndDegrees = 90.0F;
 		// This far either side of an elbow or a knee the cloth is on a curve from one bone to the other.
 		constexpr float kBend = 14.0F;
 
@@ -89,6 +88,27 @@ namespace assets {
 
 	glm::vec2 slotSize(GarmentSlot slot) {
 		return slotRow(slot).size;
+	}
+
+	std::pair<bool, bool> closedEnds(GarmentSlot slot) {
+		switch (slot) {
+			case GarmentSlot::Body: // between the legs, and where a skirt goes on
+			case GarmentSlot::LeftHand:
+			case GarmentSlot::RightHand:
+				return {false, true};
+			case GarmentSlot::Legs:
+			case GarmentSlot::LeftArm:
+			case GarmentSlot::RightArm:
+			case GarmentSlot::LeftLeg:
+			case GarmentSlot::RightLeg:
+				return {true, false};
+			case GarmentSlot::LeftFoot:
+			case GarmentSlot::RightFoot:
+				return {true, true};
+			case GarmentSlot::Head:
+				break;
+		}
+		return {false, false};
 	}
 
 	ClothGrid slotGrid(GarmentSlot slot, int columns, int step) {
@@ -227,7 +247,7 @@ namespace assets {
 						 .centre = spec.start + spec.along * (at * spec.length + std::sin(angle) * (half.x + half.y) / 2.0F) + spec.front * section.forward,
 						 .across = spec.across,
 						 .front = spec.front,
-						 .half = half * std::max(kLeastShrink, std::cos(angle)),
+						 .half = half * std::max(0.0F, std::cos(angle)),
 						 .run = {},
 						 .bone = bone,
 						 .weight = weight,

@@ -61,7 +61,7 @@ namespace {
 			Dressed			 dressed;
 			dressed.pose = poseFigure(figure, body, clip, evaluateClip(figure, clip, phase, body.girth), {}, 0.0F);
 			dressed.spans = figurePartSpans(figure.skeleton, dressed.pose);
-			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip);
+			dressed.bones = dressFigure(figure, body, outfit, density, clip);
 			dressed.garments = wearGarments({
 				.figure = figure,
 				.body = body,
@@ -202,7 +202,7 @@ TEST_F(FigureGarmentsTest, AnOutfitIsWornTheSameWhateverOrderItIsWrittenIn) {
 
 	// Where the belt is, the trousers are what shows.
 	const std::vector<FigureWorn>  traveller = human->wearing("Traveller");
-	const std::vector<DressedBone> bones = dressFigure(*human->figure, traveller, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
+	const std::vector<DressedBone> bones = dressFigure(*human->figure, human->body, traveller, kFinest, *human->figure->clip("stand"));
 	const DressedBone&			   trunk = bones[SkeletonDef::kSpineBone];
 	const auto					   shown = std::ranges::find_if(trunk.stretches, [](const PartStretch& stretch) { return stretch.from <= 0.42F && stretch.to >= 0.42F; });
 	ASSERT_NE(shown, trunk.stretches.end());
@@ -345,7 +345,7 @@ TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 		// The first few of them, so that it is not always the fullest outfits.
 		const std::vector<std::string> some(names.begin(), names.begin() + 2 + order % 9);
 		const std::vector<FigureWorn>  outfit = wearing(some);
-		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
+		const std::vector<DressedBone> bones = dressFigure(*human->figure, human->body, outfit, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
 			const std::vector<PartLayer>& layers = bones[bone].layers;
 			for (size_t outer = 1; outer < layers.size(); ++outer) {
