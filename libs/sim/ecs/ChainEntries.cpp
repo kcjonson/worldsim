@@ -286,6 +286,25 @@ namespace ecs {
 		return actingStepWithin(library, chain, 0);
 	}
 
+	const std::string* scoredSkillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work) {
+		if (!work.skill.empty()) {
+			return &work.skill;
+		}
+		const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
+		if (!acting.has_value()) {
+			return nullptr;
+		}
+		const assets::ActionEntry& action = library.actions[acting->action.index];
+		const std::string*		   skill = &action.skill;
+		for (const assets::EffectRow& effect : action.effects) {
+			if (const auto* worked = std::get_if<assets::WorkEffect>(&effect)) {
+				skill = &worked->rate;
+				break;
+			}
+		}
+		return skill->empty() ? nullptr : skill;
+	}
+
 	ChainEntriesLoad resolveChainEntries(const assets::EntryLibrary& library, const ActionEntries& actions, const ThoughtTypes* thoughts) {
 		ChainEntriesLoad	  load;
 		ChainEntries&		  chains = load.chains;
