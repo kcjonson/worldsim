@@ -109,10 +109,10 @@ Each phase builds on the previous, creating a scientifically plausible world.
 **A**: The sphere is subdivided into spherical tiles (~5km across). The 2D game loads *chunks* (512×512 gameplay tiles, 512m square) by sampling the spherical data at specific coordinates. Chunks load on-demand as the player explores, creating an infinite-feeling world. See [data-model.md](./data-model.md) for complete sampling details.
 
 **Q**: What happens at the poles?
-**A**: The ground there is whatever the planet has: ice, tundra, a lake, or open sea. Everything is its usual size and distances are true, so a lap round a pole is a short walk. Colonists can walk there, but within 50 km of a pole nothing can be built ("the ground is unbuildable"). At the exact pole stands the Polar Rock, which is slightly funny (proposed: a plain grey rock about 2 m across, so its name is the joke).
+**A**: The ground there is whatever the planet has: ice, tundra, a lake, or open sea. Everything is its usual size and distances are true, so a lap round a pole is a short walk. Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed ("the ground is unbuildable"). Colonists can walk there and drop things. At the exact pole stands the Polar Rock, which is slightly funny (proposed: a plain grey rock about 2 m across, so its name is the joke).
 
 **Q**: Which way is up on the screen?
-**A**: North, always. Near a pole the ground swings round under the camera as you pan east or west, which is why no base can be there. The camera stops a little short of each pole, with the Polar Rock in view. To see the far side, pan round or jump to a colonist there.
+**A**: North, always. Near a pole the ground swings round under the camera as you pan east or west, which is why no base can be there. The camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole). To see the far side, pan round or jump to a colonist there.
 
 **Q**: Can players travel around the entire planet?
 **A**: Yes! Walking east continuously will eventually return to the starting point. The world "wraps" because it's spherical. Colonists can also walk past a pole, round the Polar Rock, and down the other side.

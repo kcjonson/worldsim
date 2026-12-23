@@ -390,8 +390,8 @@ Position 600m from boundary (inside Tile B):
 
 **Handling** ([World coordinates](../../../technical/world-coordinates.md) has the design):
 - Distances are true and things are their usual size at every latitude
-- North is always up, and the camera stops a little short of each pole
-- Within 50 km of a pole nothing can be built: "the ground is unbuildable". Colonists can walk there
+- North is always up, and the camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole)
+- Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed: "the ground is unbuildable". Colonists can walk there and drop things
 - The Polar Rock, slightly funny, stands at each exact pole, and nothing else spawns on it. Its look is proposed: plain grey, about 2 m across
 - The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it
 

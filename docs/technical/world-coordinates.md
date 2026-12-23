@@ -18,8 +18,8 @@ How to read it: **Kevin** marks a ruling. **Prototype** marks something shown to
 4. **Chunks are only a way to group memory.** (Kevin) Nothing in play can tell where one ends.
 5. **Things have fixed real sizes.** (Kevin) A door, a wall, a tree, and a colonist are the same size at the equator and beside the pole.
 6. **A colonist who walks off one side of the screen does not come back on the other.** (Kevin) The screen shows the real ground round the camera, once.
-7. **Nothing can be built within 50 km of either pole.** (Kevin) The tools say "the ground is unbuildable". Colonists can walk there.
-8. **A Polar Rock, slightly funny, stands at each exact pole.** (Kevin) Colonists walk round it, and the camera stops short of it. Proposed: about 2 m across, plain grey so that its name is the joke, and there for good.
+7. **Nothing can be built within 50 km of either pole.** (Kevin) That goes for floors, walls, furniture, and fields, and the tools say "the ground is unbuildable". The player can't land there either. Colonists can walk there and drop things.
+8. **A Polar Rock, slightly funny, stands at each exact pole.** (Kevin) Colonists walk round it, and the camera stops short of it, with the rock near the edge of the screen at any zoom. Proposed: about 2 m across, plain grey so that its name is the joke, and there for good.
 9. **What the planet has at a pole is what is there.** (Kevin) It may be ice, tundra, a lake, or open sea.
 10. **There is one time for the whole planet.** (Kevin) Walking east never changes the clock.
 11. **The planet decides the ground.** A valley is the same valley whichever landing reaches it. (Kevin)
@@ -152,7 +152,9 @@ Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanomete
 
 **What the player notices:** a 100 m wall is 100 m anywhere, and a square room is square. Two houses begun apart are each square to north where they stand. At 60 degrees that difference is far too small to see. At 50 km from a pole, houses 100 m apart are 0.1 degrees out of line, or 2 cm over a 10 m wall.
 
-**Open:** two bases, each with its own frame, that grow into each other. One would have to take the other's frame. Nobody has tested it.
+Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Kevin)
+
+**Open:** how their two frames become one without leaving gaps. Nobody has tested it.
 
 ### 5.1 What each system stores
 
@@ -223,10 +225,9 @@ What stays true of the renderer: it is handed small numbers. Each frame is drawn
 
 ### 7.3 Near the pole
 
-- The pan stops short of the rock. The rock is near the top of the screen at the north pole, and near the bottom at the south pole.
+- The pan stops short of the rock, and the stop follows the zoom. At the stop the rock sits near the top of the screen at the north pole, and near the bottom at the south pole, at any zoom. (Kevin)
+- Zooming in at the stop lets the player pan a little closer. Zooming out there moves the camera back.
 - The view never crosses the pole. To see the far side, the player pans round or jumps to a colonist there.
-
-**Open:** the exact stop. Tying it to the zoom would keep the rock in view at any zoom.
 
 ## 8. World features and the poles
 
@@ -244,12 +245,11 @@ A shader's floats can't hold a place. The CPU gives it each chunk's start in the
 
 - **The rock.** One at each pole, solid. Nothing else spawns on it. Its size, plain grey look, and being there for good are proposed. It should never go away, because the exact pole is the one place with no north for a colonist to stand by.
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole.
-- **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Anything the world makes that looks built stays out of it too.
-- **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock.
+- **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Floors, walls, furniture, and fields are all refused. (Kevin) Anything the world makes that looks built stays out of it too.
+- **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock, and can drop things. A crate can be put down there like anything else a colonist carries. Setting it up is refused. (Kevin)
+- **Landing there.** The player can't. (Kevin) This takes the place of today's refusal near 60 degrees, which goes with the edge there (section 13, step 13).
 
 **What the player notices:** a colonist beside the pole walks round it in a few steps, and the picture shows exactly that.
-
-**Open:** what counts as building there (furniture, crates, fields), and whether a landing there is refused. Today's refusal near 60 degrees goes with the edge there (section 13, step 13).
 
 ## 9. What holds a chunk
 
@@ -352,7 +352,8 @@ A place only means something with its planet's radius. The radius and the row an
 | Anywhere is the same | One scenario played at the landing and again elsewhere |
 | Buildings | One house built at 0, 60, and 80 degrees has the same walls, corners, and rooms, exactly |
 | View | Screen to ground and back, and the drawing order, at several turns. A person checks how walls look turned |
-| Poles | A manual scenario: pan to the stop, see the rock, walk a colonist across, and try to build at 49 and 51 km |
+| Poles | A manual scenario, at both poles. Pan to the stop at the closest, default, and farthest zoom: the rock is near the top of the screen each time (the bottom at the south pole). Walk a colonist across. At 49 km, a floor, a wall, a piece of furniture, and a field are each refused with "the ground is unbuildable"; at 51 km each is allowed. Drop a crate at 49 km, then try to set it up: only the setting up is refused. A landing at 49 km is refused |
+| Two bases | Begin two at 60 degrees, far enough apart to be out of line, and build until they meet: the join is allowed, and nobody can see or walk through a gap in it |
 
 The "anywhere" test exists today as the translation gate (`GameTranslationGate.test.cpp` and its neighbours). It moves a scenario by whole chunks and asks for identical bits. On a globe no two spots lay out quite the same, so it changes:
 
@@ -414,7 +415,7 @@ The bridge works because it takes each corner across by itself, so neighbouring 
     - Changes: the insides of `WorldPoint`, `Frame`, and `WorldGrid`; the stored structure frames; `PlaceKey.h`; `RenderFrame`; dev coordinates. Chunk data is taken across through `SheetMapping`. Nav and sight stay flat for now, and read places through the one conversion each already has (`NavCoords.h`, `SightPoints.h`).
     - Proof: the building, view, and "anywhere" tests of section 12; the full set of scenarios.
     - Perf: finding a place's chunk, which becomes more than a division, and frame time.
-    - Needs: 2, 7, and 9, and the merging question answered.
+    - Needs: 2, 7, and 9, and a way to merge two frames.
     - Until step 11: nav's distances are off by the map's stretch, about 1% for each 100 km north or south of Quick Start on an Earth-size planet, and ten times that on the smallest. Gaps near the landing are safe, since walls stand at least 0.8 m apart and a colonist needs 0.7 m (`constraints.xml`). Far enough north or south, a base could have its narrow gaps misjudged.
 11. **Nav and sight on places.** The nav mesh and the seen area hold millimetre places.
     - Changes: `NavCoords.h`, `SightPoints.h`, and their callers, `RouteQueue`, `NavInputBuilder`, `GeometryIndex`, `NavigationSystem`, `VisionSystem`, and `VisibilityCoverRenderer`. `Period.h` and nav's flat form are deleted.
@@ -427,11 +428,11 @@ The bridge works because it takes each corner across by itself, so neighbouring 
     - Perf: loading, chunk memory (section 9.4), and frame time.
     - Needs: 5, 6, and 11.
     - The edge: the world still ends at 60 degrees. That edge is the map's last row today. From step 10 it is a latitude that `WorldGrid` holds, and movers, the camera, the building tools, and landing all ask it.
-13. **The poles.** Delete the 60 degree edge, and the landing refusal beside it (`LandingSite.h`, `kJoinLineMarginRows`). Add the pole chunk, the pan's stop, the unbuildable ground, and the Polar Rock.
-    - Changes: `WorldGrid`, `WorldCamera`, `ConstructionValidator` and the placing checks, `LandingSite`, and the rock's asset.
+13. **The poles.** Delete the 60 degree edge. The landing refusal beside it (`LandingSite.h`, `kJoinLineMarginRows`) becomes one for the unbuildable ground. Add the pole chunk, the pan's stop, the unbuildable ground, and the Polar Rock.
+    - Changes: `WorldGrid`, `WorldCamera`, `ConstructionValidator` and the placing checks, `LandingSite`, scenario 27, and the rock's asset.
     - Proof: the pole tests and the pole scenario.
     - Perf: the view at the pan's stop.
-    - Needs: 12, and the camera and landing questions answered.
+    - Needs: 12.
 
 Step 10 is the largest. About 210 source files name `WorldPoint`, but most only take the gap between two places or work in a frame, and keep doing so. About 30 ask a place for its chunk, and those cross the bridge.
 
@@ -443,22 +444,19 @@ Perf checks follow the rules in [Testing](../testing/README.md). No target numbe
 
 **For Kevin**
 
-1. How close to the rock should the camera get, and should that change with zoom?
-2. When two bases that were begun apart grow into each other, may one be a hair out of square with the other, or must the join be refused?
-3. In the unbuildable ground, are furniture, crates, and fields refused too, or only floors and walls?
-4. Can the player land inside the unbuildable ground?
-5. While the change is under way (steps 9 to 11), may the same valley look a little different from one landing to another?
+1. While the change is under way (steps 9 to 11), may the same valley look a little different from one landing to another?
 
 **For the build to answer**
 
-6. Whether movers keep the finer form of a place (section 3). Before step 10.
-7. How the circle test gets its answer when 128 bits isn't enough. Before step 8.
-8. How long a chunk of the new ground takes to make, and what it weighs. Step 5.
-9. Whether nav and sight on places are fast enough. Step 8.
-10. How far the smooth edges reach the ground textures. Before step 4. If it changes the look, Kevin sees it first.
-11. How far one structure may stretch. Step 7.
-12. Whether the largest planet, ten Earth radii today (`WorldCreatorModel.cpp`), stays. Both forms of a place fit 64 bits there. The circle test is what might not.
-13. Pieces of two structures that touch are rounded separately, and can miss each other by about a millimetre. Nav and sight must not see a gap or an overlap there. Step 8.
+2. Whether movers keep the finer form of a place (section 3). Before step 10.
+3. How the circle test gets its answer when 128 bits isn't enough. Before step 8.
+4. How long a chunk of the new ground takes to make, and what it weighs. Step 5.
+5. Whether nav and sight on places are fast enough. Step 8.
+6. How far the smooth edges reach the ground textures. Before step 4. If it changes the look, Kevin sees it first.
+7. How far one structure may stretch. Step 7.
+8. Whether the largest planet, ten Earth radii today (`WorldCreatorModel.cpp`), stays. Both forms of a place fit 64 bits there. The circle test is what might not.
+9. Pieces of two structures that touch are rounded separately, and can miss each other by about a millimetre. Nav and sight must not see a gap or an overlap there. Step 8.
+10. How two structures' frames become one without leaving gaps, when one is turned a hair from the other. Before step 10.
 
 ## 15. Historical addendum
 
