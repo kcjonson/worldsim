@@ -3,6 +3,8 @@
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
 
+#include <algorithm>
+
 namespace assets {
 
 	void wearGarment(FigureLook& look, const AssetRegistry& registry, std::string_view garment, std::span<const cedar::Color> colors) {
@@ -41,6 +43,14 @@ namespace assets {
 				return std::nullopt;
 			}
 			look.figure = fits->figure;
+			const auto under = std::ranges::find_if(look.figure->outfits, &OutfitDef::under);
+			if (under != look.figure->outfits.end()) {
+				for (const OutfitWearDef& worn : under->wears) {
+					if (worn.garment != def.defName) {
+						wear(worn);
+					}
+				}
+			}
 			wear({.garment = def.defName, .colors = {}});
 		} else {
 			return std::nullopt;

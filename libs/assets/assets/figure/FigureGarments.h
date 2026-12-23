@@ -72,18 +72,18 @@ namespace assets {
 		const FigurePose&			 pose;
 		std::span<const FigurePartSpan> spans; ///< figurePartSpans's
 		float						 pixelsPerMeter = 0.0F;
-		bool						 resting = false; ///< lying or seated
-		bool						 seated = false; ///< a hang past the knees lies over the lap and falls from them
+		const ClipDef&				 clip; ///< seated, a hang past the knees lies over the lap and falls from them
 		float						 steepCheats = 1.0F; ///< ViewProjection's
 	};
 
 	/// The hangs, caps, and packs of an outfit on a posed figure, with those a level of `pixelsPerMeter` draws. A
-	/// garment that is put by to rest (GarmentDef::wornResting) gives none to a figure lying or seated.
+	/// garment put by during the clip (GarmentDef::wornDuring) gives none.
 	[[nodiscard]] FigureGarments wearGarments(const GarmentArgs& args);
 
 	/// The helmet an outfit puts on the head, the outermost when it has more than one; none for an outfit with none
-	/// and at a level its cover is not drawn at.
-	[[nodiscard]] std::optional<HeadHelmet> helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter);
+	/// worn during `clip`, and at a level its cover is not drawn at.
+	[[nodiscard]] std::optional<HeadHelmet>
+	helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
 
 	/// One mark as it is drawn: a filled shape, or a stroke.
 	struct DecalShape {

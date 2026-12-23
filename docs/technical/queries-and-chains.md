@@ -825,8 +825,8 @@ finish.
   that is not yields to nothing until it ends (requirement 4).
 - `pays="end"`, the default, applies the effects when the action completes, so an interrupted action
   gives nothing. `pays="along"` applies them as it goes, so an interrupted action keeps what it earned.
-- `asleep="true"` marks the creature asleep while the action runs: its suspended record counts for no
-  one else ([What survives an interruption](#what-survives-an-interruption)).
+- `asleep="true"` marks the creature asleep while the action runs: as it starts it puts down what fills
+  both hands, and its suspended record counts for no one else ([What survives an interruption](#what-survives-an-interruption)).
 - `holds="target"` holds the creature the action is done to still while it runs: it drops what it was doing and
   starts nothing until the action is over (`hunt` holds its quarry). On a target that is no creature it does nothing.
 - `motion` names the motion clip the creature plays while the action runs (`motion="work"`, `motion="sleep"`);

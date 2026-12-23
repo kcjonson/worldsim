@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), the front view: steps 54 to 56, 69, 70, and `carry` and `sit` of step 66 by injected input, and 71 at turn 0, all pass; the other steps have not been run since the preview opened from the front. Before it, all of the figure steps in one pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and the lint step at 1280 by 750 with the Jacket and both skeletons on. Steps 1 to 53 never
+**Last verified:** 2026-12-22 (Debug), garment pages: steps 74 to 77 by injected input and the lint of 78 at the default size, all pass. Before them the front view: steps 54 to 56, 69, 70, and `carry` and `sit` of step 66 by injected input, and 71 at turn 0, all pass; the other steps have not been run since the preview opened from the front. Before it, all of the figure steps in one pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and the lint step at 1280 by 750 with the Jacket and both skeletons on. Steps 1 to 53 never
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -94,5 +94,8 @@ Preconditions: asset-manager running with World selected, a fresh launch, and th
 71. Pick `stand`, set turn to about 45, and tick True joints and Drawn joints: a pink skeleton lies over him, on top of the cyan one. Pick `In game`: the two are a little apart at the hands and feet. Pick `Front`.
 72. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
 73. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
-74. Select LongCoat, then Human again: the coat is on a bare figure under a GARMENT badge, and Human comes back as step 73 left him.
-75. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.
+74. Select LongCoat: under a GARMENT badge the coat is on a standing figure over underclothes, seen from the front with room round him, in the same view, whatever Human was left at. LOOK has hair and beard and no outfit, and FIGURE reads `fits  Human`.
+75. Turn him about 90, pick `In game`, then `Front`: he turns, is seen from above, and is seen from the front again.
+76. Select each other garment: each is worn over the underclothes at the turn and view step 75 left, and its small picture in the tree is from the front.
+77. Select Human again: he is as step 73 left him.
+78. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.

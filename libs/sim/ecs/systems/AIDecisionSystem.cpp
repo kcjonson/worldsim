@@ -8,6 +8,7 @@
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
 #include "../PointText.h"
+#include "../SetDown.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
 #include "../EntityPosition.h"
@@ -1686,29 +1687,15 @@ namespace ecs {
 		if (chainOffers[selected.chainOffer].target.entity() == static_cast<EntityID>(carried)) {
 			return;
 		}
-		// Sleep and other hands-free needs keep it, and the placement resumes after.
+		// A need met with full hands keeps it, and the placement resumes after. Sleep does until he lies down
+		// (ActionSystem::setDownForSleep).
 		const bool servesNeed = chainOffers[selected.chainOffer].needs != 0;
 		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}
 		// Set down as the packaged item it is, where he stands or on the nearest valid ground off a site:
 		// the placement, once offered again, picks it up from there.
-		const auto				packaged = static_cast<EntityID>(carried);
-		const world::WorldPoint setDownAt = onSetDownSpot ? onSetDownSpot(position) : position;
-		if (world->hasComponent<Location>(packaged)) {
-			setPosition(*world, packaged, setDownAt);
-			storageChanged();
-		}
-		if (auto* state = world->getComponent<Packaged>(packaged)) {
-			state->beingCarried = false;
-		}
-		inventory.carryingPackagedEntity.reset();
-		inventory.leftHand.reset();
-		inventory.rightHand.reset();
-		LOG_INFO(
-			Engine, "[AI] Entity %llu: set down packaged entity %llu at %s", static_cast<unsigned long long>(entity),
-			static_cast<unsigned long long>(carried), pointText(setDownAt).c_str()
-		);
+		setDownPackage(*world, inventory, position, onSetDownSpot);
 	}
 
 	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace) {

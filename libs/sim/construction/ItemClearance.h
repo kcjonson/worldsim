@@ -54,8 +54,9 @@ namespace construction {
 
 	/// Whether two rings in metres, either winding, share ground deeper than kFlushToleranceMm. Each is taken in by half
 	/// the tolerance (by a quarter where a part is too narrow for that, and not at all where too narrow for a quarter),
-	/// so the answer is the same in either order, and the two are tested exactly, in micrometres. A ring with under
-	/// three distinct micrometre points, or one that crosses itself there, meets anything.
+	/// so the answer is the same in either order. Two small convex rings plainly apart, or plainly over each other, are
+	/// told so at once; the rest are tested exactly, in micrometres. A ring with under three distinct micrometre points,
+	/// or one that crosses itself there, meets anything.
 	[[nodiscard]] bool ringsMeet(const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second);
 
 	/// `ring` in metres, either winding, taken in by the whole tolerance (half where too narrow, none where too narrow

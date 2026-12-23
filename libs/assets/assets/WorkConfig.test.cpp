@@ -138,7 +138,7 @@ namespace {
 	std::string moodWith(const std::string& easing) {
 		return "<Mood>" + easing +
 			   "<NeedPenalty comfortable=\"70\" warning=\"30\" penaltyAtWarning=\"0.3\"/>"
-			   "<Bands quietGameHours=\"6\"><Band name=\"Content\" from=\"0\"/></Bands></Mood>";
+			   "<Bands quietGameHours=\"6\" edgeHold=\"2\"><Band name=\"Content\" from=\"0\"/></Bands></Mood>";
 	}
 } // namespace
 
@@ -197,6 +197,7 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	ASSERT_EQ(config.bands().size(), 4U);
 	EXPECT_FLOAT_EQ(config.bands().front().from, 55.0F);
 	EXPECT_FLOAT_EQ(config.bandQuietGameHours(), 6.0F);
+	EXPECT_FLOAT_EQ(config.bandEdgeHold(), 2.0F);
 	EXPECT_EQ(config.bands()[2].toast, ToastLevel::Warn) << "Very low warns";
 	EXPECT_EQ(config.bands()[3].toast, ToastLevel::Warn) << "Collapsing warns";
 	// The design's roll curve, relief table, and affinity, with the plan's drift and the owner's slide of the curve and
@@ -236,7 +237,7 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 	const auto problemsFor = [this](const std::string& episodes) {
 		const std::string path = writeTempFile(
 			"<Mood><Easing pointsPerGameHour=\"5\"/><NeedPenalty comfortable=\"70\" warning=\"30\" penaltyAtWarning=\"0.3\"/>"
-			"<Bands quietGameHours=\"6\"><Band name=\"Content\" from=\"0\"/></Bands>" +
+			"<Bands quietGameHours=\"6\" edgeHold=\"2\"><Band name=\"Content\" from=\"0\"/></Bands>" +
 				episodes + "</Mood>",
 			".xml"
 		);

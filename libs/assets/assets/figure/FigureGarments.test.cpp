@@ -57,7 +57,7 @@ namespace {
 			Dressed			 dressed;
 			dressed.pose = poseFigure(figure, body, clip, evaluateClip(figure, clip, phase, body.girth), {}, 0.0F);
 			dressed.spans = figurePartSpans(figure.skeleton, dressed.pose);
-			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip.lying || clip.seated);
+			dressed.bones = dressFigure(figure, outfit, body.parameters.skin, density, clip);
 			dressed.garments = wearGarments({
 				.figure = figure,
 				.body = body,
@@ -66,8 +66,7 @@ namespace {
 				.pose = dressed.pose,
 				.spans = dressed.spans,
 				.pixelsPerMeter = density,
-				.resting = clip.lying || clip.seated,
-				.seated = clip.seated,
+				.clip = clip,
 			});
 			return dressed;
 		}
@@ -221,6 +220,24 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 24.0F), "#5D5231"));
 }
 
+// Asleep, a guard has his armor off, helmet, plates, and pauldrons, and is in the clothes he had under it: the very
+// mesh of someone who wears those alone. Seated he keeps it on.
+TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
+	const std::vector<FigureWorn> guard = human->wearing("Guard");
+	std::vector<FigureWorn>		  clothes = guard;
+	std::erase_if(clothes, [](const FigureWorn& worn) { return worn.garment->armor; });
+	ASSERT_EQ(clothes.size() + 2, guard.size()) << "the Helmet and the Breastplate say they are armor";
+	const FigureMesh asleep = mesh(human->body, guard, "sleep", 0.0F, 0.0F, kFinest);
+	const FigureMesh unarmored = mesh(human->body, clothes, "sleep", 0.0F, 0.0F, kFinest);
+	EXPECT_TRUE(std::ranges::equal(asleep.mesh.vertices, unarmored.mesh.vertices, [](const auto& left, const auto& right) { return left.x == right.x && left.y == right.y; }));
+	EXPECT_TRUE(std::ranges::equal(asleep.mesh.colors, unarmored.mesh.colors, [](const auto& left, const auto& right) {
+		return left.r == right.r && left.g == right.g && left.b == right.b;
+	}));
+	EXPECT_FALSE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sleep")).has_value());
+	EXPECT_TRUE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sit")).has_value());
+	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
+}
+
 // In any order of the garments, a layer of a garment put on later stands outside every layer of the garments under it
 // along the stretch they share. A stand-off is added to the body's own section, so this holds on every build.
 TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
@@ -229,7 +246,7 @@ TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
 	for (int order = 0; order < 200; ++order) {
 		std::shuffle(names.begin(), names.end(), shuffles);
 		const std::vector<FigureWorn>  outfit = wearing(names);
-		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, false);
+		const std::vector<DressedBone> bones = dressFigure(*human->figure, outfit, human->body.parameters.skin, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
 			const std::vector<PartLayer>& layers = bones[bone].layers;
 			for (size_t outer = 1; outer < layers.size(); ++outer) {
@@ -261,18 +278,19 @@ TEST_F(FigureGarmentsTest, InAnyOrderNoGarmentsLayerIsInsideOneUnderIt) {
 // drawn in place of the hair it covers.
 TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 	const std::vector<FigureWorn> guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest);
+	const ClipDef&					stand = *human->figure->clip("stand");
+	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest, stand);
 	ASSERT_TRUE(fine.has_value());
 	EXPECT_TRUE(fine->ridge && fine->edgeLine && fine->nasal);
 	EXPECT_FLOAT_EQ(fine->scale, 1.07F);
-	const std::optional<HeadHelmet> middling = helmetOf(*human->figure, guard, 24.0F);
+	const std::optional<HeadHelmet> middling = helmetOf(*human->figure, guard, 24.0F, stand);
 	ASSERT_TRUE(middling.has_value());
 	EXPECT_TRUE(middling->edgeLine && middling->nasal);
 	EXPECT_FALSE(middling->ridge);
-	const std::optional<HeadHelmet> coarse = helmetOf(*human->figure, guard, 4.0F);
+	const std::optional<HeadHelmet> coarse = helmetOf(*human->figure, guard, 4.0F, stand);
 	ASSERT_TRUE(coarse.has_value());
 	EXPECT_FALSE(coarse->edgeLine || coarse->ridge || coarse->nasal);
-	EXPECT_FALSE(helmetOf(*human->figure, human->settler, kFinest).has_value());
+	EXPECT_FALSE(helmetOf(*human->figure, human->settler, kFinest, stand).has_value());
 
 	const FigureMesh helmeted = mesh(human->body, guard, "stand", 0.0F, 180.0F, 4.0F);
 	const FigureMesh bareheaded = mesh(human->body, human->settler, "stand", 0.0F, 180.0F, 4.0F);
@@ -299,6 +317,50 @@ TEST_F(FigureGarmentsTest, AMarkIsDrawnOnlyWhereItsSideFacesTheViewer) {
 
 // Every shipped outfit on every build is one mesh inside 16-bit indices at every level, in a clean order at every
 // turn of the walk. The counts are printed: the design doc quotes them (section 5.13).
+TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
+	const std::vector<FigureWorn> outfit = wearing({"Trousers", "Breastplate"});
+	const FigureDef&			  figure = *human->figure;
+	const ClipDef&				  stand = *figure.clip("stand");
+	const ViewProjection		  view = viewProjection(Viewpoint::Front, human->view);
+	const cedar::Color			  steel = outfit.back().colors.front();
+	const size_t				  shin = *figure.skeleton.boneIndex("shin");
+	for (const float degrees : {0.0F, 45.0F, 180.0F}) {
+		const float		 turn = degrees * std::numbers::pi_v<float> / 180.0F;
+		const FigureMesh built = buildFigureMesh({
+			.figure = figure,
+			.body = human->body,
+			.outfit = outfit,
+			.clip = stand,
+			.turnRadians = turn,
+			.level = detailLevelFor(figure.detailLevels, kFinest),
+			.viewpoint = Viewpoint::Front,
+			.view = human->view,
+		});
+		const FigurePose pose =
+			poseFigure(figure, human->body, stand, evaluateClip(figure, stand, 0.0F, human->body.girth), {}, turn, view.steepCheats);
+		for (const FigurePartSpan& span : figurePartSpans(figure.skeleton, pose)) {
+			if (span.bone != shin) {
+				continue;
+			}
+			const glm::vec2 point = projectToView(glm::mix(span.start, span.end, 0.16F), view); // the greave starts at 0.1
+			cedar::Color	painted{};
+			for (size_t index = 0; index < built.mesh.indices.size(); index += 3) {
+				const auto side = [&](size_t from, size_t to) {
+					const cedar::Vec2 a = built.mesh.vertices[built.mesh.indices[index + from]];
+					const cedar::Vec2 b = built.mesh.vertices[built.mesh.indices[index + to]];
+					return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+				};
+				const std::array<float, 3> sides = {side(0, 1), side(1, 2), side(2, 0)};
+				if (std::ranges::min(sides) > 0.0F || std::ranges::max(sides) < 0.0F) {
+					painted = built.mesh.colors[built.mesh.indices[index]];
+				}
+			}
+			EXPECT_NEAR(painted.r / steel.r, painted.b / steel.b, 0.01F) << "steel or its shade, at turn " << degrees;
+			EXPECT_GE(painted.r / steel.r, figure.shade - 0.01F) << "at turn " << degrees;
+		}
+	}
+}
+
 TEST_F(FigureGarmentsTest, EveryOutfitIsOneMeshAtEveryLevelOnEveryBuild) {
 	for (const char* name : kOutfits) {
 		const std::vector<FigureWorn> outfit = human->wearing(name);

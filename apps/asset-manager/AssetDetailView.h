@@ -8,8 +8,8 @@
 // asset's facts, its validation issues, and its source XML in a scrolling well. A ground def also gets a
 // Vectors / Bake switch; Bake swaps both columns for its GroundBakeView.
 //
-// A skeleton figure def shows its FigurePreview in place of both columns, its validation issues and source XML under
-// the figure's own facts.
+// A skeleton figure def, and a garment def on the figure it fits, shows its FigurePreview in place of both columns, its
+// validation issues and source XML under the figure's own facts.
 //
 // A parts def (rotatable-placed-items.md, section 16) shows its item view at a turn instead: step buttons, a
 // degrees entry, and Left / Right (Alt for 1 degree) once the preview has focus; overlay toggles that are the
@@ -86,7 +86,9 @@ namespace asset_manager {
 		bool										   ground = false;
 		bool										   bakeMode = false; // kept across selections
 		std::string									   clipPick = "walk"; // the motion clip the preview plays, kept across selections
-		FigurePreviewState							   figureState; // a skeleton figure's, kept across selections and reloads
+		// Kept across selections and reloads, the garments' apart so a garment opens standing whatever the figure was left at.
+		FigurePreviewState							   figureState;
+		FigurePreviewState							   garmentState;
 		std::string									   markPick; // the mark the preview is drawn with (AssetMarks.h), empty: unmarked
 		uint32_t									   variantBase = 1U;
 		sitka::Ref<sitka::Component>						   content;

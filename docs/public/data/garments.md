@@ -21,6 +21,7 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
+| armor | bool | - | false | true, false | no | `true` takes the whole garment off its wearer while he is asleep, in a bed or on the ground, and puts it back when he gets up. He keeps it on to sit. |
 
 Children: `<color>` (one or more, the first named `main`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>`. A `<garment>` on a def of another type is a load error.
 
