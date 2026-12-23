@@ -14,8 +14,10 @@ The first ones:
 | Sleep | nightclothes | |
 | Time | between two hours of the day | |
 | Weather | rain, snow | weather in the game ([Weather](../../world/weather.md)) |
-| Temperature | below 5 °C, above 28 °C | air temperature in the game |
+| Temperature | the air around them is below 5 °C, or above 28 °C | air temperature in the game |
 | Combat | armour on | combat, which has no design yet |
+
+**Temperature** is the air where the colonist is, with heating and shelter counted. A cook who never leaves a warm kitchen isn't asked into a parka, whatever the weather outside. What they're wearing isn't counted, or putting a coat on would end the reason for wearing it. It uses the same timer as "I'm cold" and "I'm hot" ([Dressing](./dressing.md#a-change-of-mind-lasts)), so a trip through a doorway doesn't flick it on and off.
 
 While a condition holds, everything in its outfits weighs more in the colonist's choice. That's the whole effect. It doesn't order anyone into anything: a colonist with no work gloves within reach fells trees without them, and one who's freezing can keep a coat on that the outfit doesn't name. When the condition ends the weight goes with it.
 
@@ -32,5 +34,7 @@ The player can also say which outfits a condition triggers for one colonist alon
 Kevin, 2026-12-23: "the player may specify one or many sets to be worn in a given condition. this is not a condition for a set, but a condition that triggers a colonist now having a preference to wear that set (once again, just changing the weighting calc, no absolutes)". In short: "conditions trigger outfits."
 
 Kevin, 2026-12-23, on what counts: "weather is just one type of condition". "sleeping is another", "combat is another", "logging is another". And: "there will be MANY more conditions in the future, radiation, germs, electromagnetic storms, it can be a HUGE list."
+
+Kevin, 2026-12-23, on going by the weather alone: "what about a crafter or a cook that never goes outside? they wouldn't want to be in a snow parka".
 
 Kevin, 2026-12-23, on one colonist: "a player can specify set management for a specific colonist. this can be accessed through both the colonist details and/or the set management screen".

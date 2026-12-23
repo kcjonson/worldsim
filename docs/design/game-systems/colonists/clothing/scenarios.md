@@ -37,7 +37,6 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 
 ## Open
 
-- **9:** what the temperature is that triggers it: the weather where the colonist is, or what they feel, with heating and shelter.
 - **9 against 18:** in a fight on a cold day, "Winter" asks for a sweater and "Combat" for a breastplate, in the same slot. Nothing says which wins.
 - **16:** no condition is always true.
 - **17:** nothing explains it to the player.
