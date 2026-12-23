@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -61,11 +62,9 @@ namespace construction {
 	/// graph, so a blueprint can shrink a built wall's drawn trim below nav's. An unbuilt
 	/// segment counts as built in nav's graph, the graph nav will cut its doors from once
 	/// it is. When every other wall in the graph is built the two are one graph, resolved
-	/// once. Where the offsetter rejects nav's graph alone, nav cuts the door from the
-	/// untrimmed band, so the drawn trims are the range's. A segment with no thickness preset
-	/// has no band and no trims. Empty when the segment or one of its vertices is missing, it
-	/// has zero length, or the offsetter rejects the drawn graph: the renderer draws that as
-	/// bare centerlines, so there is no corner to measure from.
+	/// once. A segment with no thickness preset has no band and no trims, and one shorter
+	/// than its corners fits nothing. Empty when the segment or one of its vertices is
+	/// missing, or it has zero length.
 	[[nodiscard]] std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters);
 
@@ -79,8 +78,8 @@ namespace construction {
 
 	/// Whether the offsetter resolves every wall joined to a new one once it is committed, worked without committing it:
 	/// `newPieces` is the new wall, split where it joins others on its way, and `contacts` its meetings with every wall
-	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. Enough where a
-	/// graph the wall joins is rejected as it stands: that is not the new wall's doing.
+	/// of `world` (meetWalls, in `frame`), each joined wall split where the commit would split it. A wall or a corner
+	/// that already had no room as the walls stand is not the new wall's doing, and is passed over; one that had is not.
 	[[nodiscard]] JoinRoom roomForJoins(
 		const ConstructionWorld&				  world,
 		const world::Frame&						  frame,
@@ -125,5 +124,15 @@ namespace construction {
 	/// openingGaps for every segment at once, one walk over the openings, by segment id. A
 	/// segment the filter leaves no opening on may be missing or hold none.
 	[[nodiscard]] std::unordered_map<SegmentId, OpeningGaps> openingGapsBySegment(const ConstructionWorld& world, OpeningGapFilter filter);
+
+	/// The bands of one connected set of walls as they are drawn, walked round, looked past, and kept clear of by items:
+	/// `ids` names each of `walls` (kInvalidSegment for one not in the world), and `openings` is openingGapsBySegment
+	/// with no filter. Openings not built yet count, so none is ever placed with a corner in it at any stage of building.
+	/// openingRange and roomForJoins leave the openings out instead, asking what the corners take on their own.
+	[[nodiscard]] geometry::WallBands wallBandsClearOfOpenings(
+		const std::vector<geometry::WallSegment>&		   walls,
+		std::span<const SegmentId>						   ids,
+		const std::unordered_map<SegmentId, OpeningGaps>& openings
+	);
 
 } // namespace construction

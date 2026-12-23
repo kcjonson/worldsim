@@ -1,9 +1,13 @@
 #include "RingBoolean.h"
+#include "../arrangement/Arrangement.h"
 #include "../core/Vec2i64.h"
+#include "../offset/WallOffset.h"
 #include "../polygon/Polygon.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <random>
+#include <set>
 #include <vector>
 #include <gtest/gtest.h>
 
@@ -359,4 +363,48 @@ TEST(UnionOfFills, SameInputSameRingsInTheSameOrder) {
 		EXPECT_EQ(first[i].outer, second[i].outer) << "piece " << i;
 		EXPECT_EQ(first[i].holes, second[i].holes) << "piece " << i;
 	}
+}
+
+TEST(SnapRounded, NearlyCoincidentEdgesCrossOnlyAtVertices) {
+	// WOR-1544: a wall's band, the same band cut shorter, whose long edges are the same lines rounded elsewhere, and a
+	// second wall from its start up to 3 degrees off. As they are, the arrangement of one such set (the walls to
+	// (4482, -226) and (4395, -97)) rounded crossings for 2,459 passes. Snapped, it finds no vertex they don't have.
+	std::mt19937 rng(1544);
+	int			 sets = 0;
+	int			 withCrossings = 0;
+	for (int draw = 0; draw < 3000; ++draw) {
+		const Vec2i64	   end{1500 + static_cast<std::int64_t>(rng() % 3500), static_cast<std::int64_t>(rng() % 3000) - 1500};
+		const std::int64_t across = static_cast<std::int64_t>(rng() % 160) - 80;
+		const Vec2i64	   other{end.x - 100, end.y + across};
+		const std::int64_t half = rng() % 2 == 0 ? 75 : 100;
+		Ring			   shorter;
+		ASSERT_TRUE(trimmedBand({0, 0}, other, half, 0, 1 + static_cast<std::int64_t>(rng() % 900), shorter));
+		const std::vector<std::vector<Ring>> groups{{band({0, 0}, end, 150)}, {band({0, 0}, other, half)}, {shorter}};
+		const std::vector<std::vector<Ring>> snapped = snapRounded(groups);
+		ASSERT_EQ(snapped.size(), groups.size());
+
+		std::vector<InputSegment> segments;
+		std::set<Vec2i64>		  corners;
+		std::size_t				  added = 0;
+		for (std::size_t group = 0; group < snapped.size(); ++group) {
+			const Ring& before = groups[group].front();
+			const Ring& after  = snapped[group].front();
+			std::size_t edge   = 0; // the edge of `before` that `after` has reached
+			for (std::size_t i = 0; i < after.size(); ++i) {
+				segments.push_back({after[i], after[(i + 1) % after.size()], static_cast<std::int64_t>(segments.size())});
+				corners.insert(after[i]);
+				if (edge < before.size() && after[i] == before[edge]) {
+					++edge;
+					continue;
+				}
+				++added;
+				ASSERT_LE(distanceToSegment(after[i], before[edge - 1], before[edge % before.size()]), 0.75);
+			}
+			ASSERT_EQ(edge, before.size()) << "every corner is still there, in order";
+		}
+		withCrossings += added > 0 ? 1 : 0;
+		++sets;
+		ASSERT_EQ(buildArrangement(segments).vertices.size(), corners.size()) << "walls to " << end.x << "," << end.y << " and " << other.x << "," << other.y;
+	}
+	EXPECT_GT(withCrossings, sets / 2);
 }

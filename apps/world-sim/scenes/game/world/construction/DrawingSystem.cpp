@@ -3693,8 +3693,7 @@ namespace world_sim {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 
-		// Reject-don't-repair: resolveWallBands refused these graphs at rebuild time;
-		// bare centerlines still show the walls exist, never garbage bands.
+		// No wall view could be built for these; bare centerlines still show the walls exist.
 		for (const CenterlineGeom& line : committedCache_.fallbackCenterlines()) {
 			cedar::Primitives::drawLine({
 				.start = camera_->worldToScreen(line.frame.point(line.start), viewportW, viewportH, kPixelsPerMeter),

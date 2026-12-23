@@ -1333,7 +1333,7 @@ namespace {
 			// foundations, unbuilt walls and their openings), flushed before the entity pass: drawInstanced draws at
 			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
 			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
-			// whose view cannot be built draws flat, as a rejected graph.
+			// whose view cannot be built draws flat, as bare lines.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
 			m_entityRenderer->syncFloors(m_drawingSystem->world());
 			m_entityRenderer->drawFloors(renderFrame);
