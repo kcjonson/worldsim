@@ -14,9 +14,6 @@ namespace assets {
 
 	namespace {
 
-		// The elements NanoSVG draws, each into one shape at most.
-		constexpr std::array<std::string_view, 7> kDrawables = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"};
-
 		bool isSpace(char character) {
 			return character == ' ' || character == '\t' || character == '\n' || character == '\r';
 		}
@@ -43,7 +40,7 @@ namespace assets {
 				}
 				const std::string_view name = node.name();
 				defined = defined || name == "defs";
-				const bool				   drawable = std::find(kDrawables.begin(), kDrawables.end(), name) != kDrawables.end();
+				const bool				   drawable = std::ranges::find(kDrawnSvgElements, name) != kDrawnSvgElements.end();
 				std::optional<std::size_t> index;
 				if (drawable) {
 					index = elements.size();

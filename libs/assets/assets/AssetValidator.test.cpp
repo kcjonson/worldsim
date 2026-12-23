@@ -4,25 +4,25 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/NamedFiles.h"
+#include "assets/SvgPaths.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
 
 using namespace assets;
+using svg_paths::repeated;
 
 namespace {
 
@@ -276,24 +276,6 @@ TEST(AssetValidatorTest, GroundDefWithDefaultsIsClean) {
 
 namespace {
 
-	std::string repeated(const std::string& text, int count) {
-		std::string out;
-		for (int i = 0; i < count; ++i) {
-			out += text;
-		}
-		return out;
-	}
-
-	// Path data of a star of `points` (odd) in a 4 x 4 box, whose every edge crosses nearly every other.
-	std::string tangle(int points) {
-		std::string path;
-		for (int i = 0; i < points; ++i) {
-			const double angle = 2.0 * std::numbers::pi * (i * (points / 2) % points) / points;
-			path += (i == 0 ? "M" : " L") + std::to_string(2.0 + 2.0 * std::cos(angle)) + " " + std::to_string(2.0 + 2.0 * std::sin(angle));
-		}
-		return path + " Z";
-	}
-
 	// A 4 m tile in meters: a base and a pebble drawn from 32 px/m, with `inner` after them.
 	std::string tileSvg(const std::string& inner = "", const std::string& viewBox = "viewBox=\"0 0 4 4\"") {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" " + viewBox +
@@ -372,9 +354,12 @@ TEST(AssetValidatorTest, SvgGroundDefRejectsWhatTheBakeCantDraw) {
 		{tileSvg("<rect width=\"1\" height=\"1\" filter=\"url(#blur)\"/>\n"), "has a filter"},
 		{tileSvg("<path d=\"M 0 0 H 1e39 V 1 Z\" fill=\"#000\"/>\n"), "has a point at (inf"},
 		{tileSvg("<path d=\"M 0 0 H 500 V 1 Z\" fill=\"#000\"/>\n"), "outside (-100, -100) to (104, 104)"},
-		{tileSvg(repeated("<path d=\"M 0 0 C 90 90 -90 90 0 0 Z\" fill=\"#000\"/>\n", 5000)), "flatten into more than 1000000 points"},
-		{tileSvg(repeated("<g>", 20000) + repeated("</g>", 20000)), "elements nest more than 128 deep"},
-		{tileSvg("<path d=\"" + tangle(1001) + "\" fill=\"#000\"/>\n"), "crosses itself more than 64534 times"},
+		{tileSvg(repeated("<path d=\"M0 0H1V1Z\"/>\n", 22000)), "tessellate into more than 65535 vertices"},
+		{tileSvg(repeated("<g>", 20000) + repeated("</g>", 20000)), "nests elements more than 128 deep"},
+		{tileSvg("<path d=\"" + svg_paths::star(1001, 4.0) + "\" fill=\"#000\"/>\n"), "crosses or touches itself more than"},
+		{tileSvg("<path d=\"" + svg_paths::comb(8194, 4.0) + "\" fill=\"#000\"/>\n"), "a shape that flattens into more than 8192 points"},
+		{tileSvg("<path d=\"" + svg_paths::comb(4000, 4.0) + "\" fill=\"#000\"/>\n"), "filled shapes whose points, squared and added up, pass 14913080"},
+		{tileSvg(std::string(1'000'000, ' ')), "is over 1000000 bytes"},
 		{"<svg viewBox=\"0 0 4 4\"><rect></svg>", "not well-formed XML"},
 		{"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"/>", "draws no shapes"},
 	};
@@ -397,10 +382,19 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 		{path("M0 0 H3e30 V3e30 H1e30 V-1e30 H2e30 V1e29 H0 Z"), "has a point at (1e+30, 0) units"},
 		{drawing("<g transform=\"scale(1e39)\">" + square + "</g>"), "units from its corner, outside (-100000, -100000) to (100000, 100000)"},
 		{drawing("<rect width=\"4\" height=\"4\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e30\"/>"), "has a stroke 1e+30 units wide"},
-		{path("M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 1000)), "has curves that flatten into more than 65535 points"},
+		{path("M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 1000)), "has a shape that flattens into more than 8192 points"},
 		{drawing(repeated("<circle cx=\"2\" cy=\"2\" r=\"90000\" fill=\"#000\" stroke=\"#fff\"/>", 100)), "tessellate into more than 65535 vertices"},
-		{path(tangle(1001)), "crosses itself more than 64534 times"},
-		{drawing(repeated("<g>", 200000) + square + repeated("</g>", 200000)), "elements nest more than 128 deep"},
+		{path(svg_paths::star(1001, 4.0)), "has an outline of 1001 points that crosses or touches itself more than 64534 times"},
+		{path(svg_paths::overItself(1000, 4.0)), "has an outline of 1000 points that crosses or touches itself more than"},
+		{path(svg_paths::comb(8194, 4.0)), "has a shape that flattens into more than 8192 points"},
+		{drawing(repeated("<path d=\"" + svg_paths::comb(6000, 4.0) + "\" fill=\"#000\"/>", 4)), "has filled shapes whose points, squared and added up, pass 134217728"},
+		{drawing(repeated("<g>", 100000) + square + repeated("</g>", 100000)), "nests elements more than 128 deep"},
+		{drawing(square + std::string(1'000'000, ' ')), "is over 1000000 bytes"},
+		{drawing("<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "has 1025 gradients and stops, past the 1024"},
+		// NanoSVG reads elements out of a comment past its first '>'.
+		{drawing("<!-- > <linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient> -->" + square), "has 1025 gradients and stops"},
+		{drawing("<linearGradient id=\"g\">" + repeated("<stop/>", 999) + "</linearGradient>" + repeated("<rect width=\"4\" height=\"4\" fill=\"url(#g)\"/>", 1001)),
+		 "has 1001 shapes and 1000 gradients and stops, which multiplied pass 1000000"},
 		{drawing(
 			 "<defs><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"1e39\" y2=\"0\"><stop offset=\"0\" "
 			 "stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/></linearGradient></defs><rect width=\"4\" height=\"4\" fill=\"url(#g)\"/>"
@@ -427,6 +421,17 @@ TEST(AssetValidatorTest, ASimpleDefsDrawingPastItsLimitsIsAnErrorOfTheLoad) {
 		EXPECT_NE(r.issues.front().message.find(message), std::string::npos) << r.issues.front().message;
 		EXPECT_EQ(registry.getTemplate("Stone", TreeTraits{}), nullptr);
 	}
+	registry.clearDefinitions();
+}
+
+TEST(AssetValidatorTest, AShapeOfTheMostPointsIsRead) {
+	TempAssets t;
+	t.writeXml("Comb", oneDef("<defName>Comb</defName><assetType>simple</assetType><svgPath>comb.svg</svgPath>"));
+	t.writeFile("Comb/comb.svg", tileSvg("<path d=\"" + svg_paths::comb(8192, 4.0) + "\" fill=\"#000\"/>\n"));
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder(t.root.string(), AssetChecks::Game);
+	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
 	registry.clearDefinitions();
 }
 
@@ -486,12 +491,12 @@ TEST(AssetValidatorTest, ANameTheGameMayNotOpenIsAnErrorOfTheLoad) {
 	const std::string aged = "<ageClasses><ageClass name=\"only\" weight=\"1\" variants=\"2\"/></ageClasses>";
 	const std::string device = "names a Windows device";
 	const std::string outside = "is outside the item's folder";
+	const std::string climbs = "goes up a folder with '..'";
 	struct Row {
 		std::string def;
 		std::string field;
 		std::string written;
 		std::string problem;
-	const std::string climbs = "goes up a folder with '..'";
 	};
 	const std::vector<Row> rows{
 		{simple("CON"), "svgPath", "CON", device},

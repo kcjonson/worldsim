@@ -4,12 +4,15 @@
 // cedar's loadSVG, which checks nothing itself: coordinates near a float's limit crash its tessellator, and an outline
 // of 3,000 points that crosses itself throughout keeps it busy for over a minute. A simple def's drawing (SimpleSvg.h),
 // a ground tile's, and a parts drawing's (both through LodSvg.h) each pass the limits their own scale sets.
+//
+// The limits bound a drawing's size, its numbers, and the time and memory it takes. They don't make it safe: an outline
+// of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's sweep.
 
 #include <cedar/vector/SVGLoader.h>
 
 #include <array>
 #include <cstddef>
-#include <limits>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,33 +30,47 @@ namespace assets {
 	/// and draws deeper elements with the wrong attributes, and the walks over a drawing here recurse a level an element.
 	inline constexpr std::size_t kDeepestSvgNesting = 128;
 
-	/// The most points one drawing's curves may flatten into, a bound on the work one file can cause.
-	inline constexpr std::size_t kMostDrawingPoints = 65535;
-	/// The most vertices one shape may tessellate into: cedar indexes a mesh in 16 bits and drops a shape past it whole.
-	inline constexpr std::size_t kMostShapeVertices = 65535;
+	/// The largest SVG file read, in bytes: checked before anything parses it.
+	inline constexpr std::size_t kMostSvgBytes = 1'000'000;
+	/// The most gradients and stops a file may hold together: NanoSVG inserts each stop into its gradient's sorted list, and
+	/// a gradient fill walks its stops at every vertex.
+	inline constexpr std::size_t kMostGradientParts = 1024;
+	/// The most a file's drawn elements times its gradients and stops may come to: NanoSVG searches the gradients for each
+	/// shape painted with one, and copies its stops to it.
+	inline constexpr std::size_t kMostGradientCopies = 1'000'000;
+	/// The most points one shape's curves may flatten into.
+	inline constexpr std::size_t kMostShapePoints = 8192;
+	/// The most vertices a drawing may tessellate into, counted as cedar bounds them: a shape's points, 4 a stroked segment
+	/// and 3 a join, and one a crossing of a filled outline with itself. cedar indexes a mesh in 16 bits, and drops a shape
+	/// past it whole.
+	inline constexpr std::size_t kMostDrawingVertices = 65535;
+	/// The most steps cedar's sweep may take to fill a drawing's shapes: for each, its points times its points and crossings
+	/// together, since at each of those the sweep can walk past every edge of the shape. Two shapes of the most points.
+	inline constexpr std::size_t kMostSweepSteps = 2 * kMostShapePoints * kMostShapePoints;
 	/// The largest gradient coordinate a drawing may reach anywhere within its limit: a gradient repeating more than
 	/// this often across a drawing is no picture, and cedar casts the coordinate to an int.
 	inline constexpr float kLargestGradientCoordinate = 1.0e6F;
 
-	/// What a drawing may hold. Checked once NanoSVG has parsed it (every transform, unit, and nested viewport applied)
-	/// and before any curve is flattened: a point outside the box or a non-finite one, a stroke wider than widestStroke,
-	/// or flattening into more than mostPoints points, or a shape or the whole drawing tessellating into more than its
-	/// most vertices refuses the drawing. The vertices are counted again with a crossing's own once it is flattened.
+	/// The elements NanoSVG draws, each into one shape at most.
+	inline constexpr std::array<std::string_view, 7> kDrawnSvgElements = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"};
+
+	/// How far a kind of drawing may reach. Checked, with the limits above, once NanoSVG has parsed it (every transform,
+	/// unit, and nested viewport applied) and before any curve is flattened: a point outside the box or a non-finite one, or
+	/// a stroke wider than widestStroke, refuses the drawing.
 	struct SvgLimits {
 		std::array<float, 2> low{};	 ///< in NanoSVG's units: the viewBox's, from its corner, when it has no width and height
 		std::array<float, 2> high{};
 		float				 widestStroke = 0.0F;
-		std::size_t			 mostPoints = kMostDrawingPoints;
-		std::size_t			 mostShapeVertices = kMostShapeVertices;
-		std::size_t			 mostVertices = std::numeric_limits<std::size_t>::max(); ///< of all its shapes, for a reader that draws them in one mesh
+		std::size_t			 mostSweepSteps = kMostSweepSteps; ///< fewer for a reader that tessellates a shape more than once
 	};
 
-	/// Parses an SVG's text into `document`. Returns why it can't be read: not well-formed XML, no <svg> root, or
-	/// elements nested past kDeepestSvgNesting; nothing when a walk over it is safe.
-	[[nodiscard]] std::optional<std::string> parseSvg(std::span<const std::byte> text, pugi::xml_document& document);
+	/// An SVG file's bytes, or as many as show parseSvg it is past kMostSvgBytes; nothing when it can't be opened.
+	[[nodiscard]] std::optional<std::string> readSvgFile(const std::filesystem::path& file);
 
-	/// The depth of the deepest element under `root`, the root 1, walked without recursion.
-	[[nodiscard]] std::size_t svgNestingDepth(const pugi::xml_node& root);
+	/// Parses an SVG's text into `document`. Returns why it can't be read, worded to follow the file's name: past
+	/// kMostSvgBytes, kMostGradientParts, or kMostGradientCopies, not well-formed XML, no <svg> root, or elements nested past
+	/// kDeepestSvgNesting. Nothing when NanoSVG may parse it and a walk over it is safe.
+	[[nodiscard]] std::optional<std::string> parseSvg(std::span<const std::byte> text, pugi::xml_document& document);
 
 	struct BoundedSvgArgs {
 		std::string_view svg; ///< text parseSvg took

@@ -1,6 +1,7 @@
 #include "assets/AssetValidator.h"
 
 #include "assets/AssetDefinition.h"
+#include "assets/CheckedSvg.h"
 #include "assets/CreatureConfigFiles.h"
 #include "assets/GroundLayer.h"
 #include "assets/GroundSvg.h"
@@ -15,9 +16,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -106,15 +106,14 @@ namespace assets {
 				if (!named.problem.empty()) {
 					continue;
 				}
-				const fs::path& file = named.path;
-				std::ifstream	in(file, std::ios::binary);
-				if (!in) {
+				const fs::path&					 file = named.path;
+				const std::optional<std::string> bytes = readSvgFile(file);
+				if (!bytes.has_value()) {
 					continue;
 				}
-				const std::string		 bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 				std::vector<std::string> issues;
 				static_cast<void>(readGroundSvg(
-					{.svg = std::as_bytes(std::span(bytes)),
+					{.svg = std::as_bytes(std::span(*bytes)),
 					 .periodMeters = args.periodMeters,
 					 .pixelsPerMeter = args.pixelsPerMeter,
 					 .name = file.string()},

@@ -21,7 +21,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -449,17 +448,10 @@ namespace assets {
 
 		DrawingFrame frameOf(const std::string& bytes) {
 			pugi::xml_document doc;
-			if (const pugi::xml_parse_result parsed = doc.load_buffer(bytes.data(), bytes.size()); !parsed) {
-				return {
-					.viewBox = std::nullopt,
-					.problem = std::string("is not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset)
-				};
+			if (std::optional<std::string> problem = parseSvg(std::as_bytes(std::span(bytes)), doc); problem.has_value()) {
+				return {.viewBox = std::nullopt, .problem = std::move(*problem)};
 			}
 			const pugi::xml_node root = doc.document_element();
-			// Checked before the data-lod pass walks it, which recurses a level an element.
-			if (svgNestingDepth(root) > kDeepestSvgNesting) {
-				return {.viewBox = std::nullopt, .problem = "nests elements more than " + std::to_string(kDeepestSvgNesting) + " deep"};
-			}
 			// NanoSVG takes an <svg> at any depth as a new viewport with its own viewBox and size, which the root's
 			// viewBox, its proportions (rule 7), and its scale (rule 13) would not cover.
 			const pugi::xml_node nested = root.find_node([&](const pugi::xml_node& node) { return node != root && std::string_view(node.name()) == "svg"; });
@@ -626,12 +618,12 @@ namespace assets {
 						continue;
 					}
 					const std::filesystem::path& resolved = named.path;
-					std::ifstream				 in(resolved, std::ios::binary);
-					if (!in) {
+					const std::optional<std::string> read = readSvgFile(resolved);
+					if (!read.has_value()) {
 						fail("drawing " + inQuotes(file) + " does not exist", resolved.string());
 						continue;
 					}
-					const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+					const std::string& bytes = *read;
 					const DrawingFrame frame = frameOf(bytes);
 					if (!frame.viewBox.has_value()) {
 						fail("drawing " + inQuotes(file) + " " + frame.problem, resolved.string());
@@ -747,12 +739,12 @@ namespace assets {
 							"drawing",
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
-									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, its curves "
-									"flatten into at most %zu points, and each shape tessellates into at most %zu vertices",
+									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, "
+									"each shape flattens into at most %zu points, and it tessellates into at most %zu vertices",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
-									kMostDrawingPoints,
-									kMostShapeVertices
+									kMostShapePoints,
+									kMostDrawingVertices
 								),
 							resolved.string(),
 							fileParts

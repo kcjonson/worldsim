@@ -276,16 +276,30 @@ A group whose id is `mark-<kind>` (`mark-chop`) is the def's own mark of that ki
 
 ### What a drawing may hold
 
-Every SVG a def names is read through `assets/CheckedSvg.h`, which checks it before cedar flattens or tessellates it; cedar checks nothing itself, and a drawing past these can crash it or keep it busy for over a minute. A drawing that fails is an error of the load naming the def and the file, and the def draws nothing. A drawing in no kind may nest elements more than 128 deep, have a point that isn't finite, or tessellate a shape into more than 65,535 vertices, an outline's crossings with itself counted. The rest depends on the kind:
+Every SVG a def names is read through `assets/CheckedSvg.h`, which checks it before cedar flattens or tessellates it; cedar checks nothing itself, and a drawing past these can crash it or keep it busy for minutes. A drawing that fails is an error of the load naming the def and the file, and the def draws nothing.
+
+Every kind of drawing is held to these:
+
+| | Most | Largest shipped |
+|---|---|---|
+| The file, checked before anything parses it | 1,000,000 bytes | 5,476 |
+| Elements nested | 128 deep | |
+| Gradients and stops, the file | 1,024 | none |
+| Drawn elements times gradients and stops, the file | 1,000,000 | none |
+| Points once flattened, a shape | 8,192 | 427, the whole drawing |
+| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535 | 556 |
+| Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps | |
+
+Gradients, stops, and drawn elements are counted in the file's text, those in a comment included, since NanoSVG reads some of them. A crossing, for the steps, is also an end of one edge that lies on another. How far a drawing may reach depends on the kind:
 
 | | Simple def | Ground tile | Parts drawing |
 |---|---|---|---|
 | Reader | `SimpleSvg.h` | `GroundSvg.h` | `PartsAsset.h`, [rule 13](../rendering/rotatable-placed-items.md#5-validation) |
 | Points lie within | 100,000 SVG units of zero, and 100 m of the pivot at the def's `worldHeight` | 100 m of the tile | 100 m of what the drawing covers |
-| Points once flattened, the file | 65,535 | 1,000,000 | 65,535 |
-| Vertices, the file | 65,535 (it is one mesh) | no limit of its own | no limit of its own |
 
-The largest shipped are far below: a simple drawing of 427 points and 556 vertices as they are counted here, a ground tile (Lua, held to no point limit) of 243,285 points, a parts drawing of 208 points.
+The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points, more than an SVG tile may hold.
+
+The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it.
 
 ### Procedural Asset Elements
 

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 // The game reads a drawing as NanoSVG does, to check it before cedar's loadSVG flattens it. cedar's NanoSVG is compiled
 // into its renderer and not exported, so this file compiles its own from the same vcpkg header, as C++ in an anonymous
@@ -76,15 +77,66 @@ namespace assets {
 			return buffer.data();
 		}
 
+		/// The depth of the deepest element under `root`, the root 1, walked without recursion.
+		std::size_t nestingDepth(const pugi::xml_node& root) {
+			std::size_t deepest = 0;
+			std::size_t depth = 0;
+			// Down to the first child, else across to the next sibling, else back up until one has a next sibling.
+			for (pugi::xml_node node = root; node;) {
+				if (node.type() == pugi::node_element) {
+					deepest = std::max(deepest, depth + 1);
+				}
+				if (node.first_child()) {
+					node = node.first_child();
+					++depth;
+					continue;
+				}
+				while (node && node != root && !node.next_sibling()) {
+					node = node.parent();
+					--depth;
+				}
+				node = node == root ? pugi::xml_node() : node.next_sibling();
+			}
+			return deepest;
+		}
+
+		struct ElementCounts {
+			std::size_t drawn = 0;
+			std::size_t gradientParts = 0;
+		};
+
+		/// Counted in the text, a tag from a '<' to the next '>', as NanoSVG finds them: it draws elements out of comments and
+		/// CDATA, which an XML parser skips.
+		ElementCounts countElements(std::string_view text) {
+			constexpr std::string_view kSpaces = " \t\n\v\f\r";
+			constexpr std::string_view kNameEnds = " \t\n\v\f\r/>";
+			ElementCounts			   counts;
+			for (std::size_t tag = text.find('<'); tag != std::string_view::npos; tag = text.find('<', tag)) {
+				const std::size_t	   start = std::min(text.find_first_not_of(kSpaces, tag + 1), text.size());
+				const std::string_view name = text.substr(start, text.find_first_of(kNameEnds, start) - start);
+				if (name == "stop" || name == "linearGradient" || name == "radialGradient") {
+					++counts.gradientParts;
+				} else if (std::ranges::find(kDrawnSvgElements, name) != kDrawnSvgElements.end()) {
+					++counts.drawn;
+				}
+				tag = std::min(text.find('>', tag), text.size());
+			}
+			return counts;
+		}
+
+		/// What a drawing's shapes come to in all, crossings aside.
+		struct Tally {
+			std::size_t vertices = 0;
+			std::size_t sweepSteps = 0;
+		};
+
 		/// The drawing as NanoSVG reads it, which is what loadSVG flattens, against the limits; the first thing past them.
-		/// `vertices` is how many the whole drawing tessellates into at most, crossings aside.
-		std::optional<std::string> pastLimits(std::string text, float tolerance, const SvgLimits& limits, std::size_t& vertices) {
+		std::optional<std::string> pastLimits(std::string text, float tolerance, const SvgLimits& limits, Tally& tally) {
 			// NanoSVG parses in place, so it gets its own copy.
 			const ParsedImage parsed{nsvgParse(text.data(), "px", 96.0F)};
 			if (parsed.image == nullptr) {
 				return std::nullopt; // loadSVG reports it
 			}
-			std::size_t points = 0;
 			for (const NSVGshape* shape = parsed.image->shapes; shape != nullptr; shape = shape->next) {
 				const bool stroked = shape->stroke.type != NSVG_PAINT_NONE && shape->strokeWidth > 0.0F;
 				// What appendShapeMesh puts in the one mesh it builds of the shape, as far as it can be counted before: the fill's
@@ -92,7 +144,8 @@ namespace assets {
 				// stroke band at its own bound, 4 vertices a segment and 3 a join. What an outline crossing itself adds is counted
 				// once it is flattened (tangled).
 				const bool	 gradientFill = shape->fill.type == NSVG_PAINT_LINEAR_GRADIENT || shape->fill.type == NSVG_PAINT_RADIAL_GRADIENT;
-				std::size_t shapeVertices = gradientFill && shape->paths != nullptr && shape->paths->next == nullptr ? 1 : 0;
+				std::size_t	 shapePoints = 0;
+				std::size_t	 shapeVertices = gradientFill && shape->paths != nullptr && shape->paths->next == nullptr ? 1 : 0;
 				if (shape->stroke.type != NSVG_PAINT_NONE && !(std::abs(shape->strokeWidth) <= limits.widestStroke)) {
 					return "a stroke " + number(shape->strokeWidth) + " units wide, past the widest it may be, " + number(limits.widestStroke);
 				}
@@ -114,13 +167,13 @@ namespace assets {
 					for (int segment = 0; segment + 3 < path->npts; segment += 3) {
 						const float* at = &path->pts[segment * 2];
 						pathPoints += flattenedPoints(
-							{{at[0], at[1]}, {at[2], at[3]}, {at[4], at[5]}, {at[6], at[7]}}, tolerance, 0, limits.mostPoints - std::min(points + pathPoints, limits.mostPoints)
+							{{at[0], at[1]}, {at[2], at[3]}, {at[4], at[5]}, {at[6], at[7]}}, tolerance, 0, kMostShapePoints - std::min(shapePoints + pathPoints, kMostShapePoints)
 						);
-						if (points + pathPoints > limits.mostPoints) {
-							return "curves that flatten into more than " + std::to_string(limits.mostPoints) + " points";
+						if (shapePoints + pathPoints > kMostShapePoints) {
+							return "a shape that flattens into more than " + std::to_string(kMostShapePoints) + " points; split it into smaller shapes";
 						}
 					}
-					points += pathPoints;
+					shapePoints += pathPoints;
 					shapeVertices += pathPoints;
 					if (stroked && pathPoints >= 2) {
 						const std::size_t segments = path->closed != 0 ? pathPoints : pathPoints - 1;
@@ -128,20 +181,23 @@ namespace assets {
 						shapeVertices += segments * 4 + joins * 3;
 					}
 				}
-				if (shapeVertices > limits.mostShapeVertices) {
-					return "a shape that tessellates into up to " + std::to_string(shapeVertices) + " vertices, past the " +
-						   std::to_string(limits.mostShapeVertices) + " one shape's mesh holds, so it would be dropped; split it into smaller shapes";
+				tally.vertices += shapeVertices;
+				if (tally.vertices > kMostDrawingVertices) {
+					return "shapes that tessellate into more than " + std::to_string(kMostDrawingVertices) + " vertices, the most one mesh holds";
 				}
-				vertices += shapeVertices;
-				if (vertices > limits.mostVertices) {
-					return "shapes that tessellate into more than " + std::to_string(limits.mostVertices) + " vertices, the most its one mesh holds";
+				if (shape->fill.type != NSVG_PAINT_NONE) {
+					tally.sweepSteps += shapePoints * shapePoints;
+				}
+				if (tally.sweepSteps > limits.mostSweepSteps) {
+					return "filled shapes whose points, squared and added up, pass " + std::to_string(limits.mostSweepSteps) +
+						   ", which take too long to fill; split them into smaller shapes";
 				}
 			}
 			return std::nullopt;
 		}
 
-		/// How many pairs of a filled shape's edges cross, counting no further than `most`. The sweep that fills it keeps a
-		/// vertex, and splits both edges, at each.
+		/// How many pairs of a filled shape's edges cross, or have an end of one inside the other, counting no further than
+		/// `most`. The sweep that fills it splits an edge at each, and at a crossing keeps a vertex.
 		std::size_t crossings(const cedar::LoadedSVGShape& shape, std::size_t most) {
 			struct Edge {
 				cedar::Vec2 start; ///< the end further left
@@ -163,6 +219,12 @@ namespace assets {
 				return (static_cast<double>(edge.end.x) - edge.start.x) * (static_cast<double>(point.y) - edge.start.y) -
 					   (static_cast<double>(edge.end.y) - edge.start.y) * (static_cast<double>(point.x) - edge.start.x);
 			};
+			// A corner two edges share splits neither.
+			const auto within = [](const Edge& edge, const cedar::Vec2& point, double pointSide) {
+				const auto [low, high] = std::minmax(edge.start.y, edge.end.y);
+				return pointSide == 0.0 && point.x >= edge.start.x && point.x <= edge.end.x && point.y >= low && point.y <= high && point != edge.start &&
+					   point != edge.end;
+			};
 			std::size_t found = 0;
 			for (std::size_t first = 0; first < edges.size(); ++first) {
 				const Edge& one = edges[first];
@@ -172,7 +234,14 @@ namespace assets {
 					if (std::max(other.start.y, other.end.y) < low || std::min(other.start.y, other.end.y) > high) {
 						continue;
 					}
-					if (side(one, other.start) * side(one, other.end) < 0.0 && side(other, one.start) * side(other, one.end) < 0.0 && ++found > most) {
+					const std::array<double, 2> ofOne = {side(one, other.start), side(one, other.end)};
+					if (ofOne[0] * ofOne[1] > 0.0) {
+						continue;
+					}
+					const std::array<double, 2> ofOther = {side(other, one.start), side(other, one.end)};
+					const bool					meets = (ofOne[0] * ofOne[1] < 0.0 && ofOther[0] * ofOther[1] < 0.0) || within(one, other.start, ofOne[0]) ||
+									   within(one, other.end, ofOne[1]) || within(other, one.start, ofOther[0]) || within(other, one.end, ofOther[1]);
+					if (meets && ++found > most) {
 						return found;
 					}
 				}
@@ -180,8 +249,8 @@ namespace assets {
 			return found;
 		}
 
-		/// The first shape whose crossings take it past the limits, the drawing holding `vertices` without them.
-		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, std::size_t vertices) {
+		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them.
+		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, std::size_t mostSweepSteps, Tally tally) {
 			for (const cedar::LoadedSVGShape& shape : shapes) {
 				if (!shape.hasFill) {
 					continue;
@@ -190,65 +259,69 @@ namespace assets {
 				for (const cedar::VectorPath& path : shape.paths) {
 					points += path.vertices.size();
 				}
-				const std::size_t room = std::min(limits.mostShapeVertices - std::min(points, limits.mostShapeVertices), limits.mostVertices - vertices);
+				const std::size_t room =
+					std::min(kMostDrawingVertices - tally.vertices, (mostSweepSteps - tally.sweepSteps) / std::max<std::size_t>(points, 1));
 				const std::size_t crossed = crossings(shape, room);
 				if (crossed > room) {
-					return "an outline of " + std::to_string(points) + " points that crosses itself more than " + std::to_string(room) +
-						   " times, each a vertex more than its mesh holds; draw it without the crossings";
+					return "an outline of " + std::to_string(points) + " points that crosses or touches itself more than " + std::to_string(room) +
+						   " times, the most that can be filled; draw it without the crossings";
 				}
-				vertices += crossed;
+				tally.vertices += crossed;
+				tally.sweepSteps += crossed * points;
 			}
 			return std::nullopt;
 		}
 
 	} // namespace
 
+	std::optional<std::string> readSvgFile(const std::filesystem::path& file) {
+		std::ifstream		  in(file, std::ios::binary | std::ios::ate);
+		const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+		if (size < 0) {
+			return std::nullopt;
+		}
+		std::string bytes(static_cast<std::size_t>(std::min<std::streamoff>(size, kMostSvgBytes + 1)), '\0');
+		in.seekg(0);
+		in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+		bytes.resize(static_cast<std::size_t>(in.gcount()));
+		return bytes;
+	}
+
 	std::optional<std::string> parseSvg(std::span<const std::byte> text, pugi::xml_document& document) {
+		if (text.size() > kMostSvgBytes) {
+			return "is over " + std::to_string(kMostSvgBytes) + " bytes, the most an SVG may be";
+		}
+		const ElementCounts counts = countElements({reinterpret_cast<const char*>(text.data()), text.size()});
+		if (counts.gradientParts > kMostGradientParts) {
+			return "has " + std::to_string(counts.gradientParts) + " gradients and stops, past the " + std::to_string(kMostGradientParts) + " a drawing may";
+		}
+		if (counts.drawn * counts.gradientParts > kMostGradientCopies) {
+			return "has " + std::to_string(counts.drawn) + " shapes and " + std::to_string(counts.gradientParts) +
+				   " gradients and stops, which multiplied pass " + std::to_string(kMostGradientCopies) + ", the most a drawing may";
+		}
 		const pugi::xml_parse_result parsed = document.load_buffer(text.data(), text.size());
 		if (!parsed) {
-			return std::string("not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset);
+			return std::string("is not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset);
 		}
 		const pugi::xml_node root = document.document_element();
 		if (std::string_view(root.name()) != "svg") {
-			return "no <svg> root element";
+			return "has no <svg> root element";
 		}
-		if (svgNestingDepth(root) > kDeepestSvgNesting) {
-			return "elements nest more than " + std::to_string(kDeepestSvgNesting) + " deep";
+		if (nestingDepth(root) > kDeepestSvgNesting) {
+			return "nests elements more than " + std::to_string(kDeepestSvgNesting) + " deep";
 		}
 		return std::nullopt;
 	}
 
-	std::size_t svgNestingDepth(const pugi::xml_node& root) {
-		std::size_t deepest = 0;
-		std::size_t depth = 0;
-		// Down to the first child, else across to the next sibling, else back up until one has a next sibling.
-		for (pugi::xml_node node = root; node;) {
-			if (node.type() == pugi::node_element) {
-				deepest = std::max(deepest, depth + 1);
-			}
-			if (node.first_child()) {
-				node = node.first_child();
-				++depth;
-				continue;
-			}
-			while (node && node != root && !node.next_sibling()) {
-				node = node.parent();
-				--depth;
-			}
-			node = node == root ? pugi::xml_node() : node.next_sibling();
-		}
-		return deepest;
-	}
-
 	BoundedSvg loadBoundedSvg(const BoundedSvgArgs& args) {
 		BoundedSvg out;
-		std::size_t vertices = 0;
-		out.pastLimits = pastLimits(std::string(args.svg), args.curveTolerance, args.limits, vertices);
+		Tally	   tally;
+		out.pastLimits = pastLimits(std::string(args.svg), args.curveTolerance, args.limits, tally);
 		if (out.pastLimits.has_value()) {
 			return out;
 		}
 		static_cast<void>(cedar::loadSVG(std::as_bytes(std::span(args.svg)), args.curveTolerance, out.shapes, args.name)); // false is no shapes
-		out.pastLimits = tangled(out.shapes, args.limits, vertices);
+		out.pastLimits = tangled(out.shapes, args.limits.mostSweepSteps, tally);
 		if (out.pastLimits.has_value()) {
 			out.shapes.clear();
 		}

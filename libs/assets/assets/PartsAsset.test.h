@@ -92,17 +92,19 @@ namespace assets::parts_fixtures {
 			return ::testing::AssertionFailure() << "no issue containing '" << part << "' for " << defName << "; got:" << all;
 		}
 
-		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, in one filled path: four vertices a
+		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, a filled path a column: four vertices a
 		// square, so a face's vertex count is set by its square count.
 		static std::string squaresSvg(int width, int height, int columns, int rows, int across, int down) {
-			std::string path;
+			std::string paths;
 			for (int column = 0; column < columns; ++column) {
+				paths += "<path fill=\"#808080\" d=\"";
 				for (int row = 0; row < rows; ++row) {
-					path += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
+					paths += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
 				}
+				paths += "\"/>";
 			}
 			return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + std::to_string(width) + " " + std::to_string(height) +
-				   "\"><path d=\"" + path + "\" fill=\"#808080\"/></svg>";
+				   "\">" + paths + "</svg>";
 		}
 
 		// A 1 m x 0.6 m box whose right face, and back face unless `rightOnly`, carry 13,000 squares each (52,000 vertices),

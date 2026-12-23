@@ -18,10 +18,10 @@ namespace assets {
 		// A tenth of a mip 0 texel: a flattened curve strays from the true one by less than a texel shows.
 		constexpr float kCurveToleranceTexels = 0.1F;
 
-		// A shape wraps across one edge of the tile, so none reaches far past it. The most points is four times what the
-		// densest shipped generator draws (Ground_Grass, 243,285); the paths are packed into as many meshes as they need.
-		constexpr float		  kFarthestPastTileMeters = 100.0F;
-		constexpr std::size_t kMostGroundPoints = 1'000'000;
+		// A shape wraps across one edge of the tile, so none reaches far past it.
+		constexpr float kFarthestPastTileMeters = 100.0F;
+		// The bake tessellates a shape once for each place it wraps to: 9 for one past every edge.
+		constexpr std::size_t kMostWraps = 9;
 
 		// Elements an author might expect drawn that NanoSVG skips.
 		constexpr std::array<std::string_view, 3> kUndrawn = {"use", "text", "image"};
@@ -115,7 +115,7 @@ namespace assets {
 			.low = {-kFarthestPastTileMeters, -kFarthestPastTileMeters},
 			.high = {args.periodMeters + kFarthestPastTileMeters, args.periodMeters + kFarthestPastTileMeters},
 			.widestStroke = kFarthestPastTileMeters,
-			.mostPoints = kMostGroundPoints,
+			.mostSweepSteps = kMostSweepSteps / kMostWraps,
 		};
 		LodSvg svg = readLodSvg(
 			{.svg = args.svg, .curveTolerance = tolerance, .name = args.name, .onElement = checkElement, .limits = limits}, issues

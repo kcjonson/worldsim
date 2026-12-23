@@ -6,8 +6,7 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -45,9 +44,8 @@ namespace assets {
 	SvgMarks svgMarks(const std::filesystem::path& path) {
 		SvgMarks		   marks;
 		pugi::xml_document document;
-		std::ifstream	   file(path, std::ios::binary);
-		const std::string  bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-		if (parseSvg(std::as_bytes(std::span(bytes)), document).has_value()) {
+		const std::optional<std::string> bytes = readSvgFile(path);
+		if (!bytes.has_value() || parseSvg(std::as_bytes(std::span(*bytes)), document).has_value()) {
 			return marks;
 		}
 		collectMarks(document, {}, marks);

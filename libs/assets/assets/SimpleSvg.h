@@ -9,7 +9,6 @@
 #include <pugixml.hpp>
 
 #include <cmath>
-#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -25,8 +24,6 @@ namespace assets {
 	[[nodiscard]] inline bool withinSimpleSvgReach(glm::vec2 meters) {
 		return std::abs(meters.x) <= kFarthestSimpleSvgMeters && std::abs(meters.y) <= kFarthestSimpleSvgMeters;
 	}
-	/// The most vertices a simple def's drawing may tessellate into: its template is one mesh of 16-bit indices.
-	inline constexpr std::size_t kMostSimpleSvgVertices = 65535;
 
 	/// A simple def's pivot frame: SVG user units to meters about the def's pivot, the centre of the drawing's
 	/// path-vertex bbox, scaled so the bbox is worldHeight tall. The template mesh, the metadata collider and the motion

@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -21,7 +19,6 @@ namespace assets {
 			.low = {-kFarthestSimpleSvgUnits, -kFarthestSimpleSvgUnits},
 			.high = {kFarthestSimpleSvgUnits, kFarthestSimpleSvgUnits},
 			.widestStroke = kFarthestSimpleSvgUnits,
-			.mostVertices = kMostSimpleSvgVertices,
 		};
 
 		struct Extent {
@@ -68,15 +65,14 @@ namespace assets {
 		}
 
 		std::string problemOf(SimpleSvg& svg, const std::filesystem::path& file, float worldHeight) {
-			std::ifstream in(file, std::ios::binary);
-			if (!in) {
+			const std::optional<std::string> bytes = readSvgFile(file);
+			if (!bytes.has_value()) {
 				return "can't be read";
 			}
-			const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-			if (std::optional<std::string> problem = parseSvg(std::as_bytes(std::span(bytes)), svg.document); problem.has_value()) {
+			if (std::optional<std::string> problem = parseSvg(std::as_bytes(std::span(*bytes)), svg.document); problem.has_value()) {
 				return std::move(*problem);
 			}
-			BoundedSvg bounded = loadBoundedSvg({.svg = bytes, .curveTolerance = kCurveToleranceUnits, .name = file.string(), .limits = kLimits});
+			BoundedSvg bounded = loadBoundedSvg({.svg = *bytes, .curveTolerance = kCurveToleranceUnits, .name = file.string(), .limits = kLimits});
 			if (bounded.pastLimits.has_value()) {
 				return "has " + *bounded.pastLimits;
 			}

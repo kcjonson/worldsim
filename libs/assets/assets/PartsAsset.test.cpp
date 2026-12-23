@@ -8,6 +8,7 @@
 #include "assets/ItemOverlays.h"
 #include "assets/ItemView.h"
 #include "assets/PointTurn.h"
+#include "assets/SvgPaths.test.h"
 #include "assets/TurnQuanta.h"
 #include "assets/UseAreaRoom.h"
 #include "assets/ViewConfig.h"
@@ -968,7 +969,6 @@ TEST_F(PartsAssetTest, Rule6RefusesDrawingAndScriptNamesTheGameMayNotOpen) {
 		"<sides color=\"#000000\" drawing=\"/elsewhere/side.svg\"><face side=\"front\" drawing=\"con.svg\"/></sides></part></parts><placements>" + place("a") +
 			"</placements><partsScript>nul.lua</partsScript>"
 	);
-	load("Paths");
 	writeDef(
 		"CoverPath",
 		"<parts>" + block("mattress", -1.0F, -0.4F, 1.0F, 0.4F, 0, 0.3F) + "</parts><placements>" + place("mattress") +
@@ -979,6 +979,7 @@ TEST_F(PartsAssetTest, Rule6RefusesDrawingAndScriptNamesTheGameMayNotOpen) {
 	EXPECT_TRUE(hasIssue("CoverPath", "'aux.lua' names a Windows device"));
 	ASSERT_TRUE(covered->usePose.has_value());
 	EXPECT_FALSE(covered->usePose->cover.has_value());
+	load("Paths");
 	EXPECT_TRUE(hasIssue("Paths", "'@shared/top.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "'/elsewhere/side.svg' is outside the item's folder"));
 	EXPECT_TRUE(hasIssue("Paths", "drawing 'con.svg' names a Windows device"));
@@ -1270,22 +1271,8 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"" + viewBox + "\">" + inner + "</svg>";
 	};
 	const std::string square = "<rect width=\"100\" height=\"100\" fill=\"#000\"/>";
-	const auto repeated = [](const std::string& text, int count) {
-		std::string out;
-		for (int i = 0; i < count; ++i) {
-			out += text;
-		}
-		return out;
-	};
-	// A star of `points` (odd) whose every edge crosses nearly every other.
-	const auto tangle = [](int points) {
-		std::string path;
-		for (int i = 0; i < points; ++i) {
-			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i * (points / 2) % points) / static_cast<float>(points);
-			path += (i == 0 ? "M" : " L") + std::to_string(50.0F + 50.0F * std::cos(angle)) + " " + std::to_string(50.0F + 50.0F * std::sin(angle));
-		}
-		return "<path fill=\"#000\" d=\"" + path + " Z\"/>";
-	};
+	const auto filled = [](const std::string& path) { return "<path fill=\"#000\" d=\"" + path + "\"/>"; };
+	using svg_paths::repeated;
 	const auto gradient = [&](const std::string& end) {
 		return drawing(
 			"0 0 1000000 1000000",
@@ -1310,8 +1297,11 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) units"},
 		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) units"},
 		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 units wide"},
-		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has curves that flatten into more than 65535 points"},
-		{"Tangle", "", drawing("0 0 100 100", tangle(1001)), "", "has an outline of 1001 points that crosses itself more than 64534 times"},
+		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has a shape that flattens into more than 8192 points"},
+		{"Tangle", "", drawing("0 0 100 100", filled(svg_paths::star(1001, 100.0))), "", "has an outline of 1001 points that crosses or touches itself more than 64534 times"},
+		{"LongComb", "", drawing("0 0 100 100", filled(svg_paths::comb(8194, 100.0))), "", "has a shape that flattens into more than 8192 points"},
+		{"ManyStops", "", drawing("0 0 100 100", "<linearGradient id=\"g\">" + repeated("<stop/>", 1024) + "</linearGradient>" + square), "", "has 1025 gradients and stops"},
+		{"HugeFile", "", drawing("0 0 100 100", square + std::string(1'000'000, ' ')), "", "is over 1000000 bytes"},
 		{"NestedViewport", "", drawing("0 0 100 100", "<svg viewBox=\"0 0 100 100\" width=\"1e-20\" height=\"1e-20\">" + square + "</svg>"), "", "has an <svg> inside its root"},
 		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},
 		// A gradient's mapped transform: finite (an end NanoSVG reads as infinite makes it NaN) and no coordinate past a

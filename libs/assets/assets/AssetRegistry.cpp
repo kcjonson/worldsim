@@ -3,6 +3,7 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/AssetMarks.h"
+#include "assets/CheckedSvg.h"
 #include "assets/ConfigNumber.h"
 #include "assets/DetailLevels.h"
 #include "assets/GroundSvg.h"
@@ -36,7 +37,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -502,15 +502,14 @@ namespace assets {
 				return false;
 			}
 			const std::string file = def.resolvePath(def.svgPaths[seed % def.svgPaths.size()]).string();
-			std::ifstream	  in(file, std::ios::binary);
-			if (!in) {
+			const std::optional<std::string> bytes = readSvgFile(file);
+			if (!bytes.has_value()) {
 				LOG_ERROR(Engine, "Ground AssetDef '%s' can't read its SVG %s", def.defName.c_str(), file.c_str());
 				return false;
 			}
-			const std::string		 bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 			std::vector<std::string> issues;
 			out = readGroundSvg(
-				{.svg = std::as_bytes(std::span(bytes)),
+				{.svg = std::as_bytes(std::span(*bytes)),
 				 .periodMeters = def.ground.periodMeters,
 				 .pixelsPerMeter = def.ground.pixelsPerMeter,
 				 .name = file},
