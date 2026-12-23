@@ -42,7 +42,7 @@ namespace ecs {
 					garment.colors[*index] = override.value;
 				}
 			}
-			// Nothing comes off: an outfit's garments don't clash (checkFigureReferences).
+			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
 			static_cast<void>(putOn(worn, std::move(garment), registry));
 		}
 		return worn;

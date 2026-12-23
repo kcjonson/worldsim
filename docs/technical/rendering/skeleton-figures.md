@@ -1474,7 +1474,7 @@ What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui 
 - **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the worn garment that has a `<pack>`, which is then not in the Worn list; with none worn it is empty.
+`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the garment worn on the `back` place, a pack or a cape, which is then not in the Worn list; with none worn it is empty.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 
@@ -1497,7 +1497,6 @@ These are open work, each to be fixed or accepted in the stage named.
 | Seen from the front (chair turns near 0), a sitter covers nearly all of his chair: a small seat under a big-headed person, and he can read as crouching | not planned; it is what the view shows |
 | Sitting down and getting up are instant, and he moves from where he stood to the seat in one frame | not planned; as any pose change |
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
-| A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
 | Seen from the front, the shade down the right of the trunk narrows in toward the crotch and the thigh's own shade starts outside it, so a lit wedge lies between them | not planned; one tone over the trunk and thighs together is the fix |
 | Seen from the front his hands are mittens with no thumb, and in profile his nose is a round lump that overlaps his eye. Both are the game's parts, too small to tell there | not planned |

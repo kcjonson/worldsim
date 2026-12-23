@@ -6,6 +6,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/figure/FigureDef.h>
 #include <cassert>
 #include <format>
 #include <ecs/components/Appearance.h>
@@ -337,8 +338,9 @@ namespace world_sim {
 			if (worn != nullptr) {
 				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
 					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
-					const bool					   isPack = def != nullptr && def->garment != nullptr && !def->garment->packs.empty();
-					if (isPack && !gearData.back.has_value()) {
+					const bool					   onBack = def != nullptr && def->garment != nullptr &&
+										std::ranges::find(def->garment->places, assets::GarmentPlace::Back) != def->garment->places.end();
+					if (onBack && !gearData.back.has_value()) {
 						gearData.back = registry.labelOf(garment.defName);
 					} else {
 						gearData.worn.push_back(registry.labelOf(garment.defName));
