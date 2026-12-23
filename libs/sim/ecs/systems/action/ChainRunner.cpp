@@ -282,6 +282,10 @@ namespace ecs {
 		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
 		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
 							  actionEntries.of(reached.firstDo->action.handle).asleep;
+		// Of the idle rows' chains only a search is started with work suspended: any other abandons it (keepsSuspendedWork).
+		if (task->suspended) {
+			task->suspended->letGo = start.idleRow != nullptr;
+		}
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
 		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
@@ -897,8 +901,9 @@ namespace ecs {
 			if (task.state != TaskState::Arrived) {
 				return;
 			}
-			// What started a need's trip is asked again where it ends, before the action after it starts.
-			AIDecisionSystem*				ai = task.chain.entryKind == ChainEntryKind::Need ? decisionSystem() : nullptr;
+			// What started a need's trip is asked again where it ends, before the action after it starts. A search for its
+			// source meets no need where it ends.
+			AIDecisionSystem* ai = task.chain.entryKind == ChainEntryKind::Need && task.chain.idleRow == nullptr ? decisionSystem() : nullptr;
 			const AIDecisionSystem::Arrival arrival = ai != nullptr ? ai->reconsiderOnArrival(actor.entity) : AIDecisionSystem::Arrival::GoesOn;
 			if (arrival == AIDecisionSystem::Arrival::NotNeeded) {
 				endChain(actor, "no need it serves is below seek where its walk ended");

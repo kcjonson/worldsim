@@ -177,7 +177,7 @@ struct ChainOffer {
 	/// The place of the structure its chain's `<work>` acts on, which its distance is measured to wherever the
 	/// creature stands to work it; none for an option that works no structure.
 	std::optional<world::WorldPoint> workedAt;
-	/// The needs it serves, a bit per slot of the colonist's need list.
+	/// The needs it serves, or searches for a source of, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
 	ChainTarget target;
@@ -250,6 +250,9 @@ struct ChainOffer {
 	bool marked = false;
 	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
 	bool leavesGoods = false;
+
+	/// An idle row's chain that goes looking for a source of the needs it names, rather than meeting them.
+	[[nodiscard]] bool searches() const { return idleRow != nullptr && needs != 0; }
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
@@ -728,8 +731,8 @@ private:
 	uint32_t putDownArmful(Inventory& inventory, world::WorldPoint position);
 
 	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
-	/// where held it would keep a chopper's hands full from one marked tree to the next. A need, an order, and an episode
-	/// leave it to him, as he goes back to his work after.
+	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
+	/// a need's source. Any other need, an order, and an episode leave it to him, as he goes back to his work after.
 	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
@@ -975,9 +978,9 @@ private:
 	bool resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option);
 
 	/// What the selection finds of an Available row: one it may take, one passed over (marked as it is: NoSource with no
-	/// known way to its target, or what its deferred chain resolved to), or one gone from the trace (a wander none of
-	/// whose drawn points fits).
-	enum class RowCheck : uint8_t { Takeable, Passed, Gone };
+	/// known way to its target, or what its deferred chain resolved to), or one gone from the trace: a wander none of
+	/// whose drawn points fits, or a search in that case, which ends the selection with nothing selected.
+	enum class RowCheck : uint8_t { Takeable, Passed, Gone, SearchDrewNothing };
 	/// Check the Available row `at` of `trace` as the selection does, resolving a deferred chain and testing the reach
 	/// of its target. The selection calls it in priority order, and a bumped colonist's carry-in is chosen by it.
 	RowCheck checkRow(const ChainDecision& decision, struct DecisionTrace& trace, std::size_t at);
@@ -1006,9 +1009,18 @@ private:
 	void addNeedOptions(
 		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
 	);
+	/// The idle rows that look for a need's source (`searchesFor`), each on the rung of the most pressing need it looks for
+	/// that is urgent with no source known, and not offered while there is none. Read from the need options in `trace`, and
+	/// sets DecisionTrace::needsWithNoSource. Never part of an arrival's re-check (reconsiderOnArrival).
+	void addSearchOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// The idle rows that look for nothing, on the idle rung.
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
-	/// Settle DecisionTrace::roamingFor, which addIdleOptions filled from the searching row on offer, once the pick is made.
-	void settleRoaming(struct DecisionTrace& trace) const;
+	/// Offer the creature's idle row `row` on the rung `tier`: as a need's chain when it searches for `searchedNeeds`, else
+	/// as an idle one.
+	void offerIdleRow(
+		const ChainDecision& decision, const CreatureChains& creature, std::size_t row, uint8_t tier, NeedMask searchedNeeds,
+		struct DecisionTrace& trace
+	);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
@@ -1328,7 +1340,8 @@ private:
 	/// withdraw toward a storage container.
 	[[nodiscard]] std::optional<GatheringLeg> gatheringLegToward(std::size_t workIndex, const GoalTask* root) const;
 
-	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`).
+	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`). So does a search:
+	/// nobody lugs a load about for the hours it may last.
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
 	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.

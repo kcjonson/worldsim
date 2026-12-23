@@ -913,7 +913,7 @@ namespace ecs {
 	}
 
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
-		if (task.chain.needs == 0 || !task.chain.active() || library == nullptr) {
+		if (task.chain.needs == 0 || task.chain.idleRow != nullptr || !task.chain.active() || library == nullptr) {
 			return nullptr;
 		}
 		// The route is the running `go`'s, the one the option's round was asked for (resolveChainTarget), nested in a `<run>`
@@ -954,6 +954,7 @@ namespace ecs {
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
+			addSearchOptions(decision, *creature, trace);
 		}
 		if (isColonyMember(*world, decision.entity)) {
 			addLowMoodOption(decision, trace);
@@ -1218,54 +1219,76 @@ namespace ecs {
 		}
 	}
 
+	void AIDecisionSystem::addSearchOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		// A source he knows of but can't use now, held by another or regrowing, is not one to look for.
+		NeedMask known = 0;
+		NeedMask unknown = 0;
+		for (const EvaluatedOption& option : trace.options) {
+			const bool none = option.status == OptionStatus::NoSource || option.status == OptionStatus::NoRowApplies;
+			NeedMask&  into = none ? unknown : known;
+			into = static_cast<NeedMask>(
+				into | (option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].needs : slotBit(option.needSlot))
+			);
+		}
+		unknown = static_cast<NeedMask>(unknown & ~known);
+		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
+			NeedMask	missing = 0;
+			const Need* pressing = nullptr;
+			for (const assets::NeedId need : creature.idleChains[row].row->searchesFor) {
+				const uint8_t slot = chainNeedSlots.slotOf(decision.needs, need);
+				if (slot == kNoNeedSlot || (unknown & slotBit(slot)) == 0 || !decision.needs.at(slot).isUrgent()) {
+					continue;
+				}
+				missing = static_cast<NeedMask>(missing | slotBit(slot));
+				if (pressing == nullptr || decision.needs.at(slot).level() > pressing->level()) {
+					pressing = &decision.needs.at(slot);
+				}
+			}
+			trace.needsWithNoSource = static_cast<NeedMask>(trace.needsWithNoSource | missing);
+			if (pressing != nullptr) {
+				offerIdleRow(decision, creature, row, rungOf(*pressing), missing, trace);
+			}
+		}
+	}
+
 	void AIDecisionSystem::addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
+			if (creature.idleChains[row].row->searchesFor.empty()) {
+				offerIdleRow(decision, creature, row, m_rungs.idle, 0, trace);
+			}
+		}
+	}
+
+	void AIDecisionSystem::offerIdleRow(
+		const ChainDecision& decision, const CreatureChains& creature, std::size_t row, uint8_t tier, NeedMask searchedNeeds, DecisionTrace& trace
+	) {
 		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
 		// a target that may draw from the sim's seeded generator (`place="around"`) waits for the selection to reach it
 		// (resolveDeferredChain), and any other is resolved now, so the row reads its status. A row whose condition does
 		// not hold is not offered, and keeps its place in the order. With a nav system but no mesh yet nothing tells where
 		// a drawn place is walkable, so a row walking to one is not offered; with no nav system every place is.
-		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
-		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
-			const CreatureChains::IdleChain& idle = creature.idleChains[row];
-			if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, asked)) {
-				continue;
-			}
-			if (idle.drawsPlace && m_navSystem != nullptr && !decision.haveMesh) {
-				continue;
-			}
-			EvaluatedOption option;
-			option.tier = m_rungs.idle;
-			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
-			option.reason = idle.label;
-			offerChain(
-				decision,
-				{.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .drawsPlace = idle.drawsPlace, .idleRow = idle.row},
-				option, idle.chain.index, trace
-			);
-			for (const assets::NeedId need : idle.row->searchesFor) {
-				const uint8_t slot = chainNeedSlots.slotOf(decision.needs, need);
-				if (slot != kNoNeedSlot && decision.needs.at(slot).isUrgent()) {
-					trace.roamingFor = static_cast<NeedMask>(trace.roamingFor | slotBit(slot));
-				}
-			}
+		const CreatureChains::IdleChain& idle = creature.idleChains[row];
+		if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, {.world = *world, .colonist = decision.entity})) {
+			return;
 		}
-	}
-
-	void AIDecisionSystem::settleRoaming(DecisionTrace& trace) const {
-		// With nothing selected no point he drew would do this time, and he waits where he is to draw others: still roaming.
-		if (const EvaluatedOption* selected = trace.getSelected()) {
-			const assets::IdleRow* row = chainOffers[selected->chainOffer].idleRow;
-			if (row == nullptr || row->searchesFor.empty()) {
-				trace.roamingFor = 0;
-				return;
-			}
+		if (idle.drawsPlace && m_navSystem != nullptr && !decision.haveMesh) {
+			return;
 		}
-		// A source he knows of but can't use now, held by another or regrowing, is not one he is looking for.
-		for (const EvaluatedOption& option : trace.options) {
-			if (option.needSlot != kNoNeedSlot && option.status != OptionStatus::NoSource && option.status != OptionStatus::NoRowApplies) {
-				trace.roamingFor = static_cast<NeedMask>(trace.roamingFor & ~slotBit(option.needSlot));
-			}
-		}
+		// A search meets no need itself, so it counts none served and any option that does ranks first on its rung.
+		EvaluatedOption option;
+		option.tier = tier;
+		option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
+		option.reason = idle.label;
+		offerChain(
+			decision,
+			{.chain = idle.chain,
+			 .kind = searchedNeeds != 0 ? ChainEntryKind::Need : ChainEntryKind::Idle,
+			 .needs = searchedNeeds,
+			 .deferred = idle.deferred,
+			 .drawsPlace = idle.drawsPlace,
+			 .idleRow = idle.row},
+			option, idle.chain.index, trace
+		);
 	}
 
 	void AIDecisionSystem::addOrderOption(const ChainDecision& decision, DecisionTrace& trace) {
@@ -1450,8 +1473,7 @@ namespace ecs {
 
 	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
 		const assets::IdleRow* row = task.chain.idleRow;
-		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || row == nullptr ||
-			row->card.empty()) {
+		if (!task.chain.active() || row == nullptr || row->card.empty()) {
 			return nullptr;
 		}
 		return &row->card;
@@ -3046,8 +3068,10 @@ namespace ecs {
 			offer.takes && (reached.acting->amount == assets::StepAmount::Meal || reached.acting->amount == assets::StepAmount::Full);
 		// The act it walks to first consumes, so nothing before it fetched: it eats what it carries.
 		offer.eatsCarried = reached.acting != nullptr && performs<assets::ConsumeEffect>(*library, reached.acting->action.handle);
-		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).
-		const std::size_t round = offer.kind == ChainEntryKind::Need && reached.go != nullptr && reached.go->query
+		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf). A search for
+		// a need's source draws a place, as any idle row's walk does.
+		const bool		  meetsNeed = offer.kind == ChainEntryKind::Need && !offer.searches();
+		const std::size_t round = meetsNeed && reached.go != nullptr && reached.go->query
 									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)
 									  : 0;
 		ChainTarget						first;
@@ -3097,7 +3121,7 @@ namespace ecs {
 			// On a later leg of this chain the target walked to is that leg's, not one this query picked: nothing is kept.
 			offer.onLaterLeg = sameEntry && running.depth == 1 && !atFirstGo(*library, running, offer.chain, reached);
 			std::optional<PlaceKey> keep = offer.onLaterLeg ? std::nullopt : keptKey(running.stepTarget);
-			if (!keep.has_value() && !offer.onLaterLeg && offer.kind == ChainEntryKind::Need) {
+			if (!keep.has_value() && !offer.onLaterLeg && meetsNeed) {
 				// A kept target is taken alone, so one this chain refuses would leave the option nothing: it is not kept.
 				const ChainTarget* heading = decision.currentTask.needSourceHeadingFor();
 				const PlaceKey*	   headingKey = heading != nullptr ? placeKeyOf(heading->identity) : nullptr;
@@ -3116,7 +3140,7 @@ namespace ecs {
 				round > 0 ? round - 1 : 0, keep, std::nullopt, offer.meal ? std::optional(mealShortfallOf(decision.needs, offer.chain)) : std::nullopt
 			);
 #ifdef DEVELOPMENT_BUILD
-			if (offer.kind == ChainEntryKind::Need) {
+			if (meetsNeed) {
 				needSourceVisits += picked.visits;
 			}
 #endif

@@ -2075,6 +2075,21 @@ namespace ecs::test {
 		EXPECT_TRUE(drops.empty());
 	}
 
+	// An axe noted as let go while a delivery of his still claims it stays with him for that delivery, and the note goes.
+	TEST_F(EquipmentTest, AToolHisDeliveryClaimsIsNotSetDownForANoteOfIt) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::None, 2));
+		Task& task = *getTask(colonist);
+		task.abandon(axeId, 1);
+		task.state = TaskState::Moving;
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_TRUE(drops.empty());
+		EXPECT_EQ(axesCarried(), 2U);
+		EXPECT_TRUE(task.abandoned.empty());
+		act(colonist, kContainerPos);
+		EXPECT_EQ(axesStored(), 2U);
+	}
+
 	// The storage container stops asking for axes while a need holds him: the record ends, the axe he lifted is set
 	// down, and his own stays.
 	TEST_F(EquipmentTest, AToolDeliveryItsContainerNoLongerWantsIsSetDown) {
@@ -2623,6 +2638,33 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_EQ(setDown, 2U);
 		EXPECT_EQ(ecs::availableQuantity(inventory, "Stone"), 3U);
+	}
+
+	// A take is noted as goods to set down only on a work chain: one for a need or a low mood takes what that chain is about.
+	TEST_F(ChainClaimsTest, OnlyAWorkChainsTakeIsNotedAsGoodsToSetDown) {
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const glm::vec2 pilePos{5.0F, 0.0F};
+		storageGoal(makeStorageContainer(containerPos, StoragePriority::Medium), containerPos);
+		for (const ChainEntryKind kind : {ChainEntryKind::Work, ChainEntryKind::Need, ChainEntryKind::LowMood}) {
+			SCOPED_TRACE(static_cast<int>(kind));
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, kLanding + pilePos);
+			makeLoosePile(*world, pile, stoneId, kLanding + pilePos, 2);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			remember(colonist, pilePos, "Stone", assets::CapabilityType::Carryable);
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, "haul_from_pile"));
+			Task& task = *getTask(colonist);
+			ecs::setPosition(*world, colonist, kLanding + pilePos);
+			task.state = TaskState::Arrived;
+			actions->update(0.25F);
+			ASSERT_TRUE(world->getComponent<Action>(colonist)->isActive()) << "he bends to pick them up";
+			task.chain.entryKind = kind;
+			act(colonist, pilePos);
+			ASSERT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Stone"), 2U);
+			EXPECT_EQ(task.abandoned.empty(), kind != ChainEntryKind::Work);
+			world->destroyEntity(colonist);
+		}
 	}
 
 	/// Two bushes marked for harvest. Goods let go of are counted, with where the last of them fell.
@@ -7154,6 +7196,52 @@ namespace ecs::test {
 		EXPECT_EQ(dropped, 4U);
 		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
 		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+	}
+
+	// Critically thirsty with no water he knows, he sets down what fills both his arms as he sets out to look: an armful
+	// where he stands, whether or not he was on his way with it, and a packaged thing where the world says, its placement
+	// open to anyone.
+	TEST_F(SleepReleaseTest, WhatFillsBothArmsIsSetDownToSearchForWater) {
+		childGoal(GoalType::Haul, craftRoot(station, stationPos, "Wood", 4), station, stationPos, woodId);
+		uint32_t dropped = 0;
+		ai->setDropResourceCallback([&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+			EXPECT_EQ(item, "Wood");
+			dropped += quantity;
+		});
+		const EntityID carrier = createColonist({0.0F, 0.0F});
+		auto&		   inventory = *world->getComponent<Inventory>(carrier);
+		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "carry_in"));
+		world->getComponent<NeedsComponent>(carrier)->get("thirst").value = 5.0F;
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "common/wander"));
+		EXPECT_EQ(dropped, 4U);
+		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
+		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+
+		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
+		getTask(carrier)->clear();
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "common/wander"));
+		EXPECT_EQ(dropped, 8U);
+
+		registerItem("Shelf", 2, 12.0F);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	shelf = world->createEntity();
+		ecs::setPosition(*world, shelf, kLanding + itemPos);
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = fromLanding(8.0F, 0.0F)});
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "place_packaged"));
+		act(sleeper, itemPos);
+		ASSERT_EQ(world->getComponent<Inventory>(sleeper)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
+		world->getComponent<NeedsComponent>(sleeper)->get("thirst").value = 5.0F;
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "common/wander"));
+		EXPECT_FALSE(world->getComponent<Inventory>(sleeper)->carryingPackagedEntity.has_value());
+		EXPECT_FALSE(world->getComponent<Packaged>(shelf)->beingCarried);
+		EXPECT_TRUE(world->getComponent<Packaged>(shelf)->targetPosition.has_value()) << "where the player wants it";
 	}
 
 	TEST_F(SleepReleaseTest, WhatOneHandHoldsStaysWithTheSleeper) {

@@ -90,7 +90,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
+| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends; `SuspendedWork::letGo` says the same of a search for food or water |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
@@ -707,10 +707,8 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- human/idling.xml: human/idling -->
 <behavior id="idling" label="Wandering">
-  <idle chain="common/wander" when="need(hunger) &lt; 25 or need(thirst) &lt; 25" searchesFor="hunger thirst"
-        label="Looking for food or water" card="Wandering"/>
-  <idle chain="stroll" when="need(hunger) &gt;= 25 and need(thirst) &gt;= 25" about="idle_place" keepHours="4"
-        label="All needs satisfied" card="Wandering"/>
+  <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
   <chain id="stroll">
     <go query="stroll_point"/>
   </chain>
@@ -2469,18 +2467,27 @@ way to it a long way round, he paces the near side: he can get there, so it is i
 don't end it. A need, a job, or a sleep that takes him elsewhere does.
 
 A walk with no end to it is also how a colonist finds what he has never seen, so one who comes to harm for want of a
-source is not held to a place. While his hunger or thirst is urgent (below 25) the human's other idle row runs in place
-of the stroll: `common/wander`, which asks for no place. A source he knows a way to is on offer on a rung above idling, so
-he only gets as far as this row with none. The two rows' conditions are each other's opposites, so one is offered and
-never both: a second row on offer would draw its own points whenever the first drew none. Hygiene and recreation are left out on
-purpose, since nobody is harmed by going without. No need says so in its own data, so the row names the two; a mod
-whose need is as pressing names it in both conditions, and in `searchesFor`.
+source is not held to a place, nor to his work. That is the human's other idle row, `common/wander`, which asks for no
+place, and its `searchesFor` lists the needs its walk looks for a source of. At each decision the needs it lists that are
+urgent, and that he knows no source of he can get to, are missing one. With any missing the row is offered, on the rung
+of the most pressing of them: an urgent hunger sends him looking before his work, and a critical one before the player's
+order and out of his sleep. With none missing it isn't offered at all, and it is never on the idle rung. So a source he
+knows of but has to wait for, held by another or regrowing, is no reason to look, and he works or strolls in the
+meantime. The search meets no need itself, so on its own rung any option that does comes first, and water he sees on the
+way is drunk at once.
 
-`searchesFor` lists the needs a row's walk looks for a source of. The decision that sends him on such a row settles which of
-them he roams for, those urgent with no source he knows and can get to, on his trace (`DecisionTrace::roamingFor`, a bit
-per slot of his need list), for whatever tells the player so; one that only waits for a source, held by another or
-regrowing, is not among them. It holds from stroll to stroll and through a decision that found no point to walk to, and
-goes at the decision that turns him to anything else, and when the player takes him.
+When none of the points it draws can be reached he stands until the next decision draws others, half a second or so,
+rather than start on work he would leave again. What fills both his arms is set down as he sets out, and what is left of
+the work he left stays his to go back to but holds no goods meanwhile, as when he sleeps
+([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
+
+Hygiene and recreation are left out of `searchesFor` on purpose, since nobody is harmed by going without. No need says
+so in its own data, so the row names the two; a mod whose need is as pressing names it there too.
+
+The missing needs are on his trace (`DecisionTrace::needsWithNoSource`, a bit per slot of his need list), for whatever
+tells the player so. They are about the needs and not about what he is doing: they are settled at every decision, so they
+read the same while he follows an order or sleeps. One the player controls makes no decisions and reads none. One who has
+left the colony still decides, and reads as anyone does.
 
 The row, the weights, the hours, and the distances are all data. A mod can idle its people about a
 bed they have seen (`<from kind="bed"/>` in `idle_place`, with a distance bound of its own), change what he leans to, or

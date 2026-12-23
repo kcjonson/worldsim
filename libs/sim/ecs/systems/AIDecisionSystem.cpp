@@ -861,11 +861,6 @@ namespace ecs {
 					}
 				}
 
-				// Held to what he was doing, he is not off roaming.
-				if (!shouldSwitch && !isSameTask) {
-					trace->roamingFor = 0;
-				}
-
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
@@ -1049,7 +1044,7 @@ namespace ecs {
 
 	bool AIDecisionSystem::walksToADrawnPlace(const Task& task) const {
 		return library != nullptr && task.chain.depth == 1 && task.chain.frames[0].step == 0 &&
-			   task.chain.entryKind == ChainEntryKind::Idle && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
+			   task.chain.idleRow != nullptr && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
 	AIDecisionSystem::ChainDecision AIDecisionSystem::buildDecisionTrace(
@@ -1145,9 +1140,8 @@ namespace ecs {
 		// target a route already found sealed for him). Probing in priority order means we only test down
 		// to the best option, not the whole list. A higher-priority option with no known way drops to
 		// NoSource so the colonist won't commit to it and freeze at the bank; a wander's drawn point is joined
-		// to him already, so it is the fallback that keeps him moving, exploring for new sources while he is urgently
-		// hungry or thirsty and about a place of his own otherwise (human/idling). No mesh yet -> the test passes, so
-		// startup / outdoor beelining is unaffected.
+		// to him already, so it is the fallback that keeps him moving. No mesh yet -> the test passes, so startup / outdoor
+		// beelining is unaffected.
 		std::size_t at = 0;
 		while (at < trace.options.size()) {
 			if (trace.options[at].status != OptionStatus::Available) {
@@ -1158,6 +1152,11 @@ namespace ecs {
 			if (check == RowCheck::Gone) {
 				continue;
 			}
+			// He waits where he is to draw others at the next decision: what ranks below a search would only take him off for
+			// that long and be left again.
+			if (check == RowCheck::SearchDrewNothing) {
+				break;
+			}
 			if (check == RowCheck::Passed) {
 				++at;
 				continue;
@@ -1165,7 +1164,6 @@ namespace ecs {
 			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
-		settleRoaming(trace);
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
@@ -1188,8 +1186,9 @@ namespace ecs {
 		if (resolveDeferredChain(decision, option)) {
 			// A wander none of whose drawn points fits is no option: the next decision draws others.
 			if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
+				const bool searches = !chainOffers[option.chainOffer].idleRow->searchesFor.empty();
 				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
-				return RowCheck::Gone;
+				return searches ? RowCheck::SearchDrewNothing : RowCheck::Gone;
 			}
 			priority(option);
 			if (option.status != OptionStatus::Available) {
@@ -1579,10 +1578,11 @@ namespace ecs {
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[option.chainOffer];
-		return actions != nullptr &&
-			   actions->firstActionNeedsHands(
-				   entity, {.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal}
-			   );
+		return offer.searches() ||
+			   (actions != nullptr &&
+				actions->firstActionNeedsHands(
+					entity, {.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal}
+				));
 	}
 
 	void AIDecisionSystem::handleChainInterruption(
@@ -1812,12 +1812,12 @@ namespace ecs {
 
 	void AIDecisionSystem::putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position) {
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		if (offer.kind != ChainEntryKind::Work || !holdsArmful(inventory)) {
+		if ((offer.kind != ChainEntryKind::Work && !offer.searches()) || !holdsArmful(inventory)) {
 			return;
 		}
 		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
 		// Goods fetched or cut toward a goal are carried in with what he holds of them.
-		const bool moved = offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
 		if (!moved) {
 			carryAbandonedOn(task, item, putDownArmful(inventory, position));
 		}

@@ -55,10 +55,10 @@ namespace world_sim {
 			return true;
 		}
 
-		/// The label of the first need a need chain serves; none for any other task.
+		/// The label of the first need a need chain serves; none for any other task, a search for a source of one included.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr || !task.chain.active() || task.chain.needs == 0) {
+			if (needs == nullptr || !task.chain.active() || task.chain.needs == 0 || task.chain.idleRow != nullptr) {
 				return std::nullopt;
 			}
 			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));

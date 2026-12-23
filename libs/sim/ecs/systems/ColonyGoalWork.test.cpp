@@ -246,9 +246,9 @@ namespace ecs::test {
 		EXPECT_EQ(count->onTheWay, 2U);
 	}
 
-	// What the AI counts as not coming is not on the way: a sleeping colonist's set-aside goods, and the
-	// expected yield of a cutter who can't find a way to his tree.
-	TEST_F(ColonyGoalWorkTest, ASleepersGoodsAndAStrandedCuttersYieldAreNotOnTheWay) {
+	// What the AI counts as not coming is not on the way: the set-aside goods of a colonist asleep or searching for
+	// water, and the expected yield of a cutter who can't find a way to his tree.
+	TEST_F(ColonyGoalWorkTest, ASleepersOrSearchersGoodsAndAStrandedCuttersYieldAreNotOnTheWay) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const uint64_t root =
 			stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30, .maxAmount = 40});
@@ -260,6 +260,9 @@ namespace ecs::test {
 		Task sleeping = seeingTo("energy", root, stone, 5);
 		sleeping.boundForSleep = true;
 		colonist(sleeping, {});
+		Task searching = seeingTo("thirst", root, stone, 5);
+		searching.suspended->letGo = true;
+		colonist(searching, {});
 		colonist(cutting(cut, root, stone, 2), {});
 		Task stranded = cutting(cut, root, stone, 3);
 		stranded.navState = NavState::CantFindWayTo;

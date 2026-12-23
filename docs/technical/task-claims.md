@@ -936,6 +936,12 @@ goods; if the other colonist's delivery covered the need, the record is abandone
 asleep or awake, and its goods go to another taker or are set down at his next decision; a tool is set
 down at once, and food is the colonist's provisions from then on.
 
+A search for food or water he knows none of ([The place he idles
+about](./queries-and-chains.md#the-place-he-idles-about)) may last as long, so it releases the hold the same way. It is
+marked on the record itself (`SuspendedWork::letGo`), so that nothing is held again in the moment between one walk of the
+search and the next, and any chain he starts that is not a search takes the hold back. A two-hand load, or a packaged
+thing he carries, is put down as the search starts.
+
 Work preempted by other work (`committed_work` over `opportunistic_work`, or a same-tier switch past the hysteresis margin)
 keeps no record; its claims end with the task, and carried goods are uncommitted until the colonist
 picks carry-in from possession. A tool among them is set down, food is kept as provisions, and a material

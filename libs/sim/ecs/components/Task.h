@@ -170,6 +170,9 @@ struct SuspendedWork {
 	/// The row of the work table the work was done under (ChainProgress::row).
 	assets::EntryHandle<assets::WorkRow> row;
 	BasicClaimList<2>					 claims;
+	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
+	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
+	bool letGo = false;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -370,6 +373,9 @@ struct Task {
 			const bool keyed = placeKeyOf(chain.stepTarget.identity) != nullptr;
 		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
+
+	/// He has suspended work whose record counts for its goods: not while he sleeps or searches, when another may bring them.
+	[[nodiscard]] bool suspendedHoldsGoods() const { return suspended.has_value() && !boundForSleep && !suspended->letGo; }
 
 	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }

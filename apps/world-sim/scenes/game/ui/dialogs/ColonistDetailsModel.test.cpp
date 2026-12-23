@@ -10,12 +10,14 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/systems/ChainWiring.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Worn.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -99,6 +101,23 @@ namespace world_sim::test {
 		ecs::World				   world;
 		ecs::EntityID			   colonist{};
 	};
+
+	// The task line of a colonist on a need's chain names the need; one searching for its source reads the search's own text.
+	TEST_F(ColonistDetailsGearTest, ASearchForANeedsSourceIsNotATripToTheNeed) {
+		ecs::Task task;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "common/wander"));
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		task.chain.needs = ecs::testing::shippedNeeds().bitOf("thirst");
+		task.state = ecs::TaskState::Moving;
+		task.reason = "Looking for food or water";
+		world.addComponent<ecs::Task>(colonist, std::move(task));
+		refresh();
+		EXPECT_EQ(model.bio().currentTask, "Going to Thirst");
+		const assets::IdleRow row;
+		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &row;
+		refresh();
+		EXPECT_EQ(model.bio().currentTask, "Looking for food or water");
+	}
 
 	TEST_F(ColonistDetailsGearTest, ThePersonIsHisOwnBodyAndClothesAndTheDefsWithNone) {
 		EXPECT_EQ(refresh(), UpdateType::Structure);

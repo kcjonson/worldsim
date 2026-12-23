@@ -1,7 +1,7 @@
 # Scenario 45: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), steps 1 to 15 in one world and 16 to 19 in another, by injected mouse and keys, dev verbs for the setup, `/api/state`, and the log
+**Last verified:** 2026-12-23 (RelWithDebInfo), steps 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third, by injected mouse and keys, dev verbs for the setup, `/api/state`, and the log
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -33,3 +33,8 @@ From nothing, in a fresh launch with nobody holding an axe: the same setup witho
 17. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
 18. Ann fetches the axe untold and fells a tree with it.
 19. Cid starts on the chairs with the first logs. Bob fills the box, and Cid draws on it.
+
+Thirsty with no water known, in a fresh launch at `speed=1`: `/api/dev/colonist?n=1&name=Ann&at=-250,-250`, a `def=CraftingArea` at -246,-250, and with `/api/dev/give?where=loose`, 2 `SmallStone` at -248,-247, 1 `Stick` at -250,-247, and 1 `PlantFiber` at -249,-248. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=-246,-250`.
+
+20. While Ann is making the axe, set her Thirst to 20. She leaves it at once and walks about, turn after turn. Her card reads "Seeking food/water" inside its tile, her panel "Looking for food or water", and in `what=colonists` `needsWithNoSource` is `["thirst"]`. She does no work while she knows of no water.
+21. Teleport her to 150,250. She sees the river, walks straight to it, and drinks, and `needsWithNoSource` is empty from the moment she sees it.

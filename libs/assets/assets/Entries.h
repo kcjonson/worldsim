@@ -471,7 +471,8 @@ namespace assets {
 		/// keeps to the one it drew.
 		std::optional<EntryReference<QueryEntry>> about;
 		float									  keepHours = 0.0F;
-		/// The needs the row's chain goes looking for a source of; empty for a row that looks for nothing.
+		/// The needs the row's chain goes looking for a source of; empty for a row that looks for nothing. Such a row is offered
+		/// only while one of them is urgent with no source known, on that need's rung instead of the idle one.
 		std::vector<NeedId> searchesFor;
 	};
 

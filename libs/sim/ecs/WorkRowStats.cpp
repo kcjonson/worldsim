@@ -377,8 +377,8 @@ namespace ecs {
 				return *stocking.room;
 			}
 
-			/// Goods on their way in a colonist's arms or pack, by the root they are for. A sleeper's are not coming, as the
-			/// claims read them.
+			/// Goods on their way in a colonist's arms or pack, by the root they are for. Those of one asleep or
+			/// searching for food or water are not coming, as the claims read them.
 			void gatherCarried() {
 				const auto note = [&](const auto& claims, RowHandle row) {
 					for (const Claim& claim : claims) {
@@ -393,7 +393,7 @@ namespace ecs {
 				};
 				for (auto [colonist, task, member] : world.view<Task, ColonyMember>()) {
 					note(task.claims, task.chain.row);
-					if (task.suspended.has_value() && !task.boundForSleep) {
+					if (task.suspendedHoldsGoods()) {
 						note(task.suspended->claims, task.suspended->row);
 					}
 				}
