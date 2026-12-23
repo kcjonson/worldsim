@@ -340,9 +340,8 @@ part a root no longer wants is settled like any other. A carry-in chain, which o
 (`AIDecisionSystem::startChainOption`), and holds that amount from then on. A record kept across a
 need holds the cargo while the task it came from is cleared.
 
-A deposit never takes goods out of the world. What its target does not take goes back to the hands it
-left, then the pack, then any free hand, and what fits nowhere on the colonist goes through
-`storeOrDrop` where he stands.
+A deposit never takes goods out of the world. It takes from the colonist only what its target has room
+for, and the rest never leaves the hand or slot it is in.
 
 ---
 
@@ -1370,8 +1369,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   record ends stays carried; cargo of two items is all settled. A resumed delivery its storage container
   wants less of sets the rest down; a tool an interruption drops from his hand is the cargo, and his own
   is not set down after it; a carry-in chain that ends holding a tool sets it down.
-- A deposit that takes fewer than were brought, at a storage container or a crafting station, gives the
-  rest back to the hands they left with the pack full, and no unit is lost.
+- A deposit that takes fewer than were brought, at a storage container or a crafting station, leaves the
+  rest in the hands they are in, and no unit is lost.
 - A tool carried for a root is never stowed on the belt by an interruption; making room to eat puts it
   there only when no hand is free; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
