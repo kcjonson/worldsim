@@ -28,6 +28,11 @@ namespace ecs {
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
+	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
+	/// (LaidByPack), whose place is its pile. Null for anything else.
+	[[nodiscard]] const Inventory* goodsAt(const World& world, EntityID place);
+	[[nodiscard]] Inventory*	   goodsAt(World& world, EntityID place);
+
 	/// Sets `things` to the unique items `colonist` has in their hands, on their belt, on their body, and in their pack, and
 	/// the crate they carry.
 	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things);

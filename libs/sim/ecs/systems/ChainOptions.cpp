@@ -572,54 +572,103 @@ namespace ecs {
 		return query;
 	}
 
+	namespace {
+		/// The rows of what `store` holds, each `row` with its item: one for an item's shared units, one for each unit owned.
+		template <typename PriorityOf>
+		void appendRows(
+			const World& world, const assets::AssetRegistry& registry, const Inventory& store, queries::KnownStorageContainer row,
+			const PriorityOf& priorityOf, std::vector<queries::KnownStorageContainer>& rows
+		) {
+			const auto first = static_cast<std::ptrdiff_t>(rows.size());
+			for (const ItemStack& stack : store.items) {
+				const EntityID owner = stack.uniqueItem != kInvalidEntity ? ownerOf(world, stack.uniqueItem) : kInvalidEntity;
+				const auto	   same = std::find_if(rows.begin() + first, rows.end(), [&](const queries::KnownStorageContainer& known) {
+					return known.owner == kInvalidEntity && registry.getDefName(known.item) == stack.defName;
+				});
+				if (owner == kInvalidEntity && same != rows.end()) {
+					same->quantity += stack.quantity;
+					continue;
+				}
+				row.item = registry.getDefNameId(stack.defName);
+				row.quantity = stack.quantity;
+				row.uniqueItem = owner != kInvalidEntity ? stack.uniqueItem : kInvalidEntity;
+				row.owner = owner;
+				const auto* definition = registry.getDefinitionById(row.item);
+				row.priority = definition != nullptr ? priorityOf(*definition) : uint8_t{0};
+				rows.push_back(row);
+			}
+		}
+
+		[[nodiscard]] uint64_t stampOf(std::span<const queries::KnownStorageContainer> rows) {
+			uint64_t   stamp = 0xCBF29CE484222325ULL;
+			const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
+			for (const queries::KnownStorageContainer& known : rows) {
+				mix(static_cast<uint64_t>(known.storageContainer));
+				mix((uint64_t{known.item} << 32) | known.quantity);
+				mix(static_cast<uint64_t>(known.uniqueItem));
+				mix(static_cast<uint64_t>(known.owner));
+				mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
+			}
+			return stamp;
+		}
+	} // namespace
+
 	uint64_t listStorageContainers(
 		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 	) {
 		containers.clear();
-		uint64_t   stamp = 0xCBF29CE484222325ULL;
-		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
 		for (auto [container, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Location, Appearance>()) {
 			if (store.items.empty() || !knowledge.knows(world, registry, container)) {
 				continue;
 			}
 			// One name lookup for the storage container, one for each kind of item it holds.
-			const PlaceKey key = placeKey(at.point, registry.getDefNameId(appearance.defName));
-			const bool	   packaged = world.hasComponent<Packaged>(container);
-			const bool	   noRoom = nowhereToStand(world, container);
-			const size_t   first = containers.size();
-			for (const ItemStack& stack : store.items) {
-				const EntityID owner = stack.uniqueItem != kInvalidEntity ? ownerOf(world, stack.uniqueItem) : kInvalidEntity;
-				const auto same = std::find_if(containers.begin() + static_cast<std::ptrdiff_t>(first), containers.end(), [&](const queries::KnownStorageContainer& known) {
-					return known.owner == kInvalidEntity && registry.getDefName(known.item) == stack.defName;
-				});
-				if (owner == kInvalidEntity && same != containers.end()) {
-					same->quantity += stack.quantity;
-					continue;
-				}
-				const uint32_t item = registry.getDefNameId(stack.defName);
-				const auto*	   itemDef = registry.getDefinitionById(item);
-				containers.push_back({
+			appendRows(
+				world, registry, store,
+				{
 					.storageContainer = container,
-					.key = key,
+					.key = placeKey(at.point, registry.getDefNameId(appearance.defName)),
 					.position = at.point,
-					.item = item,
-					.quantity = stack.quantity,
-					.uniqueItem = owner != kInvalidEntity ? stack.uniqueItem : kInvalidEntity,
-					.owner = owner,
-					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
-					.packaged = packaged,
-					.nowhereToStand = noRoom,
-				});
+					.packaged = world.hasComponent<Packaged>(container),
+					.nowhereToStand = nowhereToStand(world, container),
+				},
+				[&config = config](const assets::AssetDefinition& item) { return static_cast<uint8_t>(config.getPriorityFor(item.defName, item.category)); },
+				containers
+			);
+		}
+		return stampOf(containers);
+	}
+
+	uint64_t listOwnPack(
+		const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
+	) {
+		rows.clear();
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return 0;
+		}
+		uint64_t stamp = 0;
+		for (const ClothesStep& step : change->steps) {
+			const auto* laidBy = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
+			if (laidBy == nullptr || laidBy->colonist != colonist || laidBy->goods.items.empty() || !mayTake(world, colonist, step.item)) {
+				continue;
 			}
+			const std::optional<ItemWhere> where = findItem(world, step.item);
+			const auto* at = where.has_value() && where->place == ItemPlace::Pile ? world.getComponent<Location>(where->holder) : nullptr;
+			if (at == nullptr) {
+				continue;
+			}
+			appendRows(
+				world, registry, laidBy->goods,
+				{
+					.storageContainer = where->holder,
+					.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(step.item)->defName)),
+					.position = at->point,
+				},
+				[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
+			);
+			stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
 		}
-		for (const queries::KnownStorageContainer& known : containers) {
-			mix(static_cast<uint64_t>(known.storageContainer));
-			mix((uint64_t{known.item} << 32) | known.quantity);
-			mix(static_cast<uint64_t>(known.uniqueItem));
-			mix(static_cast<uint64_t>(known.owner));
-			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
-		}
-		return stamp;
+		return rows.empty() ? 0 : stampOf(rows) ^ stamp;
 	}
 
 	bool AIDecisionSystem::storageContainersCurrent() {
@@ -980,6 +1029,7 @@ namespace ecs {
 		const float metersPerSecond = walker != nullptr && walker->speed > 0.0F ? walker->speed : MovementTarget{}.speed;
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
 		decision.priorities = prioritiesOf(decision.entity);
+		decision.ownPackStamp = listOwnPack(*world, m_registry, decision.entity, decision.ownPack);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -1035,7 +1085,7 @@ namespace ecs {
 			if (offer.eatsCarried) {
 				option.fromWhere = "from inventory";
 			} else if (takes) {
-				option.fromWhere = first.kind() == ChainTarget::Kind::StorageContainer ? "from storage" : cuts ? "harvest" : "from a pile";
+				option.fromWhere = first.kind() == ChainTarget::Kind::StorageContainer ? (world->hasComponent<StorageConfiguration>(first.entity()) ? "from storage" : "from the pack") : cuts ? "harvest" : "from a pile";
 			}
 		}
 
@@ -1360,57 +1410,9 @@ namespace ecs {
 		return StepOutlook::Over;
 	}
 
-	bool AIDecisionSystem::addPackForMeal(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
-		const auto isFood = [&](const ItemStack& stack) {
-			const auto* definition = m_registry.getDefinition(stack.defName);
-			return definition != nullptr && definition->isEdible();
-		};
-		const auto& steps = world->getComponent<ClothesChange>(decision.entity)->steps;
-		const auto	step = std::ranges::find_if(steps, [&](const ClothesStep& each) {
-			 const auto* pack = each.laidBy ? world->getComponent<LaidByPack>(each.item) : nullptr;
-			 return pack != nullptr && std::ranges::any_of(pack->items, isFood);
-		 });
-		if (step == steps.end() || std::ranges::any_of(decision.inventory.items, isFood)) {
-			return false;
-		}
-		const CreatureChains::NeedChain* hungry = nullptr;
-		uint8_t							 hungrySlot = kNoNeedSlot;
-		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
-			const uint8_t slot = needChainSlots[index];
-			if (slot != kNoNeedSlot && decision.needs.at(slot).value < needChainLevels[index] &&
-				(hungry == nullptr || decision.needs.at(slot).level() > decision.needs.at(hungrySlot).level()) &&
-				assets::mealFill(*library, creature.needChains[index].chain).has_value()) {
-				hungry = &creature.needChains[index];
-				hungrySlot = slot;
-			}
-		}
-		ChainOffer offer{.chain = creature.changeClothes->row->putOn.handle, .kind = ChainEntryKind::Change};
-		if (hungry == nullptr || outlookOnPutOn(decision, *step, offer) != StepOutlook::Offered) {
-			return false;
-		}
-		const Need&		need = decision.needs.at(hungrySlot);
-		const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
-		EvaluatedOption option;
-		option.needSlot = hungrySlot;
-		option.needValue = need.value;
-		option.critical = need.isCritical();
-		option.tier = rungOf(need);
-		option.needsServed = 1;
-		option.orderRank = 1;
-		option.reason = creature.changeClothes->label;
-		option.wholeReason = true;
-		offerChain(decision, std::move(offer), option, stableKey, trace);
-		if (trace.options.back().status == OptionStatus::Available) {
-			return true;
-		}
-		trace.options.pop_back();
-		chainOffers.pop_back();
-		return false;
-	}
-
 	void AIDecisionSystem::addChangeOption(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
 		auto* change = world->getComponent<ClothesChange>(decision.entity);
-		if (change == nullptr || !creature.changeClothes.has_value() || addPackForMeal(decision, creature, trace)) {
+		if (change == nullptr || !creature.changeClothes.has_value()) {
 			return;
 		}
 		const CreatureChains::ChangeClothes& changing = *creature.changeClothes;
@@ -2972,6 +2974,8 @@ namespace ecs {
 		const ChainProgress& running = decision.currentTask.chain;
 		if (const assets::HaveStep* fetching = toolFetchOf(*library, running); fetching != nullptr && fetching->fetch.handle == tool.fetch) {
 			request.keepKey = verdictKeyOf(running.stepTarget.identity, running.stepTarget.position);
+		} else {
+			request.keepKey = toolInPack(decision.ownPack, m_registry, toolType);
 		}
 		// Work takes a tool out of a storage container whatever minimum that keeps.
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
@@ -3052,6 +3056,8 @@ namespace ecs {
 			.routeEnds = &m_routeEnds,
 			.builderStands = &builderStands,
 		};
+		queryWorld.ownPack = decision.ownPack;
+		queryWorld.ownPackStamp = decision.ownPackStamp;
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();
 		}

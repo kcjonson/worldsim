@@ -73,7 +73,7 @@ namespace world_sim {
 			}
 			if (!unplaced.empty()) {
 				world.visitEach<ecs::LaidByPack>([&](ecs::EntityID pack, const ecs::LaidByPack& laidBy) {
-					for (const ecs::ItemStack& stack : laidBy.items) {
+					for (const ecs::ItemStack& stack : laidBy.goods.items) {
 						found(pack, stack.uniqueItem);
 					}
 					return !unplaced.empty();

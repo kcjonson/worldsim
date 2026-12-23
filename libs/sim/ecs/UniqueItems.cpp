@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <utility>
 
 namespace ecs {
 
@@ -54,6 +55,21 @@ namespace ecs {
 		if (colonist != kInvalidEntity) {
 			world.addComponent<Owner>(thing, Owner{colonist});
 		}
+	}
+
+	const Inventory* goodsAt(const World& world, EntityID place) {
+		if (!world.isAlive(place)) {
+			return nullptr;
+		}
+		if (const auto* inventory = world.getComponent<Inventory>(place)) {
+			return inventory;
+		}
+		const auto* laidBy = world.getComponent<LaidByPack>(ownedThing(world, place));
+		return laidBy != nullptr ? &laidBy->goods : nullptr;
+	}
+
+	Inventory* goodsAt(World& world, EntityID place) {
+		return const_cast<Inventory*>(goodsAt(std::as_const(world), place));
 	}
 
 	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things) {
@@ -102,7 +118,7 @@ namespace ecs {
 				hold(pile->uniqueItem);
 			}
 			if (const auto* laidBy = world.getComponent<LaidByPack>(holder)) {
-				std::ranges::for_each(laidBy->items, hold, &ItemStack::uniqueItem);
+				std::ranges::for_each(laidBy->goods.items, hold, &ItemStack::uniqueItem);
 			}
 			for (const EntityID item : held) {
 				world.destroyEntity(item);
@@ -179,9 +195,7 @@ namespace ecs {
 			return true;
 		});
 		world.visitEach<LaidByPack>([&](EntityID pack, const LaidByPack& laidBy) {
-			for (const ItemStack& stack : laidBy.items) {
-				visit({.holder = pack, .place = ItemPlace::Pack, .defName = stack.defName, .quantity = stack.quantity, .uniqueItem = stack.uniqueItem});
-			}
+			forEachStackIn(pack, laidBy.goods, visit);
 			return true;
 		});
 	}
@@ -193,7 +207,7 @@ namespace ecs {
 		}
 		forEachPlacedStack(world, [&](const PlacedStack& stack) {
 			if (stack.uniqueItem == item) {
-				where = {.holder = stack.holder, .place = stack.place};
+				where = ItemWhere{.holder = stack.holder, .place = stack.place};
 			}
 		});
 		return where;

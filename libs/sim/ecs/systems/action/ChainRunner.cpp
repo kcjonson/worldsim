@@ -1047,10 +1047,12 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(
-			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task))
-		);
+		const queries::QueryWorld queryWorld =
+			chainQueryWorld(actor.entity, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
+		if (toolFetch != nullptr) {
+			request.keepKey = toolInPack(queryWorld.ownPack, registry, request.toolType);
+		}
+		const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
 		const queries::QueryCandidate* pick = result.target();
 		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
 		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
@@ -1322,7 +1324,7 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
@@ -1331,6 +1333,10 @@ namespace ecs {
 			if (readsStorageContainers) {
 				query.storageContainers = ai->storageContainersFor(rootGoalId, query.storageContainersStamp);
 			}
+		}
+		if (readsStorageContainers) {
+			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), creature, ownPack);
+			query.ownPack = ownPack;
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;

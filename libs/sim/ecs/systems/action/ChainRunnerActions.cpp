@@ -299,7 +299,7 @@ namespace ecs {
 		};
 
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
-			if (world->getComponent<Inventory>(target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {
+			if (goodsAt(*world, target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {
 				LOG_DEBUG(
 					Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity())
 				);
@@ -320,7 +320,7 @@ namespace ecs {
 				if (target.uniqueItem != kInvalidEntity) {
 					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
 				}
-				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item), claimedItems());
+				const uint32_t held = sharedQuantity(*world, *goodsAt(*world, target.entity()), registry.getDefName(item), claimedItems());
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}

@@ -327,7 +327,7 @@ namespace ecs {
 		const ItemsClaimed& claimed
 	) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
-			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
+			const auto* store = goodsAt(world, target.entity());
 			if (store == nullptr) {
 				return std::nullopt;
 			}

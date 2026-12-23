@@ -283,6 +283,13 @@ uint64_t listStorageContainers(
 	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 );
 
+/// What is in the packs `colonist` laid by to sleep, where they lie, as listStorageContainers lists a storage container:
+/// theirs alone to take from, with no storage goal, no minimum, and no knowing of it but their own. Costs a look for the
+/// pack while there is one.
+uint64_t listOwnPack(
+	const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
+);
+
 /// The chance per game hour of an episode at `mood`, the curve slid up the mood axis by `shift`: 0 at the roll's line
 /// (plus the shift) and above, ((below - mood + shift) / span)^exponent x maxChance under it, at most maxChance (mood.md,
 /// When a colonist rolls).
@@ -928,6 +935,9 @@ private:
 		float secondsPerMeter = 0.0F;
 		/// His column of the player's work table, found with the runner; null while nothing is set in it.
 		const struct WorkPriorities* priorities = nullptr;
+		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
+		std::vector<queries::KnownStorageContainer> ownPack;
+		uint64_t									ownPackStamp = 0;
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each
@@ -1004,9 +1014,6 @@ private:
 	/// The first step of his change of clothes (ClothesChange) that can be done now, between jobs: nothing while he is at a
 	/// need, work, an order, or an episode. Steps with nothing left to do are dropped.
 	void addChangeOption(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
-	/// First, when a need he has to eat for seeks and all the food he has is in the pack he laid by to sleep: the pack goes
-	/// back on, on that need's rung and before a meal from anywhere else. Whether it was offered.
-	bool addPackForMeal(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	/// What a step of his change of clothes comes to at this decision.
 	enum class StepOutlook : uint8_t { Offered, NotNow, Over };
 	/// `offer` takes the step's chain and targets when it is Offered.

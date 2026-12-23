@@ -108,15 +108,17 @@ namespace ecs {
 			Goods		off = takeOff(*world, actor.entity, item);
 			// One given to somebody else while it was on goes to them, empty, and doesn't go back on.
 			if (mayTake(*world, actor.entity, item)) {
-				if (pack) {
+				// A pack that is nobody's is anybody's to take, so what he has in it stays on him.
+				if (pack && ownerOf(*world, item) == actor.entity) {
 					std::vector<ItemStack>& items = actor.inventory.items;
 					const auto				stays = std::stable_partition(items.begin(), items.end(), [cargo](const ItemStack& stack) {
 						 return cargo != nullptr && stack.uniqueItem == kInvalidEntity && stack.defName == *cargo;
 					 });
 					if (stays != items.end()) {
-						world->addComponent<LaidByPack>(
-							item, LaidByPack{.colonist = actor.entity, .items = {std::make_move_iterator(stays), std::make_move_iterator(items.end())}}
-						);
+						LaidByPack laidBy{.colonist = actor.entity};
+						laidBy.goods.maxCapacity = actor.inventory.maxCapacity;
+						laidBy.goods.items.assign(std::make_move_iterator(stays), std::make_move_iterator(items.end()));
+						world->addComponent<LaidByPack>(item, std::move(laidBy));
 						items.erase(stays, items.end());
 					}
 				}
@@ -147,7 +149,7 @@ namespace ecs {
 				continue;
 			}
 			const world::WorldPoint point = at->point;
-			std::vector<ItemStack>	items = std::move(world->getComponent<LaidByPack>(pack)->items);
+			std::vector<ItemStack>	items = std::move(world->getComponent<LaidByPack>(pack)->goods.items);
 			world->removeComponent<LaidByPack>(pack);
 			for (ItemStack& stack : items) {
 				Goods goods = liftFrom(stack, stack.quantity);

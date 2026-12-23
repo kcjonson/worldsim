@@ -649,8 +649,10 @@ private:
 	void dropTaken(const ChainActor& actor, bool toGround);
 
 	/// The world a runner's query reads for a chain serving `rootGoalId` (0 for none), the colony's storage containers listed
-	/// only when `readsStorageContainers`.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId);
+	/// and what is in `creature`'s laid-by pack only when `readsStorageContainers`. Good until it is next asked for.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId);
+	/// The rows of `creature`'s laid-by pack chainQueryWorld lists.
+	std::vector<queries::KnownStorageContainer> ownPack;
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 

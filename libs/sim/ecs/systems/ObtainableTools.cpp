@@ -146,6 +146,7 @@ namespace ecs {
 				}
 			}
 		}
+		std::vector<queries::KnownStorageContainer> inPack;
 		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {
 			const Task* task = world.getComponent<Task>(holder);
 			forEachHeldStack(inventory, [&, holder = holder, &inventory = inventory](const ItemStack& stack) {
@@ -162,6 +163,13 @@ namespace ecs {
 				}
 				return true;
 			});
+			// One in the pack beside their bed is theirs as if they had it on them.
+			listOwnPack(world, registry, holder, inPack);
+			for (const queries::KnownStorageContainer& row : inPack) {
+				if (Kind* kind = kindFor(row.item); kind != nullptr && (kind->holders.empty() || kind->holders.back() != holder)) {
+					kind->holders.push_back(holder);
+				}
+			}
 		}
 	}
 

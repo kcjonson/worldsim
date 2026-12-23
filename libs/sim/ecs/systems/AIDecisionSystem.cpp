@@ -1478,7 +1478,7 @@ namespace ecs {
 		std::optional<uint32_t> live;
 		const ItemsClaimed		claimed{.index = &m_claims, .self = self};
 		if (choice.storageId != 0) {
-			if (const auto* store = world->getComponent<Inventory>(static_cast<EntityID>(choice.storageId))) {
+			if (const auto* store = goodsAt(*world, static_cast<EntityID>(choice.storageId))) {
 				live = sharedQuantity(*world, *store, m_registry.getDefName(choice.itemDefNameId), claimed);
 			}
 		} else if (const EntityID pile = m_loosePiles != nullptr

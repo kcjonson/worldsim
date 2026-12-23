@@ -182,11 +182,11 @@ namespace ecs {
 		// pool, or single-shot source.
 		if (source.sourceStorageId != 0) {
 			const auto sourceContainer = static_cast<EntityID>(source.sourceStorageId);
-			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;
+			auto*	   sourceInv = world != nullptr ? goodsAt(*world, sourceContainer) : nullptr;
 			if (sourceInv == nullptr) {
 				LOG_WARNING(
 					Engine,
-					"[Action] Withdraw failed: source storage container %llu has no Inventory",
+					"[Action] Withdraw failed: storage container %llu holds nothing to take from",
 					static_cast<unsigned long long>(source.sourceStorageId)
 				);
 				return false;
