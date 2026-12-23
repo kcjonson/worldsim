@@ -127,9 +127,9 @@ palette is fitted to satellite imagery as a starting point only.
 
 ## Related documentation
 
-- `libs/planet-view/PlanetColorizer.h` — base tier class
-- `libs/planet-view/PlanetTileColor.h` — tile → RGBA color mapping
-- `libs/planet-view/shaders/planet.frag` — per-pixel hex assignment + faint outline
+- `libs/planet-view/planet-view/PlanetColorizer.h` — base tier class
+- `libs/planet-view/planet-view/PlanetTileColor.h` — tile → RGBA color mapping
+- `libs/planet-view/shaders/planet.frag` — per-pixel hex assignment + faint outline. The build compiles and links it and `blit.*` with `glslangValidator` before it stages them (`cmake/check-shaders.cmake`)
 - `docs/technical/world-generation-implementation.md` — SphereGrid contracts
 - `docs/development-log/entries/2026-06-12-worldgen-hex-goldberg.md` — decision history
 
