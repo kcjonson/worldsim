@@ -20,9 +20,6 @@ namespace ecs {
 		/// the entity ids it always had.
 		struct EveryonesColumn {
 			uint64_t revision = 0;
-			/// Where the branch of each row ends (assets::WorkRow::branchEnd), of the config the columns name rows of; empty until
-			/// one is set.
-			std::vector<uint32_t> branchEnds;
 		};
 
 		EntityID everyonesEntity(const World& world) {
@@ -98,36 +95,13 @@ namespace ecs {
 			return ends;
 		}
 
-		using Settings = std::vector<WorkPrioritySetting>; // a column's, by row index
-
-		/// The one setting `all` have. On, for some that are all on at different numbers under an `own` that is off; with no
-		/// agreement, `own`.
-		WorkPrioritySetting agreedOr(const WorkPrioritySetting& own, std::span<const WorkPrioritySetting> all) {
-			if (std::ranges::all_of(all, [&](const WorkPrioritySetting& each) { return each == all.front(); })) {
-				return all.empty() ? own : all.front();
+		/// What a group set to `own` comes to: the one setting the rows `under` it have. On, for some that are all on at
+		/// different numbers under a group that is off; with no agreement, or none under it, `own`.
+		WorkPrioritySetting groupSetting(const WorkPrioritySetting& own, std::span<const WorkPrioritySetting> under) {
+			if (std::ranges::all_of(under, [&](const WorkPrioritySetting& each) { return each == under.front(); })) {
+				return under.empty() ? own : under.front();
 			}
-			return own.forbidden && std::ranges::none_of(all, &WorkPrioritySetting::forbidden) ? workPriorityOn() : own;
-		}
-
-		void matchParentsToRows(Settings& settings, std::span<const uint32_t> branchEnds) {
-			for (auto row = static_cast<uint32_t>(settings.size()); row-- > 0;) {
-				const std::span<const WorkPrioritySetting> all = settings;
-				settings[row] = agreedOr(all[row], all.subspan(row + 1, branchEnds[row] - row - 1));
-			}
-		}
-
-		/// Make every row of `entity`'s column come to what `wanted` says; whether any didn't. A row stands before those under
-		/// it, so setting it and then them leaves each as wanted.
-		bool makeColumn(World& world, EntityID entity, const Settings& wanted, std::span<const uint32_t> branchEnds) {
-			bool changed = false;
-			for (uint32_t row = 0; row < wanted.size(); ++row) {
-				WorkPriorities* column = world.getComponent<WorkPriorities>(entity);
-				if (settingIn(column, row) != wanted[row]) {
-					setRow(column != nullptr ? *column : world.addComponent<WorkPriorities>(entity), branchEnds, row, wanted[row]);
-					changed = true;
-				}
-			}
-			return changed;
+			return own.forbidden && std::ranges::none_of(under, &WorkPrioritySetting::forbidden) ? workPriorityOn() : own;
 		}
 
 	} // namespace
@@ -219,7 +193,6 @@ namespace ecs {
 			return;
 		}
 		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
-		world.getComponent<EveryonesColumn>(everyonesEntity(world))->branchEnds = branchEnds;
 		for (const EntityID entity : entities) {
 			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
 			setRow(priorities != nullptr ? *priorities : world.addComponent<WorkPriorities>(entity), branchEnds, row.index, setting);
@@ -247,42 +220,24 @@ namespace ecs {
 		}
 	}
 
-	void settleWorkPriorities(World& world, EntityID column) {
-		const EntityID everyone = everyonesEntity(world);
-		const auto*	   known = world.getComponent<EveryonesColumn>(everyone);
-		if (known == nullptr || known->branchEnds.empty()) {
-			return;
-		}
-		const std::vector<uint32_t> branchEnds = known->branchEnds;
-		const auto					settingsOf = [&](EntityID entity) {
-			 const WorkPriorities* found = world.getComponent<WorkPriorities>(entity);
-			 Settings			   settings;
-			 for (uint32_t row = 0; row < branchEnds.size(); ++row) {
-				 settings.push_back(settingIn(found, row));
-			 }
-			 return settings;
-		};
-		bool				  changed = false;
-		std::vector<Settings> theirs;
-		for (const EntityID colonist : colonistsOf(world)) {
-			theirs.push_back(settingsOf(colonist));
-			if (column == kEveryone || column == colonist) {
-				matchParentsToRows(theirs.back(), branchEnds);
-				changed = makeColumn(world, colonist, theirs.back(), branchEnds) || changed;
+	void matchGroupsToRows(World& world, std::span<const assets::WorkRow> rows, EntityID column) {
+		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
+		for (const EntityID entity : written(world, column)) {
+			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
+			if (priorities == nullptr || priorities->setRows.empty()) {
+				continue;
 			}
-		}
-		Settings everyones = settingsOf(everyone);
-		for (std::size_t row = 0; row < everyones.size(); ++row) {
-			Settings each;
-			for (const Settings& his : theirs) {
-				each.push_back(his[row]);
+			std::vector<WorkPrioritySetting> wanted = priorities->settings;
+			for (auto row = static_cast<uint32_t>(wanted.size()); row-- > 0;) {
+				const std::span<const WorkPrioritySetting> all = wanted;
+				wanted[row] = groupSetting(all[row], all.subspan(row + 1, branchEnds[row] - row - 1));
 			}
-			everyones[row] = agreedOr(everyones[row], each);
-		}
-		matchParentsToRows(everyones, branchEnds);
-		changed = makeColumn(world, everyone, everyones, branchEnds) || changed;
-		if (changed) {
-			++world.getComponent<EveryonesColumn>(everyone)->revision;
+			// A row stands before those under it, so setting it and then them leaves each as wanted.
+			for (uint32_t row = 0; row < wanted.size(); ++row) {
+				if (priorities->settings[row] != wanted[row]) {
+					setRow(*priorities, branchEnds, row, wanted[row]);
+				}
+			}
 		}
 	}
 
@@ -298,9 +253,7 @@ namespace ecs {
 		for (const EntityID column : columns) {
 			world.removeComponent<WorkPriorities>(column);
 		}
-		auto& everyones = *world.getComponent<EveryonesColumn>(everyonesEntity(world));
-		++everyones.revision;
-		everyones.branchEnds.clear();
+		++world.getComponent<EveryonesColumn>(everyonesEntity(world))->revision;
 	}
 
 } // namespace ecs

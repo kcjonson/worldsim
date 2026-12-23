@@ -11,6 +11,7 @@
 #include <ecs/EntityID.h>
 #include <ecs/WorkRowNeeds.h>
 #include <ecs/World.h>
+#include <ecs/components/WorkPriorities.h>
 #include <ecs/systems/ObtainableTools.h>
 #include <ecs/systems/WorkHistorySystem.h>
 
@@ -98,7 +99,8 @@ namespace world_sim {
 		// What the player narrows the table to; none of it, nothing is left out.
 		struct Filter {
 			bool					   openWork = false; // rows with work open now
-			bool					   changed = false;	 // rows where a colonist shown differs from the default
+			// Rows where a colonist shown differs from the default, or, with none picked, what a newcomer starts with does.
+			bool					   changed = false;
 			std::vector<ecs::EntityID> colonists;		 // the columns shown, with Everyone's; none, every colonist's
 
 			friend bool operator==(const Filter&, const Filter&) = default;
@@ -107,9 +109,9 @@ namespace world_sim {
 		// `library` outlives the model.
 		explicit WorkPrioritiesModel(const assets::EntryLibrary& library);
 
-		// Reads the colonists again when the settings or who is in the colony changed, and settles them. True when anything
-		// shown in the cells, or which rows are listed, did, a fold or the mode included, since the last call. It reads the
-		// rows' numbers again too, when they are due (readings()).
+		// Reads the colonists again when the settings or who is in the colony changed. True when anything shown in the cells, or
+		// which rows are listed, did, a fold or the mode included, since the last call. It reads the rows' numbers again too,
+		// when they are due (readings()).
 		bool refresh(ecs::World& world);
 		// What changed the rows at the last refresh, if they did: work that turned up in the colony, a fold of the player's, or
 		// what he looks for, opening the table included.
@@ -144,7 +146,7 @@ namespace world_sim {
 		[[nodiscard]] std::vector<HoverLine> heldUp(ecs::World& world, RowHandle row) const;
 		// One colonist and one row: when he last did it, the tool and the skill it takes, and, while it is held up, what keeps
 		// him from it. Of a row with rows under it only the tool and the skill all of them take, and with what keeps him from it
-		// the rows that does. Nothing for Everyone.
+		// the rows that does. For Everyone, what a newcomer starts with, where that isn't what the cell shows.
 		[[nodiscard]] Hover cellHover(ecs::World& world, ecs::EntityID column, RowHandle row) const;
 		// Why he is idle, or what he is doing. Nothing for Everyone.
 		[[nodiscard]] Hover headHover(ecs::World& world, ecs::EntityID column) const;
@@ -174,7 +176,12 @@ namespace world_sim {
 		void							  copy(ecs::World& world, ecs::EntityID from, ecs::EntityID to) const;
 
 	  private:
-		// No row of the branch is forbidden, to him or, for Everyone, to any colonist (to a newcomer, with none).
+		// A cell's mark: `setting`, or with none, of settings that differ, `allAllowed` being that none of them forbids.
+		[[nodiscard]] Cell markedAs(const std::optional<ecs::WorkPrioritySetting>& setting, bool allAllowed) const;
+		// What `column` itself holds of `row` and the rows under it: for Everyone, what a newcomer starts with.
+		[[nodiscard]] Cell ownCell(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
+		[[nodiscard]] Hover everyonesHover(const ecs::World& world, RowHandle row) const;
+		// No row of the branch is forbidden in `column`.
 		[[nodiscard]] bool allAllowed(const ecs::World& world, ecs::EntityID column, RowHandle row) const;
 		void			   readColumns(ecs::World& world);
 		// Of every colonist the columns shown, and what of the settings the rows are listed by.
@@ -211,7 +218,7 @@ namespace world_sim {
 		bool								  everyRow = false;
 		std::vector<bool>					  listed;
 		std::vector<bool>					  set;	   // somebody's setting isn't what it began as
-		std::vector<bool>					  changed; // a colonist's shown isn't
+		std::vector<bool>					  changed; // as Filter::changed has it
 		std::vector<bool>					  doneLately;
 		ecs::WorkTable						  table;
 		std::vector<Numbers>				  shownNumbers; // by row index

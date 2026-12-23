@@ -657,9 +657,7 @@ namespace world_sim {
 						},
 					});
 					made.get()->show(model.cell(*world, column.id, row.handle), model.mode());
-					if (column.id != ecs::kEveryone) {
-						made.get()->setTooltip(hoverOf({.kind = HoverOf::Kind::Cell, .row = row.handle, .colonist = column.id}));
-					}
+					made.get()->setTooltip(hoverOf({.kind = HoverOf::Kind::Cell, .row = row.handle, .colonist = column.id}));
 					return made;
 				},
 				[&](sitka::Component& each, const Column& column) {

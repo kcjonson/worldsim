@@ -70,13 +70,13 @@ namespace world_sim {
 		void showIdle();
 		void showCells();
 
-		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a colonist's cell in a
-		// row; his head; or the filter, with more in force than its button has room for.
+		// What a hover is of: a row's status; who is idle, of those allowed a row or in the colony; a column's cell in a
+		// row; a colonist's head; or the filter, with more in force than its button has room for.
 		struct HoverOf {
 			enum class Kind : uint8_t { Status, Idle, Cell, Head, Filter };
 			Kind										  kind = Kind::Status;
 			std::optional<WorkPrioritiesModel::RowHandle> row;
-			ecs::EntityID								  colonist = 0;
+			ecs::EntityID								  colonist = 0; // or ecs::kEveryone, for a cell
 		};
 		[[nodiscard]] sitka::Component::TooltipOpener hoverOf(HoverOf what);
 		[[nodiscard]] WorkPrioritiesModel::Hover	  hoverText(HoverOf what) const;

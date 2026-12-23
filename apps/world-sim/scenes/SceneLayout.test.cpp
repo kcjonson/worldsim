@@ -1582,8 +1582,11 @@ namespace world_sim::testing {
 		EXPECT_EQ(tooltip(), nullptr);
 		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
 		restAt(middleOf("cell_food_everyone"));
-		EXPECT_EQ(tooltip(), nullptr);
+		EXPECT_EQ(tooltip(), nullptr) << "a newcomer's is what it shows";
 		EXPECT_EQ(marked(), (Ids{"label_food", "row_food"}));
+		press("cell_food_" + grace);
+		restAt(middleOf("cell_food_everyone"));
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it on"}));
 		restAt(middleOf("head_" + grace));
 		EXPECT_EQ(hoverWords().front(), "Grace Hopper");
 		EXPECT_EQ(marked(), Ids{});
