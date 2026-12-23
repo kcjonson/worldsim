@@ -39,6 +39,8 @@ namespace assets {
 				report.add(Severity::Error, defName, field, message, file);
 				++count;
 			}
+
+			void warn(const std::string& message) { report.add(Severity::Warning, defName, field, message, file); }
 		};
 
 		/// How a problem names an element: `<limb name="leg">`, or `<root>` for one with no name.
@@ -1583,17 +1585,14 @@ namespace assets {
 
 		/// Reports the slots that don't go together, or are likely not what was meant.
 		void checkSlots(const GarmentSlots& slots, const SlotIntent& intent, Problems& problems) {
-			const auto warn = [&](const std::string& message) {
-				problems.report.add(Severity::Warning, problems.defName, problems.field, message, problems.file);
-			};
 			for (const GarmentSlotDef& slot : slots) {
 				if (isDrawn(slot) && (slot.slot == GarmentSlot::Head || slot.slot == GarmentSlot::Legs)) {
-					warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
+					problems.warn(std::string(slotName(slot.slot)) + " isn't drawn on a figure yet: its drawings are checked, and nothing of them shows");
 				}
 				if (hasSide(slot, SlotSide::Front) != hasSide(slot, SlotSide::Back) && !slot.plainBack && !intent.oneSided.contains(slot.slot)) {
 					const SlotSide drawn = hasSide(slot, SlotSide::Front) ? SlotSide::Front : SlotSide::Back;
 					const SlotSide missing = drawn == SlotSide::Front ? SlotSide::Back : SlotSide::Front;
-					warn(
+					problems.warn(
 						"there is a " + slotFile(slot.slot, drawn) + " and no " + slotFile(slot.slot, missing) + "; " + slotElement(slot.slot) + " says sides=\"" +
 						(drawn == SlotSide::Front ? "front" : "back") + "\" when that is meant"
 					);
@@ -1602,7 +1601,7 @@ namespace assets {
 				if (other.has_value() && isDrawn(slot) && !intent.bare.contains(*other)) {
 					const GarmentSlotDef& across = slots[static_cast<size_t>(*other)];
 					if (!isDrawn(across) && !across.mirrorOf.has_value()) {
-						warn(
+						problems.warn(
 							std::string(slotName(slot.slot)) + " is drawn and " + std::string(slotName(*other)) + " isn't; " + slotElement(*other) + " says mirror=\"" +
 							std::string(slotName(slot.slot)) + "\", or bare=\"true\" when that is meant"
 						);
@@ -1620,7 +1619,7 @@ namespace assets {
 				}
 			}
 			if (isDrawn(legs) && legs.drawnFrom < kAtEdge && !(isDrawn(body) && body.drawnTo > slotSize(body.slot).y - kAtEdge)) {
-				warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
+				problems.warn("legs has cloth at its top, and body's doesn't reach its bottom: what is worn under it at the waist shows over it");
 			}
 		}
 
@@ -1906,6 +1905,35 @@ namespace assets {
 		return problems.count == 0 ? figure : nullptr;
 	}
 
+	namespace {
+		/// A garment is a thing somebody holds, stores, and owns, so its def is an item of one kind.
+		void checkGarmentItem(pugi::xml_node defNode, Problems& problems) {
+			std::string			 wrong;
+			const auto			 also = [&wrong](const std::string& fault) { wrong += (wrong.empty() ? "" : ", ") + fault; };
+			const pugi::xml_node item = defNode.child("item");
+			if (!item) {
+				also("it has no <item>");
+			} else if (const unsigned stackSize = item.child("stackSize").text().as_uint(1); stackSize != 1) {
+				also("its <stackSize> is " + std::to_string(stackSize));
+			}
+			if (const std::string category = defNode.child_value("category"); itemCategoryFromName(category) != ItemCategory::Clothing) {
+				also(category.empty() ? "it has no <category>" : "its <category> is " + category);
+			}
+			if (const unsigned hands = defNode.child("handsRequired").text().as_uint(1); hands != 1) {
+				also("its <handsRequired> is " + std::to_string(hands));
+			}
+			if (!wrong.empty()) {
+				problems.add("a garment is an item of the category Clothing that stacks to 1 and is held in one hand: " + wrong);
+			}
+			if (item && !item.child("mass")) {
+				problems.warn("a garment has a <mass> in its <item>; with none it is 1 kg");
+			}
+			if (!defNode.child("capabilities").child("carryable")) {
+				problems.warn("a garment has a <carryable> in its <capabilities>; with none nobody picks it up");
+			}
+		}
+	} // namespace
+
 	std::shared_ptr<const GarmentDef>
 	loadGarment(pugi::xml_node defNode, const std::filesystem::path& file, const std::string& defName, ValidationReport& report) {
 		Problems			 problems{.report = report, .defName = defName, .field = "garment", .file = file.string()};
@@ -1914,6 +1942,7 @@ namespace assets {
 			problems.add("a garment def (<assetType>garment</assetType>) has a <garment>");
 			return nullptr;
 		}
+		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
 		checkAttributes(garmentNode, {"fits", "kind", "places", "layer"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);

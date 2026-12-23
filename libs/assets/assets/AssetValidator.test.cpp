@@ -88,7 +88,7 @@ TEST(AssetValidatorTest, FurnitureIsNoItemThatStacksToOne) {
 	EXPECT_FALSE(hasIssue(report(""), Severity::Error, "stackSize"));
 }
 
-TEST(AssetValidatorTest, AToolOrAGarmentStacksToOne) {
+TEST(AssetValidatorTest, AToolStacksToOne) {
 	const auto refused = [](const std::string& body) {
 		TempAssets t;
 		t.writeXml("Thing", oneDef("<defName>Thing</defName>" + body));
@@ -97,9 +97,8 @@ TEST(AssetValidatorTest, AToolOrAGarmentStacksToOne) {
 	const std::string two = "<item><stackSize>2</stackSize></item>";
 	EXPECT_TRUE(refused("<assetType>simple</assetType><category>Tool</category>" + two));
 	EXPECT_TRUE(refused("<assetType>simple</assetType><toolType>Axe</toolType>" + two));
-	EXPECT_TRUE(refused("<assetType>garment</assetType>" + two));
 	EXPECT_FALSE(refused("<assetType>simple</assetType><category>RawMaterial</category>" + two));
-	EXPECT_FALSE(refused("<assetType>garment</assetType><item><stackSize>1</stackSize></item>"));
+	EXPECT_FALSE(refused("<assetType>simple</assetType><category>Tool</category><item><stackSize>1</stackSize></item>"));
 }
 
 TEST(AssetValidatorTest, MissingSvgIsError) {

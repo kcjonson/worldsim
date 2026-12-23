@@ -1,9 +1,9 @@
 #pragma once
 
-// Goods: units of one item on their way from one place to another. A place is a hand, the belt, a pack, a storage
-// container or a station's store (ItemStack), or a loose pile (ResourceStack). Taking from a place gives Goods, and
-// putting them in one takes the Goods and gives back what didn't fit, so whoever moves them always has the rest to
-// settle.
+// Goods: units of one item on their way from one place to another. A place is a hand, the belt, the body that wears it,
+// a pack, a storage container or a station's store (ItemStack), or a loose pile (ResourceStack). Taking from a place
+// gives Goods, and putting them in one takes the Goods and gives back what didn't fit, so whoever moves them always has
+// the rest to settle.
 //
 // Items come into being only through makeGoods and are used up only through spend. Two things that look like items
 // aren't, and pass neither: the hands of someone carrying a crate show its name (liftPackaged, setDownPackage,
@@ -77,7 +77,7 @@ namespace ecs {
 	};
 
 	/// The only way items come into being: a craft's output, a harvest, a thing picked up from the placed world, a
-	/// kill's yield, a torn-down structure's salvage, a behavior's spawn into the hands, and the dev give verb. A unique item
+	/// kill's yield, a torn-down structure's salvage, a new colonist's clothes, a behavior's spawn into the hands, and the dev give verb. A unique item
 	/// gets an entity for each unit, made of `material`; a counted one has no material of its own.
 	Goods makeGoods(World& world, const std::string& defName, uint32_t quantity, const std::string& material = {});
 

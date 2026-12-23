@@ -5,6 +5,14 @@
     <defName>Boots</defName>
     <label>Boots</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="boots" places="feet" layer="Clothes">
       <color name="main" value="#4E3524"/>
       <color name="trim" value="#2E1F15"/>

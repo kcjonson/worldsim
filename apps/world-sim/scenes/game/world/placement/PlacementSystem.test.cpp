@@ -326,7 +326,7 @@ TEST_F(PlacementFordTest, PlainFurnitureHoldsItsChunk) {
 }
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
-// shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
+// shipped Shelf takes an axe and nothing else here, the shipped Storage Box wood, berries, and shirts and no axe.
 TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	auto&						registry = assets::AssetRegistry::Get();
@@ -351,9 +351,10 @@ TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefi
 		EXPECT_EQ(config->acceptsItem("AxePrimitive", assets::ItemCategory::Tool), holds(assets::ItemCategory::Tool)) << what;
 		EXPECT_EQ(config->acceptsItem("Wood", assets::ItemCategory::RawMaterial), holds(assets::ItemCategory::RawMaterial)) << what;
 		EXPECT_EQ(config->acceptsItem("Berry", assets::ItemCategory::Food), holds(assets::ItemCategory::Food)) << what;
+		EXPECT_EQ(config->acceptsItem("Shirt", assets::ItemCategory::Clothing), holds(assets::ItemCategory::Clothing)) << what;
 	};
 	const Categories	   shelf{assets::ItemCategory::Tool};
-	const Categories	   storageBox{assets::ItemCategory::RawMaterial, assets::ItemCategory::Food};
+	const Categories	   storageBox{assets::ItemCategory::RawMaterial, assets::ItemCategory::Food, assets::ItemCategory::Clothing};
 	const cedar::Vec2 bank{10.0F, kCreekY + 5.0F};
 	startsWith(placement->spawnEntity("Shelf", ecs::test::pointFromLanding(bank), 0), shelf, "a Shelf set up");
 	startsWith(placement->spawnCrate("Shelf", pointFromLanding({bank.x, bank.y})), shelf, "a Shelf in its crate");

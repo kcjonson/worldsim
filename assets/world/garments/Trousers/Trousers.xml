@@ -5,6 +5,14 @@
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.6</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="trousers" places="legs" layer="Clothes">
       <color name="main" value="#465068"/>
       <color name="trim" value="#2B2119"/>

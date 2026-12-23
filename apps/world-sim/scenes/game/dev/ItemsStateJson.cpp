@@ -3,9 +3,12 @@
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 
+#include <assets/PartsAsset.h>
 #include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/UniqueItem.h>
@@ -42,6 +45,23 @@ namespace world_sim {
 		}
 	} // namespace
 
+	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment) {
+		std::string json = "[";
+		for (const cedar::Color& color : ecs::garmentColors(world, garment)) {
+			json += (json.size() > 1 ? ",\"" : "\"") + assets::formatRgbHexColor(color) + "\"";
+		}
+		return json + "]";
+	}
+
+	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory) {
+		std::string json = "[";
+		for (const ecs::ItemStack& garment : inventory.worn) {
+			json += (json.size() > 1 ? ",{" : "{") + ("\"garment\":\"" + jsonEscape(garment.defName)) + "\",\"id\":" + idText(garment.uniqueItem) +
+					",\"colors\":" + garmentColorsJson(world, garment.uniqueItem) + "}";
+		}
+		return json + "]";
+	}
+
 	std::string itemsStateJson(const ecs::World& world, std::span<const ecs::EntityID> onTheirWay) {
 		std::map<ecs::EntityID, std::vector<Holding>> holdings;
 		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {
@@ -63,7 +83,7 @@ namespace world_sim {
 		bool first = true;
 		for (const auto& [item, data] : items) {
 			out << (first ? "" : ",") << "{\"id\":" << idText(item) << ",\"defName\":\"" << jsonEscape(data->defName) << "\",\"material\":\""
-				<< jsonEscape(data->material) << "\",\"owner\":" << idText(ecs::ownerOf(world, item)) << ",\"places\":[";
+				<< jsonEscape(data->material) << "\",\"colors\":" << garmentColorsJson(world, item) << ",\"owner\":" << idText(ecs::ownerOf(world, item)) << ",\"places\":[";
 			first = false;
 			bool firstPlace = true;
 			for (const Holding& holding : holdings[item]) {

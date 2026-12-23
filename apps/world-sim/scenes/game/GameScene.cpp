@@ -12,6 +12,7 @@
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/GpuHold.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -52,6 +53,7 @@
 #include <cedar/metrics/PerformanceMetrics.h>
 #include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
+#include <span>
 #include <theme/Keys.h>
 #include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
@@ -99,7 +101,6 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Colony.h>
@@ -714,7 +715,7 @@ namespace {
 				},
 				.planet = m_planet,
 				.landing = &landingSite,
-				.spawnColonist = [this](world::WorldPoint pos, const std::string& name) { return spawnColonist(pos, name); },
+				.spawnColonists = [this](std::span<const world_sim::Arrival> arrivals) { return spawnColonists(arrivals); },
 				.dropLoose = [this](ecs::Goods goods, world::WorldPoint at) { m_placementSystem->dropPiles(std::move(goods), at, at); },
 				.queuedItems = [this] { return m_pendingSpawns.uniqueItems(); },
 				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
@@ -1945,19 +1946,17 @@ namespace {
 			// Spawn the crew on the points the landing picked: each on clear ground of its
 			// own, spread apart so members don't stack. An empty party (Quick Start, direct
 			// scene jumps) spawns the single default colonist.
-			std::vector<ecs::EntityID> crew;
-			if (m_party.empty()) {
-				crew.push_back(spawnColonist(landing.points.front(), "Bob"));
-			} else {
-				for (size_t i = 0; i < m_party.size(); ++i) {
-					const auto entity = spawnColonist(landing.points[i], m_party[i].name);
-					crew.push_back(entity);
-					// Replace the default starting skills with the member's rolled set.
-					if (auto* skills = ecsWorld->getComponent<ecs::Skills>(entity)) {
-						skills->clear();
-						for (const auto& [skillName, level] : m_party[i].skills) {
-							skills->setLevel(skillName, level);
-						}
+			std::vector<world_sim::Arrival> arrivals;
+			for (size_t i = 0; i < crewSize; ++i) {
+				arrivals.push_back({.point = landing.points[i], .name = m_party.empty() ? "Bob" : m_party[i].name});
+			}
+			const std::vector<ecs::EntityID> crew = spawnColonists(arrivals);
+			for (size_t i = 0; i < m_party.size(); ++i) {
+				// Replace the default starting skills with the member's rolled set.
+				if (auto* skills = ecsWorld->getComponent<ecs::Skills>(crew[i])) {
+					skills->clear();
+					for (const auto& [skillName, level] : m_party[i].skills) {
+						skills->setLevel(skillName, level);
 					}
 				}
 			}
@@ -2066,8 +2065,14 @@ namespace {
 			);
 		}
 
-		/// Spawn a new colonist entity at the given position.
-		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName) {
+		std::vector<ecs::EntityID> spawnColonists(std::span<const world_sim::Arrival> arrivals) {
+			return world_sim::spawnDressed(*ecsWorld, arrivals, [this](const world_sim::Arrival& arrival, ecs::WornLooks& clothes) {
+				return spawnColonist(arrival.point, arrival.name, clothes);
+			});
+		}
+
+		/// A new colonist at the given position, undressed: what they start in is rolled into `clothes`.
+		ecs::EntityID spawnColonist(world::WorldPoint newPosition, const std::string& newName, ecs::WornLooks& clothes) {
 			auto entity = ecsWorld->createEntity();
 			const assets::CreatureEntry* human = entries.findCreature(ecs::kHumanDefinition);
 
@@ -2096,7 +2101,7 @@ namespace {
 			if (const assets::AssetDefinition* figure = assets::AssetRegistry::Get().getDefinition(std::string(ecs::kHumanDefinition));
 				figure != nullptr && figure->figure != nullptr) {
 				ecs::Body body = ecs::rollBody(*figure->figure, colonistRng);
-				ecsWorld->addComponent<ecs::Worn>(entity, ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng));
+				clothes = ecs::rollWorn(*figure->figure, assets::AssetRegistry::Get(), colonistRng);
 				ecs::rollHair(*figure->figure, body, colonistRng);
 				ecsWorld->addComponent<ecs::Body>(entity, body);
 			}

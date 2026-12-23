@@ -148,7 +148,7 @@ namespace worldview {
 		return hash;
 	}
 
-	assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn) {
+	assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::WornLooks* worn) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		assets::FigureLook			 look = *assets::figureLook(def, registry);
 		if (body != nullptr) {
@@ -160,7 +160,7 @@ namespace worldview {
 		if (worn != nullptr) {
 			look.garments.clear();
 			look.outfit.clear();
-			for (const ecs::Worn::Garment& garment : worn->garments) {
+			for (const ecs::WornLooks::Garment& garment : worn->garments) {
 				assets::wearGarment(look, registry, garment.defName, garment.colors);
 			}
 		}
