@@ -28,6 +28,8 @@ While a condition holds, everything in its outfits weighs more in the colonist's
 
 **A colonist's own slot comes first.** If Bo's hands are limited to mittens and Logging asks for work gloves, Bo wears mittens. What was set on the person is more specific than what was set for everyone.
 
+**So does an outfit assigned to them.** The player can assign a colonist an [outfit](./outfits.md) outright, and they wear it whatever conditions hold. It fills the slots it names; the others stay as they were, on Auto and open to conditions. A slot the player sets by hand after that comes before the outfit.
+
 A colonist changes for a real stretch of an activity, not for one tree.
 
 ## For one colonist
@@ -45,5 +47,7 @@ Kevin, 2026-12-23, on what counts: "weather is just one type of condition". "sle
 Kevin, 2026-12-23, on going by the weather alone: "what about a crafter or a cook that never goes outside? they wouldn't want to be in a snow parka". On what triggers it instead: "its when a colonist hits that effect. 'im cold' 'im hot'".
 
 Kevin, 2026-12-23, on two conditions at once: "its an ordered list." On amounts: "the effects are not numerical", "behind the scenes when the event is triggered the data payload has the amount", and "their search behavior for an item should try and find something that meets that reqirement + a margin but not excessively more".
+
+Kevin, 2026-12-23, on the Gear screen: "you should be able to hard assign an outfit."
 
 Kevin, 2026-12-23, on one colonist: "a player can specify set management for a specific colonist. this can be accessed through both the colonist details and/or the set management screen".

@@ -16,21 +16,22 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 7. **Rules one thing out.** "Anything but the straw hat."
 8. **Undoes it.** Back to Auto.
 
-## Advanced: the whole colony
+## Advanced: outfits
 
-9. **Puts warmth first in the cold.** Colonists already dress warmly once they're cold. The player wants more than that: when it's cold, warm clothes come before armour, or before whatever else they'd have picked. They make "Winter", with sweaters and coats, have "I'm cold" trigger it, and put that above Combat.
-10. **Dresses people for a job.** Makes "Logging" with work gloves, worn while felling trees.
-11. **Nightclothes.** Makes "Sleep", worn while asleep.
-12. **Offers a choice.** Two outfits for the same condition, and colonists wear either.
-13. **Two conditions at once.** Felling trees in winter: gloves from one, coat from the other.
-14. **Changes an outfit later.** Adds a hat to "Winter", and it applies to everyone.
-15. **A new danger.** Radiation arrives. The player makes suits, an outfit, and a condition for it.
-16. **A uniform.** Everyone wears the same thing all the time.
-17. **Finds out why not.** "Why isn't Ana wearing gloves?"
+9. **Puts one person in an outfit.** Makes "Guard" and assigns it on Bo's Gear screen. No conditions.
+10. **Puts warmth first in the cold.** Colonists already dress warmly once they're cold. The player wants more than that: when it's cold, warm clothes come before armour, or before whatever else they'd have picked. They make "Winter", with sweaters and coats, have "I'm cold" trigger it, and put that above Combat.
+11. **Dresses people for a job.** Makes "Logging" with work gloves, worn while felling trees.
+12. **Nightclothes.** Makes "Sleep", worn while asleep.
+13. **Offers a choice.** Two outfits for the same condition, and colonists wear either.
+14. **Two conditions at once.** Felling trees in winter: gloves from one, coat from the other.
+15. **Changes an outfit later.** Adds a hat to "Winter", and it applies to everyone.
+16. **A new danger.** Radiation arrives. The player makes suits, an outfit, and a condition for it.
+17. **A uniform.** Everyone wears the same thing all the time.
+18. **Finds out why not.** "Why isn't Ana wearing gloves?"
 
 ## Very advanced: exceptions
 
-18. **One person differs.** In combat Ana wears heavy armour, everyone else light.
-19. **One person opts out.** Bo doesn't wear nightclothes.
-20. **A group differs.** Five guards share a setup nobody else has.
-21. **Clears exceptions.** Ana goes back to what the colony does.
+19. **One person differs.** In combat Ana wears heavy armour, everyone else light.
+20. **One person opts out.** Bo doesn't wear nightclothes.
+21. **A group differs.** Five guards share a setup nobody else has.
+22. **Clears exceptions.** Ana goes back to what the colony does.

@@ -5,6 +5,7 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 ## Colonist details, clothing
 
 - See the colonist with their [slots](./slots.md), each on Auto or on the types ticked for it.
+- Assign them an outfit, or leave that on Auto. The slots it fills show its name.
 - Take a slot off Auto, which shows the [tree of types](./slots.md#the-tree-of-types) for that slot, and tick what they may wear there. The colonist picks among the ticked ones.
 - Set the slot back to Auto.
 - See what else they own and what they're carrying to swap into.
@@ -52,15 +53,16 @@ From [Scenarios](./scenarios.md):
 | 4 checks on someone | yes | | | | |
 | 5 settles whose it is | | | | | the selected garment |
 | 6 limits a slot, 7 rules one out, 8 undoes it | yes | | | | |
-| 9 warmth first, 10 logging, 11 nightclothes, 13 two at once, 16 a uniform | | yes | yes | | |
-| 12 offers a choice | | yes | yes | | |
-| 14 changes an outfit | | yes | | | |
-| 15 a new danger | | yes | yes | | the work order for suits |
-| 17 finds out why not | yes | | | | |
-| 18 one differs, 19 one opts out, 21 clears it | yes, to get there | | | yes | |
-| 20 a group differs | yes | | | yes, for the first one | |
+| 9 one person in an outfit | yes | yes | | | |
+| 10 warmth first, 11 logging, 12 nightclothes, 14 two at once, 17 a uniform | | yes | yes | | |
+| 13 offers a choice | | yes | yes | | |
+| 15 changes an outfit | | yes | | | |
+| 16 a new danger | | yes | yes | | the work order for suits |
+| 18 finds out why not | yes | | | | |
+| 19 one differs, 20 one opts out, 22 clears it | yes, to get there | | | yes | |
+| 21 a group differs | yes | | | yes, for the first one | |
 
-All the scenarios for the whole colony but one need Outfits and Conditions together: make the outfit, then say what triggers it. So a condition can make a new outfit on the spot, without leaving the screen.
+Nearly all the scenarios for the whole colony need Outfits and Conditions together: make the outfit, then say what triggers it. So a condition can make a new outfit on the spot, without leaving the screen.
 
 ## Elsewhere
 
