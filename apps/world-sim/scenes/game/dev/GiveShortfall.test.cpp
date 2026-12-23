@@ -77,6 +77,22 @@ TEST(GiveShortfallTest, OnlyAnItemIsGiven) {
 	EXPECT_TRUE(world_sim::giveMaterialRefusal(&definition, "Wood").empty());
 }
 
+// Only an item with data of its own has a material.
+TEST(GiveShortfallTest, OnlyAUniqueItemIsMadeOfSomething) {
+	assets::AssetDefinition axe;
+	axe.defName = "Axe";
+	axe.itemProperties = assets::ItemProperties{};
+	axe.itemProperties->stackSize = 1;
+	assets::AssetDefinition wood;
+	wood.defName = "Wood";
+	wood.itemProperties = assets::ItemProperties{};
+	wood.itemProperties->stackSize = 40;
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(axe, &wood, "Wood"), "");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, nullptr, ""), "");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, &wood, "Wood"), "madeOf= is for an item with stackSize 1, and Wood is counted");
+	EXPECT_EQ(world_sim::giveMadeOfRefusal(axe, nullptr, "Wod"), "unknown asset 'Wod'");
+}
+
 // A storage container takes a unit or a rule only for a category its definition holds, and the refusal names the
 // item, or the category when the rule is for all of one.
 TEST(GiveShortfallTest, AStorageContainerTakesOnlyWhatItsDefinitionHolds) {

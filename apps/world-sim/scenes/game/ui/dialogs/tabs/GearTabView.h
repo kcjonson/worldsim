@@ -28,7 +28,7 @@ namespace world_sim {
 
 	// One gear entry: its label, quantity and mass.
 	struct GearItem {
-		std::string name; // asset label (defName fallback)
+		std::string name; // itemLabel's
 		uint32_t	quantity = 0;
 		float		totalKg = 0.0F;
 	};
@@ -58,7 +58,7 @@ namespace world_sim {
 		// Belt quick-draw tool slots.
 		std::array<std::optional<GearItem>, 2> belt;
 
-		// Backpack stacks, one per material.
+		// Backpack stacks, one per material, and one for each unique item.
 		std::vector<GearItem> items;
 		uint32_t			  slotCount = 0;
 		uint32_t			  maxSlots = 0;

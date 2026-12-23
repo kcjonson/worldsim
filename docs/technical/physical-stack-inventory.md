@@ -1,7 +1,7 @@
 # Physical Stack Inventory
 
 **Status:** implemented 2026-06-26 (phases 0-5; PRs #224/#228/#230/#232/#233). Phase 6 (per-stack container UI) deferred — see dev-log `entries/2026-06-26-physical-stack-inventory.md`.
-**Next:** [items that are their own thing](#items-that-are-their-own-thing), designed 2026-12-22. The first two build steps are in: goods move by one path, and each such item has its own id.
+**Next:** [items that are their own thing](#items-that-are-their-own-thing), built 2026-12-22: goods move by one path, each such item has its own id, and the panels and the dev API show it.
 **Supersedes:** the reverted "honor item stackSize in Inventory.addItem" chore (PR #219), which capped a *container's* total at the item stackSize and stalled construction. This does it as a structural model change instead.
 
 ## Goal
@@ -107,7 +107,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 
 ## Items that are their own thing
 
-**Status:** designed 2026-12-22. [Steps 1 and 2](#build-steps) are built. Ticket: WOR-1585 "Items that are their own thing: one coat keeps its material and owner wherever it goes".
+**Status:** built 2026-12-22, in the three [steps](#build-steps) below. Ticket: WOR-1585 "Items that are their own thing: one coat keeps its material and owner wherever it goes".
 
 An item in a hand, belt, pack, or container is a name and a count (`ItemStack` in `libs/sim/ecs/components/Inventory.h`). A garment needs its own material and owner, and a tool its own owner ([clothing](../design/game-systems/colonists/clothing.md#a-garment-is-a-thing), [ownership](../design/game-systems/colonists/ownership.md)). This section covers where that data lives and how it moves with the item. Who may use an owned thing, wearing, and choosing cloth belong to the tickets that follow.
 
@@ -241,7 +241,7 @@ Each step leaves the game working.
 
 1. **Goods** (built). Add `Goods`, `makeGoods`, and `spend` in `libs/sim/ecs/Goods.h` and `.cpp`, and move every path in the table to them, still only counting. No behavior changes, but two losses that nothing in the game was known to reach can no longer happen: a hand holding more than one of a one-hand item lost the rest when one was stowed in the pack, and what a withdraw couldn't carry was lost if its container had no room to take it back. Touches `Inventory.h`, `InventoryMass.h`, `StoreOrDrop`, `FoodServices`, `DropResourceCallback.h`, the five action files (`Harvest`, `Haul`, `Craft`, `Need`, `Hunt`), `ActionSystem.h`, `ChainRunner.cpp`, `AIDecisionSystem.cpp`, `ConstructionSystem.cpp`, `GameScene.cpp`, `PlacementSystem.cpp`, `DevCommandHandler.cpp`, and the tests that fill an inventory.
 2. **Unique items** (built). Add `UniqueItem` and `Owner`, the id in `ItemStack` and `ResourceStack`, creation and ending, the destroy observer (`endItemsWithTheirHolder`), `uniqueItemFaults`, the validator rules, and the tests above. The functions that read or change an owner, end items, or look for faults are in `libs/sim/ecs/UniqueItems.h`. Touches `Goods`, `Inventory.h`, `InventoryMass.h`, `ResourceStack.h`, `WorldSource.cpp`, `HarvestActions.cpp`, `ConstructionSystem.cpp`, `PlacementSystem.cpp`, `GameScene.cpp`, `libs/assets/assets/AssetValidator.cpp`, `ConfigValidator.cpp`, and test definitions.
-3. **Seeing them.** Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, the state view with each item's definition, material, owner, and place, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
+3. **Seeing them** (built). Rows of their own in the Gear tab and the selection panel, `madeOf=` on the give verb, an `owner` verb, the `what=items` state view with each item's definition, material, owner, and place and the faults, the `stackSize` line in the public modding reference, and a scenario. Touches `SelectionAdapter`, `ColonistDetailsModel`, `DevCommandHandler.cpp`, and `docs`.
 
 Open changes this meets: PR 824 (weigh a source by the whole trip), with PRs 826 (one row of the work table for every task) and 828 (refill storage to its minimum first) on top of it.
 

@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
 - [2026-12-22 - Clothing: places and layers](./entries/2026-12-22-clothing-places-layers.md)
 - [2026-12-22 - Skeleton colonists: six changes from the review](./entries/2026-12-22-colonist-review-changes.md)
 - [2026-12-22 - Skeleton colonists seen from the front](./entries/2026-12-22-figure-front-view.md)
@@ -182,7 +183,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 145 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 150 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-22
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

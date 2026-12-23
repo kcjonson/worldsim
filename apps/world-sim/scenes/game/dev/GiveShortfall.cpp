@@ -51,6 +51,16 @@ namespace world_sim {
 				   : 0U;
 	}
 
+	std::string giveMadeOfRefusal(const assets::AssetDefinition& definition, const assets::AssetDefinition* madeOf, const std::string& name) {
+		if (name.empty()) {
+			return {};
+		}
+		if (!definition.isUniqueItem()) {
+			return "madeOf= is for an item with stackSize 1, and " + definition.defName + " is counted";
+		}
+		return giveMaterialRefusal(madeOf, name);
+	}
+
 	std::string giveMaterialRefusal(const assets::AssetDefinition* definition, const std::string& material) {
 		if (definition == nullptr) {
 			return "unknown asset '" + material + "'";

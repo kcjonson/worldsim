@@ -12,14 +12,18 @@
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -69,6 +73,44 @@ namespace world_sim {
 		world.getComponent<ecs::Mood>(colonist)->band = 3;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
+	}
+
+	// A coat says what it is made of and whose it is, in the pack and lying on the ground; a shared one names nobody.
+	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const char* name : {"Coat", "Leather"}) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = name;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = 1;
+			registry.registerTestDefinition(std::move(definition));
+		}
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
+		world.addComponent<ecs::Mood>(colonist, ecs::Mood{});
+		auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Coat", 1, "Leather")).empty());
+		ASSERT_EQ(addItem(world, inventory, "Coat", 1), 1U);
+		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Coat, Leather (Ada's)", "Coat"}));
+
+		const ecs::EntityID pile = world.createEntity();
+		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.items[0], 1));
+		inventory.items.erase(inventory.items.begin());
+		const auto lines = [&] {
+			std::vector<std::string> text;
+			for (const InfoSlot& slot : adaptResourcePile(world, registry, ResourcePileSelection{.entityId = pile, .defName = "Coat", .point = {}}).slots) {
+				if (const auto* line = std::get_if<TextSlot>(&slot)) {
+					text.push_back(line->label + ": " + line->value);
+				}
+			}
+			return text;
+		};
+		EXPECT_EQ(lines(), (std::vector<std::string>{"Quantity: 1", "Made of: Leather", "Owner: Ada", "Mass: 1.0 kg"}));
+		ecs::setOwner(world, pile, ecs::kInvalidEntity);
+		EXPECT_EQ(lines(), (std::vector<std::string>{"Quantity: 1", "Made of: Leather", "Mass: 1.0 kg"}));
+		registry.clearDefinitions();
 	}
 
 	// The header names the mood cause for a low state only: below Content it reads the need or thought, at Content none.
