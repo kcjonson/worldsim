@@ -23,18 +23,32 @@ namespace {
 		return sign > 0 ? Side::Left : (sign < 0 ? Side::Right : Side::On);
 	}
 
-	// The determinant with rows (place, R^2 + |place|^2), measured from the planet's centre.
-	InCircle exactCircle(const Planet& planet, const Place& a, const Place& b, const Place& c, const Place& d) {
-		const auto lift = [&planet](const Place& place) {
-			return BigInteger(planet.radiusMillimeters()) * planet.radiusMillimeters() + dot(big(place), big(place));
-		};
-		const BigInteger sum =
-			lift(b) * volume(a, c, d) + lift(d) * volume(a, b, c) - lift(a) * volume(b, c, d) - lift(c) * volume(a, b, d);
-		return sum.sign() > 0 ? InCircle::Outside : (sum.sign() < 0 ? InCircle::Inside : InCircle::OnCircle);
+	// The sum before anything is measured from the place asked about: each place's size times the volume of the other three.
+	InCircle exactCircle(const Place& a, const Place& b, const Place& c, const Place& d) {
+		const BigInteger sum = big(size(a)) * volume(b, c, d) + big(size(b)) * volume(c, a, d) + big(size(c)) * volume(a, b, d) -
+							   big(size(d)) * volume(a, b, c);
+		return sum.sign() > 0 ? InCircle::Inside : (sum.sign() < 0 ? InCircle::Outside : InCircle::OnCircle);
 	}
 
 	Segment turned(const Segment& segment) {
 		return {segment.end, segment.start};
+	}
+
+	// The same answer whichever segment comes first and whichever way each runs.
+	void expectMeets(const Planet& planet, const Segment& first, const Segment& second, const PlaceIntersection& expected) {
+		for (const Segment& one : {first, turned(first)}) {
+			for (const Segment& other : {second, turned(second)}) {
+				for (const PlaceIntersection& met : {intersectSegments(planet, one, other), intersectSegments(planet, other, one)}) {
+					EXPECT_EQ(met.relation, expected.relation);
+					EXPECT_EQ(met.point, expected.point);
+					ASSERT_EQ(met.overlap.has_value(), expected.overlap.has_value());
+					if (met.overlap) {
+						EXPECT_EQ(met.overlap->start, expected.overlap->start);
+						EXPECT_EQ(met.overlap->end, expected.overlap->end);
+					}
+				}
+			}
+		}
 	}
 
 	Frame frameAt(const Planet& planet, const Spot& spot) {
@@ -67,7 +81,7 @@ TEST(GlobePredicates, SideMatchesUnlimitedWholeNumbers) {
 			const Place c = placeAnywhere(planet, random);
 			const Place d = placeAnywhere(planet, random);
 			ASSERT_EQ(sideOf(a, b, c), exactSide(a, b, c));
-			ASSERT_EQ(inCircle(planet, a, b, c, d), exactCircle(planet, a, b, c, d));
+			ASSERT_EQ(inCircle(a, b, c, d), exactCircle(a, b, c, d));
 		}
 	}
 }
@@ -91,13 +105,14 @@ TEST(GlobePredicates, CircleMatchesUnlimitedWholeNumbers) {
 	for (const Planet& planet : planets()) {
 		for (const Spot& spot : kSpots) {
 			const Frame frame = frameAt(planet, spot);
-			// 128 bits do up to 3 km, so 6 km is some of each and 500 km is all wide.
-			for (const double span : {0.006, 2.0, 1'000.0, 6'000.0, 500'000.0}) {
+			for (const double span : {0.006, 2.0, 1'000.0, 500'000.0}) {
 				for (int i = 0; i < 24; ++i) {
-					std::array<Place, 4> places;
-					for (Place& place : places) {
-						place = placeNear(frame, random, span);
-					}
+					std::array<Place, 4> places{
+						placeNear(frame, random, span),
+						placeNear(frame, random, span),
+						placeNear(frame, random, span),
+						placeNear(frame, random, span)
+					};
 					if (i % 2 == 0) {
 						// A rectangle's corners, which rounding leaves a hair off one circle.
 						const glm::dvec2 half{between(random, 0.0, span / 2.0), between(random, 0.0, span / 2.0)};
@@ -109,42 +124,68 @@ TEST(GlobePredicates, CircleMatchesUnlimitedWholeNumbers) {
 						};
 					}
 					const auto [a, b, c, d] = places;
-					ASSERT_EQ(inCircle(planet, a, b, c, d), exactCircle(planet, a, b, c, d));
+					ASSERT_EQ(inCircle(a, b, c, d), exactCircle(a, b, c, d));
 				}
 			}
 			const auto around = [&frame](double angle, double radius) {
 				return frame.toPlace(glm::dvec2{std::cos(angle), -std::sin(angle)} * radius);
 			};
 			ASSERT_EQ(sideOf(around(0.0, 50.0), around(2.0, 50.0), around(4.0, 50.0)), Side::Left);
-			ASSERT_EQ(inCircle(planet, around(0.0, 50.0), around(2.0, 50.0), around(4.0, 50.0), around(1.0, 49.99)), InCircle::Inside);
-			ASSERT_EQ(inCircle(planet, around(0.0, 50.0), around(2.0, 50.0), around(4.0, 50.0), around(1.0, 50.01)), InCircle::Outside);
+			ASSERT_EQ(inCircle(around(0.0, 50.0), around(2.0, 50.0), around(4.0, 50.0), around(1.0, 49.99)), InCircle::Inside);
+			ASSERT_EQ(inCircle(around(0.0, 50.0), around(2.0, 50.0), around(4.0, 50.0), around(1.0, 50.01)), InCircle::Outside);
 		}
 	}
 }
 
-// Where 128 bits are fullest: all three as far off as they may be, on the largest planet, then one millimetre past it.
-TEST(GlobePredicates, CircleIsRightAtTheEdgeOf128Bits) {
-	const Planet planet(kLargestPlanetRadiusMillimeters);
-	const Place	 place = placeAtLatitudeLongitude(planet, 35.264389682754654, 45.0);
-	for (const std::int64_t span : {std::int64_t{3'000'000}, std::int64_t{3'000'001}}) {
-		std::vector<Place> corners;
-		for (const std::int64_t x : {-span, std::int64_t{0}, span}) {
-			for (const std::int64_t y : {-span, std::int64_t{0}, span}) {
-				for (const std::int64_t z : {-span, std::int64_t{0}, span}) {
-					corners.push_back({place.x + x, place.y + y, place.z + z});
+TEST(GlobePredicates, SizeIsTheRootRoundedDown) {
+	std::mt19937_64	 random(5);
+	const BigInteger twoPow80 = BigInteger(std::int64_t{1} << 40U) * (std::int64_t{1} << 40U);
+	for (const Planet& planet : planets()) {
+		for (int i = 0; i < 2000; ++i) {
+			const Spot		 spot = kSpots[static_cast<std::size_t>(i) % kSpots.size()];
+			const Place		 place = i % 2 == 0 ? placeAnywhere(planet, random) : placeNear(frameAt(planet, spot), random, 0.01);
+			const BigInteger root = big(size(place));
+			const BigInteger exact = dot(big(place), big(place)) * twoPow80;
+			ASSERT_TRUE(root * root <= exact);
+			ASSERT_TRUE(exact < (root + 1) * (root + 1));
+		}
+		ASSERT_EQ(size(Place{0, 0, planet.radiusMillimeters()}), Int128::product(planet.radiusMillimeters(), std::int64_t{1} << 40U));
+	}
+}
+
+// Drawn in to the globe, every place has to stand clear of the flat ground at each neighbour, or some triangle of
+// neighbours would hide it. With four digits fewer some don't.
+TEST(GlobePredicates, NoPlaceIsHiddenByItsNeighbours) {
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : kSpots) {
+			const Place		 place = placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude);
+			const BigInteger placeSize = big(size(place));
+			const BigInteger squared = dot(big(place), big(place));
+			for (std::int64_t x = -3; x <= 3; ++x) {
+				for (std::int64_t y = -3; y <= 3; ++y) {
+					for (std::int64_t z = -3; z <= 3; ++z) {
+						const Place other = placeToward(planet, directionOf(place) + glm::i64vec3{x, y, z});
+						if (other != place) {
+							ASSERT_TRUE(placeSize * dot(big(place), big(other)) < big(size(other)) * squared);
+						}
+					}
 				}
 			}
 		}
-		for (std::size_t a = 0; a < corners.size(); ++a) {
-			for (std::size_t b = a + 1; b < corners.size(); ++b) {
-				for (std::size_t c = b + 1; c < corners.size(); ++c) {
-					ASSERT_EQ(
-						inCircle(planet, corners[a], corners[b], corners[c], place),
-						exactCircle(planet, corners[a], corners[b], corners[c], place)
-					);
-				}
-			}
-		}
+	}
+}
+
+TEST(GlobePredicates, FourCornersAtOneSizeAreOnOneCircle) {
+	for (const Planet& planet : planets()) {
+		const std::int64_t radius = planet.radiusMillimeters();
+		EXPECT_EQ(inCircle({radius, -700, -300}, {radius, 700, -300}, {radius, 700, 300}, {radius, -700, 300}), InCircle::OnCircle);
+		// Across an edge of the cube.
+		const std::array<Place, 4> across{
+			{{radius, radius - 90, -40}, {radius - 90, radius, -40}, {radius - 90, radius, 40}, {radius, radius - 90, 40}}
+		};
+		EXPECT_EQ(inCircle(across[0], across[1], across[2], across[3]), InCircle::OnCircle);
+		EXPECT_EQ(inCircle(across[0], across[1], across[2], {radius, radius, 0}), InCircle::Inside);
+		EXPECT_EQ(inCircle(across[0], across[1], across[2], {radius, radius - 90, 41}), InCircle::Outside);
 	}
 }
 
@@ -190,28 +231,40 @@ TEST(GlobePredicates, SegmentsTouchOverlapAndMiss) {
 		const auto at = [&planet](std::int64_t y, std::int64_t z = 0) {
 			return placeToward(planet, glm::i64vec3{planet.radiusMillimeters(), y, z});
 		};
-		const Segment equator{at(-9000), at(9000)};
+		const auto touchAt = [](const Place& place) {
+			return PlaceIntersection{.relation = SegmentRelation::EndpointTouch, .point = place};
+		};
+		const auto overlapOf = [](const Place& low, const Place& high) {
+			return PlaceIntersection{.relation = SegmentRelation::CollinearOverlap, .overlap = Segment{low, high}};
+		};
+		const PlaceIntersection apart;
+		const Segment			equator{at(-9000), at(9000)};
 
-		const auto touch = intersectSegments(planet, equator, {at(50), at(50, 700)});
-		EXPECT_EQ(touch.relation, SegmentRelation::EndpointTouch);
-		EXPECT_EQ(touch.point, at(50));
-		EXPECT_EQ(intersectSegments(planet, equator, {at(9000), at(9500, 3)}).relation, SegmentRelation::EndpointTouch);
-		EXPECT_EQ(intersectSegments(planet, equator, {at(9000), at(9500)}).relation, SegmentRelation::EndpointTouch);
+		expectMeets(planet, equator, {at(50), at(50, 700)}, touchAt(at(50)));
+		expectMeets(planet, equator, {at(9000), at(9500, 3)}, touchAt(at(9000)));
+		expectMeets(planet, equator, {at(9000), at(300, 800)}, touchAt(at(9000)));
+		expectMeets(planet, equator, {at(9000), at(9500)}, touchAt(at(9000)));
 
-		const auto overlap = intersectSegments(planet, equator, {at(12000), at(-20)});
-		EXPECT_EQ(overlap.relation, SegmentRelation::CollinearOverlap);
-		EXPECT_EQ(std::minmax(overlap.overlapStart, overlap.overlapEnd), std::minmax(at(-20), at(9000)));
-		EXPECT_LT(overlap.overlapStart, overlap.overlapEnd);
+		expectMeets(planet, equator, {at(-20), at(12000)}, overlapOf(at(-20), at(9000)));
+		expectMeets(planet, equator, {at(-20), at(70)}, overlapOf(at(-20), at(70)));
+		expectMeets(planet, equator, {at(-9000), at(70)}, overlapOf(at(-9000), at(70)));
+		expectMeets(planet, equator, {at(-9000), at(9500)}, overlapOf(at(-9000), at(9000)));
+		expectMeets(planet, equator, equator, overlapOf(at(-9000), at(9000)));
 
-		EXPECT_EQ(intersectSegments(planet, equator, {at(9001), at(12000)}).relation, SegmentRelation::Disjoint);
-		EXPECT_EQ(intersectSegments(planet, equator, {at(50, 1), at(50, 700)}).relation, SegmentRelation::Disjoint);
+		expectMeets(planet, equator, {at(9001), at(12000)}, apart);
+		expectMeets(planet, equator, {at(50, 1), at(50, 700)}, apart);
+
+		// Over an edge of the cube, on the equator still.
+		const Place corner{radius, radius, 0};
+		const Place before{radius, radius - 800, 0};
+		const Place after{radius - 800, radius, 0};
+		expectMeets(planet, {before, after}, {corner, {radius, radius, 700}}, touchAt(corner));
+		expectMeets(planet, {before, corner}, {corner, after}, touchAt(corner));
+		expectMeets(planet, {before, after}, {corner, {radius - 900, radius, 0}}, overlapOf(after, corner));
 
 		// The far side of the planet, on the same line or crossing it there.
-		EXPECT_EQ(intersectSegments(planet, equator, {{-radius, 0, 0}, {0, radius, 0}}).relation, SegmentRelation::Disjoint);
-		const Place farNorth = placeToward(planet, glm::i64vec3{-radius, 5, 800});
-		const Place farSouth = placeToward(planet, glm::i64vec3{-radius, 5, -800});
-		EXPECT_EQ(intersectSegments(planet, equator, {farNorth, farSouth}).relation, SegmentRelation::Disjoint);
-		EXPECT_EQ(intersectSegments(planet, equator, {farSouth, farNorth}).relation, SegmentRelation::Disjoint);
+		expectMeets(planet, equator, {{-radius, 0, 0}, {0, radius, 0}}, apart);
+		expectMeets(planet, equator, {{-radius, 5, 800}, {-radius, 5, -800}}, apart);
 	}
 }
 

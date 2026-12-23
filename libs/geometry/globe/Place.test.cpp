@@ -4,23 +4,18 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <set>
+#include <stdexcept>
+#include <type_traits>
 #include <unordered_set>
 
 using namespace geometry;
 using namespace geometry::globe;
 using namespace geometry::globe::testing;
-
-namespace {
-
-	void expectStays(const Planet& planet, const Place& place) {
-		ASSERT_EQ(placeToward(planet, fromCentre(place)), place) << place.x << ' ' << place.y << ' ' << place.z;
-		ASSERT_EQ(placeToward(planet, glm::dvec3(fromCentre(place))), place) << place.x << ' ' << place.y << ' ' << place.z;
-	}
-
-} // namespace
 
 TEST(GlobePlace, RoundsAsTheDefinitionDoes) {
 	std::mt19937_64 random(1);
@@ -42,90 +37,55 @@ TEST(GlobePlace, RoundsAsTheDefinitionDoes) {
 			const Place exact = exactPlaceToward(planet, {direction.x, direction.y, direction.z});
 			ASSERT_EQ(placeToward(planet, direction), exact) << direction.x << ' ' << direction.y << ' ' << direction.z;
 
-			const WideInteger<6> stretch(static_cast<std::int64_t>(random() >> 1U) | 1);
+			const WideInteger<4> stretch(static_cast<std::int64_t>(random() >> 1U) | 1);
 			const auto			 longer = [&stretch](std::int64_t number) {
-				  return WideInteger<6>(number) * stretch;
+				  return WideInteger<4>(number) * stretch;
 			};
+			ASSERT_EQ(std::max({std::abs(exact.x), std::abs(exact.y), std::abs(exact.z)}), planet.radiusMillimeters());
 			ASSERT_EQ(placeToward(planet, std::array{longer(direction.x), longer(direction.y), longer(direction.z)}), exact);
 		}
 	}
 }
 
-// Every direction there is, near enough, on planets a few millimetres across. Two and three equal numbers come up all
-// over them.
-TEST(GlobePlace, PlacedAgainIsItselfAllOverTinyPlanets) {
-	for (const std::int64_t radius : {4, 5, 6, 12, 13, 41}) {
-		const Planet	   planet(radius);
-		const std::int64_t reach = std::min<std::int64_t>(radius + 2, 24);
-		for (std::int64_t x = -reach; x <= reach; ++x) {
-			for (std::int64_t y = -reach; y <= reach; ++y) {
-				for (std::int64_t z = -reach; z <= reach; ++z) {
-					if (x != 0 || y != 0 || z != 0) {
-						expectStays(planet, placeToward(planet, glm::i64vec3{x, y, z}));
-					}
-				}
-			}
-		}
-	}
-}
-
-TEST(GlobePlace, PlacedAgainIsItselfWhereNumbersAreEqual) {
-	std::mt19937_64		random(2);
-	std::vector<Planet> sizes = planets();
-	for (int i = 0; i < 10; ++i) {
-		sizes.emplace_back(wholeBetween(random, kEarthRadiusMillimeters / 10, kLargestPlanetRadiusMillimeters));
-	}
-	for (const Planet& planet : sizes) {
-		for (const Spot& spot : kSpots) {
-			const Place centre = placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude);
-			for (std::int64_t x = -4; x <= 4; ++x) {
-				for (std::int64_t y = -4; y <= 4; ++y) {
-					for (std::int64_t z = -4; z <= 4; ++z) {
-						expectStays(planet, placeToward(planet, fromCentre(centre) + glm::i64vec3{x, y, z}));
-					}
-				}
-			}
-		}
-		// All along the lines where two are equal, a few millimetres either side.
-		for (int i = 0; i < 2000; ++i) {
-			const std::int64_t equal = wholeBetween(random, 1, planet.radiusMillimeters());
-			glm::i64vec3	   direction{equal, equal, wholeBetween(random, -equal, equal)};
-			direction[static_cast<int>(random() % 2)] += wholeBetween(random, -3, 3);
-			std::swap(direction[static_cast<int>(random() % 3)], direction.z);
-			if (random() % 2 == 0) {
-				direction.x = -direction.x;
-			}
-			expectStays(planet, placeToward(planet, direction));
-		}
-	}
-}
-
-// Two ends of lines that came back from cutting still crossed: with all three numbers rounded, each of these directions
-// gave a place that moved when placed again.
-TEST(GlobePlace, PlacesThatUsedToMoveStay) {
-	const Planet earth(kEarthRadiusMillimeters);
-	for (const glm::i64vec3& direction :
-		 {glm::i64vec3{244'023'457'165, 204'759'993'207, 551'744'784'651}, {244'023'457'251, 204'759'993'151, 551'744'784'751}}) {
-		expectStays(earth, placeToward(earth, direction));
-	}
-}
-
-TEST(GlobePlace, TurnsAndFlipsWithThePlanet) {
-	std::mt19937_64 random(3);
+TEST(GlobePlace, PlacedAgainIsItselfAndItsOppositeIsOpposite) {
 	for (const Planet& planet : planets()) {
-		for (int i = 0; i < 2000; ++i) {
-			glm::i64vec3 direction{wholeBetween(random, -999, 999), wholeBetween(random, -999, 999), wholeBetween(random, -999, 999)};
-			if (i % 2 == 0) {
-				direction.y = i % 4 == 0 ? direction.x : -direction.x;
+		for (const Spot& spot : kSpots) {
+			const glm::i64vec3 centre = directionOf(placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			for (std::int64_t x = -2; x <= 2; ++x) {
+				for (std::int64_t y = -2; y <= 2; ++y) {
+					for (std::int64_t z = -2; z <= 2; ++z) {
+						const Place place = placeToward(planet, centre + glm::i64vec3{x, y, z});
+						ASSERT_EQ(place, exactPlaceToward(planet, {centre.x + x, centre.y + y, centre.z + z}));
+						ASSERT_EQ(placeToward(planet, directionOf(place)), place);
+						ASSERT_EQ(placeToward(planet, glm::dvec3(directionOf(place))), place);
+						ASSERT_EQ(placeToward(planet, -directionOf(place)), (Place{-place.x, -place.y, -place.z}));
+					}
+				}
 			}
-			if (direction == glm::i64vec3{0}) {
-				continue;
-			}
-			const Place place = placeToward(planet, direction);
-			ASSERT_EQ(placeToward(planet, glm::i64vec3{-direction.y, direction.x, direction.z}), (Place{-place.y, place.x, place.z}));
-			ASSERT_EQ(placeToward(planet, -direction), (Place{-place.x, -place.y, -place.z}));
 		}
 	}
+}
+
+TEST(GlobePlace, HalvesGoUpWhicheverNumberIsLargest) {
+	const Planet planet(5);
+	EXPECT_EQ(placeToward(planet, glm::i64vec3{2, 1, -1}), (Place{5, 3, -2}));
+	EXPECT_EQ(placeToward(planet, glm::i64vec3{-2, 1, -1}), (Place{-5, 3, -2}));
+	EXPECT_EQ(placeToward(planet, glm::i64vec3{-1, -2, 1}), (Place{-2, -5, 3}));
+	EXPECT_EQ(placeToward(planet, glm::i64vec3{1, -1, -2}), (Place{3, -2, -5}));
+}
+
+TEST(GlobePlace, WhatHasNoPlaceIsRefused) {
+	const Planet	 earth(kEarthRadiusMillimeters);
+	constexpr double kNotANumber = std::numeric_limits<double>::quiet_NaN();
+	constexpr double kInfinity = std::numeric_limits<double>::infinity();
+	EXPECT_THROW(placeToward(earth, glm::i64vec3{0}), std::invalid_argument);
+	EXPECT_THROW(placeToward(earth, std::array<WideInteger<4>, 3>{}), std::invalid_argument);
+	EXPECT_THROW(placeToward(earth, glm::dvec3{0.0}), std::invalid_argument);
+	EXPECT_THROW(placeToward(earth, glm::dvec3{1.0, kNotANumber, 1.0}), std::invalid_argument);
+	EXPECT_THROW(placeToward(earth, glm::dvec3{1.0, 1.0, -kInfinity}), std::invalid_argument);
+	EXPECT_THROW(Planet(0), std::invalid_argument);
+	EXPECT_THROW(Planet(kLargestPlanetRadiusMillimeters + 1), std::invalid_argument);
+	static_assert(!std::is_default_constructible_v<Place>);
 }
 
 TEST(GlobePlace, PolesAndLongitudeZeroAreWhereTheyShouldBe) {

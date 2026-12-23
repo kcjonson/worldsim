@@ -8,7 +8,9 @@
 
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <stdexcept>
 
 using namespace geometry;
 using namespace geometry::globe;
@@ -25,8 +27,9 @@ TEST(GlobeFrame, GivesBackThePlacesItIsGiven) {
 				for (int i = 0; i < 60; ++i) {
 					const glm::dvec2 meters{between(random, -span, span), between(random, -span, span)};
 					const Place		 place = here.toPlace(meters);
-					// The most is where the three numbers are equal: the third takes up what the other two lost.
-					ASSERT_LT(glm::length(here.toMeters(place) - meters), 0.00165);
+					// Half a millimetre on each of two axes, in the middle of a face. Elsewhere the grid is finer, but far from
+					// the frame's origin its metres are longer.
+					ASSERT_LT(glm::length(here.toMeters(place) - meters), 0.00072);
 					ASSERT_EQ(here.toPlace(here.toMeters(place)), place);
 					ASSERT_EQ(there.toPlace(there.toMeters(place)), place);
 				}
@@ -70,25 +73,46 @@ TEST(GlobeFrame, DirectionPointsAlongTheShortestLine) {
 	}
 }
 
-// 33 mm a step, as a colonist walks. Rounding each step to a place and forgetting the rest would be up to 2% out.
+TEST(GlobeFrame, TheFarHalfIsInfinitelyFarAndHasADirection) {
+	std::mt19937_64 random(6);
+	for (const Planet& planet : planets()) {
+		for (int i = 0; i < 500; ++i) {
+			const Spot	spot = kSpots[static_cast<std::size_t>(i) % kSpots.size()];
+			const Place origin =
+				i % 2 == 0 ? placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude) : placeAnywhere(planet, random);
+			const Frame frame(planet, origin);
+			const Place opposite = placeToward(planet, -directionOf(origin));
+			ASSERT_NEAR(glm::length(groundDirection(frame, opposite)), 1.0, 1e-12);
+			ASSERT_EQ(frame.toMeters(opposite), glm::dvec2{std::numeric_limits<double>::infinity()});
+			ASSERT_THROW(frame.toPlace(frame.toMeters(opposite)), std::invalid_argument);
+		}
+	}
+}
+
+// 33 mm a step, as a colonist walks, over each spot from 50 m before it, so over the cube's edges and corners and the
+// poles. Rounding each step to a place and forgetting the rest would be up to 2% out.
 TEST(GlobeFrame, AMoverCoversTheGroundItSteps) {
 	constexpr double kStep = 0.033;
 	constexpr int	 kSteps = 3000;
 	for (const Planet& planet : planets()) {
 		for (const Spot& spot : kSpots) {
-			const Place start = placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude);
+			const Frame middle(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
 			for (int way = 0; way < 5; ++way) {
-				const double  turn = 0.3 + way * 1.3;
-				const Place	  goal = Frame(planet, start).toPlace(glm::dvec2{std::cos(turn), std::sin(turn)} * 500.0);
-				MoverPosition mover{.place = start};
-				double		  largestRemainder = 0.0;
+				const double	 turn = 0.3 + way * 1.3;
+				const glm::dvec2 heading{std::cos(turn), std::sin(turn)};
+				const Place		 start = middle.toPlace(heading * -50.0);
+				const Place		 goal = middle.toPlace(heading * 450.0);
+				MoverPosition	 mover{.place = start};
+				double			 largestRemainder = 0.0;
 				for (int step = 0; step < kSteps; ++step) {
 					mover = moved(planet, mover, groundDirection(Frame(planet, mover.place), goal) * kStep);
 					largestRemainder = std::max(largestRemainder, glm::length(mover.remainder));
 				}
 				ASSERT_NEAR(groundDistanceMeters(planet, start, mover.place), kStep * kSteps, 0.002);
 				ASSERT_NEAR(groundDistanceMeters(planet, mover.place, goal), 500.0 - kStep * kSteps, 0.005);
-				ASSERT_LT(largestRemainder, 1.7);
+				const glm::dvec2 end = middle.toMeters(mover.place);
+				ASSERT_LT(std::abs(end.x * heading.y - end.y * heading.x), 0.002);
+				ASSERT_LT(largestRemainder, 0.70711);
 			}
 		}
 	}
@@ -100,11 +124,12 @@ TEST(GlobeFrame, AMoverStaysOnTheGroundAndStandsStill) {
 		MoverPosition mover{.place = placeAtLatitudeLongitude(planet, 89.99999, 10.0)};
 		for (int i = 0; i < 5000; ++i) {
 			mover = moved(planet, mover, {between(random, -0.1, 0.1), between(random, -0.1, 0.1)});
-			ASSERT_EQ(placeToward(planet, fromCentre(mover.place)), mover.place);
+			ASSERT_EQ(placeToward(planet, directionOf(mover.place)), mover.place);
 			const MoverPosition still = moved(planet, mover, glm::dvec2{0.0});
 			ASSERT_EQ(still.place, mover.place);
 			ASSERT_LT(glm::length(still.remainder - mover.remainder), 1e-5);
 		}
+		ASSERT_THROW(moved(planet, mover, {std::numeric_limits<double>::quiet_NaN(), 0.0}), std::invalid_argument);
 	}
 }
 
@@ -141,5 +166,5 @@ TEST(GlobeFrame, EveryCompilerGetsTheSameBits) {
 			addDouble(mover.remainder.z);
 		}
 	}
-	EXPECT_EQ(digest, 11612391877221245531U);
+	EXPECT_EQ(digest, 3936054812602896674U);
 }

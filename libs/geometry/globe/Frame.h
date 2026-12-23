@@ -27,7 +27,8 @@ namespace geometry::globe {
 		const glm::dvec3& south() const { return southAxis; }
 		const glm::dvec3& up() const { return upAxis; }
 
-		// From the origin, in metres. The place is on the origin's half of the planet; frames are for near things.
+		// From the origin, in metres. Frames are for near things: the far half of the planet never meets the flat ground,
+		// and a place there is infinitely far.
 		glm::dvec2 toMeters(const Place& place) const;
 
 		// Gives back the place that toMeters was given.
@@ -50,14 +51,15 @@ namespace geometry::globe {
 	// when `to` is the origin. Straight through the planet every way is as short, and it gives one of them.
 	glm::dvec2 groundDirection(const Frame& frame, const Place& to);
 
-	// Where a mover is: its place, and what rounding to that left out, in millimetres on the planet's axes. Without the
-	// second a walker's speed would depend on which way it heads.
+	// Where a mover is: its place, and what rounding to that left out, in millimetres along the ground on the planet's
+	// axes. Without the second a walker's speed would depend on which way it heads.
 	struct MoverPosition {
 		Place	   place;
 		glm::dvec3 remainder{0.0};
 	};
 
-	// One step, flat in the frame at the mover's place: x east and y south.
+	// One step, flat in the frame at the mover's place: x east and y south. One that isn't finite, or is as long as the
+	// planet's radius, throws std::invalid_argument.
 	MoverPosition moved(const Planet& planet, const MoverPosition& from, const glm::dvec2& stepMeters);
 
 } // namespace geometry::globe

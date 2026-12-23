@@ -4,6 +4,7 @@
 #include "Frame.h"
 #include "Place.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <random>
@@ -33,7 +34,7 @@ namespace geometry::globe::testing {
 		double longitude;
 	};
 
-	// Both poles, longitude 0, ordinary ground, and where two or all three numbers of a place are equal in size.
+	// Both poles and the middles of the cube's other faces, places on its edges and at its corners, and ordinary ground.
 	inline constexpr std::array<Spot, 12> kSpots{{
 		{90.0, 0.0},
 		{-90.0, 0.0},
@@ -84,37 +85,27 @@ namespace geometry::globe::testing {
 		return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 	}
 
-	// What section 3 says a place is, by halving a range until it closes instead of from a guess.
+	inline BigInteger big(const Int128& number) {
+		constexpr std::int64_t kTwoPow32 = std::int64_t{1} << 32U;
+		const std::uint64_t	   low = number.lowLimb();
+		return (BigInteger(number.highLimb()) * kTwoPow32 + static_cast<std::int64_t>(low >> 32U)) * kTwoPow32 +
+			   static_cast<std::int64_t>(low & 0xFFFFFFFFU);
+	}
+
+	// What Place.h says a place is, by halving a range until it closes instead of from a guess.
 	inline Place exactPlaceToward(const Planet& planet, const BigVector& direction) {
-		const BigInteger radius(planet.radiusMillimeters());
-		const auto		 nearestRoot = [&planet](const BigInteger& numerator, const BigInteger& denominator) {
-			  std::int64_t low = 0;
-			  std::int64_t high = planet.radiusMillimeters() + 1;
-			  while (high - low > 1) {
-				  const std::int64_t middle = (low + high) / 2;
-				  const BigInteger	 half = BigInteger(middle) * 2 - 1;
-				  (half * half * denominator <= numerator * 4 ? low : high) = middle;
-			  }
-			  return low;
-		};
-		const auto size = [&direction](std::size_t axis) {
-			return direction[axis].size();
-		};
-		std::size_t largest = 2;
-		if (size(2) < size(0) || size(2) < size(1)) {
-			const bool sameSign = direction[0].sign() == direction[1].sign();
-			largest = size(0) == size(1) ? (sameSign ? 1 : 0) : (size(1) < size(0) ? 0 : 1);
-		}
-		std::array<std::int64_t, 3> numbers{};
-		BigInteger					left = radius * radius;
-		for (std::size_t axis = 0; axis < 3; ++axis) {
-			if (axis != largest) {
-				numbers[axis] = nearestRoot(direction[axis] * direction[axis] * radius * radius, dot(direction, direction));
-				left = left - BigInteger(numbers[axis]) * numbers[axis];
+		const std::int64_t radius = planet.radiusMillimeters();
+		const BigInteger   largest = std::max({direction[0].size(), direction[1].size(), direction[2].size()});
+		const auto		   scaled = [&](const BigInteger& number) {
+			std::int64_t low = -radius - 1;
+			std::int64_t high = radius + 1;
+			while (high - low > 1) {
+				const std::int64_t middle = low + (high - low) / 2;
+				(largest * 2 * middle <= number * 2 * radius + largest ? low : high) = middle;
 			}
-		}
-		numbers[largest] = nearestRoot(left, 1);
-		return {numbers[0] * direction[0].sign(), numbers[1] * direction[1].sign(), numbers[2] * direction[2].sign()};
+			return low;
+		};
+		return {scaled(direction[0]), scaled(direction[1]), scaled(direction[2])};
 	}
 
 } // namespace geometry::globe::testing

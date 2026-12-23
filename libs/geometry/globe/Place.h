@@ -34,30 +34,43 @@ namespace geometry::globe {
 		std::int64_t radius;
 	};
 
-	// Whole millimetres from the planet's centre. Only placeToward makes one, so equal spots have equal numbers.
+	// A point on a whole-number grid on a cube round the planet: the largest of the three numbers, by size, is exactly the
+	// radius in millimetres. It stands for the spot of ground on the line from the planet's centre through it. Only
+	// placeToward makes one, so equal spots have equal numbers.
+	//
+	// The numbers are not metres. A cube's corner is 1.7 times as far from the centre as the middle of its face, and the
+	// grid is finer on the ground there, so the difference of two places is no distance and points no way along
+	// the ground. groundDistanceMeters, groundDirection, and a Frame give those.
 	struct Place {
-		std::int64_t x = 0;
-		std::int64_t y = 0;
-		std::int64_t z = 0;
+		std::int64_t x;
+		std::int64_t y;
+		std::int64_t z;
+
+		// No default: the planet's centre is nowhere on the ground.
+		constexpr Place(std::int64_t x, std::int64_t y, std::int64_t z)
+			: x(x),
+			  y(y),
+			  z(z) {}
 
 		auto operator<=>(const Place&) const = default;
 	};
 
-	inline glm::i64vec3 fromCentre(const Place& place) {
+	// The way from the planet's centre to a place. Its length says nothing about the ground.
+	inline glm::i64vec3 directionOf(const Place& place) {
 		return {place.x, place.y, place.z};
 	}
 
-	inline glm::i64vec3 operator-(const Place& to, const Place& from) {
-		return fromCentre(to) - fromCentre(from);
-	}
-
-	// The one way a place is made: where `direction` from the planet's centre, of any length but zero, meets the ground.
-	// The two smaller numbers are rounded, halves away from zero, and the largest is worked out from those two and the
-	// radius. A place put through again is itself. All of it is done in whole numbers.
+	// The one way a place is made: `direction` from the planet's centre, of any length but zero, scaled until its largest
+	// number is the radius, and each number rounded, halves up. The largest is then exactly the radius, and a place put
+	// through again is itself. All of it is done in whole numbers. A direction of no length, or one that isn't finite, has
+	// no place and throws std::invalid_argument.
+	//
+	// The opposite direction gives the opposite place unless a number is exactly half way: 2.5 goes to 3 and -2.5 to -2.
+	// So a line's direction has to be pointed at the spot meant before it is rounded, not after.
 	Place placeToward(const Planet& planet, const glm::i64vec3& direction);
 
-	// For a direction worked out exactly, such as a crossing's. Each number must stay under 2^150.
-	Place placeToward(const Planet& planet, const std::array<WideInteger<6>, 3>& direction);
+	// For a direction worked out exactly, such as a crossing's. Each number must stay under 2^200.
+	Place placeToward(const Planet& planet, const std::array<WideInteger<4>, 3>& direction);
 
 	// For a direction from float maths. The numbers are taken as they are, to at least 60 bits.
 	Place placeToward(const Planet& planet, const glm::dvec3& direction);

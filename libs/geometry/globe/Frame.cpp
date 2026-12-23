@@ -2,8 +2,9 @@
 
 #include <glm/geometric.hpp>
 
-#include <cassert>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 
 namespace geometry::globe {
 
@@ -16,7 +17,7 @@ namespace geometry::globe {
 	Frame::Frame(const Planet& planet, const Place& origin)
 		: planet(planet),
 		  originPlace(origin) {
-		const glm::dvec3 outward(fromCentre(origin));
+		const glm::dvec3 outward(directionOf(origin));
 		upAxis = outward / std::sqrt(glm::dot(outward, outward));
 		const double fromAxis = std::sqrt(outward.x * outward.x + outward.y * outward.y);
 		eastAxis = fromAxis > 0.0 ? glm::dvec3{-outward.y / fromAxis, outward.x / fromAxis, 0.0} : glm::dvec3{0.0, 1.0, 0.0};
@@ -24,9 +25,12 @@ namespace geometry::globe {
 	}
 
 	glm::dvec2 Frame::toMeters(const Place& place) const {
-		const glm::dvec3 gap(place - originPlace);
-		const double	 height = glm::dot(glm::dvec3(fromCentre(place)), upAxis);
-		assert(height > 0.0);
+		// The origin has no part along east or south, so taking it off changes nothing but how much the doubles must hold.
+		const glm::dvec3 gap(directionOf(place) - directionOf(originPlace));
+		const double	 height = glm::dot(glm::dvec3(directionOf(place)), upAxis);
+		if (height <= 0.0) {
+			return glm::dvec2{std::numeric_limits<double>::infinity()};
+		}
 		const double scale = static_cast<double>(planet.radiusMillimeters()) / height / kMillimeters;
 		return {glm::dot(gap, eastAxis) * scale, glm::dot(gap, southAxis) * scale};
 	}
@@ -45,33 +49,38 @@ namespace geometry::globe {
 	}
 
 	glm::dvec2 groundDirection(const Frame& frame, const Place& to) {
-		const glm::dvec3 gap(to - frame.origin());
+		const glm::dvec3 gap(directionOf(to) - directionOf(frame.origin()));
 		const glm::dvec2 flat{glm::dot(gap, frame.east()), glm::dot(gap, frame.south())};
 		const double	 length = std::sqrt(glm::dot(flat, flat));
-		return length > 0.0 ? flat / length : glm::dvec2{0.0};
+		if (length > 0.0) {
+			return flat / length;
+		}
+		return to == frame.origin() ? glm::dvec2{0.0} : glm::dvec2{0.0, 1.0};
 	}
 
 	MoverPosition moved(const Planet& planet, const MoverPosition& from, const glm::dvec2& stepMeters) {
 		const Frame		 frame(planet, from.place);
+		const auto		 radius = static_cast<double>(planet.radiusMillimeters());
 		const glm::dvec3 step = from.remainder + (frame.east() * stepMeters.x + frame.south() * stepMeters.y) * kMillimeters;
+		if (!(glm::dot(step, step) < radius * radius)) {
+			throw std::invalid_argument("moved: the step isn't finite or is longer than the planet's radius");
+		}
 
-		// How far the step's end moves when it is brought back to the ground. The place's own distance off the ground is
-		// taken in whole numbers, since doubles this far from the centre are too coarse for it.
-		const glm::i64vec3 start = fromCentre(from.place);
-		const auto		   radius = static_cast<double>(planet.radiusMillimeters());
-		const double	   startUnder =
-			(Int128::product(planet.radiusMillimeters(), planet.radiusMillimeters()) - Int128::product(start.x, start.x) -
-			 Int128::product(start.y, start.y) - Int128::product(start.z, start.z))
-				.toDouble();
-		const glm::dvec3 end = glm::dvec3(start) + step;
-		const double	 length = std::sqrt(glm::dot(end, end));
-		const double	 under = startUnder - (2.0 * glm::dot(glm::dvec3(start), step) + glm::dot(step, step));
-		const glm::dvec3 onGround = step + end * (under / (length * (radius + length)));
-
+		// The same step out where the place is on the cube, in 2^20ths of a millimetre.
 		constexpr double   kParts = 1 << 20;
-		const glm::i64vec3 parts(onGround * kParts);
+		const glm::i64vec3 start = directionOf(from.place);
+		const glm::dvec3   outward(start);
+		const glm::i64vec3 parts(step * (std::sqrt(glm::dot(outward, outward)) / radius * kParts));
 		const Place		   place = placeToward(planet, start * static_cast<std::int64_t>(kParts) + parts);
-		return {.place = place, .remainder = onGround - glm::dvec3(place - from.place)};
+
+		// The step's end seen from the new place, brought back down to the ground. The two can be at different heights, on a
+		// face that leans, so the part of the gap that points up is taken out.
+		const glm::dvec3 newOutward(directionOf(place));
+		const double	 newLength = std::sqrt(glm::dot(newOutward, newOutward));
+		const glm::dvec3 up = newOutward / newLength;
+		const glm::dvec3 gap = glm::dvec3(start - directionOf(place)) + glm::dvec3(parts) / kParts;
+		const double	 rise = glm::dot(gap, up);
+		return {.place = place, .remainder = (gap - up * rise) * (radius / (newLength + rise))};
 	}
 
 } // namespace geometry::globe

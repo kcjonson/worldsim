@@ -64,8 +64,10 @@ namespace geometry {
 
 		int sign() const { return value < 0 ? -1 : (value > 0 ? 1 : 0); }
 
-		// Lossy: only valid when the value fits in a double's mantissa. Used for
-		// UI readouts (areas, distances), never on the exact comparison path.
+		Int128 magnitude() const { return value < 0 ? -*this : *this; }
+
+		// Good to a few parts in 2^53. For measuring, and for a first guess that exact compares then put right, never to decide
+		// an exact question by itself.
 		double toDouble() const {
 			std::uint64_t low  = 0;
 			std::uint64_t high = 0;
@@ -162,6 +164,8 @@ namespace geometry {
 			}
 			return 1;
 		}
+
+		Int128 magnitude() const { return hi < 0 ? -*this : *this; }
 
 		double toDouble() const {
 			std::uint64_t low  = 0;
