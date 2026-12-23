@@ -149,3 +149,71 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 	EXPECT_EQ(bare[left.part(skeleton, 0)].cloth.size(), 0U);
 	EXPECT_EQ(bare[left.part(skeleton, 0)].wornBetween(0.0F, 1.0F), 0.0F);
 }
+
+// Section 4: what a layer hides is left out, cell by cell, and the skin under it row by row.
+TEST_F(FigureClothTest, AnOpenJacketKeepsTheShirtInItsOpeningAndAClosedOneDropsItAndTheSkin) {
+	const auto dressedIn = [&](std::initializer_list<const char*> names, std::vector<FigureWorn>& outfit) {
+		for (const char* name : names) {
+			outfit.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+		}
+		return dressFigure(*human->figure, human->body, outfit, 24.0F, *human->figure->clip("stand"));
+	};
+	const auto leftOut = [](const ClothLayer& layer, SlotSide side) {
+		return std::ranges::count(layer.covered[static_cast<size_t>(side)], uint8_t{1});
+	};
+	const auto skinOf = [](const DressedBone& part) {
+		return std::ranges::count_if(part.stretches, [&](const PartStretch& stretch) { return part.layers[stretch.layer].worn == nullptr; });
+	};
+
+	std::vector<FigureWorn>		   openOutfit;
+	const std::vector<DressedBone> open = dressedIn({"TuxedoShirt", "TuxedoJacket"}, openOutfit);
+	const ClothLayer&			   shirt = open[SkeletonDef::kSpineBone].cloth.front();
+	EXPECT_EQ(leftOut(shirt, SlotSide::Front), 0) << "its front is open from the neck down";
+	EXPECT_GT(leftOut(shirt, SlotSide::Back), 0);
+	EXPECT_EQ(leftOut(open[SkeletonDef::kSpineBone].cloth.back(), SlotSide::Back), 0) << "nothing is over the jacket";
+
+	// The dress is drawn whole on the body.
+	std::vector<FigureWorn>		   closedOutfit;
+	const std::vector<DressedBone> closed = dressedIn({"TuxedoShirt", "SlotDress"}, closedOutfit);
+	const ClothLayer&			   under = closed[SkeletonDef::kSpineBone].cloth.front();
+	for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+		EXPECT_EQ(leftOut(under, side), std::ssize(under.covered[static_cast<size_t>(side)]));
+	}
+	EXPECT_EQ(skinOf(closed[SkeletonDef::kSpineBone]), 0);
+
+	// A sleeve: the skin at the wrist is bare, and what is under the upper arm's cloth is not lofted.
+	const SkeletonDef& skeleton = human->figure->skeleton;
+	const SlotBones	   arm = *slotBones(GarmentSlot::RightArm, skeleton, human->body);
+	EXPECT_EQ(skinOf(open[arm.part(skeleton, 0)]), 0);
+	EXPECT_EQ(skinOf(open[arm.part(skeleton, 1)]), 1);
+	EXPECT_EQ(skinOf(open[skeleton.limbPart(arm.limb, arm.side, arm.firstBone + arm.boneCount)]), 1) << "no glove";
+}
+
+// An inner layer can show past an outer one's edge, so a cell goes only with all the cells round it, over the seams too.
+TEST_F(FigureClothTest, ACellIsHiddenWhenTheCellsRoundItAreFullToo) {
+	ClothCut cut{.grid = {.columns = {0.0F, 50.0F, 100.0F}, .rows = {0.0F, 10.0F, 20.0F, 30.0F}}, .sides = {}};
+	for (ClothSide& side : cut.sides) {
+		side.full.assign(6, 1);
+		side.topCrossed.assign(3, 1);
+		side.bottomCrossed.assign(3, 1);
+	}
+	const WornCut inner{.cut = &cut, .mirrored = false};
+	EXPECT_EQ(coveredCells(inner, std::vector{inner})[0], std::vector<uint8_t>(6, 1));
+	EXPECT_TRUE(bareSpans(std::vector{inner}).empty());
+
+	// A hole at the top of the front, at the wearer's right.
+	ClothCut holed = cut;
+	holed.sides[0].full[holed.grid.cell(0, 0)] = 0;
+	const CoveredCells beside = coveredCells(inner, std::vector{WornCut{.cut = &holed, .mirrored = false}});
+	EXPECT_EQ(beside[0], (std::vector<uint8_t>{0, 0, 0, 0, 1, 1}));
+	EXPECT_EQ(beside[1], (std::vector<uint8_t>{1, 0, 1, 0, 1, 1})) << "the back's far column is beside it, over the seam";
+	const CoveredCells across = coveredCells(inner, std::vector{WornCut{.cut = &holed, .mirrored = true}});
+	EXPECT_EQ(across[1], (std::vector<uint8_t>{0, 1, 0, 1, 1, 1})) << "mirrored, the hole is at the left";
+	// Another layer that fills the hole closes the row between them, but hides no cell alone.
+	const std::vector<BareSpan> bare = bareSpans(std::vector{WornCut{.cut = &holed, .mirrored = false}});
+	ASSERT_EQ(bare.size(), 2U);
+	EXPECT_EQ(bare[0].to, 10.0F);
+	EXPECT_GT(bare[1].to, 10.0F);
+	EXPECT_LT(bare[1].to, 20.0F);
+	EXPECT_TRUE(bareSpans(std::vector{WornCut{.cut = &holed, .mirrored = false}, inner}).empty());
+}

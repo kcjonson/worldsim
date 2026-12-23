@@ -46,6 +46,8 @@ namespace assets {
 		// Template units: whether a shape's edge is the cloth's is looked at this far past it, this often along it.
 		constexpr float kPastEdge = 0.25F;
 		constexpr float kEdgeStep = 8.0F;
+		// Whether cloth runs from seam to seam is looked at in this many places.
+		constexpr int kCrossingSteps = 16;
 
 		float areaOf(std::span<const glm::vec2> ring) {
 			float area = 0.0F;
@@ -445,6 +447,21 @@ namespace assets {
 
 		ClothSide side;
 		side.full.assign(columns * rows, 0);
+		const auto crossed = [&](float y) -> uint8_t {
+			for (int step = 0; step < kCrossingSteps; ++step) {
+				const glm::vec2 at{size.x * (static_cast<float>(step) + 0.5F) / static_cast<float>(kCrossingSteps), y};
+				if (std::ranges::none_of(shapes, [&](const DrawnShape& shape) {
+						return !shape.stroke && drawnAt(shape.minPixelsPerMeter, pixelsPerMeter) && coveredBy(shape, at);
+					})) {
+					return 0;
+				}
+			}
+			return 1;
+		};
+		for (size_t row = 0; row < rows; ++row) {
+			side.topCrossed.push_back(crossed(grid.rows[row] + kPastEdge));
+			side.bottomCrossed.push_back(crossed(grid.rows[row + 1] - kPastEdge));
+		}
 		for (const DrawnShape& shape : shapes) {
 			if (!drawnAt(shape.minPixelsPerMeter, pixelsPerMeter)) {
 				continue;
@@ -541,7 +558,7 @@ namespace assets {
 					const bool						  plain = side == SlotSide::Back && slot.plainBack;
 					const std::optional<SlotDrawing>& drawing = slot.drawings[static_cast<size_t>(plain ? SlotSide::Front : side)];
 					if (!drawing.has_value()) {
-						levelCut.sides[static_cast<size_t>(side)].full.assign(levelCut.grid.rowCount() * levelCut.grid.columnCount(), 0);
+						levelCut.sides[static_cast<size_t>(side)] = cutSide({}, slot.slot, levelCut.grid, figure.detailLevels[level], false);
 						continue;
 					}
 					std::vector<std::string> reported; // when the garment loaded

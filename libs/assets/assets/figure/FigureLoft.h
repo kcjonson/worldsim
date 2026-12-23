@@ -106,6 +106,7 @@ namespace assets {
 		float				  looseStart = 0.0F; ///< as it is worn, clear of what is under it
 		float				  looseEnd = 0.0F;
 		StandOff			  standOff; ///< the same between the ends of the drawing, by the bone's fractions
+		CoveredCells		  covered;	///< what the layers over it hide
 	};
 
 	/// A stretch of a bone and the layer that shows on it.
@@ -118,7 +119,7 @@ namespace assets {
 	/// What one part wears: each side of a limb has its own.
 	struct DressedBone {
 		std::vector<PartLayer>	 layers; ///< the bare body first
-		std::vector<PartStretch> stretches; ///< in order along the bone
+		std::vector<PartStretch> stretches; ///< in order along the bone, without the skin that cloth hides
 		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
 		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
 		std::vector<PartLayer> shells;

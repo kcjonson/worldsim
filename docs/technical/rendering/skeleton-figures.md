@@ -106,7 +106,7 @@ assets/world/creatures/Human/
   <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
     <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
                   lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"
-                  clothColumns="2 2 4 8 8" clothSteps="0 0 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
+                  clothColumns="4 4 4 8 8" clothSteps="0 1 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
   </figure>
   <detailLevels>4, 8, 24, 48, 96</detailLevels>
   <outfit name="Settler">

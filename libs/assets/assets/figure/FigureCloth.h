@@ -18,6 +18,28 @@
 
 namespace assets {
 
+	/// A cut slot as it is worn: a mirrored one lies the other way across.
+	struct WornCut {
+		const ClothCut* cut = nullptr;
+		bool			mirrored = false;
+	};
+
+	/// The cells of `inner` that cloth over it hides: some one cut of `over` is full there and in every cell round it,
+	/// since at the figure's edge an inner layer can show past the outer. All are of one slot and level.
+	[[nodiscard]] CoveredCells coveredCells(const WornCut& inner, std::span<const WornCut> over);
+
+	/// A stretch of a slot's template, down it, whose skin can be seen.
+	struct BareSpan {
+		float from = 0.0F;
+		float to = 0.0F;
+		bool  topCrossed = false; ///< cloth goes all the way round at its top, so nothing past there shows
+		bool  bottomCrossed = false;
+	};
+
+	/// The rows whose skin can be seen under all of `worn`: those not full front and back, each cell in any of them,
+	/// and a little of a full row beside one.
+	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
+
 	struct ClothWrapArgs {
 		const ClothCut& cut;
 		size_t			firstRow = 0; ///< of the grid: a part wears its own rows of a slot
@@ -29,6 +51,7 @@ namespace assets {
 		std::function<glm::vec3(SlotSide, glm::vec2)> place;
 		ViewProjection								  view;
 		std::span<const cedar::Color>				  colors; ///< the garment's, as worn
+		const CoveredCells*							  leftOut = nullptr;
 		bool										  keepFarSide = false;
 	};
 
@@ -36,6 +59,7 @@ namespace assets {
 	struct ClothPatch {
 		std::vector<glm::vec2> ring;
 		cedar::Color		   color;
+		bool				   big = false; ///< of an outlined shape, not a mark
 	};
 
 	struct WrappedCloth {

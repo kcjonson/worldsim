@@ -11,6 +11,7 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/GarmentDrawings.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -774,5 +775,53 @@ TEST_F(FigureMeshTest, NoOrderLoopCarryingInAnyOutfit) {
 			}
 		}
 		first = false;
+	}
+}
+
+// Garments drawn on slots (garment-slots.md, section 7): no order loop in any pose, one mesh at every level, and at 24
+// the jacket over the shirt within the ceiling it was designed to.
+TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
+	HumanFigure				 dressed = loadHumanFigure();
+	test_support::TempFolder folder{"figure-mesh"};
+	addTestGarments(dressed, folder.path());
+	const std::vector<std::vector<const char*>> outfits = {
+		{"TuxedoShirt", "Trousers", "Shoes", "TuxedoJacket"},
+		{"StripedShirt", "SlotTrousers", "SlotGloves", "SlotBoots"},
+	};
+	const auto meshOf = [&](const std::vector<FigureWorn>& worn, const char* clip, int turn, uint8_t level) {
+		return buildFigureMesh({
+			.figure = *dressed.figure,
+			.body = dressed.body,
+			.outfit = worn,
+			.clip = *dressed.figure->clip(clip),
+			.phase = static_cast<float>(turn % 8) / 8.0F,
+			.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 12.0F,
+			.level = level,
+			.view = dressed.view,
+		});
+	};
+	for (const std::vector<const char*>& names : outfits) {
+		std::vector<FigureWorn> worn;
+		for (const char* name : names) {
+			worn.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+		}
+		for (const char* clip : {"walk", "work", "sit", "sleep"}) {
+			for (int turn = 0; turn < 24; ++turn) {
+				EXPECT_EQ(meshOf(worn, clip, turn, 0).orderLoops, 0) << names.front() << ", " << clip << " at " << turn * 15;
+			}
+		}
+		for (size_t level = 0; level < dressed.figure->detailLevels.size(); ++level) {
+			const FigureMesh built = meshOf(worn, "sit", 2, static_cast<uint8_t>(level));
+			EXPECT_TRUE(built.error.empty()) << built.error;
+			EXPECT_LT(built.mesh.vertices.size(), 65535U);
+		}
+	}
+	std::vector<FigureWorn> tuxedo;
+	for (const char* name : outfits.front()) {
+		tuxedo.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+	}
+	for (int turn = 0; turn < 24; ++turn) {
+		const FigureMesh built = meshOf(tuxedo, "walk", turn, detailLevelFor(dressed.figure->detailLevels, 24.0F));
+		EXPECT_LE(built.mesh.indices.size() / 3, 2200U) << "at " << turn * 15;
 	}
 }

@@ -642,6 +642,8 @@ namespace assets {
 		std::vector<ClothPiece> pieces; ///< by shape
 		std::vector<ClothLine>	lines;
 		std::vector<uint8_t>	full;	///< by cell: one shape fills it
+		std::vector<uint8_t>	topCrossed;	   ///< by row: cloth runs from seam to seam along its top
+		std::vector<uint8_t>	bottomCrossed; ///< and along its bottom
 	};
 
 	/// A slot's drawings cut for one detail level.
@@ -649,6 +651,9 @@ namespace assets {
 		ClothGrid				 grid;
 		std::array<ClothSide, 2> sides; ///< by SlotSide
 	};
+
+	/// The cells of a cut whose cloth is not drawn, by side and then as ClothSide::full.
+	using CoveredCells = std::array<std::vector<uint8_t>, 2>;
 
 	/// A drawing as its file holds it, until the figure it is cut for is known (cutGarments).
 	struct SlotDrawing {

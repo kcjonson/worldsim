@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
 - [2026-12-22 - Clothing: places and layers](./entries/2026-12-22-clothing-places-layers.md)
 - [2026-12-22 - Skeleton colonists: six changes from the review](./entries/2026-12-22-colonist-review-changes.md)
 - [2026-12-22 - Skeleton colonists seen from the front](./entries/2026-12-22-figure-front-view.md)

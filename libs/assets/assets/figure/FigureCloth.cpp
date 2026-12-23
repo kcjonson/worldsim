@@ -14,9 +14,13 @@ namespace assets {
 
 	namespace {
 
-		// The surface's slope at a corner is taken over this share of the template's width and this many units of its height.
+		// The surface's slope at a corner is taken over this share of the template's width, and down over this share of
+		// the row it is the corner of.
 		constexpr float kSlopeAcross = 0.01F;
-		constexpr float kSlopeDown = 0.7F;
+		constexpr float kSlopeDown = 0.2F;
+		constexpr float kLeastFacing = 0.01F;
+		// How much of a full row beside a bare one keeps its skin.
+		constexpr float kBesideBare = 0.25F;
 
 		/// A place on the cloth as the viewer has it.
 		struct Seen {
@@ -46,7 +50,88 @@ namespace assets {
 			return out;
 		}
 
+		/// Whether a cell is full, counting columns round the body from the front's first (the wearer's right) and
+		/// on over the seams.
+		bool fullAt(const WornCut& worn, size_t row, size_t round) {
+			const ClothGrid& grid = worn.cut->grid;
+			const size_t	 across = grid.columnCount();
+			const size_t	 side = round / across % 2;
+			const size_t	 column = round % across;
+			return worn.cut->sides[side].full[grid.cell(row, worn.mirrored ? across - 1 - column : column)] != 0;
+		}
+
 	} // namespace
+
+	CoveredCells coveredCells(const WornCut& inner, std::span<const WornCut> over) {
+		const ClothGrid& grid = inner.cut->grid;
+		const size_t	 across = grid.columnCount();
+		const size_t	 rows = grid.rowCount();
+		const auto		 hides = [&](const WornCut& outer, size_t row, size_t round) {
+			  for (size_t beside = row == 0 ? 0 : row - 1; beside <= std::min(row + 1, rows - 1); ++beside) {
+				  for (const size_t step : {2 * across - 1, size_t{0}, size_t{1}}) {
+					  if (!fullAt(outer, beside, (round + step) % (2 * across))) {
+						  return false;
+					  }
+				  }
+			  }
+			  return true;
+		};
+		CoveredCells covered;
+		for (size_t side = 0; side < covered.size(); ++side) {
+			covered[side].assign(rows * across, 0);
+			for (size_t row = 0; row < rows; ++row) {
+				for (size_t column = 0; column < across; ++column) {
+					const size_t round = side * across + (inner.mirrored ? across - 1 - column : column);
+					covered[side][grid.cell(row, column)] =
+						std::ranges::any_of(over, [&](const WornCut& outer) { return hides(outer, row, round); }) ? 1 : 0;
+				}
+			}
+		}
+		return covered;
+	}
+
+	std::vector<BareSpan> bareSpans(std::span<const WornCut> worn) {
+		if (worn.empty()) {
+			return {};
+		}
+		const ClothGrid&  grid = worn.front().cut->grid;
+		const size_t	  rows = grid.rowCount();
+		std::vector<bool> closed(rows, true);
+		for (size_t row = 0; row < rows; ++row) {
+			for (size_t round = 0; round < 2 * grid.columnCount(); ++round) {
+				if (std::ranges::none_of(worn, [&](const WornCut& cut) { return fullAt(cut, row, round); })) {
+					closed[row] = false;
+				}
+			}
+		}
+		const auto crossed = [&](size_t row, std::vector<uint8_t> ClothSide::*edge) {
+			return std::ranges::any_of(worn, [&](const WornCut& cut) {
+				return std::ranges::all_of(cut.cut->sides, [&](const ClothSide& side) { return (side.*edge)[row] != 0; });
+			});
+		};
+		std::vector<BareSpan> bare;
+		for (size_t row = 0; row < rows; ++row) {
+			const float top = grid.rows[row];
+			const float bottom = grid.rows[row + 1];
+			const float little = kBesideBare * (bottom - top);
+			if (!closed[row]) {
+				bare.push_back({
+					.from = top,
+					.to = bottom,
+					.topCrossed = crossed(row, &ClothSide::topCrossed),
+					.bottomCrossed = crossed(row, &ClothSide::bottomCrossed),
+				});
+				continue;
+			}
+			if (row > 0 && !closed[row - 1]) {
+				bare.push_back({.from = top, .to = top + little, .topCrossed = true, .bottomCrossed = true});
+			}
+			if (row + 1 < rows && !closed[row + 1]) {
+				bare.push_back({.from = bottom - little, .to = bottom, .topCrossed = true, .bottomCrossed = true});
+			}
+		}
+		return bare;
+	}
 
 	WrappedCloth wrapCloth(const ClothWrapArgs& args) {
 		const ClothGrid& grid = args.cut.grid;
@@ -55,38 +140,85 @@ namespace assets {
 		const float		 stepAcross = kSlopeAcross / 2.0F * (grid.columns.back() - grid.columns.front());
 		const glm::vec3	 ray = viewRay(args.view);
 
-		// The corners of the rows asked for, by side.
+		const auto facing = [&](glm::vec3 across, glm::vec3 down) {
+			const glm::vec3 outward = args.mirrored ? glm::cross(down, across) : glm::cross(across, down);
+			const float		size = glm::length(outward);
+			return size > 0.0F ? glm::dot(outward, ray) / size : 0.0F;
+		};
+
+		// The corners of the rows asked for, by side: each row's along its top, then along its bottom.
 		std::array<std::vector<Seen>, 2> corners;
 		float							 bottomNearer = 0.0F;
-		for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
-			if (args.cut.sides[static_cast<size_t>(side)].pieces.empty()) {
-				continue;
+		/// The cloth between a row's top and bottom at one of the grid's columns, straight, as it is drawn.
+		struct Fall {
+			size_t	  side = 0;
+			size_t	  top = 0; ///< of the side's corners; the bottom one is a stride on
+			glm::vec3 across{0.0F};
+			glm::vec3 down{0.0F};
+		};
+		std::vector<Fall> falls;
+		std::vector<bool> backNearer(args.rowCount, false);
+		for (size_t row = args.firstRow; row < lastRow; ++row) {
+			falls.clear();
+			std::array<float, 2> depths{};
+			const float upper = grid.rows[row];
+			const float lower = grid.rows[row + 1];
+			// A corner's slope is taken inside the row, not across its line. At the inside of a bend the cloth beyond
+			// the line is folded over, and at a closed end there is none.
+			const float into = kSlopeDown * (lower - upper);
+			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+				const auto index = static_cast<size_t>(side);
+				if (args.cut.sides[index].pieces.empty()) {
+					continue;
+				}
+				std::vector<Seen>& seen = corners[index];
+				const size_t	   first = seen.size();
+				seen.resize(first + 2 * stride);
+				for (size_t column = 0; column < stride; ++column) {
+					const float x = grid.columns[column];
+					const auto	acrossAt = [&](float y) { return args.place(side, {x + stepAcross, y}) - args.place(side, {x - stepAcross, y}); };
+					const glm::vec3 top = args.place(side, {x, upper});
+					const glm::vec3 bottom = args.place(side, {x, lower});
+					const glm::vec3 acrossTop = acrossAt(upper + into / 2.0F);
+					const glm::vec3 acrossBottom = acrossAt(lower - into / 2.0F);
+					seen[first + column] = {
+						.at = projectToView(top, args.view),
+						.facing = facing(acrossTop, args.place(side, {x, upper + into}) - top),
+					};
+					seen[first + stride + column] = {
+						.at = projectToView(bottom, args.view),
+						.facing = facing(acrossBottom, bottom - args.place(side, {x, lower - into})),
+					};
+					depths[index] += viewDepth(top, args.view) + viewDepth(bottom, args.view);
+					falls.push_back({.side = index, .top = first + column, .across = acrossTop + acrossBottom, .down = bottom - top});
+					bottomNearer += (row + 1 == lastRow ? viewDepth(bottom, args.view) : 0.0F) - (row == args.firstRow ? viewDepth(top, args.view) : 0.0F);
+				}
 			}
-			std::vector<Seen>& seen = corners[static_cast<size_t>(side)];
-			seen.reserve(stride * (args.rowCount + 1));
-			for (size_t line = args.firstRow; line <= lastRow; ++line) {
-				const float y = grid.rows[line];
-				// At an end the cloth can close to a point, so its slope is taken a little way in.
-				const float inside = std::clamp(y, grid.rows.front() + kSlopeDown / 2.0F, grid.rows.back() - kSlopeDown / 2.0F);
-				for (const float x : grid.columns) {
-					const glm::vec3 at = args.place(side, {x, y});
-					const glm::vec3 across = args.place(side, {x + stepAcross, inside}) - args.place(side, {x - stepAcross, inside});
-					const glm::vec3 down = args.place(side, {x, inside + kSlopeDown / 2.0F}) - args.place(side, {x, inside - kSlopeDown / 2.0F});
-					const glm::vec3 outward = args.mirrored ? glm::cross(down, across) : glm::cross(across, down);
-					const float		size = glm::length(outward);
-					seen.push_back({.at = projectToView(at, args.view), .facing = size > 0.0F ? glm::dot(outward, ray) / size : 0.0F});
-					if (line == args.firstRow || line == lastRow) {
-						bottomNearer += line == lastRow ? viewDepth(at, args.view) : -viewDepth(at, args.view);
-					}
+			backNearer[row - args.firstRow] = depths[1] > depths[0];
+			glm::vec3 along{0.0F};
+			for (const Fall& fall : falls) {
+				along += fall.down;
+			}
+			for (const Fall& fall : falls) {
+				// What is drawn between two corners is straight, so the straight line says which side of it is seen, and
+				// their slopes only how far each is from turning. Cloth that runs against the rest of its row is the
+				// fold at the inside of a bend, which is in under the cloth beside it.
+				const float sign = facing(fall.across, fall.down) > 0.0F && glm::dot(fall.down, along) >= 0.0F ? 1.0F : -1.0F;
+				for (const size_t corner : {fall.top, fall.top + stride}) {
+					float& turned = corners[fall.side][corner].facing;
+					turned = sign * std::max(sign * turned, kLeastFacing);
 				}
 			}
 		}
 		const auto place = [&](SlotSide side, size_t row, size_t column, glm::vec2 at) {
 			const std::vector<Seen>& seen = corners[static_cast<size_t>(side)];
-			const size_t			 corner = (row - args.firstRow) * stride + column;
+			const size_t			 corner = 2 * (row - args.firstRow) * stride + column;
 			const float				 across = (at.x - grid.columns[column]) / (grid.columns[column + 1] - grid.columns[column]);
 			const float				 down = (at.y - grid.rows[row]) / (grid.rows[row + 1] - grid.rows[row]);
 			return between(between(seen[corner], seen[corner + 1], across), between(seen[corner + stride], seen[corner + stride + 1], across), down);
+		};
+		const auto isLeftOut = [&](SlotSide side, size_t row, size_t column) {
+			return args.leftOut != nullptr && (*args.leftOut)[static_cast<size_t>(side)][grid.cell(row, column)] != 0;
 		};
 		const auto colorOf = [&](const ClothShape& shape) {
 			return shape.color.garmentColor.has_value() ? args.colors[*shape.color.garmentColor] : shape.color.fixed;
@@ -98,7 +230,7 @@ namespace assets {
 		for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
 			byRow[static_cast<size_t>(side)].resize(args.rowCount);
 			for (const ClothPiece& piece : args.cut.sides[static_cast<size_t>(side)].pieces) {
-				if (piece.row >= args.firstRow && piece.row < lastRow) {
+				if (piece.row >= args.firstRow && piece.row < lastRow && !isLeftOut(side, piece.row, piece.column)) {
 					byRow[static_cast<size_t>(side)][piece.row - args.firstRow].push_back(&piece);
 				}
 			}
@@ -106,7 +238,9 @@ namespace assets {
 		std::vector<Seen> ring;
 		for (size_t step = 0; step < args.rowCount; ++step) {
 			const size_t row = bottomNearer >= 0.0F ? step : args.rowCount - 1 - step;
-			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
+			// The nearer side last: at a sharp bend a little of the other can face the viewer from inside it.
+			const std::array<SlotSide, 2> sides = backNearer[row] ? std::array{SlotSide::Front, SlotSide::Back} : std::array{SlotSide::Back, SlotSide::Front};
+			for (const SlotSide side : sides) {
 				const std::vector<ClothShape>& shapes = args.cut.sides[static_cast<size_t>(side)].shapes;
 				std::vector<glm::vec2>		   round; ///< the big shape being gone through, as far as it is seen
 				const auto					   closeHull = [&] {
@@ -130,11 +264,11 @@ namespace assets {
 						if (shapes[piece.shape].big) {
 							round.insert(round.end(), near.begin(), near.end());
 						}
-						out.nearSide.push_back({.ring = convexHull(std::move(near)), .color = colorOf(shapes[piece.shape])});
+						out.nearSide.push_back({.ring = convexHull(std::move(near)), .color = colorOf(shapes[piece.shape]), .big = shapes[piece.shape].big});
 					}
 					if (args.keepFarSide) {
 						if (std::vector<glm::vec2> away = facingPart(ring, -1.0F); away.size() >= 3) {
-							out.farSide.push_back({.ring = convexHull(std::move(away)), .color = colorOf(shapes[piece.shape])});
+							out.farSide.push_back({.ring = convexHull(std::move(away)), .color = colorOf(shapes[piece.shape]), .big = shapes[piece.shape].big});
 						}
 					}
 				}
@@ -157,7 +291,7 @@ namespace assets {
 				};
 				for (size_t index = 0; index + 1 < line.points.size(); ++index) {
 					const ClothLine::Point& start = line.points[index];
-					if (start.row < args.firstRow || start.row >= lastRow) {
+					if (start.row < args.firstRow || start.row >= lastRow || isLeftOut(side, start.row, start.column)) {
 						closeRun();
 						continue;
 					}

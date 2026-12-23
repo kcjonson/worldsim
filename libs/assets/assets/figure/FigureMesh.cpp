@@ -646,6 +646,7 @@ namespace assets {
 					.place = [&](SlotSide side, glm::vec2 at) { return surface.point(aroundBody(layer.slot->slot, side, at.x, mirrored), at.y); },
 					.view = projection,
 					.colors = layer.worn->colors,
+					.leftOut = &layer.covered,
 				});
 				if (draws(part.def->toneLod)) {
 					for (const Segment& segment : segmentsOf(loftGeometry(part.spec, 0.0F, 1.0F, layer.standOff, detail))) {
@@ -720,7 +721,12 @@ namespace assets {
 				if (mine == part.cloths.end()) {
 					continue;
 				}
-				const float		radius = seam.radius + std::max(mine->layer->standOff.start, mine->layer->standOff.end) + rimWidth;
+				// As far as anything this part wears reaches: a jacket's outline goes past the seat of the trousers.
+				float off = 0.0F;
+				for (const PartCloth& cloth : part.cloths) {
+					off = std::max({off, cloth.layer->standOff.start, cloth.layer->standOff.end});
+				}
+				const float		radius = seam.radius + off + rimWidth;
 				const glm::vec2 centre = project(seam.point);
 				const Box		discBox{.low = centre - radius, .high = centre + radius};
 				Ring			disc;
@@ -729,9 +735,11 @@ namespace assets {
 					disc.push_back(centre + glm::vec2{std::cos(angle), std::sin(angle)} * radius);
 				}
 				Ring reach;
-				for (const Ring& rim : mine->rims) {
-					if (!boxOf(rim).apartFrom(discBox)) {
-						reach.insert(reach.end(), rim.begin(), rim.end());
+				for (const PartCloth& cloth : part.cloths) {
+					for (const Ring& rim : cloth.rims) {
+						if (!boxOf(rim).apartFrom(discBox)) {
+							reach.insert(reach.end(), rim.begin(), rim.end());
+						}
 					}
 				}
 				if (const Ring region = clipConvex(disc, convexHull(std::move(reach))); region.size() >= 3) {
@@ -740,8 +748,11 @@ namespace assets {
 					paintCloth(other, *theirs, &region);
 					for (auto cloth = theirs.base(); cloth != other.cloths.end(); ++cloth) {
 						paintCloth(other, *cloth, &region);
-						for (const Ring& hull : cloth->wrapped.hulls) {
-							const Ring over = clipConvex(hull, region);
+						for (const ClothPatch& patch : cloth->wrapped.nearSide) {
+							if (!patch.big) {
+								continue;
+							}
+							const Ring over = clipConvex(patch.ring, region);
 							for (const Ring& rim : mine->rims) {
 								appendConvexFill(clipConvex(over, rim), view.outlineColor, work);
 							}
@@ -909,10 +920,18 @@ namespace assets {
 			for (PartCloth& cloth : part.cloths) {
 				if (rimmed && draws(kClothEdgeLod)) {
 					for (const Ring& line : cloth.wrapped.lines) {
-						// Its inner half is under the cloth.
-						cedar::TessellatedMesh band;
-						appendOpenStroke(line, rimColor, 2.0F * lineWidth(kClothEdgeWidth), 0.0F, band);
-						work.append(band);
+						// Its inner half is under the cloth. It is broken where it doubles back, as a cuff seen edge on
+						// does, since a mitre there is a spike.
+						size_t from = 0;
+						for (size_t point = 1; point < line.size(); ++point) {
+							if (point + 1 < line.size() && glm::dot(line[point] - line[point - 1], line[point + 1] - line[point]) > 0.0F) {
+								continue;
+							}
+							cedar::TessellatedMesh band;
+							appendOpenStroke(std::span(line).subspan(from, point + 1 - from), rimColor, 2.0F * lineWidth(kClothEdgeWidth), 0.0F, band);
+							work.append(band);
+							from = point;
+						}
 					}
 				}
 				paintCloth(part, cloth, nullptr);

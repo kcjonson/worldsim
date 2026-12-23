@@ -2,6 +2,7 @@
 
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
+#include "assets/figure/FigureCloth.h"
 #include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
@@ -215,7 +216,7 @@ namespace assets {
 				standOff.to = std::max(standOff.to, standOff.from + kLeastCloth);
 				const size_t part = bones->part(skeleton, bone);
 				under = std::max(under, parts[part].wornBetween(standOff.from, standOff.to));
-				layers.push_back({part, {.slot = &slot, .worn = &worn, .bone = bone, .standOff = standOff}});
+				layers.push_back({part, {.slot = &slot, .worn = &worn, .bone = bone, .standOff = standOff, .covered = {}}});
 			}
 			const float bump = std::max(0.0F, under + kLayerClearance - std::min(looseAt(slot.drawnFrom), looseAt(slot.drawnTo)));
 			for (auto& [part, layer] : layers) {
@@ -223,8 +224,68 @@ namespace assets {
 				layer.looseEnd = slot.looseEnd + bump;
 				layer.standOff.start += bump;
 				layer.standOff.end += bump;
-				parts[part].cloth.push_back(layer);
+				parts[part].cloth.push_back(std::move(layer));
 			}
+		}
+
+		/// Marks the cloth on a part that cloth over it hides, and takes the skin it all hides out of the stretches.
+		void leaveOutCovered(DressedBone& part, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level) {
+			if (part.cloth.empty()) {
+				return;
+			}
+			std::vector<WornCut> cuts;
+			for (const ClothLayer& layer : part.cloth) {
+				cuts.push_back({.cut = layer.slot->cuts[level].get(), .mirrored = layer.slot->mirrorOf.has_value()});
+			}
+			for (size_t layer = 0; layer < cuts.size(); ++layer) {
+				part.cloth[layer].covered = coveredCells(cuts[layer], std::span(cuts).subspan(layer + 1));
+			}
+
+			// A part is under one slot, so all its layers are cut on one grid.
+			const ClothLayer&		 first = part.cloth.front();
+			const SlotBones			 bones = *slotBones(first.slot->slot, skeleton, body);
+			std::vector<std::pair<float, float>> bare;
+			for (const BareSpan& span : bareSpans(cuts)) {
+				if (bones.boneAt((span.from + span.to) / 2.0F) != first.bone) {
+					continue;
+				}
+				const float top = bones.fraction(first.bone, span.from);
+				const float bottom = bones.fraction(first.bone, span.to);
+				auto [from, to] = std::minmax({top, bottom});
+				// A row over a round end is all at the bone's end. Any other that comes to the end leaves the round
+				// part out where cloth goes round it: the cloth is open there and wouldn't hold it.
+				if (to - from >= kLeastCloth) {
+					const bool lowCrossed = top < bottom ? span.topCrossed : span.bottomCrossed;
+					const bool highCrossed = top < bottom ? span.bottomCrossed : span.topCrossed;
+					from = lowCrossed ? std::max(from, kLeastCloth / 2.0F) : from;
+					to = highCrossed ? std::min(to, 1.0F - kLeastCloth / 2.0F) : to;
+				} else {
+					from = std::min(from, 1.0F - kLeastCloth);
+					to = std::max(to, from + kLeastCloth);
+				}
+				bare.emplace_back(from, to);
+			}
+			std::ranges::sort(bare);
+			std::vector<PartStretch> kept;
+			for (const PartStretch& stretch : part.stretches) {
+				if (part.layers[stretch.layer].worn != nullptr) {
+					kept.push_back(stretch);
+					continue;
+				}
+				const size_t before = kept.size();
+				for (const auto& [from, to] : bare) {
+					const PartStretch piece{.layer = stretch.layer, .from = std::max(from, stretch.from), .to = std::min(to, stretch.to)};
+					if (piece.from >= piece.to) {
+						continue;
+					}
+					if (kept.size() > before && piece.from <= kept.back().to) {
+						kept.back().to = std::max(kept.back().to, piece.to);
+					} else {
+						kept.push_back(piece);
+					}
+				}
+			}
+			part.stretches = std::move(kept);
 		}
 
 	} // namespace
@@ -232,6 +293,7 @@ namespace assets {
 	std::vector<DressedBone>
 	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
 		std::vector<DressedBone> parts(figure.skeleton.partCount());
+		const uint8_t			 level = detailLevelFor(figure.detailLevels, pixelsPerMeter);
 		for (DressedBone& part : parts) {
 			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
@@ -262,7 +324,7 @@ namespace assets {
 				}
 			}
 			for (const GarmentSlotDef& slot : worn.garment->slots) {
-				wearSlot(slot, worn, figure.skeleton, body, detailLevelFor(figure.detailLevels, pixelsPerMeter), parts);
+				wearSlot(slot, worn, figure.skeleton, body, level, parts);
 			}
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
@@ -315,6 +377,7 @@ namespace assets {
 					bone.stretches.push_back({.layer = top, .from = cuts[cut], .to = cuts[cut + 1]});
 				}
 			}
+			leaveOutCovered(bone, figure.skeleton, body, level);
 		}
 		return parts;
 	}

@@ -132,8 +132,8 @@ Three new lists on `<tessellation>` in `Human.xml`, one number a detail level li
 
 | Attribute | Value | Meaning |
 |---|---|---|
-| `clothColumns` | `2 2 4 8 8` | Cells across one side of a slot |
-| `clothSteps` | `0 0 1 2 2` | Rows: 0 the joints alone, 1 every mark and bend, 2 those halved |
+| `clothColumns` | `4 4 4 8 8` | Cells across one side of a slot |
+| `clothSteps` | `0 1 1 2 2` | Rows: 0 the joints alone, 1 every mark and bend, 2 those halved |
 | `clothCurve` | `6 6 2.5 0.5 0.5` | How far a flattened curve may stray, in template units |
 
 | Slot | Rows at step 0 | Rows at step 1 |
@@ -146,13 +146,17 @@ Three new lists on `<tessellation>` in `Human.xml`, one number a detail level li
 | `legs` | 0, 150, 300 | 0, 75, 150, 225, 300 |
 | `head` | squares of 50 | squares of 25 |
 
-`head` takes its squares from `clothSteps` alone (12.5 at step 2). The values at 24, 48, and 96 are the proof's, but for `legs`, whose rows here include the knee, and the hand and leg, which it never drew whole. Those at 4 and 8 are **untried**.
+`head` takes its squares from `clothSteps` alone (12.5 at step 2). The values at 24, 48, and 96 are the proof's, but for `legs`, whose rows here include the knee, and the hand and leg, which it never drew whole. Two columns to a side was tried at 4 and 8, and is too few: the chest is then four-sided, and bare skin shows past it at the waist.
 
 ### Wrap at the grid's corners
 
 A build works out the 3D point, its place on the screen, and its facing only at the corners of the grid's cells, once for each layer on each part. A piece's own points are interpolated bilinearly inside their cell. Two pieces, or a front and a back, that share an edge then share it exactly, and a build costs tens of surface points where the proof's cost thousands.
 
-The facing at a corner is the unit normal, from differences along `u` (0.02) and `y` (0.7), against the view ray. At a slot's end the differences are taken a little way in, since a dome's tip has no slope of its own.
+The facing at a corner is the unit normal against the view ray, from differences along `u` (0.02) and over a fifth of the row along `y`. Three rules keep a sharp bend whole:
+
+- The difference along `y` is taken inside the row, so a corner has one facing for the row above it and one for the row below. Taken across the line, at the inside of an elbow it reads the fold beyond it, and the whole row above is cut short.
+- The straight line from a row's top corner to its bottom one decides which side is seen, because that is what is drawn. The slopes only say where between two columns the cloth turns.
+- Cloth that runs against the rest of its row is the fold at the inside of a bend and is left out. The nearer side of a row is painted last, over whatever is left of one.
 
 ### Where it turns out of sight
 
@@ -179,7 +183,7 @@ Slot cloth's outlines come before its fills because an outline reaches past its 
 
 ### Across a joint
 
-A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. Whatever the earlier part wears over that garment away from the joint (trousers over a shirt's tail) goes back on, with this part's outline over it. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
+A part painted later has its outline over the part painted earlier. `Builder::drawPart` covers that today, at its seams, for two parts of one colour. For cloth, where both parts wear the same garment, the earlier part's pieces of the outermost garment they share are painted again, clipped to the joint's 16-sided disc and to this part's outline, between steps 1 and 2. Whatever the earlier part wears over that garment away from the joint (trousers over a shirt's tail) goes back on, with this part's outline over it. The outline is that of everything this part wears, since a jacket's reaches past the trousers it covers. It is skipped when the earlier part wears something further out with cloth at the joint; without that, trousers' seat lands on a jacket. The joints are shoulder, elbow, wrist, hip, knee, ankle, and the waist, where `body` meets `legs` with the disc a hang's seam has today.
 
 ### Parts against each other
 
@@ -205,7 +209,7 @@ Because the torso is over the near side, anything an inner garment draws low on 
 ### Leaving out what's covered
 
 - A **cell** is full when one opaque shape fills it. A layer's pieces in a cell are left out when some one layer outside it is full in that cell and in all its neighbours. The neighbours matter at the figure's edge, where the inner layer can show past the outer. `cutGarments` marks full cells and a build only looks them up.
-- A **row** is closed when all its cells, front and back, are full, each in any layer. The skin under a closed row is not lofted, unless the next row is open, and a rounded end beside a closed row goes with it.
+- A **row** is closed when all its cells, front and back, are full, each in any layer. The skin under a closed row is not lofted, but for the quarter of it beside an open row. A bone's rounded end goes when some one layer runs from seam to seam at that end, front and back, even if its row is open: a boot over a trouser leg is open at the ankle, and the shin's end stuck out of it.
 
 That is two rules on a grid and no geometry. It misses a cell that two shapes fill only together, which costs triangles and never looks wrong.
 
