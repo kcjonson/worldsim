@@ -630,21 +630,25 @@ namespace ecs::test {
 		EXPECT_EQ(siteMark(moverAt, kBush), nullptr);
 	}
 
-	// A material Harvest (not a clear) carries its own Wood to the site: nothing is offered to be fetched at any point
-	// (once the tree is down the site waits on a source), and the Wood lands on the manifest.
+	// A material Harvest (not a clear) carries its own Wood to the site: he sets out on no fetch at any point, and with the
+	// tree down and its Wood in his hands the site never waits on a source. The Wood lands on the manifest.
 	TEST_F(FootprintClearingTest, MaterialHarvestCarriesItsYieldToTheSite) {
 		const glm::vec2 tree{12.0F, 12.0F}; // outside the footprint: the site is clear from the start
 		plantTrees({tree});
-		createColonist({11.0F, 11.0F}, {tree});
+		const EntityID colonist = createColonist({11.0F, 11.0F}, {tree});
 
-		bool	   fetchOpened = false;
+		bool	   fetched = false;
+		bool	   waited = false;
 		const bool built = runUntil([&] {
+			const ChainProgress& chain = world->getComponent<Task>(colonist)->chain;
+			fetched = fetched || (chain.active() && chain.goal.item != 0 && chain.goal.expectedYield == 0 && !chain.goal.carried);
 			const auto hauls = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Haul);
-			fetchOpened = fetchOpened || std::ranges::any_of(hauls, [](const GoalTask* haul) { return haul->status == GoalStatus::Available; });
+			waited = waited || std::ranges::any_of(hauls, [](const GoalTask* haul) { return haul->status == GoalStatus::NoSource; });
 			return world->getComponent<StructureBlueprint>(site)->materialsComplete();
 		});
 		EXPECT_TRUE(built) << "the felled Wood reaches the site";
-		EXPECT_FALSE(fetchOpened) << "the cut is its own deposit leg; no fetch is opened for it";
+		EXPECT_FALSE(fetched) << "the cut is its own deposit leg";
+		EXPECT_FALSE(waited);
 	}
 
 	// Two colonists clear different things in one footprint. The tree falls while the other

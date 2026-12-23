@@ -502,10 +502,6 @@ public:
 	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg toward the task's root (gatheringLegToward).
 	[[nodiscard]] bool runsGathering(const Task& task) const;
 
-	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
-	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
-	[[nodiscard]] bool onWorkDelivery(const Task& task) const;
-
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;

@@ -76,6 +76,10 @@ namespace ecs {
 	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 
+	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
+	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
+	[[nodiscard]] bool onWorkDelivery(const Task& task);
+
 	/// The entity a task's goods go to: a chain's destination; 0 for any other task.
 	[[nodiscard]] uint64_t deliveryDestination(const Task& task);
 

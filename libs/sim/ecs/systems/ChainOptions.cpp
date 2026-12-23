@@ -1361,11 +1361,6 @@ namespace ecs {
 		return pulls ? std::nullopt : resolved.gatheringLeg;
 	}
 
-	bool AIDecisionSystem::onWorkDelivery(const Task& task) const {
-		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
-			   (task.chain.goal.carried || task.chain.goodsTaken);
-	}
-
 	bool AIDecisionSystem::handsCargoOn(const Task& task) const {
 		return runsGathering(task) || onWorkDelivery(task);
 	}

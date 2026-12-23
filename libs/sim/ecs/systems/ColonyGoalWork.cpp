@@ -2,6 +2,7 @@
 
 #include "ChainClaims.h"
 
+#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
@@ -14,16 +15,17 @@ namespace ecs {
 	ColonyGoalWork::ColonyGoalWork(World& world, ClaimIndex& claimIndex)
 		: claims(claimIndex) {
 		claimIndex.rebuild(world);
-		const auto addWorker = [](std::unordered_map<uint64_t, std::vector<EntityID>>& byKey, uint64_t key, EntityID colonist) {
-			byKey[key].push_back(colonist);
-		};
 		for (auto [colonist, identity, task] : world.view<Colonist, Task>()) {
-			// A work chain works for the goal it was offered for, and a cut whose goods are lifted for its root, where it
-			// carries them.
-			if (task.chain.active() && task.chain.goal.goalId != 0) {
-				const ChainGoal& goal = task.chain.goal;
-				const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
-				addWorker(workersByGoal, delivering ? goal.rootGoalId : goal.goalId, colonist);
+			const ChainGoal& goal = task.chain.goal;
+			if (onWorkDelivery(task)) {
+				workersByGoal[goal.rootGoalId].push_back(colonist);
+				for (const GoalTask* child : GoalTaskRegistry::Get().getChildGoals(goal.rootGoalId)) {
+					if (child->type == GoalType::Haul && std::ranges::find(child->acceptedDefNameIds, goal.item) != child->acceptedDefNameIds.end()) {
+						workersByGoal[child->id].push_back(colonist);
+					}
+				}
+			} else if (task.chain.active() && goal.goalId != 0) {
+				workersByGoal[goal.goalId].push_back(colonist);
 			}
 
 			const auto* trace = world.getComponent<DecisionTrace>(colonist);
@@ -37,11 +39,10 @@ namespace ecs {
 				if (!offered && !sourceFree) {
 					continue;
 				}
-				const uint64_t goal = option.chainGoalId;
-				if (goal == 0) {
+				if (option.chainGoalId == 0) {
 					continue;
 				}
-				Offers& toGoal = offers[goal];
+				Offers& toGoal = offers[option.chainGoalId];
 				// Every option of one colonist comes before the next colonist's, so this lists each once.
 				if (offered && (toGoal.colonists.empty() || toGoal.colonists.back() != colonist)) {
 					toGoal.colonists.push_back(colonist);

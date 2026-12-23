@@ -2577,17 +2577,21 @@ namespace ecs::test {
 		template <typename Done> bool runUntil(Done done, int maxFrames = 6000) {
 			for (int frame = 0; frame < maxFrames; ++frame) {
 				world->update(0.016F);
-				for (auto [entity, task, position] : world->view<Task, Location>()) {
-					if (task.state == TaskState::Moving) {
-						ecs::setPosition(*world, entity, task.targetPosition);
-						task.state = TaskState::Arrived;
-					}
-				}
+				arriveEveryone();
 				if (done()) {
 					return true;
 				}
 			}
 			return false;
+		}
+
+		void arriveEveryone() {
+			for (auto [entity, task, position] : world->view<Task, Location>()) {
+				if (task.state == TaskState::Moving) {
+					ecs::setPosition(*world, entity, task.targetPosition);
+					task.state = TaskState::Arrived;
+				}
+			}
 		}
 
 		EntityID makeStation(glm::vec2 position, const std::vector<assets::RecipeInput>& inputs, uint32_t units) {
@@ -2945,6 +2949,33 @@ namespace ecs::test {
 			return running(colonist, "haul_from_container") && getTask(colonist)->state == TaskState::Moving;
 		}
 
+		/// Runs until `colonist` has lifted `units` of `item` and the goal systems have polled since, he still on his way.
+		/// Then `destination`'s root has `ways` supply goals, the Haul he was offered among them with `status`, and both
+		/// that Haul and the root have him working.
+		void expectHaulServedBy(EntityID colonist, const char* item, uint32_t units, EntityID destination, GoalStatus status, std::size_t ways) {
+			for (int frame = 0; frame < 6000 && carried(colonist, item) < units; ++frame) {
+				arriveEveryone();
+				world->update(0.016F);
+			}
+			const uint64_t offered = getTask(colonist)->chain.goal.goalId;
+			for (int frame = 0; frame < 90; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_EQ(carried(colonist, item), units);
+			const auto&		goals = GoalTaskRegistry::Get();
+			const GoalTask* root = goals.getGoalByDestination(destination);
+			const GoalTask* haul = goals.getGoal(offered);
+			ASSERT_NE(haul, nullptr) << "the goal he serves is still there";
+			EXPECT_EQ(haul->type, GoalType::Haul);
+			EXPECT_EQ(haul->status, status);
+			EXPECT_EQ(goals.getChildGoals(root->id).size(), ways);
+			world->addComponent<Colonist>(colonist, Colonist{.name = "Ann"}); // the panel reads colonists only
+			ClaimIndex			 claims;
+			const ColonyGoalWork work(*world, claims);
+			EXPECT_EQ(std::ranges::count(work.workersOf(*haul), colonist), 1);
+			EXPECT_EQ(std::ranges::count(work.workersOf(*root), colonist), 1);
+		}
+
 		/// The units of `container` every colonist's claims take, all together.
 		[[nodiscard]] uint32_t claimedOf(EntityID container) {
 			uint32_t claimed = 0;
@@ -3155,6 +3186,26 @@ namespace ecs::test {
 		EXPECT_EQ(stored(container, "Stick"), 0U);
 	}
 
+	// A pull toward another storage container is no leg of a gathering, so it holds no cut back as a craft's fetch does: the
+	// nearer bush stocks the container's minimum first.
+	TEST_F(CraftFromStorageTest, APullBetweenStorageContainersHoldsNoCutBack) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID stocked = storageHolding({0.0F, 6.0F}, "Stick", 0, {colonist}, StoragePriority::High);
+		setMinimum(stocked, "Stick", 2);
+		const EntityID source = storageHolding({20.0F, 0.0F}, "Stick", 2, {colonist}, StoragePriority::Low);
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_carry_in") || running(colonist, "haul_from_container"); }));
+		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(stored(source, "Stick"), 2U);
+	}
+
+	TEST_F(CraftFromStorageTest, TheLastStoredGoodsKeepTheirHaulWhileHeCarriesThemIn) {
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "Stone", 3, {colonist});
+		expectHaulServedBy(colonist, "Stone", 3, station, GoalStatus::Available, 1);
+	}
+
 	TEST_F(CraftFromStorageTest, SticksFromTwoStorageContainersComeInOneTrip) {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
@@ -3247,15 +3298,55 @@ namespace ecs::test {
 			<< "exactly the four the site wanted were taken";
 	}
 
+	// Today's fixed order, which weighing the walk against the work (WOR-1570) will replace.
+	TEST_F(SiteFromStorageTest, ForNowSticksStoredFarOffAreFetchedForASiteBeforeABushBesideHimIsCut) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 2);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({20.0F, 0.0F}, "Stick", 2, {colonist});
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		bool cut = false;
+		ASSERT_TRUE(runUntil([&] {
+			cut = cut || running(colonist, "cut_and_carry_in");
+			return supplied(site);
+		}));
+		EXPECT_FALSE(cut);
+		EXPECT_EQ(stored(container, "Stick"), 0U);
+	}
+
+	// The pile is gone from what the colony knows the moment he lifts it: his goods still have their Haul, and both it and
+	// the site have him working.
+	TEST_F(SiteFromStorageTest, TheLastKnownGoodsKeepTheirHaulWhileHeCarriesThemIn) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 5);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({3.0F, 0.0F}, stoneId, 5);
+		remember(colonist, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		expectHaulServedBy(colonist, "Stone", 5, site, GoalStatus::Available, 1);
+		ASSERT_TRUE(runUntil([&] { return supplied(site); }));
+	}
+
+	// Two of the seven are nowhere to be found, which is what the wait says; the five on their way still have a carrier.
+	TEST_F(SiteFromStorageTest, GoodsShortOfTheNeedStillWaitOnASourceForTheRest) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 7);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({3.0F, 0.0F}, stoneId, 5);
+		remember(colonist, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		expectHaulServedBy(colonist, "Stone", 5, site, GoalStatus::NoSource, 1);
+	}
+
+	TEST_F(SiteFromStorageTest, AKnownBushDoesNotCloseTheHaulHeIsCarryingFor) {
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});
+		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		expectHaulServedBy(colonist, "Stick", 4, site, GoalStatus::Available, 2);
+	}
+
 	TEST_F(SiteFromStorageTest, AnUnknownStorageContainerAndAKeptMinimumLeaveTheSiteWaitingOnASource) {
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
 		const EntityID kept = storageHolding({-3.0F, 0.0F}, "Stone", 5, {colonist});
-		world->getComponent<StorageConfiguration>(kept)->setRule(
-			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}
-		);
-		ecs::storageChanged(*world);
+		setMinimum(kept, "Stone", 5);
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
 		const uint64_t umbrella = GoalTaskRegistry::Get().getGoalByDestination(site)->id;
 		const auto	   ways = GoalTaskRegistry::Get().getChildGoals(umbrella);

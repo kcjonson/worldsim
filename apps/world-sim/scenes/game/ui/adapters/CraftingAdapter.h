@@ -81,6 +81,9 @@ struct UnobtainableItem {
 /// tool" when a tool is all that is missing; empty when nothing is.
 [[nodiscard]] std::string blockedReason(const std::vector<UnobtainableItem>& missing);
 
+/// The heading over materials no colonist knows a source of, on the station's panel and a structure's.
+inline constexpr const char* kUnknownSourceHeading = "No known source for";
+
 /// The heading over missingToolText lines, on the station's panel and the storage dialog's toast.
 inline constexpr const char* kMissingToolHeading = "Needs a tool";
 

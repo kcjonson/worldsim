@@ -26,7 +26,7 @@ namespace world_sim::adapters {
 /// Display data for a single task
 struct GlobalTaskDisplayData {
 	uint64_t id = 0;				// Task ID (for sorting stability)
-	std::string description;		// "Cut Tree (for Axe)"
+	std::string description;		// "Cut for Wood (for crafting)"
 	std::string position;			// "10 m E, 15 m N" of the reference, or empty if no specific location
 	std::string distance;			// "5m" or empty if no specific location
 	std::string status;				// "Working" / "Unassigned" / "Waiting (no source found)" / ...

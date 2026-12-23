@@ -1,7 +1,7 @@
 # Scenario 24: Pull between storage containers
 
 **Status:** ready  
-**Last verified:** 2026-12-22, steps 8 to 10. 2026-12-11, steps 1 to 7
+**Last verified:** 2026-12-22, steps 8 to 10, all but the Tasks rows in step 8. 2026-12-11, steps 1 to 7
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, and never sideways or down.
@@ -48,7 +48,7 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 5. Read `what=storage` 10 s later: still A 10, B 10 (B is at its max).
 6. Give A a minimum and B more room (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=8&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=20`): Bob carries 2, A reads 8 and B 12, and they stay so.
 7. Raise A above B (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=0&max=0`): Bob carries B's 12 into A in one or two trips, A reads 20 and B is empty, and nothing goes back to B over the next 10 s.
-8. A build site takes from any priority. Find a clear 2.5 m square near him (`/api/dev/flora?rect=<X>,<Y>,<X+2.5>,<Y+2.5>` reads `"trees":0`, `ground` reads `buildableNow` true) and blueprint it: `/api/dev/foundation?pts=<X>,<Y>;<X+2.5>,<Y>;<X+2.5>,<Y+2.5>;<X>,<Y+2.5>&material=Wood&built=0`. Bob's task in `what=colonists` reads "Fetching Wood from storage for a build site", A drops from 20 to 7, the foundation in `what=construction` reads `delivered` `{"Wood":13}` and starts building, and A stays at 7.
+8. A build site takes from any priority. Find a clear 2.5 m square near him (`/api/dev/flora?rect=<X>,<Y>,<X+2.5>,<Y+2.5>` reads `"trees":0`, `ground` reads `buildableNow` true) and blueprint it: `/api/dev/foundation?pts=<X>,<Y>;<X+2.5>,<Y>;<X+2.5>,<Y+2.5>;<X>,<Y+2.5>&material=Wood&built=0`. Bob's task in `what=colonists` reads "Fetching Wood from storage for a build site", A drops from 20 to 7, the foundation in `what=construction` reads `delivered` `{"Wood":13}` and starts building, and A stays at 7. While he carries the Wood in, open Tasks: "Haul Wood (for building)" reads "Working - Bob; 13 on the way" and "Build structure" reads "Needs materials - Bob".
 9. Give A a minimum of 7 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=7&max=0`) and blueprint a second clear square: for 10 s A stays at 7 and the site at nothing delivered.
 10. Take the minimum off (`min=0`). Once Bob carries the Wood, select the second foundation and click Cancel: he takes the Wood back, and A reads 7 again.
 11. Exit the game (`/api/control?action=exit`).

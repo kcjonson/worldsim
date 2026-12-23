@@ -25,10 +25,11 @@
 //                         goal is a child of the umbrella. Advance to AwaitingMaterials once
 //                         the footprint is clear (no harvestable on it, every chunk under it
 //                         placed). (Foundations only.)
-//   AwaitingMaterials  -> accept and emit a Harvest per outstanding material (Wood
-//                         from trees, carried to the site where the deposit records it
-//                         directly onto the blueprint's delivered[] manifest); advance
-//                         to UnderConstruction once materialsComplete(). The footprint is
+//   AwaitingMaterials  -> accept each outstanding material and have ColonySupply keep
+//                         the goals that bring it: a Haul from loose piles and storage, a
+//                         Harvest from what yields it. A deposit records it directly onto
+//                         the blueprint's delivered[] manifest; advance to
+//                         UnderConstruction once materialsComplete(). The footprint is
 //                         still scanned every pass: what turns up is marked at once, and
 //                         the material goals are held (Blocked, nothing accepted) until
 //                         its marks are done.
@@ -48,9 +49,9 @@
 // Goal-graph shape (mirrors CraftingGoalSystem): ONE top-level umbrella goal per
 // blueprint, keyed by destinationEntity, persists across every phase. The umbrella
 // is the Build goal and the root material deliveries count toward. Every phase goal
-// (a site mark's, a Harvest per material) is a CHILD of it (parentGoalId = umbrella id), which exempts the
+// (a site mark's, a material's Haul or Harvest) is a CHILD of it (parentGoalId = umbrella id), which exempts the
 // children from the registry's single-top-level-goal-per-destination guard so a
-// multi-material site can carry several Harvest goals at once. The umbrella
+// site can carry several supply goals at once. The umbrella
 // is Blocked while clearing or awaiting materials and flips Available only at
 // UnderConstruction, exactly like a Craft goal. Goals are cleaned up via
 // removeGoalWithChildren when a blueprint entity disappears or completes.

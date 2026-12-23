@@ -301,7 +301,7 @@ namespace world_sim::adapters {
 		EXPECT_TRUE(panel().empty()) << "an axe";
 	}
 
-	// A construction site's cut is open whatever the colony holds (WOR-1548).
+	// A construction site's cut is open while a colonist knows a tree, whether or not anyone can cut it.
 	TEST_F(GlobalTaskAdapterCutTest, AConstructionSitesCutNobodyHoldsTheToolForReadsBlocked) {
 		const ecs::EntityID		site = world.createEntity();
 		ecs::StructureBlueprint blueprint;
@@ -311,6 +311,7 @@ namespace world_sim::adapters {
 
 		auto rows = panel();
 		ASSERT_EQ(rows.size(), 2U) << "the cut and the build";
+		EXPECT_EQ(rows[0].description, "Cut for Wood (for building)");
 		EXPECT_EQ(rows[0].status, "Blocked: needs a tool");
 		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 8");
 		EXPECT_EQ(rows[1].status, "Needs materials");
@@ -320,6 +321,35 @@ namespace world_sim::adapters {
 		ASSERT_EQ(rows.size(), 2U);
 		EXPECT_NE(rows[0].status, "Blocked: needs a tool");
 		EXPECT_FALSE(rows[0].isBlocked);
+	}
+
+	// The site's row and its Haul's both name the colonist carrying its Wood in, whose own tab lists both.
+	TEST_F(GlobalTaskAdapterCutTest, ASitesRowsNameWhoeverCarriesItsGoodsIn) {
+		const ecs::EntityID		site = world.createEntity();
+		ecs::StructureBlueprint blueprint;
+		blueprint.required = {{"Test_TaskWood", 8}};
+		world.addComponent<ecs::StructureBlueprint>(site, blueprint);
+		const uint64_t root = rootWithCut(ecs::GoalOwner::ConstructionGoalSystem, ecs::GoalType::Build, site);
+		ecs::GoalTask  haul;
+		haul.type = ecs::GoalType::Haul;
+		haul.owner = ecs::GoalOwner::ConstructionGoalSystem;
+		haul.destinationEntity = site;
+		haul.acceptedDefNameIds = {wood};
+		haul.parentGoalId = root;
+		ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
+		task.chain.depth = 1;
+		task.chain.entryKind = ecs::ChainEntryKind::Work;
+		task.chain.goal = {.goalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(haul)), .rootGoalId = root, .item = wood, .quantity = 8};
+		task.chain.goodsTaken = true;
+		ASSERT_TRUE(task.claims.push(ecs::Claim::inFlight(root, wood, 8)));
+
+		const auto rows = getKnownTasks(world, claims, colonist, world::WorldPoint{});
+		ASSERT_EQ(rows.size(), 2U);
+		EXPECT_EQ(rows[0].description, "Haul Wood (for building)");
+		EXPECT_EQ(rows[0].status, "Working");
+		EXPECT_EQ(rows[0].statusDetail, "Mara; 8 on the way");
+		EXPECT_EQ(rows[1].status, "Needs materials");
+		EXPECT_EQ(rows[1].statusDetail, "Mara");
 	}
 
 	namespace {

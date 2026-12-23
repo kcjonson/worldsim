@@ -67,18 +67,19 @@ namespace world_sim::adapters {
 			return "";
 		}
 
-		/// Get parent context string (e.g., "(for Axe)")
+		/// What a supply goal's root wants its goods for: " (for crafting)", " (for building)", or "" for any other goal.
 		std::string getParentContext(const ecs::GoalTaskRegistry& registry, const ecs::GoalTask& goal) {
 			if (!goal.parentGoalId.has_value()) {
 				return "";
 			}
 
 			const auto* parentGoal = registry.getGoal(goal.parentGoalId.value());
-			if (parentGoal == nullptr || parentGoal->type != ecs::GoalType::Craft) {
+			if (parentGoal == nullptr) {
 				return "";
 			}
-
-			return " (for crafting)";
+			return parentGoal->type == ecs::GoalType::Craft	 ? " (for crafting)"
+				   : parentGoal->type == ecs::GoalType::Build ? " (for building)"
+															  : "";
 		}
 
 		/// Get display label for an asset from its defNameId

@@ -2,13 +2,16 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "ColonistAdapter.h"
+#include "CraftingAdapter.h"
 
 #include "scenes/game/ui/models/EntityInfoModel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -393,6 +396,46 @@ namespace world_sim {
 		EXPECT_EQ(textOf(panel, "Hit points"), "320/320");
 		EXPECT_EQ(textOf(panel, "Insulation"), "0.4");
 		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
+	}
+
+	// A structure waiting for its materials names those no source is known for, and only while that is so.
+	TEST_F(StructurePanelTest, ABlueprintNamesTheMaterialsNoSourceIsKnownFor) {
+		auto&					goals = ecs::GoalTaskRegistry::Get();
+		const std::string		wood = "Test_PanelWood";
+		assets::AssetDefinition item;
+		item.defName = wood;
+		item.label = "Wood";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(item));
+		auto* blueprint = world.getComponent<ecs::StructureBlueprint>(foundationEntity);
+		blueprint->phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
+		blueprint->required = {{wood, 4}};
+		ecs::GoalTask site;
+		site.type = ecs::GoalType::Build;
+		site.owner = ecs::GoalOwner::ConstructionGoalSystem;
+		site.destinationEntity = foundationEntity;
+		ecs::GoalTask haul;
+		haul.type = ecs::GoalType::Haul;
+		haul.owner = site.owner;
+		haul.destinationEntity = foundationEntity;
+		haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(wood)};
+		haul.status = ecs::GoalStatus::NoSource;
+		haul.parentGoalId = goals.createGoal(std::move(site));
+		const uint64_t haulId = goals.createGoal(std::move(haul));
+
+		const auto unknown = [&] {
+			const PanelContent panel = adaptFoundation(world, topology, {foundation}, FoundationActions{}, {});
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* list = std::get_if<TextListSlot>(&slot); list != nullptr && list->header == kUnknownSourceHeading) {
+					return list->items;
+				}
+			}
+			return std::vector<std::string>{};
+		};
+		EXPECT_EQ(unknown(), std::vector<std::string>{"Wood"});
+		goals.updateGoal(haulId, [](ecs::GoalTask& goal) { goal.status = ecs::GoalStatus::Available; });
+		EXPECT_TRUE(unknown().empty());
+		goals.clear();
+		assets::AssetRegistry::Get().clearDefinitions();
 	}
 
 	// An opening names the wall it is in by material and thickness; a blueprint reads Cancel, a worked blueprint and a

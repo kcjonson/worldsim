@@ -5,6 +5,7 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
+#include "../components/Task.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -29,6 +30,23 @@ namespace ecs {
 		}
 	} // namespace
 
+	const ColonySupply::Knowledge& ColonySupply::known() {
+		if (!knowledge.has_value()) {
+			const auto& registry = assets::AssetRegistry::Get();
+			knowledge.emplace();
+			knowledge->stock = collectColonyStock(world, registry);
+			knowledge->harvest = collectColonyHarvest(world, registry);
+			knowledge->claims.rebuild(world);
+			for (auto [colonist, task] : world.view<Task>()) {
+				const ChainGoal& goal = task.chain.goal;
+				if (task.chain.active() && goal.item != 0 && goal.expectedYield == 0 && !goal.carried) {
+					knowledge->fetches.emplace(goal.rootGoalId, goal.item);
+				}
+			}
+		}
+		return *knowledge;
+	}
+
 	bool ColonySupply::keepGoals(uint64_t rootGoalId, std::span<const uint32_t> items) {
 		auto&			goals = GoalTaskRegistry::Get();
 		const GoalTask* root = goals.getGoal(rootGoalId);
@@ -42,18 +60,16 @@ namespace ecs {
 			ways.push_back({.type = type, .item = item, .status = noRoom ? GoalStatus::NowhereToStand : status});
 		};
 		for (const uint32_t item : items) {
-			if (goals.remainingNeed(world, rootGoalId, item, NeedBasis::Stock) == 0) {
+			const uint32_t need = goals.remainingNeed(world, rootGoalId, item, NeedBasis::Stock);
+			if (need == 0) {
 				continue;
 			}
 			allIn = false;
-			if (!stock.has_value()) {
-				stock = collectColonyStock(world, assets::AssetRegistry::Get());
-				harvest = collectColonyHarvest(world, assets::AssetRegistry::Get());
-			}
-			const bool inStock = stock->contains(item);
-			const bool harvestable = harvest->knows(item);
-			if (inStock || !harvestable) {
-				open(GoalType::Haul, item, inStock ? GoalStatus::Available : GoalStatus::NoSource);
+			const bool inStock = known().stock.contains(item);
+			const bool harvestable = known().harvest.knows(item);
+			if (inStock || !harvestable || known().fetches.contains({rootGoalId, item})) {
+				const bool waits = !inStock && !harvestable && known().claims.inFlight(rootGoalId, item, ClaimExclusion{}) < need;
+				open(GoalType::Haul, item, waits ? GoalStatus::NoSource : GoalStatus::Available);
 			}
 			if (harvestable) {
 				open(GoalType::Harvest, item, GoalStatus::Available);

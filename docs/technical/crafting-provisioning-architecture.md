@@ -112,6 +112,12 @@ root per way of getting it, re-resolved on every poll:
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
 
+The last known stock leaves the colony's knowledge the moment a colonist lifts it, and his goods are no less on their
+way. So a Haul stays open while someone fetches the item for that root, whatever else is known, and with no source known
+it is `NoSource` only while the root needs more than is in flight toward it (`ClaimIndex::inFlight`, the figure the
+Tasks list shows); with the whole need on its way it stays `Available`, and offers nothing, as there is nothing left to
+bring.
+
 A storage container's own stocking is not kept here. Its Haul is the root itself and takes whole categories, it
 brings only from a strictly lower priority, and its cuts count toward the minimum alone
 (`NeedBasis::Harvest`), so `StorageGoalSystem` opens its own.
@@ -146,6 +152,9 @@ a tool" with "Wood: Axe" under "Needs a tool". One with no known source reads
 under the same "Blocked: ..." words with no progress bar, where a job that can be provisioned stands
 under "In Progress:". The Harvest goal stays open while a source is known; a colonist without the
 tool is not offered it.
+
+The panel of a foundation, wall, or opening not yet built lists the materials its goals wait `NoSource` for under the
+same "No known source for" (`SelectionAdapter.cpp`). It does not name a missing tool; the Tasks list's cut row does.
 
 The storage dialog reads the same things for an item a rule names, with two differences: stored goods count
 only in a storage container of lower priority, and cutting counts only while the container has a need to
@@ -195,8 +204,8 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
 - **Every child re-resolves, each way on its own.** A fetch Haul born `Available` from known
   stock that was then consumed/forgotten produced no AI option and stranded the craft, and a Harvest
   child once never turned back into a fetch, so an input whose bushes were all regrowing idled beside
-  a known pile. Each poll keeps the Haul exactly while stock is known (or nothing is), and the
-  Harvest exactly while a harvestable is known.
+  a known pile. Each poll keeps the Haul while stock is known, a fetch of it is under way, or
+  nothing is known, and the Harvest exactly while a harvestable is known.
 - **Haul phase is carry-state-first, not position-first.** `startHaulAction` chose Pickup vs
   Deposit by position (`atSource` / `atTarget`). When a loose pile sits within tolerance of the
   station, the colonist is `atSource` AND `atTarget` at once, skips Pickup, runs an empty Deposit,
