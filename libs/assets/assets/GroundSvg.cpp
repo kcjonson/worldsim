@@ -22,6 +22,8 @@ namespace assets {
 		constexpr float kFarthestPastTileMeters = 100.0F;
 		// The bake tessellates a shape once for each place it wraps to: 9 for one past every edge.
 		constexpr std::size_t kMostWraps = 9;
+		// The bake spreads a tile's shapes over as many meshes as they need, so this bounds its time and memory alone.
+		constexpr std::size_t kMostTileVertices = 1'000'000;
 
 		// Elements an author might expect drawn that NanoSVG skips.
 		constexpr std::array<std::string_view, 3> kUndrawn = {"use", "text", "image"};
@@ -115,6 +117,7 @@ namespace assets {
 			.low = {-kFarthestPastTileMeters, -kFarthestPastTileMeters},
 			.high = {args.periodMeters + kFarthestPastTileMeters, args.periodMeters + kFarthestPastTileMeters},
 			.widestStroke = kFarthestPastTileMeters,
+			.mostVertices = kMostTileVertices,
 			.mostSweepSteps = kMostSweepSteps / kMostWraps,
 		};
 		LodSvg svg = readLodSvg(

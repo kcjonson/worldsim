@@ -182,8 +182,8 @@ namespace assets {
 					}
 				}
 				tally.vertices += shapeVertices;
-				if (tally.vertices > kMostDrawingVertices) {
-					return "shapes that tessellate into more than " + std::to_string(kMostDrawingVertices) + " vertices, the most one mesh holds";
+				if (tally.vertices > limits.mostVertices) {
+					return "shapes that tessellate into more than " + std::to_string(limits.mostVertices) + " vertices, the most a drawing of its kind may";
 				}
 				if (shape->fill.type != NSVG_PAINT_NONE) {
 					tally.sweepSteps += shapePoints * shapePoints;
@@ -250,7 +250,7 @@ namespace assets {
 		}
 
 		/// The first shape whose crossings take it past the limits, the drawing coming to `tally` without them.
-		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, std::size_t mostSweepSteps, Tally tally) {
+		std::optional<std::string> tangled(const std::vector<cedar::LoadedSVGShape>& shapes, const SvgLimits& limits, Tally tally) {
 			for (const cedar::LoadedSVGShape& shape : shapes) {
 				if (!shape.hasFill) {
 					continue;
@@ -259,8 +259,11 @@ namespace assets {
 				for (const cedar::VectorPath& path : shape.paths) {
 					points += path.vertices.size();
 				}
-				const std::size_t room =
-					std::min(kMostDrawingVertices - tally.vertices, (mostSweepSteps - tally.sweepSteps) / std::max<std::size_t>(points, 1));
+				const std::size_t room = std::min(
+					{kMostDrawingVertices - points,
+					 limits.mostVertices - tally.vertices,
+					 (limits.mostSweepSteps - tally.sweepSteps) / std::max<std::size_t>(points, 1)}
+				);
 				const std::size_t crossed = crossings(shape, room);
 				if (crossed > room) {
 					return "an outline of " + std::to_string(points) + " points that crosses or touches itself more than " + std::to_string(room) +
@@ -321,7 +324,7 @@ namespace assets {
 			return out;
 		}
 		static_cast<void>(cedar::loadSVG(std::as_bytes(std::span(args.svg)), args.curveTolerance, out.shapes, args.name)); // false is no shapes
-		out.pastLimits = tangled(out.shapes, args.limits.mostSweepSteps, tally);
+		out.pastLimits = tangled(out.shapes, args.limits, tally);
 		if (out.pastLimits.has_value()) {
 			out.shapes.clear();
 		}

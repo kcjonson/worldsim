@@ -40,9 +40,9 @@ namespace assets {
 	inline constexpr std::size_t kMostGradientCopies = 1'000'000;
 	/// The most points one shape's curves may flatten into.
 	inline constexpr std::size_t kMostShapePoints = 8192;
-	/// The most vertices a drawing may tessellate into, counted as cedar bounds them: a shape's points, 4 a stroked segment
-	/// and 3 a join, and one a crossing of a filled outline with itself. cedar indexes a mesh in 16 bits, and drops a shape
-	/// past it whole.
+	/// The most vertices a drawing drawn as one mesh may tessellate into, and any one shape: counted as cedar bounds them, a
+	/// shape's points, 4 a stroked segment and 3 a join, and one a crossing of a filled outline with itself. cedar indexes a
+	/// mesh in 16 bits, and drops a shape past it whole.
 	inline constexpr std::size_t kMostDrawingVertices = 65535;
 	/// The most steps cedar's sweep may take to fill a drawing's shapes: for each, its points times its points and crossings
 	/// together, since at each of those the sweep can walk past every edge of the shape. Two shapes of the most points.
@@ -61,6 +61,7 @@ namespace assets {
 		std::array<float, 2> low{};	 ///< in NanoSVG's units: the viewBox's, from its corner, when it has no width and height
 		std::array<float, 2> high{};
 		float				 widestStroke = 0.0F;
+		std::size_t			 mostVertices = kMostDrawingVertices; ///< the file's; more for a reader that spreads its shapes over meshes
 		std::size_t			 mostSweepSteps = kMostSweepSteps; ///< fewer for a reader that tessellates a shape more than once
 	};
 

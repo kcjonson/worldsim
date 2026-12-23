@@ -287,7 +287,7 @@ Every kind of drawing is held to these:
 | Gradients and stops, the file | 1,024 | none |
 | Drawn elements times gradients and stops, the file | 1,000,000 | none |
 | Points once flattened, a shape | 8,192 | 427, the whole drawing |
-| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535 | 556 |
+| Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535, what one mesh holds; 1,000,000 for a ground tile, which the bake spreads over as many meshes as it needs | 556 |
 | Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps | |
 
 Gradients, stops, and drawn elements are counted in the file's text, those in a comment included, since NanoSVG reads some of them. A crossing, for the steps, is also an end of one edge that lies on another. How far a drawing may reach depends on the kind:
@@ -297,7 +297,7 @@ Gradients, stops, and drawn elements are counted in the file's text, those in a 
 | Reader | `SimpleSvg.h` | `GroundSvg.h` | `PartsAsset.h`, [rule 13](../rendering/rotatable-placed-items.md#5-validation) |
 | Points lie within | 100,000 SVG units of zero, and 100 m of the pivot at the def's `worldHeight` | 100 m of the tile | 100 m of what the drawing covers |
 
-The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points, more than an SVG tile may hold.
+The shipped ground tiles are Lua, which these limits don't cover; the largest is 243,285 points.
 
 The limits bound a drawing's size, its numbers, and the time and memory it takes to read and tessellate. They don't make it safe: an outline of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's tessellator, and the game with it.
 

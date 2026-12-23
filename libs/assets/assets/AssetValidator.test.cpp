@@ -317,6 +317,10 @@ TEST(AssetValidatorTest, SvgGroundDefIsClean) {
 	EXPECT_EQ(validateSvgGround(tileSvg(), 2, "<variantCount>2</variantCount>").errorCount(), 0) << "a variantCount that matches";
 }
 
+TEST(AssetValidatorTest, AnSvgGroundTileMayHoldMoreVerticesThanOneMesh) {
+	EXPECT_EQ(validateSvgGround(tileSvg(repeated("<path d=\"M0 0H1V1Z\"/>\n", 22000)), 1).errorCount(), 0);
+}
+
 TEST(AssetValidatorTest, SvgGroundDefsVariantsAreItsSvgs) {
 	EXPECT_TRUE(hasMessageContaining(validateSvgGround(tileSvg(), 0), Severity::Error, "needs one or more <svgPath>s"));
 	EXPECT_TRUE(hasIssue(validateSvgGround(tileSvg(), 2, "<variantCount>3</variantCount>"), Severity::Error, "variantCount"));
@@ -354,7 +358,6 @@ TEST(AssetValidatorTest, SvgGroundDefRejectsWhatTheBakeCantDraw) {
 		{tileSvg("<rect width=\"1\" height=\"1\" filter=\"url(#blur)\"/>\n"), "has a filter"},
 		{tileSvg("<path d=\"M 0 0 H 1e39 V 1 Z\" fill=\"#000\"/>\n"), "has a point at (inf"},
 		{tileSvg("<path d=\"M 0 0 H 500 V 1 Z\" fill=\"#000\"/>\n"), "outside (-100, -100) to (104, 104)"},
-		{tileSvg(repeated("<path d=\"M0 0H1V1Z\"/>\n", 22000)), "tessellate into more than 65535 vertices"},
 		{tileSvg(repeated("<g>", 20000) + repeated("</g>", 20000)), "nests elements more than 128 deep"},
 		{tileSvg("<path d=\"" + svg_paths::star(1001, 4.0) + "\" fill=\"#000\"/>\n"), "crosses or touches itself more than"},
 		{tileSvg("<path d=\"" + svg_paths::comb(8194, 4.0) + "\" fill=\"#000\"/>\n"), "a shape that flattens into more than 8192 points"},
