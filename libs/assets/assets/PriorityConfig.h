@@ -76,6 +76,7 @@ namespace assets {
 		int pointsPerStep = 0; // Within-rung score one shown number is worth
 		int valuePerStep = 1;
 		int onLevel = 1; // The shown number a row nobody has set has, and simple mode's "on"
+		int seekPerStep = 0; // How much sooner one shown number has him go for a need, in points of the need
 	};
 
 	inline constexpr int kTopWorkValue = 1000;
@@ -163,6 +164,10 @@ namespace assets {
 		/// The within-rung score of a work priority: pointsPerStep for each shown number above the "on" one, and as much less
 		/// below it.
 		[[nodiscard]] float calculateWorkPriorityBonus(int value) const;
+
+		/// How far a need's row with this priority moves the level he goes at: seekPerStep up for each shown number above the
+		/// "on" one, and as much down below it.
+		[[nodiscard]] float calculateSeekShift(int value) const;
 
 		/// Calculate task age bonus
 		/// @param taskAge Age of task in seconds

@@ -490,7 +490,7 @@ Kevin, 2026-12-12, on the stage 3 design:
 6. A walk to the target that finds no way ends the episode with no relief.
 7. The mood cause shows on its own line under the mood meter ("Mood cause: Hunger") rather than beside the band, so a long cause ("Had an accident in public") fits at every interface size. A layout choice Kevin may revisit.
 8. An episode that only gives a thought (Hold it together) does not take a colonist from the player's direct control; one that makes him act does, as Kevin's 2026-12-11 answer says.
-9. Wander off alone requires that no need of his is urgent, so its own end, an urgent need, is not already true when it starts.
+9. Wander off alone requires that no need of his is urgent, so its own end, an urgent need, is not already true when it starts. A need the player forbids him to meet (Recreation, in the work table) isn't one: it would stay urgent, and keep him from ever wandering off or cut the walk short.
 10. Skip hygiene / go anywhere requires something to relieve (bladder or digestion under 80), so he does not leave a pile from nothing; and it is twice as likely when his bladder or digestion is his mood cause, the cause multiplier.
 11. Oversleep's sleep spot is a bed he knows within 50 m, else where he stands: a bed farther off is farther than he walks in a mood.
 12. Dawdle's "no recreation" is recreation under 30, the need's own seek level; Wander off alone's "recent argument" is an argument within the last 24 game hours.
