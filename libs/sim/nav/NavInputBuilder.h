@@ -143,8 +143,7 @@ namespace nav {
 	// connected wall graph (so corners tile), then append each band in segment order and
 	// then each junction ring to outPolys (band provenance = +segmentId; a junction's is
 	// junctionTag of the vertex its walls meet at, with those walls as its blocker group, so a
-	// belief knowing any of them sees it). A graph the offsetter rejects gives
-	// its segments' raw bands and no junctions, and leaves every other graph alone.
+	// belief knowing any of them sees it).
 	// For each BUILT pathable opening (a door), the hosting segment's band comes as
 	// geometry::wallSpans cuts it at its doors' gaps (construction::openingGaps): door spans tagged with their opening, solid spans with
 	// none. Each door also emits a DoorPortal with its two jamb points and the opening's

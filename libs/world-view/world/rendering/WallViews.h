@@ -183,7 +183,7 @@ namespace worldview {
 		[[nodiscard]] std::vector<std::pair<std::uint64_t, std::uint64_t>> viewRevisions() const;
 
 		/// Every segment of a graph whose reference view could not be built, ascending: the committed pass draws those
-		/// graphs as rejected (sections 5.3, 7.6, 7.7, 8.1).
+		/// graphs as bare lines (sections 5.3, 7.6, 7.7, 8.1).
 		[[nodiscard]] const std::vector<construction::SegmentId>& undrawableSegments() const { return undrawable; }
 
 	  private:

@@ -25,7 +25,7 @@
 namespace geometry {
 
 	// A span of a wall's centerline left open (a door or window), in mm from the
-	// segment's `a` end. Only wallSpans and wallPiecesAndOutline read gaps. The same span on the segment listed b to a, length L, is
+	// segment's `a` end. The same span on the segment listed b to a, length L, is
 	// {round(L - toMm), round(L - fromMm)}, and resolves identically.
 	struct WallGap {
 		std::int64_t fromMm = 0;
@@ -50,16 +50,17 @@ namespace geometry {
 		std::size_t index = 0;
 	};
 
-	// Outcome of a band/junction build. `ok == false` means an input violated the
-	// editor invariants the offsetter relies on (zero-length segment, a produced
-	// ring that is degenerate or self-intersecting). Per the architecture's
-	// reject-don't-repair rule (D4) the offsetter never tries to fix such input.
+	// Outcome of a band/junction build: Ok, or the first thing in the way of
+	// mitering every corner. The validator refuses a new wall that makes one
+	// (building-construction D4); walls already standing are drawn all the same,
+	// plainly where the corner is (resolveWallBands).
 	enum class OffsetStatus {
 		Ok,
 		ZeroLengthSegment,
 		DegenerateRing,	  // a produced ring had zero area or fewer than 3 vertices
 		NonSimpleRing,	  // a produced ring self-intersected
-		TrimOverrunsSegment // cutbacks from both ends exceed the segment length
+		TrimOverrunsSegment,  // cutbacks from both ends exceed the segment length
+		CornerReachesOpening, // the corners have room, but one would be cut back into an opening
 	};
 
 	// The unextended rectangular band of a centerline a->b offset by half
@@ -131,31 +132,50 @@ namespace geometry {
 
 	// Full result of resolving a small wall-graph fragment.
 	struct WallBands {
+		// Not Ok where some junction had to be drawn plainly.
 		OffsetStatus	  status = OffsetStatus::Ok;
-		std::vector<Ring> bands;	 // one trimmed band per input segment, same order
+		// One trimmed band per input segment, same order. Empty for a wall shorter
+		// than its corners, which is drawn in the junction at its end.
+		std::vector<Ring> bands;
 		std::vector<Ring> junctions; // one polygon per junction that produced one
 		// Caller indices of the segments incident to each emitted junction, aligned
 		// with `junctions`. Lets a renderer style a junction from its own segments
 		// (e.g. built vs blueprint, material) instead of a graph-wide flag.
 		std::vector<std::vector<std::size_t>> junctionSegments;
-		// Per segment, how far its band is cut back from `a` and from `b`.
+		// The vertices each emitted junction covers, ascending, aligned with
+		// `junctions`: one, or every one that walls with no band between them join.
+		std::vector<std::vector<Vec2i64>> junctionVertices;
+		// Per segment, how far its band is cut back from `a` and from `b`; together
+		// its length or a little over where it has no band.
 		std::vector<std::int64_t> trimAtA;
 		std::vector<std::int64_t> trimAtB;
-		// On a rejected graph, the segments its corners and junctions leave no band
-		// of, ascending. Empty where a junction's own polygon is what failed.
+		// Where the status is not Ok, the segments that mitered corners and
+		// junctions leave no band of, ascending, whatever was drawn in their place.
 		std::vector<std::size_t> segmentsWithoutBand;
+		// And the vertices whose mitered junction polygon did not hold, ascending.
+		std::vector<Vec2i64> brokenJunctions;
 	};
 
 	// Orchestrate band + junction resolution over a list of segments that share
 	// endpoint vertices. Junctions are derived by grouping segments with an equal
 	// endpoint (exact Vec2i64 ==, the whole point of integer quantization).
-	// Every band and junction ring is validated: simple, CCW, non-zero area; any
-	// degenerate result sets a failing status and returns (reject-don't-repair,
-	// D4), with one exception: where a band fails, the miters beside it that are
-	// within 20 degrees of straight (near resolveJunction's step cut, whose
-	// trims can outrun a short wall) are joined as steps once more, and
-	// only what still fails is rejected; corners further off keep their miters.
-	// A graph whose bands all succeed never takes that path, so
+	// Every band and junction ring is validated: simple, CCW, non-zero area. Where
+	// a band fails, the miters beside it that are within 20 degrees of straight
+	// (near resolveJunction's step cut, whose trims can outrun a short wall) are
+	// joined as steps once more; corners further off keep their miters. What still
+	// fails sets the status and is drawn plainly, that junction and no other: each
+	// wall there is cut square where the others stop reaching across it, the outer
+	// corners are mitered or bevelled, and a wall that leaves no band is in the
+	// polygon, no thicker than the thickest wall it joins; the polygon covers both
+	// its ends' junctions where it joins two. So a
+	// graph always has usable bands. A segment with both ends at one point is no
+	// wall, and is passed over.
+	// `gaps` are the walls' openings, one list per segment or none at all: a band
+	// cut back into one is taken as failed, so a corner that can be drawn short of
+	// an opening is. Only where the walls themselves overlap farther along than the
+	// opening's near side, which no opening is placed at, is it still reached.
+	// Leave them out to ask what room the corners themselves take.
+	// A graph whose bands all succeed never takes those paths, so
 	// resolveJunction alone agrees with it there and only there. After
 	// validation each ring is simplified (collinear-vertex collapse, sub-mm
 	// sliver drop) per the Clipper2 post-op concept (D2). This is all nav
@@ -163,10 +183,10 @@ namespace geometry {
 	// wallPiecesAndOutline's. Apart from segment indices and where a ring's vertex
 	// list starts, nothing in the result depends on segment order or on which end
 	// of a segment is `a`.
-	WallBands resolveWallBands(const std::vector<WallSegment>& segments, double miterLimit);
+	WallBands resolveWallBands(const std::vector<WallSegment>& segments, double miterLimit, const std::vector<std::vector<WallGap>>& gaps = {});
 
-	// Whether resolveWallBands accepted the graph; a rejected one has no usable bands.
-	[[nodiscard]] inline bool bandsAccepted(const WallBands& bands) {
+	// Whether every corner had room to be drawn as itself, and none plainly.
+	[[nodiscard]] inline bool everyCornerFits(const WallBands& bands) {
 		return bands.status == OffsetStatus::Ok;
 	}
 
@@ -217,8 +237,8 @@ namespace geometry {
 		std::size_t gap = kSolidSpan;
 	};
 
-	// Per segment of `segments` as `bands` (their resolveWallBands result, status
-	// Ok) resolved them, the spans that tile its trimmed band given `gaps` (one
+	// Per segment of `segments` as `bands` (their resolveWallBands result)
+	// resolved them, the spans that tile its trimmed band given `gaps` (one
 	// list per segment, or none at all), in order from the segment's
 	// lexicographically smaller endpoint, so the same whichever end is `a`. The
 	// solid spans are wallPiecesAndOutline's pieces, ring for ring and in the
@@ -229,9 +249,8 @@ namespace geometry {
 	// beside a gap (or one that makes no valid ring) belongs to the gap span
 	// beside it, so the spans still cover the band. Where a run between two gaps
 	// folds away, one open stretch covers both; it is split where the later gap
-	// starts. A segment without gaps is one solid span, its band. Reads only the
-	// trims of `bands`; a `bands` that is not Ok, or whose trims do not match
-	// `segments`, gives every segment no spans.
+	// starts. A segment without gaps is one solid span, its band, and one with no
+	// band has no spans. Reads only the trims of `bands`.
 	//
 	// The gaps of one segment must not overlap one another. If they do, the spans
 	// still tile the band, but the tags follow start positions, not extents: an
@@ -267,8 +286,8 @@ namespace geometry {
 		std::vector<OutlineEdge> outline;
 	};
 
-	// Pieces and outline for `segments` as `bands` (their resolveWallBands result,
-	// status Ok) resolved them, cut at `gaps`: one list per segment in the same
+	// Pieces and outline for `segments` as `bands` (their resolveWallBands result)
+	// resolved them, cut at `gaps`: one list per segment in the same
 	// order, or no lists at all for no openings. Render only; nav does not call it.
 	// Like resolveWallBands it does not depend on segment order or direction.
 	// `fills` are part of the shape: the outline runs round a fill and the walls it

@@ -2248,7 +2248,7 @@ namespace {
 	// The chunk limit is the 16-bit index limit.
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 
-	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
+	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as bare lines, its
 	// problem named. A staircase under no budget holds its vertices in one chunk: with the limit at exactly that many
 	// it builds, and with the limit one under them it has no view.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
@@ -2269,7 +2269,7 @@ namespace {
 		const std::uint32_t limit = whole.vertexCount - 1;
 		const worldview::WallView wallView = view(-1.0F, kUncut, limit);
 		EXPECT_TRUE(wallView.chunks.empty());
-		EXPECT_NE(wallView.error.find("drawn as a rejected graph"), std::string::npos) << wallView.error;
+		EXPECT_NE(wallView.error.find("drawn as bare lines"), std::string::npos) << wallView.error;
 		EXPECT_NE(wallView.error.find("past the " + std::to_string(limit) + " limit"), std::string::npos) << wallView.error;
 	}
 
@@ -2289,6 +2289,36 @@ namespace {
 			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 			EXPECT_EQ(piecesIn(wallView, topColor), 2U) << degrees;
 		}
+	}
+
+	// WOR-1569: a wireframe, or walls at one height step, can stop at the end of another's in a part narrower than its
+	// insets: its own walls then stand straight there, and the graph keeps its view at every level. A plan of two walls
+	// against built ones shorter than their corners, and a 100 mm Heavy piece a step behind the Light wall it joins.
+	TEST_F(WallViewTest, APartNarrowerThanItsInsetsStandsStraight) {
+		const auto drawnAtEveryLevel = [&]() {
+			for (const worldview::WallLook each : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+				look = each;
+				for (const float level : {8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+					pixelsPerMeter = level;
+					const worldview::WallView drawn = view();
+					EXPECT_TRUE(drawn.error.empty()) << level << ": " << drawn.error;
+					EXPECT_FALSE(drawn.chunks.empty()) << level;
+				}
+			}
+		};
+		wall({3751, 4471}, {4000, 4500}, "Standard", FoundationState::Blueprint);
+		wall({3751, 4471}, {5900, 1900}, "Heavy", FoundationState::Blueprint);
+		wall({3621, 5694}, {3751, 4471}, "Standard");
+		wall({4000, 4500}, {6500, 5200}, "Light");
+		drawnAtEveryLevel();
+
+		world = construction::ConstructionWorld();
+		fullHeightSteps = 5;
+		heightStepsOf = {
+			{wall({4400, 1300}, {4300, 1297}, "Heavy", FoundationState::Blueprint), 3},
+			{wall({4300, 1297}, {4636, 4403}, "Light", FoundationState::Blueprint), 4},
+		};
+		drawnAtEveryLevel();
 	}
 
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap

@@ -2733,7 +2733,6 @@ class OpeningSnapAtCorners : public ::testing::Test {
 			walls.push_back({construction::test::millimeters(world.getVertex(s.v0)->point), construction::test::millimeters(world.getVertex(s.v1)->point), preset->halfThicknessMm});
 		}
 		const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
-		EXPECT_EQ(bands.status, geometry::OffsetStatus::Ok);
 		return {static_cast<double>(bands.trimAtA[target]) / 1000.0, static_cast<double>(bands.trimAtB[target]) / 1000.0};
 	}
 
@@ -2850,31 +2849,30 @@ TEST_F(OpeningSnapAtCorners, SnapStopsWhereTheValidatorStopsAtATJunction) {
 	expectSnapMatchesValidator(world, through, 8.0F, 4.0F, 4.0F, "T-junction");
 }
 
-// A wall whose graph has no bands (a short piece at a sharp corner, placed without the validator) has no range for a
-// door. Alone in range it is still the snap, for the validator to refuse with its reason; a farther wall that takes the
-// door wins over it.
-TEST_F(OpeningSnapAtCorners, AWallWithNoBandsIsTheSnapOnlyWhereNoWallFits) {
+// A wall joined to a piece too short for its corner (placed without the validator, or left by a removal) takes a door
+// as any other does: clear of the join as it is drawn (WOR-1544).
+TEST_F(OpeningSnapAtCorners, AWallJoinedToAPieceTooShortForItsCornerTakesADoorClearOfTheJoin) {
 	ConstructionWorld  world;
 	const FoundationId f = host(world);
-	const auto		   unresolved = world.commitSegment(construction::test::at(mm(4.0F, 4.0F)), construction::test::at(mm(8.0F, 4.0F)), "Wood", "Heavy", f, world.version());
-	ASSERT_TRUE(unresolved.ok());
+	const auto		   joined = world.commitSegment(construction::test::at(mm(4.0F, 4.0F)), construction::test::at(mm(8.0F, 4.0F)), "Wood", "Heavy", f, world.version());
+	ASSERT_TRUE(joined.ok());
 	ASSERT_TRUE(world.commitSegment(construction::test::at(mm(8.0F, 4.0F)), construction::test::at(mm(7.8F, 4.2F)), "Wood", "Heavy", f, world.version()).ok());
 	const auto&					cfg = ConstructionRegistry::Get();
 	const SnapEngine			engine(cfg.snapping(), world, snap_test::landingFrame());
 	const ConstructionValidator validator(cfg.constraints(), world, construction::test::landingFrame());
 
-	const OpeningSnap alone = engine.snapOpening({5.0F, 3.95F}, 0.9F);
-	ASSERT_TRUE(alone.valid);
-	EXPECT_EQ(alone.segment, unresolved.id);
-	EXPECT_NEAR(alone.t, 0.25F, 1e-3F);
-	EXPECT_EQ(validator.validateOpening(alone.segment, alone.t, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallUnresolved);
+	const OpeningSnap clear = engine.snapOpening({5.0F, 3.95F}, 0.9F);
+	ASSERT_TRUE(clear.valid);
+	EXPECT_EQ(clear.segment, joined.id);
+	EXPECT_NEAR(clear.t, 0.25F, 1e-3F);
+	EXPECT_TRUE(validator.validateOpening(clear.segment, clear.t, "Door", "Wood", "Regular").ok());
 
-	const auto farther = world.commitSegment(construction::test::at(mm(4.0F, 3.8F)), construction::test::at(mm(8.0F, 3.8F)), "Wood", "Light", f, world.version());
-	ASSERT_TRUE(farther.ok());
-	const OpeningSnap beside = engine.snapOpening({5.0F, 3.95F}, 0.9F);
-	ASSERT_TRUE(beside.valid);
-	EXPECT_EQ(beside.segment, farther.id);
-	EXPECT_TRUE(validator.validateOpening(beside.segment, beside.t, "Door", "Wood", "Regular").ok());
+	const OpeningSnap atTheJoin = engine.snapOpening({7.95F, 3.95F}, 0.9F);
+	ASSERT_TRUE(atTheJoin.valid);
+	EXPECT_EQ(atTheJoin.segment, joined.id);
+	EXPECT_GT(drawnTrims(world, joined.id).second, 0.0);
+	EXPECT_LT(atTheJoin.t * 4.0F + 0.45F, 4.0F - drawnTrims(world, joined.id).second);
+	EXPECT_TRUE(validator.validateOpening(atTheJoin.segment, atTheJoin.t, "Door", "Wood", "Regular").ok());
 }
 
 TEST(SnapEngine, FoundationSnapUnaffectedByWalls) {

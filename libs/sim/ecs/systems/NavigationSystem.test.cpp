@@ -571,15 +571,15 @@ TEST_F(NavigationSystemTest, DoorBesideCornerRoutesThroughDoorNotFlanks) {
 	}
 }
 
-// A wall graph the offsetter rejects, elsewhere in the world, leaves a room's corners whole and
+// Walls some corner of has no room, elsewhere in the world, leave a room's corners whole and
 // its door open.
-TEST_F(NavigationSystemTest, RejectedGraphElsewhereKeepsRoomCornersAndDoor) {
+TEST_F(NavigationSystemTest, AJoinWithNoRoomElsewhereKeepsRoomCornersAndDoor) {
 	ConstructionWorld cw;
 	buildRoom(cw, /*withOpening=*/true, /*pathableOpening=*/true);
-	// Two sharp corners round a 50 mm wall, which the offsetter rejects.
-	const std::array<std::pair<Vec2i64, Vec2i64>, 3> rejected = {
+	// Two sharp corners round a 50 mm wall, too short for them.
+	const std::array<std::pair<Vec2i64, Vec2i64>, 3> tooShort = {
 		std::pair<Vec2i64, Vec2i64>{{19000, 500}, {20000, 0}}, {{20000, 0}, {20050, 0}}, {{20050, 0}, {21050, 500}}};
-	for (const auto& [a, b] : rejected) {
+	for (const auto& [a, b] : tooShort) {
 		const SegmentCommitResult result = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Heavy", kInvalidFoundation, cw.version());
 		ASSERT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {

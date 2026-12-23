@@ -32,11 +32,10 @@ namespace ecs {
 					.high	= {std::max(from.x, to.x), std::max(from.y, to.y)}};
 		}
 
-		// The body's box, centre, diameter, and kind from its edges, and each edge's previous edge, found
-		// in its own loop group (`edgeLoops`, one an edge): a rejected graph's bands share corners.
-		void measure(GeometryIndex::WallBody& body, const std::vector<std::size_t>& edgeLoops, std::int64_t opaqueLeastDiameterMm) {
-			std::vector<geometry::Vec2i64>											corners;
-			std::map<std::pair<std::size_t, geometry::Vec2i64>, std::uint32_t> edgeEndingAt;
+		// The body's box, centre, diameter, and kind from its edges, and each edge's previous edge.
+		void measure(GeometryIndex::WallBody& body, std::int64_t opaqueLeastDiameterMm) {
+			std::vector<geometry::Vec2i64>			   corners;
+			std::map<geometry::Vec2i64, std::uint32_t> edgeEndingAt;
 			corners.reserve(body.edges.size());
 			body.low  = body.edges.front().a;
 			body.high = body.edges.front().a;
@@ -44,7 +43,7 @@ namespace ecs {
 			for (std::uint32_t index = 0; index < body.edges.size(); ++index) {
 				const geometry::Vec2i64& corner = body.edges[index].a;
 				corners.push_back(corner);
-				edgeEndingAt.emplace(std::pair{edgeLoops[index], body.edges[index].b}, index);
+				edgeEndingAt.emplace(body.edges[index].b, index);
 				body.low  = {std::min(body.low.x, corner.x), std::min(body.low.y, corner.y)};
 				body.high = {std::max(body.high.x, corner.x), std::max(body.high.y, corner.y)};
 				sum		  = sum + corner;
@@ -54,7 +53,7 @@ namespace ecs {
 			body.previousEdge.resize(body.edges.size());
 			for (std::uint32_t index = 0; index < body.edges.size(); ++index) {
 				// Every outline loop closes, so some edge ends at each corner.
-				const auto previous = edgeEndingAt.find(std::pair{edgeLoops[index], body.edges[index].a});
+				const auto previous = edgeEndingAt.find(body.edges[index].a);
 				assert(previous != edgeEndingAt.end());
 				body.previousEdge[index] = previous != edgeEndingAt.end() ? previous->second : index;
 			}
@@ -116,17 +115,16 @@ namespace ecs {
 		}
 
 		// Marks every opaque body's occluder that touches, crosses or runs along another opaque
-		// body's: any contact with an occluder of another loop group, and within one any but two edges
+		// body's: any contact with an occluder of another body, and within one any but two edges
 		// meeting end to end, how a loop runs on from an edge or passes a vertex again. Two walls of
 		// one graph can still overlap where they share no vertex, since the outline cancels edges only
-		// between rings meeting at one. `loop` numbers each occluder's group (one per offset graph, one
-		// per wall of a rejected graph). Soft bodies never reach a visibility polygon, so they cross
+		// between rings meeting at one. Soft bodies never reach a visibility polygon, so they cross
 		// nothing. Occluders are swept in order of their boxes' low x reduced by the period, and only
 		// those whose boxes overlap are tested, each read moved to the sweep's copy. On a sheet that
 		// wraps, those whose low x lies within the widest box of the seam go round again a period on,
 		// so an occluder ending past the seam meets those just after it.
-		void markCrossings(std::vector<GeometryIndex::OccluderRecord>& occluders, const std::vector<std::size_t>& loop,
-						   const std::vector<GeometryIndex::WallBody>& bodies, std::int64_t periodMm) {
+		void markCrossings(std::vector<GeometryIndex::OccluderRecord>& occluders, const std::vector<GeometryIndex::WallBody>& bodies,
+						   std::int64_t periodMm) {
 			// An occluder in the sweep: its index, how far east of its own copy it is swept, and whether it is the
 			// second round.
 			struct Swept {
@@ -169,7 +167,7 @@ namespace ecs {
 					const geometry::OccluderSegment secondSegment = vision::shiftedEast(second.seg, other.shiftMm);
 					const geometry::SegmentRelation relation =
 						geometry::intersectSegments(firstSegment.a, firstSegment.b, secondSegment.a, secondSegment.b).relation;
-					const bool joined = loop[other.index] == loop[current.index] && relation == geometry::SegmentRelation::EndpointTouch &&
+					const bool joined = second.body == first.body && relation == geometry::SegmentRelation::EndpointTouch &&
 										shareAnEnd(firstSegment, secondSegment);
 					if (relation != geometry::SegmentRelation::Disjoint && !joined) {
 						first.crossesAnotherOccluder  = true;
@@ -298,6 +296,7 @@ namespace ecs {
 		// openings leave open, and the id of each.
 		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> openingsByWall =
 			construction::openingGapsBySegment(world, {.builtOnly = true});
+		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> allOpenings = construction::openingGapsBySegment(world, {});
 		const construction::OpeningGaps							 noOpenings;
 		std::vector<geometry::WallSegment>						 walls;
 		std::vector<std::vector<geometry::WallGap>> sightGaps;
@@ -334,54 +333,33 @@ namespace ecs {
 			wallIds.push_back(segment.id);
 		}
 
-		// The loop group of each occluder, for markCrossings, and the body each wall is in.
-		std::vector<std::size_t>									  loop;
-		std::size_t												  loops = 0;
+		// The body each wall is in.
 		std::unordered_map<construction::SegmentId, std::size_t> bodyOfWall;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls)) {
 			const std::size_t		 body = wallBodies.size();
 			const std::size_t		 firstOccluder = m_occluders.size();
-			std::vector<std::size_t> edgeLoops;
-			WallBody&		  outline = wallBodies.emplace_back();
-			const auto		  add	  = [&](construction::SegmentId source, geometry::Vec2i64 from, geometry::Vec2i64 to) {
-				 m_occluders.push_back(record(source, body, from, to));
-				 outline.edges.push_back({from, to});
-				 edgeLoops.push_back(loops);
-				 loop.push_back(loops);
-			};
+			WallBody&				 outline = wallBodies.emplace_back();
 			std::vector<geometry::WallSegment>			members;
 			std::vector<std::vector<geometry::WallGap>> memberGaps;
+			std::vector<construction::SegmentId>		memberIds;
 			members.reserve(graph.size());
 			memberGaps.reserve(graph.size());
+			memberIds.reserve(graph.size());
 			for (const std::size_t index : graph) {
 				members.push_back(walls[index]);
 				memberGaps.push_back(sightGaps[index]);
+				memberIds.push_back(wallIds[index]);
 			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				// Rejected as nav rejects it: each wall is its raw band, untrimmed, outlined as a
-				// lone wall's, so its transparent openings still pass sight. The graph is still one body.
-				for (const std::size_t index : graph) {
-					const geometry::WallSegment& wall = walls[index];
-					const geometry::WallBands	 rawBand{
-						   .bands = {geometry::band(wall.a, wall.b, wall.halfThicknessMm)}, .trimAtA = {0}, .trimAtB = {0}
-					   };
-					for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline({wall}, {sightGaps[index]}, rawBand).outline) {
-						add(wallIds[index], edge.from, edge.to);
-					}
-					++loops;
-				}
-			} else {
-				for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(members, memberGaps, bands).outline) {
-					add(wallIds[graph[edge.index]], edge.from, edge.to);
-				}
-				++loops;
+			const geometry::WallBands bands = construction::wallBandsClearOfOpenings(members, memberIds, allOpenings);
+			for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(members, memberGaps, bands).outline) {
+				m_occluders.push_back(record(memberIds[edge.index], body, edge.from, edge.to));
+				outline.edges.push_back({edge.from, edge.to});
 			}
 			if (outline.edges.empty()) {
 				wallBodies.pop_back();
 				continue;
 			}
-			measure(outline, edgeLoops, opaqueLeastDiameterMm);
+			measure(outline, opaqueLeastDiameterMm);
 			for (std::size_t index = firstOccluder; index < m_occluders.size(); ++index) {
 				m_occluders[index].centre = outline.centre;
 			}
@@ -393,7 +371,7 @@ namespace ecs {
 			const auto found = bodyOfWall.find(opening.segment);
 			opening.centre	 = found != bodyOfWall.end() ? wallBodies[found->second].centre : opening.low;
 		}
-		markCrossings(m_occluders, loop, wallBodies, vision::periodMillimeters());
+		markCrossings(m_occluders, wallBodies, vision::periodMillimeters());
 		// Each wall's edges together, so the structure pass is done with a wall at its first seen edge.
 		std::ranges::stable_sort(m_occluders, {}, &OccluderRecord::source);
 	}
