@@ -443,8 +443,8 @@ namespace assets {
 	/// views.
 	struct FoundationStyle {
 		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
-		float	   progressAlphaMin = 0.15F;
-		float	   progressAlphaMax = 0.85F;
+		float	   progressAlphaMin = 0.4F;
+		float	   progressAlphaMax = 0.9F;
 	};
 
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
