@@ -1241,7 +1241,7 @@ namespace {
 			int viewportHeight = 0;
 			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
 			const world::VisibleGround visibleGround = m_camera->visibleGround(viewportWidth, viewportHeight, kPixelsPerMeter);
-			m_chunkManager->update(m_camera->center(), visibleGround.boxFrom(m_camera->center()).size);
+			m_chunkManager->update(m_camera->center(), visibleGround.boxFrom(m_camera->center()).centredSize());
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();

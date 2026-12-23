@@ -8,6 +8,7 @@
 
 #include <cedar/math/Types.h>
 
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -26,6 +27,9 @@ inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
 struct GroundBox {
 	glm::dvec2 low{0.0};
 	glm::dvec2 size{0.0};
+
+	/// The size of the box centred on the place this one is measured from that holds all of it.
+	[[nodiscard]] glm::dvec2 centredSize() const { return 2.0 * glm::max(-low, low + size); }
 };
 
 /// The ground on the screen: the places under its four corners, clockwise from the top left.

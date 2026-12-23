@@ -126,7 +126,22 @@ TEST_F(EarthSheetCameraTest, TheVisibleGroundsBoxIsWholeWhereverItIsMeasuredFrom
 	EXPECT_EQ(fromNearby.low, glm::dvec2(-30.0, -27.5));
 	EXPECT_EQ(fromNearby.size, glm::dvec2(80.0, 45.0));
 	const double halfWorld = static_cast<double>(WorldGrid::active().widthNanometers()) * 0.5e-9;
-	EXPECT_EQ(visible.boxFrom(at(halfWorld, 0.0)).size, glm::dvec2(80.0, 45.0));
+	const GroundBox fromFarSide = visible.boxFrom(at(halfWorld, 0.0));
+	EXPECT_EQ(fromFarSide.low, glm::dvec2(halfWorld - 40.0, -22.5));
+	EXPECT_EQ(fromFarSide.size, glm::dvec2(80.0, 45.0));
+}
+
+// The corners past the map's edge stop at it, and the chunks are still asked for as far as the farther side reaches.
+TEST_F(EarthSheetCameraTest, AtTheMapsEdgeTheCentredSizeReachesAsFarAsTheFartherSide) {
+	WorldCamera camera;
+	camera.setZoom(2.0F);
+	for (const double pastTheEdge : {-1.0e8, 1.0e8}) {
+		camera.setCenter(at(0.0, pastTheEdge));
+		const GroundBox box = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter).boxFrom(camera.center());
+		EXPECT_NEAR(box.size.y, 22.5, 1e-6);
+		EXPECT_NEAR(box.centredSize().x, 80.0, 1e-6);
+		EXPECT_NEAR(box.centredSize().y, 45.0, 1e-6);
+	}
 }
 
 // A view turned against north still gives the box that holds all of it.
