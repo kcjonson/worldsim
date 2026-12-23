@@ -642,7 +642,8 @@ namespace world_sim {
 	TEST_F(WorkPrioritiesModelTest, FiltersNarrowTheRowsAndTheColumnsTogether) {
 		using Ids = std::vector<std::string>;
 		structureToTakeDown();
-		press(ann, "mine");
+		press(ecs::kEveryone, "mine");
+		press(bob, "mine"); // Everyone's own is off still
 		(void)model.refresh(world);
 		narrowTo({.openWork = true});
 		EXPECT_TRUE(model.refresh(world));
@@ -661,6 +662,7 @@ namespace world_sim {
 		EXPECT_EQ(rowIds(), (Ids{"construction", "deconstruct"})) << "and not taken away";
 
 		const ecs::EntityID cid = colonist("Cid Moss");
+		press(cid, "mine");
 		(void)model.refresh(world);
 		narrowTo({.changed = true, .colonists = {bob, cid}});
 		EXPECT_EQ(headings(), (std::vector<std::string>{"Everyone", "Bob", "Cid"}));
