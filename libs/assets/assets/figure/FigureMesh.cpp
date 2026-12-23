@@ -65,8 +65,6 @@ namespace assets {
 		constexpr float kClothEdgeLod = 48.0F;
 		// Below this density a row of cloth is painted whole, not cell by cell.
 		constexpr float kClothCellsLod = 24.0F;
-		// Hanging cloth drawn down to this y of `legs`, half-way down the shin, has both knees well inside it.
-		constexpr float kHidesThighs = 225.0F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
@@ -289,6 +287,8 @@ namespace assets {
 			Ring			  lit; ///< what is in the full colour; empty where the level draws one tone
 			bool			  onHead = false; ///< shaded as the head is, not as a part
 			std::vector<Ring> rims;
+			std::optional<size_t> skirt; ///< of `parts`: the hang its garment goes on as, when its foot lies on that
+			Ring			  seat; ///< with a skirt, what is on the screen of the trunk below the hips and of this there
 		};
 
 		struct Part {
@@ -369,12 +369,16 @@ namespace assets {
 			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
 			void				  wrapSlots(Part& part);
 			void				  wrapHang(Part& part);
+			[[nodiscard]] HangSurface surfaceOf(const Part& hang) const;
+			[[nodiscard]] LoftGeometry hangRings(HangSurface& surface, float to) const;
 			void				  addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped);
+			void				  lightCloth(Part& part, const LoftGeometry& geometry) const;
 			void				  leaveOutInside();
 			void				  addHangingEntries(std::span<const FigurePartSpan> spans);
 			void				  outlineFarSides();
 			void				  drawFarSide(const Part& part);
-			void				  drawClothEdges(const ClothFace& face);
+			void				  drawClothEdges(const ClothFace& face, const Ring* within = nullptr);
+			void				  paintSkirtOver(const PartCloth& cloth, bool rimmed);
 			void				  paintHangOutlines(const Ring* within);
 			void				  paintHangsOver(const Ring& region);
 			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
@@ -661,23 +665,50 @@ namespace assets {
 				const auto		joint = std::ranges::find(cut.grid.rows, bones.marks[1]);
 				const size_t	jointRow = bones.boneCount == 2 ? static_cast<size_t>(joint - cut.grid.rows.begin()) : cut.grid.rowCount();
 				const bool		mirrored = layer.slot->mirrorOf.has_value();
+				// Below the hips the cloth of a garment with a skirt is on the skirt: the trunk draws in there and the skirt
+				// goes out, and one drawn edge down both would have a step in it.
+				std::optional<HangSurface> skirt;
+				const auto				   ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
+				if (layer.slot->slot == GarmentSlot::Body && !args.clip.seated && ownHang != hangParts.end()) {
+					skirt = surfaceOf(parts[*ownHang]);
+				}
+				// How far down `legs` the bottom of `body` is.
+				const float overlap = skirt.has_value() ? kLegsKnee * skeleton.spineBelow / args.body.boneLengths[SkeletonDef::limbBone(parts[*ownHang].hang->limb, 0)] : 0.0F;
 				addCloth(part, layer, wrapCloth({
 					.cut = cut,
 					.firstRow = layer.bone == 0 ? 0 : jointRow,
 					.rowCount = layer.bone == 0 ? jointRow : cut.grid.rowCount() - jointRow,
 					.mirrored = mirrored,
-					.place = [&](SlotSide side, glm::vec2 at) { return surface.point(aroundBody(layer.slot->slot, side, at.x, mirrored), at.y); },
+					.place = [&](SlotSide side, glm::vec2 at) {
+						const float around = aroundBody(layer.slot->slot, side, at.x, mirrored);
+						return skirt.has_value() && at.y > kBodyHips ? skirt->point(around, overlap * (at.y - kBodyHips) / (kBodyCrotch - kBodyHips)) : surface.point(around, at.y);
+					},
 					.view = projection,
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
 					.wholeRows = !draws(kClothCellsLod),
 				}));
+				if (skirt.has_value()) {
+					const float		   hips = hipsOnTorso(skeleton, args.body);
+					const LoftGeometry foot = hangRings(*skirt, overlap);
+					PartCloth&		   cloth = part.cloths.back();
+					cloth.skirt = *ownHang;
+					for (const LoftGeometry& seat : {loftGeometry(part.spec, 0.0F, hips, layer.standOff, detail), foot}) {
+						for (const Segment& segment : segmentsOf(seat)) {
+							cloth.seat.insert(cloth.seat.end(), segment.hull.begin(), segment.hull.end());
+						}
+					}
+					cloth.seat = grown(convexHull(std::move(cloth.seat)), rimWidth);
+					lightCloth(part, loftGeometry(part.spec, hips, 1.0F, layer.standOff, detail));
+					lightCloth(part, foot);
+				} else {
+					lightCloth(part, loftGeometry(part.spec, 0.0F, 1.0F, layer.standOff, detail));
+				}
 			}
 		}
 
-		/// Wraps a drawn hang's cloth on its loft, the inside of it too where that can be seen.
-		void Builder::wrapHang(Part& part) {
-			const ClothLayer& layer = *part.hang->cloth;
+		/// What a drawn hang's cloth lies on.
+		HangSurface Builder::surfaceOf(const Part& hang) const {
 			// Over a seated lap the top ring stands upright before the trunk, whose own lies flat.
 			std::optional<ClothRing> waist;
 			if (!args.clip.seated) {
@@ -686,10 +717,36 @@ namespace assets {
 				const LoftSection section = sectionAt(args.body.sections[SkeletonDef::kSpineBone], hips);
 				waist = ClothRing(
 					torso.start + torso.along * (hips * torso.length) + torso.front * section.forward, torso.across, torso.front,
-					glm::vec2{section.width, section.depth} + layer.looseStart, torso.exponent
+					glm::vec2{section.width, section.depth} + hang.hang->cloth->looseStart, torso.exponent
 				);
 			}
-			HangSurface		  surface(part.spec, part.hang->marks, waist);
+			return HangSurface(hang.spec, hang.hang->marks, waist);
+		}
+
+		/// The rings a hang's cloth is lit by, from its top to `to` on the template of `legs`.
+		LoftGeometry Builder::hangRings(HangSurface& surface, float to) const {
+			LoftGeometry	 geometry;
+			std::vector<float> rows;
+			for (const float mark : {0.0F, kLegsMidThigh / 2.0F, kLegsMidThigh, kLegsKnee, kLegsMidShin}) {
+				if (mark < to) {
+					rows.push_back(mark);
+				}
+			}
+			rows.push_back(to);
+			for (const float row : rows) {
+				std::vector<glm::vec3>& ring = geometry.rings.emplace_back();
+				for (int point = 0; point < detail.ringPoints; ++point) {
+					ring.push_back(surface.point(4.0F * static_cast<float>(point) / static_cast<float>(detail.ringPoints), row));
+				}
+				geometry.centres.push_back((surface.point(0.0F, row) + surface.point(2.0F, row)) / 2.0F);
+			}
+			return geometry;
+		}
+
+		/// Wraps a drawn hang's cloth on its loft, the inside of it too where that can be seen.
+		void Builder::wrapHang(Part& part) {
+			const ClothLayer& layer = *part.hang->cloth;
+			HangSurface		  surface = surfaceOf(part);
 			const ClothCut&	  cut = *layer.slot->cuts[level];
 			addCloth(part, layer, wrapCloth({
 				.cut = cut,
@@ -702,22 +759,29 @@ namespace assets {
 				.keepFarSide = part.insideSeen,
 				.wholeRows = !draws(kClothCellsLod),
 			}));
+			lightCloth(part, hangRings(surface, part.hang->marks.back()));
 		}
 
 		void Builder::addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped) {
 			PartCloth& cloth = part.cloths.emplace_back();
 			cloth.layer = &layer;
 			cloth.wrapped = std::move(wrapped);
-			if (draws(part.def->toneLod)) {
-				const StandOff standOff = part.hang != nullptr ? StandOff{} : layer.standOff; // a hang's rings have it in them
-				for (const Segment& segment : segmentsOf(loftGeometry(part.spec, 0.0F, 1.0F, standOff, detail))) {
-					cloth.lit.insert(cloth.lit.end(), segment.lit.begin(), segment.lit.end());
-				}
-				cloth.lit = convexHull(std::move(cloth.lit));
-			}
 			for (const Ring& hull : cloth.wrapped.nearSide.hulls) {
 				cloth.rims.push_back(grown(hull, rimWidth));
 			}
+		}
+
+		/// Has the cloth last put on a part in its full colour where the light falls on `geometry`, and wherever it did
+		/// already.
+		void Builder::lightCloth(Part& part, const LoftGeometry& geometry) const {
+			if (!draws(part.def->toneLod)) {
+				return;
+			}
+			PartCloth& cloth = part.cloths.back();
+			for (const Segment& segment : segmentsOf(geometry)) {
+				cloth.lit.insert(cloth.lit.end(), segment.lit.begin(), segment.lit.end());
+			}
+			cloth.lit = convexHull(std::move(cloth.lit));
 		}
 
 		void Builder::outlineFarSides() {
@@ -895,8 +959,23 @@ namespace assets {
 			}
 		}
 
+		/// The trunk is painted after hanging cloth, and lying down it is behind it: the seat, and what is worn there, go
+		/// under the skirt of a garment over them again.
+		void Builder::paintSkirtOver(const PartCloth& cloth, bool rimmed) {
+			const Part& skirt = parts[*cloth.skirt];
+			if (!skirt.drawn) {
+				return;
+			}
+			for (const PartCloth& hanging : skirt.cloths) {
+				if (rimmed) {
+					drawClothEdges(hanging.wrapped.nearSide, &cloth.seat);
+				}
+				paintCloth(hanging, &cloth.seat);
+			}
+		}
+
 		/// The line along cloth's own drawn edges. Its inner half goes under the cloth.
-		void Builder::drawClothEdges(const ClothFace& face) {
+		void Builder::drawClothEdges(const ClothFace& face, const Ring* within) {
 			if (!draws(kClothEdgeLod)) {
 				return;
 			}
@@ -909,7 +988,18 @@ namespace assets {
 					}
 					cedar::TessellatedMesh band;
 					appendOpenStroke(std::span(line).subspan(from, point + 1 - from), view.outlineColor, 2.0F * lineWidth(kClothEdgeWidth), 0.0F, band);
-					work.append(band);
+					if (within == nullptr) {
+						work.append(band);
+					} else {
+						for (size_t corner = 0; corner + 2 < band.indices.size(); corner += 3) {
+							Ring triangle;
+							for (size_t next = 0; next < 3; ++next) {
+								const cedar::Vec2 vertex = band.vertices[band.indices[corner + next]];
+								triangle.emplace_back(vertex.x, vertex.y);
+							}
+							appendConvexFill(clipConvex(triangle, *within), view.outlineColor, work);
+						}
+					}
 					from = point;
 				}
 			}
@@ -1084,6 +1174,10 @@ namespace assets {
 				hulls.insert(hulls.end(), std::make_move_iterator(rims.begin()), std::make_move_iterator(rims.end()));
 			}
 			for (PartCloth& cloth : part.cloths) {
+				// With no skin there and nothing worn inside it, there is no seat to cover.
+				if (cloth.skirt.has_value() && (!part.chunks.empty() || &cloth != &part.cloths.front())) {
+					paintSkirtOver(cloth, rimmed);
+				}
 				if (rimmed) {
 					drawClothEdges(cloth.wrapped.nearSide);
 				}
@@ -1555,7 +1649,7 @@ namespace assets {
 			}
 			for (const FigureHang& hang : garments.hangs) {
 				const size_t index = addGarmentPart(
-					makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false), hang.keys, torsoDef->exponent, hang.color, hang.worn,
+					loftOf(hang, pose, torsoDef->exponent), hang.keys, torsoDef->exponent, hang.color, hang.worn,
 					hang.def != nullptr ? &hang.def->decals : nullptr, 0.0F, 1.0F, hang.proxies
 				);
 				parts[index].hang = hang.cloth != nullptr ? &hang : nullptr;
@@ -1762,7 +1856,7 @@ namespace assets {
 			// What comes out below the cloth is past the plane its hem is in, so it is in front of the cloth or behind it as
 			// the viewer is on that side of the plane or this one. Cloth over a seated lap falls from the knees, and its hem
 			// is over the feet.
-			const FigureHang& longest = *std::ranges::max_element(garments.hangs, {}, [](const FigureHang& hang) { return hang.marks.back(); });
+			const FigureHang& longest = *std::ranges::max_element(garments.hangs, {}, &FigureHang::hem);
 			const bool		  hemFirst = !longest.fallsTo.has_value() && glm::dot(longest.end - longest.start, ray) > 0.0F;
 			for (size_t part = 0; part < spans.size(); ++part) {
 				if (parts[part].covered || spans[part].limb != longest.limb) {
@@ -1792,16 +1886,17 @@ namespace assets {
 			for (size_t outer = 0; outer < hangParts.size(); ++outer) {
 				const FigureHang* hang = parts[hangParts[outer]].hang;
 				if (hang == nullptr || glm::dot(hang->end - hang->start, ray) >= 0.0F ||
-					!closedRound(*hang->cloth->slot->cuts[level], hang->cloth->slot->drawnTo)) {
+					!hang->cloth->slot->cuts[level]->closed) {
 					continue;
 				}
 				for (size_t inner = 0; inner <= outer; ++inner) {
 					Part& under = parts[hangParts[inner]];
-					under.insideSeen = under.insideSeen && under.hang != nullptr && under.hang->marks.back() > hang->marks.back();
+					under.insideSeen = under.insideSeen && under.hang != nullptr && under.hang->hem > hang->hem;
 				}
+				// Down to the middle of the shin it has both knees well inside it.
 				for (const size_t leg : hangLegs) {
 					if (leg == args.figure.skeleton.limbPart(hang->limb, kLeftSide, 0) || leg == args.figure.skeleton.limbPart(hang->limb, kRightSide, 0)) {
-						parts[leg].hidden = parts[leg].hidden || hang->marks.back() >= kHidesThighs;
+						parts[leg].hidden = parts[leg].hidden || hang->marks.back() >= kLegsMidShin;
 					}
 				}
 			}

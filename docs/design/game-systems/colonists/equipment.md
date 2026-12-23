@@ -86,7 +86,8 @@ Produce is carried by mass. A pack entry of Berries is a mass in kilograms, stan
 
 Inventory is weight-first. Carrying capacity is strength-derived; the pack has its
 own kilogram cap on top of that. Belt tools and held items still count toward total
-carried weight even though the belt is slotted rather than weighed. Over-encumbrance
+carried weight even though the belt is slotted rather than weighed. Clothes and armour
+being worn aren't carried weight; the same garment in the pack or in hand is. Over-encumbrance
 slows movement (degree TBD — future tuning).
 
 ## Swapping to free hands

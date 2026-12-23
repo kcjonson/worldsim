@@ -686,10 +686,9 @@ private:
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
 
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
-	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not take goes
-	/// back to the hands and pack it left, and what fits nowhere on the creature is put away or dropped at
-	/// `colonistPosition`: a put never takes goods out of the world. False when the target took nothing.
-	bool applyPut(const struct Action& action, world::WorldPoint colonistPosition, struct Inventory& inventory);
+	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not
+	/// take stays in the hand or pack slot it is in. False when the target took nothing.
+	bool applyPut(const struct Action& action, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.

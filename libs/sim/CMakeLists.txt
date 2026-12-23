@@ -55,6 +55,7 @@ add_library(sim
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/Goods.cpp
+    ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
@@ -63,6 +64,7 @@ add_library(sim
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
+    ecs/Wearing.cpp
     ecs/WildAnimals.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp

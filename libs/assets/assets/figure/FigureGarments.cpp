@@ -40,8 +40,6 @@ namespace assets {
 		// A hang is this far outside one under it, which is looked at in this many places down it.
 		constexpr float kHangsApart = 0.005F;
 		constexpr int	kClearStations = 24;
-		// The knee on the template of `legs`.
-		constexpr float kLegsKnee = 150.0F;
 
 		// Where garments on one layer meet, the one whose place is later here lies outside.
 		constexpr std::array<GarmentPlace, kGarmentPlaceNames.size()> kInnermostFirst = {
@@ -108,7 +106,7 @@ namespace assets {
 			const float				   second = args.body.boneLengths[SkeletonDef::limbBone(limb, 1)];
 			const std::array<float, 3> marks = marksOf(cloth);
 			const float				   hem = marks[2];
-			const float past = (hem - kLegsKnee) / (slotSize(GarmentSlot::Legs).y - kLegsKnee);
+			const float past = (hem - kLegsKnee) / (kLegsAnkle - kLegsKnee);
 			return {
 				.hem = hem > kLegsKnee ? 1.0F + past * second / first : hem / kLegsKnee,
 				.standOff = {cloth.looseStart, std::lerp(cloth.looseStart, cloth.looseEnd, marks[1] / hem), cloth.looseEnd},
@@ -147,6 +145,7 @@ namespace assets {
 
 			FigureHang hang;
 			hang.limb = limb;
+			hang.hem = shape.hem;
 			hang.coversSecond = shape.hem > 1.0F;
 			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
 			hang.start =
@@ -208,10 +207,8 @@ namespace assets {
 
 		/// Grows a hang's rings until its loft is clear of one under it, down to whichever hem is higher.
 		void clearInner(FigureHang& hang, const FigureHang& inner, const FigurePose& pose, float exponent) {
-			const LoftSpec outer = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
-			LoftSpec	   under = makeLoftSpec(inner.start, inner.end, pose.across, pose.front, false);
-			under.keys = inner.keys;
-			under.exponent = exponent;
+			const LoftSpec outer = loftOf(hang, pose, exponent);
+			const LoftSpec under = loftOf(inner, pose, exponent);
 			for (int station = 0; station <= kClearStations; ++station) {
 				const float share = static_cast<float>(station) / static_cast<float>(kClearStations);
 				for (int step = 0; step < kRingSteps; ++step) {
@@ -245,8 +242,8 @@ namespace assets {
 		}
 
 		/// The spheres a hang is ordered by.
-		std::vector<OrderProxy> hangProxies(const FigureHang& hang, const FigurePose& pose) {
-			const LoftSpec	  spec = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
+		std::vector<OrderProxy> hangProxies(const FigureHang& hang, const FigurePose& pose, float exponent) {
+			const LoftSpec	  spec = loftOf(hang, pose, exponent);
 			const SectionKey& middle = hang.keys[1];
 			const float		  top = hang.keys.front().width;
 			const float		  bottom = hang.keys.back().width;
@@ -298,6 +295,13 @@ namespace assets {
 
 	} // namespace
 
+	LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent) {
+		LoftSpec spec = makeLoftSpec(hang.start, hang.end, pose.across, pose.front, false);
+		spec.keys = hang.keys;
+		spec.exponent = exponent;
+		return spec;
+	}
+
 	std::optional<GarmentPlace> clashingPlace(const GarmentDef& first, const GarmentDef& second) {
 		for (const GarmentPlace place : first.places) {
 			if (std::ranges::find(second.places, place) != second.places.end() && (!hasLayers(place) || first.layer == second.layer)) {
@@ -327,7 +331,7 @@ namespace assets {
 				clearInner(added, inner, args.pose, exponent);
 			}
 			added.worn = &worn;
-			added.proxies = hangProxies(added, args.pose);
+			added.proxies = hangProxies(added, args.pose, exponent);
 			return garments.hangs.emplace_back(std::move(added));
 		};
 		for (const FigureWorn& worn : args.outfit) {

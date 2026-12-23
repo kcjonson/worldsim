@@ -11,7 +11,9 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/GarmentCut.h"
 #include "assets/figure/GarmentDrawings.test.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -27,8 +29,11 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -798,7 +803,13 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 		{"SlotDress"},
 		{"SlotDress", "OpenCoat"},
 		{"SlotDress", "LongCoat"},
+		{"SlotSkirt", "LongCoat"},
+		{"HeldSkirt", "SlotDress", "OpenCoat"},
 	};
+	// Three at once: a skirt on the innermost layer goes under a dress and a coat.
+	GarmentDef held = *dressed.garments.at("SlotSkirt");
+	held.layer = GarmentLayer::Underwear;
+	dressed.garments["HeldSkirt"] = std::make_shared<const GarmentDef>(held);
 	const auto meshOf = [&](const std::vector<FigureWorn>& worn, const char* clip, int turn, uint8_t level) {
 		return buildFigureMesh({
 			.figure = *dressed.figure,
@@ -821,6 +832,13 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 				EXPECT_EQ(meshOf(worn, clip, turn, 0).orderLoops, 0) << names.front() << ", " << clip << " at " << turn * 15;
 			}
 		}
+		const FigureCarried crate{.halfWidth = 0.48F, .halfDepth = 0.33F, .halfHeight = 0.25F};
+		for (const char* clip : {"carry", "hold"}) {
+			for (int turn = 0; turn < 24; ++turn) {
+				const float phase = static_cast<float>(turn % 8) / 8.0F;
+				EXPECT_EQ(figureOrderLoops(carryingArgs(&crate, phase, static_cast<float>(turn) * 15.0F, worn, &dressed.body, nullptr, clip)), 0) << names.front() << ", " << clip << " at " << turn * 15;
+			}
+		}
 		for (size_t level = 0; level < dressed.figure->detailLevels.size(); ++level) {
 			const FigureMesh built = meshOf(worn, "sit", 2, static_cast<uint8_t>(level));
 			EXPECT_TRUE(built.error.empty()) << built.error;
@@ -837,6 +855,96 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 			EXPECT_LE(built.mesh.indices.size() / 3, ceiling) << outfits[outfit].back() << " at " << turn * 15;
 		}
 	}
+}
+
+// Three layers from the head to the feet, boots, and gloves, each drawing close under the most it is cut into and all of
+// them the costliest kind, are one mesh. A figure past the limit isn't drawn at all.
+TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
+	// Other poses took about 600 more, and three spotted hats about 1,500 more than toothed ones.
+	constexpr size_t		 kOtherCases = 2600;
+	HumanFigure				 dressed = loadHumanFigure();
+	test_support::TempFolder folder{"figure-mesh-finest"};
+	const auto				 finest = static_cast<uint8_t>(dressed.figure->detailLevels.size() - 1);
+	// With as many teeth on each drawing as it is still cut with.
+	const auto finestOf = [&](const std::string& name, const std::string& places, const std::string& slots, const std::vector<std::string>& sides) {
+		std::map<GarmentSlot, int> teeth;
+		while (true) {
+			TestGarment garment{
+				.name = name,
+				.garment = R"(<garment fits="Human" kind="x" places=")" + places + R"(" layer="Clothes"><color name="main" value="#804040"/>)" + slots + "</garment>",
+				.drawings = {},
+			};
+			for (const std::string& side : sides) {
+				const GarmentSlot slot = *slotNamed(side.substr(0, side.rfind('-')));
+				const glm::vec2	  size = slotSize(slot);
+				garment.drawings.push_back({
+					side + ".svg",
+					std::to_string(static_cast<int>(size.x)) + " " + std::to_string(static_cast<int>(size.y)),
+					raggedBands(size.x, size.y, teeth.try_emplace(slot, 36).first->second),
+				});
+			}
+			std::shared_ptr<const GarmentDef> cut = cutForHim(dressed, *loadTestGarment(folder.path(), garment, dressed.report));
+			bool							  whole = true;
+			for (const GarmentSlotDef& slot : cut->slots) {
+				if (!slot.mirrorOf.has_value() && slot.cuts.empty()) {
+					--teeth.at(slot.slot);
+					whole = false;
+				}
+			}
+			if (whole) {
+				return cut;
+			}
+		}
+	};
+	const std::shared_ptr<const GarmentDef> dress = finestOf(
+		"Dress", "body legs", R"(<slot name="body" loose="0.02"/><slot name="legs" loose="0.02 0.05"/><slot name="left-arm"/><slot name="right-arm" mirror="left-arm"/>)",
+		{"body-front", "body-back", "legs-front", "legs-back", "left-arm-front", "left-arm-back"}
+	);
+	const std::shared_ptr<const GarmentDef> boots = finestOf(
+		"Boots", "feet", R"(<slot name="left-leg"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot"/><slot name="right-foot" mirror="left-foot"/>)",
+		{"left-leg-front", "left-leg-back", "left-foot-top", "left-foot-sole"}
+	);
+	const std::shared_ptr<const GarmentDef> gloves =
+		finestOf("Gloves", "hands", R"(<slot name="left-hand"/><slot name="right-hand" mirror="left-hand"/>)", {"left-hand-front", "left-hand-back"});
+	const std::shared_ptr<const GarmentDef> hat = finestOf("Hat", "head", "", {"head-front", "head-back"});
+	const auto								inLayer = [](const GarmentDef& garment, GarmentLayer layer) {
+		 GarmentDef moved = garment;
+		 moved.layer = layer;
+		 return moved;
+	};
+	const GarmentDef under = inLayer(*dress, GarmentLayer::Underwear);
+	const GarmentDef coat = inLayer(*dress, GarmentLayer::Over);
+	const GarmentDef liner = inLayer(*hat, GarmentLayer::Underwear);
+	const GarmentDef helmet = inLayer(*hat, GarmentLayer::Over);
+	std::vector<FigureWorn> worn;
+	for (const GarmentDef* garment : {&under, dress.get(), &coat, boots.get(), gloves.get(), &liner, hat.get(), &helmet}) {
+		for (const GarmentSlotDef& slot : garment->slots) {
+			if (!slot.mirrorOf.has_value()) {
+				EXPECT_GT(cornersOf(slot.cuts[finest]->sides[0]), kMostClothCorners * 4 / 5) << slotName(slot.slot) << " is no longer nearly too fine";
+			}
+		}
+		putOn(worn, wornGarment(*garment, {.garment = garment->kind, .colors = {}}));
+	}
+	ASSERT_EQ(worn.size(), 8U);
+	size_t most = 0;
+	for (const auto& [weight, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{1.0F, 1.0F}}) {
+		const FigureBody body = dressed.built(weight, muscle);
+		for (int turn = 0; turn < 8; ++turn) {
+			const FigureMesh built = buildFigureMesh({
+				.figure = *dressed.figure,
+				.body = body,
+				.outfit = worn,
+				.clip = *dressed.figure->clip("walk"),
+				.phase = 0.0F,
+				.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
+				.level = finest,
+				.view = dressed.view,
+			});
+			ASSERT_TRUE(built.error.empty()) << built.error;
+			most = std::max(most, built.mesh.vertices.size());
+		}
+	}
+	EXPECT_LT(most, 65535U - kOtherCases);
 }
 
 // Hanging cloth is painted in two goes: the side turned away behind the legs, the outermost first, and the near side over
@@ -906,6 +1014,82 @@ TEST_F(FigureMeshTest, HangingClothIsBehindTheLegsAndOverThem) {
 	EXPECT_TRUE(overTheShins(dress, dress[0], back));
 	EXPECT_TRUE(overTheShins(tails, tails[1], back));
 	EXPECT_FALSE(overTheShins(tails, tails[1], 0.0F)) << "a tailcoat is open at the front";
+
+	// A skirt past both knees hides the thighs; a shorter one doesn't, and an open one doesn't.
+	const auto trousersAboveTheKnee = [&](const char* outer) {
+		const std::vector<FigureWorn> worn = wearing({"SlotTrousers", outer});
+		const FigureMesh			  built = meshOf(worn, "stand", back);
+		const ClipDef&				  stand = *dressed.figure->clip("stand");
+		const FigurePose			  pose = poseFigure(*dressed.figure, dressed.body, stand, evaluateClip(*dressed.figure, stand, 0.0F, dressed.body.girth), {}, back);
+		const auto					  project = [&](glm::vec3 point) { return projectToView(point, gameProjection(dressed.view)); };
+		const glm::vec2				  thigh = project(glm::mix(pose.joints[limbJoint(0, kLeftSide, 0)], pose.joints[limbJoint(0, kLeftSide, 1)], 0.6F));
+		size_t						  count = 0;
+		for (size_t corner = 0; corner < built.mesh.indices.size(); corner += 3) {
+			const cedar::Color painted = built.mesh.colors[built.mesh.indices[corner]];
+			const cedar::Vec2  vertex = built.mesh.vertices[built.mesh.indices[corner]];
+			const bool		   trouser = std::ranges::any_of(std::array{worn[0].colors[0], shaded(worn[0].colors[0], shade)}, [&](cedar::Color tone) {
+				return std::abs(painted.r - tone.r) + std::abs(painted.g - tone.g) + std::abs(painted.b - tone.b) < 1.0e-3F;
+			});
+			count += trouser && glm::distance(glm::vec2{vertex.x, vertex.y}, thigh) < 0.05F ? 1 : 0;
+		}
+		return count;
+	};
+	EXPECT_EQ(trousersAboveTheKnee("SlotDress"), 0U);
+	EXPECT_GT(trousersAboveTheKnee("SlotSkirt"), 4U);
+	EXPECT_GT(trousersAboveTheKnee("OpenCoat"), 4U);
+
+	// An open coat's edge runs on from the hips over the thighs, whose cloth and seat stay in its opening.
+	{
+		const std::vector<FigureWorn> open = wearing({"SlotTrousers", "OpenCoat"});
+		for (const char* clip : {"stand", "sleep"}) {
+			const FigureMesh built = meshOf(open, clip, 0.0F);
+			const ClipDef&	 lying = *dressed.figure->clip(clip);
+			const FigurePose pose = poseFigure(*dressed.figure, dressed.body, lying, evaluateClip(*dressed.figure, lying, 0.0F, dressed.body.girth), {}, 0.0F);
+			const auto		 project = [&](glm::vec3 point) { return projectToView(point, gameProjection(dressed.view)); };
+			const glm::vec2	 hips = project(pose.joints[kRootJoint]);
+			const glm::vec2	 knees = project((pose.joints[limbJoint(0, kLeftSide, 1)] + pose.joints[limbJoint(0, kRightSide, 1)]) / 2.0F);
+			float			 before = 0.0F;
+			for (int step = -3; step <= 8; ++step) {
+				const float y = std::lerp(hips.y, knees.y, static_cast<float>(step) / 16.0F);
+				float		reach = 0.0F;
+				for (; reach < 0.25F; reach += 0.004F) {
+					const std::optional<cedar::Color> top = topColorAt(built, {hips.x + reach + 0.0007F, y + 0.0003F});
+					const auto						  is = [&](cedar::Color tone) { return top.has_value() && std::abs(top->r - tone.r) + std::abs(top->g - tone.g) + std::abs(top->b - tone.b) < 1.0e-3F; };
+					if (is(open[1].colors[0]) || is(shaded(open[1].colors[0], shade))) {
+						break;
+					}
+				}
+				if (step > -3) {
+					EXPECT_NEAR(reach, before, 0.021F) << clip << ", " << step << " sixteenths down the thigh";
+				}
+				before = reach;
+			}
+		}
+	}
+
+	// Square on, a sliver of its back shows at each side of him, and no outline runs between them over his legs.
+	{
+		const std::vector<FigureWorn> open = wearing({"SlotTrousers", "OpenCoat"});
+		const FigureMesh			  built = meshOf(open, "sleep", back);
+		const ClipDef&				  lying = *dressed.figure->clip("sleep");
+		const FigurePose			  pose = poseFigure(*dressed.figure, dressed.body, lying, evaluateClip(*dressed.figure, lying, 0.0F, dressed.body.girth), {}, back);
+		for (const size_t side : {kLeftSide, kRightSide}) {
+			const auto thigh = [&](size_t which) { return glm::mix(pose.joints[limbJoint(0, which, 0)], pose.joints[limbJoint(0, which, 1)], 0.8F); };
+			int		   seen = 0;
+			for (float inward = 0.0F; inward < 0.45F; inward += 0.03F) {
+				const auto top = topColorAt(built, projectToView(glm::mix(thigh(side), thigh(side == kLeftSide ? kRightSide : kLeftSide), inward), gameProjection(dressed.view)));
+				seen += top.has_value() && std::ranges::any_of(std::array{open[0].colors[0], shaded(open[0].colors[0], shade)}, [&](cedar::Color tone) {
+					return std::abs(top->r - tone.r) + std::abs(top->g - tone.g) + std::abs(top->b - tone.b) < 1.0e-3F;
+				}) ? 1 : 0;
+			}
+			EXPECT_GT(seen, 0) << "side " << side;
+		}
+	}
+
+	// A measured coat that falls from a sitter's knees is over his feet, though the drawn skirt under it ends above them.
+	const std::vector<FigureWorn> skirted = wearing({"SlotSkirt", "SlotBoots", "LongCoat"});
+	const FigureMesh			  sitting = meshOf(skirted, "sit", 0.0F);
+	EXPECT_LT(runOf(sitting, skirted[1].colors[0]).second, runOf(sitting, skirted[2].colors[0]).first);
 
 	// Lying with their feet to the viewer, he sees up both: the coat's inside, then the dress's, then the legs.
 	const std::vector<FigureWorn> both = wearing({"SlotDress", "OpenCoat"});

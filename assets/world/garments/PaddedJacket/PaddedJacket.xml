@@ -5,6 +5,14 @@
     <defName>PaddedJacket</defName>
     <label>Padded Jacket</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="jacket" places="body" layer="Over">
       <color name="main" value="#5F8291"/>
       <color name="trim" value="#3D5661"/>

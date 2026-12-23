@@ -5,6 +5,14 @@
     <defName>Helmet</defName>
     <label>Helmet</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="helmet" places="head" layer="Armour">
       <color name="main" value="#9AA4AC"/>
       <color name="trim" value="#6A737B"/>

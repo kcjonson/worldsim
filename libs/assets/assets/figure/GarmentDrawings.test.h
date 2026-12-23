@@ -52,6 +52,8 @@ namespace assets {
 		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
 		const std::string dressBody = R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,160 H200 V176 H0 Z"/>)";
 		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
+		const std::string skirtBody = R"(<path data-color="main" d="M0,165 H200 V260 H0 Z"/>)";
+		const std::string skirtLegs = R"(<path data-color="main" d="M0,0 H200 V145 H0 Z"/>)";
 		// A ring round the head, higher in front than behind: a ring's edge is a curve on its drawing, and straight it would kink at the seam.
 		const std::string bandFront = R"(<path data-color="main" d="M25,21.6 L33.9,24.9 C54,31 77,33.3 100,33.3 C123,33.3 146,31 166.1,24.9 L175,21.6 L205,63.2 H-5 Z"/>)";
 		const std::string bandBack = R"(<path data-color="main" d="M31,16 L33.9,24.9 C43,46 70,62.2 100,62.2 C130,62.2 157,46 166.1,24.9 L169,16 L201,54 L193,63.2 C170,81 135,91.1 100,91.1 C65,91.1 30,81 7,63.2 L-1,54 Z"/>)";
@@ -88,7 +90,7 @@ namespace assets {
 						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,260"/><path d="M22,60 Q66,110 62,260"/><path d="M178,60 Q134,110 138,260"/></g>
 						<g data-lod="48" fill="#C9A24A"><circle cx="72" cy="214" r="5"/><circle cx="128" cy="214" r="5"/></g>)"},
 					{"legs-back.svg", kLegsSize,
-					 R"(<g data-color="main"><path d="M36,0 L99,0 L97,300 L64,300 Q46,150 36,0 Z"/><path d="M164,0 L101,0 L103,300 L136,300 Q154,150 164,0 Z"/></g>
+					 R"(<g data-color="main"><path d="M36,0 L99,0 Q97,90 86,300 L60,300 Q46,150 36,0 Z"/><path d="M164,0 L101,0 Q103,90 114,300 L140,300 Q154,150 164,0 Z"/></g>
 						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M62,0 L74,290"/><path d="M138,0 L126,290"/></g>)"},
 					{"left-arm-front.svg", kArmSize, jacketArm},
 					{"left-arm-back.svg", kArmSize, jacketArm + R"(<g data-lod="48" fill="#C9A24A"><circle cx="22" cy="204" r="4"/><circle cx="22" cy="192" r="4"/></g>)"},
@@ -148,6 +150,16 @@ namespace assets {
 				},
 			},
 			{
+				"SlotSkirt",
+				R"(<garment fits="Human" kind="skirt" places="legs" layer="Clothes"><color name="main" value="#7C6A9C"/><slot name="body" loose="0.014"/><slot name="legs" loose="0.014 0.05"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, skirtBody},
+					{"body-back.svg", kBodySize, skirtBody},
+					{"legs-front.svg", kLegsSize, skirtLegs},
+					{"legs-back.svg", kLegsSize, skirtLegs},
+				},
+			},
+			{
 				"OpenCoat",
 				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over">
 					<color name="main" value="#46584A"/><color name="trim" value="#2C3A30"/>
@@ -157,7 +169,7 @@ namespace assets {
 					 R"(<g data-color="main"><path d="M0,0 L62,0 L76,120 L76,260 L0,260 Z"/><path d="M200,0 L138,0 L124,120 L124,260 L200,260 Z"/></g>
 						<g data-color="trim"><path d="M62,0 L42,0 L52,90 L76,120 Z"/><path d="M138,0 L158,0 L148,90 L124,120 Z"/></g>)"},
 					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,165 H200 V178 H0 Z"/>)"},
-					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L134,240 L200,240 Z"/></g>)"},
+					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L76,45 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L124,45 L134,240 L200,240 Z"/></g>)"},
 					{"legs-back.svg", kLegsSize, R"(<path data-color="main" d="M0,0 H200 V240 H0 Z"/>)"},
 					{"left-arm-front.svg", kArmSize, coatArm},
 					{"left-arm-back.svg", kArmSize, coatArm},
@@ -200,13 +212,36 @@ namespace assets {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
 	}
 
+	/// Two bands down a drawing with both edges of each toothed: of what a drawing can hold, what takes the most vertices.
+	inline std::string raggedBands(float width, float height, int teeth) {
+		std::string shapes;
+		for (const bool right : {false, true}) {
+			std::string down;
+			std::string up;
+			for (int tooth = 0; tooth <= teeth; ++tooth) {
+				const float in = tooth % 2 == 0 ? 0.0F : 0.06F;
+				const auto	corner = [&](float across) {
+					 return std::to_string(width * (right ? 1.0F - across : across)) + "," + std::to_string(height * static_cast<float>(tooth) / static_cast<float>(teeth)) + " ";
+				};
+				down += corner(0.40F + in);
+				up.insert(0, corner(0.04F + in));
+			}
+			shapes += "<path data-color=\"main\" d=\"M" + down + up + "Z\"/>";
+		}
+		return shapes;
+	}
+
+	/// What every garment's def has beside its <garment>.
+	inline constexpr const char* kGarmentItem = "<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>"
+												"<capabilities><carryable quantity=\"1\"/></capabilities>";
+
 	/// Writes a garment's def and drawings to a folder of its name under `root`; the def's path.
 	inline std::filesystem::path writeTestGarment(const std::filesystem::path& root, const TestGarment& garment) {
 		const std::filesystem::path folder = root / garment.name;
 		std::filesystem::create_directories(folder);
 		const std::filesystem::path file = folder / (garment.name + ".xml");
-		std::ofstream(file) << "<AssetDefinitions><AssetDef><defName>" << garment.name << "</defName><assetType>garment</assetType>" << garment.garment
-							<< "</AssetDef></AssetDefinitions>";
+		std::ofstream(file) << "<AssetDefinitions><AssetDef><defName>" << garment.name << "</defName><assetType>garment</assetType>"
+							<< kGarmentItem << garment.garment << "</AssetDef></AssetDefinitions>";
 		for (const TestDrawing& drawing : garment.drawings) {
 			std::filesystem::create_directories((folder / drawing.file).parent_path());
 			std::ofstream(folder / drawing.file) << drawingText(drawing);

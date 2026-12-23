@@ -35,6 +35,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -185,6 +187,7 @@ namespace world_sim::adapters {
 			woodItem.label = "Wood";
 			woodItem.category = assets::ItemCategory::RawMaterial;
 			woodItem.itemProperties = assets::ItemProperties{};
+			woodItem.itemProperties->stackSize = 40;
 			woodItem.capabilities.carryable = assets::CarryableCapability{};
 			registry.registerTestDefinition(std::move(woodItem));
 			wood = registry.getDefNameId("Test_TaskWood");
@@ -216,7 +219,7 @@ namespace world_sim::adapters {
 			GlobalTaskAdapterTest::TearDown();
 		}
 
-		void giveAxe() { ASSERT_EQ(addItem(*world.getComponent<ecs::Inventory>(colonist), "Test_TaskAxe", 1), 1U); }
+		void giveAxe() { ASSERT_EQ(addItem(world, *world.getComponent<ecs::Inventory>(colonist), "Test_TaskAxe", 1), 1U); }
 
 		/// `destination`'s root goal of `type`, wanting Wood, and its cut, as `owner` raises them. Returns the root.
 		uint64_t rootWithCut(ecs::GoalOwner owner, ecs::GoalType type, ecs::EntityID destination) {
@@ -293,6 +296,34 @@ namespace world_sim::adapters {
 		uint32_t	  wood = 0;
 		ecs::EntityID colonist = ecs::kInvalidEntity;
 	};
+
+	// A Storage Box's Haul lists every category it takes; the items a goal names are counted after the first two.
+	TEST_F(GlobalTaskAdapterCutTest, AHaulNamesEveryCategoryAndTheFirstItems) {
+		auto& goals = ecs::GoalTaskRegistry::Get();
+		ecs::GoalTask haul;
+		haul.type = ecs::GoalType::Haul;
+		haul.owner = ecs::GoalOwner::StorageGoalSystem;
+		haul.destinationEntity = world.createEntity();
+		haul.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food, assets::ItemCategory::Clothing};
+		const uint64_t		 id = goals.createGoal(std::move(haul));
+		ecs::EvaluatedOption offered;
+		offered.chainGoalId = id;
+		offered.status = ecs::OptionStatus::Available;
+		ecs::DecisionTrace trace;
+		trace.options = {offered};
+		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
+		const auto	   named = [&] {
+			  const auto rows = panel();
+			  return rows.size() == 1U ? rows[0].description : std::to_string(rows.size()) + " rows";
+		};
+		EXPECT_EQ(named(), "Haul Raw Materials, Food, Clothing");
+		auto& registry = assets::AssetRegistry::Get();
+		goals.updateGoal(id, [&](ecs::GoalTask& goal) {
+			goal.acceptedDefNameIds = {wood, registry.getDefNameId("Test_TaskTree"), registry.getDefNameId("Test_TaskAxe")};
+			goal.acceptedCategories = {assets::ItemCategory::Clothing};
+		});
+		EXPECT_TRUE(named().starts_with("Haul Wood, ") && named().ends_with(" +1, Clothing")) << named();
+	}
 
 	// No colonist was offered the cut, so the row is there only to say what it waits on; no colonist's own tab lists it.
 	TEST_F(GlobalTaskAdapterCutTest, AStockingCutNobodyHoldsTheToolForReadsBlocked) {

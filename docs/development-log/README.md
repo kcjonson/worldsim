@@ -66,7 +66,9 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 - [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
 - [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
+- [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
 - [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
+- [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
 - [2026-12-22 - A loom that weaves cloth](./entries/2026-12-22-loom-and-cloth.md)
 - [2026-12-22 - Outfits: the rules that work out what someone should wear](./entries/2026-12-22-outfit-rules.md)
 - [2026-12-22 - Clothing: places and layers](./entries/2026-12-22-clothing-places-layers.md)
@@ -187,8 +189,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 145 (entry files; the Major Milestones list below highlights notable ones)
-- **Latest Entry:** 2026-12-22
+- **Total Entries:** 156 (entry files; the Major Milestones list below highlights notable ones)
+- **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)
   - Behavior data migration: everything a colonist does on purpose is chains, queries, and action entries in XML (2026-12-13)

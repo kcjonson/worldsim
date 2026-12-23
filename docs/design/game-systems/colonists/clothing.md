@@ -155,11 +155,11 @@ Changing happens between jobs, never in the middle of one. Each garment takes a 
 
 ## A garment is a thing
 
-Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack. Today an item in a pack or a container is a name and a count, so this is new for the engine.
+Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack.
 
 Every garment has a mass in kilograms and is a one-hand thing, coats and breastplates included, so any of them can go in a pack. Clothing is an item category of its own.
 
-Garments are stored in any container that takes clothing. The Storage Box takes raw materials and food today; it needs to take clothing as well.
+Garments are stored in any container that takes clothing. The Storage Box is one.
 
 On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game puts it together from the same drawings the worn garment uses, with the arms held out a little so it reads as a shirt, so nobody draws a separate lying-down picture.
 
@@ -307,13 +307,13 @@ The garments the game ships are redrawn on slots, all but the Backpack, and the 
 
 ### What the engine needs first
 
-The game can't draw clothes this way yet. From a review of the code on 2026-12-22:
+From a review of the code on 2026-12-22. All of it is built but the head's (6), which is next; [Garments drawn on slots](../../../technical/rendering/garment-slots.md) says how:
 
-1. **Show what's underneath.** Only the outermost garment is drawn on each stretch of the body, so an open jacket would show no shirt.
-2. **Bend a drawing round the body.** Today's marks are drawn whole or left out, by how much of them faces the viewer. A drawing has to be cut up so it bends, and cut off where it turns out of sight.
-3. **Dress each side separately.** Both arms always get the same sleeve today.
-4. **Draw the far side of hanging cloth behind the legs.** It's always painted over them today, so tails would cover the legs from the front. Legs under hanging cloth also have to be drawn before the body: after it, a heavy person's trousers paint over the back of their jacket.
-5. **Allow more than one hanging garment.** A dress under a long coat is an error today. On the far side the outermost garment is drawn first.
+1. **Show what's underneath.** Only the outermost garment was drawn on each stretch of the body, so an open jacket would have shown no shirt.
+2. **Bend a drawing round the body.** The marks on garments made of pieces are drawn whole or left out, by how much of them faces the viewer. A drawing has to be cut up so it bends, and cut off where it turns out of sight.
+3. **Dress each side separately.** Both arms always got the same sleeve.
+4. **Draw the far side of hanging cloth behind the legs.** It was always painted over them, so tails would have covered the legs from the front. Legs under hanging cloth also have to be drawn before the body: after it, a heavy person's trousers paint over the back of their jacket.
+5. **Allow more than one hanging garment.** A dress under a long coat was an error. On the far side the outermost garment is drawn first.
 6. **Cover the head by what's drawn.** A helmet today is a colour painted above a fixed line round the head, with the hair hidden above that line. The drawing replaces the line.
 7. **Outline the figure, not each garment, at the default zoom.** An outline is never thinner than a pixel, and one down each side of an open jacket covers the shirt between them. Close up each garment gets a thin line, and it follows the drawn edge, or it closes an opening.
 
@@ -399,7 +399,7 @@ Dressing a figure in it is a later extension and no part of the base view. The H
 
 **In:** places and layers; garments as things with a material and an owner; storing, wearing, and swapping; improvised clothes, the loom, and the tailoring bench; outfits with sets, with the always, activity, and sleep conditions first.
 
-Drawing garments on slots comes in with the first version once its proofs pass. A dress or a Nightshirt also needs the limit of one hanging garment gone.
+Drawing garments on slots comes in with the first version once its proofs pass. The limit of one hanging garment is gone, so a dress or a Nightshirt goes under a coat.
 
 **Waits:**
 

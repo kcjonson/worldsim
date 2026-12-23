@@ -146,6 +146,19 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 	}
 	EXPECT_FLOAT_EQ(dressed[arm.part(skeleton, 0)].cloth[1].looseEnd, dressed[arm.part(skeleton, 1)].cloth[1].looseEnd) << "pushed out as one";
 
+	// So are `body` and `legs`, clear of what the trunk wears and of the skirt under them.
+	std::vector<FigureWorn> skirts;
+	for (const char* name : {"SlotSkirt", "SlotDress"}) {
+		skirts.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+	}
+	const DressedPart trunk = dressFigure(*human->figure, human->body, skirts, 24.0F, *human->figure->clip("stand"))[SkeletonDef::kSpineBone];
+	ASSERT_EQ(trunk.cloth.size(), 2U);
+	ASSERT_EQ(trunk.hanging.size(), 2U);
+	EXPECT_GT(trunk.cloth[1].looseEnd, trunk.cloth[1].slot->looseEnd);
+	EXPECT_FLOAT_EQ(trunk.hanging[1].looseStart, trunk.cloth[1].looseEnd) << "no step at the waist";
+	EXPECT_GE(trunk.hanging[1].looseStart, trunk.cloth[0].looseEnd + 0.005F - 1.0e-6F);
+	EXPECT_GE(trunk.hanging[1].looseStart, trunk.hanging[0].looseStart + 0.005F - 1.0e-6F);
+
 	// One sleeve is one arm.
 	const std::vector<FigureWorn> striped = {wornGarment(*human->garments.at("StripedShirt"), {.garment = "StripedShirt", .colors = {}})};
 	const std::vector<DressedPart> bare = dressFigure(*human->figure, human->body, striped, 24.0F, *human->figure->clip("stand"));

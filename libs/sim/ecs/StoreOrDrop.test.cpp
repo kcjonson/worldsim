@@ -72,7 +72,7 @@ TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
 
 	int		 dropCalls = 0;
 	uint32_t stored = storeOrDrop(
-		world, Goods::lifted("Wood", 5), fromLanding(0.0F, 0.0F),
+		world, GoodsForTest::of("Wood", 5), fromLanding(0.0F, 0.0F),
 		countedDrops([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++dropCalls; })
 	);
 

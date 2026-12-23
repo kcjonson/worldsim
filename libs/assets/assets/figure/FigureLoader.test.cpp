@@ -61,9 +61,9 @@ namespace {
 			EXPECT_TRUE(found) << "no problem says \"" << text << "\":\n" << all;
 		}
 
-		static std::shared_ptr<const GarmentDef> garment(const std::string& body, ValidationReport& report) {
+		static std::shared_ptr<const GarmentDef> garment(const std::string& body, ValidationReport& report, const std::string& item = kGarmentItem) {
 			pugi::xml_document document;
-			document.load_string(("<AssetDef><defName>Vest</defName><assetType>garment</assetType>" + body + "</AssetDef>").c_str());
+			document.load_string(("<AssetDef><defName>Vest</defName><assetType>garment</assetType>" + item + body + "</AssetDef>").c_str());
 			return loadGarment(document.child("AssetDef"), "garments/Vest/Vest.xml", "Vest", report);
 		}
 
@@ -268,6 +268,40 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsKindPlacesAndLayer) {
 	}
 }
 
+// A garment is a thing somebody holds, stores, and owns: one whose def isn't such an item isn't loaded.
+TEST_F(FigureLoaderTest, AGarmentThatIsNoOneHandItemOfClothingIsNotLoaded) {
+	const std::string vest = "<garment fits=\"Human\" kind=\"vest\" places=\"body\" layer=\"Clothes\"><color name=\"main\" value=\"#112233\"/>"
+							 "<piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
+	const std::string category = "<category>Clothing</category>";
+	const std::string item = "<item><stackSize>1</stackSize><mass>1</mass></item>";
+	const std::string carryable = "<capabilities><carryable quantity=\"1\"/></capabilities>";
+	const std::string rule = "a garment is an item of the category Clothing that stacks to 1 and is held in one hand: ";
+	for (const auto& [written, fault] : std::initializer_list<std::pair<std::string, std::string>>{
+			 {category + carryable, "it has no <item>"},
+			 {item + carryable, "it has no <category>"},
+			 {"<category>Tool</category>" + item + carryable, "its <category> is Tool"},
+			 {category + item + carryable + "<handsRequired>2</handsRequired>", "its <handsRequired> is 2"},
+			 {category + "<item><stackSize>5</stackSize><mass>1</mass></item>" + carryable, "its <stackSize> is 5"},
+			 {carryable, "it has no <item>, it has no <category>"},
+		 }) {
+		ValidationReport report;
+		EXPECT_EQ(garment(vest, report, written), nullptr) << fault;
+		ASSERT_EQ(report.issues.size(), 1U) << fault;
+		EXPECT_EQ(report.issues.front().message, rule + fault);
+		EXPECT_EQ(report.issues.front().severity, Severity::Error);
+	}
+	for (const auto& [written, missing] : std::initializer_list<std::pair<std::string, std::string>>{
+			 {category + "<item/>" + carryable, "a garment has a <mass> in its <item>; with none it is 1 kg"},
+			 {category + item, "a garment has a <carryable> in its <capabilities>; with none nobody picks it up"},
+		 }) {
+		ValidationReport report;
+		EXPECT_NE(garment(vest, report, written), nullptr) << missing;
+		ASSERT_EQ(report.issues.size(), 1U) << missing;
+		EXPECT_EQ(report.issues.front().message, missing);
+		EXPECT_EQ(report.issues.front().severity, Severity::Warning);
+	}
+}
+
 // What a garment has beyond pieces (section 4.7): each is read with its lod, and each fault is a problem.
 TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	const std::string colors = "<garment fits=\"Human\" kind=\"vest\" places=\"body\" layer=\"Clothes\"><color name=\"main\" value=\"#112233\"/><color name=\"trim\" value=\"#445566\"/>";
@@ -433,7 +467,11 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		 "<slot name=\"legs\"> starts at 0.02 and <slot name=\"body\"> ends at 0.014"},
 		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
 		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
-		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}),
+		 "legs-front.svg has cloth at its top, and body-front.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, "<path d=\"M0,0 H200 V260 H0 Z\"/>"}}),
+		 "legs-back.svg has cloth at its top, and body-back.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}}), "legs-back.svg starts at y 20", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {
 		const auto loaded = load(fault.children, fault.drawings);

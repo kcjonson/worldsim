@@ -39,6 +39,14 @@ namespace assets {
 	/// The cell between a grid's `lines`, its rows or its columns, that a place is in. A place on a line is in the one before it.
 	[[nodiscard]] uint16_t cellAt(std::span<const float> lines, float at);
 
+	// Where some of the body is on the templates of `body` and `legs`, whose grids have a row at each.
+	inline constexpr float kBodyHips = 235.0F;
+	inline constexpr float kBodyCrotch = 260.0F;
+	inline constexpr float kLegsMidThigh = 75.0F;
+	inline constexpr float kLegsKnee = 150.0F;
+	inline constexpr float kLegsMidShin = 225.0F;
+	inline constexpr float kLegsAnkle = 300.0F;
+
 	/// The torso keys `body`'s marks are laid on.
 	inline constexpr size_t kBodySlotKeys = 6;
 	/// How many keys the figure's torso has.
@@ -101,6 +109,12 @@ namespace assets {
 		std::array<float, kQuarterSteps + 1> run{}; ///< arc length from the front to the side, share by share
 	};
 
+	template <typename Row>
+	struct KeptRow {
+		float y = 0.0F;
+		Row	  row;
+	};
+
 	/// The last few rows a surface was asked for. A grid asks row by row, and each row again at every column.
 	template <typename Row>
 	class KeptRows {
@@ -108,21 +122,28 @@ namespace assets {
 		template <typename Make>
 		const Row& at(float y, const Make& make) {
 			for (size_t kept = 0; kept < count; ++kept) {
-				if (rows[kept].first == y) {
-					return rows[kept].second;
+				if (rows[kept].y == y) {
+					return rows[kept].row;
 				}
 			}
-			std::pair<float, Row>& row = rows[next];
+			KeptRow<Row>& kept = rows[next];
 			next = (next + 1) % rows.size();
 			count = std::min(count + 1, rows.size());
-			row = {y, make(y)};
-			return row.second;
+			kept = {.y = y, .row = make(y)};
+			return kept.row;
 		}
 
 	  private:
-		std::array<std::pair<float, Row>, 6> rows;
-		size_t								 next = 0;
-		size_t								 count = 0;
+		std::array<KeptRow<Row>, 6> rows;
+		size_t						next = 0;
+		size_t						count = 0;
+	};
+
+	/// The rings a row's points are a mix of: one, or four near a joint, where the cloth bends as one tube.
+	struct RingMix {
+		size_t					 count = 0;
+		std::array<ClothRing, 4> rings;
+		std::array<float, 4>	 weights{};
 	};
 
 	/// The surface a slot's cloth lies on, over posed bones.
@@ -135,22 +156,15 @@ namespace assets {
 		[[nodiscard]] glm::vec3 point(float around, float y);
 
 	  private:
-		/// The rings a row's points are a mix of: one, or four near a joint, where the cloth bends as one tube.
-		struct Row {
-			size_t					 count = 0;
-			std::array<ClothRing, 4> rings;
-			std::array<float, 4>	 weights{};
-		};
-
 		/// A bone's section at `y`, grown by the cloth's looseness.
 		[[nodiscard]] ClothRing ringOn(size_t bone, float y) const;
-		[[nodiscard]] Row		rowAt(float y) const;
+		[[nodiscard]] RingMix	rowAt(float y) const;
 
 		GarmentSlot			  slot;
 		SlotBones			  bones;
 		std::vector<LoftSpec> specs;
 		Looseness			  loose;
-		KeptRows<Row>		  rows;
+		KeptRows<RingMix>	  rows;
 	};
 
 	/// The surface `legs` lies on: a hang's loft, whose three rings are its top, its middle, and its hem. With a
@@ -159,10 +173,7 @@ namespace assets {
 	class HangSurface {
 	  public:
 		/// `newMarks` are the template's y at the three rings of `newSpec`, whose keys have to outlive this.
-		HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist)
-			: spec(newSpec),
-			  marks(newMarks),
-			  waist(newWaist) {}
+		HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist);
 
 		/// The point at `around` (aroundBody) and the template's `y`. Below the hem the cloth goes on straight.
 		[[nodiscard]] glm::vec3 point(float around, float y);
@@ -171,6 +182,7 @@ namespace assets {
 		LoftSpec				 spec;
 		std::array<float, 3>	 marks;
 		std::optional<ClothRing> waist;
+		float					 topAt; ///< the fraction of `spec` the template's top is at: the waist's, whose loft starts above it
 		KeptRows<ClothRing>		 rows;
 	};
 

@@ -7,16 +7,19 @@
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
-#include <ecs/components/Worn.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -29,6 +32,8 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace world_sim::test {
@@ -87,6 +92,22 @@ namespace world_sim::test {
 			world.addComponent<ecs::Mood>(colonist);
 			world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 			world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{"Human"});
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.clear();
+			registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments").string(), assets::AssetChecks::Authoring);
+			ASSERT_NE(registry.getDefinition("Backpack"), nullptr);
+		}
+
+		ecs::Inventory& givenAnInventory() { return world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()); }
+
+		/// Takes off all the colonist has on and puts on one new garment of each name.
+		void dressAgainIn(const std::vector<std::string>& garments) {
+			for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist))) {
+				ecs::spend(world, ecs::takeOff(world, colonist, garment));
+			}
+			for (const std::string& garment : garments) {
+				ASSERT_TRUE(ecs::putOn(world, colonist, ecs::makeGoods(world, garment, 1)).empty()) << garment;
+			}
 		}
 
 		void TearDown() override {
@@ -108,36 +129,34 @@ namespace world_sim::test {
 		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = std::nullopt, .worn = std::nullopt}));
 
 		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
-		const ecs::Worn worn{{{.defName = "Shirt", .colors = {{0.2F, 0.4F, 0.6F, 1.0F}}}, {.defName = "LongCoat", .colors = {}}}};
+		const cedar::Color blue{0.2F, 0.4F, 0.6F, 1.0F};
+		const ecs::WornLooks	   worn{{{.defName = "Shirt", .colors = {blue, blue}}, {.defName = "LongCoat", .colors = {blue, blue}}}};
 		world.addComponent<ecs::Body>(colonist, body);
-		world.addComponent<ecs::Worn>(colonist, worn);
+		givenAnInventory();
+		ecs::dressIn(world, colonist, worn);
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().person, (GearPerson{.defName = "Human", .body = body, .worn = worn}));
-		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"LongCoat", "Shirt"})) << "outermost first";
+		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{"Long Coat", "Shirt"})) << "outermost first";
+		EXPECT_TRUE(model.gear().items.empty()) << "and not in the pack";
+		EXPECT_FLOAT_EQ(model.gear().totalKg, 0.0F) << "nor in what is carried";
 	}
 
 	// What covers the back is in its slot and nowhere else, a pack or not, and goes when his clothes do.
 	TEST_F(ColonistDetailsGearTest, WhatIsWornOnTheBackIsInItsSlotAndNotInTheList) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		registry.clear();
-		registry.loadDefinitionsFromFolder(
-			(test_support::repoRoot() / "assets" / "world" / "garments").string(), assets::AssetChecks::Authoring
-		);
-		ASSERT_NE(registry.getDefinition("Backpack"), nullptr);
-		world.addComponent<ecs::Worn>(colonist, ecs::Worn{{{.defName = "Shirt", .colors = {}}}});
+		givenAnInventory();
+		dressAgainIn({"Shirt"});
 		refresh();
 		EXPECT_FALSE(model.gear().back.has_value());
 
-		world.getComponent<ecs::Worn>(colonist)->garments = {
-			{.defName = "Backpack", .colors = {}}, {.defName = "Shirt", .colors = {}}, {.defName = "Boots", .colors = {}}
-		};
+		dressAgainIn({"Backpack", "Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().back, registry.labelOf("Backpack"));
 		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{registry.labelOf("Boots"), registry.labelOf("Shirt")}));
 		EXPECT_EQ(refresh(), UpdateType::None);
 		EXPECT_EQ(model.gear().back, registry.labelOf("Backpack")) << "kept while his clothes are the same";
 
-		world.getComponent<ecs::Worn>(colonist)->garments.erase(world.getComponent<ecs::Worn>(colonist)->garments.begin());
+		dressAgainIn({"Shirt", "Boots"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_FALSE(model.gear().back.has_value());
 
@@ -145,25 +164,54 @@ namespace world_sim::test {
 		std::filesystem::create_directories(folder.path() / "Cape");
 		std::ofstream(folder.path() / "Cape" / "Cape.xml") <<
 			R"(<AssetDefinitions><AssetDef><defName>Cape</defName><label>Cape</label><assetType>garment</assetType>
+			<category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>
 			<garment fits="Human" kind="cape" places="neck back" layer="Over"><color name="main" value="#112233"/>
 			<piece bone="torso" from="0" to="1" standOff="0.01"/></garment></AssetDef></AssetDefinitions>)";
 		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Cape"), nullptr);
 		ASSERT_NE(registry.getDefinition("Cape")->garment, nullptr);
-		world.getComponent<ecs::Worn>(colonist)->garments = {{.defName = "Shirt", .colors = {}}, {.defName = "Cape", .colors = {}}};
+		dressAgainIn({"Shirt", "Cape"});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		EXPECT_EQ(model.gear().back, registry.labelOf("Cape"));
 		EXPECT_EQ(model.gear().worn, (std::vector<std::string>{registry.labelOf("Shirt")}));
 	}
 
-	// The same garments in another colour read the same in the list, so only the person tells the figure to be drawn again.
+	// Two coats are two rows, each with its cloth and whose it is, beside one row for all the berries.
+	TEST_F(ColonistDetailsGearTest, EachUniqueItemIsARowOfItsOwn) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		for (const auto& [name, label, stackSize] : {std::tuple{"Leather", "Leather", 40U}, std::tuple{"Berry", "Berry", 2U}}) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.label = label;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = stackSize;
+			registry.registerTestDefinition(std::move(definition));
+		}
+		ecs::Goods coats = ecs::makeGoods(world, "LongCoat", 1, "Leather");
+		ecs::setOwner(world, coats.uniqueItems().front(), colonist);
+		coats.join(ecs::makeGoods(world, "LongCoat", 1));
+		ecs::Inventory& inventory = givenAnInventory();
+		ASSERT_TRUE(inventory.addItem(std::move(coats)).empty());
+		ASSERT_EQ(addItem(inventory, "Berry", 3), 3U);
+
+		refresh();
+		std::vector<std::string> rows;
+		for (const GearItem& item : model.gear().items) {
+			rows.push_back(item.name + " x" + std::to_string(item.quantity));
+		}
+		EXPECT_EQ(rows, (std::vector<std::string>{"Long Coat, Leather (Ada's) x1", "Long Coat x1", "Berry x3"}));
+	}
+
+	// Another shirt in another colour reads the same in the list, so only the person tells the figure to be drawn again.
 	TEST_F(ColonistDetailsGearTest, AChangeOfColourAloneRefreshesTheFigure) {
-		world.addComponent<ecs::Worn>(colonist, ecs::Worn{{{.defName = "Shirt", .colors = {{0.2F, 0.4F, 0.6F, 1.0F}}}}});
+		givenAnInventory();
+		dressAgainIn({"Shirt"});
 		EXPECT_EQ(refresh(), UpdateType::Structure);
 		EXPECT_EQ(refresh(), UpdateType::None);
 
 		const cedar::Color red{0.8F, 0.1F, 0.1F, 1.0F};
-		world.getComponent<ecs::Worn>(colonist)->garments[0].colors[0] = red;
+		dressAgainIn({});
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "Shirt", .colors = {red, red}}}});
 		EXPECT_EQ(refresh(), UpdateType::Values);
 		ASSERT_TRUE(model.gear().person.worn.has_value());
 		EXPECT_FLOAT_EQ(model.gear().person.worn->garments[0].colors[0].r, red.r);

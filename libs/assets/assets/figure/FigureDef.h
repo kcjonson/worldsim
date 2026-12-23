@@ -658,6 +658,7 @@ namespace assets {
 	struct ClothCut {
 		ClothGrid				 grid;
 		std::array<ClothSide, 2> sides; ///< by SlotSide
+		bool					 closed = false; ///< closedRound, down to the slot's drawnTo
 	};
 
 	/// The cells of a cut whose cloth is not drawn, by side and then as ClothSide::full.
@@ -667,6 +668,8 @@ namespace assets {
 	struct SlotDrawing {
 		std::string file; ///< its name, for a message
 		std::string svg;
+		float		drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float		drawnTo = 0.0F;
 	};
 
 	/// One slot a garment is drawn on (<slot>, or a slot's drawings with no row).
@@ -677,7 +680,7 @@ namespace assets {
 		std::optional<GarmentSlot>				 mirrorOf;			///< this side is that one, mirrored
 		bool									 plainBack = false;
 		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot
-		float									 drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float									 drawnFrom = 0.0F; ///< of its two drawings together
 		float									 drawnTo = 0.0F;
 		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
 	};

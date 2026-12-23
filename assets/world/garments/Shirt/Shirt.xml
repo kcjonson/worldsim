@@ -8,6 +8,14 @@
     <defName>Shirt</defName>
     <label>Shirt</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.3</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="shirt" places="body" layer="Clothes">
       <color name="main" value="#C8623F"/>
       <color name="trim" value="#7D3A24"/>
