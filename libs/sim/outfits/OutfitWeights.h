@@ -17,8 +17,10 @@ namespace outfits {
 		float		  alreadyOn = 0.0F;
 		float		  askedOfThem = 0.0F;
 		float		  askedByCondition = 0.0F;
+		float		  noLongerAskedFor = 0.0F;
 		float		  forAnotherTime = 0.0F;
 		float		  margin = 0.0F;
+		float		  anyShort = 0.0F;
 		float		  eachShort = 0.0F;
 		float		  extreme = 0.0F;
 		float		  eachExtreme = 0.0F;

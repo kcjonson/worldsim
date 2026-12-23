@@ -15,6 +15,21 @@ namespace {
 	const TypePath kLongCoat{.branches = {"Coats"}, .garment = "LongCoat"};
 	const TypePath kJacket{.branches = {"Jackets"}, .garment = "PaddedJacket"};
 
+	/// All of them, as assets::garmentTypes gives them.
+	const assets::GarmentType kTypes = [] {
+		const auto garment = [](const char* name) { return assets::GarmentType{.name = name, .garment = name, .children = {}}; };
+		return assets::GarmentType{
+			.name = "All outerwear",
+			.garment = {},
+			.children = {
+				{.name = "Coats",
+				 .garment = {},
+				 .children = {{.name = "Bulletproof Coats", .garment = {}, .children = {garment("GreyBulletproofCoat"), garment("RedBulletproofCoat")}}, garment("LongCoat")}},
+				{.name = "Jackets", .garment = {}, .children = {garment("PaddedJacket")}},
+			}
+		};
+	}();
+
 	bool ticked(const TypeTicks& ticks, const TypePath& garment) {
 		return ticks.includes(garment.branches, garment.garment);
 	}
@@ -22,7 +37,7 @@ namespace {
 	TEST(TypeTicks, ABranchTicksEverythingUnderItNowAndLater) {
 		TypeTicks ticks;
 		EXPECT_TRUE(ticks.noneTicked());
-		ticks.set(kCoats, true);
+		ticks.set(kCoats, true, kTypes);
 		EXPECT_TRUE(ticked(ticks, kLongCoat));
 		EXPECT_TRUE(ticked(ticks, kRed));
 		EXPECT_TRUE(ticks.includes(std::vector<std::string>{"Coats", "Parkas"}, "AddedByAMod"));
@@ -33,19 +48,40 @@ namespace {
 
 	TEST(TypeTicks, SomeUnderATickedBranchAreUnticked) {
 		TypeTicks ticks;
-		ticks.set(kAll, true);
-		ticks.set(kBulletproof, false);
-		ticks.set(kRed, true);
+		ticks.set(kAll, true, kTypes);
+		ticks.set(kBulletproof, false, kTypes);
+		ticks.set(kRed, true, kTypes);
 		EXPECT_TRUE(ticked(ticks, kLongCoat));
 		EXPECT_TRUE(ticked(ticks, kRed));
 		EXPECT_FALSE(ticks.includes(kBulletproof.branches, "GreyBulletproofCoat"));
 		EXPECT_EQ(ticks.stateOf(kBulletproof), TickState::Mixed);
 		EXPECT_EQ(ticks.stateOf(kLongCoat), TickState::Ticked);
 
-		ticks.set(kCoats, false);
+		ticks.set(kCoats, false, kTypes);
 		EXPECT_FALSE(ticked(ticks, kRed)) << "setting a branch again sets everything under it";
 		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Unticked);
-		ticks.set(kAll, false);
+		ticks.set(kAll, false, kTypes);
+		EXPECT_TRUE(ticks.noneTicked());
+	}
+
+	TEST(TypeTicks, ABranchWithEverythingUnderItUntickedIsUntickedItself) {
+		TypeTicks ticks;
+		ticks.set(kAll, true, kTypes);
+		ticks.set(kRed, false, kTypes);
+		EXPECT_EQ(ticks.stateOf(kBulletproof), TickState::Mixed);
+		ticks.set({.branches = kBulletproof.branches, .garment = "GreyBulletproofCoat"}, false, kTypes);
+		EXPECT_EQ(ticks.stateOf(kBulletproof), TickState::Unticked);
+		EXPECT_FALSE(ticks.includes(kBulletproof.branches, "AddedByAMod"));
+		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Mixed) << "the long coat is still ticked";
+		ticks.set(kLongCoat, false, kTypes);
+		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Unticked);
+		EXPECT_FALSE(ticks.noneTicked());
+		ticks.set(kJacket, false, kTypes);
+		EXPECT_TRUE(ticks.noneTicked());
+		EXPECT_EQ(ticks.stateOf(kAll), TickState::Unticked);
+
+		ticks.set(kCoats, true, kTypes);
+		ticks.set(kCoats, false, kTypes);
 		EXPECT_TRUE(ticks.noneTicked());
 	}
 
@@ -54,7 +90,7 @@ namespace {
 		ticks.setNothing(true);
 		EXPECT_FALSE(ticks.noneTicked());
 		EXPECT_FALSE(ticked(ticks, kLongCoat));
-		ticks.set(kAll, false);
+		ticks.set(kAll, false, kTypes);
 		EXPECT_TRUE(ticks.nothing()) << "it isn't one of the types";
 	}
 

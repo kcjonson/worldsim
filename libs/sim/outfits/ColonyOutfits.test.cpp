@@ -34,7 +34,7 @@ namespace {
 
 		static TypeTicks ticksOf(const TypePath& at) {
 			TypeTicks ticks;
-			ticks.set(at, true);
+			ticks.set(at, true, {});
 			return ticks;
 		}
 
@@ -196,6 +196,27 @@ namespace {
 		EXPECT_TRUE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Hands)].has_value());
 		colony.setSlot(kBo, ClothingSlot::Hands, TypeTicks{});
 		EXPECT_FALSE(colony.clothingOf(kBo).slots[static_cast<size_t>(ClothingSlot::Hands)].has_value()) << "no box ticked is Auto";
+	}
+
+	TEST_F(ColonyOutfitsTest, UntickingEveryTypeOneByOnePutsTheSlotOnAuto) {
+		const auto garment = [](const char* name) { return assets::GarmentType{.name = name, .garment = name, .children = {}}; };
+		const assets::GarmentType types{
+			.name = "All tops",
+			.garment = {},
+			.children = {{.name = "Shirts", .garment = {}, .children = {garment("DressShirt"), garment("TShirt")}}, garment("Smock")}
+		};
+		TypeTicks ticks = TypeTicks::startOf(ClothingSlot::Tops);
+		for (const TypePath& each : {
+				 TypePath{.branches = {"Shirts"}, .garment = "DressShirt"},
+				 TypePath{.branches = {}, .garment = "Smock"},
+				 TypePath{.branches = {"Shirts"}, .garment = "TShirt"},
+			 }) {
+			colony.setSlot(kAna, ClothingSlot::Tops, ticks);
+			EXPECT_TRUE(colony.clothingOf(kAna).slots[static_cast<size_t>(ClothingSlot::Tops)].has_value());
+			ticks.set(each, false, types);
+		}
+		colony.setSlot(kAna, ClothingSlot::Tops, ticks);
+		EXPECT_FALSE(colony.clothingOf(kAna).slots[static_cast<size_t>(ClothingSlot::Tops)].has_value());
 	}
 
 	TEST_F(ColonyOutfitsTest, AGarmentTheyWereToldToWearEndsWhenItsSlotsAreSetOrItIsNoLongerTheirs) {

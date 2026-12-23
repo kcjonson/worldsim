@@ -25,8 +25,8 @@ namespace outfits {
 	/// What a garment went on for, when it went on only for that and comes off once it is over: one of the player's
 	/// conditions, or, for an amount no outfit asked for, a definition. Neither when they'd have picked it anyway.
 	struct PutOnFor {
-		std::string_view definition; ///< ClothingCondition::id
-		ConditionId		 condition{};
+		std::string definition; ///< ClothingCondition::id
+		ConditionId condition{};
 	};
 
 	/// A garment a colonist could wear, or has on.
@@ -102,7 +102,8 @@ namespace outfits {
 	/// rest of the choice may be over the limit on the walk, and they'd turn back.
 	///
 	/// Cost: a round for each garment that changes and two more, each trying every candidate within reach against what is
-	/// on; all of that once, and once more when something new goes on. It looks at nothing but the candidates.
+	/// on. All of that once, again where that leaves something out that was asked for and can be had or covers bare legs or
+	/// a bare chest, and all over when something new goes on. It looks at nothing but the candidates.
 	[[nodiscard]] ClothesChoice chooseClothes(const ChooseClothesArgs& args);
 
 	/// How much of `effect` a garment has, made of `material`.

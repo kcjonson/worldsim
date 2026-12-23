@@ -24,7 +24,7 @@ The first ones:
 
 While a condition holds, everything in its outfits weighs more in the colonist's choice. That's the whole effect. It doesn't order anyone into anything: a colonist with no work gloves within reach fells trees without them, and one who's freezing can keep a coat on that the outfit doesn't name. When the condition ends the weight goes with it.
 
-Clothes worn only for a condition come off when it ends, except the ones that went on for too cold or too hot.
+Clothes worn only for a condition come off when it ends, or when it stops asking for them: the player deletes it, unticks the type in its outfit, or has this colonist opt out. Nobody takes off warmth they need for that, and what went on for too cold or too hot stays.
 
 **The player's conditions are an ordered list.** Several can hold at once, and where two ask for different things in the same slot, the higher one counts for more. With "I'm cold" above Combat, someone cold in a fight goes for a sweater over a breastplate. Where they don't meet, both count: felling trees in the cold brings gloves from one and a coat from the other.
 

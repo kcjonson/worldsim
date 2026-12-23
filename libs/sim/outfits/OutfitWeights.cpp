@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <numeric>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -21,14 +22,16 @@ namespace outfits {
 		/// Above this a float no longer holds the hundredths that settle a close choice.
 		constexpr float kMost = 100000.0F;
 
-		constexpr std::array<std::pair<const char*, float OutfitWeights::*>, 11> kNumbers = {{
+		constexpr std::array<std::pair<const char*, float OutfitWeights::*>, 13> kNumbers = {{
 			{"farthest", &OutfitWeights::farthest},
 			{"notTheirs", &OutfitWeights::notTheirs},
 			{"alreadyOn", &OutfitWeights::alreadyOn},
 			{"askedOfThem", &OutfitWeights::askedOfThem},
 			{"askedByCondition", &OutfitWeights::askedByCondition},
+			{"noLongerAskedFor", &OutfitWeights::noLongerAskedFor},
 			{"forAnotherTime", &OutfitWeights::forAnotherTime},
 			{"margin", &OutfitWeights::margin},
+			{"anyShort", &OutfitWeights::anyShort},
 			{"eachShort", &OutfitWeights::eachShort},
 			{"extreme", &OutfitWeights::extreme},
 			{"eachExtreme", &OutfitWeights::eachExtreme},
@@ -44,10 +47,16 @@ namespace outfits {
 				}
 			};
 			refuseUnless(weights.notTheirs > weights.farthest, "<notTheirs> must be more than <farthest>");
-			refuseUnless(weights.forAnotherTime > fetching, "<forAnotherTime> must be more than <farthest>, <notTheirs>, and <alreadyOn> together");
+			refuseUnless(weights.noLongerAskedFor > weights.farthest + weights.notTheirs, "<noLongerAskedFor> must be more than <farthest> and <notTheirs> together");
 			refuseUnless(
-				weights.askedByCondition > weights.extreme * weights.eachShort + fetching,
-				"<askedByCondition> must be more than <extreme> times <eachShort>, with <farthest>, <notTheirs>, and <alreadyOn>"
+				weights.forAnotherTime * static_cast<float>(std::ranges::count_if(weights.bare, [](float bare) { return bare > 0.0F; })) < weights.alreadyOn,
+				"<forAnotherTime>, once for each <bare>, must be less than <alreadyOn>"
+			);
+			refuseUnless(weights.anyShort > weights.farthest + weights.notTheirs, "<anyShort> must be more than <farthest> and <notTheirs> together");
+			const float allBare = std::accumulate(weights.bare.begin(), weights.bare.end(), 0.0F);
+			refuseUnless(
+				weights.askedByCondition > weights.anyShort + weights.extreme * weights.eachShort + fetching + allBare,
+				"<askedByCondition> must be more than <extreme> times <eachShort>, with <anyShort>, <farthest>, <notTheirs>, <alreadyOn>, and every <bare>"
 			);
 			refuseUnless(weights.askedOfThem > weights.askedByCondition, "<askedOfThem> must be more than <askedByCondition>");
 			refuseUnless(weights.eachExtreme > weights.eachShort, "<eachExtreme> must be more than <eachShort>");
@@ -59,8 +68,8 @@ namespace outfits {
 				refuseUnless(weights.bare[static_cast<size_t>(slot)] > 0.0F, "<bare slot=\"" + name + "\"> must be there, and more than 0");
 			}
 			refuseUnless(
-				std::ranges::all_of(weights.bare, [&](float bare) { return bare == 0.0F || bare > weights.forAnotherTime; }),
-				"a <bare> must be more than <forAnotherTime>"
+				std::ranges::all_of(weights.bare, [&](float bare) { return bare == 0.0F || bare > 2.0F * weights.noLongerAskedFor + fetching; }),
+				"a <bare> must be more than twice <noLongerAskedFor>, with <farthest>, <notTheirs>, and <alreadyOn>"
 			);
 		}
 

@@ -16,8 +16,8 @@ namespace outfits {
 		/// Against putting anything on, in metres, so nobody puts on what makes no difference.
 		constexpr double kPuttingOn = 1.0;
 
-		/// What the one garment they were told to wear is worth: more than any cold, or anything else, can count against it.
-		constexpr float kForced = 1.0e12F;
+		/// Short by less than this is enough: rounding.
+		constexpr float kSameAmount = 0.001F;
 
 		using SlotMask = uint32_t;
 
@@ -30,14 +30,12 @@ namespace outfits {
 
 		/// What one thing the player set up asks for in a slot.
 		struct Wish {
-			std::vector<const TypeTicks*> ticked;						  ///< any of these: a condition can have several outfits
-			ecs::EntityID				  garment = ecs::kInvalidEntity; ///< or the one garment they were told to wear
+			std::vector<const TypeTicks*> ticked; ///< any of these: a condition can have several outfits
 
-			[[nodiscard]] bool isEmpty() const { return ticked.empty() && garment == ecs::kInvalidEntity; }
+			[[nodiscard]] bool isEmpty() const { return ticked.empty(); }
 			[[nodiscard]] bool isMetBare() const { return std::ranges::any_of(ticked, &TypeTicks::nothing); }
 			[[nodiscard]] bool isMetBy(const Candidate& candidate) const {
-				return (garment != ecs::kInvalidEntity && candidate.item == garment) ||
-					   std::ranges::any_of(ticked, [&](const TypeTicks* ticks) { return ticks->includes(candidate.garment->type, candidate.defName); });
+				return std::ranges::any_of(ticked, [&](const TypeTicks* ticks) { return ticks->includes(candidate.garment->type, candidate.defName); });
 			}
 		};
 
@@ -45,7 +43,7 @@ namespace outfits {
 			AskedBy		 by;
 			float		 worth = 0.0F;
 			bool		 isLimit = false; ///< where it can't be met, a slot that may be bare is left bare
-			bool		 staysOn = false; ///< ConditionAmount::staysOn, of its condition
+			bool		 staysOn = false; ///< ClothingCondition::staysOn, of its condition
 			BySlot<Wish> slots;
 		};
 
@@ -66,10 +64,8 @@ namespace outfits {
 			});
 		}
 
-		/// The first of `asks` that wants `candidate` on; null when none does.
-		const Ask* firstCallingFor(const std::vector<Ask>& asks, const Candidate& candidate) {
-			const auto found = std::ranges::find_if(asks, [&](const Ask& ask) { return callsFor(ask, candidate); });
-			return found == asks.end() ? nullptr : &*found;
+		bool anyCallsFor(const std::vector<Ask>& asks, const Candidate& candidate) {
+			return std::ranges::any_of(asks, [&](const Ask& ask) { return callsFor(ask, candidate); });
 		}
 
 		/// Whoever was told to wear it, before its owner.
@@ -99,14 +95,6 @@ namespace outfits {
 			const ColonyOutfits&	colony = args.colony;
 			const ColonistClothing& clothing = colony.clothingOf(args.colonist);
 			Asks					asks;
-
-			Ask told{.by = {.from = AskedFrom::Hand}, .worth = kForced, .slots = {}};
-			for (const ToldToWear& each : clothing.told) {
-				for (const assets::ClothingSlot slot : each.slots) {
-					told.slots[static_cast<size_t>(slot)].garment = each.item;
-				}
-			}
-			asks.now.push_back(std::move(told));
 
 			Ask byHand{.by = {.from = AskedFrom::Hand}, .worth = args.weights.askedOfThem, .isLimit = true, .slots = {}};
 			for (size_t slot = 0; slot < byHand.slots.size(); ++slot) {
@@ -143,34 +131,21 @@ namespace outfits {
 				for (const OutfitId id : each.outfits) {
 					addOutfit(ask, id);
 				}
-				if (holdsIn(*each.condition, colony.definitions(), args.moment)) {
-					asks.now.push_back(std::move(ask));
-				} else if (!ask.staysOn) {
-					asks.forAnotherTime.push_back(std::move(ask));
-				}
+				(holdsIn(*each.condition, colony.definitions(), args.moment) ? asks.now : asks.forAnotherTime).push_back(std::move(ask));
 			}
 			return asks;
 		}
 
-		/// Whether what a garment went on for is over, or deleted.
-		bool isOver(const PutOnFor& putOnFor, const ChooseClothesArgs& args) {
-			const ClothingConditions& definitions = args.colony.definitions();
-			if (putOnFor.condition != ConditionId{}) {
-				return std::ranges::none_of(args.colony.conditionsOf(args.colonist), [&](const ColonistCondition& each) {
-					return each.condition->id == putOnFor.condition && holdsIn(*each.condition, definitions, args.moment);
-				});
-			}
-			const ClothingCondition* definition = definitions.find(putOnFor.definition);
-			return !putOnFor.definition.empty() &&
-				   (definition == nullptr || !args.moment.holds[static_cast<size_t>(definition - definitions.all.data())]);
-		}
-
-		/// Whether `candidate` is only for a time that isn't now.
-		bool isForAnotherTime(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
-			if (firstCallingFor(asks.now, candidate) != nullptr) {
+		/// Whether `candidate` is on only for something that is over: nothing asks for it now, and what it went on for was a
+		/// condition's outfit, or an amount whose definition doesn't hold or is gone.
+		bool isOver(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
+			if (!hasOn(candidate, args) || anyCallsFor(asks.now, candidate)) {
 				return false;
 			}
-			return hasOn(candidate, args) ? isOver(candidate.putOnFor, args) : firstCallingFor(asks.forAnotherTime, candidate) != nullptr;
+			const ClothingConditions& definitions = args.colony.definitions();
+			const ClothingCondition*  definition = definitions.find(candidate.putOnFor.definition);
+			const bool				  holds = definition != nullptr && args.moment.holds[static_cast<size_t>(definition - definitions.all.data())];
+			return candidate.putOnFor.condition != ConditionId{} || (!candidate.putOnFor.definition.empty() && !holds);
 		}
 
 		class Chooser {
@@ -182,24 +157,27 @@ namespace outfits {
 				for (const AmountNow& now : args.moment.amounts) {
 					addAmount(*args.colony.definitions().all[now.definition].amount, now.amount);
 				}
-				for (size_t index = 0; index < args.candidates.size(); ++index) {
-					const Candidate& candidate = args.candidates[index];
-					assert(candidate.garment != nullptr);
-					if (!candidate.garment->wornIn.empty() && mayWear(candidate, args) && !isTooFar(candidate, args)) {
-						add(index);
+				for (const bool isTurnOfTold : {true, false}) {
+					for (size_t index = 0; index < args.candidates.size(); ++index) {
+						const Candidate& candidate = args.candidates[index];
+						assert(candidate.garment != nullptr);
+						if (!candidate.garment->wornIn.empty() && isTold(candidate, args) == isTurnOfTold && mayWear(candidate, args) &&
+							!isTooFar(candidate, args)) {
+							add(index);
+						}
 					}
 				}
 			}
 
 			/// As indices of candidates.
 			std::vector<size_t> choose() {
-				covered = slotsOf(on) & kNeverBared;
-				grantAsks();
-				weighSlots();
-				improve(true);
-				improve(false);
+				std::vector<size_t> best = on;
+				do {
+					covered = notToBeBared(best);
+					best = bestFrom(best);
+				} while (notToBeBared(best) != covered); // What can be granted hangs on it, and they'd choose again with these on.
 				std::vector<size_t> chosen;
-				for (const size_t option : on) {
+				for (const size_t option : best) {
 					chosen.push_back(options[option].index);
 				}
 				return chosen;
@@ -211,8 +189,10 @@ namespace outfits {
 				const Candidate*   candidate = nullptr;
 				SlotMask		   slots = 0;
 				bool			   isShared = false;
-				double			   worth = 0.0;
-				std::vector<float> effects; ///< by `amounts`
+				bool			   isFixed = false; ///< told to wear it
+				double			   worth = 0.0;	   ///< by itself
+				double			   asIsAsked = 0.0; ///< for what was granted in its slots
+				std::vector<float> effects;		   ///< by `amounts`
 			};
 			struct Granted {
 				const Wish* wish = nullptr;
@@ -238,33 +218,85 @@ namespace outfits {
 
 			void add(size_t index) {
 				const Candidate& candidate = args.candidates[index];
-				Option			 option{.index = index, .candidate = &candidate, .isShared = whoseIs(candidate, args.colony) == ecs::kInvalidEntity};
+				Option			 option{
+							 .index = index,
+							 .candidate = &candidate,
+							 .isShared = whoseIs(candidate, args.colony) == ecs::kInvalidEntity,
+							 .isFixed = isTold(candidate, args)
+				};
+				size_t keptCovered = 0;
 				for (const assets::ClothingSlot slot : candidate.garment->wornIn) {
 					option.slots |= maskOf(slot);
+					keptCovered += weights.bare[static_cast<size_t>(slot)] > 0.0F ? 1 : 0;
 				}
-				option.worth = (hasOn(candidate, args) ? weights.alreadyOn : -kPuttingOn) - (isTold(candidate, args) ? 0.0F : candidate.distance);
-				option.worth -= option.isShared ? weights.notTheirs : 0.0F;
-				if (isForAnotherTime(candidate, asks, args)) {
-					option.worth -= weights.forAnotherTime * static_cast<float>(candidate.garment->wornIn.size());
+				if ((option.slots & fixed) != 0) {
+					return;
 				}
 				for (const Wanted& wanted : amounts) {
 					option.effects.push_back(effectOf(*candidate.garment, candidate.material, wanted.effect));
 				}
-				if (hasOn(candidate, args) && (slotsOf(on) & option.slots) == 0) {
+				if (option.isFixed) {
+					fixed |= option.slots;
+				} else {
+					weigh(option, keptCovered);
+				}
+				if ((option.isFixed || hasOn(candidate, args)) && (slotsOf(on) & option.slots) == 0) {
 					on.push_back(options.size());
 				}
 				options.push_back(std::move(option));
 			}
 
+			/// What `option` is worth by itself, going in `keptCovered` of the slots that count against them when bare.
+			///
+			/// While an amount holds, what clothes do for it settles it. What is on for something that is over then counts as if it
+			/// were in the pack, so it doesn't come off only to go on again.
+			void weigh(Option& option, size_t keptCovered) const {
+				const Candidate& candidate = *option.candidate;
+				const double	 lean = weights.forAnotherTime * static_cast<double>(keptCovered);
+				option.worth = -kPuttingOn - candidate.distance - (option.isShared ? weights.notTheirs : 0.0F);
+				if (isOver(candidate, asks, args)) {
+					option.worth -= amounts.empty() ? weights.noLongerAskedFor * static_cast<double>(std::max(keptCovered, size_t{1})) : lean;
+				} else if (hasOn(candidate, args)) {
+					option.worth = weights.alreadyOn;
+				} else if (amounts.empty() && !anyCallsFor(asks.now, candidate) && anyCallsFor(asks.forAnotherTime, candidate)) {
+					option.worth -= lean;
+				}
+			}
+
 			[[nodiscard]] static bool fills(SlotMask slots, size_t slot) { return (slots >> slot & 1U) != 0; }
+
+			/// Those of kNeverBared that `worn` covers, but for the ones something asks to have bare, whether or not it is granted.
+			[[nodiscard]] SlotMask notToBeBared(const std::vector<size_t>& worn) const {
+				SlotMask slots = slotsOf(worn) & kNeverBared;
+				for (size_t slot = 0; slot < granted.size(); ++slot) {
+					if (std::ranges::any_of(asks.now, [&](const Ask& ask) { return ask.slots[slot].isMetBare(); })) {
+						slots &= ~maskOf(static_cast<assets::ClothingSlot>(slot));
+					}
+				}
+				return slots;
+			}
+
+			/// The best they could have on without baring what is `covered`, which `worn` doesn't.
+			std::vector<size_t> bestFrom(const std::vector<size_t>& worn) {
+				grantAsks();
+				weighSlots();
+				std::vector<size_t> best = improved(improved(worn, true), false);
+				if (!meetsAllGranted(best)) {
+					if (std::vector<size_t> other = improved(withAllGrantedMet(best), false); scoreOf(other) > scoreOf(best) + kSameScore) {
+						best = std::move(other);
+					}
+				}
+				return best;
+			}
 
 			/// Goes down the asks and grants each one that can be met along with everything granted above it. So an ask nobody
 			/// can meet takes up no place, and a garment never outbids what ranks above it in any of its slots.
 			void grantAsks() {
+				granted = {};
 				for (const Ask& ask : asks.now) {
 					for (size_t slot = 0; slot < ask.slots.size(); ++slot) {
 						const Wish& wish = ask.slots[slot];
-						if (wish.isEmpty()) {
+						if (wish.isEmpty() || fills(fixed, slot)) {
 							continue;
 						}
 						Granted rule{.wish = &wish, .worth = ask.worth, .isMetBare = wish.isMetBare()};
@@ -278,7 +310,7 @@ namespace outfits {
 
 			bool grant(size_t slot, const Granted& rule) {
 				granted[slot].push_back(rule);
-				if (canAllBeMet(0)) {
+				if (meetingAllGranted(fixed).has_value()) {
 					return true;
 				}
 				granted[slot].pop_back();
@@ -290,33 +322,57 @@ namespace outfits {
 				return !granted[slot].empty() && std::ranges::all_of(granted[slot], &Granted::isMetBare);
 			}
 
-			/// Whether some garments in reach, no two of them in one slot, meet everything granted, with `filled` taken.
-			[[nodiscard]] bool canAllBeMet(SlotMask filled) const {
-				const auto mayStayBare = [&](size_t slot) { return granted[slot].empty() ? !fills(covered, slot) : isAskedBare(slot); };
-				size_t	   slot = 0;
-				while (slot < granted.size() && (fills(filled, slot) || mayStayBare(slot))) {
+			/// Some garments in reach, no two of them in one slot, that meet everything granted, with `filled` taken. None when
+			/// none do.
+			[[nodiscard]] std::optional<std::vector<size_t>> meetingAllGranted(SlotMask filled) const {
+				size_t slot = 0;
+				while (slot < granted.size() &&
+					   (fills(filled, slot) || (!fills(covered, slot) && std::ranges::all_of(granted[slot], &Granted::isMetBare)))) {
 					++slot;
 				}
 				if (slot == granted.size()) {
-					return true;
+					return std::vector<size_t>{};
 				}
 				std::vector<SlotMask> tried;
-				for (const Option& option : options) {
+				for (size_t index = 0; index < options.size(); ++index) {
+					const Option& option = options[index];
 					if (!fills(option.slots, slot) || (option.slots & filled) != 0 || std::ranges::find(tried, option.slots) != tried.end() ||
 						!meetsAllGranted(option)) {
 						continue;
 					}
 					tried.push_back(option.slots);
-					if (canAllBeMet(filled | option.slots)) {
-						return true;
+					if (std::optional<std::vector<size_t>> rest = meetingAllGranted(filled | option.slots)) {
+						rest->push_back(index);
+						return rest;
 					}
 				}
-				return false;
+				return std::nullopt;
+			}
+
+			/// Garments that meet everything granted, with those of `worn` that go with them.
+			[[nodiscard]] std::vector<size_t> withAllGrantedMet(const std::vector<size_t>& worn) const {
+				std::vector<size_t> meeting = meetingAllGranted(fixed).value_or(std::vector<size_t>{});
+				for (const size_t option : worn) {
+					if ((slotsOf(meeting) & options[option].slots) == 0 && meetsAllGranted(options[option])) {
+						meeting.push_back(option);
+					}
+				}
+				return meeting;
+			}
+
+			[[nodiscard]] bool meetsAllGranted(const std::vector<size_t>& worn) const {
+				const SlotMask slots = slotsOf(worn);
+				for (size_t slot = 0; slot < granted.size(); ++slot) {
+					if (!fills(slots, slot) && !std::ranges::all_of(granted[slot], &Granted::isMetBare)) {
+						return false;
+					}
+				}
+				return std::ranges::all_of(worn, [&](size_t option) { return meetsAllGranted(options[option]); });
 			}
 
 			[[nodiscard]] bool meetsAllGranted(const Option& option) const {
 				for (size_t slot = 0; slot < granted.size(); ++slot) {
-					if (fills(option.slots, slot) &&
+					if (fills(option.slots, slot) && !option.isFixed &&
 						!std::ranges::all_of(granted[slot], [&](const Granted& rule) { return rule.wish->isMetBy(*option.candidate); })) {
 						return false;
 					}
@@ -331,6 +387,9 @@ namespace outfits {
 			/// Going against an ask, or baring a slot, has to be worse than any heat, so it also counts as much as all the heat
 			/// that could be spared by it.
 			void weighSlots() {
+				for (Option& option : options) {
+					option.asIsAsked = 0.0;
+				}
 				BySlot<double> heat{};
 				double		   allHeat = 0.0;
 				for (size_t slot = 0; slot < heat.size(); ++slot) {
@@ -357,7 +416,7 @@ namespace outfits {
 						better->second = worse->second + granted[slot][apart].worth + 2.0 * allHeat;
 					}
 					for (Option& option : options) {
-						option.worth += fills(option.slots, slot) ? ranks.at(metBy(&option)) : 0.0;
+						option.asIsAsked += fills(option.slots, slot) ? ranks.at(metBy(&option)) : 0.0;
 					}
 					const bool isLeftBare = weights.bare[slot] == 0.0F || isAskedBare(slot);
 					bareWorth[slot] = ranks.at(metBy(nullptr)) - (isLeftBare ? 0.0 : weights.bare[slot] + heat[slot]);
@@ -381,20 +440,20 @@ namespace outfits {
 				return heat;
 			}
 
-			/// Makes the one change that helps most, over and over, until none does. A change puts a garment on or takes one
+			/// `worn` after the one change that helps most, over and over, until none does. A change puts a garment on or takes one
 			/// off. What it clashes with comes off, and a slot that leaves bare is filled again as well as it can be before the
 			/// change is judged: a dress makes way for a shirt only with trousers to go with it.
-			void improve(bool onlyTheirs) {
-				double score = scoreOf(on);
+			[[nodiscard]] std::vector<size_t> improved(std::vector<size_t> worn, bool onlyTheirs) const {
+				double score = scoreOf(worn);
 				for (bool changed = true; changed;) {
 					changed = false;
-					std::vector<size_t> best = on;
+					std::vector<size_t> best = worn;
 					for (size_t option = 0; option < options.size(); ++option) {
-						if (onlyTheirs && options[option].isShared) {
+						if (options[option].isFixed || (onlyTheirs && options[option].isShared)) {
 							continue;
 						}
-						std::vector<size_t> trial = refilled(changedBy(option), onlyTheirs);
-						if (baresWhatWasCovered(trial)) {
+						std::vector<size_t> trial = refilled(changedBy(worn, option), slotsOf(worn), onlyTheirs);
+						if ((covered & ~slotsOf(trial)) != 0) {
 							continue;
 						}
 						if (const double trialScore = scoreOf(trial); trialScore > score + kSameScore) {
@@ -403,8 +462,9 @@ namespace outfits {
 							changed = true;
 						}
 					}
-					on = std::move(best);
+					worn = std::move(best);
 				}
+				return worn;
 			}
 
 			[[nodiscard]] SlotMask slotsOf(const std::vector<size_t>& worn) const {
@@ -415,20 +475,10 @@ namespace outfits {
 				return slots;
 			}
 
-			[[nodiscard]] bool baresWhatWasCovered(const std::vector<size_t>& worn) const {
-				const SlotMask bared = covered & ~slotsOf(worn);
-				for (size_t slot = 0; slot < granted.size(); ++slot) {
-					if (fills(bared, slot) && !isAskedBare(slot)) {
-						return true;
-					}
-				}
-				return false;
-			}
-
 			[[nodiscard]] double scoreOf(const std::vector<size_t>& worn) const {
 				double score = 0.0;
 				for (const size_t option : worn) {
-					score += options[option].worth;
+					score += options[option].worth + options[option].asIsAsked;
 				}
 				const SlotMask slots = slotsOf(worn);
 				for (size_t slot = 0; slot < bareWorth.size(); ++slot) {
@@ -439,24 +489,25 @@ namespace outfits {
 					for (const size_t option : worn) {
 						together += options[option].effects[index];
 					}
-					const Wanted& wanted = amounts[index];
-					if (wanted.atMost) {
-						score -= std::max(together - wanted.amount, 0.0F) * weights.eachShort;
-					} else {
-						const float enough = wanted.amount * (1.0F + weights.margin);
-						score -= costOfMissingBy(enough - together) + std::max(together - enough, 0.0F) * weights.eachPast;
-					}
+					score -= costOf(amounts[index], together);
 				}
 				return score;
 			}
 
-			[[nodiscard]] float costOfMissingBy(float amount) const {
-				return std::max(amount, 0.0F) * weights.eachShort + std::max(amount - weights.extreme, 0.0F) * (weights.eachExtreme - weights.eachShort);
+			/// Of clothes that come to `together`: too little, or too much.
+			[[nodiscard]] float costOf(const Wanted& wanted, float together) const {
+				if (wanted.atMost) {
+					return std::max(together - wanted.amount, 0.0F) * weights.eachShort;
+				}
+				const float enough = wanted.amount * (1.0F + weights.margin);
+				const float missing = std::max(enough - together, 0.0F);
+				return (together < wanted.amount - kSameAmount ? weights.anyShort : 0.0F) + missing * weights.eachShort +
+					   std::max(missing - weights.extreme, 0.0F) * (weights.eachExtreme - weights.eachShort) +
+					   std::max(together - enough, 0.0F) * weights.eachPast;
 			}
 
-			/// What is on, with `option` off if it was on, and on in place of what it clashes with if not.
-			[[nodiscard]] std::vector<size_t> changedBy(size_t option) const {
-				std::vector<size_t> worn = on;
+			/// `worn` with `option` off if it was on, and on in place of what it clashes with if not.
+			[[nodiscard]] std::vector<size_t> changedBy(std::vector<size_t> worn, size_t option) const {
 				if (std::erase(worn, option) == 0) {
 					std::erase_if(worn, [&](size_t other) { return (options[other].slots & options[option].slots) != 0; });
 					worn.push_back(option);
@@ -464,10 +515,10 @@ namespace outfits {
 				return worn;
 			}
 
-			/// `worn` with the slots it left bare, against what is on, filled where that helps.
-			[[nodiscard]] std::vector<size_t> refilled(std::vector<size_t> worn, bool onlyTheirs) const {
+			/// `worn` with those of `slots` it leaves bare filled where that helps.
+			[[nodiscard]] std::vector<size_t> refilled(std::vector<size_t> worn, SlotMask slots, bool onlyTheirs) const {
 				double score = scoreOf(worn);
-				while (const SlotMask bared = slotsOf(on) & ~slotsOf(worn)) {
+				while (const SlotMask bared = slots & ~slotsOf(worn)) {
 					std::optional<size_t> best;
 					for (size_t option = 0; option < options.size(); ++option) {
 						if ((onlyTheirs && options[option].isShared) || (options[option].slots & bared) == 0 ||
@@ -496,8 +547,9 @@ namespace outfits {
 			std::vector<Option>			 options;
 			BySlot<std::vector<Granted>> granted;	  ///< the highest first
 			BySlot<double>				 bareWorth{}; ///< of nothing on there
-			std::vector<size_t>			 on;		  ///< into options
-			SlotMask					 covered = 0; ///< of kNeverBared, when they started
+			std::vector<size_t>			 on;		  ///< into options: what they have on, with what they were told to wear in place of what clashes
+			SlotMask					 fixed = 0;	  ///< filled by what they were told to wear
+			SlotMask					 covered = 0; ///< may not be bared
 		};
 
 		/// What they'd wear, as indices of candidates, if there were no conditions but those whose clothes stay on.
@@ -516,11 +568,13 @@ namespace outfits {
 			return Chooser(without, asks).choose();
 		}
 
-		/// What `candidate`, which goes on now and wouldn't without the conditions, goes on for: the first condition that calls for
+		/// What `candidate`, which goes on now and wouldn't without the conditions, goes on for: the first of them that calls for
 		/// it, or else an amount it helps with.
 		PutOnFor reasonFor(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
-			if (const Ask* ask = firstCallingFor(asks.now, candidate)) {
-				return ask->by.from == AskedFrom::Condition && !ask->staysOn ? PutOnFor{.definition = {}, .condition = ask->by.condition} : PutOnFor{};
+			for (const Ask& ask : asks.now) {
+				if (ask.by.from == AskedFrom::Condition && !ask.staysOn && callsFor(ask, candidate)) {
+					return {.definition = {}, .condition = ask.by.condition};
+				}
 			}
 			for (const AmountNow& amount : args.moment.amounts) {
 				const ClothingCondition& definition = args.colony.definitions().all[amount.definition];
@@ -532,12 +586,15 @@ namespace outfits {
 			return {};
 		}
 
-		/// Whether a slot of somebody's own, set by hand, rules `candidate` out.
-		bool isRuledOut(const Candidate& candidate, const Asks& asks) {
-			return std::ranges::any_of(asks.now, [&](const Ask& ask) {
-				return ask.by.from == AskedFrom::Hand && std::ranges::any_of(candidate.garment->wornIn, [&](assets::ClothingSlot slot) {
+		/// Whether what was set by hand for somebody, in a slot `candidate` goes in, rules it out.
+		bool isRuledOut(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
+			return std::ranges::any_of(candidate.garment->wornIn, [&](assets::ClothingSlot slot) {
+				return std::ranges::any_of(args.colony.clothingOf(args.colonist).told, [&](const ToldToWear& told) {
+						   return told.item != candidate.item && std::ranges::find(told.slots, slot) != told.slots.end();
+					   }) ||
+					   std::ranges::any_of(asks.now, [&](const Ask& ask) {
 						   const Wish& wish = ask.slots[static_cast<size_t>(slot)];
-						   return !wish.isEmpty() && !wish.isMetBy(candidate);
+						   return ask.by.from == AskedFrom::Hand && !wish.isEmpty() && !wish.isMetBy(candidate);
 					   });
 			});
 		}
@@ -568,7 +625,7 @@ namespace outfits {
 					}
 				} else if (isTooFar(candidate, args.choice)) {
 					tooFar = true;
-				} else if (isRuledOut(candidate, args.asks)) {
+				} else if (isRuledOut(candidate, args.asks, args.choice)) {
 					ruledOut = true;
 				} else {
 					couldBeMet = true;
@@ -593,6 +650,10 @@ namespace outfits {
 			const auto		 there = std::ranges::find_if(wear, [&](const Worn& each) { return isWornIn(args.candidates[each.candidate], slot); });
 			const Candidate* worn = there == wear.end() ? nullptr : &args.candidates[there->candidate];
 			SlotAnswer		 answer;
+			if (worn != nullptr && isTold(*worn, args)) {
+				answer.metFor = AskedBy{.from = AskedFrom::Hand};
+				return answer;
+			}
 			for (const Ask& ask : asks.now) {
 				const Wish& wish = ask.slots[slot];
 				if (wish.isEmpty()) {

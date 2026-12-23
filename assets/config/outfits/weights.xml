@@ -14,27 +14,37 @@
   <!-- Against going without what was asked for in a slot: by the types ticked by hand or the assigned outfit, and by a
        condition. Which of several comes first isn't decided here; that is their order. These say how cold it has to get
        before warmth wins over what was asked for. Heat never does. -->
-  <askedOfThem>11000</askedOfThem>
-  <askedByCondition>4000</askedByCondition>
-  <!-- Against a garment that is only for another time, such as nightclothes by day, for each slot it goes in. More than
-       `farthest`, `notTheirs`, and `alreadyOn` together, so it comes off for anything in reach. -->
-  <forAnotherTime>400</forAnotherTime>
+  <askedOfThem>29500</askedOfThem>
+  <askedByCondition>10300</askedByCondition>
+  <!-- Against a garment that is on only for something that is over, such as the nightshirt in the morning. It counts once
+       for each slot below that it goes in, and once if it goes in none of them. More than `farthest` and `notTheirs`
+       together, so it comes off for anything in reach. While they're cold or hot it doesn't count, and the garment is as
+       good as in their pack. -->
+  <noLongerAskedFor>300</noLongerAskedFor>
+  <!-- Against putting on a garment that a condition asks for, and that condition isn't so: nightclothes by day. For each
+       slot below that it goes in, and not while they're cold or hot. A small lean, for choosing between two that are both
+       at hand. Less than `alreadyOn`, even for a garment that goes in all four. -->
+  <forAnotherTime>10</forAnotherTime>
 
   <!-- Against having nothing in a slot, unless Nothing is ticked there. These four must be listed; any other slot can be
-       bare. More than `forAnotherTime`, so nobody goes barefoot because their boots are for work. -->
-  <bare slot="Underwear">1000</bare>
-  <bare slot="Tops">1000</bare>
-  <bare slot="Bottoms">1000</bare>
-  <bare slot="Footwear">1000</bare>
+       bare. More than `noLongerAskedFor` twice over, `farthest`, `notTheirs`, and `alreadyOn` together, so nobody goes
+       barefoot because the work their boots are for is over. -->
+  <bare slot="Underwear">1500</bare>
+  <bare slot="Tops">1500</bare>
+  <bare slot="Bottoms">1500</bare>
+  <bare slot="Footwear">1500</bare>
 
   <!-- When a condition carries an amount: they aim for that much and `margin` times it more. Each unit (a degree, for
-       warmth) short of that counts `eachShort` against what they'd have on together, and each one past it `eachPast`. Where
-       the amount is the most they should have, each unit over it counts `eachShort`, and there is no margin. A
-       unit short beyond `extreme` counts `eachExtreme`: that is where warmth starts to win over what a condition asks for,
-       so `extreme` times `eachShort`, and the walk, is less than `askedByCondition`. -->
+       warmth) short of that counts `eachShort` against what they'd have on together, and each one past it `eachPast`.
+       Being short of the amount itself, by however little, counts `anyShort` besides: more than `farthest` and `notTheirs`
+       together, so somebody a degree too cold takes a coat nobody owns rather than stay cold. Where the amount is the most
+       they should have, each unit over it counts `eachShort`, and there is no margin. A unit short beyond `extreme` counts
+       `eachExtreme`: that is where warmth starts to win over what a condition asks for, so `extreme` times `eachShort`,
+       `anyShort`, `farthest`, `notTheirs`, `alreadyOn`, and all the `bare` together are less than `askedByCondition`. -->
   <margin>0.1</margin>
+  <anyShort>350</anyShort>
   <eachShort>90</eachShort>
   <eachPast>4</eachPast>
-  <extreme>40</extreme>
-  <eachExtreme>1500</eachExtreme>
+  <extreme>39.5</extreme>
+  <eachExtreme>4000</eachExtreme>
 </OutfitWeights>

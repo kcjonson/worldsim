@@ -21,12 +21,34 @@ namespace outfits {
 		using enum assets::ClothingSlot;
 		constexpr std::array kDontJustComeOff{Underwear, Tops, Bottoms, Footwear};
 		TypeTicks			 ticks;
-		ticks.set({}, true);
+		ticks.mark({}, true);
 		ticks.setNothing(std::ranges::find(kDontJustComeOff, slot) == kDontJustComeOff.end());
 		return ticks;
 	}
 
-	void TypeTicks::set(const TypePath& at, bool ticked) {
+	void TypeTicks::set(const TypePath& at, bool ticked, const assets::GarmentType& types) {
+		mark(at, ticked);
+		untickEmptied(types, {});
+	}
+
+	bool TypeTicks::untickEmptied(const assets::GarmentType& type, const TypePath& at) {
+		bool anyTicked = false;
+		for (const assets::GarmentType& child : type.children) {
+			TypePath under = at;
+			if (child.garment.empty()) {
+				under.branches.push_back(child.name);
+				anyTicked = untickEmptied(child, under) || anyTicked;
+			} else {
+				anyTicked = includes(at.branches, child.garment) || anyTicked;
+			}
+		}
+		if (!anyTicked && !type.children.empty()) {
+			mark(at, false);
+		}
+		return anyTicked;
+	}
+
+	void TypeTicks::mark(const TypePath& at, bool ticked) {
 		std::erase_if(marks, [&](const Mark& mark) { return isAtOrAbove(at, mark.at.branches, mark.at.garment); });
 		if (includes(at.branches, at.garment) != ticked) {
 			marks.push_back({.at = at, .ticked = ticked});

@@ -155,7 +155,7 @@ namespace {
 	TEST_F(ClothingConditionsTest, EveryWeightIsInTheFile) {
 		std::ofstream(folder.path() / "weights.xml") << "<OutfitWeights><farthest>-1</farthest><bare slot=\"Socks\">1</bare><reach>1</reach></OutfitWeights>";
 		const OutfitWeightsLoad load = loadOutfitWeights(folder.path() / "weights.xml");
-		EXPECT_EQ(load.errors.size(), 13U) << "one is below 0, ten are missing, a slot is no slot, and an element is unknown";
+		EXPECT_EQ(load.errors.size(), 15U) << "one is below 0, twelve are missing, a slot is no slot, and an element is unknown";
 	}
 
 	TEST_F(ClothingConditionsTest, AWeightThatWouldBreakARuleIsRefused) {
@@ -163,16 +163,18 @@ namespace {
 		const std::string shipped{std::istreambuf_iterator<char>(file), {}};
 		for (const auto& [from, to, message] : std::initializer_list<std::array<const char*, 3>>{
 				 {"<notTheirs>150<", "<notTheirs>100<", "<notTheirs> must be more"},
-				 {"<forAnotherTime>400<", "<forAnotherTime>325<", "<forAnotherTime> must be more"},
-				 {"<askedByCondition>4000<", "<askedByCondition>3900<", "<askedByCondition> must be more"},
-				 {"<askedOfThem>11000<", "<askedOfThem>4000<", "<askedOfThem> must be more"},
-				 {"<eachExtreme>1500<", "<eachExtreme>90<", "<eachExtreme> must be more"},
-				 {"<bare slot=\"Tops\">1000<", "<bare slot=\"Tops\">400<", "a <bare> must be more"},
-				 {"<bare slot=\"Tops\">1000</bare>", "", "<bare slot=\"Tops\"> must be there"},
+				 {"<noLongerAskedFor>300<", "<noLongerAskedFor>250<", "<noLongerAskedFor> must be more"},
+				 {"<forAnotherTime>10<", "<forAnotherTime>19<", "<forAnotherTime>, once for each <bare>, must be less"},
+				 {"<anyShort>350<", "<anyShort>250<", "<anyShort> must be more"},
+				 {"<askedByCondition>10300<", "<askedByCondition>10230<", "<askedByCondition> must be more"},
+				 {"<askedOfThem>29500<", "<askedOfThem>10300<", "<askedOfThem> must be more"},
+				 {"<eachExtreme>4000<", "<eachExtreme>90<", "<eachExtreme> must be more"},
+				 {"<bare slot=\"Tops\">1500<", "<bare slot=\"Tops\">925<", "a <bare> must be more"},
+				 {"<bare slot=\"Tops\">1500</bare>", "", "<bare slot=\"Tops\"> must be there"},
 				 {"<bare slot=\"Tops\">", "<bare slot=\"Top\">", "no clothing slot \"Top\""},
 				 {"<eachPast>4<", "<eachPast>91<", "<eachPast> must be no more"},
 				 {"<eachShort>90<", "<eachShort>0<", "<eachShort> must be more"},
-				 {"<askedOfThem>11000<", "<askedOfThem>1e12<", "from 0 to 100000"},
+				 {"<askedOfThem>29500<", "<askedOfThem>1e12<", "from 0 to 100000"},
 				 {"<margin>", "<margin>0.1</margin><margin>", "<margin> is there twice"},
 				 {"<bare slot=\"Tops\">", "<bare slot=\"Bottoms\">", "<bare> is there twice"},
 			 }) {

@@ -14,7 +14,7 @@ The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md),
 
 ## How a slot gets its answer
 
-What was asked for is settled first, by its order. Then everything they'd have on is weighed together.
+What they were told to wear is on, whatever else is so. What was asked for is settled next, by its order. Then everything they'd have on is weighed together.
 
 **What an ask is.** The boxes ticked in a slot are an "or": a garment of any ticked type meets the ask, and so does a bare slot when Nothing is ticked. It's the same on a colonist and in an outfit. No box ticked is no ask.
 
@@ -25,7 +25,9 @@ What was asked for is settled first, by its order. Then everything they'd have o
 | the heavy coat and Nothing | stay as they are; cold puts the coat on and heat takes it off |
 | only Nothing | wear nothing there |
 
-**Settling what was asked for.** The order is: a garment they were told to wear, the types ticked by hand, the assigned outfit, then each condition that holds, from the top of the list. Going down it, each ask for a slot is granted if it can be met with what is in reach, along with everything granted above it.
+**Settling what was asked for.** The order is: the types ticked by hand, the assigned outfit, then each condition that holds, from the top of the list. Going down it, each ask for a slot is granted if it can be met with what is in reach, along with everything granted above it.
+
+Tops and Bottoms can be bare only if they are already, or if something asks for Nothing there. That is read off all the asks that hold before any is granted.
 
 - An ask nobody can meet takes up no place. Two asks for one slot are both granted when one garment is both.
 - A garment in several slots can't outbid anything. A nightshirt isn't granted for sleep while a shirt in reach is granted to the assigned outfit, because both go in Tops.
@@ -40,18 +42,22 @@ What was asked for is settled first, by its order. Then everything they'd have o
 | Putting something on | 1 |
 | Nobody owns it | 150 |
 | They have it on | 75 the other way |
-| Going without a granted ask | 11000 by hand or assigned, 4000 for a condition; the one garment they were told to wear always wins |
-| Only for another time | 400 for each slot it goes in |
-| An empty slot | 1000 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
-| Too cold: each degree short of the amount and a tenth more | 90, and 1500 past 40 degrees short |
+| It's on, and what it went on for is over | 300 for each of Underwear, Tops, Bottoms, and Footwear that it goes in, and once if it goes in none; not while they're cold or hot |
+| It's off, and only a condition that isn't so names it | 10 for each of those slots; not while they're cold or hot |
+| Going without a granted ask | 29500 by hand or assigned, 10300 for a condition |
+| An empty slot | 1500 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
+| Too cold at all, short of the amount by however little | 350 |
+| Each degree short of the amount and a tenth more | 90, and 4000 past 39.5 degrees short |
 | Each degree past that | 4 |
 | Too hot: each degree over the amount | 90 |
 
-**Two asks for one slot.** What could go there is ranked by which asks it meets, the higher ask first, and each rank costs more than the one above it by the ask that tells them apart. Combat asks for a rain jacket or a heavy jacket, and a condition below it for the rain jacket. The rain jacket is best, the heavy jacket costs 4000, and a parka that is neither costs 8000. So a lower ask never costs a higher one.
+**A free coat nearby.** The 350 is more than the walk and the 150 together. Somebody one degree too cold, with nothing of their own that helps, fetches a coat nobody owns rather than stay cold.
+
+**Two asks for one slot.** What could go there is ranked by which asks it meets, the higher ask first, and each rank costs more than the one above it by the ask that tells them apart. Combat asks for a rain jacket or a heavy jacket, and a condition below it for the rain jacket. The rain jacket is best, the heavy jacket costs 10300, and a parka that is neither costs 20600. So a lower ask never costs a higher one.
 
 **Heat.** Nothing that was asked for comes off for heat, and Underwear, Tops, Bottoms, and Footwear aren't bared by it, unless Nothing is ticked there. While it's too hot, going without an ask or baring one of those slots costs more by all the heat that could be spared, worked out from the garments in reach. Heat still decides between garments that meet an ask equally well.
 
-**Never bare.** A shirt or trousers never comes off with nothing in its place. That is a rule, not a number. There are two exceptions: Nothing granted there, and a garment that is now somebody else's, or that somebody else was told to wear, which comes off whatever they have left.
+**Never bare.** A shirt or trousers never comes off with nothing in its place. That is a rule, not a number. There are three exceptions: a garment they were told to wear that clashes with it, Nothing ticked there, and a garment that is now somebody else's, or that somebody else was told to wear, which comes off whatever they have left.
 
 They choose from what is theirs first, and go on from there with what nobody owns. So a coat and sweater of their own that are warm enough stay ahead of a parka on a shelf.
 
@@ -63,8 +69,8 @@ Ana has a shirt and trousers on, 4 degrees each, and a breastplate (0) and a swe
 
 | She needs | In the breastplate | In the sweater |
 |---|---|---|
-| 26, so aims for 28.6 | 20.6 short: 1854 | 12.6 short: 1134, and 4000 for going without the breastplate: 5134 |
-| 48, so aims for 52.8 | 44.8 short: 4032, and 6768 for the 4.8 past 40: 10800 | 36.8 short: 3312, and 4000: 7312 |
+| 26, so aims for 28.6 | 20.6 short: 1854, and 350: 2204 | 12.6 short: 1134, 350, and 10300 for going without the breastplate: 11784 |
+| 48, so aims for 52.8 | 44.8 short: 4032, 350, and 20723 for the 5.3 past 39.5: 25105 | 36.8 short: 3312, 350, and 10300: 13962 |
 
 She fights in the breastplate at 26 and in the sweater at 48.
 
@@ -72,7 +78,9 @@ She fights in the breastplate at 26 and in the sweater at 48.
 
 ## Told to wear one garment
 
-The player can tell a colonist to wear one actual garment. `tellToWear` takes its id and the slots it goes in, and in all of them it is the first ask there is, which only that garment meets. How far it is and whose it is don't count, and for everybody else it is out. Nothing outweighs it, neither heat nor any cold; only what ends it takes it off. Told to wear a shirt while they're in a dress, with no trousers in reach, they stay in the dress.
+The player can tell a colonist to wear one actual garment. `tellToWear` takes its id and the slots it goes in. It isn't weighed: it goes on first, however far it is and whoever's it was, what clashes with it comes off, and everything else is chosen around it. For everybody else it is out. Only what ends it takes it off.
+
+Told to wear a shirt while they're in a dress, they take the dress off. With no trousers in reach they go without, until there are some.
 
 It ends, in all its slots at once, when
 
@@ -86,26 +94,31 @@ Copying a colonist's setup leaves it out, since two can't wear one garment.
 
 ## When a condition ends
 
-What is only for another time comes off, if there is something to put in its place or the slot can be bare. That is a garment nothing asks for now, and
+What went on only for a condition comes off once the condition no longer asks this colonist for it, if there is something to put in its place or the slot can be bare. It doesn't matter why: the condition isn't so any more, or it is deleted, or its outfit is, or the type is unticked in the outfit, or they opted out. A garment something else asks for now stays.
 
-- if it is on: it went on only for a condition, and that is over or deleted, like a nightshirt or a radiation suit,
-- if it isn't: a condition that isn't so asks for it.
+- The 300 is more than any one garment in reach costs to fetch, so a nightshirt comes off in the morning for a shirt and trousers that nobody owns. It is less than an empty slot, so nobody goes barefoot because their boots were for work.
+- While they're cold or hot, or any other amount holds, the garment counts as if it were in their pack. Mittens that went on for logging stay on if they'd be cold without them, and a nightshirt still comes off for their own shirt and trousers when those are as warm. If all there is to change into is somewhere else and nobody's, that can wait until they're warm.
+- Being named by a condition that isn't so hardly counts. Of two shirts in the pack they take the one that isn't for work, and that is all: their own shirt is still theirs in the morning, whatever Logging names.
 
 So the coat Ana landed in stays on when the player makes a logging outfit that names it. An ask that a bare slot meets too, a hat or nothing, isn't a reason to keep a garment on.
 
 `staysOn` in a condition's definition is for one with an opposite, as cold and heat have. A coat that went on for the cold stays on when the cold ends, even if the logging outfit names it, until something else gives a reason.
 
-For that a garment has to remember what it went on for. `chooseClothes` says so in `Worn::putOnFor` when it goes on: the first condition that asks for it, or for one no outfit asks for, the condition with an amount it helps with. It is empty for whatever they'd have picked with no conditions but cold and heat, which it finds by choosing again. So an ordinary shirt stays on after Logging, and nobody swaps it for another. The caller keeps it with the garment while it's on, whatever else comes along, and gives it back in `Candidate::putOnFor`.
+For that a garment has to remember what it went on for. `chooseClothes` says so in `Worn::putOnFor` when it goes on: the first condition without `staysOn` that asks for it, or for one no outfit asks for, the condition with an amount it helps with. It is empty for whatever they'd have picked with no conditions but cold and heat, which it finds by choosing again. So an ordinary shirt stays on after Logging, and nobody swaps it for another. The caller keeps it with the garment while it's on, whatever else comes along, and gives it back in `Candidate::putOnFor`.
 
 ## Choosing
 
 `chooseClothes` starts from what they have on and makes the one change that helps most, again and again, until none helps. A change is one garment put on, with what it clashes with off, or one taken off. If that leaves a slot bare that was covered, the slot is filled again as well as it can be before the change is judged. That is how a dress makes way for a shirt and trousers, and why it doesn't make way for a shirt alone.
 
-One change at a time finds a good answer and not always the best. A test checks random wardrobes against every combination of what is in them: the order holds, nothing is bared, and choosing again with the clothes on gives the same answer.
+One change at a time finds a good answer and not always the best, and it can stop short of an ask that takes several changes at once. Settling the asks has already found garments that meet them all, so when the first answer leaves one out, it looks again from those and keeps the better of the two.
+
+When somebody with nothing on their legs would put something on, it all happens once more, since from then on their legs aren't to be bared, and what can be granted depends on that. The same goes for a shirt.
+
+A test checks random wardrobes against every combination of what is in them: the order holds, what they were told to wear is on, nothing is bared, nobody has somebody else's clothes, and choosing again with the clothes on gives the same answer.
 
 For each slot the result also says which ask it met, and, when one above that isn't met, which one that was and why.
 
-**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. All of that happens once, and once more when something new goes on. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
+**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. All of that happens once, again in the two cases above, and all over when something new goes on. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
 
 ## What the caller does
 
@@ -144,7 +157,7 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 - A condition only one colonist has counts before all the colony's, except one that always holds, which counts after them all.
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is always a difference, even while the colony has none there either: they opt out.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
-- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto.
+- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked.
 
 Deleting an outfit:
 

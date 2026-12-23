@@ -5,6 +5,7 @@
 // tree: with it ticked, the slot may be bare. The boxes are an "or".
 
 #include <assets/figure/FigureDef.h>
+#include <assets/figure/GarmentTypes.h>
 
 #include <cstdint>
 #include <span>
@@ -30,8 +31,10 @@ namespace outfits {
 		/// Tops, Bottoms, and Footwear, which don't just come off.
 		[[nodiscard]] static TypeTicks startOf(assets::ClothingSlot slot);
 
-		/// Ticks or unticks `at` and everything under it, which isn't Nothing.
-		void set(const TypePath& at, bool ticked);
+		/// Ticks or unticks `at` and everything under it, which isn't Nothing. `types` is the slot's tree
+		/// (assets::garmentTypes): a branch in it with every garment under it unticked is unticked itself, the whole slot
+		/// included, so unticking them one at a time comes to the same as unticking the branch.
+		void set(const TypePath& at, bool ticked, const assets::GarmentType& types);
 		void setNothing(bool ticked) { isNothingTicked = ticked; }
 
 		/// Whether the garment `garment`, under `branches`, is ticked.
@@ -51,6 +54,10 @@ namespace outfits {
 			TypePath at;
 			bool	 ticked = false;
 		};
+		void mark(const TypePath& at, bool ticked);
+		/// Unticks the branches of `type`, which is at `at`, with nothing ticked under them. Whether it has something ticked.
+		bool untickEmptied(const assets::GarmentType& type, const TypePath& at);
+
 		/// The places the player set. The nearest one at or above a place decides it; with none it is unticked.
 		std::vector<Mark> marks;
 		bool			  isNothingTicked = false;
