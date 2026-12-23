@@ -34,7 +34,7 @@ namespace assets {
 			return {scaledX * cosineF - scaledY * sineF + position.x, scaledX * sineF + scaledY * cosineF + position.y};
 		}
 
-		// In double, for measures that keep the precision (the canopy grid).
+		// In double, for measures that keep the precision (the canopy cover).
 		[[nodiscard]] glm::dvec2 toWorldPrecise(glm::dvec2 local) const {
 			const double scaledX = local.x * scale;
 			const double scaledY = local.y * scale;

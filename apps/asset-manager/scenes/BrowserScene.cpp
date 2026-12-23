@@ -76,7 +76,7 @@ namespace {
 				renderingFile = cedar::findResourceString("assets/config/construction/rendering.xml");
 				worldRecipes = cedar::findResourceString("assets/recipes");
 			}
-			// The parts overlays' look; a missing file keeps the built-in one.
+			// The parts overlays' look; a refused file keeps the running one.
 			assets::ConstructionRegistry::Get().loadRendering(renderingFile);
 			refreshNames();
 
