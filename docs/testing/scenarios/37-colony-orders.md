@@ -96,7 +96,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. Click a berry bush: its button reads "Harvest". Spawn a rock beside the colonist
    (`/api/dev/spawn?def=MossyBoulder&at=<colonist x + 4>,<colonist y>`) and click it: its button reads "Mine".
 9. Keep a marked tree selected and give the colonist an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist`): its badge turns to the tan plate, and once the tree falls its panel closes.
-10. Take the axe back by relaunching, mark a tree again, and spawn a storage container he can see with an axe in it (`/api/dev/spawn?def=StorageBox&at=<colonist x + 4>,<colonist y>`, `/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<the same>`): the badge turns to the tan plate with the axe still in there, and he takes it out and chops the tree.
+10. Take the axe back by relaunching, mark a tree again, and spawn a Shelf he can see with an axe on it (`/api/dev/spawn?def=Shelf&at=<colonist x + 4>,<colonist y>`, `/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<the same>`): the badge turns to the tan plate with the axe still on it, and he takes it and chops the tree.
 
 ---
 
