@@ -16,6 +16,7 @@
 namespace ecs {
 
 	class World;
+	struct Inventory;
 
 	/// What `entity` is to an owner: a pile's unique item, or `entity` itself.
 	[[nodiscard]] EntityID ownedThing(const World& world, EntityID entity);
@@ -46,6 +47,10 @@ namespace ecs {
 		std::uint32_t	   quantity;
 		EntityID		   uniqueItem;
 	};
+
+	/// Every stack in `inventory`, which is `holder`'s: the hands, the belt, what is worn, then the pack. A crate in the hands
+	/// isn't an item.
+	void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit);
 
 	/// Every stack in an inventory and every pile, by inventory then by pile. A crate in the hands isn't an item, and a
 	/// pile at zero is gone.

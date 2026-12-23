@@ -120,7 +120,7 @@ Designed in the React prototype (`docs/ui-prototype`), in-game HUD:
 
 ### Inventory tab
 
-A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: "we need an inventory tab for sure". And on the split: "maybe belt is on the gear list (since its front only) and backpack is on the inventory page?" Not built: today what they carry is on the Gear tab, which becomes Equipped, and it moves here.
+A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: "we need an inventory tab for sure". And on the split: "maybe belt is on the gear list (since its front only) and backpack is on the inventory page?" Built 2026-12-23.
 
 - **Hands:** left and right, or one box for something that takes both.
 - **Belt:** the belt they're wearing, how many of its slots are used, and a row for each tool on it.
@@ -130,6 +130,13 @@ A tab of its own in the colonist's details, beside Equipped. Kevin, 2026-12-23: 
 What they [own](./ownership.md) but don't have on them is a section of its own, to the right of a vertical divider. Kevin, 2026-12-23: "owned should be its own section (vertical divider) and could get REALLY long." So it has a count, scrolls by itself, and never makes the dialog taller. Things are grouped by where they are, each place with its own count and closed or opened by a click: a storage container by its name, or the ground. A belt or pack with many slots scrolls the left side the same way, with the weight always in view.
 
 What they're wearing isn't listed here; that's Equipped. The player only looks here, there's nothing to set.
+
+As built, until belts and packs set their own slots:
+
+- There's no belt garment, so its box is headed "Belt". Everybody has pack room, so with nothing on their back the stacks are under a plain "Pack".
+- A thing another colonist has is under "With" and their name. A bed or a storage container they own is itself on the list, under "On the ground".
+- Their own storage containers come first, then the others, then what people have, then the ground.
+- The weight counts everything in their hands, on the belt, and in the pack, tools too. Tools don't count toward what they'll haul, so it can read over the limit.
 
 ## Relationship to current code
 

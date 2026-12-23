@@ -249,7 +249,7 @@ Four command category buttons, each with an icon + label + chevron-up caret. Cli
 
 ![Colonist dossier](../mocks/in-game-dossier.png)
 
-![Gear paper-doll, Gear tab](../mocks/in-game-dossier-gear.png)
+![The prototype's Gear tab, now Equipped and Inventory](../mocks/in-game-dossier-gear.png)
 
 Dossier anatomy:
 
@@ -258,12 +258,12 @@ Dossier anatomy:
 Opened by double-clicking a colonist card (roster or info panel eye button). A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
 
 > **Implementation status (in-game C++ dossier).** The dialog shell, persistent header, kicker/footer, tab bar, and the Bio / Health / Memory / Tasks tab layouts are built and match the prototype at the element level. Remaining gaps are tracked in Specboard under WOR-674, In-game dossier fidelity (remaining tabs and footer):
-> - **Gear tab — not implemented to the prototype.** The in-game tab is a sparse hands + inventory readout; the full paper-doll (3-column worn slots + figure + hand slots, weight-based pack, belt slots, carry meter) is **not built**. This is the biggest remaining gap.
+> - **Equipped tab:** the colonist and a list of what they wear. The slots on either side of them ([Clothing screens](../../game-systems/colonists/clothing/screens.md)) aren't built.
 > - **Skills, Social: placeholders.** Rendered as honest "not yet simulated" empty states; no backing systems exist yet (no skills or relationships systems).
 > - **Bio traits** render as plain text, not `Badge` chips. **Tasks** current-task panel is simpler than the prototype (no progress bar / type / distance breakdown). **Memory** entity rows show map coordinates, not distance-from-colonist, and "Threats" is a placeholder category.
 > - **Footer:** Close works, and **Work Priorities** opens the [work table](../../game-systems/colonists/work-priorities.md) at his column; **Draft** is visual-only (no backing system).
-> - Size: the dialog is the prototype's 760 ui px wide, and as tall as its tallest tab needs for that colonist (Tasks and Log aside, see [Tabs](#tabs-9)), measured when it opens and held until it closes, so switching tabs, new data, or pressing the eye button again for the same or another colonist never resizes it; a tab that later outgrows it scrolls. The interface scales to the window ([Interface scaling](../ui-scale-setting.md)). Its height is capped at 88% of the canvas (width 92%) and the tab area scrolls in what's left, so it fits the smallest canvas. The Gear tab's paper doll is the tallest for most colonists (about 480 ui px of tab, a 770 ui px dialog), so the Bio tab sits in more room than the mock's, which sized each tab on its own.
-> - Not yet stress-tested for text overflow with a **data-rich colonist** (long backstory, full gear, many known entities/tasks); only placeholder data has been exercised.
+> - Size: the dialog is the prototype's 760 ui px wide, and as tall as its tallest tab needs for that colonist (Inventory, Tasks, and Log aside, see [Tabs](#tabs-9)), measured when it opens and held until it closes, so switching tabs, new data, or pressing the eye button again for the same or another colonist never resizes it; a tab that later outgrows it scrolls. The interface scales to the window ([Interface scaling](../ui-scale-setting.md)). Its height is capped at 88% of the canvas (width 92%) and the tab area scrolls in what's left, so it fits the smallest canvas. So the Bio tab sits in more room than the mock's, which sized each tab on its own.
+> - Not yet stress-tested for text overflow with a **data-rich colonist** (long backstory, many known entities/tasks); only placeholder data has been exercised.
 
 ### Header area
 
@@ -271,11 +271,11 @@ Avatar (72px, mood-tinted) beside a 2×2 `Stat` grid: Role, Origin, Age (unit "y
 
 ### Tabs (9)
 
-Bio (user), Needs (heart), Skills (hammer), Social (users), Gear (box), Inventory (icon not chosen; not built), Memory (eye), Tasks (list), Log (clock).
+Bio (user), Needs (heart), Skills (hammer), Social (users), Equipped (box), Inventory, Memory (eye), Tasks (list), Log (clock). The icons are the prototype's; in the game the tabs are labels alone.
 
 The tab set mirrors the real colonist systems (see the data notes in the prototype's `mock.ts`). Needs is the prototype's Health tab, since in-engine health *is* the needs + mood system.
 
-The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Gear, Inventory (its lists scroll, so they don't count), and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
+The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Equipped, and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Inventory's stacks and owned things, Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
 
 #### Bio tab
 
@@ -318,23 +318,17 @@ Mock relationships (Mara's perspective):
 
 Trailing muted note: "Relationships deepen as the colony shares meals, work, and close calls."
 
-#### Gear tab
+#### Equipped tab
 
-This is the tab as built. It's to be renamed Equipped (Kevin, 2026-12-23) and keep the clothes and the belt ([Clothing screens](../../game-systems/colonists/clothing/screens.md)), with the hands, the tools on the belt, the pack, and the carry load moved to an [Inventory tab](../../game-systems/colonists/equipment.md#inventory-tab).
+What they wear, outermost first, each garment with what it's made of and whose it is, and beside the list the colonist from the front in those garments. What's on their back is on the Inventory tab. The clothing slots that replace the list are in [Clothing screens](../../game-systems/colonists/clothing/screens.md).
 
-The full paper-doll view. See [equipment.md](../../game-systems/colonists/equipment.md) for the inventory and equipment model that this tab visualizes. The visual structure:
+#### Inventory tab
 
-**Paper-doll** — three-column grid (`1fr 96px 1fr`). Left column: the clothing slots ([Clothing](../../game-systems/colonists/clothing/slots.md) has the list and replaces the prototype's six slots). Center column: an SVG stick figure (viewBox 0 0 64 150, circle head + torso + arm + leg paths). Right column: worn slots (Back, Belt) and hand slots.
+What it lists and why is in [equipment.md](../../game-systems/colonists/equipment.md#inventory-tab). Two sides with a vertical divider between them, each scrolling by itself, so neither sets the dialog's height.
 
-Hand slots: if `HELD.twoHanded` is set, a single "Both Hands" slot spanning the column (slightly amber-tinted border). Otherwise, separate "Left Hand" and "Right Hand" slots. A hand-class chip (`2H` / `1H` / `•`) appears in amber on held items.
+**Left, what they carry.** A box for each hand, or one "Both hands" box for something that takes both; an empty hand's box is dimmer and reads "Empty". Under the hands, two columns: the belt's box with the slots used at its right ("1 of 2") over a row for each tool, and the same for the back with a row for each stack, its amount after the name and its weight at the right. At the bottom, outside the scroll: "Carrying", a meter that turns to `warn` above 85%, and "9.7 of 25 kg".
 
-Empty slots use a dashed `--line-hairline` border. Filled slots use a solid `--line-edge` border with item icon (amber) and name.
-
-**Pack section** (below paper-doll) — titled with the back container's equipped item name (e.g. "Field Pack"), weight readout "X.X / 30 kg" right. `Meter` (tone `data`, shifts to `warn` above 85%). Caption: "Weight-based · pocket & one-hand items." Then a list of item stacks (each row: icon, name, `×qty` if qty > 1, hand-class tag, weight in kg right-aligned).
-
-**Belt section** — titled with belt item name (e.g. "Tool Belt"), slot readout "X / 4 slots · X.X kg" right. Caption: "Quick-draw slots · one-hand tools only." Then a 40×40px grid of belt cells. Filled cells: icon (18px, amber). Empty cells: dashed border, plus icon (`--text-faint`).
-
-**Total carry load** — full-width `Meter` at the bottom (label "Carry load," value = total/cap, tone `data` below 85%, `warn` above, valueText "X.X / 35 kg").
+**Right, "Owned, kept elsewhere"** with the total beside the title. A heading for each place, with a chevron and a count, and a line for each thing there. A press on a heading closes or opens its place, and it stays that way until the dialog shows another colonist; all of them start open. The list can hold hundreds of things, so only the lines in view are built.
 
 #### Memory tab
 
@@ -370,4 +364,4 @@ Three buttons: Close (ghost, sm), Work Priorities (secondary, sm, icon `list`), 
 
 ## Notes on equipment model
 
-The gear tab visualizes the equipment model; for the underlying rules (hand classes, the slots of the pack and the belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.
+The Equipped and Inventory tabs visualize the equipment model; for the underlying rules (hand classes, the slots of the pack and the belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.
