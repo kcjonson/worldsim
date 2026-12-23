@@ -84,9 +84,8 @@ namespace geometry {
 		// the cycle plus a nudge toward the centroid is not exact on the grid; we
 		// instead take, for each consecutive vertex triple that turns left, the
 		// rounded centroid of that ear triangle and accept the first one the exact
-		// containment query confirms is strictly inside. For the integer rings
-		// this arrangement produces (no zero-length edges, real positive area) at
-		// least one ear centroid lands strictly inside.
+		// containment query confirms is strictly inside. None may be: a sliver has no
+		// room for one, and rounding can miss in a face of a few square millimetres.
 		for (Face& face : mesh.faces) {
 			if (face.outer || detail == FaceDetail::CyclesOnly) {
 				continue;
